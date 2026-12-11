@@ -5,14 +5,14 @@ import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assistantConnectionCard, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorSetupAction, connectorSetupExecuteAction, ensureSystemAgentService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { useLocalCli, useLocalVercel } from "./fixtures/connector-local-cli.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import { openTestHome, serveTestHost, testProjectReference } from "./fixtures/test-home.js";
 
 type TestHome = Awaited<ReturnType<typeof openTestHome>>;
 type Client = ReturnType<TestHome["host"]["homeActionClient"]>;
@@ -235,11 +235,12 @@ test("ASC-69 S-37 a presented pending connection is read and cancelled only by t
 // the id the Host kept on the card: a work whose session did not prepare the request gets only the 「继续接入」 link, and its cancel is
 // refused without ending the request; the work that prepared it draws the card and cancels it.
 test("ASC-69 S-37 the Assistant's connection card reads and cancels only the request its own work's session prepared", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), actions = home.host.homeActionClient();
-  const assistant = { ...preparer, actor_id: LOCAL_PERSON_ACTOR_ID, runtime_session_id: "assistant-session" };
+  const home = await openTestHome(t), partition = await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID);
+  const actions = home.host.actionClient(partition);
+  const assistant = { ...preparer, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: partition.project_id, runtime_session_id: "assistant-session" };
   const prepared = await actions.invoke(assistant, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account" }) as Request;
   const card = { status: "done", presentation: { summary: "接入方案已准备", pending_connection: { authorization_id: prepared.authorization_id } } } as AssistantCard;
-  const work = (session: string) => ({ project_ref: undefined, session_id: session }) as CardWork;
+  const work = (session: string) => ({ project_ref: partition, scope: { kind: "project", project_id: partition.project_id }, session_id: session }) as CardWork;
   const cardView = (session: string, card: AssistantCard, step: "read" | "cancel") =>
     inAssistantPage("zh", () => assistantConnectionCard(home.host, home.home, work(session), card, step, uiText.text));
   const state = async () => (await actions.invoke(assistant, connectorManagementActions.authorization, { authorization_id: prepared.authorization_id }) as { status: string }).status;
@@ -248,6 +249,8 @@ test("ASC-69 S-37 the Assistant's connection card reads and cancels only the req
   await assert.rejects(cardView("another-session", card, "cancel"), { code: "connector.setup.foreign_request" },
     "another session's work cannot cancel it");
   assert.equal(await state(), "prepared", "the refused cancel left the request to the session that prepared it");
+  await assert.rejects(home.host.homeActionClient().invoke({ ...assistant, project_id: null }, connectorManagementActions.authorization,
+    { authorization_id: prepared.authorization_id }), { code: "connector.setup.foreign_request" }, "the same person and session at Home cannot read the partition's request");
   const drawn = await cardView("assistant-session", card, "read");
   assert.equal(drawn.state, "prepared");
   assert.ok("html" in drawn && drawn.html.includes("data-connection-need-key") && drawn.html.includes("GitHub"), "its own work draws the key card for the service");

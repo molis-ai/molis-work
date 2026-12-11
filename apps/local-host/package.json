@@ -93,6 +93,7 @@
     "@molis-ai/molis-work-service-sessions": "workspace:*",
     "@molis-ai/molis-work-service-surfaces": "workspace:*",
     "@molis-ai/molis-work-storage": "workspace:*",
+    "@molis-ai/molis-work-sync-journal": "workspace:*",
     "@molis-ai/molis-work-ui-host": "workspace:*",
     "esbuild": "^0.28.2",
     "fflate": "0.8.3",

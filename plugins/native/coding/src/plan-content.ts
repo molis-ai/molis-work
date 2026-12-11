@@ -37,22 +37,22 @@ export interface CodingPlanContent {
 export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" | "human"): CodingPlanContent {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Object.assign(new Error("计划格式无效"), { codingKey: "coding.server.plan-shape" });
   const entry = value as Record<string, unknown>;
-  const text = (value: unknown, label: string, max: number, optional = false): string => {
-    if (typeof value !== "string" || value.length > max || !optional && !value.trim()) throw Object.assign(new Error(`${label}无效或过长`), { codingKey: "coding.server.field-invalid", codingValues: { label: { key: label }, maximum: max } });
+  const text = (value: unknown, label: string, optional = false): string => {
+    if (typeof value !== "string" || !optional && !value.trim()) throw Object.assign(new Error(`${label}无效`), { codingKey: "coding.server.plan-field-invalid", codingValues: { label: { key: label } } });
     return value.trim();
   };
   // The planner lists what is unresolved, [] when nothing is: "none" is the empty list, never a word to recognise
   // (decision 90). A person's edit sends the field's text as it stands.
   const blockersOf = (value: unknown): string => {
-    if (!Array.isArray(value)) return text(value ?? "", "coding.field.plan-blockers", 2000, true);
-    const items = value.map(item => text(item, "coding.field.plan-blockers", 2000, true)).filter(Boolean);
-    return text(items.join("\n"), "coding.field.plan-blockers", 2000, true);
+    if (!Array.isArray(value)) return text(value ?? "", "coding.field.plan-blockers", true);
+    const items = value.map(item => text(item, "coding.field.plan-blockers", true)).filter(Boolean);
+    return items.join("\n");
   };
-  if (!Array.isArray(entry.steps) || !entry.steps.length || entry.steps.length > 20) throw Object.assign(new Error("计划需包含 1–20 个有序步骤"), { codingKey: "coding.server.plan-steps-count" });
-  const content: CodingPlanContent = { title: text(entry.title, "coding.field.plan-title", 200), steps: entry.steps.map((step: unknown, index: number) => {
+  if (!Array.isArray(entry.steps) || !entry.steps.length) throw Object.assign(new Error("计划至少需要一个有序步骤"), { codingKey: "coding.server.plan-steps-count" });
+  return { title: text(entry.title, "coding.field.plan-title"), steps: entry.steps.map((step: unknown, index: number) => {
     if (!step || typeof step !== "object" || Array.isArray(step)) throw Object.assign(new Error("计划步骤无效"), { codingKey: "coding.server.plan-step-shape" });
     const one = step as Record<string, unknown>;
-    const parsed: CodingPlanStep = { title: text(one.title, "coding.field.plan-step", 1000), acceptance: text(one.acceptance, "coding.field.plan-acceptance", 1000) };
+    const parsed: CodingPlanStep = { title: text(one.title, "coding.field.plan-step"), acceptance: text(one.acceptance, "coding.field.plan-acceptance") };
     if (one.after !== undefined && one.after !== null) {
       if (!Array.isArray(one.after) || one.after.some(n => !Number.isSafeInteger(n) || n < 1 || n > index) || new Set(one.after).size !== one.after.length)
         throw Object.assign(new Error(`第 ${index + 1} 步的前置步骤只能是它之前的步骤编号，且不能重复`), { codingKey: "coding.server.plan-after", codingValues: { step: index + 1 } });
@@ -71,13 +71,11 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
       if (source === "agent" || source === "human") parsed.estimate_source = source;
     }
     if (one.estimate_reason !== undefined && one.estimate_reason !== null) {
-      const reason = text(one.estimate_reason, "coding.field.plan-estimate-reason", 500, true);
+      const reason = text(one.estimate_reason, "coding.field.plan-estimate-reason", true);
       if (reason) parsed.estimate_reason = reason;
     }
     return parsed;
-  }), blockers: blockersOf(entry.blockers), change_reason: text(entry.change_reason ?? "", "coding.field.plan-change-reason", 2000, true) };
-  if (JSON.stringify(content).length > 12_000) throw Object.assign(new Error("计划正文超过 12,000 字符，请保留具体步骤与完成条件"), { codingKey: "coding.server.plan-long" });
-  return content;
+  }), blockers: blockersOf(entry.blockers), change_reason: text(entry.change_reason ?? "", "coding.field.plan-change-reason", true) };
 }
 /**
  * The steps a confirmed plan runs as: `step-N` ids, and each step's waits as step ids. A step that declares no

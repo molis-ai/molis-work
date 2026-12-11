@@ -1,15 +1,18 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BUSINESS_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { CHARACTERS_CLIENT_PATH } from "../../characters/client-path.js";
 
 /** Who carries the work, how the next round goes and which Character answers for it: the rules the side pane and the composer's controls share, and the Character cache. A part of ASSISTANT_ISLAND_FACTORY_SCRIPT, joined in place. */
 export const ASSISTANT_CHOOSERS_PART = String.raw`  let executors = [], executorRequest = 0, executorsFor = null, executorsLoaded = Promise.resolve();
+  const personalSpaceId = ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)};
+  const selectedPartition = () => getWork()?.scope.project_id ?? ((curEvent || nextScope === "project") && project ? project.id : personalSpaceId);
   const executorOffer = (id) => executors.find((one) => one.plugin_id === id && !one.problem) || null;
-  const executorsHere = () => Boolean(project && executors.some((one) => !one.problem));
+  const executorsHere = () => executors.some((one) => !one.problem);
   const loadExecutors = () => {
-    if (!project) { executorsFor = null; executorsLoaded = Promise.resolve(); return executorsLoaded; }
-    const targetId = project.id, request = ++executorRequest;
+    const targetId = selectedPartition(), request = ++executorRequest;
+    executors = [];
     executorsFor = targetId;
-    const promise = api("/executors").catch(() => null).then((result) => {
+    const promise = api("", "GET", undefined, "/projects/" + encodeURIComponent(targetId) + "/api/assistant/executors").catch(() => null).then((result) => {
       if (request !== executorRequest) return;
       if (!result) { if (executorsFor === targetId) executorsFor = null; return; }
       executors = result.executors || [];
@@ -19,7 +22,7 @@ export const ASSISTANT_CHOOSERS_PART = String.raw`  let executors = [], executor
     executorsLoaded = promise;
     return promise;
   };
-  const ensureExecutors = () => project && executorsFor !== project.id ? loadExecutors() : executorsLoaded;
+  const ensureExecutors = () => executorsFor !== selectedPartition() ? loadExecutors() : executorsLoaded;
   const executorChoices = () => [{ id: "assistant", label: readText("workbench.assistant-choosers.default-assistant"), hint: readText("workbench.assistant-choosers.assistant-hint") }].concat(executors.filter((one) => !one.problem)
     .map((one) => ({ id: one.plugin_id, label: one.title, hint: readText("workbench.assistant-choosers.plugin-executor-hint") })));
   const modeOffer = () => { const work = getWork(); return executorOffer(work ? work.executor.kind === "plugin" ? work.executor.plugin_id : "" : nextExec); };
@@ -36,14 +39,12 @@ export const ASSISTANT_CHOOSERS_PART = String.raw`  let executors = [], executor
     catch (error) { showWorkError(work.work_id, error); }
   }
   // Which role carries the next round: the work's own choice, or one made here that the next Send brings along (a stable choice,
-  // { ref, title, character_id }; the Host pins its version). Project work picks among the project's roles, personal work among the
-  // person's own; a plugin work picks its own.
+  // { ref, title, character_id }; the Host pins its version). The picker uses the role catalog of the selected partition.
   let nextChar, pendingChar, talkDraft = "";
   const roleKey = (ref) => !ref ? "" : ref.kind === "personal" ? "personal:" + ref.character_id : "project:" + ref.member_id;
   const chosenCharacter = () => { const work = getWork(); return work ? (pendingChar !== undefined ? pendingChar : work.character || null) : nextChar; };
   const allowsCharacter = () => { const work = getWork(); return work ? work.executor.kind !== "plugin" : nextExec === "assistant"; };
-  const roleProject = () => { const scope = getWork()?.scope; return scope ? scope.project_id || null : curEvent || nextScope === "project" ? project?.id || null : null; };
-  const roleTarget = () => JSON.stringify([curId, roleProject(), curEvent, nextExec]);
+  const roleTarget = () => JSON.stringify([curId, selectedPartition(), curEvent, nextExec]);
   const roleButtonLabel = () => getWork()?.character_selection_required && pendingChar === undefined ? readText("workbench.assistant-dock.which-character-carries")
     : chosenCharacter()?.title || readText("workbench.assistant-island.role");
   const openRolePicker = () => {
@@ -52,7 +53,7 @@ export const ASSISTANT_CHOOSERS_PART = String.raw`  let executors = [], executor
       if (!island.isConnected || !allowsCharacter() || at !== roleTarget()) return;
       const work = getWork(), required = work?.character_selection_required && pendingChar === undefined;
       island.dispatchEvent(new CustomEvent("molis-work:task-role-picker", { bubbles: true, detail: {
-        target: at, project_id: roleProject(), required, new_work: !work,
+        target: at, project_id: selectedPartition(), required, new_work: !work,
         selection: required ? undefined : chosenCharacter()?.ref ?? (work ? null : nextChar),
       } }));
     };
@@ -86,7 +87,7 @@ export const ASSISTANT_CHOOSERS_PART = String.raw`  let executors = [], executor
   // The conversation menu holds one directory read per work (or scope for a new one) for up to a minute.
   const characterCache = new Map();
   const characterChoices = () => {
-    const work = getWork(), scope = work?.scope.project_id ?? project?.id, key = work?.work_id || scope || "", held = characterCache.get(key);
+    const work = getWork(), scope = selectedPartition(), key = work?.work_id || scope || "", held = characterCache.get(key);
     if (held && Date.now() - held.at < 60000) return held.choices;
     characterCache.set(key, { at: Date.now(), choices: held ? held.choices : null });
     const path = "/api/assistant/characters" + (work ? "?work=" + encodeURIComponent(work.work_id) : "");

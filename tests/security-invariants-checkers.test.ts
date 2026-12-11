@@ -1,6 +1,6 @@
 // S-42 (docs/system/SECURITY-INVARIANTS.md): the command an after-write check runs comes only from what the person saved,
 // the written path is one argument that is never an option, nothing runs without the person's approval, an approval
-// remembered for one command does not carry over to a changed checker (specs/prologue-adoption §6.0p.6, PA-39), and the
+// remembered for one command does not carry over to a changed deadline (specs/prologue-adoption §6.0p.6, PA-39), and the
 // executor asks again, before it answers, whether the round's authorization and the workspace's still stand.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -50,11 +50,12 @@ test("S-42 only the person saves a checker: a model's tool, an MCP client, a wor
 });
 
 test("S-42 a written path that starts with `-` reaches the checker as `./…`, one argument, never an option", { timeout: 60_000 }, async t => {
-  const round = await afterWriteRound(t, { checkers: [NODE], turns: [write("-rf.js", "1;\n", "w1"), say("done")] });
+  const round = await afterWriteRound(t, { checkers: [{ ...NODE, timeout_ms: 245_001 }], turns: [write("-rf.js", "1;\n", "w1"), say("done")] });
   const handle = await round.start();
   await round.approve(await round.pending("text-edit"));
   const card = await round.pending("command");
   assert.deepEqual(card.document.kind === "command" && [card.document.command, ...card.document.args], ["node", "--check", "./-rf.js"]);
+  assert.equal(card.document.kind === "command" && card.document.timeout_ms, 245_001, "the review carries the configured duration");
   await round.approve(card);
   await round.ended(handle.ref);
   assert.match(round.result("w1") ?? "", /command: node --check \.\/-rf\.js\nexit 0/);
@@ -128,11 +129,11 @@ test("S-42 “本会话不再询问” for one command does not approve the chan
   assert.match(round.queue.receipt(commands()[1]!.review_id)?.note ?? "", /按长期允许规则批准/);
   for (const row of commands()) seen.add(row.review_id);
   // The same checker, changed by the person: the same file's command is another command, and the person is asked.
-  await round.adapter.writeCheckers.save("board", "app", 1, [{ ...NODE, cwd: ".", timeout_ms: 30_000, args: ["--check", "--no-warnings", "{file}"] }]);
+  await round.adapter.writeCheckers.save("board", "app", 1, [{ ...NODE, cwd: ".", timeout_ms: 310_001 }]);
   handle = await round.start();
   await edit();
   const changed = await round.pending("command", seen);
-  assert.deepEqual(changed.document.kind === "command" && changed.document.args, ["--check", "--no-warnings", "a.js"]);
+  assert.deepEqual(changed.document.kind === "command" && [changed.document.args, changed.document.timeout_ms], [["--check", "a.js"], 310_001]);
   assert.equal(round.queue.receipt(changed.review_id)?.status, "pending", "not approved by the old rule");
   await round.reject(changed);
   await round.ended(handle.ref);

@@ -13,7 +13,7 @@ test('PCSYNC-14 bad incoming content is durable and does not block another asset
  const f=fixture(t);f.events.push({operationId:'a:1',key:'broken',base:0,revision:1,value:'recovered'},{operationId:'a:2',key:'healthy',base:0,revision:2,value:'good'});
  await f.client.run();assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('healthy')?.value,'good');assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('broken'),undefined);
  assert.deepEqual(f.prepared,[{key:'healthy',retry:false}]);
- assert.equal(f.replica.cursor(),2);assert.equal(f.client.status().collections[0]!.failures.length,1);assert.match(f.client.status().error??'',/1 项需要处理/);
+ assert.equal(f.replica.cursor(),2);assert.equal(f.client.status().collections[0]!.failures.length,1);assert.partialDeepStrictEqual(f.client.status().error?.[0],{code:'sync.items_need_attention',details:{count:1}});
  f.restart();await f.client.run();assert.equal(f.client.status().collections[0]!.failures.length,1,'restart retains the exact quarantined item');
  f.repair();await f.client.retryItem(syncNamespace(f.selection),'broken','download');assert.equal(f.db.prepare('SELECT value FROM items WHERE key=?').get('broken')?.value,'recovered');assert.equal(f.replica.cursor(),2);assert.equal(f.client.status().collections[0]!.failures.length,0);assert.equal(f.replica.next(),null,'recovery never echoes');
  assert.ok(f.prepared.some(p=>p.key==='broken'&&p.retry),'explicit retry passes retry semantics to owner preparation');
@@ -28,7 +28,7 @@ test('PCSYNC-14 a broken local export keeps its source and queue while healthy u
 });
 test('PCSYNC-14 temporary owner unavailability waits only this cycle; healthy items upload without permanent quarantine',async t=>{
  const f=fixture(t);f.repair();f.setUnavailable(true);f.edit('broken','waiting for local work');f.edit('healthy','ready');
- await f.client.run();assert.ok(f.events.some(e=>e.key==='healthy'));assert.equal(f.replica.counts().pending,1);assert.equal(f.client.status().collections[0]!.failures.length,0);assert.match(f.client.status().error??'',/本机处理/);
+ await f.client.run();assert.ok(f.events.some(e=>e.key==='healthy'));assert.equal(f.replica.counts().pending,1);assert.equal(f.client.status().collections[0]!.failures.length,0);assert.equal(f.client.status().error?.[0]?.code,'actions.plugin_unavailable');
  f.setUnavailable(false);await f.client.run();assert.ok(f.events.some(e=>e.key==='broken'));assert.equal(f.replica.counts().pending,0);assert.equal(f.client.status().error,null);
 });
 test('PCSYNC-14 temporarily unavailable incoming items persist across restart and recover without blocking healthy downloads',async t=>{

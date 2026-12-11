@@ -3,7 +3,7 @@ import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
-import { AGENT_TEXT_MATERIAL_CHARS, RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, planTextMaterial, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { type PrologueModelConfiguration } from "./prologue.js";
 
@@ -134,7 +134,9 @@ export function addMaterialBytes(total: number, text: string): number {
 
 /** Validate the exact materials before any model or SDK run is started. */
 export function validateRunAttachments(request: AgentStartRequest, supportsImages: boolean) {
-  const textMaterials = [...(request.text_materials ?? [])];
+  const pin = request.execution_plan?.source;
+  const textMaterials = (request.text_materials ?? []).map(item => pin && item.source_artifact_id === pin.artifact_id
+    && item.source_version === pin.version ? planTextMaterial(item) : item);
   let taskMaterialId: string | undefined;
   if (request.task.length > AGENT_TEXT_MATERIAL_CHARS) {
     taskMaterialId = "round-task-" + randomUUID();

@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { directoryWordProblems } from "./ui/directory-words.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isReservedCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -178,7 +179,10 @@ export function parsePluginManifest(input: unknown): PluginManifest {
 function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
   if (manifest.sync === undefined) return;
   try { parsePluginSyncDeclaration(manifest.sync); }
-  catch (error) { invalid(error instanceof Error ? error.message : "同步声明不合法"); }
+  catch (error) {
+    if (error instanceof ActionError) throw pluginErrors.manifest_invalid(error.message, error.details);
+    throw error;
+  }
 }
 
 

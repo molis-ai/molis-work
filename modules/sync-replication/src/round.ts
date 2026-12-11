@@ -6,7 +6,7 @@ import { syncError } from './sync-errors.js';
 
 /** Never interpret a malformed/missing head as a successful empty collection. Unknown extra fields are ignored (Postel / P1-09). */
 export function parseSyncRound(value: unknown, spaceId: string) {
-  const fail = (): never => { throw syncError('invalid', 'Invalid sync round summary'); };
+  const fail = (): never => { throw syncError('invalid', 'sync.round_invalid'); };
   const { fields } = splitFields(value, ['format', 'policy', 'quota', 'heads'], fail);
   if (!('policy' in fields) || !('quota' in fields) || !Array.isArray(fields.heads)) return fail();
   if ('format' in fields && (typeof fields.format !== 'number' || !Number.isSafeInteger(fields.format) || fields.format < 1)) return fail();

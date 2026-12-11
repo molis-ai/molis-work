@@ -3,6 +3,8 @@
   "owner": "4bf2ba62-9fbf-4992-afb8-a439d8224336",
   "locale": "en",
   "messages": {
+    "schedule.error.sync-record-invalid": "The scheduled task contains invalid sync data.",
+    "schedule.error.sync-task-active": "Turn off the local scheduled task before replacing it with the remote copy.",
     "schedule.action.back": "Back to scheduled tasks",
     "schedule.action.cancel": "Cancel",
     "schedule.action.close": "Close",

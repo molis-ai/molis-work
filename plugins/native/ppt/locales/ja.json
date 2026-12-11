@@ -3,6 +3,8 @@
   "owner": "a1be8c16-c50b-45ea-9235-3bc9a4df9e89",
   "locale": "ja",
   "messages": {
+    "ppt.error.sync-artifact-pending": "プレゼンテーションに紐づく成果物の版を待っています。",
+    "ppt.error.sync-record-invalid": "プレゼンテーションの同期データが無効です。",
     "ppt.action.delete": "削除",
     "ppt.action.new": "新規プレゼンテーション",
     "ppt.action.reload": "再読み込み",

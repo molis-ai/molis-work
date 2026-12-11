@@ -3,6 +3,8 @@
   "owner": "04e96c4f-993a-405f-8b01-d65d1b47ef51",
   "locale": "en",
   "messages": {
+    "feed.error.sync-rule-active": "Turn off the local capture rule before replacing it with the remote copy.",
+    "feed.error.sync-rule-invalid": "The feed capture rule contains invalid sync data.",
     "feed.promotion.title": "Review feed item: {title}",
     "feed.promotion.outcome": "Assess the feed item, act on the findings, and record a result that can be checked.",
     "feed.promotion.why": "This external input may affect the project. The user and the runtime need to assess its value before acting on it.",

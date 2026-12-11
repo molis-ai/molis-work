@@ -21,25 +21,24 @@ export function listCatalogPartitions(db: Pick<ProjectsSqliteDatabase, "prepare"
 }
 
 /**
- * Read a partition's authorized workspace root paths (`workspaces.canonical_path`, resolving `project-output:<id>` under
+ * Read linked workspace root paths for one partition or the whole Home (`workspaces.canonical_path`, resolving `project-output:<id>` under
  * `outputsDirectory` and excluding recycled projects when present) without initializing or mutating the catalog (`C-03`).
  */
 export function listCatalogWorkspaceRoots(
   db: Pick<ProjectsSqliteDatabase, "prepare">,
   outputsDirectory: string,
-  partitionId: string,
+  partitionId?: string,
   workspaceId?: string,
 ): string[] {
   if (!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'workspaces'").get()) return [];
   const hasRecycle = Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'project_recycle'").get());
-  const recycleFilter = hasRecycle ? " AND m.project_id NOT IN (SELECT project_id FROM project_recycle WHERE recycled = 1)" : "";
-  const rows = (workspaceId !== undefined
-    ? db.prepare(`SELECT w.canonical_path FROM workspaces w
-        JOIN workspace_project_memberships m ON m.workspace_id = w.workspace_id
-        WHERE m.project_id = ? AND w.workspace_id = ?${recycleFilter}`).all(partitionId, workspaceId)
-    : db.prepare(`SELECT w.canonical_path FROM workspaces w
-        JOIN workspace_project_memberships m ON m.workspace_id = w.workspace_id
-        WHERE m.project_id = ?${recycleFilter}`).all(partitionId)) as Array<{ canonical_path?: unknown }>;
+  const filters: string[] = [], ids: string[] = [];
+  if (partitionId !== undefined) { filters.push("m.project_id = ?"); ids.push(partitionId); }
+  if (workspaceId !== undefined) { filters.push("w.workspace_id = ?"); ids.push(workspaceId); }
+  if (hasRecycle) filters.push("m.project_id NOT IN (SELECT project_id FROM project_recycle WHERE recycled = 1)");
+  const rows = db.prepare(`SELECT DISTINCT w.canonical_path FROM workspaces w
+    JOIN workspace_project_memberships m ON m.workspace_id = w.workspace_id
+    ${filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : ""}`).all(...ids) as Array<{ canonical_path?: unknown }>;
   const roots: string[] = [];
   for (const row of rows) {
     if (typeof row.canonical_path !== "string" || row.canonical_path.length === 0) continue;

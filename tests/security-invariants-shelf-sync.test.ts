@@ -107,7 +107,7 @@ test('S-139 PCSYNC-05/15 Shelf atomic CAS failure leaves the prior bytes reachab
 test('S-139 PCSYNC-12/15 Shelf unavailable original keeps its queue and identifies only that key, without freezing a partial upload',async t=>{
   const f=fixture(t),s=f.open(),bad=(await s.admit({filename:'missing.md',bytes:Buffer.from('not discarded')})),good=(await s.admit({filename:'ok.md',bytes:Buffer.from('keep moving')}));
   const filename=join(s.root,bad.relative_path),bytes=readFileSync(filename);rmSync(filename);
-  const key=JSON.stringify(['item',bad.item_id]);assert.throws(()=>s.replica().next(),{code:'plugin.sync_unavailable',kind:'unavailable',details:{sync_key:key,sync_waiting:false}});
+  const key=JSON.stringify(['item',bad.item_id]);assert.throws(()=>s.replica().next(),{code:'plugin.sync_unavailable',kind:'unavailable',details:{sync_key:key,sync_waiting:false,reason:'sync.asset_unavailable'}});
   const healthy=s.replica().next({excludeKeys:[key]})!;assert.equal(healthy.key,JSON.stringify(['item',good.item_id]));s.replica().acknowledge(healthy.key,healthy.operationId,1);
   writeFileSync(filename,bytes);assert.equal(s.replica().next()!.key,key);assert.equal(s.replica().counts().pending,1);
   const prior=readFileSync(f.filename);const other=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,spaceId:'personal:bob'});assert.throws(()=>other.replica().cursor(), { code: "plugin.sync_scope" });assert.deepEqual(readFileSync(f.filename),prior);
@@ -154,7 +154,7 @@ test('Shelf bounded collection advances beyond a large retained prefix across pa
  const f=fixture(t,true),s=f.open(),item=(await s.admit({filename:'current.md',bytes:Buffer.from('Keep current complete bytes')})),directory=join(s.root,'files'),unknown=join(directory,'aaaa_unknown');mkdirSync(unknown);
  for(let index=0;index<5100;index++)writeFileSync(join(unknown,String(index).padStart(5,'0')),'unknown owner path');
  const orphanDirectory=join(directory,'item_zzzzzz_aaaaaaaa');mkdirSync(orphanDirectory);const orphan=join(orphanDirectory,'orphan.bin');writeFileSync(orphan,'old unreferenced bytes');const aged=new Date(Date.now()-172800000);utimesSync(orphan,aged,aged);
- const registration=createPersonalPluginRegistrations(f.home,f.options.spaceId,'alice',f.options.authorize,async()=>{throw new Error('DISCOVERY_MUST_NOT_OPEN_CATALOG');},()=>false,()=>false).find(row=>row.selection.collection_id==='copies')!;assert.ok(registration);
+ const registration=createPersonalPluginRegistrations(f.home,f.options.spaceId,'alice',f.options.authorize).find(row=>row.selection.collection_id==='copies')!;assert.ok(registration);
  registration.withReplica(replica=>replica.maintain!());assert.equal(existsSync(orphan),true,'first bounded pass stops before the suffix');
  registration.withReplica(replica=>replica.maintain!());assert.equal(existsSync(orphan),false,'real Host calls reuse the same owner traversal cursor');
  assert.equal(readFileSync(join(unknown,'00000'),'utf8'),'unknown owner path');assert.equal(readFileSync(join(unknown,'05099'),'utf8'),'unknown owner path');assert.equal(s.readFile(item.item_id).bytes.toString(),'Keep current complete bytes');

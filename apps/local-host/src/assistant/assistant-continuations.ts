@@ -1,7 +1,8 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { workPartition } from "./assistant-service-shared.js";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationSessionView, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { ASSISTANT_PERSONAL_OWNER, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
+import { type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { whenThere } from "./assistant-errors.js";
 import { inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -12,7 +13,7 @@ import { repeatingFailure } from "../host-log.js";
 import { AssistantStepGate } from "./assistant-step-gate.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-const owner = (work: StoredWork) => work.project_ref?.project_id ?? ASSISTANT_PERSONAL_OWNER;
+const owner = (work: StoredWork) => workPartition(work);
 const RUNTIME = "prologue";
 /** A wait the runtime may continue past: one still waiting, cancelled or awaiting reconciliation starts nothing. */
 const SETTLED: readonly AgentCollaborationWaitState[] = ["satisfied", "failed", "expired"];

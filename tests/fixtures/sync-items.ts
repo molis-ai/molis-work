@@ -5,7 +5,8 @@ import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PersonalSync,type SyncRegistration} from "@molis-ai/molis-work-module-sync-replication";
-import {createSqliteReplica,initializeReplica,replicaSchemaSql,queueReplicaChange,ensureStorageSpace,personalStorageSpace} from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { createSqliteReplica, initializeReplica, replicaSchemaSql, queueReplicaChange } from "@molis-ai/molis-work-sync-journal";
 import {ActionError} from "@molis-ai/molis-work-plugin-sdk";
 import type {SyncEvent,SyncMutation} from "@molis-ai/molis-work-contracts/platform/sync-transport";
 

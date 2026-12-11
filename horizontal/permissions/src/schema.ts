@@ -1,4 +1,4 @@
-import { replicaMarkSql, replicaSchemaSql } from "@molis-ai/molis-work-storage";
+import { replicaMarkSql, replicaSchemaSql } from "@molis-ai/molis-work-sync-journal";
 
 export const PROJECT_APPROVALS_JOURNAL = "project_approvals";
 const mark = (row: "NEW" | "OLD") => replicaMarkSql(`json_array(${row}.project_id,'project_approvals',${row}.project_id)`, undefined, PROJECT_APPROVALS_JOURNAL);

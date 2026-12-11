@@ -1,6 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { canReachPersonalSpaceAsset, normalizePersonalSpace, type PersonalSpaceAssetMode } from "@molis-ai/molis-work-service-permissions";
+import { canReachPersonalSpaceAsset, type PersonalSpaceAssetMode } from "@molis-ai/molis-work-service-permissions";
 
 /**
  * The personal space (specs/archive/work-placement §3.1): where things go when they belong to no project. It is an ordinary
@@ -14,9 +14,6 @@ export function isPersonalSpace(project: { project_id: string }): boolean {
 }
 
 export { PERSONAL_SPACE_PROJECT_ID };
-
-/** The Assistant's personal work is owned by `home`; as a space it is the personal space, so the personal-space switch governs it (C-11). */
-export const spaceOf = normalizePersonalSpace;
 
 /**
  * Delegates to the single authoritative UPS personal-space asset policy (`canReachPersonalSpaceAsset` in `horizontal/permissions`,

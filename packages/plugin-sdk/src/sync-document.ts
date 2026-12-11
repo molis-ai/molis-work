@@ -51,8 +51,8 @@ export const SYNC_DOCUMENT_MAX_BYTES = 500_000_000;
 
 export function createSyncDocument<T>(owner: SyncDocumentOwner<T>): SyncDocument<T> {
   documentKey(owner.spaceId);
-  if (typeof owner.storage.compareAndSet !== 'function') throw syncError('unsupported', '当前存储没有原子条件写入，未启用同步');
-  if (typeof owner.authorizeKey !== 'function') throw syncError('unsupported', '同步文档主人尚未声明标识授权');
+  if (typeof owner.storage.compareAndSet !== 'function') throw syncError('unsupported', 'sync.atomic_write_unsupported');
+  if (typeof owner.authorizeKey !== 'function') throw syncError('unsupported', 'sync.key_check_missing');
   const load = () => {
     owner.authorize(); const source = owner.storage.read();
     const state = source === null ? newDocumentState(owner.spaceId, owner.validate(owner.initial())) : parseDocumentState(source, owner.spaceId, owner.validate);
@@ -66,18 +66,18 @@ export function createSyncDocument<T>(owner: SyncDocumentOwner<T>): SyncDocument
       state.data = owner.validate(state.data); owner.authorize();
       const value = JSON.stringify(state);
       if (value === source) {
-        if (owner.storage.read() !== source) throw syncError('conflict', '本机内容已变化，未提交旧修改');
+        if (owner.storage.read() !== source) throw syncError('conflict', 'sync.local_document_changed');
         owner.authorize();
         return result;
       }
-      if (Buffer.byteLength(value) > SYNC_DOCUMENT_MAX_BYTES) throw syncError('limit', '本机同步目录超过容量保护上限，原内容已保留');
+      if (Buffer.byteLength(value) > SYNC_DOCUMENT_MAX_BYTES) throw syncError('limit', 'sync.catalog_size_limit');
       parseDocumentState(value, owner.spaceId, owner.validate);
-      if (!owner.storage.compareAndSet(source, value)) throw syncError('conflict', '本机内容已变化，未提交旧修改');
+      if (!owner.storage.compareAndSet(source, value)) throw syncError('conflict', 'sync.local_document_changed');
       return result;
     },
     mark(state, key) {
       documentKey(key);
-      if (!Number.isSafeInteger(state.seq + 1)) throw syncError('limit', '同步本机修订超出范围');
+      if (!Number.isSafeInteger(state.seq + 1)) throw syncError('limit', 'sync.local_revision_limit');
       state.changes.push({ key, seq: ++state.seq });
     },
   };
@@ -85,7 +85,7 @@ export function createSyncDocument<T>(owner: SyncDocumentOwner<T>): SyncDocument
     read: () => access.inspect(state => structuredClone(state.data)),
     update: mutate => access.transaction(state => {
       const previous=structuredClone(state.data),before = observed(owner.observe(state.data)), result = mutate(state.data);
-      if (result && (typeof result === 'object' || typeof result === 'function') && 'then' in result) throw syncError('invalid', '同步目录提交不能异步执行');
+      if (result && (typeof result === 'object' || typeof result === 'function') && 'then' in result) throw syncError('invalid', 'sync.async_commit_invalid');
       const after = observed(owner.observe(state.data));
       for (const key of new Set([...before.keys(), ...after.keys()])) if (before.get(key) !== after.get(key)) {
         if(before.has(key)&&!after.has(key)){
@@ -103,7 +103,7 @@ function observed(values: ReadonlyMap<string, string>): Map<string, string> {
   const result = new Map<string, string>();
   for (const [key, value] of values) {
     documentKey(key);
-    if (typeof value !== 'string' || !value || value.length > 1000) throw syncError('invalid', '资产内容版本无效');
+    if (typeof value !== 'string' || !value || value.length > 1000) throw syncError('invalid', 'sync.asset_version_invalid');
     result.set(key, value);
   }
   return result;

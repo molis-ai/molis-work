@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -52,10 +53,10 @@ async function codingRound(f: Product) {
 test("MEM-V0-A4-L Assistant draft archive and restore never initialize a Runtime", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db); t.after(() => db.close());
   let calls = 0;
-  const service = new AssistantService(store, { pages: async () => [], host: async () => { calls++; throw new Error("draft has no Runtime"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => { calls++; throw new Error("draft has no Runtime"); },
     authority: async () => { throw new Error("draft has no authority request"); } }, LOCAL_PERSON_ACTOR_ID);
   t.after(() => service.continuations.close());
-  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "尚未发送的草稿", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "尚未发送的草稿", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   assert.equal((await service.archive(work.work_id, true)).archived, true);
   assert.equal((await service.archive(work.work_id, false)).archived, false);
   assert.equal(store.get(LOCAL_PERSON_ACTOR_ID, work.work_id).session_id, null);

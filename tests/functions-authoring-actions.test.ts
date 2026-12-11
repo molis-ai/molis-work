@@ -81,7 +81,8 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
     assistant: { ...granted, audience: "agent", principal: { kind: "assistant" } },
     mcp: { ...granted, audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } },
     workflow: { ...granted, audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } },
-    "handed in for the person": { ...owner, audience: "plugin", delegated_by: plugin },
+    // As the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
+    "handed in for the person": { ...owner, audience: "plugin", delegated_by: plugin, delegated_audience: "user", delegated_from_person: true },
   };
   const person = as(owner);
   const { function: rule } = await person.invoke(authoring.create, { primitive: "noul" });

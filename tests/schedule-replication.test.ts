@@ -36,7 +36,7 @@ function task(db: SqliteDatabase, enabled = 1, jobId: string | null = "local-job
   );
 }
 
-test("Schedule task and turns transfer, but no destination job is started", () => {
+test("Schedule task transfers without its run transcript, and no destination job is started", () => {
   const a = fixture(), b = fixture();
   try {
     task(a.db);
@@ -48,11 +48,15 @@ test("Schedule task and turns transfer, but no destination job is started", () =
       enabled: number; job_id: string | null; title: string;
     };
     assert.deepEqual({ ...row }, { enabled: 0, job_id: null, title: "每日回顾" });
-    assert.equal(b.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns").get()?.n, 1);
+    assert.deepEqual(Object.keys(mutation.value as object).sort(), ["format", "project", "spaceId", "task"], "schedule_conversation_turns never leaves the device");
+    assert.equal(b.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns").get()?.n, 0);
     assert.equal(b.replica.next(), null, "remote restore does not echo");
     a.replica.receive({ ...mutation, revision: 1 });
     assert.equal(a.replica.next(), null);
     assert.equal(a.db.prepare<[], { enabled: number; job_id: string | null }>("SELECT enabled,job_id FROM schedule_conversation_tasks").get()?.job_id, "local-job");
+    assert.equal(a.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns").get()?.n, 1, "receiving never drops the local transcript");
+    a.db.prepare("INSERT INTO schedule_conversation_turns (turn_id,task_id,kind,text,important,created_at) VALUES (?,?,?,?,?,?)").run("turn-2", "task-1", "assistant", "完成", 0, "2026-10-14T00:01:00.000Z");
+    assert.equal(a.replica.next(), null, "a new transcript turn is not an outbound change");
   } finally { a.close(); b.close(); }
 });
 
@@ -79,7 +83,7 @@ test("malformed payload cannot replace a task, and an active local task cannot b
   } finally { a.close(); b.close(); }
 });
 
-test("F-plugins-rest-01: Schedule sync counts Unicode code points and transfers >1000 turns without unilateral turn or SQL variable limits", () => {
+test("F-plugins-rest-01: Schedule sync counts Unicode code points and a long local transcript neither travels nor limits the task", () => {
   const a = fixture(), b = fixture();
   try {
     const title = "😀".repeat(80), instructions = "😀".repeat(4_500);
@@ -100,6 +104,6 @@ test("F-plugins-rest-01: Schedule sync counts Unicode code points and transfers 
     const row = b.db.prepare("SELECT title,instructions FROM schedule_conversation_tasks WHERE task_id=?").get("task-1") as { title: string; instructions: string };
     assert.equal(row.title, title);
     assert.equal(row.instructions, instructions);
-    assert.equal(b.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns WHERE task_id='task-1'").get()?.n, 1_005);
+    assert.equal(b.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns WHERE task_id='task-1'").get()?.n, 0);
   } finally { a.close(); b.close(); }
 });

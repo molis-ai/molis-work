@@ -106,7 +106,7 @@ test('P0-1 host-01: installed external package declaring sync.collections is dis
   };
   manifest.sync = {
    protocol_version: 1,
-   collections: [{id: 'ext_items', title: 'External items', schema_version: 1, database: 'partition', requires: []}],
+   collections: [{id: 'ext_items', title: 'External items', schema_version: 1, requires: []}],
   };
   files[PLUGIN_PACKAGE_FILES.entry] = `export default {
    start() { return { kind: 'app', views: [], actions: [] }; },

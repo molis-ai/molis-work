@@ -1,3 +1,4 @@
+import type { LocalSyncRegistration } from './runtime-sync-registration.js';
 import { LocalPersonalSync } from './personal-sync-settings-status.js';
 import { databaseStamp } from './sync-status-revision.js';
 import { homeSqlitePath } from '@molis-ai/molis-work-storage';
@@ -16,17 +17,17 @@ import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
 import {createPersonalFixedVersionBindings} from './personal-artifact-sync.js';
 import {createPersonalPluginRegistrations,createPersonalCharacterRegistration} from './personal-plugin-sync.js';
-import {createPersonalProjectRegistrations} from './personal-project-sync.js';
 import {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
+import {createPersonalEnablementRegistration} from './personal-enablement-sync.js';
 import {createAcceptanceSyncRegistration,createProjectApprovalSyncRegistration,createProjectGuidanceSyncRegistration} from './personal-project-approval-sync.js';
 import { personalConfigRegistrations } from './personal-config-sync.js';
 
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
-export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void)=>Promise<readonly SyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
+export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void)=>Promise<readonly LocalSyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
   const endpoint = cloudServiceEndpoint();
   if(!endpoint)return null;
   const check=()=>{lease.assertCurrent();assertActive();};
-  let children:readonly SyncRegistration[]=[],discovered:readonly (SyncRegistration & { settingsRevision?(): string | null })[]=[];
+  let children:readonly SyncRegistration[]=[],discovered:readonly LocalSyncRegistration[]=[];
   const hasPluginReference=(projectId:string,reference:{owner:string;collectionId?:string;assetId:string;version?:number})=>{
     check();
     const manifestId=(builtinPluginByProjectKey(reference.owner)??hostSurfaceByProjectKey(reference.owner))?.manifest.plugin_uuid??reference.owner;
@@ -40,12 +41,13 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   const hasArtifact=(projectId:string,id:string,version?:number)=>artifacts.hasReference(projectId,{owner:'artifacts',assetId:id,version});
   const hasReference=(projectId:string,reference:Parameters<typeof hasPluginReference>[1])=>reference.owner==='artifacts'
     ? hasArtifact(projectId,reference.assetId,reference.version) : hasPluginReference(projectId,reference);
-  const plugins=createPersonalPluginRegistrations(home,space.spaceId,lease.userId,check,withCatalog,hasArtifact,hasReference);
+  const plugins=createPersonalPluginRegistrations(home,space.spaceId,lease.userId,check);
   plugins.push(createPersonalCharacterRegistration(home,space.spaceId,lease.userId,check));
   for(const plugin of plugins)await plugin.refresh();
   const catalog=createPersonalCatalogRegistration(home,space.spaceId,lease.userId,check,withCatalog,lifecycleService?{service:lifecycleService,refreshChildren:async()=>{for(const child of [...children,...discovered]){await child.refresh();check();}},assertChildrenSettled:projectId=>assertProjectSyncChildren([...children,...discovered],projectId,check)}:undefined);await catalog.refresh();
-  const projectPlugins=createPersonalProjectRegistrations(home,space.spaceId,lease.userId,check,withCatalog,readCatalog);
-  for(const plugin of projectPlugins)await plugin.refresh();
+  // V4: which plugins each partition (personal included) has on is its own kind, applied only from the person's own records.
+  const enablement=createPersonalEnablementRegistration(home,space.spaceId,lease.userId,check,withCatalog);
+  await enablement.refresh();
   let service: LocalPersonalSync;
   const approvals=createProjectApprovalSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy());
   await approvals.refresh();
@@ -61,14 +63,16 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   for (const registration of configuration) await registration.refresh();
   const projectConfiguration = new Set(PLATFORM_SYNC_COLLECTIONS
     .filter(row => row.owner === 'surfaces' || row.owner === 'home-layouts' || row.owner === 'attention').map(row => syncNamespace(row.selection)));
-  children = [approvals, guidance, acceptance, ...projectPlugins, ...versions, ...plugins,
+  // Enablement is partition metadata beside the catalog record, not content inside the partition: a recycle keeps its rows and holds its
+  // records until restore (canUpload), so a received recycle hides nothing unsynced and never waits on it.
+  children = [approvals, guidance, acceptance, ...versions, ...plugins,
     ...configuration.filter(row => projectConfiguration.has(syncNamespace(row.selection)))];
   const runtimeAuthority=personalRuntimeSyncAuthority({home,spaceId:space.spaceId,authorize:check,policy:()=>service.policy(),withCatalog,readCatalog,hasArtifact,hasReference});
   const tagGroup = (registration: SyncRegistration): SyncRegistration => ({
     ...registration,
     group: isPlatformSyncSelection(registration.selection) ? 'platform' : 'plugin',
   });
-  const staticRegistrations = [{ ...catalog, restoreTier: 'catalog' as const }, approvals, guidance, acceptance, ...projectPlugins, ...versions, ...plugins, ...configuration].map(tagGroup);
+  const staticRegistrations = [{ ...catalog, restoreTier: 'catalog' as const }, enablement, approvals, guidance, acceptance, ...versions, ...plugins, ...configuration].map(tagGroup);
   const platformConfiguration = new Set(configuration.map(row => syncNamespace(row.selection)));
   service = new LocalPersonalSync({
     home,
@@ -86,9 +90,10 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
           },
         }
       : {}),
-  }, { home, readCatalog, check, generation: discover?.generation, projectJournals: new Set([catalog, approvals, guidance, acceptance, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
+  }, { home, readCatalog, check, generation: discover?.generation, projectJournals: new Set([catalog, enablement, approvals, guidance, acceptance, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
+    pluginWords: ns => discovered.find(row => syncNamespace(row.selection) === ns)?.readLocalePacks?.() ?? null,
     ownerRevision: ns => {
-      const row: (SyncRegistration & { settingsRevision?(): string | null }) | undefined =
+      const row: LocalSyncRegistration | undefined =
         [...staticRegistrations, ...discovered].find(row => syncNamespace(row.selection) === ns);
       return row?.settingsRevision?.() ?? null;
     },

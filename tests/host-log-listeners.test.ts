@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import test from "node:test";
 import { defineSubjectContextAction, defineWorkEventsAction, subjectContext, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { AssistantService, AssistantStore, ComputerDesk, ComputerRecords, ComputerSettings, LocalHost, assistantRoundActions, captureHostLog,
@@ -110,7 +111,7 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   // Fail only the accepted Send's material link, leaving its real runtime, receipt and round intact.
   const assistant = await openTestHome(t);
   const system = ensureSystemAgentService(assistant.host, assistant.home); await system.ready;
-  const assistantStore = assistantServiceFor({ localHost: assistant.host, homeDirectory: assistant.home, agentHost: system.agentHost,
+  const assistantStore = assistantServiceFor({ localHost: assistant.host, homeDirectory: assistant.home, projectReference: testProjectReference(assistant.host, assistant.home), agentHost: system.agentHost,
     agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] }).store;
   await connectorAssistantModel(t, assistant.home, () => "已收到。", undefined, assistant.host.configurePersonalPlanning(assistant.home, withMolisWorkProjectCatalog));
   const link = assistantStore.relations.link.bind(assistantStore.relations);
@@ -146,7 +147,7 @@ test("RAC-1112 W5-13-14 settling a job's cards: a card changed meanwhile is expe
   const step = { node_id: "job-1", title: "导出", job: { ended: "done" } };
   const graphs = { read: async () => [step], onJobEnded: () => () => undefined, follow: async () => ({ node_id: "job-1" }) };
   const host = { adapter: () => ({ collaboration: { boards: graphs } }) };
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: noRounds }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: noRounds }, "web-user");
   t.after(() => service.continuations.close());
   let cards = 0;
   // Each case its own work, so only its own card waits on the job.
@@ -182,7 +183,7 @@ test("RAC-1114 W5-13-16 a background look that keeps failing (a source of new ma
     handlers: [{ ...notes, handle: (_caller: unknown, input: unknown) => subjectContext({ subject: { kind: "note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "笔记", content: "笔记",
       attached_to: [{ kind: "goal", id: "g1" }] }) }] });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw failure("fixture.runtime_down"); }, authority: noRounds,
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw failure("fixture.runtime_down"); }, authority: noRounds,
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }) }, "web-user");
   t.after(() => service.continuations.close());
   const work = store.create({ actor_id: "web-user", title: "整理", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });

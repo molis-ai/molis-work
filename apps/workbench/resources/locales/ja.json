@@ -4,6 +4,7 @@
   "locale": "ja",
   "messages": {
     "common.plugin-manifest.unknown-agent-field": "このフィールドはエージェントの設定に反映されません。使う予定の項目なら、フィールド名を確認してください。",
+    "common.plugin-manifest.unknown-top-level-field": "プラグインのマニフェストの最上位に未定義のフィールドがあります：{field}。",
     "common.plugin-manifest.unknown-field": "このフィールドは認識されないため無視されます。使う予定の項目なら、フィールド名を確認してください。",
     "common.plugin-manifest.unknown-sync-field": "このフィールドは同期の設定に反映されません。使う予定の項目なら、フィールド名を確認してください。",
     "common.plugin-refresh.query-invalidates": "クエリが成功しても自動更新は行われません。データを変更するコマンドに invalidates を指定できます。",
@@ -8885,10 +8886,8 @@
     "workbench.permission-words.read-pages-on-this-computer": "このコンピューター上のページを読む",
     "workbench.permission-words.read-imported-files-again": "インポートした元のファイルを再度読む",
     "workbench.permission-words.have-ai-work-for-it": "AI に作業させる",
-    "workbench.permission-words.schedule-things": "指定した時刻に行う作業を予約",
     "workbench.permission-words.use-git": "プロジェクトのフォルダで Git を使います",
     "workbench.permission-words.meaning-vcs-run": "プロジェクトのフォルダで git と gh を実行し、変更の確認・保存・コミットを行います",
-    "workbench.permission-words.see-scheduled-things": "予約した作業を確認",
     "workbench.permission-words.send-you-notifications": "通知を送る",
     "workbench.permission-words.see-installed-plugins": "インストール済みのプラグインを確認",
     "workbench.permission-words.read-folders-you-choose": "選んだフォルダーを読む",

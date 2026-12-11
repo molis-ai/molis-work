@@ -80,6 +80,8 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 **`pack` 查全部语言，`dev` 查这次用的。** `pack` 用同一套规则查全部声明语言（`packages/plugin-runtime/src/locale-packs.ts`，规则本身在 SDK 的 `parseLocalePack`、`inspectLocaleSet`）。`dev` 只读这次用的语言和默认语言两个文件，用同一套规则查：单个文件坏了（不是合法 JSON、有那五个字符、`owner` 或 `locale` 不符），或者这两种语言之间参数不一样、默认语言缺这次语言有的键，都拒绝运行（`plugin.package_invalid`）；没用到的语言它不读，全部语言的检查看 `pack`；这次的语言少几个键不挡运行，那几处显示默认语言的字。
 
+清单顶层只能写 `PluginManifest` 定义的字段。打包或安装遇到其他字段时返回 `plugin.manifest_invalid`，`details.field` 指出字段名。
+
 **`pack` 的检查结果怎么读：**
 
 - 失败（退出码 1，`{"packed":false,"code":"plugin.package_invalid","message":…}`）：声明的文件缺失；`owner` 不是 `plugin_id`、`locale` 和文件名不同；键的形状不对或不以 `plugin_id` 最后一段开头；文字里有 `<`、`>`、`&`、`"`、`'`；占位符不合规或写了旧的 `{count|a|b}`；默认语言缺别的语言有的键；参数和默认语言不一样（问题记在非默认语言的文件上，`message` 写出两个文件各用什么参数、哪个是默认语言；写错的可能是任何一边，代码里 `t` 传的参数名以默认语言为准）。`message` 逐条写文件、位置（含行列）、原因和改法。

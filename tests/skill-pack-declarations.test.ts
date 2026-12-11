@@ -97,22 +97,25 @@ test("FSS-53 SKC-03 content language files must match the signed package declara
 });
 
 test("SKC-01: a key outside the content plugin's list is refused by name, whatever else is right", () => {
-  for (const [key, value] of [["actions", []], ["routes", []], ["agent", { roles: [], prompts: [] }], ["databases", {}], ["always_on", true], ["sync", {}], ["read_groups", []]] as const) {
+  for (const [key, value] of [["actions", []], ["routes", []], ["agent", { roles: [], prompts: [] }], ["databases", {}], ["sync", {}], ["read_groups", []]] as const) {
     const problems = refused(() => parsePluginManifest(contentManifest({ [key]: value })));
     assert.deepEqual(reasons(problems), [`只有声明的插件不能写 "${key}"`], key);
   }
+  assert.throws(() => parsePluginManifest(contentManifest({ always_on: true })), {
+    code: "plugin.manifest_invalid", details: { reason: "unknown_field", field: "always_on" },
+  });
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], views: [] } })))), ["只有声明的插件不能写 ui 下的 \"views\""]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ artifacts: { produces: [], consumes: [], links: [] } })))), ["只有声明的插件不能写 artifacts 下的 \"links\""]);
 });
 
 test("SKC-01: a key the author wrote is quoted and cut short in the reason, and a long list ends with how many more there are", () => {
   // A control character reads as written, and a key past 200 units is cut, so the preview never shows unbounded outside text.
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ "a\nb": 1 })))), ["只有声明的插件不能写 \"a\\nb\""]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ["k".repeat(300)]: 1 })))), [`只有声明的插件不能写 "${"k".repeat(200)}…"`]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], "a\nb": 1 } })))), ["只有声明的插件不能写 ui 下的 \"a\\nb\""]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], ["k".repeat(300)]: 1 } })))), [`只有声明的插件不能写 ui 下的 "${"k".repeat(200)}…"`]);
   const many = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`extra_${index}`, 1]));
-  const problems = refused(() => parsePluginManifest(contentManifest(many)));
+  const problems = refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], ...many } })));
   assert.equal(problems.length, 31);
-  assert.deepEqual(problems[0], { reason: "只有声明的插件不能写 \"extra_0\"" });
+  assert.deepEqual(problems[0], { reason: "只有声明的插件不能写 ui 下的 \"extra_0\"" });
   assert.deepEqual(problems[30], { reason: "另有 10 项" });
 });
 

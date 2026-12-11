@@ -550,13 +550,18 @@ function countingRuntime(repository = new MemoryPluginRuntimeRepository()) {
 // start runs it again.
 test("RAC-1193 stopping a crashed or never-started install records disabled, keeps its crash code and recovery count, and start runs it again", async t => {
   for (const crashed of [true, false]) await t.test(crashed ? "crashed" : "never started", async () => {
-    const { repository, executor, seen, runtime } = countingRuntime(), definition = probe("1.0.0");
+    const { repository, executor, seen, runtime } = countingRuntime(), options = { failStart: false };
+    const definition = probe("1.0.0", options);
     const id = runtime.install({ definition, deployment: "local", grants: [] }).install.install_id;
-    // One recovery on the way, so the count the stop has to keep is 1, not the 0 every install starts from.
-    if (crashed) { await runtime.start(id); await runtime.reportCrash(id); await runtime.recover(id); await runtime.reportCrash(id); }
+    if (crashed) {
+      await runtime.start(id); await runtime.reportCrash(id);
+      options.failStart = true;
+      await assert.rejects(runtime.recover(id), { code: "plugin.executor_failed" });
+      options.failStart = false;
+    }
     const before = runtime.get(id), stops = seen.stops;
     assert.equal(before.state, crashed ? "crashed" : "installed");
-    assert.deepEqual([before.last_error_code, before.recovery_count], crashed ? ["plugin.process_crashed", 1] : [null, 0]);
+    assert.deepEqual([before.last_error_code, before.recovery_count], crashed ? ["plugin.executor_failed", 1] : [null, 0]);
 
     const receipt = await runtime.stop(id);
     assert.equal(receipt.replayed, false);
@@ -569,7 +574,7 @@ test("RAC-1193 stopping a crashed or never-started install records disabled, kee
     restarted.register(definition);
     assert.deepEqual(kept(restarted.get(id)), ["disabled", before.last_error_code, before.recovery_count], "the switch-off outlives the Runtime");
     assert.equal((await restarted.start(id)).install.state, "running");
-    // Current behaviour pinned here: start leaves the recovery count alone; only install, a version switch and a quarantine release reset it.
+    // An ordinary start preserves the diagnostics from before the switch-off.
     assert.equal(restarted.get(id).recovery_count, before.recovery_count);
     await restarted.stop(id);
   });
@@ -580,7 +585,7 @@ test("RAC-1193 stopping a crashed or never-started install records disabled, kee
 // turns a never-started install into the person's choice. An uninstalled install has nothing to stop. And a running install whose
 // stop hook fails is still recorded crashed.
 test("RAC-1194 a stop still refuses a quarantined or uninstalled install and a preserve_enabled stop of a crashed or never-started one; a failing stop hook still records crashed", async () => {
-  const { seen, runtime } = countingRuntime();
+  const { repository, seen, runtime } = countingRuntime();
   const id = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
   const refused = async (options?: { preserve_enabled: true }) => {
     const before = runtime.get(id), stops = seen.stops;
@@ -595,8 +600,7 @@ test("RAC-1194 a stop still refuses a quarantined or uninstalled install and a p
   await refused({ preserve_enabled: true });
   assert.equal(runtime.get(id).state, "crashed");
 
-  for (let n = 0; n < 3; n++) { await runtime.recover(id); await runtime.reportCrash(id); }
-  assert.equal(await code(runtime.recover(id)), "plugin.quarantined");
+  repository.save({ ...runtime.get(id), state: "quarantined" });
   await refused();
   await refused({ preserve_enabled: true });
   assert.equal(runtime.get(id).state, "quarantined");

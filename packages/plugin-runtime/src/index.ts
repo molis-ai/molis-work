@@ -491,15 +491,6 @@ export class PluginRuntime implements PluginRuntimeApi {
     const current = requireInstall(this.repository, installId);
     assertRecoverableState(current, releaseQuarantine);
     const maxAttempts = this.options.maxRecoveryAttempts ?? 3;
-    if (!releaseQuarantine && current.recovery_count >= maxAttempts) {
-      const quarantined = {
-        ...current,
-        state: "quarantined" as const,
-        updated_at: this.now(),
-      };
-      this.repository.save(quarantined);
-      throw pluginErrors.quarantined("Plugin 多次恢复失败，已隔离");
-    }
     const definition = requireDefinition(this.definitions, current);
     assertPresentationAdmitted(definition.manifest, this.options.assertPresentation, { retained: current });
     assertStartable(definition.manifest, current);
@@ -510,7 +501,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (releaseQuarantine) this.repository.save({ ...current, state: "crashed", updated_at: this.now() });
       const handle = declaresOnly(definition.manifest) ? undefined : await outsidePluginAction(() => this.executor.start(definition, this.activateContext(current, definition)));
       if (handle) await this.redeem(definition, current, handle.contribution, handle.actor_id);
-      const updated = startedInstall(current, this.now(), releaseQuarantine ? 0 : recoveryCount);
+      const updated = startedInstall(current, this.now(), 0);
       this.repository.save(updated);
       if (handle) this.contributions.set(installId, handle.contribution, definition.manifest);
       return this.receipt("recover", updated, false);

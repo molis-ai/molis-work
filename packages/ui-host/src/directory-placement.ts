@@ -10,12 +10,16 @@ export interface PlacedDirectoryView {
 
 export type DirectoryRegistry = UiViewRegistry<PluginDirectoryEntry>;
 
+export function directoryEntryEnabled(entry: PluginDirectoryEntry, active: ReadonlySet<string>): boolean {
+  return active.has(entry.id) || (!entry.chosen && !entry.home);
+}
+
 /**
  * Project-installed views follow their running instance. Catalog plugins and external Home views follow partition membership.
  */
 export function directoryRegistry(directory: PluginDirectory, enabled: readonly string[]): DirectoryRegistry {
   const active = new Set(enabled);
-  return new UiViewRegistry(directory.map(entry => ({ manifest: entry, enabled: active.has(entry.id) || (!entry.chosen && !entry.home) })));
+  return new UiViewRegistry(directory.map(entry => ({ manifest: entry, enabled: directoryEntryEnabled(entry, active) })));
 }
 
 /**

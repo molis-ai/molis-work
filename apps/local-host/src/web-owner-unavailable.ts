@@ -6,7 +6,6 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { WebRequestContext } from "./web-route-table.js";
 import { htmlLang, readText } from "./web-locale.js";
-import { matchPageRoute } from "./page-routes.js";
 import { sendLocalWebJson } from "./web-http.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
@@ -20,8 +19,6 @@ export function projectPluginMembershipForPage(catalog: MolisWorkProjectCatalog,
     return { ...catalog.storedProjectPluginMembership(projectId), unavailable: uiText.text("workbench.home-plugin-recovery.home-plugin-store-unavailable") };
   }
 }
-
-const PAGE = /^\/(?:settings|capabilities|planning|assistant|side)(?:\/|$)/u;
 
 const BLOCK_TEXT = { projects: "workbench.owner-unavailable.block.projects", shelf: "workbench.owner-unavailable.block.shelf", home: "workbench.owner-unavailable.block.home" } as const;
 
@@ -60,7 +57,8 @@ export async function withOwnerUnavailablePage(context: WebRequestContext, proje
       sendLocalWebJson(response, failure.status, failure.body);
       return;
     }
-    if (matchPageRoute(url) === null && !PAGE.test(url.pathname)) throw error;
+    // The unavailable ledger may be the only record of which plugin serves this project URL.
+    if (!projectId && url.pathname !== "/" && !/^\/(?:settings|capabilities|planning|assistant|side)(?:\/|$)/u.test(url.pathname)) throw error;
     const selectedId = projectId ?? url.searchParams.get("project");
     const prefix = projectId ? `/projects/${encodeURIComponent(projectId)}` : "", reloadHref = prefix + url.pathname + url.search;
     // The project's name and saved plugins come from the catalog; when the catalog is the store refused, there is nothing to read them from.

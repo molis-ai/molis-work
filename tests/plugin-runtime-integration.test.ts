@@ -161,13 +161,15 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       assert.equal(initialSignal.adapter.plugin_id, githubIntegrationManifest.plugin_uuid);
       assert.equal(initialSignal.provenance.provider_plugin_id, githubIntegrationManifest.plugin_uuid);
 
-      await runtime.reportCrash(installId, "provider_process_crashed");
-      assert.equal(runtime.get(installId).state, "crashed");
-      assert.equal(runtime.get(installId).last_error_code, "plugin.process_crashed", "J1A-02: a non-owner crash marker uses the Runtime fallback");
-      assert.equal(runtime.contribution(installId), null);
-      await runtime.recover(installId);
-      assert.equal(runtime.get(installId).state, "running");
-      assert.equal(runtime.get(installId).recovery_count, 1);
+      for (let restart = 0; restart < 5; restart++) {
+        await runtime.reportCrash(installId, "provider_process_crashed");
+        assert.equal(runtime.get(installId).state, "crashed");
+        assert.equal(runtime.get(installId).last_error_code, "plugin.process_crashed", "J1A-02: a non-owner crash marker uses the Runtime fallback");
+        assert.equal(runtime.contribution(installId), null);
+        await runtime.recover(installId);
+        assert.equal(runtime.get(installId).state, "running");
+        assert.equal(runtime.get(installId).recovery_count, 0);
+      }
 
       const recoveredContribution = runtime.contribution(installId);
       assert.equal(recoveredContribution?.kind, "integration");

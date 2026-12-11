@@ -234,8 +234,8 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     assert.deepEqual(runtime.get(installed.install_id).grants, installed.grants);
     failStart = true;
     await runtime.reportCrash(installed.install_id);
-    await assert.rejects(runtime.recover(installed.install_id), { code: "plugin.executor_failed" });
-    await assert.rejects(runtime.recover(installed.install_id), { code: "plugin.quarantined" });
+    for (const code of ["plugin.executor_failed", "plugin.executor_failed", "plugin.quarantined"])
+      await assert.rejects(runtime.recover(installed.install_id), { code });
     assert.equal(runtime.get(installed.install_id).state, "quarantined");
     await assert.rejects(runtime.recover(installed.install_id), /只有 crashed/);
     await assert.rejects(runtime.recover(installed.install_id, { release_quarantine: true }), /已隔离/);
@@ -249,7 +249,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "4");
     await runtime.reportCrash(installed.install_id);
     await runtime.recover(installed.install_id);
-    assert.equal(runtime.get(installed.install_id).recovery_count, 1);
+    assert.equal(runtime.get(installed.install_id).recovery_count, 0);
     await runtime.stop(installed.install_id);
     assert.deepEqual(ui.list(), []);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }

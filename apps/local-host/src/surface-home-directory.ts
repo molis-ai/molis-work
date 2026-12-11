@@ -20,7 +20,7 @@ import { availableProjectPluginIds, PLATFORM_PLUGIN_REGISTRATIONS } from "./plug
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { currentProjectPluginState, projectPluginPlatform } from "./project-plugins.js";
-import { projectHomeRailOrder, projectHomeStageLocation, runtimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
+import { captureRuntimeStageOwner, projectHomeRailOrder, projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
 
 export type SurfaceHomeCatalogReader = <Result>(operation: (catalog: MolisWorkProjectCatalog) => Result) => Result | undefined;
 
@@ -31,8 +31,7 @@ interface DirectoryPorts {
   readonly readCatalog: SurfaceHomeCatalogReader;
 }
 
-type Route = { view_id: string; shell: string; surface: string } &
-  ({ kind: "native"; owner: RuntimeStageOwner } | { kind: "package" });
+type Route = { view_id: string; shell: string; surface: string; kind: "native" | "package"; owner: RuntimeStageOwner };
 
 export interface HomeDirectoryEntry {
   readonly record: PluginInstanceRecord;
@@ -76,35 +75,23 @@ function homeMembership(ports: DirectoryPorts) {
   return membership;
 }
 
-function nativeRoute(owner: RuntimeStageOwner, manifest: PluginManifest): Route | undefined {
-  const stage = projectHomeStageLocation(manifest, owner.view);
-  return stage ? { kind: "native", ...stage, shell: owner.entry.project_plugin_id, owner } : undefined;
+function homeRoute(owner: RuntimeStageOwner): Route | undefined {
+  const stage = projectHomeStageLocation(owner.entry.manifest, owner.view);
+  return stage ? { kind: owner.packaged ? "package" : "native", ...stage, shell: owner.entry.project_plugin_id, owner } : undefined;
 }
 
 function formsFor(record: PluginInstanceRecord, scope: SurfaceInstallationRef["scope"], manifest: PluginManifest | undefined,
   stage: Route | undefined) {
-  const forms = (manifest?.presentation?.overview?.start ?? []).flatMap(declaration => {
+  return (manifest?.presentation?.overview?.start ?? []).flatMap(declaration => {
     // The form a starting point opens is its action's own (contract-design §2.4): the overview names the action, the intake says how it starts.
-    const intake = manifest?.actions?.find(item => item.capability_id === declaration.capability_id)?.action.intake;
+    const target = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.action.scope === scope);
+    const intake = target?.action.intake;
     const open = intake && "start" in intake ? intake.start?.open : undefined;
-    if (!open || !stage || stage.view_id !== open.view_id) return [];
-    let action: ExactActionReference | undefined;
-    if (stage.kind !== "package" && stage.owner.view.descriptor.surfaces?.some(surface => surface.surface_id === open.panel
-      && surface.target_slot_id === "workbench.overlay" && surface.format === "declarative-html")) {
-      const target = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.action.scope === scope);
-      if (target) action = { capability_id: target.capability_id, 
-        provider_id: resolveActionProviderId(record) };
-    }
-    return action ? [{ ...open, action }] : [];
+    if (!target || !open || !stage || stage.view_id !== open.view_id || !stage.owner.view.descriptor.surfaces?.some(surface =>
+      surface.surface_id === open.panel && surface.target_slot_id === "workbench.overlay" && surface.format === "declarative-html")) return [];
+    const action: ExactActionReference = { capability_id: target.capability_id, provider_id: resolveActionProviderId(record) };
+    return [{ ...open, action }];
   });
-  return forms;
-}
-
-function projectPackageRoute(record: PluginInstanceRecord, manifest: PluginManifest, installed: ReturnType<typeof currentInstalledPluginHost>): Route | undefined {
-  if (record.state !== "running" || installed?.recoveryErrors.has(record.plugin_id)) return undefined;
-  const release = installed?.releaseFor(record.plugin_id), stage = projectHomeStageLocation(manifest);
-  if (!stage || !installedStageReleaseMatches(record, release, manifest)) return undefined;
-  return { kind: "package", ...stage, shell: installedStageSurface(release) };
 }
 
 /** The generation of a card drawn from the build's Manifest for a built-in plugin that never ran in this partition: no installation stands behind it. */
@@ -156,11 +143,11 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const platform = packaged ? installed?.platformFor(id) : project && projectPluginPlatform(project, id);
     const activation = platform?.supervisor.state(id);
     const active = record.state === "running" && activation?.status === "running" && activation.install_id === record.install_id && !!exact;
-    const owner = active && stage && !packaged ? runtimeStageOwner(project ?? {}, stage).owner : undefined;
-    const route = active && exact ? packaged
-      ? projectPackageRoute(record, exact, installed)
-      : owner && owner.scope === scope && sameInstalledRelease(owner.installation, record) ? nativeRoute(owner, exact) : undefined
-      : undefined;
+    const release = packaged ? installed?.releaseFor(id) : undefined;
+    const readable = !packaged || (!installed?.recoveryErrors.has(id) && installedStageReleaseMatches(record, release, exact));
+    const owner = active && exact && readable
+      ? captureRuntimeStageOwner(platform, scope, { project_plugin_id: release ? installedStageSurface(release) : key, manifest: exact }) : undefined;
+    const route = owner && sameInstalledRelease(owner.installation, record) ? homeRoute(owner) : undefined;
     const forms = formsFor(record, scope, exact, route);
     // The member revision read in this same Catalog sample goes into the card and back, unchanged, to the setter.
     const enable = removed ? { kind: "project_membership" as const, action: MEMBERSHIP_ENABLE, expected_revision: membership.revision }
@@ -193,7 +180,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
 
 const facts = (entries: readonly HomeDirectoryEntry[]) => JSON.stringify(entries.map(({ plugin, route }) =>
   [plugin.plugin_id, plugin.scope, plugin.install_id, plugin.revision, plugin.state, plugin.home, route?.shell, route?.surface,
-    route?.kind === "native" ? route.owner.producer : undefined]));
+    route?.owner.producer]));
 
 export function surfaceHomeDirectory(ports: DirectoryPorts) {
   const entries = sample(ports), original = facts(entries);
@@ -211,6 +198,6 @@ export function surfaceHomeDirectory(ports: DirectoryPorts) {
       throw new ActionError("actions.provider_changed", "首页的插件目录已变化，请重新读取");
     sampledIn = turn;
     sampledGeneration = generation;
-    for (const { route } of entries) if (route?.kind === "native") route.owner.assertCurrent();
+    for (const { route } of entries) route?.owner.assertCurrent();
   } };
 }

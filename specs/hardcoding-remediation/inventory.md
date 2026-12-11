@@ -197,7 +197,7 @@ A2#38～41 的用户裁定和落实情况见[输入上限待办](../backlog/BL-d
 | 24 | `apps/workbench/src/settings-connectors.ts:40-59` | 连接器分组手写，特判 `model-api`、`mcp-bearer` | — | E7 | 已合 #3013（E7） |
 | 25 | `memory-sources.ts:49,126`、`assistant-memory-tools.ts:92`、`memory-runtime-policy.ts:42`、`agent-host-composition.ts:158` | `"io.molis.work"` 重复；`appVersion: "0.0.0"` | — | E5 | 已合 #3013（E5） |
 | 26 | `apps/local-host/src/connectors/access.ts:1229-1236`、`plugins/native/cognia/src/ai.ts:28-30` | 私有分词与排序 | 语言缺口 | F5 | 待做 |
-| 27 | `plugins/native/goals/src/fragment-offers.ts:21-27` | 单段计划按标点拆步骤，逗号后够 6 个字符才拆 | 短步骤容易粘在一起，一步里的长句也会被拆散；由模型按 schema 返回 `steps[]` | R3（Goals 插件） | 待做 |
+| 27 | `plugins/native/goals/src/fragment-offers.ts:21-27` | 单段计划按标点拆步骤，逗号后够 6 个字符才拆 | 短步骤容易粘在一起，一步里的长句也会被拆散；由模型按 schema 返回 `steps[]` | R3（Goals 插件） | 在途（#2951 已删标点规则，本分支实现点击拆分后生成待确认提案） |
 | 28 | `plugins/native/coding/src/browser/plans.ts:498` | 规划轮的消息以 `/^\s*\{/` 命中、换行后有左花括号或含代码围栏，就当计划卡处理 | 普通代码示例误进计划卡；按 B3 的结构化计划提案渲染 | B3（编码插件） | 已合 #3013（B3） |
 | 29 | `modules/shelf/src/surface/browser/composer.ts:35`、`modules/shelf/src/settings.ts:286` | 输入框和设置各存一份默认材料类型 `["pdf","markdown","text","website"]` | 只改一处时，界面默认选项和实际保存的类型不同；两处共用置物架的一份默认值 | R5（置物架） | 待做 |
 | 30 | `packages/kernel/src/action-service.ts`、`plugins/native/inbox/src/scene-bindings.ts`、`plugins/native/feed/src/out-rules.ts` | 内核把本次请求读到的实际修订号传给 Inbox 场景绑定和 Feed 规则的保存入口 | 等授权期间若有另一笔写入，本次保存会报冲突，避免用先前的授权覆盖刚改的配置。按 D6 保留这道请求内检查，普通保存仍可使用旧页面 | 内核 / Inbox / Feed | 例外 |

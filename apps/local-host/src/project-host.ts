@@ -331,13 +331,18 @@ export class MolisWorkLocalHost {
               }));
             await registerProviders(this.host.actionRegistry(reference), providers);
             bindProjectNotifications(store.db, reference.project_id, this.actionClient(reference));
+            this.systemFunctions?.openProject(reference.project_id, this.host.actionRegistry(reference));
             return runtime;
           } catch (error) {
+            this.systemFunctions?.closeProject(reference.project_id);
             store.close();
             throw error;
           }
         },
-        close: (runtime, reference) => closeProjectRuntime(runtime, () => options.onRuntimeClose?.(reference)),
+        close: (runtime, reference) => {
+          this.systemFunctions?.closeProject(reference.project_id);
+          return closeProjectRuntime(runtime, () => options.onRuntimeClose?.(reference));
+        },
       },
     });
     if (options.homeDirectory) { this.observation = createHostObservation(options.homeDirectory, hostObservationPorts(options.homeDirectory, this, this.host, () => this.catalogRunner)); this.sessions = createHostSessions(options.homeDirectory, () => this.catalogRunner, () => this.search?.clearProvider(SESSIONS_PROVIDER_ID, null), { clock: options.clock, ...options.sessions }); }
@@ -375,7 +380,7 @@ export class MolisWorkLocalHost {
         for (const [key, rule] of this.subjectOfferRules) {
           if (rule.joined) this.subjectOfferRules.set(key, resolveJoinedRule(home, rule));
         }
-        this.completeSubjectOfferTargets(home, registeredSubjectOffers(this.host.capabilities.descriptors(), home));
+        this.completeSubjectOfferTargets(home, registeredSubjectOffers(this.host.capabilities.descriptors(), home), true);
       } catch (error) { hostLog.warn("functions", "scene_rule_targets_failed", error); }
     });
     // What the Host offers for as long as it runs, registered here and nowhere else: all `system`, none a plugin's (a plugin registers its own through the Plugin Runtime).
@@ -736,15 +741,17 @@ export class MolisWorkLocalHost {
   }
 
   /** Fills in the targets subject-offers rules still lack, once per change in the registered offers or the rules; the changed rules re-register. */
-  private completeSubjectOfferTargets(homeDirectory: string, offers: readonly SubjectOfferSource[]): void {
+  private completeSubjectOfferTargets(homeDirectory: string, offers: readonly SubjectOfferSource[], manifestsChanged = false): void {
     if (!this.subjectOfferRules.size) return;
-    const seen = JSON.stringify([[...this.subjectOfferRules.values()].map(({ rule }) => [rule.function_key, rule.subject_kinds, rule.options]), offers.map(offer => [offer.provider_id, offer.capability_id,
-      (offer.action.subject_offer_choices ?? []).map(choice => choice.offer_id)]).sort()]);
-    if (seen === this.subjectOffersCompleted) return;
+    const seen = JSON.stringify([
+      [...this.subjectOfferRules.values()].map(({ rule }) => [rule.function_key, rule.subject_kinds, rule.options]),
+      offers.map(offer => [offer.project_id, offer.provider_id, offer.capability_id, offer.action.subject_kinds, offer.action.subject_offer_choices]),
+    ]);
+    if (seen === this.subjectOffersCompleted && !manifestsChanged) return;
     try {
-      const changed = completeSceneRuleTargets(homeDirectory, [...this.subjectOfferRules.values()], offers);
+      if (seen !== this.subjectOffersCompleted) completeSceneRuleTargets(homeDirectory, [...this.subjectOfferRules.values()], offers);
       this.subjectOffersCompleted = seen;
-      if (changed.length) this.systemFunctions?.refresh();
+      this.systemFunctions?.refresh(offers);
     } catch (error) { hostLog.warn("functions", "scene_rule_targets_failed", error); }
   }
 

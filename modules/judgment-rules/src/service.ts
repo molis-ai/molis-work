@@ -31,6 +31,8 @@ export interface FunctionsServiceOptions {
   /** The Host resolves this Home's selected TypeSafe credential at execution time. */
   readonly credential: () => string | null;
   readonly provider?: TypeSafeProvider;
+  /** The same effective definition the host offers in this project's action directory. */
+  readonly projectRule?: (record: JudgmentRuleRecord, projectId: string) => JudgmentRuleRecord;
 }
 
 const missingProvider: TypeSafeProvider = {
@@ -44,7 +46,7 @@ export class FunctionsService {
   private readonly credential: () => string | null;
   private readonly provider: TypeSafeProvider;
 
-  constructor(options: FunctionsServiceOptions) {
+  constructor(private readonly options: FunctionsServiceOptions) {
     this.store = openFunctionsStore(options.home);
     this.credential = options.credential;
     this.provider = options.provider ?? missingProvider;
@@ -68,8 +70,9 @@ export class FunctionsService {
   }
 
   /** The record under a function key; null when there is none. */
-  getByKey(functionKey: string): JudgmentRuleRecord | null {
-    return this.store.getByKey(functionKey);
+  getByKey(functionKey: string, projectId?: string): JudgmentRuleRecord | null {
+    const record = this.store.getByKey(functionKey);
+    return record && projectId && this.options.projectRule ? this.options.projectRule(record, projectId) : record;
   }
 
   /** The rules in effect: every saved rule that says what it decides (`isReadyToEvaluate`). */
@@ -81,8 +84,14 @@ export class FunctionsService {
     return this.store.require(id);
   }
 
-  describe(functionKey: string): JudgmentRuleDescribe {
-    const record = this.store.requireByKey(functionKey);
+  private effectiveRule(functionKey: string, projectId?: string): JudgmentRuleRecord {
+    const record = this.getByKey(functionKey, projectId);
+    if (!record || !isReadyToEvaluate(record)) throw functionsErrors.not_found("函数不存在");
+    return record;
+  }
+
+  describe(functionKey: string, projectId?: string): JudgmentRuleDescribe {
+    const record = this.effectiveRule(functionKey, projectId);
     return {
       function_key: record.function_key,
       name: record.name,
@@ -163,7 +172,7 @@ export class FunctionsService {
 
   async invoke(functionKey: string, input: string, context: { config_hash?: string; project_id?: string; signal?: AbortSignal; record_history?: boolean;
     before_evaluate?: (record: JudgmentRuleRecord) => void | Promise<void>; before_result?: (record: JudgmentRuleRecord) => void | Promise<void> } = {}): Promise<JudgmentRuleInvokeResult> {
-    const current = this.store.requireByKey(functionKey);
+    const current = this.effectiveRule(functionKey, context.project_id);
     if (context.config_hash !== undefined && context.config_hash !== current.config_hash) {
       throw functionsErrors.version_conflict("判断规则版本已变化，请重新确认绑定");
     }
@@ -180,7 +189,7 @@ export class FunctionsService {
     await context.before_result?.(current);
     context.signal?.throwIfAborted();
     if (context.record_history !== false) this.store.recordJudgment({
-      function_key: current.function_key,
+      function_key: current.function_key, function_config_hash: current.config_hash,
       subject: { kind: "mcp_invoke", id: current.function_key, ...(context.project_id ? { project_id: context.project_id } : {}) },
       scene_id: null,
       outcome,
@@ -203,7 +212,8 @@ export class FunctionsService {
   }
 
   recordSceneJudgment(input: RecordJudgmentInput): JudgmentRecord {
-    return this.store.recordJudgment(input);
+    const hash = input.function_config_hash ?? this.getByKey(input.function_key, input.subject.project_id)?.config_hash;
+    return this.store.recordJudgment({ ...input, function_config_hash: hash });
   }
 
   actionSceneBinding(sceneId: string, projectId: string) {

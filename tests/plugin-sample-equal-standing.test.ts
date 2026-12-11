@@ -10,8 +10,9 @@ import { HOST_PLUGIN_IDS, pluginInstallActions, withFunctionsService, type Local
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { defineSettingsActions, defineSubjectOffersAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { INBOX_DONE_OPTION_ID } from "@molis-ai/molis-work-plugin-inbox";
-import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { judgmentRecommendationKeys, subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import {
   defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction,
   intakeMaterial, isPlacementRelationPart, isResumeSummaryAction,
@@ -19,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionContextActions, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
@@ -369,17 +370,52 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
 
-test("Home dock judges a newly installed package's items and withdraws its options when disabled", sandboxTimeout, async t => {
-  const home = await openTestHome(t, { host: { functions: { credential: () => "fixture", provider: { async evaluate(_credential, record) {
-    return { primitive: "choice", choice: "revise", noul: null, score: null, legend: null, probabilities: { revise: 1 }, confidence: null, model: record.model };
+test("Home dock judges with the joins enabled in each project, across install and disable", sandboxTimeout, async t => {
+  const evaluations: { keys: string[]; hash: string }[] = [];
+  let duringEvaluation: (() => Promise<void>) | undefined;
+  const home = await openTestHome(t, { host: { functions: { credential: () => "fixture", provider: { async evaluate(_credential, record, content) {
+    assert.equal(record.primitive, "choice");
+    evaluations.push({ keys: record.criteria.map(option => option.key).sort(), hash: record.config_hash });
+    await duringEvaluation?.();
+    const choice = content.includes("Inbox in B") ? INBOX_DONE_OPTION_ID : "revise";
+    return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities: { [choice]: 1 }, confidence: null, model: record.model };
   } } } } });
-  const project = await home.createProject("Home dock joins", ["feed", "inbox"].map(builtinPluginUuid));
-  const client = home.host.actionClient(project.reference);
+  const plugins = ["feed", "inbox"].map(builtinPluginUuid);
+  const project = await home.createProject("Home dock A", plugins);
+  const other = await home.createProject("Home dock B", plugins);
+  const client = home.host.actionClient(project.reference), clientB = home.host.actionClient(other.reference);
+  const personB = await home.host.localPersonContext(other.reference);
   const dock = () => withFunctionsService(home.home, service => service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY))!;
-  await client.invoke(await home.host.localPersonContext(project.reference), { capability_id: "home.judgment.write" }, { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY });
+  const binding = { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY };
+  await client.invoke(await home.host.localPersonContext(project.reference), { capability_id: "home.judgment.write" }, binding);
+  await clientB.invoke(personB, { capability_id: "home.judgment.write" }, binding);
+  const inboxId = await home.host.withProject(other.reference, ({ store, project_id }) => {
+    const source = createLocalFeedSourceService(store.db, project_id).register({ kind: "research_library", repository: "fixture/dock", research_source: "project-joins" }).source;
+    const feed = createLocalFeedApplication(store.db);
+    const item = feed.ingestItem({ source, externalId: "inbox-b", title: "Inbox in B", summary: "Review", body: "Check this item", occurredAt: new Date().toISOString(), attention: false }).item;
+    return attentionEntryKey(feed.ensureInboxEntryForFeedItem(project_id, item.item_id, "manual").entry);
+  });
   const before = dock();
   assert.ok(before.subject_kinds.includes("inbox_entry") && before.scene_map[INBOX_DONE_OPTION_ID]);
   withFunctionsService(home.home, service => service.addSample(before.id, { input: "My saved example" }));
+
+  const inboxKeys = [INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID].sort();
+  const inboxTargets = inboxKeys.map(key => before.scene_map[key]!).sort();
+  const ruleRef = ruleFunctionReference(before);
+  const recommendations = (directory: ActionView[]) => {
+    const matches = directory.filter(view => view.capability_id === ruleRef.capability_id && view.provider.provider_id === ruleRef.provider_id);
+    assert.equal(matches.length, 1);
+    return judgmentRecommendationKeys(matches[0]!)?.sort();
+  };
+  const judgeInbox = async () => {
+    const { judgments } = await clientB.invoke(personB, { capability_id: "home.judgment.evaluate" },
+      { subjects: [{ kind: "inbox_entry", id: inboxId }] }) as { judgments: JudgmentRecord[] };
+    assert.deepEqual(evaluations.at(-1)?.keys, inboxKeys);
+    assert.equal(judgments[0]?.outcome, "ok");
+    assert.deepEqual(judgments[0]?.suggested_behavior_ids, [before.scene_map[INBOX_DONE_OPTION_ID]]);
+    assert.equal(judgments[0]?.function_config_hash, before.config_hash);
+  };
+  await judgeInbox();
 
   const base = `/projects/${project.project_id}/api/plugin-trust`;
   const { preview_id } = await home.web.post<{ preview_id: string }>(base + "/install/preview", { bundle: signedStandingPackage() });
@@ -397,7 +433,29 @@ test("Home dock judges a newly installed package's items and withdraws its optio
   assert.equal(judgments[0]?.outcome, "ok");
   assert.deepEqual(judgments[0]?.suggested_behavior_ids, [expected]);
 
-  await home.web.post(base + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });
+  assert.deepEqual(evaluations.at(-1)?.keys, [...inboxKeys, "keep", "revise"].sort());
+  assert.equal(judgments[0]?.function_config_hash, evaluations.at(-1)?.hash);
+  await judgeInbox();
+  const joinedTargets = [...inboxTargets, expected, joined.scene_map.keep!].sort();
+  assert.deepEqual(recommendations(await client.discover(person)), joinedTargets);
+  const homePerson = await home.host.localPersonContext();
+  assert.deepEqual(recommendations(await home.host.homeActionClient().discover(homePerson)), joinedTargets);
+  assert.deepEqual(recommendations(await clientB.discover(personB)), inboxTargets);
+
+  const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  duringEvaluation = () => { started.resolve(); return resume.promise; };
+  const inFlight = judgeInbox();
+  try {
+    await Promise.race([started.promise, inFlight]);
+    await home.web.post(base + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });
+  } finally {
+    duringEvaluation = undefined;
+    resume.resolve();
+    await inFlight;
+  }
+  assert.deepEqual(recommendations(await client.discover(person)), inboxTargets);
+  assert.deepEqual(recommendations(await clientB.discover(personB)), inboxTargets);
+  await judgeInbox();
   const after = dock();
   assert.deepEqual(after.subject_kinds, before.subject_kinds);
   assert.deepEqual(after.criteria, before.criteria);

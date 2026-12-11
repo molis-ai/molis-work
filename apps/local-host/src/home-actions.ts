@@ -130,10 +130,10 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     action.capability_id === reference.capability_id
     && action.provider.provider_id === reference.provider_id && action.availability.available);
   const record = async (caller: ActionCallContext, state: HomeSubjectState, value: ActionSceneBinding,
-    result: { status: "ok" | "needs_review"; suggested_behavior_ids: string[]; error_code?: string }) => {
+    result: { status: "ok" | "needs_review"; suggested_behavior_ids: string[]; error_code?: string; config_hash?: string }) => {
     const selected = result.status === "ok" ? [...new Set(result.suggested_behavior_ids)] : [];
     if (selected.some(key => !state.offers.some(offer => offer.recommendation_key === key))) {
-      result = { status: "needs_review", suggested_behavior_ids: [], error_code: "actions.recommendation_unavailable" };
+      result = { ...result, status: "needs_review", suggested_behavior_ids: [], error_code: "actions.recommendation_unavailable" };
     }
     const chosen = state.offers.filter(offer => result.status === "ok" && selected.includes(offer.recommendation_key!));
     const usage = await homeDockUsage(services.scenes, caller, value.binding_id);
@@ -153,7 +153,9 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     // Turned off or pointed at another rule: no longer this binding's answer (C-09).
     if (!sameRule(binding(), value)) throw new ActionError("actions.binding_changed", "首页判断规则已停用或换成了别的规则");
     for (const reference of [state.reader, value.function, ...chosen.flatMap(offer => [offer.source, offer.action])]) requireSynchronous(caller.assert_authority_current?.(reference, homeDockScene.permissions), "最终授权检查必须同步完成");
-    const judgment = read(service => service.recordSceneJudgment({ function_key: ruleFunctionKey(value.function) ?? value.function.capability_id,
+    const ruleKey = ruleFunctionKey(value.function);
+    const judgment = read(service => service.recordSceneJudgment({ function_key: ruleKey ?? value.function.capability_id,
+      function_config_hash: ruleKey ? result.config_hash : undefined,
       subject: { kind: state.kind, id: state.id, project_id: projectId }, scene_id: HOME_DOCK_SCENE_ID,
       outcome: result.status, suggested_behavior_ids: result.status === "ok" ? selected : [], error_code: result.error_code ?? null,
       scene_provenance: { binding_id: value.binding_id, binding_revision: value.revision!, function: value.function, subject_revision: state.revision,

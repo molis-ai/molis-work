@@ -194,6 +194,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   }
 
   registerProvider(registration: ActionProviderRegistration): () => void {
+    if (registration.home_only && (registration.provider.kind !== "system" || registration.provider.project_id || registration.scenes?.length)) {
+      throw new ActionError("actions.provider_invalid", "仅 Home 的系统动作可按 Home 单独登记");
+    }
     const problems = inspectActionDeclarations(registration.definitions, registration.scenes);
     // A command may be replaced independently of its unchanged status or review query.
     // Only an actual registered query of this provider and scope supplies either reference.
@@ -229,7 +232,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     const sourceAvailability = (context: ActionCallContext): ActionAvailability => {
       if (!active) return unavailable("actions.stopped", "能力来源已停止");
       if (!context.actor_id) return unavailable("actions.unauthenticated", "缺少可信调用身份");
-      if (provider.project_id && context.project_id !== provider.project_id) return unavailable("actions.scope_mismatch", "能力属于其他项目");
+      if ((registration.home_only && context.project_id) || (provider.project_id && context.project_id !== provider.project_id)) return unavailable("actions.scope_mismatch", "能力属于其他项目");
       const source: ActionAvailability = rememberInDirectoryPass(context, registration, () => registration.availability?.(context) ?? { available: true });
       return source.available ? provider.call_refusal ?? source : source;
     };
@@ -305,6 +308,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
             availabilityAsync: (context, ancestors) => availabilityAsync(context, false, ancestors),
             metadataAvailabilityAsync: (context, ancestors) => availabilityAsync(context, true, ancestors),
           } : {}),
+          homeOnly: registration.home_only,
           synchronous: handler.execution === "sync",
         }));
       }
@@ -1101,7 +1105,7 @@ function roleDependencyAvailability(
 ): ActionAvailability {
   // A provider fills a role when any of its actions of that shape is available; it may offer several.
   const byProvider = new Map<string, Map<number, ReturnType<typeof registry.descriptors>>>();
-  for (const descriptor of registry.descriptors(d => !!d.action && (!d.action_provider?.project_id || d.action_provider.project_id === context.project_id))) {
+  for (const descriptor of registry.descriptors(d => !!d.action && (!d.action_provider?.project_id || d.action_provider.project_id === context.project_id), "offered", context.project_id)) {
     const providerId = descriptor.action_provider?.provider_id;
     if (!providerId) continue;
     roles.forEach((role, index) => {
@@ -1139,7 +1143,7 @@ async function roleDependencyAvailabilityAsync(
   ancestors: ReadonlySet<string>,
 ): Promise<ActionAvailability> {
   const byProvider = new Map<string, Map<number, ReturnType<typeof registry.descriptors>>>();
-  for (const descriptor of registry.descriptors(d => !!d.action && (!d.action_provider?.project_id || d.action_provider.project_id === context.project_id))) {
+  for (const descriptor of registry.descriptors(d => !!d.action && (!d.action_provider?.project_id || d.action_provider.project_id === context.project_id), "offered", context.project_id)) {
     const providerId = descriptor.action_provider?.provider_id;
     if (!providerId) continue;
     roles.forEach((role, index) => {

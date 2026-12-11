@@ -1,3 +1,4 @@
+import type { ImageModelApiFormat, ImageModelTemplate } from "../modules/model-providers.js";
 import type { ConnectorConnectionView } from "../services/connector-host.js";
 
 /** A business slot in this installation's trusted Home connection namespace. */
@@ -17,13 +18,14 @@ export interface PluginImageConnectionState {
 }
 export interface PluginImageGenerationRequest extends PluginImageTarget {
   readonly expected_revision: string;
-  readonly protocol: "openai-images" | "gemini";
+  readonly protocol: ImageModelApiFormat;
   readonly model: string;
   readonly prompt: string;
   readonly size?: string;
   readonly aspect_ratio?: string;
 }
 export interface PluginImageGenerationClient {
+  templates(): readonly ImageModelTemplate[];
   connections(): readonly ConnectorConnectionView[];
   /** Read-only: inspecting an address never pins a connection to it. */
   inspect(target: PluginImageTarget): PluginImageConnectionState;

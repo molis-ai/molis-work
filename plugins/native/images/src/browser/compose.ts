@@ -34,7 +34,7 @@ async function submit(page: ImagesPage): Promise<void> {
   if (connection.available === false) { await needKey(page, connection); return; }
   const currentContext = s.context;
   const body: Record<string, unknown> = { connection_id: connection.id, prompt: el.prompt.value.trim() };
-  if (connection.api_format === "gemini" && el.ratio.value.trim()) body.aspect_ratio = el.ratio.value.trim();
+  if (connection.api_format === "gemini-images" && el.ratio.value.trim()) body.aspect_ratio = el.ratio.value.trim();
   if (connection.api_format === "openai-images" && el.size.value.trim()) body.size = el.size.value.trim();
   const fingerprint = JSON.stringify(body);
   if (!s.pending || s.pending.fingerprint !== fingerprint) s.pending = { request_id: crypto.randomUUID(), fingerprint };

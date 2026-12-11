@@ -114,3 +114,29 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await screenshot("result");
 });
+
+test("the image service picker fills its form from model-provider templates in Japanese", async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, origin, projectId, sessionId, navigate } = browser;
+  const { clientReady, click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, "images");
+  await command("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" }, sessionId);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=ja&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=images`)}` }, sessionId));
+  await browser.waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=images]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "images") await browser.click('[data-plugin-strip] [data-plugin-id="images"]');
+  await clientReady();
+  await click("[data-images-new]");
+  await click("[data-images-connection-empty] [data-images-connections]");
+  await waitFor("document.querySelector('[data-images-dialog]').open");
+  const templates = await evaluate<import("@molis-ai/molis-work-contracts/modules/model-providers").ImageModelTemplate[]>(
+    `(async () => (await (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${imagesManifest.plugin_uuid}/connections`)}, { headers: molisWorkControlHeaders() })).json()).templates)()`);
+  assert.ok(templates.length);
+  for (const template of templates) {
+    await click(`[data-images-preset="${template.template_id}"]`);
+    assert.deepEqual(await evaluate(`[document.querySelector('[data-images-connection-name]').value, document.querySelector('[data-images-connection-url]').value,
+      document.querySelector('[data-images-connection-model]').value, document.querySelector('[data-images-format][aria-pressed=true]').dataset.imagesFormat]`),
+    [template.display_name, template.base_url, template.model, template.api_format]);
+  }
+  await click('[data-images-preset="custom"]');
+  assert.equal(await evaluate("document.querySelector('[data-images-connection-model]').value"), "");
+});

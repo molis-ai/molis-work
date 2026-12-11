@@ -1,3 +1,5 @@
+import { modelRequestShape } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { imageModelTemplates } from "./model-provider-templates.js";
 import { pluginErrors, type PluginDefinition, type PluginImageGenerationClient, type PluginImageGenerationDeclaration, type PluginImageGenerationRequest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginImageGenerationClient, type PluginImageGenerationDispatch, type PluginImageGenerationPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
@@ -75,6 +77,7 @@ function requirePinnedTo(pinned: string | null, baseUrl: string): void {
 /** Connector owner manages bindings; agent-host owns every actual model dispatch. */
 export function createPluginImageGenerationPort(home: string, namespace: string, activation?: PluginStartContext): PluginImageGenerationPort {
   return {
+    templates: imageModelTemplates,
     connections: () => imageConnectionViews(home),
     inspect: target => imageConnectionSnapshot(home, namespace, target),
     bind: (target, connectionId) => withConnectorConnections(home, store => {
@@ -118,8 +121,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
         await beforeDispatch();
         const inference = await resolvePrologueInference(home);
         await beforeDispatch();
-        const endpoint = request.protocol === "openai-images" ? `${target.base_url}/images/generations`
-          : `${target.base_url}/models/${encodeURIComponent(request.model)}:generateContent`;
+        const endpoint = modelRequestShape({ base_url: target.base_url, api_format: request.protocol }, "", request.model).url;
         return inference.generateImages({ protocol: request.protocol, endpoint, model: request.model, prompt: request.prompt,
           ...(request.size ? { size: request.size } : {}), ...(request.aspect_ratio ? { aspect_ratio: request.aspect_ratio } : {}),
           signal: lifetime.signal, beforeDispatch, credential_ref: `image-generation:${target.slot_id}`,

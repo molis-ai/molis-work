@@ -1,3 +1,4 @@
+import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { portableImageBytes } from "./portable-record.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -116,7 +117,7 @@ export class ImagesService {
       const previous = this.options.connections.get(id, true);
       if (input.id !== undefined && !previous) throw imagesErrors.not_found("找不到要修改的生图服务。");
       if (previous?.deleting) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
-      if (input.api_format !== "openai-images" && input.api_format !== "gemini") throw imagesErrors.invalid("请选择受支持的图片 API 协议。");
+      if (!isImageModelApiFormat(input.api_format)) throw imagesErrors.invalid("请选择受支持的图片 API 协议。");
       const now = new Date().toISOString();
       const connection: StoredConnection = { id, name: textField(input.name, "服务名称"), api_format: input.api_format,
         base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: textField(input.model, "模型名称"),
@@ -212,7 +213,7 @@ export class ImagesService {
     const connection = this.options.connections.tryList().find(item => item.id === normalized.connection_id);
     if (!connection) throw imagesErrors.not_found("找不到所选生图服务，请重新选择。");
     if (connection.deleting) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
-    if (connection.api_format === "gemini" && normalized.size || connection.api_format === "openai-images" && normalized.aspect_ratio) {
+    if (connection.api_format === "gemini-images" && normalized.size || connection.api_format === "openai-images" && normalized.aspect_ratio) {
       throw imagesErrors.invalid("尺寸参数与当前 API 协议不匹配，请重新选择尺寸或宽高比。");
     }
     const state = this.options.imageGeneration.inspect({ slot_id: connection.id, base_url: connection.base_url });

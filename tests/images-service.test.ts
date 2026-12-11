@@ -150,7 +150,7 @@ for (const change of ["base_url", "model", "api_format", "delete"] as const) {
     } });
     const client = f.client(), { connection } = await f.connection();
     const { job } = await client.invoke(actions.start, { request_id: `changed-${change}`, connection_id: connection.id, prompt: "还没发出" });
-    const edit = { base_url: { base_url: f.input.base_url.replace(/\/v1$/u, "/v2") }, model: { model: "another-model" }, api_format: { api_format: "gemini" as const } };
+    const edit = { base_url: { base_url: f.input.base_url.replace(/\/v1$/u, "/v2") }, model: { model: "another-model" }, api_format: { api_format: "gemini-images" as const } };
     if (change === "delete") await f.client(null).invoke(actions.deleteConnection, { id: connection.id });
     else await f.client(null).invoke(actions.saveConnection, { ...f.input, id: connection.id, ...edit[change] });
     held.resolve();

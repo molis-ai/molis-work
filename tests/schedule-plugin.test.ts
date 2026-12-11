@@ -333,7 +333,7 @@ test("PWA-149 every round runs the one read-only reader role: project files and 
   assert.deepEqual(scheduleAgentManifest.roles, [{ role_id: SCHEDULE_READER_ROLE, name: "只读执行", execution: "read-only", prompts: ["schedule-base", "schedule-reader"], host_tools: ["read-file", "search"] }]);
   assert.deepEqual(schedulePrompts.map(prompt => prompt.prompt_id), ["schedule-base", "schedule-reader"]);
   const reader = schedulePrompts.find(prompt => prompt.prompt_id === "schedule-reader")!.body;
-  assert.match(reader.split("\n")[0]!, /只读/u, "the round is told it only reads");
+  assert.match(reader.split("\n")[0]!, /read-only round/u, "the round is told it only reads");
   // Batch 02 (N27, N29): a prompt names no action id and no version; the Agent finds what it may read in the catalog.
   for (const prompt of schedulePrompts) {
     assert.doesNotMatch(prompt.body, /\b[a-z][a-z_-]*(?:\.[a-z][a-z_-]*)+\b/u, `${prompt.prompt_id} names no action id`);

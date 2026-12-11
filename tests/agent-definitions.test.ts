@@ -203,7 +203,7 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.equal(changed.body.plan.basis, "judgment");
   assert.equal(credentials.at(-1), "fixture-ui-key");
   assert.equal(asked.length, 2, "an edit in settings takes effect on the next judgment");
-  assert.equal(instructionsOf(asked[1]!, "next"), defaultNext.slice(0, -DEFAULT_JUDGMENT_WORDING.next.length) + revisedNext);
+  assert.equal(instructionsOf(asked[1]!, "next"), `用户在文档里选中了一段内容，想对它做一件事。\n\n${revisedNext}`, "the person's words whole, with the opening in their language");
   assert.equal(instructionsOf(asked[1]!, "surface"), "要不要出面？");
   assert.equal(definitions.prompts.uses(NEXT_KEY).at(0)?.user_revision, saved.user!.revision, "the use says it ran the person's version");
 

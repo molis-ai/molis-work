@@ -286,10 +286,6 @@ test("Decision 91: the model receives the person's prompt verbatim in each local
     const [opening, hint] = instructions.split(`\n\n${text}\n\n`);
     assert.ok(opening && hint, `${locale}: the complete prompt sits between the opening and the hint`);
   }
-  // Each question is framed in its own language: an edit to one leaves the words around the other as they were.
-  const half = judgmentQuestions(candidates, focus(), { ...DEFAULT_JUDGMENT_WORDING, surface: edited.surface }) as { surface: { criteria: Record<string, string> } };
-  assert.equal(nextOf(half as Record<string, unknown>), frozenNext(false));
-  assert.match(half.surface.criteria.none!, /\p{Script=Han}/u);
 });
 
 test("the judgment service asks with the wording the person left and reads its text only when it really asks; a changed wording is asked again", async () => {

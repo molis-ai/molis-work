@@ -1161,7 +1161,7 @@ test("the ending review is told how much of a long reply it was not shown", { ti
   try {
     const sent = await f.service.send({ text: "Save a note saying hi", request_id: "req-00000032" }, {});
     await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    const review = f.requests.find(request => /AI 助理在这一轮结束时/.test(JSON.stringify(request)));
+    const review = f.requests.find(request => /said to the user at the end of this round/.test(JSON.stringify(request)));
     assert.ok(review, "the ending was reviewed");
     const data = JSON.stringify(review.messages);
     assert.match(data, /接入已完成/, "the reply's end is shown");

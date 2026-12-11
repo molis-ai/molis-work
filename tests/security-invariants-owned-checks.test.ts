@@ -228,7 +228,7 @@ test("S-27 assistantConnectionCheckers authorize and read use O(1) discoverOne w
   // #3017 puts personal work in a partition whose background material scan has its own call ID.
   const checkerCall = newCallId();
   let discoverCalls = 0, inspectActionsCalls = 0;
-  const exact = t.mock.method(ActionService.prototype, "discoverOneAsync");
+  const exact = t.mock.method(ActionService.prototype, "lookupOneAsync");
   const origDiscover = ActionService.prototype.discover;
   const origDiscoverAsync = ActionService.prototype.discoverAsync;
   const origInspectActions = LocalHost.prototype.inspectActions;

@@ -23,7 +23,7 @@ export const datasetAggregates:readonly SyncAggregateDefinition[]=[{
 }];
 function base(r:SyncPortableRow){
   for(const k of ['id','title','description','artifact_id'])check(typeof r[k]==='string');
-  check(String(r.id).trim().length>0&&String(r.title).trim().length>0&&['draft','ready'].includes(String(r.status)));
+  check(String(r.id).trim().length>0&&['draft','ready'].includes(String(r.status)));
   for(const k of ['created_at','updated_at'])check(typeof r[k]==='string'&&Number.isFinite(Date.parse(r[k])));
   check(Number.isSafeInteger(r.artifact_version)&&Number(r.artifact_version)>=0&&Boolean(r.artifact_id)===(Number(r.artifact_version)>0));
 }

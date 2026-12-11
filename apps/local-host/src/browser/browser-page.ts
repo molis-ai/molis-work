@@ -16,7 +16,6 @@ export interface BrowserListener {
 
 const MAX_CAPTURE_CHARS = 20_000;
 const DEFAULT_VIEWPORT: BrowserViewport = { width: 1024, height: 720, dpr: 1 };
-const SEARCH_URL = "https://www.bing.com/search?q=";
 
 function inputFailure(error: unknown, method: string): never {
   hostLog.warn("browser", "input_dispatch_failed", error, { method });
@@ -24,12 +23,12 @@ function inputFailure(error: unknown, method: string): never {
 }
 
 /** What the person typed into the address bar → where to go. Only web addresses load; other schemes are refused. */
-export function browserAddress(input: string): { url: string } | { blocked: string } {
+export function browserAddress(input: string): { url: string } | { blocked: string } | { query: string } {
   const text = input.trim();
   if (!text) return { url: "about:blank" };
   if (/^about:blank$/iu.test(text)) return { url: "about:blank" };
   if (/^https?:\/\//iu.test(text)) {
-    try { return { url: new URL(text).href }; } catch { return { url: SEARCH_URL + encodeURIComponent(text) }; }
+    try { return { url: new URL(text).href }; } catch { return { query: text }; }
   }
   const scheme = /^([a-z][a-z0-9+.-]*):(?!\d)/iu.exec(text)?.[1];
   if (scheme && !isLoopbackHostname(scheme)) return { blocked: scheme.toLowerCase() };
@@ -42,7 +41,7 @@ export function browserAddress(input: string): { url: string } | { blocked: stri
       return { url: new URL(`${isLoopbackHostname(hostname) ? "http" : "https"}://${text}`).href };
     } catch { /* fall through to search */ }
   }
-  return { url: SEARCH_URL + encodeURIComponent(text) };
+  return { query: text };
 }
 
 const originOf = (url: string): string => {
@@ -422,10 +421,16 @@ export class BrowserPage {
     this.emit();
   }
 
-  /** Go where the person or Assistant asked; an original caller fence is checked after startup and before changing the destination. */
-  async navigate(input: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ errorText?: string } | void> {
-    requireSynchronous(assertCurrent?.());
+  resolveAddress(input: string) {
     const address = browserAddress(input);
+    return "query" in address ? this.host.search.resolve(address.query) : address;
+  }
+
+  /** Go where the person or Assistant asked; an original caller fence is checked after startup and before changing the destination. */
+  async navigate(input: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ errorText?: string; query?: string } | void> {
+    requireSynchronous(assertCurrent?.());
+    const address = this.resolveAddress(input);
+    if ("query" in address) return address;
     if ("blocked" in address) {
       this.problem = { code: "browser.blocked_scheme", message: `侧栏浏览器只打开网页地址，不打开「${address.blocked}:」这类地址。` };
       this.emit();

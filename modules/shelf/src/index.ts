@@ -14,7 +14,6 @@ export type { ShelfWebsiteCapture } from "./website.js";
 export {
   OCR_LOW_CONFIDENCE,
   OCR_MISSING,
-  ocrLanguages,
   ocrMarkdown,
 } from "./ocr.js";
 export type { ShelfOcrLine } from "./ocr.js";

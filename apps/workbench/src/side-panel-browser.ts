@@ -19,6 +19,10 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
         </label>
         ${tool("sites", uiText.text("workbench.side-panel-browser.what-assistant-may-do-sites"), "shield", ' aria-haspopup="true" aria-expanded="false"')}${tool("give", uiText.text("workbench.side-panel-browser.hand-page-assistant"), "sparkles")}
       </form>
+      <div class="side-browser-search" data-search-picker hidden role="group" aria-labelledby="browser-search-prompt">
+        <strong id="browser-search-prompt">${uiText("workbench.side-panel-browser.choose-engine")}</strong>
+        <div class="side-browser-actions-row" data-search-choices></div>
+      </div>
       <div class="side-browser-sites" data-browser-sites hidden role="dialog" aria-label="${uiText("workbench.side-panel-browser.what-assistant-may-do-sites")}"></div>
       <div class="side-browser-approval" data-browser-approval hidden role="alertdialog" aria-live="assertive" aria-label="${uiText("workbench.side-panel-browser.assistant-asks-confirm")}"></div>
       <div class="side-browser-strip" data-browser-strip hidden></div>
@@ -41,6 +45,8 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
 
 export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
+.side-browser-search{padding:8px;border-bottom:1px solid var(--line)}
+.side-browser-search[hidden]{display:none}
 .side-browser-bar{display:flex;align-items:center;gap:2px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
 .side-browser-tool{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
 .side-browser-tool svg{width:16px;height:16px}
@@ -134,12 +140,20 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   const control=$('[data-browser-control]'),marker=$('[data-browser-marker]'),fileInput=$('[data-browser-file]');
   const esc=${escapeHtml};
   const ctx=canvas.getContext('2d');
-  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,selection='',announced='',announcedUrgent=false,alertHeld=false,queuedAddress='',attached=false,lastMode='person',lastWork=null,reviewTimer=null,reviewing=null,reviewMode=null,reviewRow=null,polled=false;
+  let socket=null,ready=false,state=null,shown=false,panelOpen=false,retry=0,retryTimer=null,pending=null,drawing=false,selection='',announced='',announcedUrgent=false,alertHeld=false,queuedAddress=null,attached=false,lastMode='person',lastWork=null,reviewTimer=null,reviewing=null,reviewMode=null,reviewRow=null,polled=false;
   const routePrefix=document.body.dataset.routePrefix||('/projects/'+encodeURIComponent(projectId));
   const approval=$('[data-browser-approval]'),sitesBox=$('[data-browser-sites]');
   const deciding=new Set();
   let fileChoice=null,sitesRender=0;
   const sendRaw=(message)=>{if(socket&&socket.readyState===1&&ready)socket.send(JSON.stringify(message));};
+  const picker=$('[data-search-picker]');
+  let submittedAddress=null;
+  const navigate=(input,engine)=>{
+    picker.hidden=true;
+    submittedAddress=input;
+    if(ready)sendRaw({type:'navigate',input,search_engine:engine});
+    else queuedAddress={input,engine};
+  };
   const viewport=()=>{const rect=view.getBoundingClientRect();return {width:Math.max(240,Math.floor(rect.width)),height:Math.max(200,Math.floor(rect.height)),dpr:Math.min(2,Math.max(1,devicePixelRatio||1))};};
   const visible=()=>shown&&panelOpen&&document.visibilityState==='visible';
   const connect=()=>{
@@ -153,13 +167,18 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
       let message;try{message=JSON.parse(event.data);}catch{return;}
       if(message.type==='ready'){ready=true;retry=0;attached=false;if(shown)attach();else sendRaw({type:'watch',project_id:projectId});return;}
       if(message.type==='state'){state=message.state;render();follow();return;}
+      if(message.type==='choose-search-engine'&&message.input===submittedAddress){
+        $('[data-search-choices]').innerHTML=message.engines.map(engine=>browserButton('choose-engine',engine.name,'secondary',engine.id)).join('')
+          +browserButton('cancel-search',readText("common.control.cancel"),'ghost');
+        address.value=message.input;picker.hidden=false;picker.querySelector('button')?.focus();return;
+      }
       if(message.type==='copied'){selection=message.text||'';return;}
       if(message.type==='error')say(message.message,true);
     });
     socket.addEventListener('close',()=>{socket=null;ready=false;attached=false;retryTimer=setTimeout(connect,Math.min(15000,500*2**retry++));});
   };
   // Listening starts with the workbench; the browser itself starts only when the tab is first shown.
-  const attach=()=>{if(attached||!ready)return;attached=true;sendRaw({type:'attach',project_id:projectId,viewport:viewport()});sendRaw({type:'visible',visible:visible()});if(queuedAddress){sendRaw({type:'navigate',input:queuedAddress});queuedAddress='';}};
+  const attach=()=>{if(attached||!ready)return;attached=true;sendRaw({type:'attach',project_id:projectId,viewport:viewport()});sendRaw({type:'visible',visible:visible()});if(queuedAddress){navigate(queuedAddress.input,queuedAddress.engine);queuedAddress=null;}};
   const draw=async()=>{
     drawing=true;
     while(pending){
@@ -187,7 +206,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     tool('back').disabled=!state.can_go_back;tool('forward').disabled=!state.can_go_forward;
     tool('reload').hidden=state.loading;tool('stop').hidden=!state.loading;
     tool('give').disabled=!state.url;
-    if(document.activeElement!==address)address.value=state.url||'';
+    if(document.activeElement!==address&&picker.hidden)address.value=state.url||'';
     $('[data-browser-lock]').hidden=!state.secure;$('[data-browser-identity]').hidden=state.secure;
     $('[data-browser-address-field]').title=state.origin?(state.secure?globalThis.t.text("workbench.side-panel-browser.secure-connection")+' · ':globalThis.t.text("workbench.side-panel-browser.connection-not-encrypted")+' · ')+state.origin:'';
     view.setAttribute('aria-label',state.title||state.origin?globalThis.t.text("workbench.side-panel-browser.web-page")+globalThis.t.text("common.punctuation.label-separator")+(state.title||state.origin):globalThis.t.text("workbench.side-panel-browser.web-page"));
@@ -344,7 +363,8 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
   const setSite=(scope,decision)=>molisWorkRequest(sitesUrl,{body:{scope,decision},fallback:globalThis.t.text("workbench.side-panel-browser.not-saved")});
   const post=(path,body)=>molisWorkRequest('/projects/'+encodeURIComponent(projectId)+'/api/browser/'+path,{body:body||{},fallback:globalThis.t.text("workbench.side-panel-browser.that-did-not-finish")});
   const fail=(error)=>say(molisWorkRequest.text(error),true);
-  root.addEventListener('submit',event=>{event.preventDefault();sendRaw({type:'navigate',input:address.value});address.blur();focusPage();});
+  root.addEventListener('submit',event=>{event.preventDefault();navigate(address.value);address.blur();focusPage();});
+  address.addEventListener('input',()=>{picker.hidden=true;submittedAddress=null;});
   address.addEventListener('focus',()=>address.select());
   address.addEventListener('keydown',event=>{if(event.key==='Escape'&&state){address.value=state.url||'';event.stopPropagation();event.preventDefault();focusPage();}});
   root.addEventListener('click',async event=>{
@@ -352,6 +372,8 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     const target=event.target?.nodeType===1?event.target.closest('[data-browser-action],[data-browser-download]'):null;if(!target)return;
     if(target.matches('[data-browser-download]')){seenDownloads.add(target.dataset.browserDownload);setTimeout(()=>{if(state)renderSheet();},0);return;}
     const action=target.dataset.browserAction;
+    if(action==='choose-engine'&&submittedAddress!==null){navigate(submittedAddress,target.dataset.scope);focusPage();return;}
+    if(action==='cancel-search'){picker.hidden=true;submittedAddress=null;address.focus();return;}
     if(action==='back'||action==='forward'){sendRaw({type:'history',delta:action==='back'?-1:1});return;}
     if(action==='reload'){sendRaw({type:'reload'});return;}
     if(action==='stop'){sendRaw({type:'stop'});return;}
@@ -457,7 +479,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     panelOpen=event.detail?.open!==false;
     const now=event.detail?.tab==='browser'&&panelOpen;
     if(now&&!shown){shown=true;connect();attach();}else shown=now&&shown;
-    if(now&&event.detail?.target?.url){if(ready)sendRaw({type:'navigate',input:event.detail.target.url});else queuedAddress=event.detail.target.url;}
+    if(now&&event.detail?.target?.url){navigate(event.detail.target.url);}
     syncVisible();
   });
 })();`.replace(/^[ \t]*\/\/.*\n/gm, "");

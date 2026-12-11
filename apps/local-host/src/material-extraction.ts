@@ -6,16 +6,12 @@ import { extractMaterialText, materialErrors } from "./material-text.js";
 
 const defaults: MaterialLimits = { maxBytes: 25 * 1024 * 1024, maxCharacters: 2_000_000, maxTextBytes: 8_000_000, maxPages: 200 };
 const ceilings: MaterialLimits = { ...defaults, maxBytes: 32 * 1024 * 1024 };
-/** The recognition languages the macOS helper takes (`native/materials/MolisMaterial.swift` keeps the same list). */
-const OCR_LANGUAGES: readonly string[] = ["zh-Hans", "zh-Hant", "en-US", "ja-JP"];
 function checkedLimits(options: MaterialExtractionOptions): MaterialLimits {
   const limits = { ...defaults, ...options.limits };
   for (const [key, value] of Object.entries(limits)) {
     if (!Number.isSafeInteger(value) || value <= 0 || value > ceilings[key as keyof MaterialLimits]) throw materialErrors.invalid_limits("提取容量上限无效");
   }
   if (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0)) throw materialErrors.invalid_limits("提取超时设置无效");
-  if (options.ocrLanguages !== undefined && (!options.ocrLanguages.length || options.ocrLanguages.length > OCR_LANGUAGES.length
-    || options.ocrLanguages.some(language => !OCR_LANGUAGES.includes(language)))) throw materialErrors.invalid_limits("文字识别语言无效");
   return limits;
 }
 function extractPdf(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
@@ -34,9 +30,14 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
     const limits = checkedLimits(options), extension = path.extname(source.file_name).toLowerCase(), type = materialTypeOf(source.file_name);
     if (!source.bytes.length || source.bytes.length > limits.maxBytes) throw materialErrors.invalid_data("文件为空或超过提取容量上限");
     if (type === null) throw materialErrors.unsupported("不支持该材料格式");
-    const normalizedOptions = options.ocrLanguages !== undefined
-      ? { ...options, ocrLanguages: [...new Set(options.ocrLanguages)] }
-      : options;
+    let normalizedOptions = options;
+    if (options.ocrLanguages !== undefined) {
+      try {
+        const tags = options.ocrLanguages;
+        if (!Array.isArray(tags) || !tags.length || tags.some(tag => typeof tag !== "string")) throw new RangeError();
+        normalizedOptions = { ...options, ocrLanguages: Intl.getCanonicalLocales(tags) };
+      } catch { throw materialErrors.invalid_limits("文字识别语言无效"); }
+    }
     const result = type === "html" ? await runMaterialWorker<MaterialExtraction>("material-html-worker.js",
       { kind: "extraction", bytes: new Uint8Array(source.bytes), extension, markdown: options.textFormat === "markdown", limits }, options, "HTML")
       : type === "text" || type === "data" ? extractMaterialText(source.bytes, extension, options.textFormat === "markdown", limits)

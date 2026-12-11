@@ -3,6 +3,7 @@
   "owner": "2c190cf4-acdf-4090-b805-ddfbc6327da3",
   "locale": "en",
   "messages": {
+    "dataset.table.untitled": "Untitled table",
     "dataset.action.delete": "Delete",
     "dataset.action.export-csv": "Export CSV",
     "dataset.action.export-json": "Export JSON",

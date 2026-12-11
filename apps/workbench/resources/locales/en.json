@@ -3,6 +3,8 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "workbench.side-panel-browser.search-engine": "Address-bar search engine",
+    "workbench.side-panel-browser.choose-engine": "Choose a search engine",
     "workbench.score.high": "High",
     "workbench.score.low": "Low",
     "common.plugin-manifest.unknown-agent-field": "The agent ignores this field. Check its name if you intended to use it.",

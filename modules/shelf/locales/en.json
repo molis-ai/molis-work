@@ -3,6 +3,7 @@
   "owner": "system.shelf",
   "locale": "en",
   "messages": {
+    "shelf.recipe.extract-text.choice.auto": "Detect automatically",
     "shelf.directory.name": "Shelf",
     "shelf.directory.summary": "Work on copies of your files and keep the originals intact.",
     "shelf.admit.could-not-add-material": "Could not add material",
@@ -136,9 +137,6 @@
     "shelf.recipe.extract-structure.title": "Extract structure",
     "shelf.recipe.extract-text.choice-hint": "On-device, not sent",
     "shelf.recipe.extract-text.choice-label": "Language",
-    "shelf.recipe.extract-text.choice.en": "English",
-    "shelf.recipe.extract-text.choice.zh": "Chinese",
-    "shelf.recipe.extract-text.choice.zh-en": "Chinese + English",
     "shelf.recipe.extract-text.description": "Extract selectable PDF text on your Mac.",
     "shelf.recipe.extract-text.short-title": "Extract text",
     "shelf.recipe.extract-text.title": "Extract text",

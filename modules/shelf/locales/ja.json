@@ -3,6 +3,7 @@
   "owner": "system.shelf",
   "locale": "ja",
   "messages": {
+    "shelf.recipe.extract-text.choice.auto": "自動検出",
     "shelf.directory.name": "Shelf",
     "shelf.directory.summary": "ファイルをここに置いてコピー上で処理します。元のファイルは変更しません。",
     "shelf.admit.could-not-add-material": "資料を追加できませんでした",
@@ -118,9 +119,6 @@
     "shelf.recipe.extract-structure.title": "構造化情報を抽出",
     "shelf.recipe.extract-text.choice-hint": "ローカルで認識（外部送信なし）",
     "shelf.recipe.extract-text.choice-label": "言語",
-    "shelf.recipe.extract-text.choice.en": "English",
-    "shelf.recipe.extract-text.choice.zh": "中文",
-    "shelf.recipe.extract-text.choice.zh-en": "中英",
     "shelf.recipe.extract-text.description": "PDF 内の選択可能な文字をローカルで抽出します",
     "shelf.recipe.extract-text.short-title": "文字抽出",
     "shelf.recipe.extract-text.title": "文字を抽出",

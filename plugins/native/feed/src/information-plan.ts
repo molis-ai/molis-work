@@ -113,7 +113,7 @@ export function checkedFeedInformationPlan({ message, action }: PlanReply, conte
   if (action?.kind === "draft_pages") {
     const entry_keys = [...new Set(action.entry_keys)];
     const title = action.title.trim(), instructions = action.instructions.trim();
-    if (title && instructions && entry_keys.length && entry_keys.every(key => context.inbox.some(entry => entry.entry_key === key))) {
+    if (instructions && entry_keys.length && entry_keys.every(key => context.inbox.some(entry => entry.entry_key === key))) {
       return { message: uiText.text("feed.information-plan.writing-ready"), action: { kind: "draft_pages", entry_keys, title, instructions }, context: summary };
     }
   }

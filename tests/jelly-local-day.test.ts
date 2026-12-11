@@ -42,7 +42,8 @@ for (const scene of [
   });
 }
 
-test("the calendar week starts on the UI language's first day: Sunday for en-US and ja, Monday for zh-CN", () => {
+test("the calendar week starts on the UI language's first day: Sunday for en-US and ja, Monday for zh-CN", t => {
+  inZone(t, "America/Los_Angeles");
   // 2026-09-30 is a Wednesday.
   for (const [locale, start, first] of [["en-US", "2026-09-27", 7], ["ja", "2026-09-27", 7], ["zh-CN", "2026-09-28", 1]] as const) {
     const restore = installTextForTest({ locale, packs: [] });

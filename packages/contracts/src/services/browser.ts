@@ -79,7 +79,7 @@ export type BrowserClientMessage =
   | { readonly type: "attach"; readonly project_id: string; readonly viewport: BrowserViewport }
   | { readonly type: "visible"; readonly visible: boolean }
   | { readonly type: "resize"; readonly viewport: BrowserViewport }
-  | { readonly type: "navigate"; readonly input: string }
+  | { readonly type: "navigate"; readonly input: string; readonly search_engine?: string }
   | { readonly type: "history"; readonly delta: -1 | 1 }
   | { readonly type: "reload" }
   | { readonly type: "stop" }
@@ -104,6 +104,7 @@ export type BrowserClientMessage =
 export interface BrowserViewport { readonly width: number; readonly height: number; readonly dpr: number }
 
 export type BrowserServerMessage =
+  | { readonly type: "choose-search-engine"; readonly input: string; readonly engines: readonly { id: string; name: string }[] }
   | { readonly type: "ready" }
   | { readonly type: "state"; readonly state: BrowserPageState }
   /** The page's selected text after the person asked to copy; the panel puts it on the person's clipboard. */

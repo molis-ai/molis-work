@@ -34,8 +34,8 @@ export interface MaterialExtractionOptions {
   timeoutMs?: number;
   textFormat?: "text" | "markdown";
   pdfMode?: "text" | "ocr";
-  /** Recognition languages are selected by the consuming feature; omission retains the Host defaults. */
-  ocrLanguages?: readonly ("zh-Hans" | "zh-Hant" | "en-US" | "ja-JP")[];
+  /** Explicit BCP 47 recognition languages, in order. Otherwise the native engine auto-detects, preferring the active UI language. */
+  ocrLanguages?: readonly string[];
 }
 /** Source identity, saved originals, business conversions and citation rules remain with consumers. */
 export type MaterialExtractor = (source: MaterialSource, options?: MaterialExtractionOptions) => Promise<MaterialExtraction>;

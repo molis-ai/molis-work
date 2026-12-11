@@ -37,6 +37,8 @@ export interface PluginMaterialsPort {
   readDocuments(files: readonly MaterialUpload[], options: PluginMaterialsDispatch): Promise<MaterialDocumentBatch>;
   /** Whether `extract` can read an image's text now. Reads nothing; asked outside any action. */
   imageTextAvailable?(): boolean;
+  /** Recognition language tags reported by the on-device OCR engine. */
+  ocrLanguages?(): Promise<readonly string[]>;
   readLocalPage?(url: string, options: PluginMaterialsDispatch): Promise<MaterialExtraction>;
   /** `path` is what the Host's entry offered this request; the port stores its real path under `key`. */
   claimOriginal?(key: PluginOriginalFileKey, path: string, options: PluginMaterialsDispatch): Promise<void>;
@@ -111,6 +113,12 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
     ...(port.imageTextAvailable ? { imageTextAvailable: () => {
       gate.assertActive(); gate.requireGrant("materials:read");
       return port.imageTextAvailable!();
+    } } : {}),
+    ...(port.ocrLanguages ? { ocrLanguages: async () => {
+      gate.assertActive(); gate.requireGrant("materials:read");
+      const languages = await port.ocrLanguages!();
+      gate.assertActive(); gate.requireGrant("materials:read");
+      return languages;
     } } : {}),
     // A conversation attachment is this installation's, in this project: the owner comes from the activation, never from an argument.
     ...(port.attach ? { attach: (upload: MaterialUpload, request: ConversationAttachmentUploadRequest = {}) =>

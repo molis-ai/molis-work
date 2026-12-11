@@ -60,6 +60,8 @@ export interface PluginMaterialsClient {
    * before it offers image import). It reads nothing and runs no action: the answer is a fact about the machine, not about a material.
    */
   imageTextAvailable?(): boolean;
+  /** Recognition language tags reported by the on-device OCR engine. */
+  ocrLanguages?(): Promise<readonly string[]>;
   /** Present for materials:fetch. The Host checks each HTTP(S) hop. A direct workbench paste can read its exact local document; calls made by a plugin or an agent require public destinations. */
   readSource?(url: string, request?: PluginMaterialSourceRequest): Promise<MaterialSourceContent>;
   /**

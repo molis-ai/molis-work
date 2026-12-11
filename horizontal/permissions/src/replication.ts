@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectCopyIdentity } from "@molis-ai/molis-work-contracts/services/placement";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, replicaTransaction, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
+import { createSqliteReplica, namespacedReplicaDatabase, readDatabaseSpace, replicaTransaction, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
 import { PROJECT_APPROVALS_JOURNAL } from "./schema.js";
 import { assertFrozenProjectReview, assertProjectReviewCoverage } from "./coverage.js";
 import { isApprovalRuleScope } from "./rules.js";
@@ -181,6 +181,11 @@ export function projectApprovalRuleCopy(db: ReplicaDatabase, projectId: string, 
           id: identity.id(PROJECT_APPROVAL_RULE_COPY_OWNER + ":rule", String(row.id)) })) };
     },
     apply(input: unknown) {
+      authorize();
+      const space = readDatabaseSpace(db);
+      if (space?.kind !== "personal" || space.spaceId !== spaceId) {
+        throw new ActionError("actions.forbidden", "复制只能写入当前个人空间");
+      }
       replicaTransaction(db, () => {
         const rules = parse(input), existing = readRules();
         if (!existing.length) mergeRules(rules);

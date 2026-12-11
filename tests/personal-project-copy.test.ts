@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {once} from 'node:events';
+import {DatabaseSync} from 'node:sqlite';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {ensureStorageSpace,personalStorageSpace,teamStorageSpace} from '@molis-ai/molis-work-storage';
+import {bindDatabaseSpace,createAggregateCopy,createCollectionCopy,ensureStorageSpace,personalStorageSpace,teamStorageSpace,type AggregateCopyContext} from '@molis-ai/molis-work-storage';
+import {projectGuidanceCopy} from '@molis-ai/molis-work-module-projects';
+import {projectApprovalRuleCopy} from '@molis-ai/molis-work-service-permissions';
 import {openMolisWorkProjectCatalog,withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {bindPersonalSpaceAuthority,executeLocalProjectsCopy,handleProjectRecycleHttp,listCopyableLocalProjects,molisWorkHostProjectReference,MolisWorkLocalHost,openProjectVersionStores,previewLocalProjectsCopy,projectCopyContent,serveSpaceSync,ProjectDeletionService,LocalProjectDatabase,type LocalProjectsCopyContext} from '@molis-ai/molis-work-app-local-host';
 import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
@@ -440,6 +443,11 @@ test('TEAM-COPY-01 a team space rejects copy requests and a direct attempt to co
   await assert.rejects(executeLocalProjectsCopy(copy, input), { code: 'host.copy_space_invalid' });
   assert.equal(catalogOpened, false);
   assert.equal(existsSync(join(targetHome, 'placement')), false);
+  const owners = projectCopyContent({
+    sourceHome, targetHome, targetSpaceId: team.spaceId, sourceWithCatalog: withMolisWorkProjectCatalog,
+    targetCatalog: () => assert.fail('The team catalog must not be opened for copy'),
+  });
+  assert.throws(() => owners.extraTarget!('system.artifacts', () => {}, project.project_id), { code: 'actions.forbidden' });
 
   let contextRequested = false, serviceRequested = false;
   const server = createServer((request, response) => {
@@ -470,4 +478,28 @@ test('TEAM-COPY-01 a team space rejects copy requests and a direct attempt to co
   }
   assert.equal(contextRequested, false);
   assert.equal(serviceRequested, false);
+});
+
+test('TEAM-COPY-03 copy owners reject a team target before looking up or writing its content', t => {
+  const team = teamStorageSpace('https://auth.example.test', 'work', 'collaboration');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  bindDatabaseSpace(db, team);
+  const unexpected = () => assert.fail('A copy cannot reach the team owner');
+  const context: AggregateCopyContext = {
+    direction: 'target', spaceId: team.spaceId, authorize() {},
+    project: unexpected, canUploadProject: unexpected, hasArtifact: unexpected,
+  };
+  const asset = { key: 'part', value: { text: 'Personal content' } };
+  assert.throws(() => createAggregateCopy(db, [], context), { code: 'storage.sync_scope' });
+  const custom = createCollectionCopy(db, { prepare: unexpected }, {
+    authorizeKey: unexpected, read: unexpected, apply: unexpected,
+  }, {
+    kind: 'plugin:item', keys: unexpected, key: unexpected, validate: unexpected,
+    references: unexpected, fork: unexpected, equivalent: unexpected,
+  }, context);
+  assert.throws(() => custom.apply(asset), { code: 'storage.sync_scope' });
+  assert.throws(() => projectGuidanceCopy(db, 'p', team.spaceId, context.authorize).apply(asset.value), { code: 'actions.forbidden' });
+  assert.throws(() => projectApprovalRuleCopy(db, 'p', team.spaceId, context.authorize).apply(asset.value), { code: 'actions.forbidden' });
+  assert.equal(db.isTransaction, false);
 });

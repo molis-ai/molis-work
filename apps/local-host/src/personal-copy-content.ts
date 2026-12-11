@@ -80,7 +80,8 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
     assertSqliteLibraryReady(path);
     const file=new LocalSqliteStorage(path,{fileMustExist:true,readonly:direction==='source',journalMode:'preserve'});
     try{
-      if(readDatabaseSpace(file.db)?.spaceId!==spaceId)throw denied();
+      const binding=readDatabaseSpace(file.db);
+      if(binding?.spaceId!==spaceId||direction==='target'&&binding.kind!=='personal')throw denied();
       check();return file;
     }catch(error){file.close();throw error;}
   };
@@ -235,7 +236,9 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
       }catch(error){for(const port of opened.reverse())port.close();throw error;}
     },
     extraTarget(ownerId,check,projectId){
-      check();if(!projectId)throw denied();
+      check();
+      const space=readStorageSpace(targetHome);
+      if(!projectId||space?.kind!=='personal'||space.spaceId!==targetSpaceId)throw denied();
       targetProject(projectId);
       if(ownerId===artifactProjectCopyOwnerId)return {owner:createArtifactProjectCopyOwner(artifactScope(targetHome,targetSpaceId,'target',check,projectId)),close(){}};
       const platformOwner = platformOwners.find(binding => binding.id === ownerId);

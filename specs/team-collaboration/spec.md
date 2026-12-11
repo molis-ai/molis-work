@@ -124,6 +124,7 @@ Sessions 的项目归属只帮助组织工作。查看项目、看到一份已�
 | TCO-RT-01 | When an access token expires, resume at the last applied operation and retry outstanding edits with their original IDs. An ended login closes the room. | SDK, Pages and Host tests exercise token renewal, replay and terminal session refusal. |
 | TCO-RT-02 | Hibernating sockets recover sealed credentials. Withdrawal blocks the next edit or private delivery. Idle hint sockets issue no authority requests and a revocation frame wakes the host check. | The room test restores a fresh instance, withdraws a seat and counts coalesced hints. The Host test verifies the scheduler wakes on the refusal. |
 | TCO-RT-03 | Upgrade returns before ordered replay. Compression preserves payloads, IDs and sequence positions. | Hold replay authority across Upgrade, then compare delivered and stored operations. Retention and plugin-owned checkpoints remain separate. |
+| TEAM-COPY-03 | 插件集合、项目指引和审批规则的复制写入只接受属于当前个人空间的目标库 | `tests/personal-project-copy.test.ts` 验证团队库在写入前收到拒绝 |
 
 本轮文档验证：`git diff --check`、仓库文档与索引检查。后续实现按实际修改模块选择生产路径测试与真实设备操作，并补入可复现命令；当前不存在可声称证明团队协作已可用的执行证据。
 

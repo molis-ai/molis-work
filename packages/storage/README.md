@@ -197,7 +197,7 @@ Memory recordUses 的批量 SQL 仍属于原同步 BEGIN IMMEDIATE 事务：有�
 
 `createAtomicFileDocument` 的 `withReadLock` 与 `compareAndSetChecked` 使用同一 SQLite 文件互斥锁。后者先核对完整原字节，再运行 owner 的同步文件验证，成功才原子替换；旧输入不运行验证。存储层不扫描或解释业务文件。
 
-`createAggregateCopy` 为原 owner 声明的保存图提供独立复制入口；源接口可在本地空间只读导出，不取得个人同步准入，目标仅向当前个人空间创建。owner 明确声明 copy kind、依赖及 JSON 引用重映射；普通正文不搜索 ID。根记录和全局子记录建立新标识，完整答卷、保存版本及终态对话保留。目标相同结果重试不重复导入，已编辑目标拒绝覆盖，最终撤权回滚业务与日志。此接口不是整项目复制用户入口，项目编排及其他 owner 尚在实现。
+`createAggregateCopy` 与 `createCollectionCopy` 为 owner 声明的保存内容提供独立复制入口。来源可以从本地空间只读导出。目标库的归属须为当前个人空间，拒绝团队目标后不进入 owner 写入。owner 明确声明 copy kind、依赖及 JSON 引用重映射；普通正文不搜索 ID。根记录和全局子记录建立新标识，完整答卷、保存版本及终态对话保留。目标相同结果重试不重复导入，已编辑目标拒绝覆盖，最终撤权回滚业务与日志。此接口不是整项目复制用户入口，项目编排及其他 owner 尚在实现。
 
 `hasReplicaHistory` 只检查技术日志；副本当前不存在但已有删除/替换历史时，复制重试必须拒绝重新创建。
 

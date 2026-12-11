@@ -563,8 +563,11 @@ export interface AgentFrozenRole {
   compaction?: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number };
   /** Separate review prompt, the same: never composed into the executing role. */
   ending_review?: { prompt: AgentPromptText };
-  /** The Host assigns project, task and reply-language prompts to the slot after the selected Character. */
-  prompts: Array<AgentPromptText & { position?: "after_character" }>;
+  /**
+   * The Host assigns project and task prompts to the slot after the selected Character. The reply language is `round_tail`: the
+   * round's own word, sent at the tail of the round's dynamic system part, never inside the cached instructions (decision 92 ⑤).
+   */
+  prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>;
   /** Exact Skill bodies resolved by the Host, never accepted from the request. */
   skills?: AgentRoundSkill[];
   /** The language the Host told the round to reply in; its words are among `prompts`. */

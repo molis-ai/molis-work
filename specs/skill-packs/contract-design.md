@@ -288,7 +288,7 @@ CREATE TABLE skill_settings (
 );
 ```
 
-**动作**：`skills.settings.set@1`，只给本人。输入 `{ scope, install_id, skill_id, state: "off" | "auto" | "manual" }`，后写为准（决定 88 D6，单机保存不比对版本）；分区显式关闭可继承的技能或关闭包默认开启的技能时，保留 `off` 选择。启用行的修订号（`settings_revision`）由 SQLite 自增键分配，每次写入新号，关掉再开启或重新安装后不复用旧号；这不是公开的连续计数。项目、操作者从上下文来。不可用原因是 `plugin_disabled`、`resource_invalid` 时拒绝改状态（界面三档变灰）；`requires_unmet`、`connection_missing`、`native_only` 时照常可改。
+**动作**：`skills.settings.set@1`，只给本人。输入 `{ scope, install_id, skill_id, state: "off" | "auto" | "manual" }`，后写为准（决定 88 D6，单机保存不比对版本）；分区显式关闭技能或本人关闭包默认开启的技能时，保留 `off` 选择。已有撤销操作通过 `state: "inherit"` 清除原本缺行的覆盖，返回重新解析后的三档状态。目录项的 `local_state` 仅在所读层有设置时给出。启用行的修订号（`settings_revision`）由 SQLite 自增键分配，每次写入新号，关掉再开启或重新安装后不复用旧号；这不是公开的连续计数。项目、操作者从上下文来。不可用原因是 `plugin_disabled`、`resource_invalid` 时拒绝改状态（界面三档变灰）；`requires_unmet`、`connection_missing`、`native_only` 时照常可改。
 
 **保留规则（SKP-10）**：
 

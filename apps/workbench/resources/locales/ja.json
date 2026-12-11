@@ -8563,6 +8563,7 @@
     "workbench.assistant-error.close-other-service": "別のMolisサービスを閉じてから再試行",
     "workbench.assistant-error.session-busy": "このワークは実行中です。今のターンが終わってから新しいメッセージを送ってください。",
     "workbench.assistant-notice.handoff-auto-limit": "自動で{count}ターン続けたため、確認のためいったん停止しました。メッセージを送ると再開します。",
+    "workbench.skill-catalog.set-state.description": "このスペースまたはすべてのスペースでのスキルの使い方を設定します。このスペースの設定が優先されます。設定を解除すると既定の設定を引き継ぎます。",
     "workbench.skill-catalog.assistant": "アシスタント",
     "workbench.automation-candidates.skill-effect": "インストール済みのスキルを該当する会話で使えるようにします。",
     "workbench.automation-candidates.skill-risk-scripts": "スクリプトを含みます。有効後も既存のツール権限に従って実行されます。",

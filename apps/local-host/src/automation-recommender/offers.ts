@@ -1,3 +1,4 @@
+import { SKILL_STATES, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -20,7 +21,7 @@ interface Subject { readonly actor: string; readonly project: string; readonly i
 export type OfferedItem =
   | { readonly id: string; readonly title: string; readonly kind: "skill"; readonly install_id: string; readonly skill_id: string }
   | { readonly id: string; readonly title: string; readonly kind: "connection"; readonly service_id: string };
-export interface AdoptedSkill { readonly install_id: string; readonly skill_id: string; readonly title: string; readonly revision: number }
+export interface AdoptedSkill { readonly install_id: string; readonly skill_id: string; readonly title: string; readonly revision: number; readonly restore: SkillSettingsSetRequest["state"] }
 export interface Adoption { readonly adoption_id: string; readonly at: string; readonly skills: readonly AdoptedSkill[]; readonly undone: boolean }
 export interface OfferRecord {
   readonly told: readonly string[];
@@ -49,9 +50,11 @@ function item(value: unknown): OfferedItem {
 function adoption(value: unknown): Adoption {
   if (!isRecord(value) || !text(value.adoption_id, 36) || !isUuid(value.adoption_id) || !text(value.at, 40) || !Array.isArray(value.skills)
     || value.skills.length > AUTOMATION_OFFER_LIMIT || typeof value.undone !== "boolean") throw unavailable();
-  const skills = value.skills.map(row => {
+  const skills = value.skills.map((row): AdoptedSkill => {
     if (!isRecord(row) || !text(row.install_id, 200) || !text(row.skill_id, 200) || !text(row.title) || !Number.isSafeInteger(row.revision)) throw unavailable();
-    return { install_id: row.install_id, skill_id: row.skill_id, title: row.title, revision: row.revision as number };
+    const restore = row.restore === "inherit" ? row.restore : SKILL_STATES.find(state => state === row.restore);
+    if (!restore) throw unavailable();
+    return { install_id: row.install_id, skill_id: row.skill_id, title: row.title, revision: row.revision as number, restore };
   });
   return { adoption_id: value.adoption_id, at: value.at, skills, undone: value.undone };
 }

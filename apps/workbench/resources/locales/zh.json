@@ -8718,6 +8718,7 @@
     "workbench.assistant-error.close-other-service": "关闭另一个正在运行的 Molis 服务后重试",
     "workbench.assistant-error.session-busy": "这项工作正在进行中，等这一轮结束后再发新消息。",
     "workbench.assistant-notice.handoff-auto-limit": "已连续自动推进了 {count} 轮，先停下来等你看看进展；你再说一句，它就会接着做。",
+    "workbench.skill-catalog.set-state.description": "设置一个技能在本空间或所有空间的用法。当前空间的选择优先，清除本层选择后沿用默认设置。",
     "workbench.skill-catalog.assistant": "助理",
     "workbench.automation-candidates.skill-effect": "让已安装的技能可以在适用的对话里使用。",
     "workbench.automation-candidates.skill-risk-scripts": "含脚本，启用后仍按原有工具授权执行。",

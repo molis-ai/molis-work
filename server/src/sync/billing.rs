@@ -69,10 +69,14 @@ async fn request(
         init.with_headers(headers)
             .with_redirect(RequestRedirect::Manual),
     )?;
-    let mut response = Fetch::Request(request)
-        .send()
-        .await
-        .map_err(|_| UNAVAILABLE)?;
+    let mut response = match env.service("BillingInternal") {
+        Ok(binding) => binding.fetch_request(request).await,
+        Err(_) if env.var("DEPLOYMENT_MODE")?.to_string() == "local" => {
+            Fetch::Request(request).send().await
+        }
+        Err(_) => return Err(UNAVAILABLE),
+    }
+    .map_err(|_| UNAVAILABLE)?;
     match response.status_code() {
         200 => Ok(response.json::<Value>().await.map_err(|_| UNAVAILABLE)?["data"].clone()),
         401 if matches!(operation, Operation::Entitlement) => Err(Failure(401, "UNAUTHORIZED")),

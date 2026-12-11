@@ -61,6 +61,10 @@ test('sync: production deployment targets existing resources and preserves runti
   assert.equal(config.account_id, '200c8682734af6babc8d4ae4afaff221');
   assert.equal(config.main, 'src/realtime-worker.mjs');
   assert.deepEqual(config.durable_objects.bindings, [{name:'REALTIME_ROOMS',class_name:'RealtimeRoom'}, {name:'TEAM_AI_INVOCATIONS',class_name:'TeamAIInvocation'}]);
+  assert.deepEqual(config.services, [
+    {binding:'AuthInternal',service:'molis-auth-production',entrypoint:'AuthInternal'},
+    {binding:'BillingInternal',service:'molis-billing-production',entrypoint:'BillingInternal'},
+  ]);
   assert.equal(config.keep_vars, true);
   assert.equal(Object.hasOwn(config, 'vars'), false, 'never override dashboard Auth with placeholders');
   assert.deepEqual(config.d1_databases, [{

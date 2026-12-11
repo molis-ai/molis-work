@@ -1,5 +1,5 @@
 // Each subsequent admission revalidates membership, including inside the cache TTL.
-const authorities = new WeakMap();
+const cache = new Map();
 const ttl = 30_000;
 const capabilities = [
   'work.project.create', 'work.project.delete', 'work.plugin.manage', 'work.approval.decide',
@@ -29,10 +29,9 @@ function membership(data, tenant) {
 async function revalidate(cache, key, member, load, decode, live = false) {
   const now = Date.now();
   const old = cache.get(key);
-  if (old?.pending) return old.pending;
   if (!member && !live && old?.expires > now) return old.result;
   const previous = old?.expires > now || !member ? old : undefined;
-  const pending = (async () => {
+  try {
     const response = await load(previous?.etag);
     let result;
     if (response.status === 304 && previous?.etag) {
@@ -41,21 +40,19 @@ async function revalidate(cache, key, member, load, decode, live = false) {
       result = {status: 200, data: decode((await response.json()).data)};
     } else {
       const code = member && [403,404].includes(response.status) ? (await response.json())?.error?.code : undefined;
+      if (cache.get(key) === old) cache.delete(key);
       return {status: response.status, code};
     }
     const etag = response.headers.get('ETag') ?? (response.status === 304 ? previous.etag : null);
-    cache.set(key, {result, etag, expires: Date.now() + ttl});
-    return result;
-  })();
-  cache.set(key, {pending});
-  try {
-    return await pending;
-  } finally {
-    if (cache.get(key)?.pending === pending) cache.delete(key);
-    for (const [candidate, row] of cache) {
-      if (cache.size <= 512) break;
-      if (!row.pending) cache.delete(candidate);
+    if (cache.get(key) === old) {
+      cache.delete(key);
+      cache.set(key, {result, etag, expires: Date.now() + ttl});
+      if (cache.size > 512) cache.delete(cache.keys().next().value);
     }
+    return result;
+  } catch (error) {
+    if (cache.get(key) === old) cache.delete(key);
+    throw error;
   }
 }
 
@@ -83,8 +80,6 @@ async function confirmedAbsence(origin, bearer, tenant) {
 }
 
 export async function teamAuthDocument(env, origin, app, tenant, bearer, tokenHash, livePolicy = false) {
-  let cache = authorities.get(env);
-  if (!cache) authorities.set(env, cache = new Map());
   if (tenant) {
     const result = await revalidate(cache, JSON.stringify([origin, app, tenant, tokenHash]), true,
       etag => fetch(origin + '/api/v1/tenants/' + encodeURIComponent(tenant), {

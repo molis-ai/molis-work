@@ -93,19 +93,7 @@ impl Team {
         let member = auth_data(env, auth, &id, false).await?;
         require(member["status"] == "ACTIVE", 403, "TENANT_DISABLED")?;
         let role = member["myRole"].as_str().ok_or(AUTH_ERROR)?.to_owned();
-        let entitlement = billing::tenant(env, auth.bearer(), &id)
-            .await
-            .map_err(|error| {
-                if error == billing::SEAT_UNCONFIRMED
-                    && method != Method::Get
-                    && !cleanup(&method, path)
-                {
-                    Failure(409, "TEAM_SYNC_READ_ONLY")
-                } else {
-                    error
-                }
-            })?;
-        let mut policy = auth_data(
+        let policy = auth_data(
             env,
             auth,
             "",
@@ -113,8 +101,20 @@ impl Team {
                 || path.starts_with("/v1/team/")
                 || path.starts_with("/v1/team-memory")
                 || path.starts_with("/v1/im/"),
-        )
-        .await?;
+        );
+        let (entitlement, policy) =
+            futures_util::join!(billing::tenant(env, auth.bearer(), &id), policy);
+        let entitlement = entitlement.map_err(|error| {
+            if error == billing::SEAT_UNCONFIRMED
+                && method != Method::Get
+                && !cleanup(&method, path)
+            {
+                Failure(409, "TEAM_SYNC_READ_ONLY")
+            } else {
+                error
+            }
+        })?;
+        let mut policy = policy?;
         Ok(Self {
             id,
             role,

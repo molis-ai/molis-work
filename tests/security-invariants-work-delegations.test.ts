@@ -619,3 +619,22 @@ test("APR-11/S-work-delegations/C-09: direct permissions.revoke keeps work confi
   await assert.rejects(adapter.delegations.ensureWork(workSub, control), /结束/);
   await assert.rejects(adapter.delegations.permission(workSub), /结束/);
 });
+
+test("C-09 a withdrawn subtask caller records no stop and never wakes its parent", async t => {
+  const { handbackFixture } = await import("./fixtures/assistant-handback.js");
+  const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
+  installHostUiText();
+  let withdrawn = false, refusals = 0;
+  const f = await handbackFixture(t, "withdrawn-stop", ["开头"], { assertChildCurrent() {
+    if (withdrawn) { refusals++; throw new Error("caller withdrawn"); }
+  } });
+  const before = await f.nodes(), childId = f.children[0]!.work_id;
+  assert.equal(before.find(node => node.parent === "work")?.state, "running");
+  withdrawn = true;
+  assert.equal((await f.service.control(childId, { kind: "stop" })).work.state, "stopped");
+  await f.service.subtaskReports.idle();
+  assert.ok(refusals > 0);
+  assert.deepEqual(await f.nodes(), before);
+  assert.equal(f.rounds().length, 1);
+  assert.deepEqual(f.later, []);
+});

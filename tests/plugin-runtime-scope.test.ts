@@ -78,13 +78,14 @@ test("RAC-960 a sandboxed package may write runtime.scope home, and a packaged s
   assert.equal(runtimeOf("home").install({ definition: home, deployment: "local", grants: [] }).install.state, "installed");
   // Shipped built-ins run in the confined ExtensionHost with no `package_digest` (113-5 ②), while an installed code package carrying
   // `package_digest` is still refused as host-owned (S-34), leaving no record.
+  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([home]), scope: "home" }).install({ definition: home, deployment: "local" }).install.state, "installed");
   const packaged = { ...home, package_digest: "0".repeat(64) } as PluginDefinition;
   const owned = new PluginRuntime(undefined, undefined, { owners: ownersOf([packaged]), scope: "home" });
   assert.throws(() => owned.install({ definition: packaged, deployment: "local", grants: [] }), code("plugin.grant_denied"));
   assert.deepEqual(owned.list(), []);
 });
 
-test("RAC-961 the Runtime a package is installed into is the one its Manifest names: Home and project cannot cross", () => {
+test("RAC-961 a partition accepts sandboxed personal-space packages and a Home-only runtime refuses project-only packages", () => {
   const home = sandboxed(manifest({ scope: "home" })), project = sandboxed(manifest(undefined));
   const projectRuntime = runtimeOf("project"), homeRuntime = runtimeOf("home");
   // Project-only sandboxed packages cannot cross into a Home-only runtime.

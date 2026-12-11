@@ -1,3 +1,4 @@
+import { createTextReader, ownedTextRef, pluginTextOwner, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import test from "node:test";
@@ -26,6 +27,19 @@ async function pageSession(origin: string, path: string) {
 
 const owner = "f7ddaeee-0bd3-4d76-9a83-9d749aad6f25";
 const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as unknown as PluginManifest;
+
+test("ordinary punctuation survives locale loading and HTML rendering for every plugin kind", () => {
+  for (const kind of ["app", "native", "integration", "content"] as const) {
+    const declared = { ...manifest, kind }, key = "text-page.stage.title";
+    const reader = pluginLocaleReader(declared, () => JSON.stringify({ owner, locale: "en", messages: { [key]: "R&D's {value}" } }));
+    const pack = reader!.pack("en");
+    assert.ok(pack);
+    const say = createTextReader({ packs: [pack], locale: "en" });
+    const ref = ownedTextRef({ key, args: textArgs({ value: "<b>" }) }, pluginTextOwner(declared));
+    assert.equal(say.text(ref), "R&D's <b>");
+    assert.equal(say(ref), "R&amp;D&#039;s &lt;b&gt;");
+  }
+});
 
 function connectText(home: string, projectId: string, title: string) {
   const instance = { install_id: "same-install", installation_generation: "same-generation" };

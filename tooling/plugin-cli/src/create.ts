@@ -19,14 +19,14 @@ export interface CreatePluginProjectInput {
 }
 
 /**
- * C-05: the locale copy of `--name` only, because locale words go straight into HTML and may not hold `<>&"'` (`ui.locale_markup`, `P2-10`).
+ * C-05: the locale copy of `--name` only, to avoid tag openers in UI labels (`ui.locale_markup`, `P2-10`).
  * The manifest and README keep the name exactly as given (决定 91).
  */
 function localeCopyOfName(value: string): string {
-  return value.replaceAll("&", " and ").replaceAll("<", "(").replaceAll(">", ")").replaceAll('"', "").replaceAll("'", "").trim() || "Local Plugin Sample";
+  return value.replace(/<(?:\/?[a-z][\w:.-]*(?=[\s/>])|[!?])[^<>]*>?/gi, tag => tag.replace("<", "(").replace(">", ")")).trim() || "Local Plugin Sample";
 }
 
-/** The sample's words, one file per language (`locales/<language>.json`, trilingual en/zh/ja by default); values must not contain `<>&"'`. */
+/** The sample's words, one file per language (`locales/<language>.json`, trilingual en/zh/ja by default). */
 const SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string | { plural_arg: string; forms: Record<string, string> }>>>> = {
   en: {
     "main.saved": "Saved results: {count}",

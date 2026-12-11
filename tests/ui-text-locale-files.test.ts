@@ -109,9 +109,9 @@ test("FSS-53 reading a bad file while running does not throw: no pack, and the p
 });
 
 test("FSS-70 a plugin's words are strict unless its parsed Manifest is a content pack: the language file has no say, and neither does a caller", () => {
-  const withMarkup = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "R&D {count}" }) };
+  const withMarkup = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "<b> {count}" }) };
   for (const kind of ["app", "integration", "native"]) assert.deepEqual(codes(manifestOf({ kind }), withMarkup), ["ui.locale_markup"], kind);
-  const marked = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "R&D {count}" }, { contentPack: true }) };
+  const marked = { ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "<b> {count}" }, { contentPack: true }) };
   assert.deepEqual(codes(manifestOf(), marked), ["ui.locale_markup"], "a language file cannot claim to be a content pack: its words are still checked for markup");
   assert.deepEqual(codes(manifestOf({ kind: "content" }), withMarkup), [], "the manifest of a content pack");
   assert.equal(pluginLocaleReader(manifestOf(), reader(withMarkup))!.pack("en"), null, "the running side has the same rule");
@@ -262,7 +262,7 @@ test("FSS-53 FSS-70 a code package carries the declared words and the Host refus
   assert.throws(() => readKeptPackage(tampered.payload).localePacks?.pack("zh"), { code: "plugin.declaration_invalid" }, "the changed language file must still be valid");
   assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "locales/zh.json": undefined })), /locales\/zh\.json/u);
   assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "locales/zh.json": packText("zh", { "notes.main.saved": "x" }, { owner: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }) })), /owner/u);
-  assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "locales/en.json": packText("en", { "notes.main.saved": "R&D" }) })), /不许有/u);
+  assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "locales/en.json": packText("en", { "notes.main.saved": "<b>" }) })), /不许有/u);
   assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "../zh.json": "{}" })), { code: "plugin.declaration_invalid", message: /"\.\.\/zh\.json"：插件包的格式里没有这个文件/u });
   // The Manifest the package is read by is the one its manifest.json says, word for word: an altered one is refused.
   const altered: PluginManifest = { ...named, ui: { ...named.ui, locales: { ...LOCALES, default: "zh" } } };
@@ -582,7 +582,7 @@ test("audit-ui-copy.mjs enforces tightened zh rules, cross-language en/ja leak c
   assert.ok(localeRules("apps/workbench/resources/locales/ja.json", "ja", "workbench.demo.sc1", "请重试").includes("ja.simplified-chinese-leak"));
   assert.ok(localeRules("apps/workbench/resources/locales/ja.json", "ja", "workbench.demo.sc2", "这里没找到对应的结果吗").includes("ja.simplified-chinese-leak"));
   assert.ok(localeRules("apps/workbench/resources/locales/ja.json", "ja", "workbench.demo.sc3", "您的保存记录").includes("ja.simplified-chinese-leak"));
-  assert.ok(localeRules("apps/workbench/resources/locales/ja.json", "ja", "workbench.demo.markup", "保存 & 終了").includes("ja.raw-markup"));
+  assert.ok(localeRules("apps/workbench/resources/locales/ja.json", "ja", "workbench.demo.markup", "保存 <b>終了").includes("ja.raw-markup"));
   assert.ok(localeRules("apps/workbench/resources/locales/ja.json", "ja", "workbench.demo.quotes", "“保存”しました").includes("ja.bent-quotes"));
   assert.deepEqual(localeRules("apps/workbench/resources/locales/ja.json", "ja", "workbench.demo.good", "具体的な目的を自動的に日没前に確認します。「保存」完了です。"), []);
 

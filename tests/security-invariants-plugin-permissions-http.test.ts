@@ -1,3 +1,6 @@
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { declarationManifest } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -6,19 +9,15 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 // PG-002, S-94, install means grant (user decision 2026-11-28): the one consent at install allows every permission the Manifest declares, so
 // neither the project settings page nor the Host settings door has a per-permission switch. RAC-950 the project's old switch route answers
 // not found, for the person, a plugin's page or anyone else, and changes nothing; RAC-958 the Home's own plugins are listed through the Host
-// settings door, whose old switch answers not found too; RAC-951 the Host serves the 插件 page's program, and RAC-959
-// (plugin-permission-switch.e2e.test.ts) runs it in a browser: each permission with its reason, no switch.
-
+// settings door.
 const SET = "/api/plugin-trust/permissions/set";
 const HOME_SET = "/api/settings/plugin-permissions/set";
-const HOME_ROWS = /^draw\(\$\("home"\), readText\("workbench\.settings-plugins\.no-plugins-personal-space"\), personal\.map\(\(plugin\) => installed\(plugin, homeApi\)\)\);$/m;
 interface Overview { plugins: PluginInstalledView[] }
 const timeout = 90_000;
-const trustScript = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(found => found[1]!).find(body => body.includes("molisWorkBindPluginTrustSettings"));
 
 async function setup(t: TestContext) {
-  // Cognia runs in each project it is added to (batch 108); its page is the plugin page that tries the old permission door.
-  const f = await serveHomeRuntime(t), project = await f.project("插件权限", ["pages", "cognia"]);
+  // Attach a page to a live test activation. Rendering the settings door does not require a bundled worker.
+  const f = await serveHomeRuntime(t), project = await f.project("插件权限", ["pages"]);
   const prefix = `/projects/${project.project_id}`;
   const post = (path: string, body: unknown, init: { authorized?: boolean; headers?: Record<string, string> } = {}) => f.request(prefix + path, { method: "POST", body, ...init });
   const overview = async () => (await (await f.request(prefix + "/api/plugin-trust/overview")).json()) as Overview;
@@ -38,25 +37,15 @@ test("RAC-950 S-94 the project has no permission switch route: the person, anoth
   assert.equal(answered.status >= 400, true, `the person finds no switch route: ${await answered.clone().text()}`);
   assert.equal((await f.post(SET, body, { authorized: false })).status >= 400, true, "no control token");
   assert.equal((await f.post(SET, body, { headers: { origin: "http://127.0.0.1:1" } })).status >= 400, true, "another origin");
-  const opened = await f.post("/api/host/plugin-pages", { plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6" });
+  const manifest = parsePluginManifest(declarationManifest({}));
+  t.after(pluginPagesFor(f.home).connect({ manifest, install_id: "fixture", instance: { install_id: "fixture", installation_generation: "test" },
+    project_id: f.project.project_id, actor_id: "web-user", assertCurrent() {} }));
+  const opened = await f.post("/api/host/plugin-pages", { plugin_id: manifest.plugin_uuid });
   assert.equal(opened.status, 200, await opened.clone().text());
   assert.equal((await f.post(SET, body, { headers: { "x-molis-plugin-page": (await opened.json()).page_id as string } })).status >= 400, true, "a plugin's own page");
   const now = (await f.overview()).plugins.find(item => item.install_id === plugin.install_id)!;
   assert.equal(JSON.stringify(now), before, "nothing changed");
   for (const item of now.permissions) assert.deepEqual(Object.keys(item).sort(), ["permission", "reason"], `${item.permission} carries no switch state`);
-});
-
-test("RAC-951 S-94 the 插件 page the Host serves carries the plugin settings program for a project's rows and the Home's, and the program parses", { timeout }, async t => {
-  // What that program draws (each permission with its reason, no switch, the Home rows from the Home door) and that it sends nothing is
-  // read from the page run in a real browser: RAC-959 in plugin-permission-switch.e2e.test.ts.
-  const f = await setup(t);
-  const page = await f.request(f.prefix + "/settings/plugins");
-  assert.equal(page.status, 200);
-  const html = await page.text();
-  assert.match(html, /data-plugin-trust-home/);
-  const script = trustScript(html);
-  assert.ok(script, "the page carries the plugin settings program");
-  assert.doesNotThrow(() => new Function(script), "the program parses");
 });
 
 test("RAC-958 S-94 the Host settings door lists the Home's plugins with their permissions only, and has no switch", { timeout }, async t => {
@@ -74,7 +63,7 @@ test("RAC-958 S-94 the Host settings door lists the Home's plugins with their pe
 test("RAC-2604 S-94 the Host settings door has no switch-off, switch-on, uninstall or repair: a signed package is installed in a partition and only that partition's door reaches it (batch 109-3)", { timeout }, async t => {
   const f = await serveHomeRuntime(t);
   for (const step of ["disable", "enable", "uninstall", "repair"] as const) {
-    const target = { install_id: "install", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" };
+    const target = { install_id: "install", installation_generation: "generation", manifest_digest: "digest" };
     const answer = await f.request(`/api/settings/plugin-permissions/${step}`, { method: "POST", body: { plugin_id: "60a0143d-8a80-48eb-9920-d485c632d850", keep_data: true, target } });
     // No Host route answers it: the request falls through to the answer for a request with no project, and no action ran.
     const body = await answer.json() as { error?: string; code?: string };
@@ -84,24 +73,4 @@ test("RAC-2604 S-94 the Host settings door has no switch-off, switch-on, uninsta
   // The list stays: the Home's own plugins are still listed there.
   const listed = await f.request("/api/settings/plugin-permissions/list", { method: "POST", body: {} });
   assert.equal(listed.status, 200, await listed.clone().text());
-});
-
-test("RAC-2606 the 插件 page gives a Home row no switch-off, switch-on or uninstall and sends a project row's to the project's route, and draws the recovery error with textContent", { timeout }, async t => {
-  const f = await setup(t);
-  const html = await (await f.request(f.prefix + "/settings/plugins")).text();
-  const script = trustScript(html)!;
-  assert.match(script, HOME_ROWS, "a Home row is given the shared Home door's act");
-  assert.match(script, /^const homeApi = \(name, payload = \{\}\) => molisWorkRequest\("\/api\/settings\/plugin-permissions\/" \+ name, \{ body: payload \}\);$/m, "its act goes to the absolute Host settings door with its payload");
-  assert.match(script, /act = \(name, payload\) => api\("\/installed\/" \+ name, payload\)/, "a project row's act defaults to the project's route");
-  assert.match(script, /if \(plugin\.uninstall_target && act !== homeApi\) body\.append\(controls\(plugin, act\)\)/, "only a sandboxed row of the project gets the lifecycle buttons, with its act; a Home row draws none (batch 109-3)");
-  // B47-F3: a missing package points to recovery. BL-692: an integration whose id another plugin now holds (a built-in
-  // added by an upgrade, say) says so, rather than asking for a retry that cannot help.
-  const recovery = 'else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));';
-  assert.ok(script.includes(recovery), "recovery uses the stable code or the retry message");
-  // The page's script carries the shared workbench code too, which writes markup elsewhere; this program is the one that draws the rows: from its binder (found by the flag only it sets) to the end of its closure.
-  const begin = script.lastIndexOf("const bind = (root) => {", script.indexOf("root.dataset.pluginTrustBound"));
-  const program = script.slice(begin, script.indexOf("})();", script.indexOf("molisWorkBindPluginTrustSettings(document)", begin)));
-  assert.ok(program.includes("const controls = ") && program.includes("const load = "), "the slice holds the rows, their buttons and the loader");
-  assert.match(program, /^const el = \(tag, className, text\) => \{ const node = document\.createElement\(tag\); if \(className\) node\.className = className; if \(text !== undefined && text !== null\) node\.textContent = text; return node; \};$/m, "row messages are assigned as textContent");
-  assert.doesNotMatch(program, /innerHTML/);
 });

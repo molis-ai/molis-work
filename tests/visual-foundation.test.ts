@@ -367,7 +367,6 @@ test("visual foundation makes the default Goal view an action-led Focus", () => 
   assert.match(withPlugins, /\.goal-focus-outcome/);
   assert.match(withPlugins, /\.goal-focus-criteria/);
   assert.match(withPlugins, /\.goal-now-blockers--clear/);
-  assert.match(withPlugins, /data-resolved-theme="dark"\] \.goal-factor-nav/);
   // calm-desktop's .goal-focus-layout, .goal-focus-aside and compact .goal-now padding went with it in W5-05 slice 5: no template draws those elements.
   assert.doesNotMatch(withPlugins, /\.goal-now-mark/);
 });

@@ -58,12 +58,11 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-status h3{font:var(--weight-title,600) 14px/1.3 var(--font);margin:0}
 .side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .side-computer-status button{height:30px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer}
-.side-computer-status button.primary{background:var(--accent,#4c8dff);border-color:var(--accent,#4c8dff);color:#fff}
 .side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:var(--sheet-shadow);display:flex;flex-direction:column;gap:10px}
 .side-computer-approval[hidden]{display:none}
 .side-computer-approval .side-computer-approval-row{display:flex;gap:6px;flex-wrap:wrap}
 .side-computer-approval button{flex:1;min-width:96px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
-.side-computer-approval button.primary{background:var(--accent,#4c8dff);border-color:var(--accent,#4c8dff);color:#fff}
+:is(.side-computer-status,.side-computer-approval) button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .side-computer-approval button.ghost{flex:none;width:100%}
 .side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
 `;

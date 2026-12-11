@@ -10,8 +10,7 @@ export const GOALS_BASE_STYLES = `
   body.immersive-workbench [data-tree-filter-trigger] svg { width: 14px; height: 14px; color: inherit; }
   body.immersive-workbench [data-tree-filter-trigger]:is(:hover, .is-active, [aria-expanded="true"]) { background: var(--nav-hover); color: var(--ink); }
   .tree-filter-control { position: static; display: flex; align-items: center; flex: none; }
-  .tree-filter { position: absolute; z-index: 12; top: calc(100% + 4px); left: 10px; right: 10px; width: auto; max-height: min(430px, calc(100dvh - 68px)); overflow: auto; padding: 12px 16px 12px; color: var(--ink); background: var(--paper); box-shadow: var(--lift-3); }
-  html[data-resolved-theme="dark"] :is(.tree-filter, .create-dialog) { background-color: var(--popover); }
+  .tree-filter { position: absolute; z-index: 12; top: calc(100% + 4px); left: 10px; right: 10px; width: auto; max-height: min(430px, calc(100dvh - 68px)); overflow: auto; padding: 12px 16px 12px; color: var(--ink); background: var(--popover); box-shadow: var(--lift-3); }
   .tree-filter[hidden] { display: none; }
   .tree-filter > header { display: flex; align-items: baseline; gap: 12px; }
   .tree-filter > header strong { font-size: 13px; }
@@ -63,7 +62,7 @@ export const GOALS_BASE_STYLES = `
   .decision-receipt strong, .decision-receipt span { display: block; }
   .decision-receipt span { color: var(--muted); font-size: 12px; }
   .decision-receipt a { color: var(--blue-dark); font-weight: 400; text-decoration: none; }
-  .create-dialog { width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 40px); padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-surface); background: var(--paper); box-shadow: var(--lift-3); }
+  .create-dialog { width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 40px); padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-surface); background: var(--popover); box-shadow: var(--lift-3); }
   .create-dialog::backdrop { background: var(--scrim); }
   .dialog-shell { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-height: calc(100vh - 40px); }
   .create-dialog header { padding: 16px 24px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; justify-content: space-between; }

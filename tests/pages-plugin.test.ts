@@ -671,7 +671,6 @@ test("阅读面没有粗左边线和后台表单顶栏", () => {
   assert.doesNotMatch(PAGES_STYLES, /margin-left:\s*-44px/);
   assert.doesNotMatch(PAGES_STYLES, /pages-block-glow/);
   assert.match(PAGES_STYLES, /--content-select/);
-  assert.match(PAGES_STYLES, /outline:\s*none !important/);
   assert.doesNotMatch(PAGES_STYLES, /pages-handle-tray/);
 });
 

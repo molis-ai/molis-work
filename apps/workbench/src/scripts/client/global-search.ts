@@ -320,7 +320,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
             if (view?.CSS?.highlights && view.Highlight) {
               if (!doc.querySelector("style[data-search-hit-style]")) {
                 const style = doc.createElement("style"); style.dataset.searchHitStyle = "";
-                style.textContent = "::highlight(molis-search-hit){background:color-mix(in srgb, #f5c542 55%, transparent);color:inherit}";
+                style.textContent = "::highlight(molis-search-hit){background:color-mix(in srgb, var(--hue-yellow-fill) 55%, transparent);color:inherit}";
                 doc.head.append(style);
               }
               view.CSS.highlights.set("molis-search-hit", new view.Highlight(range));

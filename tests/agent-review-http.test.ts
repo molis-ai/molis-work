@@ -1,3 +1,5 @@
+import { personalPartition } from "./fixtures/assistant-partition.js";
+import { testProjectReference } from "./fixtures/test-home.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import assert from "node:assert/strict";
@@ -59,6 +61,33 @@ async function fixture(observe?: import("@molis-ai/molis-work-app-local-host").A
   const port = (server.address() as AddressInfo).port;
   return { agentHost, server, base: `http://127.0.0.1:${port}` };
 }
+
+test("review history keeps person, personal-space and unfiltered reads distinct for both review owners", async t => {
+  const f = await serveHomeRuntime(t), other = await f.project("Other space");
+  const personal = await f.personal(), service = ensureSystemAgentService(f.host, f.home);
+  await service.ready;
+  service.agentHost.reviews.request(pending("personal-agent-review", PERSONAL_SPACE_PROJECT_ID));
+  service.agentHost.reviews.request(pending("other-agent-review", other.project_id));
+  const { projectReviewDecisions } = await import("@molis-ai/molis-work-service-permissions");
+  const provider_id = "system.acceptance", project_id = PERSONAL_SPACE_PROJECT_ID;
+  const decision = await f.host.withProject(personal.reference, runtime => runtime.store.db.transaction(() => projectReviewDecisions(runtime.store.db, project_id).commit(
+    { reference: { owner: { kind: "trusted-decision", scope: "project", project_id, provider_id }, id: "approval", version: "v1" },
+      choice_id: "accept_all", request_key: "personal-approval" },
+    { actor_id: LOCAL_PERSON_ACTOR_ID, source: { kind: "person", actor_id: LOCAL_PERSON_ACTOR_ID,
+      entry: { source: "web", conversation_ref: "personal", message_ref: "click" } } }, { version: 1 },
+    { review: { target: { owner: { kind: "system", scope: "project", project_id, provider_id },
+      subject: { kind: "todo_item", id: "draft" }, version: "v1" }, requirements: [] } }, new Date().toISOString(), () => {}).record).immediate());
+  const ids = async (query: string) => {
+    const response = await f.request("/api/settings/authorizations/reviews" + query);
+    assert.equal(response.status, 200);
+    return (await response.json() as { rows: { id: string }[] }).rows.map(row => row.id).sort();
+  };
+  const own = ["personal-agent-review", decision.decision_id];
+  assert.deepEqual(await ids("?project=" + project_id), [...own].sort());
+  assert.deepEqual(await ids("?project="), []);
+  assert.deepEqual(await ids("?project=" + other.project_id), ["other-agent-review"]);
+  assert.deepEqual(await ids(""), [...own, "other-agent-review"].sort());
+});
 
 test("待审列表读得到，批准之后回执说「还没发生」", async () => {
   const item = await fixture();
@@ -362,9 +391,9 @@ for (const withdrawn of ["session", "work"] as const) test(`BL-360: Assistant ap
   const agents = ensureSystemAgentService(f.host, f.home);
   // This held execution is a queue owner fixture, so the SDK is never started to invent a replacement waiter.
   t.mock.getter(agents, "ready", () => Promise.resolve());
-  const { store } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, agentHost: agents.agentHost,
+  const { store } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, projectReference: testProjectReference(f.host, f.home), agentHost: agents.agentHost,
     agentReady: () => agents.ready, projectTitle: async () => null, pages: async () => [] });
-  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "原工作的待审操作", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "原工作的待审操作", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const sessionId = "original-session";
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: sessionId });
   const queue = agents.agentHost.reviews, entered = deferred(), release = deferred();

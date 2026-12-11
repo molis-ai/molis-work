@@ -1,5 +1,5 @@
 import { reviewSourceSummary } from "./agent-review-http.js";
-import { ActionError, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -65,11 +65,12 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       if (request.method !== "GET") { sendLocalWebJson(response, 405, { error: "不支持此方法" }); return true; }
       await context.agentReady();
       const queue = context.agentHost.reviews;
-      const scopes = url.searchParams.has("project") ? [projectId ?? PERSONAL_SPACE_PROJECT_ID] : [...projects.keys()];
+      // An empty filter selects the person layer. Both review owners store their rows by partition.
+      const targetProjects = projectId ? [projects.get(projectId)!] : url.searchParams.has("project") ? [] : [...projects.values()];
+      const scopes = targetProjects.map(project => project.project_id);
       await Promise.all(scopes.map(scope => queue.refresh(scope).catch(() => undefined)));
       const seenReviews = new Set<string>();
       const candidates = scopes.flatMap(scope => queue.list(scope)).filter(review => !seenReviews.has(review.review_id) && Boolean(seenReviews.add(review.review_id)));
-      const targetProjects = url.searchParams.has("project") ? (projectId ? [projects.get(projectId)!] : []) : [...projects.values()];
       let platformTotal = 0;
       const platformRows: ReturnType<typeof reviewSourceSummary>[] = [];
       for (const project of targetProjects) {

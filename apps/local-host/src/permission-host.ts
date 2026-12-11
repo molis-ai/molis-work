@@ -494,8 +494,9 @@ type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: 
  * would use it on the calling plugin's behalf: the provider's own holding does not lend it out (P3, rows 22 and 24). So a plugin calling as
  * itself must hold each such service, as the stored allow its install, enable or add recorded, as if it used the service directly, and so must
  * every plugin whose call it is made inside (the whole outer chain). A person's act in the Host's trusted UI that a plugin only hands on (its
- * action directory, its scene) is the person's own: each plugin it passed through is refused only if the person turned the service off for
- * it or it is not enabled any more (统筹 12-05 option 1: no plugin re-declares what the target names, AGENTS.md). A call a plugin's own page
+ * action directory), proven by the Host as a direct entry (`delegated_from_person`), is the person's own: each plugin it passed through is
+ * refused only if the person turned the service off for it or it is not enabled any more (统筹 12-05 option 1: no plugin re-declares what
+ * the target names, AGENTS.md); without that proof the plugins must hold the service themselves. A scene's run, or a call a plugin's own page
  * set off (`setOffByPluginPage`: the Host cannot prove the person clicked there) is no such act: the plugins it passes through are asked
  * as for a plugin's own call, each needing a held service's stored allow (统筹 12-05 security review).
  */
@@ -526,30 +527,41 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     // Every platform service the action names is asked of each plugin the call passes through (C-09, C-11; 统筹 12-05 security review).
     // The person's act in a trusted Host entry uses their authority. Any other call needs each intermediary's own live service grants.
     const askedOf = [...new Set([...(plugin !== undefined && !own ? [plugin] : []), ...(pageOutsideProvider ? [pageOutsideProvider] : []), ...through])];
-    const personsOwnAct = principal?.kind === "human" && pagePlugin === undefined && caller.scene_binding === undefined
-      && caller.delegated_from_person === true;
+    const personsCall = principal?.kind === "human" && pagePlugin === undefined && caller.scene_binding === undefined;
+    const personsOwnAct = personsCall && caller.delegated_from_person === true;
     for (const permission of definition.action.permissions) {
       const effect = hostServiceEffect(permission);
       if (effect === undefined) continue;
       if (personsOwnAct ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
         : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }
-    // Explicit plugin permissions (Decision 87 A2 / U-01) apply even when the person initiated the call. Every other delegation also
-    // needs a live decision on the target's effect under each intermediary's own identity (C-08, C-09, C-11).
+    // Explicit plugin permissions (Decision 87 A2 / U-01) apply even when the person initiated the call. Any other call also needs a live
+    // decision on the target's effect under each intermediary's own identity (C-08, C-09, C-11), with two bounds:
+    // - The person's call a plugin's code handed on without the Host's proof of a direct entry (a self-call, retained work) stays the
+    //   person's: it does not borrow their services (above), and the plugins it passed through are not asked for the target, so what the
+    //   target's owner refuses a handed-on call is what the caller meets (S-acceptance-person-decides, S-partition-isolation, C-03).
+    // - A plugin's own call (S-43) is a new call of the target: the plugins whose calls it was made inside answer for the services it would
+    //   spend (above), not for the target, which is judged for the calling plugin and any plugin that handed it on (S-73 PW-4).
     const requiredPermissions = definition.action.explicit_plugin_permissions?.length ? definition.action.explicit_plugin_permissions : undefined;
-    if (personsOwnAct && !requiredPermissions) return true;
+    if (personsCall && !requiredPermissions) return true;
+    const enclosingOnly = new Set((caller.enclosing_plugins ?? []).filter(id => id !== caller.delegated_by && id !== pageOutsideProvider));
+    const judged = plugin !== undefined && !requiredPermissions ? askedOf.filter(pluginUuid => !enclosingOnly.has(pluginUuid)) : askedOf;
+    if (judged.length === 0) return true;
     // Decision 88 D4 (user 2026-12-08): personal-space assets exempt person and AI (assistant, workflow, MCP) and gate only plugins,
     // delegated to the single authoritative UPS policy (`personalSpacePluginAllowed`, mode `"own_space_only"`).
     if (definition.action.space === "personal"
-      && !askedOf.every(pluginUuid => personalSpacePluginAllowed(permissions, { pluginUuid, projectId: space, callId: caller.call_id }, definition.capability_id, "own_space_only"))) {
+      && !judged.every(pluginUuid => personalSpacePluginAllowed(permissions, { pluginUuid, projectId: space, callId: caller.call_id }, definition.capability_id, "own_space_only"))) {
       return false;
     }
-    // The person's Home-wide things (`space: "home"`) are asked in the Home scope, where only a Home-level plugin is enabled (C-09).
-    const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" ? null : space;
+    // The person's Home-wide things (`space: "home"`) are asked in the Home scope, where only a Home-level plugin is enabled (C-09). An Agent
+    // round a plugin started reaches them on the Agent's own grant; the originating plugin narrows it by its live decision in the space it
+    // runs in (enabled there, not turned off for it, holding what the action requires), never by a Home membership it cannot have (S-37, S-15).
+    const agentRound = plugin !== undefined && caller.audience === "agent";
+    const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" && !agentRound ? null : space;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
     const requiredKey = requiredPermissions ? requiredPermissions.join(",") : "";
     const checkedEffect = personsOwnAct && isIrreversible(definition.action.effect) ? "read" : definition.action.effect;
-    return askedOf.every(pluginUuid => {
+    return judged.every(pluginUuid => {
       const asPlugin = { kind: "plugin", plugin_uuid: pluginUuid } as const;
       return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${checkedEffect}\0${requiredKey}\0${caller.call_id ?? ""}`,
         () => permissions.check({

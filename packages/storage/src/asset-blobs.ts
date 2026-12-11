@@ -4,6 +4,7 @@ import { open, readdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAssetUuid, type AssetBlobInfo, type AssetOwner, type AssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+import { syncPath } from "./adapters/atomic-write.js";
 import { withHomeDatabase, withHomeTransaction, type HomeTables } from "./home-database.js";
 
 /**
@@ -55,7 +56,10 @@ export interface AssetBlobStore {
   record(assetUuid: AssetUuid): AssetBlobRecord | null;
   /** The bytes in order; fails at the end when they are not the ones that were kept. */
   stream(assetUuid: AssetUuid, signal?: AbortSignal): AsyncIterable<Uint8Array>;
-  /** Lets go of the owner's own assets, bytes and rows; another owner's are left and not counted. */
+  /**
+   * Lets go of the owner's own assets, bytes and rows; another owner's are left and not counted. Only for assets the owner no longer records:
+   * a release that fails may already have removed some bytes, and is finished by asking again.
+   */
   release(owner: AssetOwner, assetUuids: readonly AssetUuid[]): number;
 }
 
@@ -83,7 +87,7 @@ CREATE INDEX IF NOT EXISTS asset_blobs_by_object ON asset_blobs (owner, object_i
       if (!projectId || !home) return;
       const rows = db.prepare("SELECT asset_uuid FROM asset_blobs WHERE partition_id = ?").all(projectId) as Array<{ asset_uuid: string }>;
       db.prepare("DELETE FROM asset_blobs WHERE partition_id = ?").run(projectId);
-      for (const row of rows) rmSync(blobPath(home, row.asset_uuid), { force: true });
+      for (const row of rows) removeFile(home, row.asset_uuid);
     },
   },
 };
@@ -94,6 +98,13 @@ type Row = Omit<AssetBlobRecord, "local">;
 function blobPath(home: string, assetUuid: string): string {
   if (!isAssetUuid(assetUuid)) throw assetBlobErrors.invalid("资产编号无效");
   return join(home, ASSET_BLOBS_DIRECTORY, assetUuid.slice(0, 2), assetUuid);
+}
+
+/** Removes an asset's file where the store keeps it; a directory linked elsewhere is left alone, so nothing outside the store is deleted (C-03). */
+function removeFile(home: string, assetUuid: string): void {
+  const file = blobPath(home, assetUuid), directory = dirname(file);
+  if (!existsSync(directory) || realpathSync(directory) !== join(realpathSync(home), ASSET_BLOBS_DIRECTORY, assetUuid.slice(0, 2))) return;
+  rmSync(file, { force: true });
 }
 
 /** Makes a directory of the store and refuses one that a link leads elsewhere (C-03). */
@@ -161,8 +172,8 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
         const { row, added } = withHomeTransaction(home, ASSET_BLOBS_HOME_TABLES, db => {
           const known = db.prepare("SELECT * FROM asset_blobs WHERE asset_uuid = ?").get(input.asset_uuid) as Row | undefined;
           if (known) {
-            if (known.owner !== input.owner || known.object_id !== input.object_id) throw assetBlobErrors.foreign("这个资产编号属于别的对象");
-            if (known.sha256 !== staged.sha256) throw assetBlobErrors.immutable("已固定的版本不能改内容；有改动请固定成新的一版");
+            if (known.owner !== input.owner || known.object_id !== input.object_id || known.partition_id !== input.partition_id) throw assetBlobErrors.foreign("这个资产编号属于别的对象");
+            if (known.sha256 !== staged.sha256 || known.media_type !== input.media_type) throw assetBlobErrors.immutable("已固定的版本不能改内容；有改动请固定成新的一版");
             return { row: known, added: false };
           }
           const row: Row = { asset_uuid: input.asset_uuid, owner: input.owner, object_id: input.object_id, partition_id: input.partition_id,
@@ -173,6 +184,7 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
         });
         try {
           renameSync(staged.file, target);
+          syncPath(dirname(target));
         } catch (error) {
           if (added) withHomeTransaction(home, ASSET_BLOBS_HOME_TABLES, db => { db.prepare("DELETE FROM asset_blobs WHERE asset_uuid = ?").run(row.asset_uuid); });
           throw error;
@@ -219,7 +231,7 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
         let released = 0;
         for (const assetUuid of asked) {
           if (Number(remove.run(assetUuid, owner).changes) === 0) continue;
-          rmSync(blobPath(home, assetUuid), { force: true });
+          removeFile(home, assetUuid);
           released += 1;
         }
         return released;

@@ -190,18 +190,20 @@ function cloneUnchanged(source: string, target: string, item: string, first: Sta
 }
 
 /**
- * Assets' bytes are copied after every library beside them: a version a library names was kept before it was recorded, so a copy of a running
- * Home never holds a version whose bytes came too late. A file no record names yet is only spare.
+ * A running Home is copied in the reverse of the order a fixed version is written in: its bytes and their row in `home/home.db` are kept before a
+ * library records it, so the libraries are copied first, then `home/`, then `blobs/`. Whatever version a copied library names has its row and its
+ * bytes in the copy; a row or a file no copied library names yet is only spare.
  */
-const assetsLast = (path: string) => (a: string, b: string) => {
-  const last = (name: string) => Number(within(path ? `${path}/${name}` : name) === ASSET_BLOBS_DIRECTORY);
-  return last(a) - last(b) || (a < b ? -1 : Number(a > b));
+const COPIED_LAST: readonly string[] = ["home", ASSET_BLOBS_DIRECTORY];
+const copyOrder = (path: string) => (a: string, b: string) => {
+  const rank = (name: string) => COPIED_LAST.indexOf(within(path ? `${path}/${name}` : name) ?? "");
+  return rank(a) - rank(b) || (a < b ? -1 : Number(a > b));
 };
 
 async function copyHome(home: string, data: string, online: boolean, signal: AbortSignal | undefined, assertCurrent: () => void): Promise<HomeSnapshotEntry[]> {
   const entries: HomeSnapshotEntry[] = [];
   const visit = async (path: string): Promise<void> => {
-    for (const name of readdirSync(path ? join(home, path) : home).sort(assetsLast(path))) {
+    for (const name of readdirSync(path ? join(home, path) : home).sort(copyOrder(path))) {
       signal?.throwIfAborted();
       assertCurrent();
       const item = path ? path + "/" + name : name;

@@ -5,8 +5,10 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { forgetHomeProject, openAssetBlobStore, releaseHeldHomeSqlite, ASSET_BLOBS_HOME_TABLES, type AssetBlobInput } from "@molis-ai/molis-work-storage";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createHomeSnapshot, createMolisWorkLocalHost, openAssetBlob, restoreHomeSnapshot, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf, type CallPrincipal, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -29,7 +31,9 @@ async function rig(t: TestContext, enabled: (pluginUuid: string, space: string) 
   const { database, close } = memoryPermissionDatabase();
   t.after(close);
   const permissions = createPermissionService({ database, invalidations: () => () => {}, callEnded: () => () => {}, host: {
-    enabled: (subject, scope) => subject.kind !== "plugin" || scope.kind === "partition" && enabled(subject.pluginUuid, scope.partitionId),
+    // As the Host answers: an outside client is enabled only by the person's own switch, never by the Host.
+    enabled: (subject, scope) => subject.kind !== "mcp_client" && subject.kind !== "plugin" ||
+      subject.kind === "plugin" && scope.kind === "partition" && enabled(subject.pluginUuid, scope.partitionId),
     pathFloor: () => undefined, holdsPermission: () => false,
   } });
   const store = openAssetBlobStore(home);
@@ -49,6 +53,8 @@ test("S-asset-bytes AST-01 a kept asset never changes: the same bytes are the sa
   await assert.rejects(keep(V1, "改过的内容"), { code: "storage.asset.immutable" });
   await assert.rejects(keep(V1, "第一版", { owner: OTHER }), { code: "storage.asset.foreign" });
   await assert.rejects(keep(V1, "第一版", { object_id: "page-2" }), { code: "storage.asset.foreign" });
+  await assert.rejects(keep(V1, "第一版", { partition_id: "project-a" }), { code: "storage.asset.foreign" }, "never answered as if it were kept in the other space");
+  await assert.rejects(keep(V1, "第一版", { media_type: "image/png" }), { code: "storage.asset.immutable" });
   assert.equal(await readFile(fileOf(V1), "utf8"), "第一版");
   assert.equal(store.release(OTHER, [V1]), 0, "only its owner lets it go");
   assert.ok(existsSync(fileOf(V1)));
@@ -67,14 +73,44 @@ test("S-asset-bytes AST-02 another space reads an asset only once it was publish
   await assert.rejects(read(inSpace("project-b", plugin(PAGES)), V1), REFUSED, "another project was not given it");
   await assert.rejects(read(inSpace("project-a", plugin(OTHER)), V1), REFUSED, "a plugin turned off there reads nothing (C-09)");
   await assert.rejects(read(inSpace(null, ASSISTANT), V1), REFUSED, "a caller in no space reads nothing");
+  for (const space of ["project-b", null]) assert.equal(await read(inSpace(space, HUMAN), V1), "个人空间的方案", "the person reads their own from anywhere");
+  const client = inSpace("project-a", { kind: "mcp_client", client_id: "client-1" });
+  await assert.rejects(read(client, V1), REFUSED, "an outside client the person did not turn on here");
+  await permissions.patchToggle(inSpace("project-a", HUMAN), { scope: partition("project-a"), subjectKey: "mcp_client:client-1", capability: capability.clientUse, enabled: true });
+  assert.equal(await read(client, V1), "个人空间的方案");
+  await permissions.recordGrant(inSpace("project-a", HUMAN), { scope: partition("project-a"), subjectKey: spaceSubjectKey("project-a"), capability: capability.assetRead(V1), effect: "deny", origin: "explicit_grant" });
+  await assert.rejects(read(inSpace("project-a", ASSISTANT), V1), REFUSED, "the person's refusal for the space wins");
   // A caller that did not say where the asset lives is refused, not let through by the space's default.
   const unsaid = permissions.check({ scope: partition("project-b"), subject: permissionSubjectOf(ASSISTANT), caller: inSpace("project-b", ASSISTANT), capability: capability.assetRead(V1), effect: "read" });
   assert.deepEqual(unsaid, { verdict: "deny", floorId: "C-11", reasonKey: "permissions.deny.asset_not_published" });
 });
 
-test("S-asset-bytes AST-03 taking the publishing back stops a read under way and every later one", async t => {
+test("S-asset-bytes AST-03 losing the right to read stops a read under way and every later one, whichever way it was lost", async t => {
+  const long = "长".repeat(200_000);
+  await t.test("the spaces are no longer shared", async t => {
+    const { keep, open, permissions } = await rig(t), person = inSpace(PERSONAL_SPACE_PROJECT_ID, HUMAN);
+    const toggle = (name: string, enabled: boolean) => permissions.patchToggle(person, { scope: partition(PERSONAL_SPACE_PROJECT_ID), subjectKey: spaceSubjectKey(PERSONAL_SPACE_PROJECT_ID), capability: name, enabled });
+    await keep(V1, long, { partition_id: "project-a" });
+    await toggle(capability.spaceCross, true);
+    await toggle(capability.spaceUse("project-a"), true);
+    const handle = open(inSpace(PERSONAL_SPACE_PROJECT_ID, ASSISTANT), V1);
+    await assert.rejects(async () => { for await (const _ of handle.stream()) await toggle(capability.spaceCross, false); }, REFUSED);
+  });
+  await t.test("the plugin is turned off", async t => {
+    let on = true;
+    const { keep, open } = await rig(t, () => on);
+    await keep(V1, long);
+    const handle = open(inSpace(PERSONAL_SPACE_PROJECT_ID, plugin(PAGES)), V1);
+    await assert.rejects(async () => { for await (const _ of handle.stream()) on = false; }, REFUSED);
+  });
+  await t.test("the call ends", async t => {
+    const { keep, open } = await rig(t), call = new AbortController();
+    await keep(V1, long);
+    const handle = open(inSpace(PERSONAL_SPACE_PROJECT_ID, plugin(PAGES), { signal: call.signal }), V1);
+    await assert.rejects(async () => { for await (const _ of handle.stream()) call.abort(); }, { name: "AbortError" });
+  });
   const { keep, open, read, publish, permissions } = await rig(t);
-  await keep(V1, "长".repeat(200_000));
+  await keep(V1, long);
   const { grantId } = await publish("project-a", V1), caller = inSpace("project-a", plugin(PAGES)), handle = open(caller, V1);
   let seen = 0;
   await assert.rejects(async () => {
@@ -98,6 +134,10 @@ test("S-asset-bytes AST-04 a cancelled or refused write keeps nothing, and the s
   assert.equal(store.record(V1), null);
   assert.deepEqual(await readdir(join(home, "blobs", ".staging")), [], "nothing is left staged");
   assert.equal((await keep(V1, "正文")).local, true);
+  // The file cannot be put in place (a directory stands there): no row is left naming bytes that never arrived.
+  await mkdir(join(home, "blobs", V2.slice(0, 2), V2, "in-the-way"), { recursive: true });
+  await assert.rejects(keep(V2, "放不进去"));
+  assert.equal(store.record(V2), null);
 });
 
 test("S-asset-bytes AST-05 changed, missing or linked files are reported, never shown as what was kept", async t => {
@@ -118,6 +158,14 @@ test("S-asset-bytes AST-05 changed, missing or linked files are reported, never 
   await symlink(join(home, "elsewhere"), join(home, "blobs", V2.slice(0, 2)));
   await assert.rejects(keep(V2, "写到别处"), { code: "storage.asset.foreign" });
   assert.deepEqual(await readdir(join(home, "elsewhere")), []);
+  // Nor does letting go of an asset reach through such a link.
+  await rm(join(home, "blobs", V2.slice(0, 2)));
+  await keep(V2, "第二份");
+  await rm(join(home, "blobs", V2.slice(0, 2)), { recursive: true });
+  await symlink(join(home, "elsewhere"), join(home, "blobs", V2.slice(0, 2)));
+  await writeFile(join(home, "elsewhere", V2), "别人的文件");
+  assert.equal(store.release(PAGES, [V2]), 1);
+  assert.equal(await readFile(join(home, "elsewhere", V2), "utf8"), "别人的文件");
 });
 
 test("S-asset-bytes AST-06 deleting a project takes its own assets and leaves the others", async t => {
@@ -148,15 +196,20 @@ test("S-asset-bytes AST-08 a Home snapshot carries assets after the libraries th
   t.after(() => rm(area, { recursive: true, force: true }));
   await mkdir(home, { mode: 0o700 });
   await createMolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  (await openMolisWorkProjectCatalog({ homeDirectory: home })).close();
   const store = openAssetBlobStore(home);
   const input = { owner: PAGES, object_id: "page-1", partition_id: PERSONAL_SPACE_PROJECT_ID, media_type: "text/plain" };
   await store.put({ ...input, asset_uuid: V1, content: text("快照里的正文") });
   await writeFile(join(home, "blobs", ".staging", "half"), "写到一半");
+  await mkdir(join(home, "projects", "personal", "libraries"), { recursive: true });
+  const library = new DatabaseSync(join(home, "projects", "personal", "libraries", "pinned.db"));
+  library.exec("CREATE TABLE fixed_versions (asset_uuid TEXT PRIMARY KEY)");
+  library.close();
   releaseHeldHomeSqlite(home);
   await createHomeSnapshot({ homeDirectory: home, destination: snapshot });
   const paths = (JSON.parse(await readFile(join(snapshot, "manifest.json"), "utf8")) as HomeSnapshotManifest).entries.map(entry => entry.path);
-  const asset = paths.indexOf(`blobs/${V1.slice(0, 2)}/${V1}`);
-  assert.ok(asset > paths.indexOf("home/home.db") && paths.indexOf("home/home.db") >= 0, "a version a copied library names always has its bytes");
+  const asset = paths.indexOf(`blobs/${V1.slice(0, 2)}/${V1}`), rows = paths.indexOf("home/home.db"), named = paths.indexOf("projects/personal/libraries/pinned.db");
+  assert.ok(named >= 0 && named < rows && rows < asset, "libraries, then the rows, then the bytes: a version a copied library names has both");
   assert.equal(paths.some(path => path.includes(".staging")), false);
   store.release(PAGES, [V1]);
   await store.put({ ...input, asset_uuid: V2, content: text("快照之后的") });

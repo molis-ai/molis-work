@@ -80,6 +80,8 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 **`pack` 查全部语言，`dev` 查这次用的。** `pack` 用同一套规则查全部声明语言（`packages/plugin-runtime/src/locale-packs.ts`，规则本身在 SDK 的 `parseLocalePack`、`inspectLocaleSet`）。`dev` 只读这次用的语言和默认语言两个文件，用同一套规则查：单个文件坏了（不是合法 JSON、有那五个字符、`owner` 或 `locale` 不符），或者这两种语言之间参数不一样、默认语言缺这次语言有的键，都拒绝运行（`plugin.package_invalid`）；没用到的语言它不读，全部语言的检查看 `pack`；这次的语言少几个键不挡运行，那几处显示默认语言的字。
 
+清单顶层只能写 `PluginManifest` 定义的字段。打包或安装遇到其他字段时返回 `plugin.manifest_invalid`，`details.field` 指出字段名。
+
 **`pack` 的检查结果怎么读：**
 
 - 失败（退出码 1，`{"packed":false,"code":"plugin.package_invalid","message":…}`）：声明的文件缺失；`owner` 不是 `plugin_id`、`locale` 和文件名不同；键的形状不对或不以 `plugin_id` 最后一段开头；文字里有 `<`、`>`、`&`、`"`、`'`；占位符不合规或写了旧的 `{count|a|b}`；默认语言缺别的语言有的键；参数和默认语言不一样（问题记在非默认语言的文件上，`message` 写出两个文件各用什么参数、哪个是默认语言；写错的可能是任何一边，代码里 `t` 传的参数名以默认语言为准）。`message` 逐条写文件、位置（含行列）、原因和改法。
@@ -491,13 +493,13 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 
 Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定本次原声明与安装世代，不序列化进 SDK 配置。Agent 库让同一闭包覆盖凭据桥的等待、连接/刷新、工具调用后续配置和工作区读取、调用者等待、实际 SDK 网络派发及结果交付；validate 返回或缓存 revision 相同都不代表后续自动获准。旧调用不能在末尾换捕新世代；失效前已发出的外部请求不回滚，但晚到正文不交付且不通知 succeeded。回归：`tests/connector-mcp.test.ts` 的「RAC2885 Agent source withdrawal after validate」「RAC2885 Agent source withdrawal during an actual in-flight tool」。
 
-**Host 构建的远程 MCP 声明（BL-790）**：服务的 `auth.methods` 可写 `{ kind: "mcp", endpoint, auth }`；`endpoint` 必须为无凭据 HTTPS，`auth` 为 `oauth|bearer|either|none`。可选 `registration: "manual"`（省略为 dynamic）、`endpoint_pattern: { source, flags }`（source 以 `^` 开头、`$` 结尾，flags 为 `u` 或 `iu`）与 `token_scheme: "Sentry-Bearer"`。SDK 验证形状，目录、setup、授权、发现、刷新、工具调用和 Agent 读取同份声明。外部插件包携带带数据 OAuth/MCP 时，安装预览及 attach 都在副作用前以 `plugin.declaration_invalid` 拒绝；只写 kind 的槽保持原义。
+**远程 MCP 声明（决定 92①）**：服务的 `auth.methods` 可写 `{ kind: "mcp", endpoint, auth }`；`endpoint` 必须为无凭据 HTTPS，`auth` 为 `oauth|bearer|either|none`。可选 `registration: "manual"`（省略为 dynamic）、`endpoint_pattern: { source, flags }`（source 以 `^` 开头、`$` 结尾，flags 为 `u` 或 `iu`）与 `token_scheme: "Sentry-Bearer"`。SDK 验证形状，目录、setup、授权、发现、刷新、工具调用和 Agent 读取同份声明。外装连接器在安装单同时确认接入方式、固定公开 HTTPS 源站和宿主回调路径。MCP 除了服务端点的源站，发现与 OAuth 请求只能去 `oauth_origins` 明写的额外源站。OAuth 授权码声明须用 S256，凭据与令牌响应只留在 Host，插件通过既有账号句柄发请求。更改包声明须重新确认，卸载或断开连接清除凭据。只写 kind 的槽保持原义。
 
 部署客户端只给 Host 原始构建的同一插件 UUID、完整方法与原默认资源。已激活连接保存稳定来源 pin；pending、held 与单次请求另固定真实安装世代，任何等待后及 staged→final 凭据和连接提交前都核对原快照，最终同步检查到写入之间没有 await。held 释放核本次实际提交的 completion。同源重启的新操作可用，旧在途及 Agent 缓存不能借 disable/enable 复活；缺来源 pin 的旧远程 MCP 连接须重新新增，不自动猜测或迁移。飞书/Lark stdio、Figma 本机例外留 BL-791；Figma 显式 HTTPS 保持原地址、oauth/manual 与无产品客户端自动选择条件。详见 [Integration 开发说明](../../skills/molis-plugin-dev/integrations.md)。
 
 安装管理当前合同为 `plugins.install.preview`、`plugins.installed.list`：范围/来源与当前权限是各自输出的一部分。两者只给本人，没有 MCP 工具；确认安装仍为 `plugins.install.confirm`。
 
-运行 `molis-work plugin install <源码目录或 package.json> [<project-id>]`，由本人的常驻 Host 一步装好（命令本身就是本人的意图，不再另加确认；不写项目装进个人空间）。给源码目录时先按 `pack` 的规则在内存里打包。界面使用相同的 `plugins.install.preview` 和 `plugins.install.confirm`。相同 UUID 和内容已安装时直接返回现有安装。
+运行 `molis-work plugin install <源码目录或 package.json> [<project-id>]`，由本人的常驻 Host 一步装好（命令本身就是本人的意图，不再另加确认；不写项目装进个人空间）。给源码目录时先按 `pack` 的规则在内存里打包。界面使用相同的 `plugins.install.preview` 和 `plugins.install.confirm`。新装或更新带 OAuth／远程 MCP 声明的连接器须先在界面确认安装单列出的授权范围。相同 UUID 和内容已安装时直接返回现有安装。
 
 包路径越界、清单副本不一致、缺少声明资源或资源摘要不符，都会在持久化之前拒绝。已确认安装的留存字节损坏时，只能用匹配安装记录摘要的包进行修复。
 

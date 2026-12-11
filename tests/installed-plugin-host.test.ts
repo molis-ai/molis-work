@@ -1059,12 +1059,11 @@ test('RAC-1150 RAC-1195 disabling a crashed installation withdraws it, records i
 test('RAC-1150 disabling a quarantined installation withdraws it and keeps the quarantine on the record', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-quarantined-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
+  const fixture = await publishedFixture(home, 'project');
+  withInstalls(home, rows => rows.save({ ...fixture.install, state: 'quarantined' }));
+  const rig = await hostWithProject(home, fixture);
   try {
-    const installed = await rig.control(), runtime = installed.platformFor(fixture.release.pluginId).runtime;
-    for (let attempt = 0; attempt < 3; attempt++) { await runtime.reportCrash(fixture.install.install_id); await runtime.recover(fixture.install.install_id); }
-    await runtime.reportCrash(fixture.install.install_id);
-    await assert.rejects(runtime.recover(fixture.install.install_id), { code: 'plugin.quarantined' });
+    const installed = await rig.control(), runtime = (await installed.platformOf(fixture.release.pluginId, fixture.install.install_id)).runtime;
     assert.equal(runtime.get(fixture.install.install_id)?.state, 'quarantined');
     await installed.lifecycle('disable', fixture.release);
     assert.equal(await rig.generated(), 0);

@@ -1,3 +1,4 @@
+import { exactParameterView } from "../../authorization-scope-view.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentDelegationMode, AgentExactDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { FrameScope } from "./types.js";
@@ -31,9 +32,18 @@ export async function openReviewPermission(trigger: HTMLElement, id: string, ver
     set("work", preview.title);
     set("mode-note", text(mode() + "-note"));
     set("lifetime-note", text(lifetime() === "work" ? "session-end" : "ongoing-end"));
-    const detail = mode() === "automatic" ? JSON.stringify(JSON.parse(preview.scope.input_json), null, 2) : text(mode() + "-scope");
-    const target = preview.scope.kind === "command-exact" ? preview.scope.workspace_path : preview.scope.kind === "mcp-exact" ? preview.scope.tool : "";
-    set("scope", [mode() === "automatic" && target, detail, selection && !selection.revoked_at && text("replace", { mode: text(selection.mode) })].filter(Boolean).join("\n\n"));
+    const detail = form.querySelector<HTMLElement>("[data-permission-scope]")!;
+    detail.replaceChildren();
+    if (mode() === "automatic") {
+      const target = preview.scope.kind === "command-exact" ? preview.scope.workspace_path : preview.scope.kind === "mcp-exact" ? preview.scope.tool : "";
+      if (target) detail.append(target);
+      detail.append(exactParameterView(tag => document.createElement(tag), preview.scope.input_json, text("exact-parameters")));
+    } else detail.append(text(mode() + "-scope"));
+    if (selection && !selection.revoked_at) {
+      const note = document.createElement("p");
+      note.textContent = text("replace", { mode: text(selection.mode) });
+      detail.append(note);
+    }
     status.textContent = text("session-next-round");
   };
   const problem = (failure: unknown) => {

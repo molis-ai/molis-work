@@ -323,7 +323,7 @@ test("S-97 RAC-1019: forgetting search records takes the pull's own, in this pro
   assert.equal(records(), 0);
 });
 
-test("S-97 RAC-1016: a web query is planned without leaving, and a query that is too short is refused", { timeout: 120_000 }, async t => {
+test("S-97 RAC-1016: a one-character web query is planned offline and a blank query is refused", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
   const probe = await f.start("pullquery", [QUERY]);
   const request: SourcePullRequest = { kind: "web_query", operation_id: "pull-query-1", source_name: "Weather", query: "  weather   in   Oslo ", read_pages: 3 };
@@ -333,7 +333,9 @@ test("S-97 RAC-1016: a web query is planned without leaving, and a query that is
   assert.match(planned.intent_fingerprint, /^sha256:/u);
   assert.equal(planned.intent_fingerprint, again.intent_fingerprint, "the query is normalized the way the Feed normalizes it");
   assert.notEqual(planned.intent_fingerprint, fewer.intent_fingerprint, "how many pages are read is the plugin's choice and part of the pull");
-  await assert.rejects(probe.in(services => services.sourcePull!.plan!({ ...request, query: "x" })), code("actions.input_invalid"));
+  const one = await probe.in(services => services.sourcePull!.plan!({ ...request, query: "水" })) as { intent_fingerprint: string };
+  assert.notEqual(one.intent_fingerprint, planned.intent_fingerprint);
+  await assert.rejects(probe.in(services => services.sourcePull!.plan!({ ...request, query: "  " })), code("actions.input_invalid"));
   // 113-5 ⑥: how many result pages the platform reads is the plugin's declaration, a positive whole number; the platform has no default.
   const asked = (count: unknown): unknown => ({ ...request, read_pages: count });
   for (const count of [undefined, 0, -1, 1.5, "3"]) {

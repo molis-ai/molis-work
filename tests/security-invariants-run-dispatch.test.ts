@@ -121,7 +121,8 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   const owner = { project_id: "project", plugin_id: "c98a12f7-caa4-43e3-b535-3de7599dedf7", install_id: "fixture", actor_id: "person" };
   const directory = { canonical_path: root, realpath_verified: true };
   const output = "original-output";
-  const pending = [{ name: "run-command", input: { executable: "node", argv: ["-e", "require('node:fs').appendFileSync('receipt.txt', 'ran\\n')"] } }];
+  const longArgument = "Reviewed argument ".repeat(750) + "END";
+  const pending = [{ name: "run-command", input: { executable: "node", argv: ["-e", "require('node:fs').appendFileSync('receipt.txt', 'ran\\n')", longArgument] } }];
   let send = true, directoryAvailable = true, waitDispatch = false, waiting = false;
   const barrier = deferred();
   const modelEndpoint = await loopbackModel(t, async () => {
@@ -168,6 +169,7 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   await assert.rejects(readFile(join(root, "receipt.txt")), { code: "ENOENT" });
   const held = queue.exactPermission(review.review_id, review.reference.version)!;
   assert.equal(held.scope.kind, "command-exact");
+  assert.deepEqual(JSON.parse(held.scope.input_json).args, pending[0]!.input.argv);
   assert.deepEqual(held.subject, subject);
   const previous = (await adapter.delegations.read(subject))!;
   const control = { assertCurrent: held.assertPending, beforeEffect: held.beforeEffect };

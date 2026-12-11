@@ -87,7 +87,7 @@ test("CPK-12: a reporter is one query found by its two types: the person's at le
   assert.deepEqual(localizedReporter.action.title_text, { key: "notes.kit-report.title" });
   assert.deepEqual(localizedReporter.action.description_text, { key: "notes.kit-report.description" });
   assert.deepEqual([...KIT_KINDS], ["skill", "prompt", "role", "tool", "mcp"]);
-  assert.deepEqual([...KIT_TOOL_ORIGINS], ["runtime", "gateway", "business", "subagent", "plan-step", "builder"]);
+  assert.deepEqual([...KIT_TOOL_ORIGINS], ["runtime", "gateway", "business", "subagent", "plan-step", "builder", "role-result"]);
 });
 
 test("XD-01 CPK-03 CPK-04 CPK-09: a report is checked against a closed schema, each kind with its own fields", async () => {

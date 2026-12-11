@@ -128,9 +128,8 @@ export interface AssistantCaller {
 
 export const sessionRef = (work: StoredWork): AgentSessionRef => ({ session_id: work.session_id!, runtime_id: RUNTIME });
 
-export function checkText(value: unknown, field: string, max?: number): string {
+export function checkText(value: unknown, field: string): string {
   if (typeof value !== "string" || !value.trim()) throw assistantErrors.invalid(`${field}不能为空`);
-  if (max !== undefined && value.length > max) throw assistantErrors.invalid(`${field}超过 ${max} 字，请缩短或作为附件添加`);
   return value;
 }
 

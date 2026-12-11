@@ -1,3 +1,4 @@
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { applyMemoryContext, applyMemoryRecalled } from "./prologue-memory-stream.js";
@@ -120,6 +121,7 @@ export interface PrologueStreamState {
   /** Derived presentation order, not another execution ledger. */
   next_sequence: number;
   command_calls: string[];
+  submission?: { call_id: string; input?: Record<string, unknown>; accepted: boolean };
   turns: AgentTurnView[];
   activity: AgentToolActivity[];
   usage: AgentRunUsage;
@@ -360,6 +362,7 @@ function desktopCall(state: PrologueStreamState, name: string, input: Record<str
 function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-call" }>, at: string | null): boolean {
   const call = event.call;
   closeStreaming(state);
+  if (call.name === SUBMIT_RESULT_TOOL) state.submission = { call_id: call.id, input: call.input, accepted: false };
   const named = call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
   if (isSkillReadCall(call.name, call.input)) state.skill_read_calls.add(call.id);
   state.activity.push({
@@ -378,6 +381,8 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const index = state.activity.findIndex((entry) => entry.call_id === event.callId);
   if (index < 0) return false;
   const prior = state.activity[index]!;
+  if (event.name === SUBMIT_RESULT_TOOL && state.submission?.call_id === event.callId)
+    state.submission.accepted = event.outcome === "returned" && !event.errorCode;
   const listed = event.name === "surface-list" && rememberDesktopSurfaces(state, event.text);
   if (event.name === "surface-observe" && prior.target === DESKTOP_STEP) rememberDesktopObservation(state, event.text);
   if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
@@ -772,10 +777,12 @@ export function applyRunEvent(state: PrologueStreamState, event: PrologueEvent, 
  * step list, the files each turn wrote, a wait it sleeps in. A fact that no longer holds is not carried forward.
  */
 export function withRunFacts(state: PrologueStreamState, ended: boolean, view: AgentRunView): AgentRunView {
-  const { memory_recalled: _memory, todo: _todo, turn_changes: _changes, sleeping_until: _asleep, retry_wait: _retry, model_switch: _switch, offers: _offers, skill_reads: _reads, ...rest } = view;
+  const { submitted_result: _result, memory_recalled: _memory, todo: _todo, turn_changes: _changes, sleeping_until: _asleep, retry_wait: _retry, model_switch: _switch, offers: _offers, skill_reads: _reads, ...rest } = view;
   const requested = ended ? undefined : state.model_requested;
   return {
     ...rest,
+    ...(view.frozen.host_tools.includes(SUBMIT_RESULT_TOOL) && state.submission?.accepted && state.submission.input
+      ? { submitted_result: structuredClone(state.submission.input) } : {}),
     ...(state.memory_recalled ? { memory_recalled: structuredClone(state.memory_recalled) } : {}),
     ...(state.todo?.length ? { todo: state.todo.map(item => ({ ...item })) } : {}),
     ...(state.turn_changes.length ? { turn_changes: structuredClone(state.turn_changes) } : {}),

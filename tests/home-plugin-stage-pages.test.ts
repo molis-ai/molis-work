@@ -31,6 +31,10 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   assert.deepEqual(pluginDocuments(stage), [
     '<link rel="stylesheet" href="/assets/molis-work-plugins/installed-plugin.css"><main class="installed-plugin-page" data-installed-plugin="' + pluginId + '"></main>',
   ]);
+  const content = "<p>Declared project page</p>";
+  const page = installedStageSection({ pluginId, surface: "app-b1", label: "Notes", prefix: "/projects/p", installation, html: content });
+  assert.ok(!page.includes(content));
+  assert.ok(pluginDocuments(page)[0]?.includes('data-installed-plugin="' + pluginId + '">' + content + '</main>'));
   // Two packages installed in the Home and a third supplied by the project.
   const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ id, plugin_id: id, name, chosen: false, ...marks,
     ui: { views: [{ view_id: "app", slot: "stage", title: name, ...glyph ? { icon: glyph } : {} }] } } as PluginDirectoryEntry);

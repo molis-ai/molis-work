@@ -1,6 +1,6 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isValidFibonacciStoryPoints, parseCodingPlanAnswer, type CodingPlanContent } from "../plan-content.js";
+import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../plan-content.js";
 import { el, errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
@@ -17,7 +17,8 @@ export interface PlanRun {
   readonly ref: { readonly run_id: string };
   readonly phase: string;
   readonly frozen: { readonly role_id: string; readonly text_materials: readonly { readonly material_id: string; readonly title?: string; readonly source_artifact_id?: string; readonly source_version?: number }[] };
-  readonly turns?: readonly { readonly kind: string; readonly text: string }[];
+  readonly submitted_result?: Record<string, unknown>;
+  readonly has_plan_proposal?: true;
 }
 
 export interface PlanPorts extends Pick<PagePorts, "lifetime" | "translate" | "q" | "api" | "current" | "status"> {
@@ -31,8 +32,6 @@ export interface PlansClient {
   /** Shows a revision as it was fixed. */
   openFixed(revision: number): Promise<void>;
   update(id: string, value: PlanDraft | null, runs: readonly PlanRun[], revision: number): void;
-  /** Draws a planner's answer as the plan it proposes; false when the turn is not one. */
-  renderTurn(node: HTMLElement, run: PlanRun, turn: { readonly kind: string; readonly text: string }): boolean;
 }
 
 type PlanField<Kind extends "input" | "textarea"> = { node: HTMLLabelElement; input: HTMLElementTagNameMap[Kind] };
@@ -308,17 +307,6 @@ async function action(state: Plans, job: (id: string) => Promise<unknown>) {
   }
 }
 
-/** Whether a finished planner round's answer reads as a plan; an unreadable one keeps its note in the conversation. */
-function readable(run: PlanRun) {
-  if (!run.turns) return true;
-  try {
-    parseCodingPlanAnswer((run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text || "").trim());
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** The confirm or execute button of the plan, or what carrying it out has come to. */
 function drawProgress(state: Plans, plan: PlanDraft, active: boolean) {
   const { ports, region, runs } = state, { q, api, current, status, execute } = ports;
@@ -380,8 +368,11 @@ function drawRevisions(state: Plans) {
 function render(state: Plans) {
   const { ports, region, runs } = state, { api, current } = ports, plan = state.plan;
   const active = runs.some(run => !isTerminalAgentPhase(run.phase));
-  const planners = runs.filter(run => run.frozen.role_id === "planner" && run.phase === "completed" && readable(run));
-  const key = JSON.stringify([state.owner, plan, planners.map(run => run.ref.run_id), runs.map(run => [run.ref.run_id, run.phase]), state.busy]);
+  const planners = runs.flatMap(run => {
+    const content = submittedPlan(run);
+    return content || run.has_plan_proposal ? [{ run, content }] : [];
+  });
+  const key = JSON.stringify([state.owner, plan, planners.map(({ run, content }) => [run.ref.run_id, content?.title]), runs.map(run => [run.ref.run_id, run.phase]), state.busy]);
   if (key === state.renderKey) return;
   state.renderKey = key;
   region.replaceChildren();
@@ -389,7 +380,13 @@ function render(state: Plans) {
   region.append(el("h3", uiText.text("coding.board.plan")));
   if (plan) drawPlan(state, plan, active);
   drawRevisions(state);
-  for (const run of planners.filter(one => one.ref.run_id !== plan?.source.run_id)) {
+  for (const { run, content } of planners.filter(one => one.run.ref.run_id !== plan?.source.run_id)) {
+    if (content) {
+      const details = el("details");
+      details.append(el("summary", content.title));
+      describe(ports.translate, details, content);
+      region.append(details);
+    }
     region.append(button(state, uiText.text("coding.plan.turn-proposal", { number: runs.indexOf(run) + 1 }), () => action(state, async id => {
       const data = await api<{ plan: PlanDraft }>(path(state), "POST", { run_id: run.ref.run_id, expected_revision: plan?.revision ?? state.revision });
       if (id === current()) {
@@ -435,26 +432,9 @@ async function save(state: Plans, event: Event) {
   }
 }
 
-function proposalOf(readText: PlanPorts["translate"], node: HTMLElement, run: PlanRun, text: string) {
-  node.replaceChildren();
-  try {
-    const content = parseCodingPlanAnswer(text);
-    node.append(el("p", uiText.text("coding.plan.proposal")));
-    describe(readText, node, content);
-    const detail = el("details");
-    detail.append(el("summary", uiText.text("coding.plan.planner-answer")), el("pre", text));
-    node.append(detail);
-  } catch {
-    node.append(el("p", run.phase === "completed" ? uiText.text("coding.plan.proposal-incomplete") : uiText.text("coding.plan.forming")));
-    const detail = el("details");
-    detail.append(el("summary", uiText.text("coding.plan.answer")), el("pre", text));
-    node.append(detail);
-  }
-}
-
 /** The plan panel, the plan editor and the planner's proposals in the conversation. Plan drafts are UI inputs; execution state is always projected from Run records. */
 export function plansClient(ports: PlanPorts): PlansClient {
-  const { lifetime, q } = ports, readText = ports.translate;
+  const { lifetime, q } = ports;
   const state: Plans = { ports, region: q("[data-coding-plan]"), dialog: q<HTMLDialogElement>("[data-coding-plan-dialog]"), plan: null, runs: [], owner: "", revision: 0, busy: false, editor: null, renderKey: "" };
   lifetime.listen(q("[data-coding-plan-form]"), "input", () => remember(state));
   lifetime.listen(q("[data-coding-plan-close]"), "click", () => {
@@ -489,11 +469,6 @@ export function plansClient(ports: PlanPorts): PlansClient {
       state.revision = Math.max(state.revision, revision);
       state.runs = nextRuns;
       render(state);
-    },
-    renderTurn(node, run, turn) {
-      if (run.frozen.role_id !== "planner" || turn.kind !== "assistant" || !(/^\s*\{/.test(turn.text) || turn.text.includes("\n{") || turn.text.includes("```"))) return false;
-      proposalOf(readText, node, run, turn.text);
-      return true;
     },
   };
 }

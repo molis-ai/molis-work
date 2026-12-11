@@ -81,6 +81,8 @@ export interface PluginInstanceRecord {
 
 export interface PluginIntegrationContribution {
   kind: "integration";
+  /** Search implementations keyed by their Manifest integration_id. The Host owns the selected account. */
+  web_search?: Readonly<Record<string, import("./integration-drivers.js").WebSearchDriver>>;
   presentSource?(id: string, input: import("./plugin-integrations.js").SourcePresentationInput): import("./plugin-integrations.js").SourcePresentation | Promise<import("./plugin-integrations.js").SourcePresentation>;
   /**
    * The driver and the adapter for one source. The plugin is started once and serves every source of its integrations; what

@@ -30,7 +30,7 @@ export async function declaredStageData(shown: readonly string[], bind: (action:
  * parameter give nothing; a parameter the stage does not name, or the route does not declare, is never here. No plugin is named.
  */
 export function declaredStageRequests(shown: readonly string[], match: DeclaredPageRouteMatch | null,
-  entries: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS): Record<string, Readonly<Record<string, string>>> {
+  entries: readonly Pick<BuiltinPluginEntry, "manifest" | "project_plugin_id">[] = PLATFORM_PLUGIN_REGISTRATIONS): Record<string, Readonly<Record<string, string>>> {
   const showing = new Set(shown);
   const requests: Record<string, Readonly<Record<string, string>>> = {};
   for (const entry of entries) {

@@ -43,6 +43,11 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
   project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
   renamed?: true;
+  /**
+   * Set when the automatic title is a model answer kept although it is not all it was asked to be (decision 70): no structured `title`
+   * field came back (`structure_invalid`), or the reply was cut off. Cleared when the person renames the work. Never shown as the title.
+   */
+  title_kept?: "structure_invalid" | "truncated" | "cancelled";
   /** The work's own task graph (its rounds and the parts it hands out stand on it), from its first round on. */
   taskboard_id?: string;
   /**
@@ -284,7 +289,7 @@ export class AssistantStore {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "session_id" | "draft" | "archived" | "executor" | "handover_brief" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "session_id" | "draft" | "archived" | "executor" | "handover_brief" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("这项工作已在别处更新，请刷新后再改");
     if (Object.hasOwn(patch, "session_id")) {

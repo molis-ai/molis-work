@@ -11,7 +11,7 @@ import { inspectActionDeclarations } from "./action-declarations.js";
 import { readManifestRefreshFields } from "./manifest-refresh.js";
 import { inspectAgentDeclaration } from "./agent-declarations.js";
 import { inspectContentPlugin } from "./content-plugin.js";
-import { refuseDeclarations } from "./declaration-problems.js";
+import { quoted, refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations } from "./skill-declarations.js";
 import { validateSettingsDeclaration } from "./settings-declaration.js";
 import { validateAdoptsDeclaration } from "./adopts-declaration.js";
@@ -44,11 +44,18 @@ import { uiHelpDeclarationProblems } from "./ui/on-demand-help.js";
 
 const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const PERMISSION_ENTRY_KEYS: ReadonlySet<string> = new Set(["permission", "reason", "reason_text", "origins"]);
-const RETIRED_TOP_LEVEL_KEYS = [
-  ["version", "Plugin Manifest 不再使用 version 字段：请删除 version"],
-  ["consumes", "Plugin Manifest 不再使用顶层 consumes 字段：请删除 consumes"],
-  ["signature", "Plugin Manifest 不再使用 signature 字段：请删除 signature"],
-] as const;
+// Adding or removing a contract field must also update the wire validator.
+const MANIFEST_FIELDS = {
+  action_scenes: true, actions: true, adopts: true, agent: true, artifacts: true, attention: true, background: true,
+  badges: true, blueprint: true, capabilities: true, connection_services: true, connections: true, databases: true,
+  dependencies: true, entrypoints: true, events: true, file_handlers: true, home: true, image_generation: true,
+  integrations: true, kind: true, limits: true, local_access: true, local_tools: true, mainline: true, market: true,
+  memory_scene: true, methods: true, name: true, name_text: true, observation: true, overview_projection: true,
+  owner_files: true, permissions: true, person_settings: true, plugin_uuid: true, ports: true, presentation: true,
+  process_items: true, publisher: true, push: true, read_groups: true, requires: true, reviews: true, routes: true,
+  runtime: true, settings_entries: true, source_presentations: true, state_machines: true, summary: true,
+  summary_text: true, supersedes: true, sync: true, ui: true, vcs: true,
+} satisfies Record<keyof PluginManifest, true>;
 
 /**
  * Validate the public wire shape before authors or tools use any Manifest fields. Reading a Manifest records nothing: each of its declarations
@@ -57,8 +64,12 @@ const RETIRED_TOP_LEVEL_KEYS = [
  */
 export function parsePluginManifest(input: unknown): PluginManifest {
   const manifest = record(input, "Manifest");
-  for (const [key, reason] of RETIRED_TOP_LEVEL_KEYS) {
-    if (Object.hasOwn(manifest, key)) invalid(reason);
+  for (const field of Object.keys(manifest)) {
+    if (!Object.hasOwn(MANIFEST_FIELDS, field)) {
+      const label = quoted(field);
+      throw pluginErrors.manifest_invalid(`Unknown top-level Manifest field: ${label}`, { reason: "unknown_field", field },
+        { key: "common.plugin-manifest.unknown-top-level-field", args: { field: label } });
+    }
   }
   const publisher = manifest.publisher === undefined ? undefined : record(manifest.publisher, "publisher");
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
@@ -259,7 +270,6 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...artifactDeclarationProblems(parsed));
   problems.push(...inspectContextDeclarations(parsed));
   problems.push(...backgroundDeclarationProblems(parsed.background, declaredPermissions));
-  problems.push(...retiredDeclarationProblems(parsed));
   problems.push(...connectionDeclarationProblems(parsed.connections, declaredPermissions));
   problems.push(...integrationDeclarationProblems(parsed));
   problems.push(...attentionDeclarationProblems(parsed.attention, declaredPermissions), ...attentionSyncDeclarationProblems(parsed));
@@ -441,15 +451,4 @@ function strings(value: unknown, label: string): void {
 
 function invalid(message: string): never {
   throw pluginErrors.manifest_invalid(message);
-}
-
-/**
- * Declarations that became intakes (contract-design §2.3): a Manifest that still writes one would otherwise be read as declaring nothing,
- * and its plugin would silently stop taking onboarding's folder or the platform's notifications.
- */
-function retiredDeclarationProblems(manifest: object): string[] {
-  return [
-    ...(Reflect.get(manifest, "onboarding") === undefined ? [] : ["onboarding 不再在 Manifest 声明：承接动作上写 intake { accepts: [{ kind: \"code_root\" }] }（或 documents、drafts）"]),
-    ...(Reflect.get(manifest, "notifications") === undefined ? [] : ["notifications 不再在 Manifest 声明：接收动作上写 intake { accepts: [{ kind: \"notification\" }] }"]),
-  ];
 }

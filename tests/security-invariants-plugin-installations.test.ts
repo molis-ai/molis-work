@@ -122,7 +122,7 @@ test("SYS-15-I2: turned off by the person, revoked, foreign and stopped installa
 // --- Consolidated from tests/security-invariants-always-on.test.ts ---
 {
 // S-34 (44B): there is no 常开插件. No declaration makes a plugin one that every project has and nobody can remove: a Manifest that
-// still writes `always_on` is an ordinary plugin, its install asks no consent for it, and the Runtime uninstalls it like any other.
+// still writes `always_on` is refused as an unknown top-level field.
 // Shelf, the last one, is a platform part the runtime hosts (`system.shelf`), with no install record to keep or remove.
 
 function definition(extra: Record<string, unknown>): m_always_on_PluginDefinition {
@@ -134,10 +134,15 @@ function definition(extra: Record<string, unknown>): m_always_on_PluginDefinitio
   return { manifest, async start() { return { kind: "app", views: [] }; }, async stop() {} } as m_always_on_PluginDefinition;
 }
 
-m_always_on_test("RAC-386 S-34 a Manifest that writes always_on installs as an ordinary plugin, asks no consent for it, and is uninstalled", async () => {
+m_always_on_test("RAC-386 S-34 a Manifest that writes always_on is refused before installation or consent", async () => {
   const consents = new MemoryPluginConsentLedger();
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ISOLATED_OWNERS, consents });
-  const { install } = runtime.install({ definition: definition({ always_on: true }), deployment: "local", grants: [] });
+  const retired = definition({ always_on: true });
+  m_always_on_assert.throws(() => runtime.install({ definition: retired, deployment: "local", grants: [] }),
+    { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field: "always_on" } });
+  m_always_on_assert.deepEqual(runtime.list(), []);
+  m_always_on_assert.deepEqual(consents.consents(retired.manifest.plugin_uuid), []);
+  const { install } = runtime.install({ definition: definition({}), deployment: "local", grants: [] });
   await runtime.start(install.install_id);
   m_always_on_assert.deepEqual(consents.consents(install.plugin_id), [], "nothing is agreed to on its behalf");
   await runtime.uninstall(install.install_id);

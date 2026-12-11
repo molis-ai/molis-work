@@ -11,7 +11,6 @@ import type {
   MailboxDriver,
   OAuthCallbackAlias,
   RepositoryDriver,
-  WebSearchDriver,
 } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { BUILTIN_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
 import type { PublicFeedDriver } from "./public-feed-driver.js";
@@ -100,7 +99,7 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
       },
     };
   }
-  const accounts = merged<AccountDriver>(drivers => drivers.accounts, "account"), webSearch = merged<WebSearchDriver>(drivers => drivers.web_search, "web search");
+  const accounts = merged<AccountDriver>(drivers => drivers.accounts, "account");
   const marks = merged<string>(drivers => drivers.marks, "mark"), oauthCallbackAliases = callbackAliases();
   const localMcpServers = merged<LocalMcpServerDeclaration>(drivers => drivers.local_mcp_servers, "local MCP server");
   const cli = checkedCli(merged<CliDriver>(drivers => drivers.cli, "CLI")), publicFeed = single(drivers => drivers.public_feed, "public-feed driver");
@@ -131,7 +130,6 @@ export function integrationDriverDirectory(declared: readonly IntegrationDrivers
     /** How an external document is read, by declared `document_source`. */
     documentDriver: (source: string): DocumentDriver | undefined => Object.hasOwn(documents.bySource, source) ? documents.bySource[source] : documents.fallback,
     documentsBySource: documents.bySource,
-    webSearch,
     /** The services' brand marks. */
     marks,
     /** The official CLI drivers, by service: the Host runs only their fixed commands. */
@@ -200,7 +198,5 @@ export const builtinConnectorMarks: Readonly<Record<string, string>> = new Proxy
 const own = <T>(table: Readonly<Record<string, T>>, service: string): T | undefined => Object.hasOwn(table, service) ? table[service] : undefined;
 /** How a service's account is read, if an integration declares it. */
 export const accountDriver = (service: string): AccountDriver | undefined => own(loadDirectory().accounts, service);
-/** The web search of a service, if an integration declares it. */
-export const webSearchDriver = (service: string): WebSearchDriver | undefined => own(loadDirectory().webSearch, service);
 /** Test-override factory: builds shipped integration definitions with a caller-supplied provider override (preserving `presentAccount` & `presentSource`). */
 export const builtinIntegrationDrivers = (ports: IntegrationHostPorts): IntegrationDriverDefinition[] => loadDirectory().integrations(ports);

@@ -121,10 +121,12 @@ test("public Feed interruption preserves current owner failures and an uncoded r
   seedDemoBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath);
   try {
+    const queries: string[] = [];
     let failure: unknown = Object.assign(new Error("Source needs authorization"), { code: "connector.needs_auth" });
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, db => {
       const client = createTestSourcePull({ db });
       return { ...client, async pull(request, options) {
+        if (request.kind === "web_query") queries.push(request.query);
         if (failure) throw failure;
         return completedSourcePull(client, request, options);
       } };
@@ -148,7 +150,9 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     assert.equal((await service.sync(source.source_id, { idempotencyKey: "owner-code-2" })).replayed, true);
 
     // C-04 D-19: keep the interruption record and return the Host's proxy remedy to the person who requested the web search.
-    const web = service.register({ kind: "web_query", query: "interview evidence" }).source;
+    const web = service.register({ kind: "web_query", query: " 水 " }).source;
+    // Decision 91: only the leading/trailing whitespace of what the person typed is trimmed.
+    assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).config.query, "水");
     failure = new ActionError("material.source.unavailable", "Only a SOCKS proxy is configured", {
       kind: "invalid", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
@@ -157,6 +161,7 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).last_error_code, "material.source.unavailable");
     failure = undefined;
     assert.equal((await syncWeb()).run.recovery_count, 1);
+    assert.deepEqual(queries, ["水", "水"]);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -177,7 +182,7 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
       assert.deepEqual(refusal(() => service.register({ kind: "custom_rss", feed_url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv" })), ["rss.use_youtube_channel", 400]);
       assert.deepEqual(refusal(() => service.register({ kind: "custom_rss", feed_url: "https://www.reddit.com/r/news/.rss" })), ["rss.use_official_reddit", 400]);
       assert.deepEqual(refusal(() => service.register({ kind: "youtube_channel", channel_id: "not a channel" })), ["youtube.channel_invalid", 400]);
-      assert.deepEqual(refusal(() => service.register({ kind: "web_query", query: "x" })), ["feed.source_query_invalid", 400]);
+      assert.deepEqual(refusal(() => service.register({ kind: "web_query", query: "  " })), ["feed.source_query_invalid", 400]);
       assert.deepEqual(refusal(() => service.register({ kind: "rss", definition_id: "no-such-feed" })), ["feed.source_definition_unavailable", 400]);
       const catalog = listTestFeedSourceCatalog()[0]!;
       assert.throws(

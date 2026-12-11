@@ -4,11 +4,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { agentDelegationActions, type AuthorizationDetail } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { capability as permissionCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { openWork, putInput, seedWork, waitWork } from "./fixtures/assistant-send-journey.js";
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { largeDelegation } from "./fixtures/large-delegation.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -207,4 +210,81 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   assert.deepEqual(current(), edited, "the revoked edit cannot write before a new decision");
   await reject();
   assert.deepEqual(current(), edited);
+});
+
+test("H4: a large grant pages every scope, operation, target and ID and keeps edits made on different pages", async t => {
+  const { f, project, ids, original, client, grant } = await largeDelegation(t);
+  await client.invoke(agentDelegationActions.grant, grant);
+  const harness = await chrome.harness();
+  assert.ok(harness);
+  const context = await harness.context();
+  t.after(() => context.close());
+  const page = await context.page();
+  await page.command("Page.navigate", { url: f.origin + "/settings/authorizations?project=" + project.project_id });
+  const row = "[data-authorization-row^='[\"work-delegation\",']";
+  await page.click(row + " .up-grant-actions button:first-of-type");
+  const detail = "[data-authorization-detail]", scopes = detail + " .authorization-scope > .authorization-pages";
+  const exact = scopes + " .authorization-candidate:first-child details";
+  await page.wait(`!!document.querySelector('${exact} pre')`);
+  assert.equal(await page.evaluate(`document.querySelector('${exact}').open`), false);
+  await page.click(exact + " summary");
+  assert.equal(await page.evaluate(`document.querySelector('${exact} pre').innerText`), JSON.stringify(original));
+
+  async function lastPage(pager: string) {
+    const next = pager + " > .authorization-actions > button:last-child";
+    assert.equal(await page.evaluate(`document.querySelector('${next}').disabled`), false);
+    const status = pager + " > .authorization-actions > [role=status]";
+    while (await page.evaluate(`!document.querySelector('${next}').disabled`)) {
+      const before = await page.evaluate(`document.querySelector('${status}').textContent`);
+      await page.click(next);
+      assert.notEqual(await page.evaluate(`document.querySelector('${status}').textContent`), before);
+    }
+  }
+  await lastPage(scopes);
+  const ops = scopes + " .authorization-candidate:last-child > .authorization-pages";
+  await page.click(ops + " .authorization-operation:first-child > label input");
+  await lastPage(ops);
+  const targets = ops + " .authorization-operation:last-child > .authorization-targets > .authorization-pages";
+  await lastPage(targets);
+  const values = targets + " fieldset:last-child > .authorization-pages";
+  await lastPage(values);
+  await page.click(values + " details summary");
+  assert.equal(await page.evaluate(`document.querySelector('${values} code').innerText`), ids.at(-1));
+  await page.click(values + " input");
+  await page.click(detail + " > .authorization-actions button");
+  await page.wait(`Boolean(document.querySelector('${detail} [data-authorization-status]')?.textContent)`);
+  const [owner, id] = await page.evaluate<[string, string]>(`JSON.parse(document.querySelector(${JSON.stringify(row)}).dataset.authorizationRow)`);
+  const params = new URLSearchParams({ project: project.project_id, owner, id });
+  const saved = await page.evaluate<AuthorizationDetail>(`molisWorkRequest(${JSON.stringify("/api/settings/authorizations?" + params)})`);
+  assert.ok(saved.candidates);
+  assert.equal(saved.candidates.length, 25);
+  assert.equal(saved.candidates[0]?.exact_parameters, JSON.stringify(original));
+  const kept = saved.candidates.at(-1)?.operations;
+  assert.deepEqual(kept?.map(op => op.key), Array.from({ length: 24 }, (_, i) => "edit" + (i + 1)));
+  assert.deepEqual(kept?.at(-1)?.targets.at(-1)?.values.map(value => value.id), ids.slice(0, -1));
+});
+
+test("H4: the live Assistant card folds and expands the exact long parameters before saving", async t => {
+  let model!: Awaited<ReturnType<typeof assistantTextModel>>;
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
+    chrome, projectPlugins: ["todo"],
+    prepareHome: async home => { model = await assistantTextModel(t, home, "Ready."); model.finish(); },
+  });
+  assert.ok(browser);
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + "/" }, browser.sessionId));
+  const workId = await seedWork(browser, "Prepare the note");
+  await openWork(browser, workId);
+  const input = { notes: "Read every line <note> 日本語\n".repeat(550) + "END", title: "Meeting notes" };
+  model.change({ capability_id: "todo.items.create", provider_id: TODO_PLUGIN_ID }, input);
+  await putInput(browser, "Create the long note");
+  await browser.click("[data-assistant-composer] [data-composer-send]");
+  await browser.waitFor("!!document.querySelector('[data-review] [data-assistant-permission-open]')");
+  await browser.click("[data-review] [data-assistant-permission-open]");
+  const dialog = "[data-assistant-permission-dialog]", details = dialog + " [data-permission-scope] details";
+  await browser.waitFor(`!!document.querySelector('${details} pre')`);
+  assert.equal(await browser.evaluate(`document.querySelector('${details}').open`), false);
+  await browser.click(details + " summary");
+  assert.equal(await browser.evaluate(`document.querySelector('${details} pre').innerText`), JSON.stringify(input));
+  await browser.click(dialog + " [data-permission-save]");
+  await waitWork(browser, workId, view => view.reviews.length === 0 && view.work.state !== "waiting-review");
 });

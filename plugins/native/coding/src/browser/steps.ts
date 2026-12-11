@@ -1,7 +1,6 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepActorText } from "./step-actor.js";
-import { insertedAcceptance } from "../inserted-step.js";
 import { el, errorMessage } from "./dom.js";
 import type { PlanEntry, SessionRead, StepNode, StepVerdict } from "./shapes.js";
 import type { PagePorts, ReceiptLinks } from "./types.js";
@@ -47,7 +46,7 @@ export function stepReports(ports: StepPorts): StepReports {
     const plan = found.plan, board = found.board;
     if (!plan || !board) throw new Error(uiText.text("coding.step.unreadable"));
     const planned = plan.content.steps[Number(step.id.replace("step-", "")) - 1];
-    const shown = step.inserted ? { title: step.title || step.id, acceptance: insertedAcceptance(step.reports) || uiText.text("coding.step.see-insert") } : planned ?? { title: step.title || step.id, acceptance: "" };
+    const shown = step.inserted ? { title: step.title || step.id, acceptance: step.inserted.acceptance } : planned ?? { title: step.title || step.id, acceptance: "" };
     detail.append(el("p", uiText.text("coding.step.run", { run: runId, revision: found.revision })), el("h3", shown.title), el("p", uiText.text("coding.step.acceptance", { acceptance: shown.acceptance })), el("p", stateText(step.state)));
     // Who holds the step now, and who made each report (a handover says so).
     if (step.owner) detail.append(el("p", uiText.text("coding.step.owner", { owner: stepActorText(readText, step.owner) })));

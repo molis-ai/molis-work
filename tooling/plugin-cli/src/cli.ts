@@ -1,7 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { browserSiteDeclarations, PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { validatePluginLocaleFiles } from "./validate.js";
@@ -86,7 +86,8 @@ const failure = (error: unknown, fallback: { code: string; message: string }) =>
   const message = error instanceof Error ? error.message : fallback.message;
   const raw = error && typeof error === "object" && "details" in error ? error.details : undefined;
   const details = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : undefined;
-  return { code, message, ...(details ? { details } : {}) };
+  return { code, message, ...(details ? { details } : {}),
+    ...(error instanceof ActionError && error.text_key ? { text_key: error.text_key, text_args: error.text_args } : {}) };
 };
 
 function say(output: PluginCliOutput, stream: "stdout" | "stderr", value: Record<string, unknown>): void {

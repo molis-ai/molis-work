@@ -1,6 +1,7 @@
 import { codingArtifacts, CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
 import { symbolsIn, workspaceFileIndex, workspaceFileReader } from "./mentions.js";
+import { withRound } from "./rounds.js";
 import { parseCodingPlan } from "./plan-content.js";
 import { confirmedPlan, planFromRun, planMaterial, planReference, portableCodingPlan } from "./plans.js";
 import { type CodingActivation, selected } from "./route-activation.js";
@@ -99,9 +100,9 @@ const ROUTES: RouteMaker[] = [
         for (let at = snapshot.runs.indexOf(ref) - 1; at >= 0; at--) {
           const view = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, snapshot.runs[at]!]);
           if (view.frozen.role_id !== "planner") break;
-          earlier.unshift(view);
+          earlier.unshift(withRound(a.context, view));
         }
-        proposal = planFromRun(record.session_id, await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]), earlier);
+        proposal = planFromRun(record.session_id, withRound(a.context, await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])), earlier);
       } else {
         if (!current) throw codingFailure("coding.server.plan-from-turn");
         proposal = { source: current.source, content: parseCodingPlan(body.content) };

@@ -43,20 +43,20 @@
 | A2 | `horizontal/agent-host/src/adapters/prologue-action-gateway.ts:134-148` | 能力搜索按手写词权重打分，一个词都没命中的直接丢掉 | §8 R3、Context over Control | 写死整改会话 | 待做 |
 | A3 | `apps/local-host/src/assistant/assistant-work-title.ts:39-41`、`prompts/assistant.work-title.en.md` | 自动标题让模型写「一行」再用正则判断 | §8 R3 | 113.3 收口会话 | 在途 #3032（结构化 `{ title }`，不合的保留并标 `title_kept`） |
 | A7 | `horizontal/agent-host/src/adapters/ending-review.ts:50` | 只取回复的最后 3,000 字，不标截断 | §8 R2 | 决定 90/91 复查会话 | 待做（第 62 批会整体退场） |
-| D1 | `modules/characters/src/project-data.ts`、`modules/judgment-rules/src/project-data.ts` | 删除路径已废弃，测试还在测它，真正在用的 `forgetProject` 没被测到 | 死代码 | 死代码清理会话 | 在途 #3030 |
-| D2 | 各 `*_HOME_STORE`、`clearInExistingHomeSqlite`、`deleteSecretEntriesWithPrefix`、`inspectMemoryLedger` | 已不再登记、也没有调用方；涉及的 README 跟着改 | 零迁移 | 死代码清理会话 | 在途 #3030 |
-| D3 | `apps/local-host/src/plugin-project-coordination.ts` | 没有任何地方引用 | 109-3 | 死代码清理会话 | 在途 #3030 |
+| D1 | `modules/characters/src/project-data.ts`、`modules/judgment-rules/src/project-data.ts` | 删除路径已废弃，测试还在测它，真正在用的 `forgetProject` 没被测到 | 死代码 | 死代码清理会话 | 已合 #3030 |
+| D2 | 各 `*_HOME_STORE`、`clearInExistingHomeSqlite`、`deleteSecretEntriesWithPrefix`、`inspectMemoryLedger` | 已不再登记、也没有调用方；涉及的 README 跟着改 | 零迁移 | 死代码清理会话 | 已合 #3030 |
+| D3 | `apps/local-host/src/plugin-project-coordination.ts` | 没有任何地方引用 | 109-3 | 死代码清理会话 | 已合 #3030 |
 | D4 | `packages/plugin-runtime/src/index.ts:79`、`install-identity.ts:130`、`PLUGIN_HOME_SCHEMA_LIMITS` | 运行时还留着 `"home"` 作用域分支 | 109-3 | 写死整改会话 | 待做（#3013 又加了几处旧字段读取） |
 | D5 | `apps/local-host/src/plugin-service-permissions.ts:5-6,28,30` | `schedule:*` 仍登记为平台服务，那是 Schedule 插件自己的权限 | 决定 70 | 113.3 收口会话 | 待做（文档已改为 `services.due` 不需要权限） |
 | D6 | `apps/workbench/src/settings-local-directories.ts` | 为让旧 import 编译而留的空导出 | 零迁移 | 死代码清理会话 | 待做（等 #3013 合入后由死代码清理会话接着做） |
 | D7 | `assistant/assistant-setting-records.ts:32` `noteOverview`、`OverviewReadPorts.delivered` | 标了 `@deprecated` 的空函数 | 合同变更 §3.7 | 死代码清理会话 | 待做（等 #3013 合入后由死代码清理会话接着做） |
 | D8 | `contracts/modules/workspace-artifacts.ts` `WorkspaceRef` 一族、`FilesCollection` | 没有任何引用 | 死代码 | 死代码清理会话 | 待做（等 #3013 合入后由死代码清理会话接着做） |
-| D9 | `contracts/platform/package.ts` `ContractMaturity`/`ContractDescriptor` | 已退役的成熟度词；6 个描述只有测试在用 | 零迁移 | 死代码清理会话 | 在途 #3030 |
-| D10 | `contracts/platform/actions.ts:822` `EXPECTED_VERSION_CAS_WHITELIST` | 没人读这个常量 | 决定 70 | 死代码清理会话 | 在途 #3030 |
-| D11 | `apps/workbench/resources/locales/en.json:1643,2432,6205,6261,6267`；coding `en.json:1290` | 英文界面仍是 "Subagent"、"Subtask"、"Connectors" | 术语表 | 死代码清理会话 | 在途 #3030 |
-| D12 | `apps/workbench/src/project-settings-stage.ts` | 只有它自己的测试在用 | 死代码 | 死代码清理会话 | 在途 #3030 |
-| D13 | `plugin-home-database-client.ts:37`、pages `database.ts:43`、work-brief `database.ts:9`、`fix.ts:47` | 注释还写已退役的 `pinned_rows` | SLIM-05.1 | 死代码清理会话 | 在途 #3030 |
-| D14 | `directlyUsable`、`safeErrorMessage`、`CONSENT_ACTOR`、`pluginRequiredPorts`，以及只有测试在调的三个函数 | 没人用的导出 | 死代码 | 死代码清理会话 | 在途 #3030 |
+| D9 | `contracts/platform/package.ts` `ContractMaturity`/`ContractDescriptor` | 已退役的成熟度词；6 个描述只有测试在用 | 零迁移 | 死代码清理会话 | 已合 #3030 |
+| D10 | `contracts/platform/actions.ts:822` `EXPECTED_VERSION_CAS_WHITELIST` | 没人读这个常量 | 决定 70 | 死代码清理会话 | 已合 #3030 |
+| D11 | `apps/workbench/resources/locales/en.json:1643,2432,6205,6261,6267`；coding `en.json:1290` | 英文界面仍是 "Subagent"、"Subtask"、"Connectors" | 术语表 | 死代码清理会话 | 已合 #3030 |
+| D12 | `apps/workbench/src/project-settings-stage.ts` | 只有它自己的测试在用 | 死代码 | 死代码清理会话 | 已合 #3030 |
+| D13 | `plugin-home-database-client.ts:37`、pages `database.ts:43`、work-brief `database.ts:9`、`fix.ts:47` | 注释还写已退役的 `pinned_rows` | SLIM-05.1 | 死代码清理会话 | 已合 #3030 |
+| D14 | `directlyUsable`、`safeErrorMessage`、`CONSENT_ACTOR`、`pluginRequiredPorts`，以及只有测试在调的三个函数 | 没人用的导出 | 死代码 | 死代码清理会话 | 已合 #3030 |
 
 文档侧已随本条目改完：
 - 进程分档（G4）、按（插件, 分区）各起一个实例（G5 文档）、外装插件的设置页（G8）、Manifest 可选块（G10）、`services.due` 的权限（D5 文档）；

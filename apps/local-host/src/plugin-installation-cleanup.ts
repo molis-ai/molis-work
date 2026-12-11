@@ -1,3 +1,4 @@
+import { withdrawInstalledConnectorCredentials } from "./connectors/oauth.js";
 import { observationPluginDataCleared } from "./observation-host.js";
 import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifecycle.js";
 import { pluginErrors, type PluginInstallationCleanup, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -39,6 +40,7 @@ export function forgetInstallationRecords(scope: PluginOwnerFilesScope, record: 
   // An uninstallation is installed nowhere (the Home's one install row, BL-b47): its Skill settings go in every scope, the
   // Home's own layer included (a personal Skill pack's, user decision 2026-11-28).
   const settingsScope = record.state === "uninstalled" ? "home" : scope.project_id ?? "home";
+  if (record.state === "uninstalled") withdrawInstalledConnectorCredentials(scope.home.directory, record.install_id);
   reconcileSkillSettings(scope.home.directory, settingsScope, record.install_id, null);
   void closeInstallationMcpSessions(scope.home.directory, record); // Its open MCP sessions close now, in every project (C-09).
   forgetInstallationPlatformRecords(scope.home.directory, record.install_id, scope.project_id, { dataGoes: false, installedElsewhere: true });

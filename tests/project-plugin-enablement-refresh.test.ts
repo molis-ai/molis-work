@@ -47,23 +47,21 @@ test("RAC-1120 a project plugin that crashed and is then switched off is recorde
   assert.equal(restarted.runtime.get(installId).state, "running", "adding it back starts the same installation");
 });
 
-test("RAC-1120 a quarantined project plugin switched off and back on stays safe and the project's pages keep answering", async t => {
+test("a project plugin remains available across repeated successful recoveries and still follows the person's enable switch", async t => {
   const { home, host, project, request } = await serveHomeRuntime(t);
-  const one = await project("Quarantined, then switched off");
+  const one = await project("Repeated recoveries");
   const page = async (path: string) => (await request(`/projects/${one.project_id}${path}`)).status;
   assert.equal(await page("/"), 200);
   const platform = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, SCHEDULE_PLUGIN_ID));
   assert.ok(platform);
   const installId = platform.supervisor.state(SCHEDULE_PLUGIN_ID)!.install_id!;
-  // Every recovery counts; past the Runtime's limit (three) the next one quarantines the installation instead.
-  for (let n = 0; n < 3; n++) { await platform.runtime.reportCrash(installId); await platform.runtime.recover(installId); }
-  await platform.runtime.reportCrash(installId);
-  await assert.rejects(platform.runtime.recover(installId), { code: "plugin.quarantined" });
-  assert.equal(platform.runtime.get(installId).state, "quarantined");
-  // While still a member, a page refresh leaves the quarantined instance quarantined.
-  for (const path of ["/", "/api/board"]) assert.equal(await page(path), 200, path);
-  assert.equal(platform.runtime.get(installId).state, "quarantined");
-
+  for (let n = 0; n < 5; n++) {
+    await platform.runtime.reportCrash(installId);
+    assert.equal(platform.runtime.get(installId).last_error_code, "plugin.process_crashed");
+    await platform.runtime.recover(installId);
+    assert.equal(platform.runtime.get(installId).state, "running");
+    assert.equal(platform.runtime.get(installId).recovery_count, 0);
+  }
   // Removing the plugin stops its per-partition instance without failing project pages; re-adding starts a fresh instance.
   const plugins = (change: "addProjectPlugin" | "removeProjectPlugin") => host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home },
     catalog => { catalog[change]({ project_id: one.project_id, plugin_id: "schedule", actor_id: "test" }); });

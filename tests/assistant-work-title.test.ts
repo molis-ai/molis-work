@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { AssistantStore, hostWorkTitler, renameWork, titleWork, type DraftedWorkTitle } from "@molis-ai/molis-work-app-local-host";
+
+/**
+ * The automatic title of an Assistant work (`assistant.work-title`, CODE-QUALITY §8 R3, decisions 70 and 91): the model answers a
+ * structured `{ title }`, the title is read only from that field, and an answer that does not fit is kept as the title and marked.
+ */
+type Reply = { value: string; structured?: unknown; kept?: "structure_invalid" | "truncated" | "cancelled" };
+
+function titler(reply: Reply) {
+  const asked: Array<{ structured?: { name?: string; schema?: { required?: readonly string[] } } }> = [];
+  const generate = async (_prompt: string, request?: (typeof asked)[number]) => {
+    asked.push(request ?? {});
+    return { ...reply, run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed" as const,
+      configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+  };
+  // No Home here, so the instruction is the registered default.
+  return { asked, title: (request = "写一个加法函数") => hostWorkTitler("", () => generate as never)(request, { signal: new AbortController().signal }) };
+}
+
+test("A3: the title comes from the structured title field, whole, with no line or length rule of the Host's", async () => {
+  const long = `加法函数 ${"细节".repeat(200)}\n第二行`;
+  const { asked, title } = titler({ value: JSON.stringify({ title: `  ${long}  ` }), structured: { title: `  ${long}  ` } });
+  assert.deepEqual(await title(), { title: long });
+  assert.equal(asked[0]!.structured?.name, "work_title");
+  assert.deepEqual(asked[0]!.structured?.schema?.required, ["title"]);
+});
+
+test("A3: an answer that is not the asked-for structure is kept as the title and marked, not discarded", async () => {
+  const prose = "Here is a title for it:\n加法函数";
+  assert.deepEqual(await titler({ value: `  ${prose}\n`, kept: "structure_invalid" }).title(), { title: prose, kept: "structure_invalid" });
+  assert.deepEqual(await titler({ value: "加法函", kept: "truncated" }).title(), { title: "加法函", kept: "truncated" });
+  assert.equal(await titler({ value: JSON.stringify({ title: "  " }), structured: { title: "  " } }).title(), null, "an empty title names nothing");
+  assert.equal(await hostWorkTitler("", () => undefined)("写一个加法函数", { signal: new AbortController().signal }), null, "no text model");
+});
+
+test("A3: a kept title is stored with its mark beside it, and the person's rename clears the mark", async () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const work = store.create({ actor_id: "web-user", title: "写一个加法函数", scope: { kind: "personal" }, origin: null });
+  const written = Promise.withResolvers<void>();
+  const drafted: DraftedWorkTitle = { title: "Here is a title:\n加法函数", kept: "structure_invalid" };
+  const watched = { get: store.get.bind(store), update: (...args: Parameters<AssistantStore["update"]>) => { const saved = store.update(...args); written.resolve(); return saved; } };
+  titleWork(watched, "web-user", work, "写一个加法函数", async () => drafted, { signal: new AbortController().signal }, error => written.reject(error));
+  await written.promise;
+  const titled = store.get("web-user", work.work_id);
+  assert.deepEqual([titled.title, titled.title_kept], [drafted.title, "structure_invalid"]);
+  const renamed = renameWork(store, "web-user", work.work_id, "  我起的名字  ");
+  assert.deepEqual([renamed.title, renamed.renamed, Object.hasOwn(store.get("web-user", work.work_id), "title_kept")], ["我起的名字", true, false]);
+});

@@ -170,14 +170,17 @@ export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: 
 const catalogEntryOf = (catalog: readonly HostSurfaceRegistration[], projectPluginId: string): HostSurfaceRegistration | undefined =>
   catalog.find(entry => entry.project_plugin_id === projectPluginId);
 
+export function pluginFrameRoutes(routes: readonly import("@molis-ai/molis-work-contracts/platform/ui").UiPageRouteDeclaration[] = []) {
+  const pageRoutes = routes.filter(route => !route.kind || route.kind === "page").map(route => route.path);
+  const fragmentRoutes = routes.filter(route => route.kind === "fragment" || route.kind === "refresh_document").map(route => route.path);
+  return { ...(pageRoutes.length ? { pageRoutes } : {}), ...(fragmentRoutes.length ? { fragmentRoutes } : {}) };
+}
+
 /** Every surface with a client, each pointing at the one bundle that serves it. */
 export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH, catalog: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG): PluginSurfaceClient[] {
   return packs.flatMap((pack) => {
     if (!pack.clientFactory) return [];
     const entry = catalogEntryOf(catalog, pack.project_plugin_id);
-    const routes = entry?.manifest.ui.page_routes ?? [];
-    const pageRoutes = routes.filter(r => !r.kind || r.kind === "page").map(r => r.path);
-    const fragmentRoutes = routes.filter(r => r.kind === "fragment" || r.kind === "refresh_document").map(r => r.path);
     return [{
       id: pack.project_plugin_id,
       plugin_id: entry?.manifest.plugin_uuid ?? "",
@@ -187,8 +190,7 @@ export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[
       factory: pack.clientFactory,
       searchRow: pack.searchRow,
       recordRow: pack.recordRow,
-      ...(pageRoutes.length ? { pageRoutes } : {}),
-      ...(fragmentRoutes.length ? { fragmentRoutes } : {}),
+      ...pluginFrameRoutes(entry?.manifest.ui.page_routes),
     }];
   });
 }

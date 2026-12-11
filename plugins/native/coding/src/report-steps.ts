@@ -1,6 +1,5 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRunView, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { insertedAcceptance } from "./inserted-step.js";
 import { codingTaskBoardPlans, type CodingStepVerdict } from "./taskboard.js";
 import { codingText } from "./words.js";
 
@@ -45,7 +44,7 @@ export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingRep
   if (board) sections.push(literal(`${codingText("coding.report.doc.steps-board", { board: board.taskboard_id, plan: `${board.plan} v${board.version}` })}\n${codingText(board.terminal ? "coding.report.doc.steps-board-ended" : "coding.report.doc.steps-board-open")}`));
   const steps = board ? board.nodes.map(node => plan?.steps.find(step => step.id === node.id) ?? {
     id: node.id, title: node.title || node.id,
-    acceptance: insertedAcceptance(node.reports) || codingText("coding.report.doc.steps-see-insert"),
+    acceptance: node.inserted?.acceptance ?? "",
   }) : plan?.steps ?? [];
   for (const [index, step] of steps.entries()) {
     const node = board?.nodes.find(node => node.id === step.id);

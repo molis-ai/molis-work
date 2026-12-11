@@ -42,6 +42,7 @@ test("S-69 RAC-346 every Manifest-declared request service names exact https ori
     .map(entry => [entry.declaration.service_id, connectorRequestServiceFrom(entry.declaration)] as const)
     .filter((pair): pair is readonly [string, NonNullable<ReturnType<typeof connectorRequestServiceFrom>>] => pair[1] !== undefined);
   assert.ok(requestServices.length >= 35, `expected shipped request services from Manifests, got ${requestServices.length}`);
+  const credentialHeaders: Record<string, string> = { gitlab: "private-token", figma: "x-figma-token", "brave-search": "x-subscription-token" };
   for (const [id, service] of requestServices) {
     // A tenant's service names no origin of its own: only the one pinned to the connection (BL-595).
     if (service.tenant) assert.ok(service.origins.length === 0 && ["salesforce.com", "atlassian.net"].includes(service.tenant.domain), id);
@@ -53,7 +54,7 @@ test("S-69 RAC-346 every Manifest-declared request service names exact https ori
     }
     const methods = Object.entries(service.credential);
     assert.ok(methods.length > 0 && methods.every(([method, scheme]) => ["token", "oauth"].includes(method)
-      && (typeof scheme === "string" ? ["bearer", "bot", "bare", "basic"] : ["private-token", "x-figma-token"]).includes(typeof scheme === "string" ? scheme : scheme.header)), id);
+      && (typeof scheme === "string" ? ["bearer", "bot", "bare", "basic"].includes(scheme) : scheme.header === credentialHeaders[id])), id);
     assert.ok(service.refresh === "host" || service.refresh === "none", id);
   }
 });
@@ -366,8 +367,9 @@ test("S-69 BL-595 RAC-655 Jira and Confluence: a token goes as Basic to its own 
   assert.equal(requests.length, sent, "no refused request reached the server");
 });
 
-test("S-69 RAC-656 a token is written the way its service asks: Bot, PRIVATE-TOKEN, X-Figma-Token, or a bare Authorization", { timeout: 30_000 }, async t => {
+test("S-69 RAC-656 a token is written the way its service asks and reaches only its credential header", { timeout: 30_000 }, async t => {
   const cases = [["discord", "https://discord.com/api/v10/users/@me", "authorization", `Bot ${BEARER_VALUE}`],
+    ["brave-search", "https://api.search.brave.com/res/v1/web/search", "x-subscription-token", BEARER_VALUE],
     ["gitlab", "https://gitlab.com/api/v4/user", "private-token", BEARER_VALUE], ["figma", "https://api.figma.com/v1/me", "x-figma-token", BEARER_VALUE],
     ["linear", "https://api.linear.app/graphql", "authorization", BEARER_VALUE], ["clickup", "https://api.clickup.com/api/v2/user", "authorization", BEARER_VALUE],
     ["monday", "https://api.monday.com/v2", "authorization", BEARER_VALUE]] as const;

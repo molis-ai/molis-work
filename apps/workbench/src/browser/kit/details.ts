@@ -77,7 +77,7 @@ function roleDetail(kit: Kit, entry: Of<"role">, pack: KitPack): string {
 }
 
 const ORIGIN: Record<KitToolOrigin, string> = {
-  runtime: "workbench.kit.origin-runtime", gateway: "workbench.kit.origin-gateway", business: "workbench.kit.origin-business",
+  "role-result": "workbench.kit.origin-role-result", runtime: "workbench.kit.origin-runtime", gateway: "workbench.kit.origin-gateway", business: "workbench.kit.origin-business",
   subagent: "workbench.kit.origin-subagent", "plan-step": "workbench.kit.origin-plan-step", builder: "workbench.kit.origin-builder",
 };
 

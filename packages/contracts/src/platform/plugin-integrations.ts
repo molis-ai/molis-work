@@ -57,11 +57,13 @@ export type PluginAuthMethodDeclaration =
   | PluginMcpMethodDeclaration
   | { readonly kind: "cli" | "mcp" };
 
-/** A remote MCP server, all data. Only Host-built integrations may currently carry this method. */
+/** A remote MCP server. An installed package confirms its endpoint and OAuth origins on the install sheet. */
 export interface PluginMcpMethodDeclaration {
   readonly kind: "mcp";
   readonly endpoint: string;
   readonly auth: "oauth" | "bearer" | "either" | "none";
+  /** Additional exact HTTPS origins for OAuth discovery, registration, authorization and token exchange. */
+  readonly oauth_origins?: readonly string[];
   /** Omitted means dynamic registration. */
   readonly registration?: "manual";
   /** The original complete-address expression, serialized without executable hooks. */
@@ -236,7 +238,7 @@ export interface ConnectorRequestService {
   readonly refresh: "host" | "none";
 }
 
-/** Allowed HTTP methods a `source` integration may declare for read-only pulls (default `["GET", "HEAD"]`). */
+/** Allowed HTTP methods a source or web search integration may declare for read-only pulls (default `["GET", "HEAD"]`). */
 export type IntegrationSourceReadMethod = "GET" | "HEAD" | "POST";
 
 /** Whose work an account of a service brings in; the same two words as a work event's `category`. */
@@ -352,7 +354,7 @@ export interface PluginIntegrationDeclaration {
    * connection only when the connection's way is one of these.
    */
   readonly connection_methods?: readonly ConnectorMethodKind[];
-  /** Only `source`: optional read-only HTTP methods allowed on `control.account.request` (defaults to `["GET", "HEAD"]`). */
+  /** For a source or web search: optional read-only HTTP methods allowed on `control.account.request` (defaults to `["GET", "HEAD"]`). */
   readonly read_methods?: readonly IntegrationSourceReadMethod[];
 }
 

@@ -162,9 +162,15 @@ export class IntegrationDeclarations {
     // Two plugins writing one source would silently replace the first (an artifact document import would read with the later plugin's
     // service); one Manifest writing it twice is the same collision one step earlier.
     const documentSources = new Map<string, string>();
+    const searchServices = new Set<string>();
     for (const integration of manifest.integrations ?? []) {
       const holder = this.integrations.get(integration.integration_id);
       if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("集成", integration.integration_id, holder.plugin_id);
+      // The saved web search source is an account of one service, so it must have one search driver.
+      if (integration.kind === "web_search") {
+        if (searchServices.has(integration.service_id)) throw pluginErrors.integration_declaration_conflict(`服务 ${integration.service_id} 在同一个 Manifest 里声明了两个网页搜索集成`);
+        searchServices.add(integration.service_id);
+      }
       if (integration.kind !== "document_import" || integration.document_source === undefined) continue;
       const declared = documentSources.get(integration.document_source);
       if (declared) throw pluginErrors.integration_declaration_conflict(

@@ -10,14 +10,22 @@ import { createSingleHomeTestWebServer } from "./local-web-core.js";
 import { LOCALE_COOKIE, MolisWorkLocalHost, ModelProviderStore, recordShippedEnabledConsentAtHome, withConnectorConnections, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { cogniaModelResponse } from "./cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCard } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./coding-session-title.js";
 import { isWorkTitle, WORK_TITLE } from "./work-title.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 
-export type CodingProviderRequest = { system?: string | Array<{ type: string; text?: string }>; messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
+export type CodingProviderRequest = { tools?: Array<{ name: string; description: string }>; system?: string | Array<{ type: string; text?: string }>; messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
+
+/** The controlled planner calls the proposal tool it was actually offered, then finishes with an ordinary message. */
+export function codingPlanReply(request: CodingProviderRequest, proposal: unknown): Response {
+  const tool = request.tools?.find(tool => tool.name.startsWith("molis-action-") && tool.description.includes(" / coding.plan.propose]"));
+  const last = request.messages.at(-1)?.content;
+  if (!tool || Array.isArray(last) && last.some(part => part.type === "tool_result")) return cogniaModelResponse("已说明完成条件。");
+  return cogniaScriptedResponse({ name: tool.name, input: proposal });
+}
 
 /** Real HTTP, catalog, workspace authorization, Agent Host and the installed SDK; only the provider response is controlled. */
 export async function codingProductHost(t: TestContext, respond: (request: CodingProviderRequest, turn: number) => Response | Promise<Response>, options: {

@@ -1,7 +1,4 @@
-/**
- * What a plan is and how an answer is read as one: the Host reads a planner's answer with it (plans.ts), the routes check a plan a person
- * edited, and the page (src/browser/plans.ts) tells a plan from any other answer with the same functions. Pure, so the page's bundle takes it.
- */
+/** The plan shape shared by proposals, the editor and confirmed execution. */
 /**
  * Coding's own estimate scale: a positive Fibonacci integer (1, 2, 3, 5, 8, 13, 21, 34, 55, ...). The platform takes any positive number
  * (batch 113 A-63); this scale is Coding's choice, kept here with its page words and planner prompt.
@@ -103,20 +100,4 @@ export function executionSteps(content: CodingPlanContent): Array<{
     ...(isValidFibonacciStoryPoints(story_points) && estimate_source ? { estimate_source } : {}),
     ...(estimate_reason ? { estimate_reason } : {}),
   }));
-}
-export function parseCodingPlanAnswer(answer: string): CodingPlanContent {
-  // Providers may prepend commentary or revise themselves in one answer: of several JSON blocks the last one that
-  // reads as a plan is the proposal (BP coding plan answer multiple blocks).
-  const blocks = [...answer.matchAll(/^```(?:json)?[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gim)].map(block => block[1]!);
-  // Without a block, a single complete JSON object on its own final lines may follow prose. No braces are permitted
-  // in the prefix, and JSON.parse still rejects a second object or trailing commentary.
-  const trimmed = answer.trim();
-  const candidates = blocks.length ? blocks.reverse() : [trimmed.match(/^[^{}]*\n(\{[\s\S]*\})$/)?.[1] ?? trimmed];
-  let failure: unknown;
-  for (const raw of candidates) {
-    let parsed: unknown;
-    try { parsed = JSON.parse(raw); } catch { continue; }
-    try { return parseCodingPlan(parsed, "agent"); } catch (error) { failure ??= error; }
-  }
-  throw failure ?? Object.assign(new Error("模型没有返回有效计划，原回答仍保留。请补充要求让它重新规划。"), { codingKey: "coding.server.plan-answer-invalid" });
 }

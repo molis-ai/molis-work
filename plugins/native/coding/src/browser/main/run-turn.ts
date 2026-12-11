@@ -10,13 +10,13 @@ import type { RunView, TurnView } from "./shapes.js";
 /** What a turn's text is drawn from, so a turn already drawn from the same text is left alone. */
 function renderKeyOf(turn: TurnView, run: RunView): string {
   const titleReply = turn.kind === "user" && !turn.steer ? run.round?.title_draft_reply : undefined;
-  return (titleReply === undefined ? "" : "title-draft-reply|") + turn.text + (run.frozen.role_id === "planner" ? "|" + run.phase : "");
+  return (titleReply === undefined ? "" : "title-draft-reply|") + turn.text;
 }
 
-/** Puts a turn's words in its node: a plan or a split as its own card, otherwise the Host's HTML (streamed while it is being written). */
+/** Puts a turn's words in its node: a writer split as its own card, otherwise the Host's HTML (streamed while it is being written). */
 function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, writing: boolean) {
-  const { s } = page, { growCode, plans, writerDirectories } = page.refs;
-  if (plans.renderTurn(node, run, turn) || writerDirectories.renderTurn(node, run, turn)) return;
+  const { s } = page, { growCode, writerDirectories } = page.refs;
+  if (writerDirectories.renderTurn(node, run, turn)) return;
   if (turn.html && window.molisStreamText) {
     window.molisStreamText(node, contentHtml(turn.html, node.ownerDocument), { reveal: s.renderedText.has(node) && turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(paintable(kept), paintable(next)) });
   } else {

@@ -3,9 +3,6 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import vm from "node:vm";
-import { buildSync } from "esbuild";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -51,7 +48,8 @@ import {
   withPinnedKnowledgeRevision,
 } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { until } from "./fixtures/prologue-reviewed-tool.js";
+import { codingPlanReply, codingProductHost } from "./fixtures/coding-product-host.js";
 import { withPageText } from "./fixtures/page-text.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -580,24 +578,6 @@ test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.
   assert.deepEqual(env.env_keys, ["DATABASE_URL", "STRIPE_SECRET_KEY"]);
 });
 
-// BP coding plan answer multiple blocks: of several JSON blocks the last one that reads as a plan is the proposal; an answer
-// without any JSON is no plan (the answer itself stays in the conversation, drawn by the page).
-test("BP coding plan answer: the last valid JSON block is the proposal, and an answer without JSON is no plan", () => {
-  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../plugins/native/coding/src/plan-content.ts", import.meta.url))],
-    bundle: true, write: false, format: "iife", globalName: "CodingPlanContent", platform: "node", target: "es2022" }).outputFiles[0]!.text;
-  const { parseCodingPlanAnswer } = vm.runInNewContext(source + ";CodingPlanContent") as { parseCodingPlanAnswer(answer: string): { title: string; steps: { story_points?: number }[]; blockers: string } };
-  const plan = (title: string, points?: number) => JSON.stringify({ title, steps: [{ title: "步骤", acceptance: "通过", ...(points === undefined ? {} : { story_points: points }) }] });
-  const block = (text: string) => "```json\n" + text + "\n```";
-  assert.equal(parseCodingPlanAnswer(["先写一版：", block(plan("初稿")), "改一下：", block(plan("定稿"))].join("\n")).title, "定稿");
-  assert.equal(parseCodingPlanAnswer([block(plan("可用")), block("{ 没写完")].join("\n")).title, "可用", "a broken last block falls back to the last valid one");
-  assert.equal(parseCodingPlanAnswer(block(plan("点数", 4))).steps[0]!.story_points, 4, "a value off the Fibonacci scale keeps the plan");
-  assert.throws(() => parseCodingPlanAnswer("我会先读代码再改。"), /有效计划/);
-  // Decision 90: what is unresolved is a list, and none is the empty list, not a word to recognise.
-  const listed = (blockers: unknown) => parseCodingPlanAnswer(JSON.stringify({ ...JSON.parse(plan("阻塞")), blockers })).blockers;
-  assert.equal(listed([]), "");
-  assert.equal(listed(["缺折扣约定", "  ", "等产品确认"]), "缺折扣约定\n等产品确认");
-});
-
 test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation and leaf-only weighted progress", () => {
   for (const valid of [1, 2, 3, 5, 8, 13, 21, 34, 55]) assert.equal(isValidFibonacciStoryPoints(valid), true, `valid=${valid}`);
   for (const invalid of [0, -1, 4, 6, 7, 9, 10, 12, 1.5, Number.NaN]) assert.equal(isValidFibonacciStoryPoints(invalid), false, `invalid=${invalid}`);
@@ -670,25 +650,32 @@ test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation 
 
 test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and last-write-wins plan edits", { timeout: 90_000 }, async t => {
   let mode: "plan" | "exec" = "plan";
-  const planJson = JSON.stringify({
+  const proposal = {
     title: "导出重构计划",
     steps: [
       { title: "拆解 CSV 解析器", acceptance: "单测通过", story_points: 2, estimate_reason: "单文件纯函数" },
       { title: "接入流式输出", acceptance: "大文件不超内存", after: [1], story_points: 3, estimate_reason: "涉及背压控制" },
       { title: "补齐端到端回归", acceptance: "E2E 全绿", after: [2], story_points: 5, estimate_reason: "跨模块联调" },
     ],
-    blockers: "",
+    blockers: [],
     change_reason: "",
-  });
-  const { host, home, project, workspaceId, call, ended } = await codingProductHost(t, () =>
-    mode === "plan" ? cogniaModelResponse(planJson, 30) : cogniaModelResponse("已准备就绪，等待下一步确认。", 12));
+  };
+  const { host, home, project, workspaceId, call, ended } = await codingProductHost(t, req =>
+    mode === "plan" ? codingPlanReply(req, proposal) : cogniaModelResponse("已准备就绪，等待下一步确认。", 12));
 
   const created = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
   const sid = created.body.session.session_id;
   const planRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
     task: "制定导出重构计划", intent: "plan", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
-  assert.equal((await ended(planRun.body.run.ref)).phase, "completed");
+  assert.equal(planRun.status, 200, JSON.stringify(planRun.body));
+  const reviews = ensureSystemAgentService(host, home).agentHost.reviews;
+  const proposalReview = () => reviews.list(project.project_id, "pending").find(item => item.run?.run_id === planRun.body.run.ref.run_id);
+  const review = await until(proposalReview);
+  await reviews.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "web-user" });
+  const planned = await ended(planRun.body.run.ref);
+  assert.equal(planned.phase, "completed");
+  for (const write of ["edit-file", "write", "run-command"] as const) assert.ok(!planned.frozen.host_tools.includes(write));
 
   const savedPlan = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan`, {
     expected_revision: 0, run_id: planRun.body.run.ref.run_id,

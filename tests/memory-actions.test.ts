@@ -143,7 +143,8 @@ test("memory is one system.memory provider in the shared directory: the person m
   // Permanent forgetting requires the person's own decision.
   await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }), { code: "actions.forbidden" });
   const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };
-  const delegated: ActionCallContext = { ...person, delegated_by: "assistant" };
+  // As the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
+  const delegated: ActionCallContext = { ...person, delegated_by: "assistant", delegated_audience: "user", delegated_from_person: true };
   const beforeForgetting = inspectMemoryForgetting(home).decisions;
   // The Agent is refused at the action's audience; a delegated or other person's call reaches Memory, which keeps forgetting to the person.
   for (const [indirect, code] of [[currentAgent, "actions.forbidden"], [delegated, "memory.forbidden"], [{ ...person, actor_id: "another-person" }, "memory.forbidden"]] as const) {
@@ -196,7 +197,8 @@ test("memory is one system.memory provider in the shared directory: the person m
     ["a plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "memory.forbidden"],
     ["another person", { ...person, actor_id: "another-person" }, "memory.forbidden"],
     ["a call from another space", { ...currentAgent, project_id: "another-project" }, "actions.scope_mismatch"],
-    ["a plugin's delegated call", { ...person, delegated_by: pluginUuid }, "memory.forbidden"],
+    // Built as the Host builds a plugin's hand-on of the person's direct entry (P0-B: it carries the entry's proof).
+    ["a plugin's delegated call", { ...person, delegated_by: pluginUuid, delegated_audience: "user", delegated_from_person: true }, "memory.forbidden"],
     ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "cleanup" } }, "actions.forbidden"],
     ["an outside MCP client", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "codex" } }, "actions.forbidden"],
     ["the platform's own agent: MCP client", { ...person, actor_id: "agent:codex", audience: "mcp", principal: { kind: "mcp_client", client_id: "agent:codex" } }, "actions.forbidden"],

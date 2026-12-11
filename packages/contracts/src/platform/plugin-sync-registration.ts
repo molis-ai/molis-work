@@ -38,10 +38,10 @@ export interface SyncDocumentStorage {
  * The platform's own Home binding (Shelf's copies, `system.shelf`). Declaring one never grants synchronization or execution authority. Its `path`
  * is one of the surface's declared top-level files (`owner_files`), relative to its own folder `<Home>/plugin-files/<plugin_uuid>/`; `open`
  * receives that folder. Partition content (platform tables, plugin libraries, partition files) is never bound here: a plugin's collections are
- * served by its running instance or read-only discovery (`PARTITION_SYNC_SCOPES`), and the Home system store syncs through its own owner.
+ * served by its running instance or read-only discovery, and the Home system store syncs through its own owner.
  */
 export interface BuiltinSyncBinding {
-  readonly scope: Extract<import('../modules/sync-replication.js').HomeSyncScope, 'home-document'>;
+  readonly scope: 'home-document';
   readonly path: string;
   readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec;
   /** Visible conflict metadata and pending counts depend only on this document and the live Host scope. */

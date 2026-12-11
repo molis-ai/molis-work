@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -99,14 +100,14 @@ function registerPersonal(service: ActionService, memos: Note[]) {
 
 const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "memos:read", "todo:read", "search:read"] });
 
-async function fixture(t: import("node:test").TestContext, options: { clock?: () => number; personalSpace?: string; onError?: (error: unknown, where: string) => void } = {}) {
+async function fixture(t: import("node:test").TestContext, options: { clock?: () => number; personalSpace?: typeof PERSONAL_SPACE_PROJECT_ID; projectTitles?: Record<string, string>; onError?: (error: unknown, where: string) => void } = {}) {
   const home = await mkdtemp(join(tmpdir(), "system-search-"));
   // The kernel's dispatch alone: an enabled plugin in its own space reaches another provider's action by default (113 P 0a, PW-6).
   const actions = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   let now = 1_000_000;
   let index = openTextSearchIndex({ homeDirectory: home });
   const make = () => new SearchService({ index, clock: options.clock ?? (() => now), budgetMs: 5_000, refreshDelayMs: 5,
-    indexer: async project_id => ({ client: actions, caller: owner(project_id) }), personalSpace: options.personalSpace, ...(options.onError ? { onError: options.onError } : {}) });
+    indexer: async project_id => ({ client: actions, caller: owner(project_id) }), personalSpace: options.personalSpace, projects: async () => Object.entries(options.projectTitles ?? {}).map(([project_id, title]) => ({ project_id, title, open: true })), ...(options.onError ? { onError: options.onError } : {}) });
   let search = make();
   t.after(async () => { await search.close(); index.close(); await rm(home, { recursive: true, force: true }); });
   return {
@@ -186,9 +187,10 @@ test("QEA-12 a cancelled query does not cancel the shared index or duplicate the
 });
 
 test("QEA-11 opening personal-space results preserves the original caller's cancellation", async t => {
-  const f = await fixture(t, { personalSpace: "personal-space" });
-  register(f.actions, source([{ id: "one", title: "quartz", body: "quartz body", version: 1 }]), { provider_id: "personal-notes", project_id: "personal-space" });
-  const hit = (await ask(f, owner("personal-space"), "quartz")).hits[0]!;
+  const f = await fixture(t, { personalSpace: PERSONAL_SPACE_PROJECT_ID });
+  register(f.actions, source([{ id: "one", title: "quartz", body: "quartz body", version: 1 }]), { provider_id: "personal-notes", project_id: PERSONAL_SPACE_PROJECT_ID });
+  const hit = (await ask(f, owner(PERSONAL_SPACE_PROJECT_ID), "quartz")).hits[0]!;
+  assert.deepEqual(hit.partition_label, { kind: "personal", partition_id: PERSONAL_SPACE_PROJECT_ID });
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   const abort = new AbortController(), reason = new ActionError("actions.cancelled", "open abandoned");
   const invoke = f.actions.invoke.bind(f.actions);
@@ -307,11 +309,14 @@ test("create, change and delete are reflected after the owner's command settles,
 });
 
 test("project, personal and grant scopes: nothing leaks to a caller who cannot read the source", async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { projectTitles: { a: "甲项目", b: "乙项目" } });
   register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]), { provider_id: "notes", project_id: "a" });
   register(f.actions, source([{ id: "b1", title: "B 项目合同", body: "乙方付款条款", version: 1 }]), { provider_id: "notes", project_id: "b" });
   registerPersonal(f.actions, [{ id: "m1", title: "个人备忘：付款", body: "记得付款", version: 1 }]);
-  assert.deepEqual(ids(await ask(f, owner("a"), "付款")), ["a1", "m1"]);
+  const visible = await ask(f, owner("a"), "付款");
+  assert.deepEqual(ids(visible), ["a1", "m1"]);
+  assert.deepEqual(visible.hits.find(hit => hit.subject.id === "a1")!.partition_label, { kind: "project", partition_id: "a", title: "甲项目" });
+  assert.equal(visible.hits.find(hit => hit.subject.id === "m1")!.partition_label, null);
   assert.deepEqual(ids(await ask(f, owner("b"), "付款")), ["b1", "m1"]);
   assert.deepEqual(ids(await ask(f, owner("a"), "付款", { scope: "project" })), ["a1"]);
   assert.deepEqual(ids(await ask(f, owner("a"), "付款", { scope: "personal" })), ["m1"]);

@@ -250,7 +250,6 @@ export function assistantLineAcceptance(ports: {
       return out;
     },
     async decide(work, input, boundary, rawCaller) {
-      if (!work.project_ref) return false;
       const project = work.project_ref;
       const userAction = rawCaller?.user_action;
       if (!hasProtectedWebAction(userAction)) throw new ActionError("actions.forbidden", "这项操作需要在本人决定入口批准原请求");

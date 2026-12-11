@@ -216,9 +216,10 @@ test("SLIM-20 C3 one list of contribution points drives the topics and every sur
 });
 
 test("SLIM-20 C3 taking part is declared on an action: the removed block pointers are no longer read", () => {
+  assert.throws(() => parsePluginManifest(declarationManifest({ search: { sources: [{ kinds, list_action: indexNotes.capability_id }] }, actions: [indexNotes] })),
+    { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field: "search" } }, "a removed block is refused by name");
   const parsed = parsePluginManifest(declarationManifest({
-    mainline: { events_action: "notes.events", tasks_action: "notes.tasks" }, badges: { query_action: "notes.unread" },
-    search: { sources: [{ kinds, list_action: indexNotes.capability_id }] }, actions: [indexNotes],
+    mainline: { events_action: "notes.events", tasks_action: "notes.tasks" }, badges: { query_action: "notes.unread" }, actions: [indexNotes],
   }));
   assert.deepEqual(contributionPolicies(parsed).map(policy => policy.point), ["search", "mainline", "badges"]);
   assert.deepEqual(parsed.actions?.[0]?.action.search_source, indexNotes.action.search_source);

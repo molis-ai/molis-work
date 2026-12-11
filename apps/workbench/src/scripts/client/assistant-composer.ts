@@ -86,23 +86,28 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
   /* “/”: what this work may use now and the methods it may follow, read again each time the person comes to the input (a plugin
      turned off or a method taken away meanwhile is gone from it); the last list stays until the new one is in, so the menu does not
      flicker. A method (how to do it) or a capability (what to use) chosen there goes with the next Send only, on the strip above the input. */
-  let catalog = null, catalogSeq = 0, rows = { capabilities: [], methods: [] }, rowsIn = false;
+  let catalog = null, catalogSeq = 0, catalogFor = null, rows = { capabilities: [], methods: [] }, rowsIn = false;
   const isInput = (event) => event.target.matches?.(".mw-composer__input");
-  const readCatalog = () => catalog ||= (() => {
+  const catalogReady = () => rowsIn && catalogFor === selectedPartition();
+  const readCatalog = () => {
+    const partition = selectedPartition();
+    if (catalogFor === partition && catalog) return catalog;
+    if (catalogFor !== partition) { rowsIn = false; rows = { capabilities: [], methods: [] }; }
+    catalogFor = partition;
     const seq = ++catalogSeq;
-    return Promise.all([api("/capabilities").then((res) => (res.capabilities || []).filter((row) => row.enabled), () => []),
-      api("/methods").then((res) => res.methods || [], () => [])]).then(([capabilities, methods]) => {
-        if (seq !== catalogSeq) return;
+    return catalog = Promise.all([partitionApi(partition, "capabilities").then((res) => (res.capabilities || []).filter((row) => row.enabled), () => []),
+      partitionApi(partition, "methods").then((res) => res.methods || [], () => [])]).then(([capabilities, methods]) => {
+        if (seq !== catalogSeq || partition !== selectedPartition()) return;
         const next = { capabilities, methods }, changed = json(next) !== json(rows);
         rows = next; rowsIn = true;
         const before = input.value.slice(0, input.selectionStart ?? input.value.length);
         if (changed && document.activeElement === input && /^[/、][^\n]{0,80}$/u.test(before))
           input.dispatchEvent(new InputEvent("input", { bubbles: true, data: before.length === 1 ? before : null, inputType: "insertText" }));
       }).finally(() => { if (seq === catalogSeq) catalog = null; });
-  })();
-  compose.addEventListener("focusin", (event) => { if (isInput(event) || !rowsIn) void readCatalog(); void ensureExecutors(); });
-  compose.addEventListener("pointerenter", () => { if (!rowsIn) void readCatalog(); void ensureExecutors(); });
-  compose.addEventListener("input", (event) => { if (!rowsIn && (event.data === "/" || event.data === "、") && isInput(event)) void readCatalog(); });
+  };
+  compose.addEventListener("focusin", (event) => { if (isInput(event) || !catalogReady()) void readCatalog(); void ensureExecutors(); });
+  compose.addEventListener("pointerenter", () => { if (!catalogReady()) void readCatalog(); void ensureExecutors(); });
+  compose.addEventListener("input", (event) => { if (!catalogReady() && (event.data === "/" || event.data === "、") && isInput(event)) void readCatalog(); });
   const choose = (material, same) => () => {
     if (!files.some((file) => file.kind === material.kind && same(file))) files.push({ material_id: material.kind + "-" + uuid(), explicit: true, ...material });
     paintMats(); input.focus();
@@ -116,7 +121,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     ...startersFor().map((starter) => ({ slash: readText("workbench.context-onboarding.begin"), icon: "sparkles", label: starter.label + (starter.kind ? " · " + starter.kind : ""), ...(starter.hint ? { hint: starter.hint } : {}),
       run: () => { if (useStarter(starter)) input.focus(); } })),
     /* A Skill is chosen by its exact reference from the shared catalog; a role by its Plugin id and role id. */
-    ...rows.methods.filter((row) => row.kind !== "skill" || row.skill.user_invocable).map((row) => {
+    ...(catalogReady() ? rows.methods : []).filter((row) => row.kind !== "skill" || row.skill.user_invocable).map((row) => {
       if (row.kind === "skill") {
         const skill = row.skill, same = (ref) => ref && ref.install_id === skill.ref.install_id && ref.skill_id === skill.ref.skill_id;
         return { slash: readText("workbench.assistant-composer.method"), icon: "list", label: skill.name + " · " + skill.pack.title, hint: skill.description || skill.name, run: choose({ kind: "method", title: readText("workbench.assistant-composer.method-title", { name: skill.name }),
@@ -126,7 +131,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
         method: { kind: "role", plugin_id: row.plugin_id, role_id: row.role_id } },
         (file) => file.method.plugin_id === row.plugin_id && file.method.role_id === row.role_id) };
     }),
-    ...rows.capabilities.map((row) => {
+    ...(catalogReady() ? rows.capabilities : []).map((row) => {
       const title = row.provider + " · " + row.title;
       return { slash: readText("workbench.assistant-composer.use"), icon: "workflow", label: title, hint: row.description || title, run: choose({ kind: "capability", title: readText("workbench.assistant-composer.use-title", { title }),
         capability: { capability_id: row.capability_id, provider_id: row.provider_id, title } }, (file) => file.capability.capability_id === row.capability_id) };

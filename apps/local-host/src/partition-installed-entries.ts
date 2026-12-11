@@ -6,7 +6,7 @@ import { hostLog } from "./host-log.js";
 import { codePackageDefinition } from "./installed-code-definition.js";
 import { installedLocalAccess } from "./installed-local-access.js";
 import { hasStoredPackage, isPersonalScopePackage } from "./installed-release.js";
-import type { PluginPlatformEntry } from "./plugin-platform.js";
+import type { PartitionPluginEntry } from "./plugin-platform.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 
 const isAvailableInstallState = (record: PluginInstanceRecord): boolean =>
@@ -15,9 +15,9 @@ const isAvailableInstallState = (record: PluginInstanceRecord): boolean =>
 const isAvailableStoredPackage = (record: PluginInstanceRecord): record is PluginInstanceRecord & { readonly package_digest: string } =>
   hasStoredPackage(record) && isAvailableInstallState(record);
 
-const entryCache = new Map<string, { readonly stamp: string; readonly entry: PluginPlatformEntry }>();
+const entryCache = new Map<string, { readonly stamp: string; readonly entry: PartitionPluginEntry }>();
 
-/** Drops cached `PluginPlatformEntry` definitions for `home` (or one `pluginId` in `home`). */
+/** Drops cached `PartitionPluginEntry` definitions for `home` (or one `pluginId` in `home`). */
 export function forgetInstalledPackageEntry(home: string, pluginId?: string): void {
   if (pluginId) { entryCache.delete(`${home}\0${pluginId}`); return; }
   const prefix = `${home}\0`;
@@ -75,7 +75,7 @@ export function installedPackageMembershipMap(home: string): ReadonlyMap<string,
   return map;
 }
 
-function buildInstalledEntry(home: string, record: PluginInstanceRecord & { readonly package_digest: string }): PluginPlatformEntry | undefined {
+function buildInstalledEntry(home: string, record: PluginInstanceRecord & { readonly package_digest: string }): PartitionPluginEntry | undefined {
   const key = `${home}\0${record.plugin_id}`;
   const stamp = JSON.stringify([record.package_digest, record.deployment, record.grants]);
   const cached = entryCache.get(key);
@@ -83,11 +83,12 @@ function buildInstalledEntry(home: string, record: PluginInstanceRecord & { read
   try {
     const release = new PluginPackageStore(home).load(record.plugin_id, record.package_digest);
     if (!release.packaged.code) return undefined;
-    const entry: PluginPlatformEntry = {
-      definition: codePackageDefinition(release, {
-        host: localAccess => homeExtensionHost(home, localAccess),
-        localAccess: (manifest, projectId, revoke) => installedLocalAccess(home, projectId, manifest, revoke),
-      }),
+    const definition = codePackageDefinition(release, {
+      host: localAccess => homeExtensionHost(home, localAccess),
+      localAccess: (manifest, projectId, revoke) => installedLocalAccess(home, projectId, manifest, revoke),
+    });
+    const entry: PartitionPluginEntry = {
+      definition, preparePartitionSync: definition.preparePartitionSync,
       deployment: record.deployment,
       grants: record.grants,
       localePacks: () => release.packaged.localePacks ?? null,
@@ -107,12 +108,12 @@ function buildInstalledEntry(home: string, record: PluginInstanceRecord & { read
 export function readInstalledPackageEntries(
   home: string,
   previousStamp: string | null | undefined,
-): { readonly unchanged: true; readonly stamp: string | null } | { readonly unchanged: false; readonly stamp: string | null; readonly entries: ReadonlyMap<string, PluginPlatformEntry> } {
+): { readonly unchanged: true; readonly stamp: string | null } | { readonly unchanged: false; readonly stamp: string | null; readonly entries: ReadonlyMap<string, PartitionPluginEntry> } {
   const snapshot = readAvailablePackageSnapshot(home);
   if (previousStamp !== undefined && snapshot.stamp === previousStamp) {
     return { unchanged: true, stamp: snapshot.stamp };
   }
-  const entries = new Map<string, PluginPlatformEntry>();
+  const entries = new Map<string, PartitionPluginEntry>();
   for (const record of snapshot.records) {
     if (entries.has(record.plugin_id)) continue;
     const entry = buildInstalledEntry(home, record);

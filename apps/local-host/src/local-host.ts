@@ -22,12 +22,10 @@ import { createSceneClient, type SceneHost } from "./local-host-scenes.js";
 import { createSyncActionClient, type SyncClientHost } from "./local-host-sync-client.js";
 import type { HostActionClient, HostCapabilityHandler, HostSceneClient, LocalHostOptions } from "./local-host-types.js";
 import { isMcpToolCapability } from "./connectors/outbound-mcp.js";
+import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 
 export type { ActionAvailabilityPolicy, HostCapabilityHandler, LocalHostOptions, LocalHostRuntimeFactory } from "./local-host-types.js";
-
-/** The provider of the Host's own actions: a capability registered with an `action` and no provider of its own (the workspace reads, for one). */
-export const HOST_PROVIDER_ID = "platform";
 
 interface ProjectActionClient extends HostActionClient {
   discoverRetained(caller: ActionExecutionContext): Promise<RetainedActionDirectory>;

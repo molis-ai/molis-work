@@ -12,7 +12,7 @@ export const PERSONAL_ACCESS_CARD_SCRIPT = `() => {
   if (globalThis.molisWorkPersonalAccessCard || window.top !== window) return;
   globalThis.molisWorkPersonalAccessCard = true;
   const words = (key, values) => globalThis.t.text(key, values);
-  const keyOf = (request) => request.client_id + "\\u0000" + (request.conversation_id ?? "");
+  const keyOf = request => JSON.stringify([request.client_id, request.conversation_id, request.asked_at]);
   const put = (parent, tag, className, text) => { const value = document.createElement(tag); if (className) value.className = className; if (text !== undefined) value.textContent = text; parent.append(value); return value; };
   const setAside = new Set();
   let shown = null;
@@ -45,11 +45,13 @@ export const PERSONAL_ACCESS_CARD_SCRIPT = `() => {
       try {
         await molisWorkRequest("/api/settings/mcp/personal-access", { body: { client_id: request.client_id, answer: target.dataset.answer,
           ...(request.conversation_id ? { conversation_id: request.conversation_id } : {}) }, fallback: words("workbench.personal-access.could-not-save") });
-        close();
-        document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
-      } catch (error) {
+        if (shown?.dialog === dialog) close();
+        window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
+      } catch {
         status.textContent = words("workbench.personal-access.could-not-save"); status.hidden = false;
         for (const item of buttons) item.disabled = false;
+      } finally {
+        document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
       }
     });
     // Escape sets the card aside on this page; the request stays waiting for the next page the person opens.
@@ -65,6 +67,7 @@ export const PERSONAL_ACCESS_CARD_SCRIPT = `() => {
   document.addEventListener("molis-work:attention", (event) => {
     const waiting = event.detail?.personal_access;
     if (!Array.isArray(waiting)) return;
+    for (const key of setAside) if (!waiting.some(request => keyOf(request) === key)) setAside.delete(key);
     if (shown && !waiting.some(request => keyOf(request) === shown.key)) close();
     const next = waiting.find(request => !setAside.has(keyOf(request)));
     if (!shown && next) show(next);

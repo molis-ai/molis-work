@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -141,7 +142,7 @@ test("D5: the HTTP send refuses a re-ask without a work, or one that is also an 
   const send = (body: object) => fetch(server.origin + "/api/assistant/send", { method: "POST", body: JSON.stringify({ request_id: randomUUID(), text: "", written_by: "page", ...body }),
     headers: { origin: server.origin, "content-type": "application/json", "x-molis-work-control-token": server.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
   const reask = { run_id: "run-1", pending_id: "p1" };
-  for (const body of [{ reask, scope: { kind: "personal" } }, { reask, work_id: "w1", target: "answer" }, { reask, work_id: "w1", about: "input-1" }]) {
+  for (const body of [{ reask, scope: PERSONAL_SPACE_PROJECT_ID }, { reask, work_id: "w1", target: "answer" }, { reask, work_id: "w1", about: "input-1" }]) {
     const refused = await send(body);
     assert.equal(refused.status, 400, JSON.stringify(body));
     assert.equal((await refused.json() as { code?: string }).code, "assistant.invalid");

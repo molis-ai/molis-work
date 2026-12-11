@@ -29,8 +29,9 @@ import {
   type ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { pageCaller, pageCursor, searchEntriesPage, subjectContextPage, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { getSessionAdapter } from "./adapters/index.js";
-import { sessionKeyForIdentity, toRowSummary } from "./attribution.js";
+import { getSessionAdapter, hasSessionAdapter } from "./adapters/index.js";
+import { readSessionPage } from "./session-list-store.js";
+import { isDirectoryInLinkedProjectsScope, sessionKeyForIdentity, toRowSummary } from "./attribution.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
 import type { AdapterSourceContext, ExternalSessionSourceAdapter, SessionsPorts } from "./ports.js";
 import {
@@ -122,61 +123,36 @@ export async function runSessionList(
     const position = cursor.decode(input.cursor, () => sessionsErrors.cursor_invalid("分页游标无效，请重新从头列出"));
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports);
     const scopes = store.decisions.readScopes();
-    const scopeMap = new Map(scopes.map(s => [`${s.entry_id}\0${s.location_key}`, s]));
     const sourceRows = store.sources();
     if (isPerson) maybeTriggerStaleDiscovery(scopes, sourceRows, discovery, ports);
     const freshSourceRows = isPerson ? store.sources() : sourceRows;
-
-    const decisionMap = store.decisions.allAttributionDecisions();
-    const suggestionMap = store.decisions.allSuggestions();
-    const duplicateLocal = store.duplicateLocalNativeKeys();
-
+    const allowed = scopes.flatMap(scope => {
+      const tool = findTopLevelTool(scope.entry_id);
+      if (!tool || !hasSessionAdapter(scope.entry_id) || !isSourceCurrentlyAllowed(scope, tool, ports)) return [];
+      return [{ entry: scope.entry_id, location: scope.location_key, allDirectories: scope.directories.mode === "all",
+        matchesTool: Boolean(needle && [tool.display_name, tool.display_name_en].some(name => name?.toLowerCase().includes(needle))) }];
+    });
+    const linkedDirectories = allowed.some(source => !source.allDirectories) ? [...dirMap.values()].filter(dir =>
+      dir.realpath_verified && isDirectoryInLinkedProjectsScope({
+        real_path: dir.path, repository_key: dir.repository_key, worktree_relative: dir.worktree_relative,
+      }, workspaces)).map(dir => dir.directory_key) : [];
+    const result = readSessionPage(store.db, snapshot, { sources: allowed, linkedDirectories, person: isPerson, project: caller.project_id,
+      view: input.view, entries: [...entryFilter ?? []], needle: needle ?? "", position, limit });
+    const decisions = { get: (key: string) => store.decisions.getAttributionDecision(key) ?? undefined };
+    const suggestions = { get: (key: string) => store.decisions.getSuggestion(key) };
+    const duplicates = store.duplicateLocalNativeKeys(result.sessions.map(session => session.native_id));
+    const page = result.sessions.map(session => materializeFullRow(session, dirMap, decisions, suggestions, snapshot.bindings, projectMap, duplicates).row);
+    const last = page.at(-1);
+    const nextCursor = result.more && last ? cursor.encode(last.last_activity_at, last.session_key) : null;
     const inScopeCountsBySource = new Map<string, number>();
     const projectCountsBySource = new Map<string, number>();
     let unfiledCount = 0;
-    const filteredRows: ExternalSessionRow[] = [];
-
-    for (const session of store.activeSessionsOrdered()) {
-      if (!isSessionInScopeWithMaps(session, scopeMap, dirMap, workspaces, ports)) continue;
-      const sourceKey = `${session.entry_id}\0${session.location_key}`;
-      inScopeCountsBySource.set(sourceKey, (inScopeCountsBySource.get(sourceKey) ?? 0) + 1);
-
-      const { row, resolved } = materializeFullRow(
-        session, dirMap, decisionMap, suggestionMap, snapshot.bindings, projectMap, duplicateLocal,
-      );
-      if (resolved.attribution.state === "unfiled") unfiledCount++;
-
-      if (!isPerson) {
-        if (resolved.effective_project_id !== caller.project_id) continue;
-        projectCountsBySource.set(sourceKey, (projectCountsBySource.get(sourceKey) ?? 0) + 1);
-      } else if (input.view === "project") {
-        if (resolved.effective_project_id !== caller.project_id && resolved.reported_project_id !== caller.project_id) continue;
-      } else if (input.view === "unfiled" && resolved.attribution.state !== "unfiled") {
-        continue;
-      }
-
-      if (entryFilter && !entryFilter.has(session.entry_id) && !session.seen_via.some(id => entryFilter.has(id))) {
-        continue;
-      }
-      if (needle && ![row.title, row.directory, row.tool.display_name, findTopLevelTool(session.entry_id)?.display_name_en]
-        .some(value => value?.toLowerCase().includes(needle))) continue;
-      filteredRows.push(row);
+    for (const count of result.counts) {
+      const key = `${count.entry_id}\0${count.location_key}`;
+      inScopeCountsBySource.set(key, count.total);
+      projectCountsBySource.set(key, count.own);
+      unfiledCount += count.unfiled;
     }
-
-    let startIdx = 0;
-    if (position) {
-      startIdx = filteredRows.findIndex(
-        r => r.last_activity_at < position[0]
-          || (r.last_activity_at === position[0] && r.session_key > position[1]),
-      );
-      if (startIdx < 0) startIdx = filteredRows.length;
-    }
-
-    const page = filteredRows.slice(startIdx, startIdx + limit);
-    const lastInPage = page.at(-1);
-    const nextCursor = startIdx + page.length < filteredRows.length && lastInPage
-      ? cursor.encode(lastInPage.last_activity_at, lastInPage.session_key)
-      : null;
     const personSources = buildPersonSources(scopes, freshSourceRows, inScopeCountsBySource, discovery, ports);
 
     if (isPerson) {

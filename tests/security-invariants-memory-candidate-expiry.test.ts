@@ -7,8 +7,7 @@ import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_READ_PERMISSION, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 

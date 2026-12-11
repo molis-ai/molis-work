@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -51,7 +52,7 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
   assert.equal(uploaded.status, 200);
   const { material: document }: { material: AssistantMaterial } = await uploaded.json();
   assert.ok(document.file_attachment);
-  const sent = await request("/api/assistant/send", { text: "图里有什么？", request_id: "image-restart-send-1", scope: { kind: "personal" },
+  const sent = await request("/api/assistant/send", { text: "图里有什么？", request_id: "image-restart-send-1", scope: PERSONAL_SPACE_PROJECT_ID,
     materials: [material, { ...document, text: "WRONG_CLIENT_TEXT" }] });
   assert.equal(sent.status, 200);
   const started: AssistantSendResult = await sent.json();

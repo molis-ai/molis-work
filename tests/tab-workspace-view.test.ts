@@ -3,6 +3,9 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import type { PartitionLabel } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { GLOBAL_SEARCH_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/global-search.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 interface Tab { id: string; plugin: string; kind: string; title: string; itemId?: string; view?: string; pinned?: boolean; groupId?: string }
 interface Pane { id: string; tabs: Tab[]; activeTabId: string | null; groups: Array<{ id: string; title: string; color: string; collapsed: boolean }>; viewPlugin: string | null }
@@ -228,6 +231,40 @@ test("D0037 the shipped divider clamps the snapped ratio to the live pane range"
   bounds = [0.1, 0.45];
   listeners.get("sash:pointermove")!({ pointerId: 1, clientX: 440, clientY: 0, preventDefault() {} });
   assert.equal(node.ratio, 0.45, "the maximum is enforced after snapping too");
+});
+
+test("the search palette groups the same plugin's results by the labels on the hits, including Home", async () => {
+  const input = Object.assign(new EventTarget(), { value: "", removeAttribute() {} });
+  const results = Object.assign(new EventTarget(), { innerHTML: "", querySelectorAll: () => [], querySelector: () => null });
+  const nodes = new Map<string, EventTarget>([
+    ["[data-global-search-dialog]", Object.assign(new EventTarget(), { open: true, querySelector: () => null })],
+    ["[data-global-search-form]", new EventTarget()], ["[data-global-search]", input], ["[data-global-search-results]", results],
+  ]);
+  const document = Object.assign(new EventTarget(), { querySelector: (selector: string) => nodes.get(selector), body: { hasAttribute: () => false } });
+  const hit = (id: string, partition_label: PartitionLabel | null) => ({
+    hit_id: id, subject: { kind: "note", id }, title: id, plugin_title: "Notes", project_id: partition_label?.partition_id ?? null, partition_label,
+  });
+  let debounce: (() => void) | undefined;
+  let requested = "";
+  const palette = vm.runInNewContext("(" + GLOBAL_SEARCH_FACTORY_SCRIPT + ")", {
+    document, t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
+    setTimeout: (callback: () => void) => { debounce = callback; }, clearTimeout() {},
+    molisWorkRequest: async (route: string) => {
+      requested = route;
+      return { hits: [hit("a", { kind: "project", partition_id: "p", title: "Editorial" }),
+        hit("b", { kind: "personal", partition_id: "personal" }), hit("c", null)], sources: [] };
+    },
+  });
+  palette({ home: true, route: (path: string) => path, noteSearchActivity() {} });
+  input.value = "note";
+  input.dispatchEvent(new Event("input"));
+  assert.ok(debounce);
+  debounce();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(requested, "/api/search/query");
+  for (const place of ["Editorial", "Personal space", "Home"]) {
+    assert.ok(results.innerHTML.includes("<h3>Notes · " + place + "</h3>"), results.innerHTML);
+  }
 });
 
 test("shipped global search dedupes hits by plugin and id before the cap", () => {

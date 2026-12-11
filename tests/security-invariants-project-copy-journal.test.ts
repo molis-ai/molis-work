@@ -68,7 +68,7 @@ test('copy revoked after asynchronous preparation cannot publish or write any ow
 });
 
 test('copy dependency waits are bounded and preserve the incomplete receipt without publishing',async t=>{
- const f=fixture(t);let calls=0;f.input.target=()=>({owner:{kinds:['320281a5-951e-4d88-8059-982a0578e75e:form'],snapshot(){return [];},read(){return null;},references(){return [];},fork(){throw new Error('NOT_SOURCE');},apply(){calls++;throw new ActionError('storage.sync_dependencies','Wait for exact dependency',{kind:'conflict',details:{sync_waiting:true}});}},close(){}});
+ const f=fixture(t);let calls=0;f.input.target=()=>({owner:{kinds:['320281a5-951e-4d88-8059-982a0578e75e:form'],snapshot(){return [];},read(){return null;},references(){return [];},fork(){throw new Error('NOT_SOURCE');},apply(){calls++;throw new ActionError('sync_journal.sync_dependencies','Wait for exact dependency',{kind:'conflict',details:{sync_waiting:true}});}},close(){}});
  await assert.rejects(executeProjectCopy(f.input),/关联内容尚未全部到达/);assert.equal(calls,2);assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
 });
 

@@ -77,7 +77,7 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
   } finally { await h.close(); }
 });
 
-test("SKC-05 SKC-06 SKC-09: Home Skills have independent project settings and removed Skills lose settings", { timeout: 90_000 }, async () => {
+test("SKC-05 SKC-06 SKC-09: Home Skills follow the personal setting until overridden and removed Skills lose settings", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
     const publisher = packageAuthor(), projectCaller = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
@@ -91,7 +91,8 @@ test("SKC-05 SKC-06 SKC-09: Home Skills have independent project settings and re
     assert.equal(homeSkill.pack.scope, "home");
     await set("home", homeSkill, "auto");
     let projectSkill = (await list("project")).find(row => row.ref.skill_id === "meeting-notes")!;
-    assert.equal(projectSkill.state, "off", "Home enablement never enables a project");
+    assert.equal(projectSkill.state, "auto");
+    assert.equal(projectSkill.enabled?.scope, "home");
     await set("project", projectSkill, "manual");
     assert.equal((await list("home")).find(row => row.ref.skill_id === "meeting-notes")!.state, "auto");
     const review = (await list("project")).find(row => row.ref.skill_id === "review")!;

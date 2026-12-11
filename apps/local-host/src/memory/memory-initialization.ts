@@ -1,9 +1,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defaultPrefs, isCompletePrefs, memoryErrors, savePreferenceLayer } from "@molis-ai/molis-work-service-memory";
-import { acquireStorageOwner, hasMemoryLedger, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles,
-  initializeMemoryForgetting, inspectMemoryForgetting, openMemoryLedger, readStorageSpace, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { defaultPrefs, isCompletePrefs, memoryErrors, savePreferenceLayer,
+  hasMemoryLedger, initializeMemoryForgetting, inspectMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, readStorageSpace, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 
 /** Reject an obviously invalid Home without creating owner files; initialization still requires the locked checks below. */

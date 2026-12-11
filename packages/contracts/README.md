@@ -4,7 +4,7 @@
 
 让 Module、Host、Plugin 和 App 通过一致的输入输出协作。这里提供真实的公共类型、schema 和解析规则，而不是功能实现。
 
-包名：`@molis-ai/molis-work-contracts`。面向插件作者与平台共用的公开合同包（当前导出的 [package.json](package.json) `exports` 共 98 个 key / 97 个子路径，零工作区依赖）。
+包名：`@molis-ai/molis-work-contracts`。面向插件作者与平台共用的公开合同包（当前导出的 [package.json](package.json) `exports` 共 100 个 key / 99 个子路径，零工作区依赖）。
 
 
 Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plugin` 导出，`PluginStartContext.provider_id` 区分公共提供方与安装身份；`services.artifacts` 可缺省，Home 没有项目成果服务。`BoundActionClient.invoke` 支持仅限可信 Host 的控制参数，保留父子取消和 beforeEffect 授权链，页面来源通过 `page_context` 单独传递。详见 [作者合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件安装表分区运行与插件-sqlite)。
@@ -47,7 +47,7 @@ Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plug
 
 ## 接入与边界
 
-公共子路径以 [package.json](package.json) 的 `exports`（98 个 exports key / 97 个子路径）为准。合同包无数据库或网络依赖，业务类型按领域子路径导出。
+公共子路径以 [package.json](package.json) 的 `exports`（100 个 exports key / 99 个子路径）为准。合同包无数据库或网络依赖，业务类型按领域子路径导出。
 
 工作区依赖：无。其他运行依赖见 [package.json](package.json)。
 
@@ -96,7 +96,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 
 `ProjectReplicaDefinition.beforeClear` 在目标事务内、删除任何 owner 行之前校验刚读取的本机事实，替换与墓碑都须经过；不授予执行权限。`ProjectReplicaTable.journalColumns` 可把 UPDATE 日志限定在已声明的内容列，INSERT/DELETE 仍保留。owner 的 `restore` 只能消费同事务捕获一次的本机状态，不能从网络恢复运行绑定。
 
-- 负责：Module、Service、Platform 的公开合同子路径（98 个 exports key / 97 个子路径）：类型、schema 与负载解析规则（Manifest 的解析、动作、Agent、方法的声明检查、逐行文本比较、动作的两个绑定函数 `bindPluginActionRoute` 与 `bindOwnerPluginAction` 都在 plugin-sdk，不在这里；比较结果与行的类型 `TextDiff`、`TextDiffRow` 等留在这里）。动作输入的类型工具也在这里：`platform/action-input.ts`，经 `platform/actions` 转出，有 `InferActionInput`、`FlatUnion`、`bindActionHandler`、`inputSchemaFor`。
+- 负责：Module、Service、Platform 的公开合同子路径（100 个 exports key / 99 个子路径）：类型、schema 与负载解析规则（Manifest 的解析、动作、Agent、方法的声明检查、逐行文本比较、动作的两个绑定函数 `bindPluginActionRoute` 与 `bindOwnerPluginAction` 都在 plugin-sdk，不在这里；比较结果与行的类型 `TextDiff`、`TextDiffRow` 等留在这里）。动作输入的类型工具也在这里：`platform/action-input.ts`，经 `platform/actions` 转出，有 `InferActionInput`、`FlatUnion`、`bindActionHandler`、`inputSchemaFor`。
 - 不负责：业务实现、数据库、网络客户端、App 或插件实现。
 - 公开入口：`@molis-ai/molis-work-contracts`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入），各子路径见 `package.json` 的 `exports`。
 - 依赖：不依赖任何工作区包，也不依赖 App、业务实现、数据库或网络客户端（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 2 节）；所有包都依赖它。

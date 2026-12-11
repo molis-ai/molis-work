@@ -41,10 +41,7 @@ export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' 
   mayEdit?(skillId: string, caller: ActionExecutionContext): boolean;
 }
 
-/**
- * Own Skills keep two layers (specs/unified-partition-plugins R22): the person's own, usable in every partition, and a project's. The personal
- * space reads and writes the person's own directly; it has no project layer of its own, so a second set there is refused.
- */
+/** Personal-space authoring targets the person's content pack. Its enablement is independently scoped by SkillCatalog. */
 function assertScopeInPartition(scope: SkillScope, who: Who): void {
   if (scope === 'project' && who.project_id === PERSONAL_SPACE_PROJECT_ID) {
     throw skillErrors.authored_invalid('在个人空间写的技能每个项目都能用，这里没有「只在这个项目」', { field: 'scope' });

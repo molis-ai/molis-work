@@ -10,8 +10,8 @@ import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryWrite
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { inspectMemoryForgetting, acquireStorageOwner, initializeMemoryForgetting, openHomeSqliteDatabase, openMemoryLedger } from "@molis-ai/molis-work-storage";
-import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION } from "@molis-ai/molis-work-service-memory";
+import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, inspectMemoryForgetting, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-owner-permissions.js";
@@ -69,7 +69,7 @@ test("the production learning Host queues original identities only, and respects
   t.after(async () => { memory.close(); await adapter.close(); db.close(); await localHost.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
   const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: "周报" });
-  const work = store.create({ actor_id: owner.actor_id, title: "周报", scope: { kind: "project", project_id: owner.project_id }, origin: null,
+  const work = store.create({ actor_id: owner.actor_id, title: "周报", scope: owner.project_id, origin: null,
     project_ref: { project_id: owner.project_id, storage_key: "memory:project-q4" } });
   store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
   const text = "以后周报都把风险放最前面";

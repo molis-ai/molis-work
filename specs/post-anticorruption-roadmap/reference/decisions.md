@@ -457,7 +457,7 @@ Memory P2 部分排批（11-14 拟定；**2026-11-18 用户确认**，落点按[
 - ② **彻底 Clean v1（U13 + V5；V7 复位白名单与批 111 真实 Home 弹窗流程已于 2026-11-26 由[决定 69](#decision-69) 取代并全面清理）**：`44B` 直接删除旧 `plugins/native/alchemist`、6 个宿主文件、`home-stores.ts` 与 `better-sqlite3` 豁免（第 82 批从零按纯 UPP 场景插件重写）；D5 存储/事件改中性名直接 Clean v1 拍平（不写过渡升级段，仅冻结 macOS 钥匙串服务名）；无旧结构兼容读取，开发期旧 `~/.molis-work` 按决定 69 随时可直接删掉干净重建。
 - ③ **统一工作分区（U1～U13、V1～V15、R1～R22；V9～V15 为 11-23 补充，见[统一工作分区 §14.3](../../unified-partition-plugins/spec.md)）**：
   - 废除个人/项目插件分类，`personal` 搬到 `<Home>/personal-space/`、独立库放 `<分区根>/libraries/<库名>.db`、删插件业务表 `project_id`，全仓收敛为 **20 个完全平等的内置分区插件**（`text-stats` 已于 `#2243` 删除）；
-  - 个人空间保留右栏「讨论 / IM」（R21），自写 Skill 保持个人全局 + 项目分区双层（R22）；
+  - 个人空间保留右栏「讨论 / IM」（R21），自写 Skill 保持个人全局 + 项目分区双层（R22），2026-12-11 用户弹窗改定：个人空间也有自己的一层，技能设置与记忆、角色同为「全局 + 本空间」两层；
   - `horizontal/person-settings` 复用 `#2231` `personalConfigReplica`；
   - `overview_projection` 为插件维护的平台定格式总览表（11-23 V11，零 SQL、平台只读）+ 同步 `dirty` 懒刷新、到期提醒从中取，`95-3` 7 天漏跑过期归到期登记；
   - Workspace Git + `projects.workspace.writers.*` 于 `109` 迁入 `plugins/native/git`（D6=B，`S-git-plugin-command-scope`，保留 `#2244` `install_id` 隔离，Coding 声明 Git 为随启用依赖、可单独移除并先提示（11-23 V9/V10），Diff 无 Git 优雅降级）；

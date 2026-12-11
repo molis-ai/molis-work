@@ -6,8 +6,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { MemoryForgettingDecision, MemoryForgettingFacts } from "@molis-ai/molis-work-contracts/services/memory";
-import { acquireStorageOwner, initializeMemoryForgetting, inspectMemoryForgetting, mergeMemoryForgetting, openMemoryForgetting, openMemoryLedger,
-  parseMemoryForgetting, serializeMemoryForgetting, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { initializeMemoryForgetting, inspectMemoryForgetting, mergeMemoryForgetting, openMemoryForgetting, openMemoryLedger, parseMemoryForgetting, serializeMemoryForgetting } from "@molis-ai/molis-work-service-memory";
 
 const accepted: MemoryForgettingDecision = { selection_mode: "related", operation_id: "person-delete", actor_id: "person-a", scope: "personal", owner: "person-a",
   accepted_at: "2026-11-04T00:00:00.000Z", memories: [{ memory_id: "canonical", version: 4 }],

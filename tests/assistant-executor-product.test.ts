@@ -32,7 +32,7 @@ test("RAC-445 RAC-446 on a real Home the Assistant offers Coding by its protocol
 
   // RAC-446: a new work naming Coding by its plugin id opens a Coding session in the chosen way; Coding's page reads the same session and round.
   const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { text: "把登录改到新接口", request_id: randomUUID(),
-    scope: { kind: "project", project_id: project }, executor: { kind: "plugin", plugin_id: CODING }, mode: "plan" });
+    scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "plan" });
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   assert.equal(sent.body.work.executor.kind, "plugin");
   const sessionId = (sent.body.work.executor as { session_id: string }).session_id;

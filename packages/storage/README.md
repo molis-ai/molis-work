@@ -1,12 +1,10 @@
 # 本地存储基础设施
 
-Memory ledger 采用 Clean v1 幂等基线（`CREATE TABLE IF NOT EXISTS`，WAL + `synchronous=NORMAL`），不设运行时版本升级链或旧库转换；底层索引库仍归 Prologue SDK。回归：`tests/memory-initialization.test.ts`。
-
-独立遗忘事实（`memory-forgetting.json`，`format_version: 1`）的每项决定必填 `selection_mode=related|exact-identities`。缺字段、未知值、`exact-identities` 带 `sources` 或缺少正式/候选身份均拒绝，不猜测、不转换；空 `decisions` 合法。同 operation 比较 mode、scope/owner、完整正式/候选版本与来源。`ledger.forget` 由原写主人明确传 mode；`related` 保留原关联清理，`exact-identities` 不擦未选候选自己的正文与历史关联。已忘正式身份的修订、使用、变动与迟到成功门保持。冷恢复仅由独立接受事实派生 mode，坏 ledger 不能降低模式；同身份的 `related` 不被 `exact-identities` 削弱。
-
 `belongsToProject` 的第三参是惰性的保留内容读取函数：只有需要解释冻结上传/冲突内业务归属的 owner 才调用，沿同一授权和原正文保护解码，最多返回该键两份现有记录；Storage 不解释其 payload。只从稳定键判断范围的 owner 不触碰正文或密钥。
 
 `SyncReplicaAdapter.hasProjectChanges(projectId)` 是 owner 对指定项目未结算内容的只读判断，覆盖待提交变化、冻结上传及保留冲突（包括等待依赖）；删除后的键仍须可判定归属，其他项目不能误计。缺少此端口或归属不可知必须报告不支持/不可用，不能返回 false 冒充已同步；它不确认上传，也不授权回收。SQLite owner 通过可信 `belongsToProject(key,projectId)` 投影现有日志键的业务归属，共同 Storage 不猜键、不跨 owner 查表，查询不受上传启用筛选影响。当前 Aggregate、Pages、Images、Workflows 及已有项目分区已兑现；分区映射由可信组合根显式提供，不从输入猜测，失效分区拒绝观察。Todo 已按当前/删除后归属及未确认保留内容判断；Work 已按 work.project 关系及未确认保留内容判断，交接目标不作为归属；Home 文档和未启用分区的完整被动读取尚待接线，项目云端生命周期仍未因此启用。
+
+记忆账本与遗忘文件由[记忆服务](../../horizontal/memory/README.md#账本与遗忘文件)维护。
 
 为各 owner 提供 SQLite 连接、共享日志、幂等记录、原子文件写入和本地安全存储适配，避免每个模块各建一套底层机制。
 
@@ -101,10 +99,6 @@ pnpm test:run tests/feed-security.test.ts tests/web-home-isolation.test.ts tests
 
 总览索引在同一只读快照内重建分区的全部投影。列表用时间与完整行身份做稳定排序，游标里的排序时间和行身份对调用者保密。
 
-同步读取批次复用现 `forgetting.read`，不新增公开 Port、全局缓存或第二个写主人。Memory 的范围过滤与最后等待后的交付复核各自取得事实，并在同步阶段尾由原读门重新核验。`recordUses` 在现 SQLite 事务内取得一份当前事实，逐条检查已接受身份及当前 forgotten marker，保留原回执强度、版本/Run 冲突和全部 returned/omitted 行；COMMIT 紧前重新经原 owner 的 read 比较完整事实，变化、关闭、文件替换/链接/损坏、恢复屏障或未知结果均拒绝并回滚。本事务嵌套到既有事务时，返回前先核本阶段，外层 COMMIT 前再次核验；回执批次任意失败都会阻止外层提交，即使外层捕获该错误也回滚，事务结束清除失败状态。不把内部事务成功当成持久提交。可替换性沿原 Storage Port；这些检查不可配置，App/用户没有新增开关。定向回归沿 `tests/memory-forgetting-facts.test.ts` 与 `tests/memory-ledger-transaction.test.ts`，不改变 schema 或遗忘文件格式。
-
-Home 顶层 `memory-forgetting.json` 是同一 Storage owner 的无正文遗忘事实，登记为普通文件 store，内容严格遵循 `format_version: 1`。只读写这一现行路径，不双读、自动改名或转换旧归档；文件缺失或损坏在非空 Home 中拒绝。仅 fresh-only 初始化可建立空文件。固定 operation 的 actor、scope/owner、正式/候选身份版本和来源事件必须完整一致；同操作确认不会改选，合并只增不减。决定写入用原原子文件 helper 的 durable 选项：只清理本次独占创建的临时文件，文件 fsync、rename、目录 fsync 全部完成才返回接受。rename 后失败保留实际可见文件，正常读门立即阻止使用，原操作重新确认持久化；不得谎称回滚。活入口共享原 owner 实例的不可变事实，不逐条重读 JSON；文件身份意外变化、生命周期退出与无法核验状态均拒绝，真实重开严格重读。整个 Home 恢复时它随快照换回（见 `docs/system/HOME-DATA.md` §7）。
-
 
 项目连接从 `openSqliteConnection` 打开，返回 storage 的 `SqliteDatabase` 接口；它只打开连接，不建表。底下是 `node:sqlite`，SQLite 跟着 Node 走，所以版本由 `.nvmrc` 定（`specs/archive/sqlite-driver-switch/spec.md` §2.1）。这一层保留调用方靠得住的拒绝：一次一句、参数个数、命名参数、布尔和 `Date`、对写语句用 `get`，因为 `node:sqlite` 在这些地方不报错、悄悄照做。失败的名字用 `sqliteErrorName`（`SQLITE_BUSY` 等，从 SQLite 的结果码读），不看 `error.code`：`node:sqlite` 全是 `ERR_SQLITE_ERROR`。需要项目库的日志和 WAL 设置时由 `LocalSqliteStorage` 配置。测试从 test-kit 的 `/sqlite` 入口取得同一驱动。基线检查在持有该库的驱动上执行。
 
@@ -124,7 +118,7 @@ Home 块在 `home-database.ts`：平台包放 Home 级表的库，统一收敛�
 - 已知限制（双重故障）：标记没写进去、之后进程在读成功前崩溃，这个主人在索引里仍显示旧内容，直到它下一次写或被别处标脏。单独一项故障都不会这样：只有标记失败时本进程仍按陈旧读；只有崩溃时盘上的标记还在，重启后首次读就重建。
 回归：`tests/storage-partition-library.test.ts`（原语与提交前效果）、`tests/partition-platform-services.test.ts`（概览接线、读不清不清、删分区不复活）、`tests/security-invariants-home-overview.test.ts`（S-49 标记先于提交、随回滚）。
 
-`hasMemoryLedger` 只读判断 Home 是否已有记忆账本：源库及 WAL/SHM 不经 SQLite 打开，只读私有副本（`inspectMemoryLedgerSnapshot`），源字节/模式/侧车保持。`retainStorageOwner` 将 Catalog 寿命与 SDK 单 borrow 分开。
+`retainStorageOwner` 将 Catalog 寿命与 SDK 单 borrow 分开。
 
 `backupSnapshotSqlite` 只读源库、使用 SQLite backup API 包含已提交 WAL，在私有副本核版本、schema 未变、integrity/外键并刷盘；传入 `online: true` 时，容忍活库并发 WAL 写入但仍对生成的独立副本执行完整核对。摘要与有界读取端口拒绝链接、特殊文件和读取期间的改动。它们是整个 Home 备份（`apps/local-host/src/home-backup.ts`，见 [HOME-DATA 第 7 节](../../docs/system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)）所用的原语；Home 路径、复制范围、写锁与保留项由 Host 编排，不在 storage 复制业务名单。
 
@@ -148,13 +142,12 @@ SQLite 自己的授权回调：`SqliteDatabase.setAuthorizer` 接 Node 的 `setA
   - 只有部分操作需要凭据的服务用 `createLazyFileSecretStore`：读取尚未保存的引用不初始化后端。
   - 写之前的检查只有一份（`writableFile`：按现行格式读出文件，再查除被删那一条以外的每个条目都是现行的密封格式），`put`、`delete`、`createIfAbsent`、`deleteIfPresent` 和导出的 `assertSecretStoreWritable(home)` 共用。后者先按 `SECRET_STORE_FILE` 调 `assertVersionedFileWritable`（拒绝码与别的带版本文件相同），再问 `writableFile`；只读、不解密、不要主密钥、不建锁库和目录。要把请求的回答存进这里的调用方，在发请求之前调它（宿主里的调用方见 `apps/local-host/README.md` 升级清单那一段）。只读的 `get` 只看自己那一条，别的条目坏了照样读得到。
   - 原子文件写入、日志与幂等记录由这里提供，Module 不各建一套。
-  - 记忆账本只有成功开始写事务后才进入嵌套状态；连接锁导致开始失败后，同一实例的后续多步写入仍完整回滚或提交。回归见 [memory-ledger-transaction.test.ts](../../tests/memory-ledger-transaction.test.ts)。
   - 搜索索引是可删除的派生缓存：文件缺失、损坏或 schema 版本不符时清空重建，不读回任何业务事实。
   - 索引切分：中日韩每字单独、相邻两字成词，其余字母数字按小写词、查询用前缀；候选必须在原文（NFKC、小写）里真实出现才返回，两字中文与 `Q4` 这类短词可查。
   - 正文由读取器提供的条目，只对能读该种类的调用来源返回。
-  - 项目被删除时清掉它在个人库里的行：`forgetHomeProject` 对已存在的块在一个写事务里运行表主人声明的 `forgetProject`（块不存在就不创建）；记忆账本的 `forgetScopes` 一并忘掉已不存在的范围。
+  - 项目被删除时清掉它在个人库里的行：`forgetHomeProject` 对已存在的块在一个写事务里运行表主人声明的 `forgetProject`（块不存在就不创建）。
 - 知识卡（`horizontal/knowledge`）与搜索索引（`horizontal/search`）的 SQLite 语句读取整数使用 BigInt，避免全文索引遗留的 64 位内部行号使已成功的写入在返回结果时抛错；对外卡片、用量和回执仍沿原合同。回归：`tests/knowledge-cards.test.ts` 的 K01-01 与 `tests/model-first-setup.e2e.test.ts`。
-- 跨分区证据持有账本（`src/adapters/evidence-ledger.ts`，`EVIDENCE_HOME_TABLES`，`S-98`）：表 `evidence_holds` 落在 `home/home.db`，单事务登记/释放并回收无引用的加密正文（`evidence-content.ts`）。回归：`tests/feed-evidence-holds.test.ts`、`tests/partition-platform-services.test.ts`。
+- 跨分区证据持有账本（`src/adapters/evidence-ledger.ts`，`EVIDENCE_HOME_TABLES`，`S-98`）：持有者和持有记录类型从本包根导出，回收权限使用平台合同的 `PLUGIN_EVIDENCE_COLLECT_PERMISSION`。表 `evidence_holds` 落在 `home/home.db`，单事务登记/释放并回收无引用的加密正文（`evidence-content.ts`）。回归：`tests/feed-evidence-holds.test.ts`、`tests/partition-platform-services.test.ts`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/sqlite-driver-conformance.test.ts tests/sqlite-build-options.test.ts tests/storage-baseline.test.ts tests/versioned-file.test.ts tests/security-invariants-versioned-file.test.ts tests/home-store-baselines.test.ts tests/secret-store-keychain-retry.test.ts tests/secret-store-format.test.ts tests/home-backup-recovery.test.ts tests/plugin-private-storage.test.ts tests/system-search.test.ts tests/feed-local-history-delete.test.ts tests/project-deletion-owners.test.ts tests/project-deletion-studios.test.ts tests/security-invariants-secret-snapshot.test.ts tests/secret-store-missing-key.test.ts`
 
 - 空间归属改动另跑：`node scripts/run-tests.mjs tests/space-ownership.test.ts tests/web-home-isolation.test.ts`。
@@ -167,12 +160,6 @@ SQLite 自己的授权回调：`SqliteDatabase.setAuthorizer` 接 Node 的 `setA
 
 
 上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
-
-### B4 原操作发现与固定选中批量（本地实施合同）
-
-按原 Memory V0 spec 末尾已批准合同：本人有界发现无正文原操作，原 change/clear 继续；选中 disable/remove 经 SDK 固定 preview/mutateBatch，原 marker 保存原 ID/version/operation 和真实完成投影。scope clear 与 remove batch 全部固定组接受后才物理清理，接受部分失败不伪称原子。页面不持久正文或命令，不追删新目标；缺原请求/结果标需对账。路径白名单与红绿验收沿统筹批准的 B4 提案，保留本包原开发要求；不改 SDK/vendor、Storage schema 或独立 forgetting v1。
-
-Memory recordUses 的批量 SQL 仍属于原同步 BEGIN IMMEDIATE 事务：有界读取全体身份的当前 marker 与旧回执，逐项按输入顺序保留执行/版本冲突、状态单调性和首次插入列值，批量持久全部回执。写后核 marker，原独立遗忘事实在嵌套边界及最终 COMMIT 前重核；任一变化或冲突 poison 整个外层事务。批内回执重入使预取失效并拒绝整个事务，顺序批次仍可执行。没有异步/摘要回执或跨事务缓存；物理查询合并不减少逻辑身份检查。见现 Memory spec 的 WARM-APP-02/03。
 
 项目 owner 可声明 `journalUpdateCondition`，仅约束 UPDATE 日志，`$old`/`$new` 引用原行/新行；INSERT/DELETE 不受该谓词影响。Coding 用它区分本机运行缓存与新终态历史：活动/待核对缓存不制造业务冲突，真正结束的 SDK 会话保持待导出和待同步。
 

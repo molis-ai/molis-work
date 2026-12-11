@@ -11,7 +11,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { homeSqlitePath, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createPluginProject } from "@molis-ai/molis-work-plugin-cli";
 import { pluginActions } from "./fixtures/plugin-actions.js";

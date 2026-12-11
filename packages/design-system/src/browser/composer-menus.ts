@@ -1,3 +1,4 @@
+import { searchHitCaption } from "../search-hit-caption.js";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ComposerMention } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -128,7 +129,7 @@ export function composerMenus(c: Composer): ComposerMenus {
   }
   /** What `@` found, as its rows say it: the search's hits with their plugin, the page's own with where they are. */
   const mentionRows = (found: readonly (SearchHit | ComposerMention)[] | string | undefined) => Array.isArray(found)
-    ? found.map((one) => "insert" in one ? { title: one.title, ...(one.hint ? { hint: one.hint } : {}) } : { title: one.title, hint: one.plugin_title }) : found as string | undefined;
+    ? found.map((one) => "insert" in one ? { title: one.title, ...(one.hint ? { hint: one.hint } : {}) } : { title: one.title, hint: searchHitCaption(one, globalThis.t!.text!) }) : found as string | undefined;
   return {
     openAdd(focus, toggle = false, opener) {
       if (toggle && c.open === addMenu()) return c.close(true);

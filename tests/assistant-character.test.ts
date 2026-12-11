@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -146,7 +147,7 @@ test("B36F-02 a persisted artifact selection refuses sending and keeps the draft
 test("a Character the person chose really carries the round: its instructions reach the model and the round says who carried it", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   try {
-    const choices = await f.service.characters(undefined, { project_ref: f.project });
+    const choices = await f.service.characters(undefined, f.project);
     assert.deepEqual(choices!.members.map(entry => [entry.role.current.member_id, entry.availability.available]), [["m-editor", true], ["m-old", false]]);
     const sent = await f.service.send({ text: "帮我看看这段说明", request_id: "req-character-1", character: editorRef }, { project_ref: f.project });
     assert.deepEqual(sent.work.character, editorChoice, "the work keeps the stable choice, never a version");
@@ -169,7 +170,7 @@ test("ROLE-08 ROLE-11 an unavailable role is refused with why, never swapped for
     await assert.rejects(f.service.send({ text: "用旧编辑", request_id: "req-character-3", character: oldRef }, { project_ref: f.project }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.character_unavailable" && error.kind === "invalid" && /已停用/.test(error.message));
     // Plan C: personal work takes the person's own roles.
-    const personal = await f.service.send({ text: "个人事", request_id: "req-character-4", scope: { kind: "personal" }, character: { kind: "personal", character_id: "editor" } }, {});
+    const personal = await f.service.send({ text: "个人事", request_id: "req-character-4", scope: PERSONAL_SPACE_PROJECT_ID, character: { kind: "personal", character_id: "editor" } }, {});
     assert.deepEqual(personal.work.character, { ref: { kind: "personal", character_id: "editor" }, title: "严格的编辑", character_id: "editor" });
     await until(async () => (await f.service.read(personal.work.work_id)).work.state === "completed", "personal round");
     const sent = await f.service.send({ text: "第一轮", request_id: "req-character-5", character: editorRef }, { project_ref: f.project });

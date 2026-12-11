@@ -25,7 +25,7 @@ export interface MemorySessionOwnerView {
 }
 type Grant = NonNullable<ActionCallContext["memory_session"]>;
 
-const validSelectorId = (value: string | undefined): value is string =>
+export const validSelectorId = (value: string | undefined): value is string =>
   typeof value === "string" && value.trim().length > 0 && value.length <= 200;
 
 function validateSessionSelector(input: {

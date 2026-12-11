@@ -16,7 +16,7 @@ import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/
 import { exactRevision } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { afterParkedAnswer, answerablePhase, PARKED_ANSWER_TASK, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
-import { workPartition, RUNTIME, MAX_TEXT, sessionRef, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { workPartition, RUNTIME, MAX_TEXT, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
 import { titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
@@ -39,14 +39,14 @@ export class AssistantOutcomes {
   constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "setSetting" | "setting" | "undos">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string;
-    answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+    answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     const entry = this.store.permissionTransitions.holdWorkInput(workId);
     try { return await this.answerOriginal(work, input, caller, entry.assertCurrent, execution); }
     finally { entry.release(); }
   }
 
-  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller, assertEntry: () => void, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller | AssistantRoundControl, assertEntry: () => void, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
     const workId = work.work_id;
     const host = await this.ports.host();
     const assertLifetime = await holdAssistantWorkLifetime(host, work);
@@ -80,7 +80,7 @@ export class AssistantOutcomes {
     if (input.text !== undefined && (typeof input.text !== "string" || input.text.length > MAX_TEXT)) throw assistantErrors.invalid("回答过长");
     let commitChoice: (() => void) | undefined;
     if (question.questions?.some(item => isAccountQuestionId(item.id))) {
-      if (!caller.allowConnectionChoice || caller.project_ref?.project_id !== workPartition(work))
+      if (!("allowConnectionChoice" in caller) || !caller.allowConnectionChoice || caller.project_ref.project_id !== workPartition(work))
         throw assistantErrors.scope("请在这项工作所在的项目里本人选择账号");
       if (!question.answerable || exactRevision(input.pending_revision, question.pending_revision) !== question.pending_revision)
         throw assistantErrors.stale("这张账号选择卡已更新，请刷新后再选");

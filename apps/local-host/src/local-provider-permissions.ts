@@ -8,6 +8,8 @@ import { DRAFT_REFERENCE_PERMISSION } from "./contextual/draft-references.js";
  * Kept separate from action handler modules so `local-owner-permissions.ts` can materialize
  * `LOCAL_OWNER_PERMISSIONS` as a plain cloneable array with zero circular TDZ.
  */
+/** The provider of the Host's own actions: a capability registered with an `action` and no provider of its own (the workspace reads, for one). */
+export const HOST_PROVIDER_ID = "platform";
 export const HOME_PROVIDER_ID = "system.home";
 export const HOME_ACTION_PERMISSIONS = ["home:read", "home:write", "model:invoke", "functions:invoke", DRAFT_REFERENCE_PERMISSION] as const;
 

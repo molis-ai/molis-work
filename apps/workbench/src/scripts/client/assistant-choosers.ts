@@ -6,13 +6,14 @@ import { CHARACTERS_CLIENT_PATH } from "../../characters/client-path.js";
 export const ASSISTANT_CHOOSERS_PART = String.raw`  let executors = [], executorRequest = 0, executorsFor = null, executorsLoaded = Promise.resolve();
   const personalSpaceId = ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)};
   const selectedPartition = () => getWork()?.scope.project_id ?? ((curEvent || nextScope === "project") && project ? project.id : personalSpaceId);
+  const partitionApi = (partition, endpoint) => api("", "GET", undefined, "/projects/" + encodeURIComponent(partition) + "/api/assistant/" + endpoint);
   const executorOffer = (id) => executors.find((one) => one.plugin_id === id && !one.problem) || null;
   const executorsHere = () => executors.some((one) => !one.problem);
   const loadExecutors = () => {
     const targetId = selectedPartition(), request = ++executorRequest;
     executors = [];
     executorsFor = targetId;
-    const promise = api("", "GET", undefined, "/projects/" + encodeURIComponent(targetId) + "/api/assistant/executors").catch(() => null).then((result) => {
+    const promise = partitionApi(targetId, "executors").catch(() => null).then((result) => {
       if (request !== executorRequest) return;
       if (!result) { if (executorsFor === targetId) executorsFor = null; return; }
       executors = result.executors || [];

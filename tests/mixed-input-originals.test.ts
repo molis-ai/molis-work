@@ -108,7 +108,7 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
     return cogniaModelResponse("已读完补充。");
   });
   await writeFile(join(f.directory, "note"), "read-only input fixture");
-  const start = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { executor: executor === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, scope: { kind: "project", project_id: f.project.project_id },
+  const start = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { executor: executor === "assistant" ? { kind: "assistant" } : { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, scope: f.project.project_id,
     text: "先阅读说明", request_id: randomUUID() });
   assert.equal(start.status, 200, JSON.stringify(start.body));
   const sent = start.body; assert.ok(sent.run_id);

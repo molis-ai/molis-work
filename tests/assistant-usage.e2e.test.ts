@@ -12,7 +12,7 @@ test("Assistant settings show today's reported tokens, while work details show t
   const home = await openTestHome(t);
   const project = await home.createProject("Usage statistics");
   const store = home.host.assistantStore!();
-  const create = (title: string) => store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title, scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference, origin: null });
+  const create = (title: string) => store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title, scope: project.project_id, project_ref: project.reference, origin: null });
   const full = create("Full receipt"), partial = create("Partial receipt");
   const ended_at = new Date().toISOString();
   const input = 1240, output = 81, partialOutput = 36;

@@ -4,7 +4,7 @@ import type { SkillDisplayWords } from "./skill-display-words.js";
 import { resolveCategoryPlaceholders, type CategoryAccounts } from "./skill-connector-categories.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadAnswer, type SkillBodyReadResult,
@@ -47,8 +47,8 @@ export interface SkillCatalogPorts {
 
 const settingKey = (install: string, skill: string) => `${install}\0${skill}`;
 const catalogView = (caller: ActionCallContext) => caller.audience === "user" && !caller.skill_round ? "display" as const : undefined;
-/** Two Skill settings layers (R22): global `"home"` (used by both Home and the personal space partition) and each project's own id. */
-const scopeOf = (caller: ActionCallContext) => !caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID ? "home" : caller.project_id;
+/** User ruling 2026-12-11 supersedes R22: settings and accepted uses address the actual partition, or the person outside one. */
+const scopeOf = (caller: ActionCallContext) => caller.project_id || "home";
 /**
  * Which Skills apply is the round's consumer, which the Host writes on its own calls only (`ActionCallContext.skill_round`,
  * specs/capability-pack/contract-design.md §2.3); the person's own view, which is no round, sees them all.
@@ -102,7 +102,7 @@ export function stripSkillFrontmatter(markdown: string): string {
   return hasField ? markdown.slice(match[0].length).replace(/^(?:\r?\n)+/u, "") : markdown;
 }
 
-function entry(skill: CatalogSkill, setting: SkillSetting | undefined): SkillCatalogEntry {
+function entry(skill: CatalogSkill, setting: SkillSetting | undefined, scope: string): SkillCatalogEntry {
   const d = skill.declaration, resources = d.resources ?? [];
   const words = skill.display ?? d;
   const excerptSource = isOwnSkill(skill) ? skill.body : stripSkillFrontmatter(skill.body);
@@ -112,6 +112,7 @@ function entry(skill: CatalogSkill, setting: SkillSetting | undefined): SkillCat
     resources: resources.map(({ path, role, bytes }) => ({ path, role, bytes })), connector_categories: [...d.connector_categories ?? []],
     runs_scripts: resources.some(resource => resource.role === "script"), excerpt: Array.from(excerptSource).slice(0, SKILL_EXCERPT_CHARS).join(""),
     pack: skill.pack, state: setting?.state ?? skill.default_state ?? "off", settings_revision: setting?.revision ?? 0, availability: skill.availability,
+    ...(setting?.scope_ref === scope ? { local_state: setting.state } : {}),
     ...(setting && setting.state !== "off" ? { enabled: { at: setting.enabled_at, by: setting.enabled_by, scope: setting.scope_ref === "home" ? "home" as const : "project" as const } } : {}) };
 }
 
@@ -192,7 +193,7 @@ export class SkillCatalog {
   private withSnapshot<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) => Result,
     view?: "display"): Promise<Result> {
     return this.ports.withSkills(caller, (skills, scenes) => {
-      const settings = new Map(this.ports.definitions.skills.settings(scopeOf(caller)).map(row => [settingKey(row.install_id, row.skill_id), row]));
+      const settings = this.ports.definitions.skills.effectiveSettings(scopeOf(caller));
       return use(skills, settings, scenes ?? builtinActiveSkillScenes());
     }, view);
   }
@@ -203,8 +204,9 @@ export class SkillCatalog {
 
   private listFrom(caller: ActionCallContext, input: SkillCatalogListRequest, skills: readonly CatalogSkill[],
     settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) {
-    const latest = this.ports.definitions.skills.latestUses(scopeOf(caller)), counted = this.ports.definitions.skills.usesByCaller(scopeOf(caller));
-    const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => entry(skill, settings.get(settingKey(skill.ref.install_id, skill.ref.skill_id))))
+    const scope = scopeOf(caller);
+    const latest = this.ports.definitions.skills.latestUses(scope), counted = this.ports.definitions.skills.usesByCaller(scope);
+    const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => entry(skill, settings.get(skillUseKey(skill.ref)), scope))
       .map(row => {
         const used = latest.get(settingKey(row.ref.install_id, row.ref.skill_id)), uses = counted.get(skillUseKey(row.ref));
         return { ...row, ...used ? { last_used: { at: used.at, caller: used.caller, ...(used.run_ref ? { run_ref: used.run_ref } : {}) } } : {}, ...uses ? { recent_uses: uses } : {} };
@@ -321,7 +323,7 @@ export class SkillCatalog {
     caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
     const store = this.ports.definitions.skills, scope = scopeOf(caller), seen = new Set<string>();
     // After the await: one settings read, reused for every reference (N42–N44), never one per Skill.
-    const settings = new Map(store.settings(scope).map(row => [settingKey(row.install_id, row.skill_id), row]));
+    const settings = store.effectiveSettings(scope);
     for (const ref of receipt.refs) {
       const id = settingKey(ref.install_id, ref.skill_id);
       if (seen.has(id)) continue;
@@ -335,36 +337,32 @@ export class SkillCatalog {
   }
 
   async setState(caller: ActionExecutionContext, input: SkillSettingsSetRequest): Promise<SkillCatalogEntry> {
-    if (input.scope === "project" && (!caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID)) {
-      throw skillErrors.scope_mismatch(caller.project_id === PERSONAL_SPACE_PROJECT_ID
-        ? "个人空间的技能设置统一使用全局个人层（home），这里没有项目层"
-        : "需要当前项目才能设置项目技能");
-    }
-    // The personal space keeps its settings in the person's own layer (`scopeOf`), and sees the Skills of the plugins running in it as
-    // well as the Home's (batch 108: Issues, Todo, Cognia and Images run in the personal space's partition).
-    const personalSpace = caller.project_id === PERSONAL_SPACE_PROJECT_ID;
-    const scoped = input.scope === "home" && !personalSpace ? { ...caller, project_id: null } : caller;
-    // Await authority, then recheck the captured installation synchronously before committing.
-    const skills = await this.ports.withSkills(scoped, skills => skills);
+    if (input.scope === "project" && !caller.project_id) throw skillErrors.scope_mismatch("需要当前项目才能设置项目技能");
+    const scoped = input.scope === "home" ? { ...caller, project_id: null } : caller;
+    // Await authority, then recheck the captured installation synchronously before committing. The person sets what their list shows:
+    // the same view decides whether the plugin is on, so a Skill listed as available is never refused as locked.
+    const skills = await this.ports.withSkills(scoped, skills => skills, catalogView(caller));
     await caller.beforeEffect();
     caller.assert_authority_current?.();
     caller.signal?.throwIfAborted();
     const skill = skills.find(item => item.ref.install_id === input.install_id && item.ref.skill_id === input.skill_id);
     if (!skill) throw skillErrors.not_found("这个范围里没有这个技能");
     skill.assertCurrent();
-    if (input.scope === "home" && skill.pack.scope !== "home" && !personalSpace) throw skillErrors.scope_mismatch("项目技能不能设到个人空间");
+    if (input.scope === "home" && skill.pack.scope !== "home") throw skillErrors.scope_mismatch(readWorkbenchText("workbench.scene.scope_mismatch", caller.locale ?? DEFAULT_WEB_LOCALE));
     const availability = skill.availability;
     if (!availability.available && SKILL_SETTINGS_LOCKED_REASONS.some(reason => reason === availability.reason))
       throw skillErrors.settings_locked("请先恢复技能所在的插件", { reason: availability.reason });
-    const store = this.ports.definitions.skills, scope = scopeOf(scoped), keepOff = skill.default_state !== undefined;
+    const store = this.ports.definitions.skills, scope = scopeOf(scoped);
+    // Turning off a shared Skill in one partition must mask its current and future personal setting.
+    const keepOff = skill.default_state !== undefined || scope !== "home";
     const record = skillSettingReceipt(caller, input);
     const previous = record ? store.setting(scope, input.install_id, input.skill_id) : undefined;
     store.set(scope, input.install_id, input.skill_id, input.state, caller.actor_id, keepOff);
-    const result = entry(skill, store.setting(scope, input.install_id, input.skill_id));
-    try { record?.(result); }
+    const result = entry(skill, store.effectiveSettings(scope).get(skillUseKey(skill.ref)), scope);
+    try { record?.(result, previous?.state); }
     catch (error) {
       // The local write cannot yield between committing its revision, recording it and restoring it on a receipt failure.
-      store.set(scope, input.install_id, input.skill_id, previous?.state ?? skill.default_state ?? "off", caller.actor_id, keepOff);
+      store.set(scope, input.install_id, input.skill_id, previous?.state ?? "inherit", caller.actor_id, keepOff);
       throw error;
     }
     return result;

@@ -45,8 +45,10 @@ export function validatePortablePartitionEnablement(key:string,value:unknown,opt
  * Whether the partition a record names is here; a record for one not here yet waits (the catalog creates partitions, never this kind).
  * One recycled here still takes it: it runs nothing until restored, and then the person's latest choice is already in place.
  */
-export function partitionEnablementReady(db:ProjectsSqliteDatabase,partitionId:string):boolean {
-  return Boolean(db.prepare('SELECT 1 FROM projects WHERE project_id=?').get(partitionId));
+export function assertPartitionEnablementReady(db:ProjectsSqliteDatabase,partitionId:string):void {
+  if (!db.prepare('SELECT 1 FROM projects WHERE project_id=?').get(partitionId)) {
+    throw errors.sync_enablement_waiting('catalog.sync_enablement_waiting', { sync_waiting: true });
+  }
 }
 
 /** Live here: neither a staged copy not yet published nor recycled. Only then does the catalog send it, so only then its records go up. */
@@ -72,7 +74,7 @@ export function partitionEnablementOwner(db:ProjectsSqliteDatabase,options:Parti
       // A record goes only with its partition (the server's purge of a partition's keys, or the partition's own deletion here).
       if(value===null){db.prepare('DELETE FROM partition_enablement WHERE partition_id=? AND plugin_id=?').run(partition_id,plugin_uuid);return;}
       const {entry}=validatePortablePartitionEnablement(key,value,options);
-      if(!partitionEnablementReady(db,partition_id))throw errors.sync_enablement_waiting('这个分区还没在这台设备上建好，启用记录等目录同步后再接收');
+      assertPartitionEnablementReady(db, partition_id);
       options.authorize();
       db.prepare(`INSERT INTO partition_enablement (partition_id, plugin_id, enabled, changed_at) VALUES (?, ?, ?, ?)
         ON CONFLICT (partition_id, plugin_id) DO UPDATE SET enabled = excluded.enabled, changed_at = excluded.changed_at`).run(partition_id,plugin_uuid,entry.enabled?1:0,entry.changed_at);

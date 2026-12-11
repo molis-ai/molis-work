@@ -13,14 +13,14 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { FUNCTIONS_HOME_TABLES } from "@molis-ai/molis-work-module-judgment-rules";
 import {
-  EVIDENCE_HOME_TABLES, HOME_BLOCKS, OWNER_FILES_DIRECTORY, MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_TABLES, homeStoreRegistry,
+  EVIDENCE_HOME_TABLES, HOME_BLOCKS, OWNER_FILES_DIRECTORY, homeStoreRegistry,
   registerHomeTables, type HomeStoreDeclaration, type HomeTables,
 } from "@molis-ai/molis-work-storage";
+import { MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-service-memory";
 import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/agent-declarations.js";
 import { RUN_HOME_STORE } from "./host-presence.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { CONNECTORS_HOME_TABLES } from "./connectors/store.js";
-import { OUTBOUND_MCP_HOME_TABLES } from "./connectors/outbound-mcp.js";
 import { WEB_SEARCH_HOME_TABLES } from "./web-search-store.js";
 import { OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
 import { BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints";
@@ -33,7 +33,7 @@ import { PLUGIN_STUDIO_HOME_TABLES } from "@molis-ai/molis-work-plugin-studio";
 import {
   AGENT_DEFINITIONS_HOME_TABLES, ASSISTANT_HOME_TABLES, CONVERSATION_ATTACHMENTS_HOME_STORE,
   CONVERSATION_ATTACHMENTS_HOME_TABLES, DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES,
-  homeRestoreLeftovers, PLACEMENT_HOME_TABLES,
+  homeRestoreLeftovers, OUTBOUND_MCP_HOME_TABLES, PLACEMENT_HOME_TABLES,
 } from "./home-table-schemas.js";
 
 const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeStore[] => stores.map(store => ({ ...store, owner }));
@@ -96,7 +96,8 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("modules/artifacts", ARTIFACTS_HOME_STORE),
     // The 4 unified Home SQLite blocks: `home/home.db`, `observation/observation.db`, `search/search.db`, `sync/sync.db` (SLIM-05).
     ...owned("packages/storage", ...at(...HOME_BLOCKS)),
-    ...owned("packages/storage", MEMORY_FORGETTING_HOME_STORE, ...at(HOME_SECURITY_DIRNAME)),
+    ...owned("horizontal/memory", MEMORY_FORGETTING_HOME_STORE),
+    ...owned("packages/storage", ...at(HOME_SECURITY_DIRNAME)),
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
     ...owned("horizontal/appearance", ...at(UI_LOCALE_RELATIVE_PATH)),
     ...owned("horizontal/agent-host", ...at("agent-runtime")),

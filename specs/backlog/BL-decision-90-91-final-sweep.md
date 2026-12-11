@@ -109,7 +109,7 @@
   - `plugins/native/lingguang/src/actions.ts:92`
   - `src/store.ts:391`
   - `plugins/native/todo/src/actions.ts:182`
-  - [ ] `plugins/native/workflows/src/model.ts:453`：从模型回答里剥「标题：」前缀，已排入 124-3 重写
+  - [x] `plugins/native/workflows/src/model.ts:453`：从模型回答里剥「标题：」前缀，已由硬编码整改 #3013 改成结构化结果
 - [x] 其他上限：
   - `apps/local-host/src/connectors/actions.ts:292`、`src/connectors/cli.ts:376,444`（`display_name` 100）
   - `modules/shelf/src/contract.ts:95`（title 200）、`surface/actions.ts:68`（folder 500）

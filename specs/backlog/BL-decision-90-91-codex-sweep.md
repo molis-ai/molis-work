@@ -36,7 +36,7 @@
 
 - H3 `apps/local-host/src/character-import-scan.ts:155-156` 导入角色时静默截名称 200 / 描述 8000（本人的 Skill 与提示词，决定 91）；`packages/contracts/src/modules/character-import.ts:23` 规则、Skill、文件条数上限按 CQ §4 A7 去掉，字节上限若算 L5 就登记。 · 已修（Codex）
 - H6 `apps/local-host/src/browser/surface-node-types.ts:2-3`、`browser/programs/surface-nodes.ts:52-60` 网页文本 6000 字截断不标出；`browser-page.ts:16` `MAX_CAPTURE_CHARS` 只说「只取了开头」没有续读；交给模型的观察文字是中文（CQ §8 R2/R6）。 · 已修（Codex）
-- A7 `horizontal/agent-host/src/adapters/ending-review.ts:50` `reply.slice(-3000)`、`earlier.slice(-1500)` 不标截断（R2）；等 #3013 合入后做（它也改这一处）。
+- A7 `horizontal/agent-host/src/adapters/ending-review.ts:50` `reply.slice(-3000)`、`earlier.slice(-1500)` 不标截断（R2）；#3013 合入后已修：回复与前文仍从末尾读，截掉时带 `reply_omitted_leading_chars` / `earlier_omitted_leading_chars` 告诉复查模型略去了多少（R2）。 · 已修
 - A3 `assistant-work-title.ts` 首行正则：由 113 评审 r-d9091 线修，已合 #3032。
 
 ## 逐条记录

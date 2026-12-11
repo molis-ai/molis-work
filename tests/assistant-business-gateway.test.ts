@@ -1153,6 +1153,22 @@ test("a round with a structured write-claim signal has its ending reviewed again
   } finally { await f.close(); }
 });
 
+// CQ §8 R2: the ending review reads only the reply's last part, and says how much of it was left out.
+test("the ending review is told how much of a long reply it was not shown", { timeout: 60_000 }, async t => {
+  const long = "前".repeat(3500);
+  const f = await fixture(t, [() => reply(undefined, `[change-capability]\n${long}接入已完成。\n[/change-capability]`), () => reply(undefined, reviewAnswer([]))], { review: true });
+  try {
+    const sent = await f.service.send({ text: "Save a note saying hi", request_id: "req-00000032" }, {});
+    await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
+    const review = f.requests.find(request => /AI 助理在这一轮结束时/.test(JSON.stringify(request)));
+    assert.ok(review, "the ending was reviewed");
+    const data = JSON.stringify(review.messages);
+    assert.match(data, /接入已完成/, "the reply's end is shown");
+    const omitted = /reply_omitted_leading_chars\\":(\d+)/.exec(data);
+    assert.ok(omitted && Number(omitted[1]) > 0, "the cut is marked with how many leading characters were left out");
+  } finally { await f.close(); }
+});
+
 // PRR-04: a card offer is an act, but it is not a save; a false "已保存" is still reviewed against the facts.
 test("PRR-04 a suggest-action returned does not excuse a saved claim", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [

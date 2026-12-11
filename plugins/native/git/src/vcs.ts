@@ -34,6 +34,7 @@ export interface GitRunOptions {
   readonly stdin?: string;
   readonly presets?: readonly PluginVcsPreset[];
   readonly scratch_index?: PluginVcsScratchIndex;
+  readonly stdout_to?: PluginVcsRunInput["stdout_to"];
   readonly program?: PluginVcsRunInput["program"];
 }
 
@@ -42,7 +43,8 @@ export async function runGit(vcs: PluginVcsClient, directory: PluginVcsDirectory
   const result = await vcs.run({ program: options.program ?? "git", args, directory,
     ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
     ...(options.presets ? { presets: options.presets } : {}),
-    ...(options.scratch_index ? { scratch_index: options.scratch_index } : {}) });
+    ...(options.scratch_index ? { scratch_index: options.scratch_index } : {}),
+    ...(options.stdout_to ? { stdout_to: options.stdout_to } : {}) });
   if (result.exit_code !== 0) throw gitRunFailed(result);
   return result.stdout;
 }

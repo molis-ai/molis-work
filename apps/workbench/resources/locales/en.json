@@ -1309,6 +1309,7 @@
     "workbench.assistant-dock.who-does": "Who does it",
     "workbench.automation.already-have": "Already have this",
     "workbench.automation.budget": "Some folders or configuration exceeded the scan limit",
+    "workbench.automation.document-buffer": "The instruction file exceeds the {bytes}-byte buffer available for model materials",
     "workbench.automation.commands": "Commands",
     "workbench.automation.confidence-high": "High confidence",
     "workbench.automation.confidence-medium": "Medium confidence",

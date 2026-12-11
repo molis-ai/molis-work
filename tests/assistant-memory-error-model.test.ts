@@ -62,7 +62,7 @@ test("Memory's scope keeps its owner code, a stale selection applies to the live
   }
   for (const [path, limit] of [["/api/assistant/preferences", 400_000], ["/api/memory/items", 400_000], ["/api/agent-definitions/prompt", 200_000]] as const) {
     const large = await answer(home, path, "x".repeat(limit + 1));
-    assert.deepEqual([large.status, large.body.code, large.body.error], [413, "actions.input_too_large", "请求内容过大"]);
+    assert.deepEqual([large.status, large.body.code], [413, "actions.input_too_large"]);
   }
 });
 

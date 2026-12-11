@@ -3,6 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ImError } from "./errors.js";
 
+// L5-16: local IM parses the complete JSON request in memory.
 const MAX_BODY_BYTES = 64_000;
 export function readImBody(request: IncomingMessage): Promise<Record<string, unknown>> {
   const contentType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
@@ -21,7 +22,7 @@ export function readImBody(request: IncomingMessage): Promise<Record<string, unk
       if (finished) return;
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       bytes += buffer.length;
-      if (bytes > MAX_BODY_BYTES) { fail(new ImError("im.body_too_large", "提交内容过大", 413)); return; }
+      if (bytes > MAX_BODY_BYTES) { fail(new ImError("im.body_too_large", `群聊 JSON 请求超过本机 ${MAX_BODY_BYTES} 字节的缓冲容量`, 413)); return; }
       chunks.push(buffer);
     });
     request.once("aborted", () => fail(new ImError("im.request_aborted", "提交已中断，请重试原消息", 400)));

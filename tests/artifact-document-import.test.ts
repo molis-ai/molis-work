@@ -749,6 +749,28 @@ test("ONB-LIM-08 an original over 2 GB is kept whole without its text, and the i
   }
 });
 
+test("document import preserves connected and extracted text beyond the former 2 MiB cap", async t => {
+  const { library } = await fixture(t);
+  const text = "保留原文 🟢\n".repeat(150_000) + "last line";
+  assert.ok(Buffer.byteLength(text) > 2 * 1024 * 1024);
+  const ports: ArtifactDocumentImportPorts = {
+    projectId: DEMO_PROJECT_ID, actorId: "fixture-owner", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current", artifacts: library.artifacts,
+    readExternal: async ({ source, url }) => ({ source, source_id: "fixture", source_url: url, title: "Connected document", content: text, format: "markdown", warnings: [] }),
+    readHtml: () => assert.fail("no HTML file"),
+    readFileText: async () => ({ text, warnings: [] }),
+  };
+  for (const input of [
+    { source: "notion", url: "https://www.notion.so/fixture" },
+    { source: "file", filename: "original.pdf", original_file: { filename: "original.pdf", mime: "application/pdf", data_base64: Buffer.from("PDF original").toString("base64") } },
+  ]) {
+    const imported = await importArtifactDocument(input, ports);
+    assert.equal(imported.text_available, true);
+    assert.deepEqual(imported.warnings, []);
+    const record = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, imported)!;
+    assert.ok((record.payload as { content: string }).content === text);
+  }
+});
+
 test("F-modules-server-07 R-05 large offered originals (>6 MiB) do not persist to disk before beforeSave or after abort", async t => {
   const { library } = await fixture(t);
   for (const mode of ["revoke", "abort"] as const) {

@@ -119,6 +119,7 @@ export function createPrologueInference(runtime: Runtime,
           if (submitted !== undefined) throw new Error("The answer was already submitted");
           submitted = value;
           wait.answered();
+          input.onProgress?.({ type: "answer-submitted" });
         }));
         const toolNames = tools.map(tool => tool.registration.name);
         const prompt = structured?.mode === "tool" ? `${input.prompt}\n\nCall ${MODEL_SUBMIT_ANSWER_TOOL} with your final answer.` : input.prompt;
@@ -153,6 +154,12 @@ export function createPrologueInference(runtime: Runtime,
             if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
           } });
         } catch (error) {
+          if (submitted !== undefined && !wait.current().aborted) {
+            await checkAuthorityOnly();
+            const execution = { run_ref: run.ref, state: "failed" as const, configuredModel: input.model, reportedModels: [...streamedModels], usage: streamedUsage };
+            input.onReceipt?.(execution);
+            return { ...execution, state: "completed", value: streamedText, structured: submitted };
+          }
           if (input.keep_partial_on_cancel && input.signal?.aborted && !wait.closeSignal.aborted && streamedText.trim()) {
             await checkAuthorityOnly();
             const execution = { run_ref: run.ref, state: "cancelled" as const, configuredModel: input.model, reportedModels: [...streamedModels], usage: streamedUsage };
@@ -167,6 +174,11 @@ export function createPrologueInference(runtime: Runtime,
         const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage };
         input.onReceipt?.(execution);
         const value = tools.length ? result.text.slice(textBeforeLastRead) : result.text;
+        // The answer tool already validated and accepted the result. The following text turn is optional.
+        if (submitted !== undefined) {
+          await checkAuthorityOnly();
+          return { ...execution, state: "completed", value, structured: submitted };
+        }
         const kept = (reason: NonNullable<PrologueTextResult["kept"]>): PrologueTextResult => ({ ...execution, state: "completed", value, kept: reason });
         if (result.truncated) {
           if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
@@ -185,9 +197,7 @@ export function createPrologueInference(runtime: Runtime,
             error instanceof PrologueInferenceError ? error.status : undefined, execution);
         }
         wait.current().throwIfAborted();
-        if (structured?.mode === "tool") {
-          return submitted === undefined ? kept("structure_invalid") : { ...execution, state: "completed", value, structured: submitted };
-        }
+        if (structured?.mode === "tool") return kept("structure_invalid");
         if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
         if (!input.structured || input.structured.mode === "none") return { ...execution, state: "completed", value };
         if (tools.length && input.structured.schema) {
@@ -284,8 +294,8 @@ function safeError(error: unknown): Error {
   if (error instanceof PrologueInferenceError || isDispatchRefusal(error)) return error;
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "agent.inference.failed";
   const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" && Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined;
-  if (code === "MODEL_HTTP_ERROR" && (status === 413 || (status === undefined || status === 400 || status === 422)
-    && typeof error === "object" && error !== null && "providerReason" in error && error.providerReason === "context-overflow")) {
+  if (code === "MODEL_HTTP_ERROR" && (status === undefined || status === 400 || status === 413 || status === 422)
+    && typeof error === "object" && error !== null && "providerReason" in error && error.providerReason === "context-overflow") {
     return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "模型请求超出可用的上下文，原材料已保留", status);
   }
   return new PrologueInferenceError(code, "模型请求失败，原材料已保留", status);

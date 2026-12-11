@@ -318,7 +318,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
         ...(request.images === undefined ? {} : { images: request.images }),
         ...(request.structured === undefined ? {} : { structured: request.structured }),
         onProgress: event => {
-          if (event.type === "text-delta") answered = true;
+          if (event.type === "text-delta" || event.type === "answer-submitted") answered = true;
           request.onProgress?.(event);
         },
         ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
@@ -365,7 +365,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
 
 function modelContextOverflow(error: unknown): boolean {
   return error instanceof PrologueInferenceError
-    && (error.code === "MODEL_CONTEXT_OVERFLOW" || error.code === "CONTEXT_BUDGET_EXCEEDED" || error.status === 413);
+    && (error.code === "MODEL_CONTEXT_OVERFLOW" || error.code === "CONTEXT_BUDGET_EXCEEDED");
 }
 
 function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, protocol: string, prompt_includes_cache: boolean): void {

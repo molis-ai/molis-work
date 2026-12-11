@@ -7,7 +7,7 @@ import type {
   PluginRouteResponse,
   PluginExecutionControl,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionErrorResponse, createExecutionLifetime, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 
 import type { PluginHostLifecycle } from "./lifecycle.js";
 
@@ -189,7 +189,7 @@ export class PluginRouteRouter {
     const unwatch = match.stream && input.stopped ? instance.watch(input.stopped) : undefined;
     try {
       lifetime?.assertActive();
-      const result = binding.handle(request);
+      const result = binding.chunked_json ? dispatchChunkedJsonRoute(binding, request) : binding.handle(request);
       return await (lifetime ? lifetime.wait(Promise.resolve(result)) : result);
     } catch (error) {
       if (isCodedFailure(error)) return actionErrorResponse(error);

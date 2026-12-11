@@ -266,6 +266,9 @@ test("QEA-34: read-only conflict directory refuses resolve without writing, and 
   await mkdir(root);
   await mkdir(other);
   await seedConflictRepo(root, "one.txt");
+  const unchanged = "原有正文🟢\n".repeat(150_000);
+  const conflicted = await readFile(join(root, "one.txt"), "utf8");
+  await writeFile(join(root, "one.txt"), unchanged + conflicted);
   await exec("git", ["init", "-q", "-b", "other-output", other]);
 
   await setProjectDefaultFolder(home.web, project.project_id, other);
@@ -278,7 +281,8 @@ test("QEA-34: read-only conflict directory refuses resolve without writing, and 
   );
   assert.equal(initial.outcome, "conflict-file");
   const original = await readFile(join(root, "one.txt"), "utf8");
-  assert.equal(initial.text, original);
+  assert.ok(Buffer.byteLength(original) > 2_000_000);
+  assert.ok(initial.text === original, "the conflict page receives the entire file already on disk");
 
   // 2. Resolving in a read-only folder is refused with projects.directory_read_only, leaves disk intact, and creates no review.
   const resolution = "Resolution against the old file\n";
@@ -340,6 +344,9 @@ test("QEA-34: read-only conflict directory refuses resolve without writing, and 
     if (++uploads === 1) {
       assert.equal(reply.review_id, undefined);
       assert.equal((await home.web.get<{ reviews: unknown[] }>(pendingPath)).reviews.length, 0);
+      await assert.rejects(home.web.post(`${gitApi}/operations`, {
+        chunked_json: { id: randomUUID(), offset: 0, text: "{", final: false },
+      }), { status: 409, code: "actions.conflict" }, "another tab cannot reset the active upload");
     }
     return reply;
   });

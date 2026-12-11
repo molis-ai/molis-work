@@ -1255,6 +1255,7 @@
     "workbench.assistant-dock.who-does": "担当",
     "workbench.automation.already-have": "設定済み",
     "workbench.automation.budget": "一部のフォルダや設定がスキャン上限を超えました",
+    "workbench.automation.document-buffer": "指示ファイルがモデル資料に使用できるバッファー（{bytes} バイト）を超えています",
     "workbench.automation.commands": "コマンド",
     "workbench.automation.confidence-high": "信頼度：高",
     "workbench.automation.confidence-medium": "信頼度：中",

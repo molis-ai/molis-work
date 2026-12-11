@@ -129,12 +129,12 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
 
 export { RUN_MATERIAL_BYTES };
 
-/** UTF-8 includes the source header. Each staged resource file and its record consume at least one 4 KiB allocation in the batch budget. */
+/** L5-16: UTF-8 includes the source header. Each staged resource and record consume at least one 4 KiB allocation. */
 export function addMaterialBytes(total: number, text: string): number {
   const size = Buffer.byteLength(text);
-  if (size > RUN_MATERIAL_BYTES.item) throw agentErrors.material_too_large("单份材料太大，请选择较小的片段后再发送");
+  if (size > RUN_MATERIAL_BYTES.item) throw agentErrors.material_too_large(`单份材料超过运行时 ${RUN_MATERIAL_BYTES.item} 字节的缓冲容量`);
   const next = total + Math.max(size, RUN_MATERIAL_BYTES.minimumPerResource);
-  if (next > RUN_MATERIAL_BYTES.batch) throw agentErrors.material_batch_too_large("本次材料合计太大，请分几次发送");
+  if (next > RUN_MATERIAL_BYTES.batch) throw agentErrors.material_batch_too_large(`本次材料合计超过运行时 ${RUN_MATERIAL_BYTES.batch} 字节的批次缓冲容量，请分几次发送`);
   return next;
 }
 

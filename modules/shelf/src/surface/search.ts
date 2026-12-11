@@ -4,7 +4,7 @@ import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissio
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfSnapshot } from "../contract.js";
 import { clipLabel } from "../clip-label.js";
-import { shelfErrors } from "../index.js";
+import { isShelfFailure, shelfErrors } from "../index.js";
 
 const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string): ActionDefinition<I, O> => ({
   ...definition,
@@ -52,12 +52,17 @@ function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextReq
   if (item.sensitive && !isDirectShelfHuman(caller)) {
     throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
   }
-  let text = "";
+  let text = item.preview_text ?? "", missing: string | undefined;
   if (!item.sensitive && item.relative_path && !item.reference_only && shelfMedia(item).startsWith("text/")) {
-    const copy = readFile(id);
-    if (!copy.item.sensitive) text = copy.bytes.toString("utf8");
+    try {
+      const copy = readFile(id);
+      text = copy.item.sensitive ? "" : copy.bytes.toString("utf8");
+    } catch (error) {
+      if (!isShelfFailure(error) || error.code !== "shelf.missing_output") throw error;
+      missing = tryUiText("shelf.subject.copy-missing") ?? "副本文件已丢失，以下是保存的预览。";
+    }
   }
-  const content = item.sensitive ? "" : [text, item.failure_reason].filter(Boolean).join("\n");
+  const content = item.sensitive ? "" : [missing, text, item.failure_reason].filter(Boolean).join("\n");
   return subjectContextPage({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
     open: { surface: "shelf", id } }, request, caller);
 }

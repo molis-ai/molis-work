@@ -56,7 +56,6 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
         monitor: { intervalMs: 100, check } });
       const clock = input.timeout_ms === undefined ? undefined
         : createExecutionLifetime({ timeout: { milliseconds: input.timeout_ms, reason: new ActionError("actions.timeout", "后台 Agent 在插件给的时限内没有答完") } });
-      const waiting = clock ? AbortSignal.any([lifetime.signal, clock.signal]) : lifetime.signal;
       const assertCurrent = () => { lifetime.assertActive(); check(); };
       const beforeEffect = async () => {
         assertCurrent();
@@ -78,7 +77,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
           if (!chosen?.realpath_verified) throw new ActionError("actions.forbidden", "这个项目没有授权的工作区");
           workspace = { directory: { canonical_path: chosen.canonical_path, realpath_verified: true } };
         }
-        return await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent, revocationSignal: lifetime.signal }, waiting, assertCurrent, reads);
+        return await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent, revocationSignal: lifetime.signal }, { signal: lifetime.signal, deadline: clock?.signal }, assertCurrent, reads);
       } finally { controllers.delete(controller); lifetime.dispose(); clock?.dispose(); }
     },
   });
@@ -95,7 +94,8 @@ function readsProject(role: AgentRoleDeclaration): boolean {
 }
 
 async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPluginCaller, input: PluginAgentRunInput, workspace: AgentWorkspace,
-  authority: Awaited<ReturnType<AgentHostComposition["preparePlugin"]>>["authority"], signal: AbortSignal, check: () => void, gateway: boolean): Promise<PluginAgentRunResult> {
+  authority: Awaited<ReturnType<AgentHostComposition["preparePlugin"]>>["authority"], wait: { signal: AbortSignal; deadline?: AbortSignal },
+  check: () => void, gateway: boolean): Promise<PluginAgentRunResult> {
   const adapter = runtime.agentHost.adapter(PROLOGUE_RUNTIME_ID);
   const owner = { project_id: caller.project_id!, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id, role_id: input.role_id, ...workspace };
   const effect = <T>(operation: () => Promise<T>) => adapter.withEffect ? adapter.withEffect({ beforeEffect: async () => { await authority.beforeStart?.(); }, assert_current: check }, operation) : operation();
@@ -107,6 +107,7 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
     const validate = compileActionSchema(schema);
     authority = { ...authority, output: { schema, submit(result) {
       check();
+      wait.deadline?.throwIfAborted();
       if (!validate(result)) throw new ActionError("actions.output_invalid", "Agent 提交的结果不符合 schema");
       if (value !== undefined) throw new ActionError("actions.output_invalid", "Agent 已提交本轮结果");
       value = result;
@@ -118,10 +119,10 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
     // Prologue keeps the original task and supplies its round-scoped text reader when the task exceeds the inline budget.
     handle = await effect(() => runtime.agentHost.start(PROLOGUE_RUNTIME_ID, { ...owner, session, task: input.task, ...(gateway ? { action_gateway: true } : {}) }, authority));
     check();
-    const view = await awaitAgentResult(adapter, handle, signal, check);
+    const view = await awaitAgentResult(adapter, handle, wait, check, () => value !== undefined);
     check();
     completed = isTerminalAgentPhase(view.phase);
-    if (view.phase !== "completed") throw new ActionError("actions.execution_failed", view.stop_reason || `Agent 以 ${view.phase} 结束`);
+    if (value === undefined && view.phase !== "completed") throw new ActionError("actions.execution_failed", view.stop_reason || `Agent 以 ${view.phase} 结束`);
     const text = [...view.turns].reverse().find(turn => turn.kind === "assistant")?.text;
     if (value === undefined && !text?.trim()) throw new ActionError("actions.output_invalid", "Agent 没有写出正文");
     return { session, run: handle.ref, text: text ?? "", ...(value === undefined ? {} : { value }) };
@@ -131,14 +132,26 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
   }
 }
 
-function awaitAgentResult(adapter: AgentRuntimeAdapter, handle: AgentRunHandle, signal: AbortSignal, check: () => void): Promise<AgentRunView> {
+function awaitAgentResult(adapter: AgentRuntimeAdapter, handle: AgentRunHandle, { signal, deadline }: { signal: AbortSignal; deadline?: AbortSignal },
+  check: () => void, answered: () => boolean): Promise<AgentRunView> {
   return new Promise((resolve, reject) => {
     let settled = false, stop = () => {};
-    const finish = (outcome: () => void) => { if (settled) return; settled = true; signal.removeEventListener("abort", abort); queueMicrotask(stop); outcome(); };
+    const finish = (outcome: () => void) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", abort);
+      deadline?.removeEventListener("abort", expire);
+      queueMicrotask(stop);
+      outcome();
+    };
     const abort = () => finish(() => reject(signal.reason));
+    const expire = () => { if (!answered()) finish(() => reject(deadline!.reason)); };
     signal.addEventListener("abort", abort, { once: true });
+    deadline?.addEventListener("abort", expire, { once: true });
     try {
       check();
+      if (deadline?.aborted) expire();
+      if (settled) return;
       stop = adapter.observe(handle.ref, view => {
         if (settled) return;
         try {

@@ -5,6 +5,9 @@ import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/obje
 import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 
+// L5-16: the Host parses Shelf's complete JSON write request in memory.
+export const SHELF_WRITE_BODY_BYTES = 3_000_000;
+
 /** Execution authority is supplied by the Host, never by a serialized Shelf request. */
 /** The result of fetching a website. Only the item is stored in the shelf catalog. */
 export interface ShelfWebsiteReceipt { item: ShelfItemRecord; status?: number }

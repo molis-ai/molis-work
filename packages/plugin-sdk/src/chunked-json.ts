@@ -1,5 +1,8 @@
 import { cutHead } from "./whole-units.js";
 
+// L5-16: individual POSTs use the local JSON request buffer.
+export const CHUNKED_JSON_POST_BYTES = 256 * 1024;
+
 /** A JSON string chunk fits a 256 KiB control request even if every UTF-16 unit needs a six-byte escape. */
 const CHUNK_UNITS = 32_000;
 

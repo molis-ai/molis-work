@@ -1275,6 +1275,7 @@
     "workbench.assistant-dock.who-does": "由谁来做",
     "workbench.automation.already-have": "已经有",
     "workbench.automation.budget": "部分目录或配置超过本次扫描限额",
+    "workbench.automation.document-buffer": "说明文件超过模型材料可用的 {bytes} 字节缓冲容量",
     "workbench.automation.commands": "命令",
     "workbench.automation.confidence-high": "置信度高",
     "workbench.automation.confidence-medium": "置信度中等",

@@ -51,19 +51,23 @@
 | **`L5-08`** | `packages/plugin-sdk/src/text-diff.ts` | `DIFF_STEP_BUDGET = 200_000` | LCS 最坏复杂度护栏（仍返回完整 diff） |
 | **`L5-09`** | `packages/contracts/src/modules/workspace-artifacts.ts`、`packages/contracts/src/platform/plugin-agent.ts`（`SKILL_LIMITS.skillIdChars`） | `FILE_PATH_MAX_SEGMENTS = 64`、`FILE_SEGMENT_MAX_LENGTH = 255`、`skillIdChars = 64` | POSIX `NAME_MAX` 与路径深度物理限制 |
 | **`L5-10`** | `packages/contracts/src/modules/projects.ts` | `folderPath maxLength: 4096` | POSIX `PATH_MAX` 内核物理限制 |
-| **`L5-11`** | `apps/local-host/src/plugin-owner-files.ts` | `bufferConstants.MAX_LENGTH` | Node 单块 `Buffer` 物理上限（超出走流式） |
+| **`L5-11`** | `apps/local-host/src/plugin-owner-files.ts`、`workspace-files.ts`、`plugin-vcs-files.ts`、`plugin-vcs-service.ts`（scratch read） | Node `Buffer` 与 V8 单个字符串的物理上限（`MAX_LENGTH`、`MAX_STRING_LENGTH`） | 文件可分块读取。需要交付完整的文本或 Base64 字符串时，超过运行时可表示的大小即拒绝并说明原因。 |
 | **`L5-12`** | `horizontal/scheduler/src/due-registry.ts`、`horizontal/agent-host/src/adapters/prologue-model-idle.ts` | `MAX_TIMER_MS = 2 ** 31 - 1` | JS `setTimeout` 32 位有符号整数防溢出 |
 | **`L5-13`** | `packages/storage/src/sqlite.ts` | `PRAGMA busy_timeout = 5000` | SQLite 并发锁等待窗口 |
 | **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | `mutationKeys <= 4096` 幂等环表 + `O_NOFOLLOW`/令牌长/DNS 64 KiB | 宿主有界环表与安全解析护栏 |
 | **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts` | 64 MiB 磁盘容量 + 90 天滚动清理（无每日条数顶） | 共享观测库磁盘防爆 |
-| **`L5-16`** | `apps/local-host/src/native-plugin-http.ts` 及同步 JSON 路由 | 本地同步缓冲 JSON 请求体 256 KiB | 宿主派发前整包缓冲内存护栏 |
+| **`L5-16`** | `apps/local-host/src/web-http.ts`、`native-plugin-http.ts`、`plugin-route-operations.ts`、`packages/plugin-sdk/src/chunked-json.ts`（`CHUNKED_JSON_POST_BYTES`） | Web 同步 JSON 默认 256,000 字节，原生同步 JSON 默认 1,000,000 字节，未声明容量的插件路由默认 12 MiB，分段协议的单次 POST 256 KiB | 宿主派发前整包缓冲。插件路由可声明其解析所需的容量，Web 派发超过时返回 413 并告知字节上限。 |
+| **`L5-16`（同类：分段 JSON 重组缓冲）** | `packages/plugin-sdk/src/chunked-json-route.ts`、`packages/plugin-runtime/src/routes.ts` | 宿主内每位操作者的分段路由共用 32 MiB UTF-8 JSON 缓冲，同时重组一份，空闲 60 秒回收未完成的缓冲 | 派发给插件前须在内存中解析整份 JSON。超出缓冲容量时返回 `actions.input_too_large` 和字节上限。并发传输明确返回冲突，原传输可继续。 |
+| **`L5-16`（同类：文档导入 JSON 缓冲）** | `apps/local-host/src/artifact-document-import.ts`（`ARTIFACT_IMPORT_BODY_BYTES`） | 文档导入 JSON 请求体 12 MiB + 16 KiB | 导入路由在内存中拼接、解码并解析完整请求。超出以 `artifacts.document.too_large` 告知容量，较大的原文件可走流式文件上传。 |
+| **`L5-16`（同类：本地协作 JSON 缓冲）** | `modules/local-collab/src/im/http.ts`（`MAX_BODY_BYTES`） | 本地协作 IM 单次 JSON 请求体 64,000 字节 | 本地协作服务在派发前解析整份请求。超出以 `im.body_too_large` 告知请求缓冲容量。 |
+| **`L5-16`（同类：模型材料缓冲）** | `packages/contracts/src/services/agent-host-start.ts`（`RUN_MATERIAL_BYTES`）、`horizontal/agent-host/src/adapters/prologue-frozen.ts`、`apps/local-host/src/automation-recommender/scan.ts` | 单份 32 MiB，整批 128 MiB，每份按至少 4 KiB 计 | 模型材料由运行时整份保留，按需分页读取。自动化扫描按同一缓冲容量收集说明文件和数据围栏，超出的文件在报告中注明可用容量。 |
 | **`L5-16`（同类：Pages 单篇文档缓冲）** | `plugins/native/pages/src/document.ts`（`MAX_BODY_CHARS`）、`actions.ts`（`MAX_MARKDOWN_CHARS`） | 单篇正文 JSON 1,500,000 个 UTF-16 单位（不含顶层块标识）；Markdown 转换输入 1,000,000 个 Unicode 字符 | 编辑器把单篇正文作为完整文档保存和解析。Markdown 转换时同时保留原文和解析结果。超过对应容量时返回 `pages.body_too_large` 并说明所达上限。 |
 | **`L5-16`（同类：助理请求缓冲）** | `apps/local-host/src/assistant/assistant-http.ts` | 助理发送与附件上传的 JSON 请求体 11,500,000 字节，其余助理 JSON 路由 400,000 字节 | 宿主一次解析完整请求。发送可携带带有 UTF-8 与 JSON 转义的完整 Pages 草稿，超出缓冲容量时整次返回 413。 |
 | **`L5-16`（同类：本机 WebSocket 整包缓冲）** | `apps/local-host/src/pty-socket.ts`、`packages/contracts/src/platform/ui.ts`（`PTY_MESSAGE_MAX_BYTES`）、`apps/workbench/src/terminal/message.ts` | 终端 WebSocket 单条 JSON 消息 1,048,576 字节（含消息封装） | 宿主在解析前整包缓冲内存有界。工作台按顺序分发长粘贴，粘贴总长无此限制。超过单条缓冲容量时拒绝该消息，以关闭码 1009 告知工作台并显示字节上限。 |
 | **[`S-prompt-commands`](security-invariants/S-prompt-commands.md)** | `packages/contracts/src/services/prompt-commands.ts`（`PROMPT_COMMAND_LIMITS.bytes`）、`packages/plugin-sdk/src/prompt-commands.ts` | 单个命令文件正文 65,536 字节（64 KiB） | 命令文件整份读取为提示数据，保护读取和缓冲边界。超出的文件列为 `unreadable: "too-large"`，不读正文。 |
 | **`L5-16`（同类：外部会话文件缓冲）** | `packages/contracts/src/services/sessions.ts`（`EXTERNAL_SESSION_FILE_MAX_BYTES`）、`horizontal/sessions/src/adapters/shared.ts`、`gemini-cli.ts` | 外部会话单个文件 64 MiB | 外部会话历史按文件缓冲后解析，限制单次读取的内存占用。超出以 `sessions.file_too_large` 说明原因；JSONL 只返回上限内读到的完整条目，整文件 JSON 无法部分解析。 |
 | **`L5-16`（同类：角色导入文件缓冲）** | `packages/contracts/src/modules/character-import.ts`（`CHARACTER_IMPORT_LIMITS`）、`apps/local-host/src/character-import-scan.ts` | 单个文件 8 MiB，每份扫描快照的规则正文和资源合计 64 MiB（Base64 按原始字节计） | 宿主同步读取文件并在内存中保留完整快照。超过缓冲上限时，发现阶段说明原因并跳过整份超限文件，标记受影响的 Skill；快照校验拒绝保存超限内容。 |
-| **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/plugin-vcs-service.ts`（`VCS_OUTPUT_LIMIT`） | 插件发起的 `git`/`gh` 一次运行的标准输出与错误合计 8 MiB | 子进程输出整块缓冲在宿主内存里再交回插件；超出即停进程并抛 `vcs.output_too_large`，从不截断。调用方可按次给更大的 `output_limit`；无墙钟，只随调用方取消停止 |
+| **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/plugin-vcs-service.ts`（`VCS_OUTPUT_LIMIT`） | 插件发起的 `git`/`gh` 一次运行的标准输出与错误合计缓冲 8 MiB | 超出即停进程并以 `vcs.output_too_large` 告知容量。`cat-file blob` 和 `merge-file -p` 的标准输出可直接流入本次调用的临时文件，标准错误仍受缓冲上限约束。无平台墙钟，只随调用方取消停止。 |
 | **`L5-16`（同类：宿主整块缓冲）+ `C-04`** | `apps/local-host/src/material-web.ts`（`MATERIAL_PAGE_LIMITS`） | 读一页网页：正文（传输与解压后）4 MiB、重定向 5 跳 | 正文整块缓冲在宿主内存里再交给提取，传输与解压字节都有界（同防压缩炸弹）；超出抛 `material.too_large`，从不截断。跳数挡重定向环，每一跳仍按 `C-04`/`S-44` 重查地址。无墙钟，只随调用方取消停止 |
 
 下列常量不属于 `C-*` / `L5-*`，依据是外部预算或主人自有的有界缓冲，照实登记；它们都以结构化错误明确拒绝，从不静默截断：
@@ -76,7 +80,7 @@
 | **外部预算：模型上下文（置物架自有）** | `modules/shelf/src/surface/ai.ts` | 组装后的单次输入 180,000 字；材料正文累计 175,000 字 | 单次模型调用的输入容量；超出抛 `shelf.too_large`，请人减少选择或先提取 |
 | **外部预算：模型多模态（置物架自有）** | `modules/shelf/src/surface/ai.ts`（`MAX_IMAGES`） | 单次 50 张图片 | 单次模型请求可附图片数的预算，按主流多模态接口的单请求图片上限选定（平台选值）；超出抛 `shelf.too_large` |
 | **内存缓冲（置物架自有）** | `modules/shelf/src/surface/ai.ts`、`admissions.ts`、`job-steps.ts`、`surface/actions.ts`、`surface/browser/admit.ts` | 单份材料 / 文件夹 32 MB；单次 AI 材料合计 128 MB | 材料整块读入宿主内存再交给提取与模型，缓冲有界；超出抛 `shelf.too_large` |
-| **`L5-16`（同类：置物架整块缓冲）+ 有界环表** | `modules/shelf/src/surface/routes.ts`（`WRITE_BYTES = 3_000_000`）、`clipboard.ts`（`SHELF_TEXT_MAX_CHARACTERS`）、`admissions.ts`（`items.admit`）、`clipboard-store.ts`（`clipboard.add`、`CLIPBOARD_LIMIT = 10`） | 剪贴板与文字放入单次 2,000,000 个 Unicode 字符；剪贴板与编辑等写路由请求体 3,000,000 字节 | 剪贴文字整块保留于内存，再写入剪贴板目录或材料文件。超过请求体容量或文字缓冲容量即拒绝并说明原因。剪贴板历史只留最近 10 条。 |
+| **`L5-16`（同类：置物架整块缓冲）+ 有界环表** | `modules/shelf/src/contract.ts`（`SHELF_WRITE_BODY_BYTES`）、`surface/routes.ts`、`surface/browser/edit.ts`、`clipboard.ts`（`SHELF_TEXT_MAX_CHARACTERS`）、`admissions.ts`（`items.admit`）、`clipboard-store.ts`（`clipboard.add`、`CLIPBOARD_LIMIT = 10`） | 剪贴板与文字放入单次 2,000,000 个 Unicode 字符；剪贴板与编辑等写路由请求体 3,000,000 字节 | 剪贴文字整块保留于内存，再写入剪贴板目录或材料文件。编辑器打开和保存时按序列化后的请求字节检查同一容量。超过缓冲容量时说明原因。剪贴板历史只留最近 10 条。 |
 
 ## 5. 评审核对的写法规则（不由 CI 扫源码或计数）
 

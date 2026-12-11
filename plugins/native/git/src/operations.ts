@@ -74,7 +74,7 @@ interface ConflictSnapshot { name: string; segments: string[]; text: string; fin
 async function readConflictSnapshot(context: GitReadContext, workspaceId: string, name: string): Promise<ConflictSnapshot> {
   const segments = parseFilePath(name.split("/"));
   const read = await context.files({ workspace_id: workspaceId, path: segments, kind: "text" });
-  if (read.outcome === "too-large") throw gitRefusal("git.error.conflict-too-large");
+  if (read.outcome === "too-large") throw gitRefusal("git.error.conflict-too-large", { limit: read.limit });
   if (read.outcome === "binary") throw gitRefusal("git.error.conflict-binary");
   if (read.outcome !== "text") throw gitRefusal(read.outcome === "unsupported" ? "git.error.conflict-not-utf8" : "git.error.conflict-not-file");
   return { name, segments, text: read.text, fingerprint: read.fingerprint, mode: read.mode ?? "100644" };

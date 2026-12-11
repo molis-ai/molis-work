@@ -251,6 +251,20 @@ test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in t
   assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), "UNSAVED_BROWSER_DRAFT");
 });
 
+test("Shelf leaves an uneditable copy readable and explains the JSON capacity before opening the editor", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, requests, evaluate, waitFor } = browser;
+  const text = "Edit buffer example\n" + "\t".repeat(1_500_000);
+  const item = await shelf.admit({ filename: "large-edit.txt", bytes: Buffer.from(text), mime: "text/plain" });
+  await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-refresh',{detail:{item_ids:[${JSON.stringify(item.item_id)}]}}))`);
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('Edit buffer example')");
+  await evaluate("document.querySelector('[data-shelf-edit]').click()");
+  await waitFor("document.querySelector('[data-shelf-bar-hint]').textContent.includes('JSON')");
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-shelf-editor]'))"), false);
+  assert.ok(!requests.some(request => request === `POST /api/platform/shelf/items/${item.item_id}/edit`));
+  assert.ok(shelf.readFile(item.item_id).bytes.toString("utf8") === text);
+});
+
 // W2'-2 moved admission out of the page (Images calls `shelf.items.admit`), so the window event this guarded is gone; the
 // guarantee stays on the window events Shelf still hears: only the one live mount answers, a detached one stays silent.
 test("W2-18-SHELF-LIFETIME-01: a window event belongs to one live mount; a detached mount answers nothing", { timeout: 35_000 }, async t => {

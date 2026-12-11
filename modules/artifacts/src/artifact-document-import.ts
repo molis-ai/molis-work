@@ -10,8 +10,6 @@ import { artifactVersionPath } from "./artifact-browser.js";
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, type StoredArtifactOriginal } from "./artifact-original-store.js";
 export { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
-/** The existing budget for connected documents and text extracted from non-text originals. */
-const EXTRACTED_DOCUMENT_MAX_BYTES = 2 * 1024 * 1024;
 export const EXTERNAL_DOCUMENT_SOURCES = ["notion", "feishu", "lark", "google-docs"] as const;
 export type ExternalDocumentSource = typeof EXTERNAL_DOCUMENT_SOURCES[number];
 
@@ -122,12 +120,9 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
   } else throw documentErrors.source_invalid("请选择支持的文档来源");
 
   if (document.format !== "file" && !document.content.trim()) throw documentErrors.empty("没有读到可导入的正文；请检查文档内容与访问权限");
-  if (source !== "file" && Buffer.byteLength(document.content, "utf8") > EXTRACTED_DOCUMENT_MAX_BYTES) {
-    throw documentErrors.too_large("文档正文超过 2 MB，请拆分后导入");
-  }
   await ports.beforeSave?.();
   ports.signal?.throwIfAborted();
-  // Defer persisting >6 MiB originals until extraction, size validation, beforeSave (beforeEffect) and abort checks all pass (R-05 / F-modules-server-07).
+  // Defer persisting >6 MiB originals until extraction, beforeSave (beforeEffect) and abort checks all pass (R-05 / F-modules-server-07).
   if (pendingOriginal) {
     const stored = await pendingOriginal.store();
     await ports.beforeSave?.();
@@ -191,23 +186,23 @@ async function readFileDocument(input: Record<string, unknown>, ports: Pick<Arti
     }) : null;
     const read = held ? await ports.readFileText!({ filename, bytes: held }) ?? null : null;
     const unread = !media && ports.readFileText !== undefined && held === null;
-    const text = read ? withinImportSize(read.text.trim()) : null;
+    const text = read?.text.trim() ?? "";
     const title = givenTitle(input.title) ?? (filename.replace(/\.[^.]+$/u, "") || filename);
     const warnings = [...media ? [{ key: "workbench.import.warning-media-original-only" }] : [], ...unread ? [{ key: "workbench.import.warning-original-too-big" }] : [],
-      ...read?.warnings ?? [], ...text?.cut ? [{ key: "workbench.import.warning-text-truncated" }] : []];
+      ...read?.warnings ?? []];
     if ("original" in resolved) {
       const original = resolved.original;
       return {
         document: {
           source: "file",
           source_id: input.source_id === undefined ? `${filename}:${"sha256" in original ? original.sha256 : digest(original.data_base64)}` : requiredString(input.source_id, "文档来源标识无效", 512),
-          source_url: null, title, content: text?.text ?? "", format: "file", warnings, original_file: original,
+          source_url: null, title, content: text, format: "file", warnings, original_file: original,
         },
       };
     }
     const explicitSourceId = input.source_id === undefined ? undefined : requiredString(input.source_id, "文档来源标识无效", 512);
     return {
-      document: { source: "file", source_id: explicitSourceId ?? "", source_url: null, title, content: text?.text ?? "", format: "file", warnings },
+      document: { source: "file", source_id: explicitSourceId ?? "", source_url: null, title, content: text, format: "file", warnings },
       pendingOriginal: { ...resolved.pending, ...(explicitSourceId === undefined ? { sourceFilename: filename } : {}) },
     };
   }
@@ -278,12 +273,6 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
     throw new ActionError("artifacts.document.original_invalid", "原文件必须为有效的 base64，最大 6 MB；更大的原文件请随导入交给宿主", { kind: "too_large" });
   }
   return { original: { filename: name, mime, data_base64: data }, bytes: async () => Buffer.from(data, "base64") };
-}
-
-/** Text read out of an original, cut at the import's size at a character boundary. */
-function withinImportSize(text: string): { text: string; cut: boolean } {
-  if (Buffer.byteLength(text, "utf8") <= EXTRACTED_DOCUMENT_MAX_BYTES) return { text, cut: false };
-  return { text: Buffer.from(text, "utf8").subarray(0, EXTRACTED_DOCUMENT_MAX_BYTES).toString("utf8").replace(/\uFFFD+$/u, ""), cut: true };
 }
 
 function requiredString(value: unknown, message: string, maxLength: number): string {

@@ -348,7 +348,7 @@ interface SkillCatalogEntry {
 - **权限**：读目录、正文、资源要 `skills:read`；改状态、导入要 `skills:manage`。宿主在 `local-owner-permissions.ts` 给本人这两项，随 08-7 接。导入的确认和 `plugins.install.confirm` 一样只认受保护入口的本人操作（`user_action`），随 08-8 接。
 - **`skills.settings.set@1` 的输出**是改完的那一项 `SkillCatalogEntry`，界面拿它就地刷新；`settings_revision` 在 `off`（没有行）时是 0。
 - **错误码**（`skillErrors`，主人 `skills`，只给这个新文件在 `tooling/gates/error-owners.json` 加了一条）：`not_found`、`read_refused`、`resource_undeclared`、`settings_conflict`、`settings_locked`（`details.reason` 是 `plugin_disabled`、`resource_invalid` 之一）、`scope_mismatch`（对装进项目的 Skill 写 `home`）、`import_source_unavailable`、`import_preview_unknown`、`import_skill_unknown`、`import_applies_to_invalid`（08-8 加）。
-- **导入的预览输出**：`{ preview_id, package: { plugin_id, version, installed_version }, applies_to, candidates }`，候选的 `compatibility` 沿用 Character 导入的 `"portable" | "native-only"` 加 `reason`；候选数上限取 `CHARACTER_IMPORT_LIMITS.skills`（200），一次确认至多 `SKILL_LIMITS.skillsPerPackage`（128）个。
+- **导入的预览输出**含 `{ preview_id, package: { plugin_id, version, installed_version }, applies_to, candidates }`。候选的 `compatibility` 沿用 Character 导入的 `"portable" | "native-only"` 加 `reason`。预览返回范围内全部候选，确认按选中的候选导入，文件与快照大小适用[防腐规范 §4](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#4-平台常量--cl5-依据登记表a7)的物理上限。
 - **都不等模型**，不声明 `scheduling: "concurrent"`。
 
 **渐进披露（SKP-05）**：目录项只带元数据。正文由 `skills.body.read` 按需读，资源由 `skills.resource.read` 按正文的指引读，不会整包进上下文。

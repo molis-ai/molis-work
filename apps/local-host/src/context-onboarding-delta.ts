@@ -32,9 +32,12 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
     case "insufficient_quota": return "rate_limit";
     case "agent.inference.empty": return "invalid_output";
     case "actions.timeout":
+    case "MODEL_TIMEOUT":
     case "ETIMEDOUT":
     case "UND_ERR_HEADERS_TIMEOUT": return "timeout";
     case "MODEL_NETWORK_FAILED":
+    case "MODEL_HOST_NOT_FOUND":
+    case "MODEL_CONNECTION_REFUSED":
     case "ECONNREFUSED":
     case "ENOTFOUND":
     case "ECONNRESET":

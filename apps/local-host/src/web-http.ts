@@ -383,7 +383,12 @@ export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_
     request.on("data", (chunk) => {
       if (rejected) return;
       bytes += Buffer.byteLength(chunk, "utf8");
-      if (bytes > maximumBytes) { rejected = true; body = ""; reject(new ActionError("actions.input_too_large", "请求内容过大", { kind: "too_large" })); return; }
+      if (bytes > maximumBytes) {
+        rejected = true;
+        body = "";
+        reject(new ActionError("actions.input_too_large", `JSON 请求超过本机 ${maximumBytes} 字节的请求缓冲容量`, { details: { max_bytes: maximumBytes } }));
+        return;
+      }
       body += chunk;
     });
     request.on("end", () => {

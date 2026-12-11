@@ -9,6 +9,7 @@ import type { Located, MemoryScopeCommands } from "./scope-commands.js";
 import { disableEarlierContentUndo, visibleTo } from "./places.js";
 import { memoryErrors } from "./errors.js";
 import { toEntryMeta } from "./facts.js";
+import { sameRestatement } from "./text.js";
 
 export const EXPLICIT_SOURCES: readonly MemorySource[] = ["said", "manual", "accepted", "imported"];
 
@@ -42,9 +43,26 @@ export class MemoryDuplicates {
     if (mark || same && !retrying) return this.selected(caller, input, same!, appliesText, key, unsaid);
     if (retrying && !this.ports.operations.find(caller, "append")
       && !(input.replaces && this.ports.operations.find(caller, `replace:${input.replaces}`))
+      && !this.ports.operations.find(caller, "restatement")
       && !this.ports.operations.find(caller, "propose") && !this.ports.operations.find(caller, "candidate-hold"))
       throw memoryErrors.conflict("原保存没有可核对的创建、变更或重复决定，请核对原操作，不能重新选择目标");
     return null;
+  }
+
+  /** Pin a formatting-only save to the original memory, even when a retry sees the new text already applied. */
+  async restatement(caller: MemoryCaller, text: string, entries: Located[], allowed: boolean, retrying: boolean) {
+    const { operations } = this.ports;
+    const prior = operations.find(caller, "restatement");
+    const matches = (one: Located) => visibleTo(caller, one.meta) && sameRestatement(one.entry.text, text);
+    const target = prior ? entries.find(one => one.entry.memory_id === prior.memory_id && one.scope === prior.scope && one.owner === prior.owner)
+      : allowed && !retrying ? entries.find(matches) : undefined;
+    if (prior && (!allowed || !target || !matches(target))) throw memoryErrors.conflict("原记忆版本已变化或不可用，不能改选另一条记忆");
+    if (!target) return null;
+    await this.ports.beforeEffect?.();
+    caller.signal?.throwIfAborted();
+    const mark = operations.begin(caller, "restatement", { kind: "restatement", scope: target.scope, owner: target.owner,
+      memory_id: target.entry.memory_id, expected_version: target.entry.version });
+    return { target, expectedVersion: mark.expected_version! };
   }
 
   private async selected(caller: MemoryCaller, input: Input, same: Located, appliesText: string, key: string, unsaid: string | null): Promise<MemoryWriteResult> {

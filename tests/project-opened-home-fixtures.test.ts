@@ -76,14 +76,15 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
   test(`RAC-463-FIXTURE-01 ${fixture}: cold invalid bodies read the real Catalog, leave no diagnostic and announce each project's own output`, async t => {
     const { opened, openingIds, logs } = observe(t), f = await open(t, fixture), outputs: string[] = [];
     // A different project for each refusal keeps both requests cold; no warm-up can hide a missing opening dependency.
-    for (const [raw, status, error, code] of [
-      [" ".repeat(1_000_001), 413, "请求内容过大", "actions.input_too_large"],
-      ["{not json", 400, "请求不是有效 JSON", "actions.input_invalid"],
+    for (const [raw, status, code, details] of [
+      [" ".repeat(1_000_001), 413, "actions.input_too_large", { max_bytes: 1_000_000 }],
+      ["{not json", 400, "actions.input_invalid", undefined],
     ] as const) {
       const project = await f.project(`cold ${status}`, ["pages"]), before = openingIds.length;
       outputs.push(outputOf(await directories(f, project.project_id)).workspace_id);
       const response = await post(f, pagesPath(project.project_id), raw);
-      assert.deepEqual([response.status, await response.json()], [status, { error, code }]);
+      const refused = await response.json() as { code: string; details?: unknown };
+      assert.deepEqual([response.status, refused.code, refused.details], [status, code, details]);
       assert.equal(response.headers.get("x-molis-work-call-id"), null);
       assert.equal(openingIds.length, before + 1);
       const id = openingIds.at(-1); assert.ok(id, "observe the request's existing operation id without creating a scope");
@@ -167,7 +168,8 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       const response = await post(f, base, " ".repeat(1_000_001));
       const id = response.headers.get("x-molis-work-call-id");
       assert.ok(id, "an opening failure actually wrote a diagnostic in this request");
-      assert.deepEqual([response.status, await response.json()], [413, { error: "请求内容过大", code: "actions.input_too_large", call_id: id }]);
+      const refused = await response.json() as { code: string; details: unknown; call_id: string };
+      assert.deepEqual([response.status, refused.code, refused.details, refused.call_id], [413, "actions.input_too_large", { max_bytes: 1_000_000 }, id]);
       assert.equal(pagesCount(f, project.project_id), 0);
       const rows = f.host.callLog!.find(id);
       assert.equal(rows.length, 1);

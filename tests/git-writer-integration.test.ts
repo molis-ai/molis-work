@@ -13,11 +13,11 @@ import { installGitWordsZh } from "./fixtures/git-words.js";
 installGitWordsZh();
 const run = promisify(execFile);
 
-async function fixture() {
+async function fixture(base = "original\n") {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "writer-integration-"))), root = path.join(home, "repo"); await mkdir(root);
   const git = (args: string[], cwd = root) => run("git", args, { cwd });
   await git(["init", "-q"]); await git(["config", "user.name", "Fixture"]); await git(["config", "user.email", "fixture@example.invalid"]);
-  for (const [name, text] of Object.entries({ "modify.txt": "original\n", "remove.txt": "remove\n", "no-lf.txt": "old without LF", "mode.sh": "echo ok\n" })) await writeFile(path.join(root, name), text);
+  for (const [name, text] of Object.entries({ "modify.txt": base, "remove.txt": "remove\n", "no-lf.txt": "old without LF", "mode.sh": "echo ok\n" })) await writeFile(path.join(root, name), text);
   await git(["add", "."]); await git(["commit", "-qm", "base"]);
   // The child is Git's worktree in its derived directory, never a folder of the project (plan A): the project has only its output. The
   // child's round ran there; the platform answers its frozen place for `{ source_run }` (batch 109-2). A forged run names the output.
@@ -75,20 +75,25 @@ test("selected child changes integrate exact text, modes and deletions while pre
 });
 
 test("an integration reviews and writes a large conflict resolution together with other large files", async t => {
-  const f = await fixture(); t.after(f.close);
+  const shared = "The file's existing text stays here 🟢\n".repeat(240_000);
+  const base = "original\n" + shared;
+  assert.ok(Buffer.byteLength(base) > 8 * 1024 * 1024);
+  const f = await fixture(base); t.after(f.close);
   const included = "child 🟢\n".repeat(160_000);
-  const resolution = "merged\r\n  🟢\n".repeat(100_000) + "last line";
-  await writeFile(path.join(f.child, "modify.txt"), "child\n");
-  await writeFile(path.join(f.root, "modify.txt"), "parent\n");
+  const resolution = "merged\r\n  🟢\n" + shared + "last line";
+  await writeFile(path.join(f.child, "modify.txt"), "child\n" + shared);
+  await writeFile(path.join(f.root, "modify.txt"), "parent\n" + shared);
   await writeFile(path.join(f.child, "large.txt"), included);
   const view = await f.read();
+  const conflict = view.files.find(file => file.path.join("/") === "modify.txt")?.conflict;
+  assert.ok(conflict?.base_text === base && conflict.merged_text.endsWith(shared), "the complete base and marked merge exceed the subprocess buffer");
   const files = view.files.map(file => ({ path: file.path, revision: file.revision!, ...(file.conflict ? { resolution } : {}) }));
   const prepared = await prepareWriterIntegration(f.context, { ...f.selection, files });
   assert.equal(prepared.document.files.find(file => file.path === "modify.txt")!.after_text, resolution);
   assert.equal(prepared.document.files.find(file => file.path === "large.txt")!.after_text, included);
-  assert.equal(await readFile(path.join(f.root, "modify.txt"), "utf8"), "parent\n");
+  assert.ok(await readFile(path.join(f.root, "modify.txt"), "utf8") === "parent\n" + shared);
   await prepared.execute(f.vcs.writer({ workspace_id: "parent", document: prepared.document }));
-  assert.equal(await readFile(path.join(f.root, "modify.txt"), "utf8"), resolution);
+  assert.ok(await readFile(path.join(f.root, "modify.txt"), "utf8") === resolution);
   assert.equal(await readFile(path.join(f.root, "large.txt"), "utf8"), included);
 });
 

@@ -844,7 +844,7 @@ test("an Agent that is not the Assistant has none of the person's messages to be
   assert.deepEqual([heard.outcome, heard.memory!.source], ["written", "said"]);
 });
 
-test("a text is a duplicate only when it is the same words: what the person typed is never merged into a memory that says something else, and an automatic memory is theirs only when its own text is their message", { timeout: 90_000 }, async t => {
+test("an exact repeat is a duplicate and a formatting-only restatement is a new version with the person's original text", { timeout: 90_000 }, async t => {
   const env = await memoryHome(t);
   const memory = await env.open();
   const work = (n: number) => assistant("project-a", { work_id: `work-${n}`, title: `工作 ${n}` });
@@ -868,28 +868,34 @@ test("a text is a duplicate only when it is the same words: what the person type
   const automaticText = "NSM是北极星指标", typedText = "NSM 是北极星指标。";
   const spaced = await auto(automaticText);
   const said = await memory.write(work(10), { scope: "personal", text: "NSM 是北极星指标", said: typedText }, { originals: [typedText] });
-  assert.deepEqual([said.outcome, said.memory!.text, said.memory!.source], ["written", typedText, "said"]);
-  assert.notEqual(said.memory!.memory_id, spaced.memory!.memory_id);
-  assert.equal(await undoable(spaced.change_id), true);
+  assert.deepEqual([said.outcome, said.memory!.memory_id, said.memory!.text, said.memory!.source], ["replaced", spaced.memory!.memory_id, typedText, "said"]);
+  assert.equal(await undoable(spaced.change_id), false, "the automatic write was adopted");
+  assert.deepEqual((await memory.history(person(), spaced.memory!.memory_id)).revisions.map(item => item.text), [automaticText, typedText]);
 
-  const exact = await memory.write(work(11), { scope: "personal", text: automaticText, said: automaticText }, { originals: [automaticText] });
+  const exact = await memory.write(work(11), { scope: "personal", text: typedText, said: typedText }, { originals: [typedText] });
   assert.deepEqual([exact.outcome, exact.memory!.memory_id, exact.memory!.source], ["duplicate", spaced.memory!.memory_id, "said"]);
-  assert.equal(await undoable(spaced.change_id), false, "an exact repeat can be adopted");
   assert.deepEqual(exact.memory!.evidence.slice(0, 2), spaced.originals.map(source => ({ kind: "said",
     ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() })),
   "both canonical original identities remain exact without copying their bodies into the ledger");
   assert.equal(exact.memory!.evidence.length, 3);
-  assert.equal(exact.memory!.evidence[2]!.text, automaticText);
+  assert.equal(exact.memory!.evidence[2]!.text, typedText);
 
   const variants = ["Use short headings", "use short headings", "Use  short headings", "Use\r\nshort headings", "Use short headings."];
-  for (const text of variants) {
-    const saved = await memory.write(person(), { scope: "personal", text });
-    assert.deepEqual([saved.outcome, saved.memory!.text, saved.memory!.source], ["written", text, "manual"]);
+  const original = await memory.write(person(), { scope: "personal", text: variants[0]! });
+  assert.equal(original.outcome, "written");
+  const id = original.memory!.memory_id;
+  for (const text of variants.slice(1)) {
+    const save = (caller = { ...person(), operation_id: "restatement-" + variants.indexOf(text) }) => memory.write(caller, { scope: "personal", text });
+    const saved = await save();
+    assert.deepEqual([saved.outcome, saved.memory!.memory_id, saved.memory!.text, saved.memory!.source], ["replaced", id, text, "manual"]);
+    const retry = await save();
+    assert.deepEqual([retry.outcome, retry.memory!.memory_id, retry.memory!.text], ["replaced", id, text]);
   }
   const stored = (await memory.list(person(), { scope: "personal" })).items.filter(item => item.source === "manual");
-  assert.deepEqual(stored.map(item => item.text).sort(), variants.toSorted());
-  const repeat = await memory.write(person(), { scope: "personal", text: `  ${variants[3]} ` });
-  assert.deepEqual([repeat.outcome, repeat.memory!.memory_id], ["duplicate", stored.find(item => item.text === variants[3])!.memory_id]);
+  assert.deepEqual(stored.map(item => [item.memory_id, item.text]), [[id, variants.at(-1)]]);
+  assert.deepEqual((await memory.history(person(), id)).revisions.map(item => item.text), variants);
+  const repeat = await memory.write(person(), { scope: "personal", text: `  ${variants.at(-1)} ` });
+  assert.deepEqual([repeat.outcome, repeat.memory!.memory_id], ["duplicate", id]);
 });
 
 test("a correction or a suggestion that differs from a memory only by a symbol or a comma is neither 'already kept' nor lost: it replaces, it waits, and what the person accepts is what the memory says", { timeout: 90_000 }, async t => {

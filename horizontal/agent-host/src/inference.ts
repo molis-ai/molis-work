@@ -7,7 +7,7 @@ export { decodeJsonOutput as decodePrologueJsonOutput, checkLocalStructure as ch
 export type PrologueUsageReceipt = UsageReceipt;
 export type PrologueStructuredRequest = StructuredRequest | (Omit<StructuredRequest, "mode" | "schema"> & { readonly mode: "tool"; readonly schema: NonNullable<StructuredRequest["schema"]> });
 export type PrologueRunRef = ExactRef<"run">;
-export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
+export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef } | { type: "answer-submitted" }
   | Extract<ModelEvent, { type: "text-delta" | "model-reported" | "usage-recorded" }>;
 
 /** Host-owned bounded inference. No Runtime, workspace or tool authority crosses this port. */

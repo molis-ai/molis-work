@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   agentQuestionHtml, assistantCardHtml, assistantOutcomeSteps, assistantStepRow, drawAssistantReply, questionErrors,
 } from "@molis-ai/molis-work-app-local-host";
 import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
+import { ASSISTANT_STRIP_PART } from "../apps/workbench/dist/scripts/client/assistant-strip.js";
 import { cardInputValues, instantIn, questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -181,6 +183,26 @@ const view = (phase: string, extra: Partial<AssistantWorkView> = {}): AssistantW
   work: { work_id: "w1", executor: { kind: "assistant" } }, reviews: [], cards: [], objects: [],
   rounds: [{ run_id: "run-1", text: "整理周报", phase, awaiting_input: [], turns: [], activity: [], materials: [], context: null, started_at: "", ended_at: null }],
   ...extra } as AssistantWorkView);
+
+test("the closed Assistant side pane leaves the single-choice waiting question visible in the strip", () => {
+  const shown = view("awaiting-input");
+  const work = { ...shown.work, state: "waiting-input" as const };
+  const prompt = "Which room should I book?";
+  shown.rounds[0]!.awaiting_input = [{ ...questionnaire, prompt, questions: [{ index: 0, prompt, type: "choice", required: true,
+    multiple: false, allow_other: false, options: [{ index: 0, label: "Small" }, { index: 1, label: "Large" }] }] }];
+  const steps = assistantStepRow(shown, say);
+  assert.ok(steps.next_html);
+  assert.equal(steps.has_waiting_step, false, "single choices are answer buttons without an individual waiting flag");
+  const stage = { dataset: {} }, now = { textContent: "" };
+  const strip = { hidden: true, dataset: {}, querySelector: (selector: string) => selector === "[data-assistant-strip-state]" ? stage : now };
+  runInNewContext(`${ASSISTANT_STRIP_PART}\npaintStrip();`, {
+    island: { querySelector: () => strip }, panel: { hidden: false }, sideOpen: () => false, curId: work.work_id,
+    view: { ...shown, ...steps, work }, WAITING: new Set([work.state]), stepRow: undefined, browserHeld: new Set(),
+    clip: (text: string) => text, stateLabel: (state: string) => state, ringState: (state: string) => state,
+  });
+  assert.equal(strip.hidden, false);
+  assert.equal(now.textContent, prompt);
+});
 
 test("FSS-36: Assistant next steps carry fixed words separately from original titles and options", () => {
   const raw = "From an action card", option = "原选项 <raw>", pending: AgentPendingQuestion = { ...questionnaire, pending_id: "one", prompt: raw,

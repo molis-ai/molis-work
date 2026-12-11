@@ -5,12 +5,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, actionReachesAudience, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isShelfFailure } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, isShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
+import { openTestShelfStore, saveShelfSettings, testShelfRoot } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 
 test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and local paths stay with the local user", { timeout: 60_000 }, async () => {
@@ -49,6 +49,16 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     assert.equal(firstPage.content + lastPage.content, whole);
     assert.equal(lastPage.truncated, false);
     assert.equal(lastPage.next_cursor, null);
+    const pdfText = "The PDF keeps its extracted evidence";
+    const { item: pdf } = await bound.invoke(a.admit, { filename: "evidence.pdf", bytes_base64: createExtractablePdf(pdfText).toString("base64") });
+    assert.ok(pdf.preview_text?.includes(pdfText));
+    assert.equal((await agent.invoke(a.subject, { subject_id: pdf.item_id })).content, pdf.preview_text);
+    await rm(join(testShelfRoot(home), longer.relative_path));
+    const fallback = await agent.invoke(a.subject, { subject_id: longer.item_id, page_size: 20_000 });
+    const tail = fallback.next_cursor ? await agent.invoke(a.subject, { subject_id: longer.item_id, cursor: fallback.next_cursor }) : undefined;
+    const preview = fallback.content + (tail?.content ?? "");
+    assert.ok(longer.preview_text && preview.endsWith(longer.preview_text));
+    assert.ok(preview.length > longer.preview_text.length, "the preview is labeled when its complete copy is missing");
     const oversized = "a".repeat(2_000_001);
     const shelfLimit = { code: "shelf.too_large", details: { max_characters: 2_000_000 } };
     await assert.rejects(bound.invoke(a.admit, { text: oversized }), shelfLimit);

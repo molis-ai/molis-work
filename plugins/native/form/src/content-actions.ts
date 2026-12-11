@@ -1,4 +1,4 @@
-import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding, type WorkflowContentHandlers } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -37,7 +37,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
   const { read, write } = stores;
   const receive = notifyingWrite(stores);
   const reference = (form: FormRecord) => ({ subject: { kind: "form", id: form.id }, title: form.title });
-  const draft: NonNullable<WorkflowContentHandlers["receive"]> = async ({ title, body, request_id }, caller) => {
+  const draft = (async ({ title, body, request_id }, caller) => {
     if (!model) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
     const original = body.trim();
     if (!original) throw formErrors.invalid("收到的内容没有正文");
@@ -49,30 +49,42 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
       output: { schema: handoffSchema, name: "form_handoff", tool: true }, signal: caller.signal, ...(material ? { text_materials: [material] } : {}),
     });
     const result = answer.value as { description: string; questions: string[] } | undefined;
-    const questions = result?.questions.map(title => title.trim()).filter(Boolean).map((title): FormQuestionInput => ({ type: "text", title, required: false }));
-    if (!result || !questions?.length) throw formErrors.invalid("模型没有返回可用题目，交接尚未保存，可重试");
+    if (!result) throw formErrors.invalid("模型没有提交结构化的问卷，交接尚未保存");
+    const questions = result.questions.map((title): FormQuestionInput => ({ type: "text", title: title.trim(), required: false }));
+    caller.signal?.throwIfAborted();
     return receive(caller, store => {
+      caller.signal?.throwIfAborted();
       answer.validateResult();
       return reference(store.receive(request_id, title, questions, result.description.trim(), original));
     });
-  };
+  }) satisfies NonNullable<WorkflowContentHandlers["receive"]>;
   const pending = new Map<string, ReturnType<typeof draft>>();
   return bindWorkflowContentHandlers(formContentActions, {
     list: (request, caller) => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: form.title, caption: form.questions.length + " 题", at: form.updated_at })), request, 100, caller)),
     read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: form.title, body: formMarkdown(form), source: "问卷" }; }),
     receive: async (input, caller) => {
       const id = input.request_id;
-      const prior = read(store => store.received(id));
-      if (prior) return reference(prior);
-      const inProgress = pending.get(id);
-      if (inProgress) {
-        const result = await inProgress;
-        await caller.beforeEffect();
-        return result;
-      }
-      const attempt = draft(input, caller);
-      pending.set(id, attempt);
-      try { return await attempt; } finally { pending.delete(id); }
+      const key = JSON.stringify([caller.actor_id, caller.project_id, id]);
+      const lifetime = createExecutionLifetime({ signal: caller.signal });
+      try {
+        for (;;) {
+          lifetime.assertActive();
+          await caller.beforeEffect();
+          lifetime.assertActive();
+          const prior = read(store => store.received(id));
+          if (prior) return reference(prior);
+          const inProgress = pending.get(key);
+          if (!inProgress) {
+            // The model call uses its initiating caller's authority. Each live waiter can take over after it ends.
+            const attempt = lifetime.wait(draft(input, caller)).finally(() => pending.delete(key));
+            pending.set(key, attempt);
+            return await attempt;
+          }
+          try { await lifetime.wait(inProgress); }
+          catch { lifetime.assertActive(); }
+          // Recheck this caller and the saved handoff after completion or failure before returning or starting a retry.
+        }
+      } finally { lifetime.dispose(); }
     },
     create: ({ title }, caller) => write(caller, store => { const form = store.create({ title }); return { subject: { kind: "form", id: form.id }, title: form.title }; }),
   });

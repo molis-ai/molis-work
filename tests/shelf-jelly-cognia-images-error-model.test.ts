@@ -247,7 +247,7 @@ test("Images reads its body with the shared reader: too large is 413 actions.inp
   const edge = await failingEdge("images", t);
   try {
     const large = await edge.rawBody(JSON.stringify({ prompt: "a".repeat(170_000) }));
-    assert.deepEqual([large.status, large.body.code, large.body.error], [413, "actions.input_too_large", "请求内容过大"]);
+    assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 160_000 }]);
     for (const text of ["[]", "null", "7"]) {
       const answer = await edge.rawBody(text);
       assert.deepEqual([answer.status, answer.body.code, answer.body.error], [400, "images.invalid", "请求必须是 JSON 对象"], text);

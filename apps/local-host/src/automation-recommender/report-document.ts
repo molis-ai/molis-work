@@ -4,7 +4,7 @@ import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 const words = {
   zh: {
     title: "项目自动化建议", empty: "当前没有可用建议。", partial: "部分目录或能力未能检查。",
-    gap: { "no-workspace": "没有可读的项目参考目录", budget: "部分目录或配置超出扫描上限", unreadable: "无法读取",
+    gap: { "no-workspace": "没有可读的项目参考目录", budget: "部分目录或配置超出扫描上限", unreadable: "无法读取", "document-buffer": "说明文件超过模型材料的缓冲容量",
       "directory-unavailable": "目录暂不可用或没有可操作的入口", "preferences-unavailable": "无法读取已保存的偏好",
       "judgment-unavailable": "需要文字模型判断是否适合这个项目，这次没有判断出来" },
     category: { hooks: "Hooks", skills: "技能", connections: "连接", roles: "角色", commands: "命令" },
@@ -14,7 +14,7 @@ const words = {
   },
   en: {
     title: "Project automation suggestions", empty: "No suggestions are available.", partial: "Some sources could not be checked.",
-    gap: { "no-workspace": "No readable project input folder", budget: "Some folders or configuration exceeded the scan limit", unreadable: "Could not read",
+    gap: { "no-workspace": "No readable project input folder", budget: "Some folders or configuration exceeded the scan limit", unreadable: "Could not read", "document-buffer": "The instruction file exceeds the buffer available for model materials",
       "directory-unavailable": "The catalog is unavailable or has no setup entry", "preferences-unavailable": "Saved preferences could not be read",
       "judgment-unavailable": "The text model judges whether these fit the project and gave no answer this time" },
     category: { hooks: "Hooks", skills: "Skills", connections: "Connections", roles: "Roles", commands: "Commands" },
@@ -24,7 +24,7 @@ const words = {
   },
   ja: {
     title: "プロジェクトの自動化提案", empty: "現在利用できる提案はありません。", partial: "一部のソースまたは機能を確認できませんでした。",
-    gap: { "no-workspace": "読み取り可能なプロジェクト入力フォルダーがありません", budget: "一部のフォルダーまたは設定がスキャン上限を超えました", unreadable: "読み取れませんでした",
+    gap: { "no-workspace": "読み取り可能なプロジェクト入力フォルダーがありません", budget: "一部のフォルダーまたは設定がスキャン上限を超えました", unreadable: "読み取れませんでした", "document-buffer": "指示ファイルがモデル資料のバッファー容量を超えています",
       "directory-unavailable": "カタログが利用できないか、設定可能な項目がありません", "preferences-unavailable": "保存済みの設定を読み取れませんでした",
       "judgment-unavailable": "プロジェクトに合うかはテキストモデルが判断しますが、今回は判断できませんでした" },
     category: { hooks: "Hooks", skills: "スキル", connections: "接続", roles: "ロール", commands: "コマンド" },

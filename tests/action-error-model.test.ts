@@ -256,8 +256,8 @@ test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 
   const notJsonBody = await notJson.json() as { code: string; error: string };
   assert.deepEqual([notJson.status, notJsonBody.code, notJsonBody.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);
   const tooLarge = await request(items, { method: "POST", raw: JSON.stringify({ padding: " ".repeat(1_100_000) }) });
-  const tooLargeBody = await tooLarge.json() as { code: string; error: string };
-  assert.deepEqual([tooLarge.status, tooLargeBody.code, tooLargeBody.error], [413, "actions.input_too_large", "请求内容过大"]);
+  const tooLargeBody = await tooLarge.json() as { code: string; details: { max_bytes: number } };
+  assert.deepEqual([tooLarge.status, tooLargeBody.code, tooLargeBody.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
 });
 
 // W3-02-A: a Runtime plugin's route (a Home probe's here) has no error mapper of its own. The SDK edge reads the failure's kind

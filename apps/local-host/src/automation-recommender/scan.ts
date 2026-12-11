@@ -1,9 +1,10 @@
 import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { AutomationEvidence, AutomationGap, AutomationHint } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { PluginServiceProjectHints } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { RUN_MATERIAL_BYTES } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { evidenceKey } from "./fit.js";
+import { evidenceKey, fencedProjectDocument } from "./fit.js";
 
 export interface ScanDirectory { readonly id: string; readonly title: string }
 /** A service's declared `project_hints`, as its declaration gives them (specs/automation-recommender §7). */
@@ -148,28 +149,43 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
   /** What each manifest declares, by `evidenceKey`: for the text model only, never in a report. */
   const dependencies = new Map<string, readonly string[]>();
   const projectDocuments = new Map<string, string>();
-  let bytes = 0, textReads = 0, directoryReads = 0, budget = directories.length > MAX_WORKSPACES;
+  let bytes = 0, documentBytes = 0, textReads = 0, directoryReads = 0, budget = directories.length > MAX_WORKSPACES;
   if (!directories.length) gaps.push({ code: "no-workspace" });
   const add = (id: string) => { if (existing.size < 4096 && /^[a-z][a-z0-9_.-]{1,119}$/i.test(id)) existing.add(id.toLowerCase()); };
   const selected = directories.slice(0, MAX_WORKSPACES);
   const nested: Array<{ directory: ScanDirectory; entry: Entry }> = [];
-  const request = async (directory: ScanDirectory, path: readonly string[], kind: WorkspaceFileQuery["kind"]) => {
+  const request = async (directory: ScanDirectory, path: readonly string[], kind: WorkspaceFileQuery["kind"], max_bytes?: number) => {
     assertCurrent();
     let result: WorkspaceFileResult;
-    try { result = await read({ workspace_id: directory.id, kind, path }); }
+    try { result = await read({ workspace_id: directory.id, kind, path, ...(max_bytes === undefined ? {} : { max_bytes }) }); }
     catch { result = { outcome: "denied" }; }
     assertCurrent();
-    if (result.outcome !== kind) gaps.push({ code: "unreadable", workspace: directory.title, path: path.join("/") || "." });
+    if (result.outcome !== kind && !(result.outcome === "too-large" && max_bytes !== undefined))
+      gaps.push({ code: "unreadable", workspace: directory.title, path: path.join("/") || "." });
     if (result.outcome === "directory" && result.truncated) budget = true;
     return result;
   };
   const inspect = async (directory: ScanDirectory, entry: Entry) => {
     const relative = entry.path.join("/");
+    const instruction = entry.kind === "file" && entry.path.length === 1 && instructionFiles.has(entry.name);
     const wanted = entry.kind === "file" && (entry.path.length === 1 && manifests.has(entry.name)
       || entry.path.length === 2 && [".claude", ".molis"].includes(entry.path[0]!) && configured.has(entry.name)
       || services.length > 0 && entry.path.length === 2 && entry.path[0] === GIT_CONFIG[0] && entry.name === GIT_CONFIG[1]);
-    let text: string | undefined, fingerprint: string | undefined;
-    if (wanted) {
+    let text: string | undefined, fingerprint: string | undefined, document: string | undefined;
+    if (instruction) {
+      // L5-16: use the runtime's full-material capacity for instruction files, including the untrusted JSON fence.
+      const limit = Math.min(RUN_MATERIAL_BYTES.item, RUN_MATERIAL_BYTES.batch - documentBytes);
+      const tooLarge = () => gaps.push({ code: "document-buffer", workspace: directory.title, path: relative, max_bytes: limit });
+      const found = await request(directory, entry.path, "text", limit);
+      if (found.outcome === "too-large") tooLarge();
+      if (found.outcome === "text") {
+        // C-02: screen secrets on the outgoing copy, before inline or on-demand delivery.
+        const screened = screenModelMaterial(found.text).text;
+        const size = Math.max(Buffer.byteLength(fencedProjectDocument(screened)), RUN_MATERIAL_BYTES.minimumPerResource);
+        if (size > limit) tooLarge();
+        else { document = screened; documentBytes += size; fingerprint = found.fingerprint; }
+      }
+    } else if (wanted) {
       if (textReads >= MAX_TEXT_READS || bytes >= MAX_BYTES) budget = true;
       else {
         textReads += 1;
@@ -197,10 +213,8 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
     evidence.push(row);
     const names = [...declared.npm ?? declared.python ?? []].sort();
     if (names.length) dependencies.set(evidenceKey(row), names);
-    // C-02: screen secrets on the outgoing copy. Only fit sees these two root files, inside the S-13 data fence.
-    if (entry.path.length === 1 && instructionFiles.has(entry.name) && text !== undefined) {
-      projectDocuments.set(evidenceKey(row), screenModelMaterial(text).text);
-    }
+    // Only fit sees these root files, inside the S-13 data fence.
+    if (document !== undefined) projectDocuments.set(evidenceKey(row), document);
   };
   for (const directory of selected) {
     directoryReads += 1;

@@ -18,13 +18,9 @@ const GOALS_FRAGMENT_CHOICES: readonly FragmentOfferChoice[] = [
 
 export const goalsFragmentOffersAction = defineFragmentOffersAction("goals.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以推进的目标", ["goals:read"], GOALS_FRAGMENT_CHOICES);
 
-/** The steps a passage names: one per selected part, or one per clause of a single part; every step, each kept whole (decision 91). */
+/** Each structured selection is one candidate step, kept whole; wording and punctuation never decide its boundaries. */
 export function planSteps(input: FragmentOffersInput): string[] {
-  const parts = input.fragment.targets.map(target => target.text.trim()).filter(Boolean);
-  const clauses = parts.length > 1 ? parts : (parts[0] ?? "").split(/[。；;\n]+|[，,](?=[^，,]{6,})/u);
-  // A list marker is not part of the step (“1.”, “2、”, “-”); a leading number that is content (“2026 年”) stays.
-  // Only an empty clause is dropped: a short step such as “买菜” is still a step (BP goals short steps kept).
-  return clauses.map(part => part.replace(/^\s*(?:[-*•]|\d{1,2}[.、)）])\s*/u, "").trim().replace(/[。；;，,]+$/u, "")).filter(Boolean);
+  return input.fragment.targets.map(target => target.text.trim()).filter(Boolean);
 }
 
 interface GoalsFragmentPorts {

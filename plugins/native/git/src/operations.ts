@@ -283,7 +283,6 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       if (base === summary.branch) throw gitRefusal("git.error.pr-base-current");
       // GitHub takes a pull request title of at most 256 characters: a longer one is refused with that reason, never cut.
       if (!title || [...title].length > 256) throw gitRefusal("git.error.pr-title");
-      if (body.length > 20_000) throw gitRefusal("git.error.pr-body-too-long");
       return { tool: ACTION_TOOL["pr-create"], action_text: gitText("git.host.sum-pr", { branch: summary.branch, base }),
         boundary_text: gitText("git.review.boundary.pr-create", { host: support.host ?? "" }), check: client => check(client),
         fields: [...where2, field("git.review.field.base", base), field("git.review.field.title", title), body ? field("git.review.field.description", body) : worded("git.review.field.description", gitText("git.review.value.empty")),

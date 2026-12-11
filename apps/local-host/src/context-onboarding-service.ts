@@ -639,7 +639,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
     && !(input.materials_only === true && journey.phase === "failed" && journey.sources.some(s => s.selected && s.references?.length))) throw new Error("请先完成整理");
   const title = journey.adoption?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
   const body = journey.adoption?.body ?? (input.blank === true ? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
-  if (!title || [...title].length > 120) throw new Error("请输入 1–120 字的项目名称");
+  if (!title) throw new Error("请输入项目名称");
   // A round for an existing project only adds what it read: no blank start, and no folder handed on as a new project's.
   if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw new Error("给已有项目补的材料只能采用整理结果");
   // The round ends by writing down that onboarding is done. A record this build may not replace refuses here, before the accepted text is
@@ -727,7 +727,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
 export function updateContextDraft(home: string, id: string, input: Record<string, unknown>): ContextJourney {
   const journey = readContextJourney(home, id);
   if (journey.phase !== "review" || !journey.summary || journey.adoption) throw new Error("这份摘要暂时不能修改");
-  if (typeof input.title !== "string" || [...input.title].length > 120 || typeof input.body !== "string") throw new Error("摘要内容过长或无效");
+  if (typeof input.title !== "string" || typeof input.body !== "string") throw new Error("摘要内容无效");
   journey.summary.title = input.title; journey.summary.body = input.body;
   return withContextJourneys(home, store => store.save(journey));
 }

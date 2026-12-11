@@ -884,7 +884,7 @@ export class MemoryService {
       candidate_id: candidateId, ...(target ? { memory_id: target.entry.memory_id } : {}), expected_version: input.expected_version ?? record.version });
     if (input.expected_version !== undefined && input.expected_version !== decision.expected_version) throw memoryErrors.conflict("重试不能改变原候选版本");
     const date = this.date(decision.at);
-    const origin = record.scope === "project" && record.work ? `你认可的建议 · 工作「${record.work.title.slice(0, 40)}」· ${date} · 依据：${record.why.slice(0, 120)}`
+    const origin = record.scope === "project" && record.work ? `你认可的建议 · 工作「${record.work.title}」· ${date} · 依据：${record.why.slice(0, 120)}`
       : `你认可的建议 · ${date} · 依据：${record.why.slice(0, 120)}`;
     const at = decision.at;
     if (!target && record.formal_expires_at === undefined) throw memoryErrors.invalid("这条建议未记录正式期限，请明确分类与期限后重新决定");
@@ -1360,7 +1360,7 @@ export class MemoryService {
 
   /** Provenance in words. A personal memory's names no work of a project, only the person's own words. */
   private async originFor(caller: MemoryCaller, scope: MemoryScope, source: MemorySource, input: { said?: string; why?: string; at?: string }): Promise<string> {
-    const date = this.date(input.at), work = scope !== "personal" && caller.work ? `工作「${caller.work.title.slice(0, 40)}」· ` : "";
+    const date = this.date(input.at), work = scope !== "personal" && caller.work ? `工作「${caller.work.title}」· ` : "";
     switch (source) {
       case "said": return `${work}${date} · 你说：“${input.said ?? ""}”`;
       case "manual": return `${date} · 你在设置里添加`;

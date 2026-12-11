@@ -1,4 +1,5 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeUiLocale, dateArg, escapeHtml, renderRoundReportCard, type MwRoundReportCheck, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * How one round reads in the conversation: each tool call is a row that says what it touched and how it
@@ -18,6 +19,7 @@ export interface TimelineActivity {
   target: string;
   state: string;
   output?: string;
+  command_end?: AgentToolActivity["command_end"];
   output_truncated?: boolean;
   /** Lines the Host left out of a display copy of the output; the timeline never shows them either. */
   output_hidden_lines?: number;
@@ -66,16 +68,12 @@ type CommandEnd = number | "cancelled" | "timed-out" | "signal" | "unknown";
 const waitingUntil = (at: string) => uiText.text("coding.timeline.until", { time: dateArg(at, "time-with-seconds") });
 
 /**
- * How a finished command ended, read from the first line of its receipt (`exit 0`, `exit cancelled`, `exit timed-out`,
- * `exit none (a signal ended it)`). Anything else, including no output at all, is an unknown end: "passed" is never
- * inferred beyond the receipt (BL-222). Null when the item is not a finished command.
+ * A finished command's verified receipt end. Display output cannot prove an exit code (BL-222).
+ * Null when the item is not a finished command.
  */
 function commandEnd(item: TimelineActivity): CommandEnd | null {
   if ((item.name !== "run-command" && item.name !== "start-command") || item.state !== "completed") return null;
-  const line = /^exit (\S+)/.exec(item.output ?? "")?.[1];
-  if (line && /^-?\d+$/.test(line)) return Number(line);
-  if (item.name === "start-command") return "unknown";
-  return line === "cancelled" ? "cancelled" : line === "timed-out" ? "timed-out" : line === "none" ? "signal" : "unknown";
+  return item.command_end ?? "unknown";
 }
 const endLabel = (end: CommandEnd): string => typeof end === "number"
   ? end === 0 ? uiText.text("coding.timeline.end.ok") : uiText.text("coding.timeline.end.exit", { code: end })

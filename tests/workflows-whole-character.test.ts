@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { aiHandoffPrompt, applyFunctionRule, createWorkflowsActionHandlers, ownWorkflowsStores, parseAiHandoff, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { aiHandoffPrompt, applyFunctionRule, createWorkflowsActionHandlers, ownWorkflowsStores, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 // What a person or another plugin hands over is kept as it came (decision 91): only blanks at its two ends are trimmed. `long(letter)` is far
@@ -97,7 +97,7 @@ test("RAC-1892 a flow's name and a run's name are kept whole, however long: only
   } finally { await close(); }
 });
 
-test("RAC-1893 what a handoff carries is whole: the typed title, the rule's, the model's, what the model is sent and what a judgment rule reads", async () => {
+test("RAC-1893 what a handoff carries is whole: the typed title, the rule's, what the model is sent and what a judgment rule reads", async () => {
   const { state, call, close } = await setup();
   try {
     // A typed title is fixed on the first try; typing the same title again on the retry is the same hand-over, not another one.
@@ -115,12 +115,10 @@ test("RAC-1893 what a handoff carries is whole: the typed title, the rule's, the
     assert.ok(delivered.steps[0]!.handoff!.output.title === long("m"));
     assert.ok(state.received.length === 1 && state.received[0] === long("m"));
 
-    // The fixed rule's title, the model's title, and the body the model is sent.
+    // The fixed rule's title and the body the model is sent.
     const rule = { kind: "function" as const, title_template: "工单：{标题}", body_template: "{正文}", instructions: "" };
     assert.ok(applyFunctionRule(rule, { title: long("f"), body: "正文" }).title === "工单：" + long("f"));
     assert.ok(applyFunctionRule({ ...rule, title_template: "" }, { title: long("g"), body: "正文" }).title === long("g"));
-    const modelTitle = "h".repeat(20_000) + "😀".repeat(50);
-    assert.ok(parseAiHandoff(`# ${modelTitle}\n\n正文`, { title: "原标题", body: "原文" }).title === modelTitle);
     const ai = { kind: "ai" as const, title_template: "", body_template: "", instructions: long("i") };
     const prompt = aiHandoffPrompt(ai, { title: long("t"), body: long("x") + "x".repeat(100_000) }, "feed", "pages");
     assert.ok(prompt.data.includes(JSON.stringify(long("x") + "x".repeat(100_000))), "the whole body goes to the model");

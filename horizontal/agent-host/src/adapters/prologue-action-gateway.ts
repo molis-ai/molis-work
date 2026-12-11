@@ -12,7 +12,7 @@ import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-co
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
 import { presentToolReview, reviewField, reviewText, type ToolReviewField } from "../review-presentation.js";
-import type { AgentActionClient, AgentActionOffer, AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionOffer, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { runActionTool, type ActionToolExecution } from "./prologue-action-invocation.js";
 import { actionReads, mayRunDirect, scenarioDescription, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
@@ -235,7 +235,7 @@ function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?
   return async call => {
     try { return await runActionTool(call, runSignal, execution => run(call.args as Record<string, unknown>, execution, randomUUID(), call.callId)); }
     catch (error) {
-      if (error instanceof ActionError) throw createPrologueError("HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
+      if (error instanceof ActionError) throw createPrologueError(["assistant.action_revoked", "actions.missing"].includes(error.code) ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", `${error.code}: ${error.message}`);
       throw error;
     } finally { reviews?.release(call.callId); }
   };
@@ -684,7 +684,7 @@ const refusal = (code: string, message: string) => `${code}: ${message}`;
  * or asked for through the wrong tool. Null when it may proceed (a change then still waits for the person). Each reason
  * starts with its platform code (`<code>: `), which the runtime carries in its refusal and the step records as its own.
  */
-export async function gatewayProblem(gateway: Gateway, toolName: string, input: unknown, known?: Set<string>, offered?: Set<string>, review?: { calls: PrologueActionReviews; origin?: EffectOrigin }): Promise<string | null> {
+export async function gatewayProblem(gateway: Gateway, toolName: string, input: unknown, known?: Set<string>, offered?: Set<string>, review?: { calls: PrologueActionReviews; origin?: EffectOrigin }, report?: (reason: AgentToolActivity["failure_reason"] | null) => void): Promise<string | null> {
   if (toolName !== GATEWAY_TOOLS.read && !isGatewayChange(toolName)) return null;
   if (isGatewayChange(toolName) && !gateway.operate) return refusal("actions.forbidden", "This role may only read.");
   let parsed: CapabilityArgs;
@@ -693,9 +693,9 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   }
   const views = await gateway.client.discover();
   const view = views.find(row => row.capability_id === parsed.capability_id && row.provider.provider_id === parsed.provider_id);
-  if (!view || !view.action.audiences.includes("agent")) { const gone = notOffered(views, parsed, offered ?? new Set()); return refusal(gone.code, gone.message); }
+  if (!view || !view.action.audiences.includes("agent")) { report?.("unavailable"); const gone = notOffered(views, parsed, offered ?? new Set()); return refusal(gone.code, gone.message); }
   known?.add(view.capability_id); offered?.add(offeredKey(view));
-  if (!view.availability.available) return refusal(view.availability.code, `${view.availability.reason}; nothing was done.`);
+  if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${view.availability.reason}; nothing was done.`); }
   gateway.declare?.(view);
   const reads = actionReads(view);
   if (isGatewayChange(toolName) && reads) return refusal("actions.gateway_mismatch", `This capability only reads; call it with ${GATEWAY_TOOLS.read}.`);
@@ -708,6 +708,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     else await gateway.client.check?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, parsed));
   }
   catch (error) {
+    if (error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
     // What arrived, briefly, so the next attempt corrects the shape instead of repeating it.
     const excerpt = JSON.stringify(sent)?.slice(0, 160) ?? "undefined";

@@ -107,6 +107,7 @@ function walk(root: unknown, accept: (value: Record<string, unknown>) => unknown
 interface MaterialXiaohongshuPayload { id: string; title?: string; body?: string; tags: string[]; images: string[]; kind: "image" | "video" }
 export function parseMaterialXiaohongshu(html: string, expectedID: string): MaterialXiaohongshuPayload {
   const root = materialSourceEmbeddedJSON(html, "__INITIAL_STATE__");
+  // Xiaohongshu sometimes returns only a login/challenge page. Both outcomes refuse extraction.
   if (!root) throw (/登录|login|captcha|验证/iu.test(html) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)("小红书公开页没有可读内容；原链接保留，可以粘贴文字、上传文件或重试");
   const rootObject = object(root); let chosen: Record<string, unknown> | undefined;
   for (const container of [object(rootObject.note).noteDetailMap, rootObject.noteDetailMap]) {

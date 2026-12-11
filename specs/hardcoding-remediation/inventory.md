@@ -95,7 +95,7 @@
 | 36 | `modules/shelf/src/job-registry.ts:20` | 材料关联的作业在跑就一律拒绝隐藏或删除，尚未通过三问准入 | 显式拒绝，连只想把材料收起来也被挡；分别核对隐藏和删除的依据，按结果决定保留、收窄或去掉限制 | 置物架 | 待做 |
 | 37 | `apps/workbench/src/scripts/client/plugin-workbench.ts:51`、`plugins/native/coding/src/home-background.ts:90` | 读插件更新、待审批列表失败都返回空列表 | 静默显示成没有更新或待审批；区分读取失败与确实为空，提示可重试 | 工作台 / 编码插件 | 待做 |
 | 38 | `packages/contracts/src/services/agent-definitions.ts`、`apps/local-host/src/agent-definitions/`、`horizontal/agent-host/src/adapters/prologue-role-materials.ts` | 本人改写的角色提示词原限 20,000 字 | 全文保存、导入与同步；超过单轮预算时按需读取原文 | 决定 91 后续 | 已合（本工作树） |
-| 39 | `packages/contracts/src/platform/composer.ts`、`apps/workbench/src/browser/plugin-frame/composer-source-picker.ts` | 来源搜索词限 200 字 | 保留 S-composer-source-call，超限显示提示，原词可以修改后重试 | 决定 91 后续 | 已合（本工作树） |
+| 39 | `packages/contracts/src/platform/composer.ts`、`apps/workbench/src/browser/plugin-frame/composer-source-picker.ts` | 来源搜索词限 200 字 | 按 #2951 的最终裁定发送全文；来源、草稿隔离与结果条数仍由 S-composer-source-call 校验 | 决定 91 后续 | 已合（本工作树） |
 | 40 | `packages/contracts/src/services/agent-interaction.ts`、`packages/plugin-sdk/src/question-rules.ts`、Prologue 内建 `ask-user` | 模型原可指定文本回答上限 | Molis 题型、卡片及 Coding 已移除该字段，开题时丢弃模型声明的字数；固定 SDK 仍在工具 schema 中列出它 | 决定 91 后续 | 部分完成（待 SDK 工具合同） |
 | 41 | `modules/local-collab/src/identity.ts`、`src/im/writes.ts`、`apps/workbench/src/discussion-unified.ts` | 姓名 40、群名 80、话题 120、分享说明 12,000 | 四项服务端长度拒绝已移除；姓名和话题控件限长，当前项目群自动建立，回复一键分享，没有群名或说明输入框 | 决定 91 后续 | 部分完成（两项无现有控件） |
 | 42 | `horizontal/memory/src/policy.ts:34`、`horizontal/memory/src/service.ts:172` | 候选记忆保留 14 天（MEM-21），自动记忆闲置 90 天后停用，两处缺 R8 注释 | 维护时容易把产品约定当成任意阈值；在两处常量旁注明各自的依据和适用范围 | R8（记忆） | 待做 |

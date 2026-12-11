@@ -111,7 +111,7 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       const code = (error as { code?: unknown } | undefined)?.code;
       const message = error instanceof Error ? error.message : String(error);
       // The round it waited in may still be closing: try again shortly rather than give up.
-      if (code === "agent.session_busy" || code === "coding.session_busy" || /still running|session_busy/i.test(message)) return "later";
+      if (code === "agent.session_busy" || code === "coding.session_busy") return "later";
       if (refused(error, control.signal)) return "refused";
       return holdChecked(control, view.wait.wait_id, JSON.stringify({ key: "coding.wait.auto-start-failed", reason: message }));
     } finally { deps.busy.delete(found.session_id); }

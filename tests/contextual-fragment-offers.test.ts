@@ -22,17 +22,17 @@ const fragment = (over: Partial<FragmentOffersInput["fragment"]>, request_id: st
   object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, granularity: "range",
   targets: [{ kind: "text_range", role: "paragraph", text: "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。" }], ...over } });
 
-test("a plan becomes steps by clause; several selected parts become one step each", () => {
-  assert.deepEqual(planSteps(fragment({}, "r")), ["下周三前完成新手引导改版", "周五发给二十个老用户试用并收集反馈"]);
+test("each structured selection is a complete candidate step, without guessing boundaries from punctuation", () => {
+  assert.deepEqual(planSteps(fragment({}, "r")), ["下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。"]);
   assert.deepEqual(planSteps(fragment({ granularity: "blocks", targets: [{ kind: "text_range", text: "1. 访谈五位用户" }, { kind: "text_range", text: "2. 整理结论；" }] }, "r")),
-    ["访谈五位用户", "整理结论"]);
+    ["1. 访谈五位用户", "2. 整理结论；"]);
   assert.deepEqual(planSteps(fragment({ targets: [{ kind: "text_range", text: "2026 年完成迁移" }] }, "r")), ["2026 年完成迁移"]);
 });
 
-test("BP goals short steps kept: a step shorter than four characters is a step, only empty clauses are dropped", () => {
+test("short selections keep their list markers and punctuation, and only empty targets are dropped", () => {
   assert.deepEqual(planSteps(fragment({ granularity: "blocks", targets: [{ kind: "text_range", text: "1. 买菜" }, { kind: "text_range", text: "2. 洗碗；" }] }, "r")),
-    ["买菜", "洗碗"]);
-  assert.deepEqual(planSteps(fragment({ targets: [{ kind: "text_range", text: "买菜；；洗碗。" }] }, "r")), ["买菜", "洗碗"]);
+    ["1. 买菜", "2. 洗碗；"]);
+  assert.deepEqual(planSteps(fragment({ targets: [{ kind: "text_range", text: "买菜；；洗碗。" }] }, "r")), ["买菜；；洗碗。"]);
 });
 
 test("W4-2-07: 拆成目标步骤 is declared by goals.tree.submit as a proposal; the fragment choices keep only progress, and the same query still prepares the proposal", () => {
@@ -77,11 +77,11 @@ test("Goals fragment offers: prepared inputs run through the real actions and do
     const breakdown = { source: { capability_id: "goals.fragment.offers" } };
     const offered = await invoke<{ offers: FragmentActionOffer[] }>(breakdown.source, fragment({ belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: parent, title: "提升新用户留存" } }, "req-breakdown"));
     const plan = offered.offers.find(offer => offer.offer_id === "breakdown")!;
-    assert.match(plan.summary!, /新建 2 个步骤，放在「提升新用户留存」下/);
+    assert.match(plan.summary!, /新建 1 个步骤，放在「提升新用户留存」下/);
     const before = await host.withProject(ref, runtime => boardSnapshot(runtime.store, project.project_id));
     const submitted = await invoke<{ proposal: { proposal_id: string; items: unknown[]; root_goal_id: string | null }; replayed: boolean }>(plan.action, plan.input);
     assert.equal(submitted.proposal.root_goal_id, parent);
-    assert.equal(submitted.proposal.items.length, 4, "two steps and their part_of relations");
+    assert.equal(submitted.proposal.items.length, 2, "one intact selection and its part_of relation");
     const again = await invoke<{ replayed: boolean }>(plan.action, plan.input);
     assert.equal(again.replayed, true, "the same request submits once");
     // Another plan in the same project is its own proposal: its items are named by its own request, not step-1 again.

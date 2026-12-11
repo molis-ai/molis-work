@@ -176,9 +176,9 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
       { turn_id: "t2", kind: "assistant", text: "已经全部完成并通过！", at: null },
     ],
     activity: [
-      { call_id: "c1", name: "run-command", target: "pnpm test", state: "completed", summary: "", at: null, output: "exit 0\nok" },
+      { call_id: "c1", name: "run-command", target: "pnpm test", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nok" },
       { call_id: "c2", name: "edit", target: "src/export.ts", state: "completed", summary: "", at: null },
-      { call_id: "c3", name: "run-command", target: "pnpm lint", state: "completed", summary: "", at: null, output: "exit 1\nerror" },
+      { call_id: "c3", name: "run-command", target: "pnpm lint", state: "completed", summary: "", at: null, command_end: 1, output: "exit 1\nerror" },
       { call_id: "c4", name: "start-command", target: "pnpm dev", state: "completed", summary: "", at: null, output: "started pid 99" },
     ],
     step_board: {
@@ -217,8 +217,8 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
       started_at: "2026-11-14T10:00:00.000Z",
       ended_at: "2026-11-14T10:00:12.000Z",
       activity: [
-        { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", output: "exit 1\nbaseline red" },
-        { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", output: "exit 0\npass" },
+        { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" },
+        { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" },
         { call_id: "c2", name: "edit", target: "src/app.ts", state: "completed" },
       ],
       turn_changes: [{ turn: 1, sequence: 1, files: [{ path: "src/app.ts", byte_length: 42, digest: "d1", checkpoint_id: "cp-1" }] }],
@@ -436,7 +436,7 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     assert.match(gatewayReadHtml, /已接着读/, "gateway read-capability matching subject id marks continued read");
   });
 
-  // start-command with exit 0 / exit 1 in output is classified accurately in codingHistoryDigest, while no exit line stays unknown.
+  // A verified start-command receipt classifies the digest; display output alone stays unknown.
   const sampleRun: AgentRunView = {
     ref: { session_id: "s-audit", run_id: "r-audit" },
     phase: "stopped",
@@ -446,9 +446,9 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     awaiting_input: [],
     turns: [{ turn_id: "t1", kind: "user", text: "验证历史摘要与断点续接", at: null }],
     activity: [
-      { call_id: "sc-ok", name: "start-command", target: "pnpm build", state: "completed", summary: "", at: null, output: "exit 0\nbuilt" },
+      { call_id: "sc-ok", name: "start-command", target: "pnpm build", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nbuilt" },
       { call_id: "ed-1", name: "edit", target: "src/index.ts", state: "completed", summary: "", at: null },
-      { call_id: "sc-fail", name: "start-command", target: "pnpm typecheck", state: "completed", summary: "", at: null, output: "exit 1\nts error" },
+      { call_id: "sc-fail", name: "start-command", target: "pnpm typecheck", state: "completed", summary: "", at: null, command_end: 1, output: "exit 1\nts error" },
       { call_id: "sc-bg", name: "start-command", target: "pnpm preview", state: "completed", summary: "", at: null, output: "started pid 42" },
     ],
     step_board: {

@@ -49,7 +49,11 @@ export class WebServiceProcess {
       authority.current();
     }
     if (bootstrap.code !== 0) {
-      if (!/already loaded|service already loaded|Input\/output error/i.test(bootstrap.stderr)) throw commandError("启动", bootstrap);
+      // launchctl also reports already-loaded jobs as EIO. Confirm the exact registered target before restarting it.
+      if (!/already loaded|Input\/output error/i.test(bootstrap.stderr)) throw commandError("启动", bootstrap);
+      const status = await this.environment.launchctl(["print", this.environment.serviceTarget()]);
+      authority.current();
+      if (status.code !== 0) throw commandError("启动", bootstrap);
       authority.effect();
       const kickstart = await this.environment.launchctl(["kickstart", "-k", this.environment.serviceTarget()]);
       authority.current();
@@ -64,6 +68,7 @@ export class WebServiceProcess {
     authority.effect();
     const result = await this.environment.launchctl(["bootout", this.environment.serviceTarget()]);
     authority.current();
+    // launchctl bootout shares its failure code with other errors. Only its missing-target response means already stopped.
     if (result.code !== 0 && !/could not find service|no such process/i.test(result.stderr)) {
       throw commandError("停止", result);
     }

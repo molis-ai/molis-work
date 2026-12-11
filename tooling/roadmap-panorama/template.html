@@ -378,9 +378,6 @@ const waitingExternal=i=>i.externalPrereqs?.some(r=>r.status!=='已合入' && r.
 const ACTIVE=new Set(['已认领','定样中','实施中','待评审']);
 const KIND={m:'可先开发，合入要等它',p:'只挡其中一部分',c:'核出缺口才等'};
 const byId=Object.fromEntries(D.batches.map(b=>[b.id,b]));
-D.batches.forEach(b=>{if(b.common)b.items.forEach(i=>{
-  if(i.prereq)i.prereq=i.prereq.replace(/共用本批(?:全部)?前置|本批前置|本专项共同前置/,()=>b.common);
-})});
 // 已移到别的批次或并入别处的交付项不用再做，按「无需处理」显示，不算对不上
 D.batches.forEach(b=>b.nodes.forEach(n=>{if(n.moved)n.items.forEach(k=>{b.items[k].moved=1})}));
 const stName=Object.fromEntries(STAGES.map(s=>[s[0],s[1]]));
@@ -754,7 +751,7 @@ function itemBody(i,free){
     p.append(el('b',null,r.contract+' · '+r.status),el('span',null,r.summary));
     out.push(p);
   }
-  if(i.prereq){const p=el('div','ib-n');p.append(el('b',null,'路线书前置'),el('span',null,i.prereq));out.push(p)}
+  if(i.prereq){const p=el('div','ib-n');p.append(el('b',null,'路线书前置'),el('span',null,[i.prereq,i.commonPrereq].filter(Boolean).join(' · ')));out.push(p)}
   if(i.d)out.push(el('p','ib-d',i.d));
   if(i.note){const n=el('div','ib-n');n.append(el('b',null,'进展依据'),el('span',null,i.note));out.push(n)}
   const f=el('div','ib-f'),pill=t=>f.append(el('span','pill',t));
@@ -791,7 +788,7 @@ function itemPop(b,i,tone,free){
   if(i.prereq||i.note||i.d||i.dependencyReview||i.externalPrereqs?.length){const c=el('div','pop-b');
     if(i.dependencyReview)c.append(el('div','pop-n',i.dependencyReview));
     for(const r of i.externalPrereqs||[])c.append(el('div','pop-l',r.contract+' · '+r.status),el('div','pop-n',r.summary));
-    if(i.prereq)c.append(el('div','pop-l','路线书前置'),el('div','pop-n',i.prereq));
+    if(i.prereq)c.append(el('div','pop-l','路线书前置'),el('div','pop-n',[i.prereq,i.commonPrereq].filter(Boolean).join(' · ')));
     if(i.note)c.append(el('div','pop-l','进展依据'),el('div','pop-n',i.note));
     if(i.d)c.append(el('div',i.prereq||i.note?'pop-d':'pop-d solo',i.d));
     out.push(c)}

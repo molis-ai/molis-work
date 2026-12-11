@@ -458,6 +458,7 @@ export class AgentHost implements AgentHostApi {
         locale,
         record => { recordMaterialInstructionUses.push(record); },
       );
+      if (rest.read_by_range) return [{ ...rest, text: resolved.body + "\n\n" + rest.text }];
       return instructionMaterials(rest, resolved.body);
     });
     const promptAuthority = { manifest: authority.manifest, project_prompts: authority.project_prompts,

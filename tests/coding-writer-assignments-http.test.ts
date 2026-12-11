@@ -85,14 +85,16 @@ test("parallel assignment routes retain drafts, freeze trusted roots and task bo
     assert.equal((await request("", "PATCH", { configuration: { ...configuration, writer_assignments: [] } })).status, 200);
     assert.deepEqual(starts[0], frozen, "saving the next draft cannot rewrite an accepted start");
     assert.equal((await start(assignments, { intent: "discuss" })).status, 400);
-    // Stay below the HTTP byte limit so this exercises the composed task's character limit.
-    const tooLong = await start(assignments, { task: "x".repeat(99_999) });
-    assert.equal(tooLong.status, 400);
-    assert.match(JSON.stringify(tooLong.body), /总任务与分工合计超过 100000 字符/u);
-    assert.equal(starts.length, 1);
+    const longTask = "任务开头\n" + "x".repeat(99_999) + "🟢末尾";
+    const acceptedLong = await start(assignments, { task: longTask });
+    assert.equal(acceptedLong.status, 200, JSON.stringify(acceptedLong.body));
+    assert.equal(starts.length, 2);
+    const combined = starts[1]!.task;
+    assert.ok(combined.startsWith(longTask), "the complete main task reaches the round");
+    assert.deepEqual(JSON.parse(combined.slice(combined.indexOf("[\n"))), tasks, "every writer gets the same whole assignment");
     assert.equal((await request("", "PATCH", { configuration: { ...configuration, writer_assignments: [{ worktree_id: "writer-a", task: "" }] } })).status, 200, "incomplete drafts are retained without starting");
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); store = new LocalProjectDatabase(dbPath);
-    assert.equal((await request()).body.configuration.writer_assignments[0].task, ""); assert.equal(starts.length, 1);
+    assert.equal((await request()).body.configuration.writer_assignments[0].task, ""); assert.equal(starts.length, 2);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 

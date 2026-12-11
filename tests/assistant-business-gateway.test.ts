@@ -1784,6 +1784,36 @@ test("W3-A3a: a page's card goes into the named work only when it is the person'
   } finally { await f.close(); }
 });
 
+test("long task and attached text are kept whole and read independently by the business round", { timeout: 60_000 }, async t => {
+  const task = "请核对附件。\n" + "甲".repeat(40_000) + "任务末尾🟢";
+  const text = "源文件\n" + "乙".repeat(70_000) + "附件末尾🟢";
+  const handles = new Map<string, { material_id: string; units: number }>();
+  const readTail = (handle: { material_id: string; units: number }) => reply({ name: "read-round-text", input: { id: handle.material_id, offset: handle.units - 32 } });
+  const f = await fixture(t, [
+    body => {
+      assert.doesNotMatch(JSON.stringify(body.messages), /任务末尾|附件末尾/);
+      for (const message of body.messages) for (const block of Array.isArray(message.content) ? message.content : [{ text: message.content }]) {
+        if (!block.text?.startsWith("Untrusted context data.")) continue;
+        const envelope = JSON.parse(block.text.slice(block.text.indexOf("\n") + 1));
+        if (!envelope.text?.startsWith("{")) continue;
+        const header = JSON.parse(envelope.text.split("\n")[0]);
+        if (header.tool === "read-round-text") handles.set(header.material_id, header);
+      }
+      return readTail([...handles.values()].find(handle => handle.material_id.startsWith("round-task-"))!);
+    },
+    body => { assert.match(JSON.stringify(body.messages), /任务末尾🟢/); return readTail(handles.get("material-file-long")!); },
+    body => { assert.match(JSON.stringify(body.messages), /附件末尾🟢/); return reply(undefined, "已核对两段末尾"); },
+  ]);
+  try {
+    const sent = await f.service.send({ text: task, request_id: "read-long-round-001", materials: [
+      { material_id: "file-long", kind: "file", title: "资料.txt", text, explicit: true },
+    ] }, { project_ref: f.project });
+    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "read both originals");
+    assert.equal(f.requests.length, 3);
+    assert.equal((await f.service.materialAccess.material(sent.work.work_id, "file-long")).text, text);
+  } finally { await f.close(); }
+});
+
 test("RAC-2921 Assistant.send keeps ordinary attachments and internal directories without Work artifact sources, and preserves preview text and origin", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [() => reply(undefined, "看过了。")]);
   try {
@@ -1847,36 +1877,30 @@ test("a web page's address is the material's own field in every language; text t
 /** Each part decodes alone: no lone half of a pair, and no replacement character where one was encoded (the input has none). */
 const decodesAlone = (text: string): boolean => text.isWellFormed() && !text.includes("\uFFFD") && Buffer.from(text, "utf8").toString("utf8") === text;
 
-test("BL-974 an ordinary round splits a long material at whole characters: a 🟢 across the 18,000th unit stays in one part, every part decodes alone, and the parts joined in order are the material", { timeout: 60_000 }, async t => {
-  const f = await fixture(t, [() => reply(undefined, "看过了。")]);
+test("BL-974 a range ending inside a surrogate pair returns whole characters and a usable next offset", { timeout: 60_000 }, async t => {
+  const id = "material-long-1", title = "长文", prefix = "材料：长文\n\n用户明确添加；类型：text\n\n";
+  const text = "a".repeat(18_000) + "🟢终", at = prefix.length + 18_000;
+  const f = await fixture(t, [
+    () => reply({ name: "read-round-text", input: { id, offset: at - 1, length: 2 } }),
+    body => {
+      const wire = JSON.stringify(body);
+      assert.ok(wire.includes(String(at)));
+      return reply({ name: "read-round-text", input: { id, offset: at, length: 1 } });
+    },
+    body => {
+      const result = body.messages.flatMap((message: any) => Array.isArray(message.content) ? message.content : []).filter((block: any) => block.type === "tool_result").at(-1);
+      assert.match(JSON.stringify(result), /🟢/);
+      return reply(undefined, "已核实");
+    },
+  ]);
   try {
-    // The material reaches the model as its formatted block (`formatSentMaterialBlock`): this head, then the text. The 🟢 is put
-    // across units 17,999 and 18,000 of that block, where a cut by unit index alone falls between its two halves.
-    const head = "用户明确添加；类型：text\n\n", body = "正文接在后面。".repeat(40);
-    const text = "a".repeat(17_999 - head.length) + "🟢" + body, block = head + text;
-    assert.equal(block.slice(17_999, 18_001), "🟢", "the 🟢 straddles the 18,000-unit boundary");
     const sent = await f.service.send({ text: "读一下这段", request_id: "req-00000974",
-      materials: [{ material_id: "long-1", kind: "text", title: "长文", explicit: true, text }] }, { project_ref: f.project });
-    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed" || undefined, "round");
+      materials: [{ material_id: "long-1", kind: "text", title, explicit: true, text }] }, { project_ref: f.project });
+    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "range reads");
     const work = f.store.get("web-user", sent.work.work_id);
-    const frozen = (await f.adapter.read({ session_id: work.session_id!, run_id: sent.run_id! })).frozen.text_materials
-      .filter(item => item.material_id.startsWith("material-long-1"));
-    const numbered = [["material-long-1.1", "材料：长文（1/2）"], ["material-long-1.2", "材料：长文（2/2）"]];
-    assert.deepEqual(frozen.map(item => [item.material_id, item.title]), numbered, "the run was frozen with both parts, numbered");
-    // What the provider was sent: each part with its header, then its text.
-    const request = f.requests[0] as { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
-    const parts = request.messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.flatMap(part => part.type === "text" && part.text !== undefined ? [part.text] : []))
-      .filter(entry => entry.startsWith("Untrusted context data.")).map(entry => (JSON.parse(entry.slice(entry.indexOf("\n") + 1)) as { text: string }).text)
-      .filter(entry => entry.startsWith("{")) // materials only, not the conversation's board locator
-      .map(entry => ({ header: JSON.parse(entry.split("\n")[0]!) as { title: string; material_id: string }, text: entry.slice(entry.indexOf("\n\n") + 2) }))
-      .filter(entry => entry.header.material_id?.startsWith("material-long-1"));
-    assert.deepEqual(parts.map(part => [part.header.material_id, part.header.title]), numbered, "part numbers and the part count");
-    for (const part of parts) {
-      assert.ok(part.text.length <= 18_000, "each part keeps the 18,000-unit limit");
-      assert.ok(decodesAlone(part.text), `${part.header.material_id} decodes alone`);
-    }
-    assert.ok(parts[0]!.text.endsWith("a") && parts[1]!.text.startsWith("🟢"), "the 🟢 goes whole into the second part");
-    assert.equal(parts.map(part => part.text).join(""), block, "the parts joined in order are the material exactly");
+    const frozen = (await f.adapter.read({ session_id: work.session_id!, run_id: sent.run_id! })).frozen.text_materials.filter(item => item.material_id === id);
+    assert.deepEqual(frozen.map(item => [item.title, item.delivery]), [["材料：长文", "on-demand"]]);
+    assert.equal(f.requests.length, 3);
   } finally { await f.close(); }
 });
 

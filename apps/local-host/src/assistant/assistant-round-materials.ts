@@ -22,7 +22,7 @@ import { formatExternalSessionObjectBackground, formatExternalSessionReferenceTe
 import { readPickedPiece } from "./assistant-send-materials.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { belongsElsewhere, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
-import { RELATION_WORDS, describeObjects } from "./assistant-present.js";
+import { describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { MATERIAL_PART_UNITS, chunked, roundTextMaterial } from "./assistant-material-parts.js";
@@ -163,7 +163,7 @@ export class AssistantRoundMaterials {
     const pictured = [...new Set(this.store.rounds(work.work_id).flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
     const situation = [words.text("time", { local, zone }), where,
       work.origin ? words.text("originPage", { page: work.origin.title ?? work.origin.surface }) : "",
-      pictured.length ? words.text("pictures", { titles: new Intl.ListFormat(words.language).format(pictured.slice(0, 5)) }) : "",
+      pictured.length ? words.text("pictures", { titles: new Intl.ListFormat(words.language).format(pictured.slice(0, 5).map(title => words.text("quotedTitle", { title }))) }) : "",
       knowledgeFact(this.ports, project, offered, words)].filter(Boolean).join("\n");
     const situationMaterial = roundTextMaterial("situation", words.text("situation"), situation);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
@@ -239,7 +239,7 @@ export class AssistantRoundMaterials {
     // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
     for (const object of objects.filter(item => item.relation === "session" && item.state !== "missing")) {
       const progress = await this.objectBackground(work, { kind: object.subject.kind, id: object.subject.id }, words);
-      if (progress) dynamic.push(...chunked({ title: `专业会话的进展：${object.title}` }, `session-${object.subject.id}`, progress));
+      if (progress) dynamic.push(...chunked({ title: words.text("sessionProgress", { title: object.title }) }, `session-${object.subject.id}`, progress));
     }
     const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, `${work.title}\n${this.starting.get(work.work_id) ?? ""}`);
     try {
@@ -347,7 +347,7 @@ export class AssistantRoundMaterials {
       return outcome === "missing" ? null : outcome;
     };
     const found = await read(object.kind, object.id);
-    if (isExternalSessionObject(object)) return formatExternalSessionObjectBackground(found);
+    if (isExternalSessionObject(object)) return formatExternalSessionObjectBackground(found, words);
     const context = found && belongsElsewhere(workPartition(work), found) ? null : found;
     if (!context) {
       const moved = await whereNow(work, actions, object);
@@ -356,10 +356,13 @@ export class AssistantRoundMaterials {
     const attached = (await Promise.all((context.attached_to ?? []).slice(0, 5).map(async item => (await read(item.kind, item.id))?.title ?? item.id)));
     const others = (await this.link.related(identity(work).project_id, { kind: object.kind, id: object.id })).filter(row => row.work_id !== work.work_id).slice(0, 5);
     const claimed = object.version === undefined ? null : String(object.version);
-    return [`${context.title}（${object.kind}，标识 ${object.id}），当前版本 ${context.revision}${claimed && claimed !== context.revision ? `（页面显示的是版本 ${claimed}）` : ""}。`,
-      attached.length ? `挂在：${attached.join("、")}` : "",
-      others.length ? `与它相关的其他工作：${others.map(row => `「${row.title}」（${RELATION_WORDS[row.relation]}，${row.state}）`).join("；")}` : "",
-      `正文${context.truncated ? "（节选，完整内容可用读取能力获取）" : ""}：\n${context.content}`].filter(Boolean).join("\n");
+    const list = new Intl.ListFormat(words.language);
+    const related = others.map(row => words.text("relatedWork", { title: row.title, relation: words.text(row.relation), state: row.state }));
+    return [words.text("objectVersion", { title: context.title, kind: object.kind, id: object.id, revision: context.revision,
+      pageVersion: claimed && claimed !== context.revision ? words.text("pageVersion", { revision: claimed }) : "" }),
+      attached.length ? words.text("attachedTo", { items: list.format(attached) }) : "",
+      related.length ? words.text("relatedWorks", { items: list.format(related) }) : "",
+      words.text(context.truncated ? "objectExcerpt" : "objectContent", { content: context.content })].filter(Boolean).join("\n");
   }
 
   /**
@@ -369,34 +372,40 @@ export class AssistantRoundMaterials {
    * Assistant's own search could not reach (the local person's clipboard) is carried only this way.
    */
   async readReferences(work: StoredWork, materials: AssistantMaterial[], locale?: string): Promise<AssistantMaterial[]> {
+    const words = contextWords(locale);
     let actions: PersonActions | null = null;
     try { actions = await this.ports.scopeActions?.(work) ?? null; } catch { actions = null; }
-    if (!actions) throw assistantErrors.unsupported("现在读不到引用的内容，请稍后再试或去掉引用");
+    if (!actions) throw assistantErrors.unsupported(words.text("referencesUnavailable"), undefined, { key: "workbench.assistant-reference.unavailable" });
     const views = await actions.discover().catch(() => [] as ActionView[]);
     const opener = views.find(view => view.capability_id === "search.open" && view.availability.available);
     const out: AssistantMaterial[] = [];
     for (const material of materials) {
       if (!material.reference || !material.object || "material" in material.reference || "subject" in material.reference) { out.push(material.reference && "subject" in material.reference ? await readPickedPiece(actions, views, { ...material, reference: material.reference }) : material); continue; }
-      if (!opener) throw assistantErrors.unsupported(`现在不能核对「${material.title}」，请稍后再试或去掉这个引用`);
+      const title = material.title;
+      if (!opener) throw assistantErrors.unsupported(words.text("referenceCannotCheck", { title }), undefined,
+        { key: "workbench.assistant-reference.cannot-check", args: { title } });
       const opened = await actions.invoke({ capability_id: opener.capability_id, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id })
         .catch((error: unknown) => ({ state: "unavailable" as const, reason: error instanceof Error ? error.message : String(error) })) as
         { state: "ok"; subject: { kind: string; id: string }; title: string; revision: string } | { state: "missing" | "unavailable"; reason: string };
       if (opened.state !== "ok") {
         const moved = opened.state === "missing" ? await whereNow(work, actions, material.object) : null;
         if (moved) {
-          const words = contextWords(locale);
-          throw assistantErrors.invalid(words.text("movedReference", { title: material.title, place: words.destination(moved.to) }));
+          throw assistantErrors.invalid(words.text("movedReference", { title, place: words.destination(moved.to) }), undefined,
+            moved.to.kind === "personal" ? { key: "workbench.assistant-reference.moved-personal", args: { title } }
+              : { key: "workbench.assistant-reference.moved-project", args: { title, project: moved.to.title } });
         }
-        throw assistantErrors.invalid(`引用的「${material.title}」${opened.state === "missing" ? "已不存在" : "现在读不到"}（${opened.reason}）；去掉它或重新选择后再发`);
+        const missing = opened.state === "missing";
+        throw assistantErrors.invalid(words.text(missing ? "referenceMissing" : "referenceUnavailable", { title, reason: opened.reason }), undefined,
+          { key: missing ? "workbench.assistant-reference.missing" : "workbench.assistant-reference.unreadable", args: { title } });
       }
       const subject = opened.subject;
       const owner = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
       const readOutcome = await this.readSubjectFromViews(actions, views, subject.kind, subject.id, owner);
       const context: ActionSubjectContext | null = readOutcome === "missing" ? null : readOutcome;
-      const where = material.source?.title ?? material.source?.plugin_id ?? "搜索";
-      const text = isExternalSessionObject(subject) ? formatExternalSessionReferenceText(context, material.text)
-        : context ? `用户用“@”引用的对象，已向${where}重新读取（版本 ${context.revision}${context.truncated ? "，正文为节选" : ""}）。\n${context.content}`
-        : `用户用“@”引用的对象。${where}没有提供正文读取，下面只是搜索结果里的摘要，不是全文：\n${material.text ?? "（没有摘要）"}`;
+      const source = material.source?.title ?? material.source?.plugin_id ?? words.text("searchSource");
+      const text = isExternalSessionObject(subject) ? formatExternalSessionReferenceText(context, material.text, words)
+        : context ? words.text(context.truncated ? "referenceExcerpt" : "referenceContent", { source, revision: context.revision, content: context.content })
+        : words.text("referenceSnippet", { source, snippet: material.text ?? words.text("noSnippet") });
       out.push({ ...material, title: opened.title || material.title, object: { kind: subject.kind, id: subject.id, version: context?.revision ?? opened.revision, title: opened.title || material.title }, text });
     }
     return out;

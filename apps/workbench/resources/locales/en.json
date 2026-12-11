@@ -9723,6 +9723,12 @@
     "workbench.blueprints.error.invalid-part-selection": "Check whether any selected items are duplicated or no longer in this draft.",
     "workbench.blueprints.error.change-target-mismatch": "You can only edit the proposed value for the same setting.",
     "workbench.blueprints.error.owner-not-in-preview": "You can only choose a setting owner listed in the preview.",
+    "workbench.assistant-reference.unavailable": "References are unavailable. Try again later or remove the references.",
+    "workbench.assistant-reference.cannot-check": "“{title}” cannot be checked now. Try again later or remove this reference.",
+    "workbench.assistant-reference.missing": "“{title}” no longer exists. Remove the reference or select it again.",
+    "workbench.assistant-reference.unreadable": "“{title}” cannot be read. Remove the reference or select it again.",
+    "workbench.assistant-reference.moved-personal": "“{title}” moved to your personal space. Remove the reference or continue there.",
+    "workbench.assistant-reference.moved-project": "“{title}” moved to project “{project}”. Remove the reference or continue there.",
     "workbench.brought-text.empty-role": "The selected role has no instructions. Add its instructions or remove the role and send again.",
     "workbench.brought-text.beginning-only": "{title} (beginning only)",
     "workbench.package-install-card.permission-count": {

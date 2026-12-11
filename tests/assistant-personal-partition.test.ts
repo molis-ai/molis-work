@@ -12,6 +12,7 @@ import type { AssistantMethod, AssistantSendResult, AssistantWorkView } from "@m
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { describeObjects } from "../apps/local-host/dist/assistant/assistant-present.js";
+import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { contextWords } from "../apps/local-host/dist/assistant/assistant-context-words.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
@@ -107,7 +108,7 @@ test("a plugin in the personal space finds the result of a Home work, while the 
   }
 });
 
-test("only the personal space or Home can answer a Home work's account question", async t => {
+test("Home accepts a personal work's account choice after another project is refused", async t => {
   const f = await serveHomeRuntime(t), other = await f.project("Atlas");
   const selected = withConnectorConnections(f.home, store => {
     store.createToken({ serviceId: "linear", displayName: "Team A", token: "fixture-a" });
@@ -164,23 +165,31 @@ test("Home lists the personal space's plugin roles, selected methods and capabil
 test("the round's situation and moved objects use the requested language for both kinds of destination", async t => {
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
+  const at = "2026-12-10T12:34:00.000Z";
   const service = new AssistantService(store, { personalSpace: async () => personal, pages: async () => [], timeZone: "UTC",
-    host: async () => { throw new Error("unexpected run"); }, authority: async () => { throw new Error("unexpected round"); } }, "web-user");
+    host: async () => { throw new Error("unexpected run"); }, authority: async () => { throw new Error("unexpected round"); } }, "web-user", () => new Date(at));
   t.after(() => { service.continuations.close(); db.close(); });
   const work = store.create({ actor_id: "web-user", title: "Draft", scope: personal.project_id, project_ref: personal, origin: { surface: "notes", title: "Notes" } });
-  for (const [locale, time, origin, place, project] of [
-    ["en", "The local time", "This work started on", "the personal space", "the project “Atlas”"],
-    ["ja", "現在の時刻", "ページから始まりました", "個人スペース", "プロジェクト「Atlas」"],
-    ["zh", "现在是", "页面发起", "个人空间", "项目「Atlas」"],
-  ] as const) {
+  const picture = "Sketch {title}, version B";
+  store.addRound(work.work_id, { run_id: "with-picture", started_at: at, text: "", context: null,
+    materials: [{ kind: "image", material_id: "image", title: picture, explicit: true }] });
+  for (const locale of ["en", "ja", "zh"] as const) {
+    const words = contextWords(locale);
     const round: { materials: Array<{ material_id: string; text: string }> } = await service["materials"].roundMaterials(work, [], null, [], [], false, true, locale);
     const situation = round.materials.find(material => material.material_id === "situation")!.text;
-    for (const expected of [time, origin, place, "Draft", "Notes", "scope=project", "scope=personal"]) assert.ok(situation.includes(expected), situation);
+    const expectedSituation = [
+      words.text("time", { local: formatDate(at, "datetime", locale, { time_zone: "UTC" }), zone: "UTC" }),
+      words.text("personalWork", { title: work.title }),
+      words.text("originPage", { page: "Notes" }),
+      words.text("pictures", { titles: words.text("quotedTitle", { title: picture }) }),
+    ];
+    assert.deepEqual(situation.split("\n"), expectedSituation);
+    for (const name of ["Draft", "Notes", picture, "scope=project", "scope=personal"]) assert.ok(situation.includes(name), situation);
     const objects = describeObjects((["personal", "project"] as const).map(kind => ({
       relation: "material", subject: { kind: "note", id: kind }, title: "Draft", state: "moved", moved_to: { kind, title: "Atlas" },
       recorded_at: work.created_at, recorded_revision: null, current_revision: null,
-    })), contextWords(locale));
-    for (const expected of [place, project]) assert.ok(objects.includes(expected), objects);
+    })), words);
+    for (const expected of [words.text("personalDestination"), words.text("projectDestination", { title: "Atlas" }), "Atlas", "Draft"]) assert.ok(objects.includes(expected), objects);
     if (locale === "en") assert.doesNotMatch(situation + objects, /\p{Script=Han}/u);
   }
 });

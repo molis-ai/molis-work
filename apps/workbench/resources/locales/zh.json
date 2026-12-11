@@ -8947,6 +8947,12 @@
     "workbench.blueprints.error.invalid-part-selection": "请检查所选内容是否有重复，或已不在当前草稿里",
     "workbench.blueprints.error.change-target-mismatch": "只能修改同一项设置的建议内容",
     "workbench.blueprints.error.owner-not-in-preview": "只能选择预览里列出的设置来源",
+    "workbench.assistant-reference.unavailable": "现在读不到引用的内容，请稍后再试或去掉引用",
+    "workbench.assistant-reference.cannot-check": "现在不能核对「{title}」，请稍后再试或去掉这个引用",
+    "workbench.assistant-reference.missing": "引用的「{title}」已不存在。请去掉引用或重新选择。",
+    "workbench.assistant-reference.unreadable": "引用的「{title}」现在读不到。请去掉引用或重新选择。",
+    "workbench.assistant-reference.moved-personal": "「{title}」已移到个人空间。请去掉引用，或在那里继续。",
+    "workbench.assistant-reference.moved-project": "「{title}」已移到项目「{project}」。请去掉引用，或在那里继续。",
     "workbench.brought-text.empty-role": "选中的角色没有正文。请补上角色内容，或移除这个角色后再发。",
     "workbench.brought-text.beginning-only": "{title}（只带了开头）",
     "workbench.package-install-card.permission-count": {

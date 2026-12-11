@@ -30,8 +30,6 @@ export function stateOf(phase: AgentRunView["phase"] | null | undefined, recover
 /** Titles of the capabilities a scope offered at its latest round start, to name them in the activity. */
 export type CapabilityTitles = Map<string, { title: string; provider: string }>;
 
-export const RELATION_WORDS: Record<AssistantWorkObject["relation"], string> = { origin: "起点", material: "材料", result: "产出", session: "专业会话" };
-
 /**
  * After the runtime compacts a long work, earlier replies reach the model labelled “[retained assistant …]” or
  * “[historical … run:…]”, and it sometimes opens its answer with them. They are the runtime's bookkeeping, not

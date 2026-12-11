@@ -5,16 +5,16 @@ import { parseSessionRow } from "./store.js";
 
 /** Runtime bindings are advisory. A native id seen at two local locations cannot identify either session. */
 const attribution = `
-  projects(id) AS (SELECT value FROM json_each($projects)),
+  catalog_project_ids(id) AS (SELECT value FROM json_each($projects)),
   bindings AS MATERIALIZED (
     SELECT value->>'stable_work_context_id' AS native_id, value->>'runtime_id' AS runtime_id,
       value->>'project_id' AS project_id, value->>'updated_at' AS updated_at, key AS ordinal
-    FROM json_each($bindings) WHERE value->>'project_id' IN projects
+    FROM json_each($bindings) WHERE value->>'project_id' IN catalog_project_ids
   ),
   attributed AS (
-    SELECT s.*, CASE WHEN a.decision = 'project' THEN (SELECT id FROM projects WHERE id = a.project_id)
+    SELECT s.*, CASE WHEN a.decision = 'project' THEN (SELECT id FROM catalog_project_ids WHERE id = a.project_id)
       WHEN a.decision = 'leave_unfiled' THEN NULL
-      WHEN d.derived_state = 'automatic' THEN (SELECT id FROM projects WHERE id = d.derived_project_id) END AS filed,
+      WHEN d.derived_state = 'automatic' THEN (SELECT id FROM catalog_project_ids WHERE id = d.derived_project_id) END AS filed,
       CASE WHEN COALESCE(a.decision, 'clear') = 'clear' AND COALESCE(d.derived_state, '') <> 'ambiguous'
         AND s.location_key GLOB 'local:*' THEN (
         SELECT b.project_id FROM bindings b WHERE b.native_id = s.native_id

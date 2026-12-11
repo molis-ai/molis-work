@@ -3,7 +3,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
-import { BUILTIN_PLUGIN_IDS } from "./plugin-registry.js";
+import { effectivePluginManifests, projectKeyOf } from "./effective-plugin-manifests.js";
 import { observeReviewSettlements } from "./review-settlement-events.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { bindLocalWebActions, bindWebEntryActions, localWebActionContext, type LocalWebActionClient, type LocalWebEntry } from "./local-web-actions.js";
@@ -17,6 +17,7 @@ import type { ResolvedWebBoardOptions } from "./web-types.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import type { ShelfRouteProjectPlugins } from "./shelf-part-http.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
+import type { ProjectPageRoute } from "./page-routes.js";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
 import { matchingActions } from "./local-host-types.js";
@@ -52,6 +53,7 @@ export interface ProjectRuntimeContext extends ProjectRequestContext {
   readonly webEntryActions: ReturnType<typeof bindWebEntryActions>;
   readonly pluginServices: ProjectPluginServices;
   readonly pluginPorts: ProjectPluginSurfacePorts;
+  readonly pageRoute: () => ProjectPageRoute | null;
   readonly readWebView: () => Promise<MolisWorkWebView>;
   readonly readArtifactDisplay: ReadArtifactDisplay;
 }
@@ -73,7 +75,10 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
       return [...new Set([...plugins, ...external, ...fixtures])];
     };
     // An explicitly served single-database fixture has no Catalog record; expose all registered project-scoped plugins.
-    if (!options.project) return { shown: withExternal(BUILTIN_PLUGIN_IDS) };
+    if (!options.project) {
+      const plugins = effectivePluginManifests(projectId, homeDirectory).filter(manifest => !isHostedPlatformPart(manifest.plugin_uuid));
+      return { shown: withExternal(plugins.map(projectKeyOf)) };
+    }
     // A versioned read needs the revision of exactly the membership it shows, so it reads on its own; the others share one reading (N44).
     if (versioned) return composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => {
       const { plugins, revision } = catalog.projectPluginMembershipWithRevision(projectId);
@@ -81,7 +86,11 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
     });
     // The protected page projection asks for the live membership even when a display read was cached inside the short window.
     const { plugins } = fresh
-      ? await composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => catalog.projectPluginMembership(projectId))
+      ? await composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => {
+        const membership = catalog.projectPluginMembership(projectId);
+        const disabled = new Set(catalog.disabledPartitionPlugins(projectId));
+        return { plugins: membership.plugins.filter(key => !disabled.has(key)) };
+      })
       : await observeProjectPluginMembership(composition, homeDirectory, projectId);
     return { shown: withExternal(plugins) };
   };

@@ -1,11 +1,11 @@
-import { builtinPluginByManifestId, builtinPluginByProjectKey, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { builtinPluginByProjectKey, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
-import { isPersonalScopePackage } from "./installed-release.js";
+import { partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { everyShippedPluginWithoutCatalog, pluginCatalogFor } from "./home-side.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import { cachedProjectReachablePlugins, pluginReachable, projectMembershipReach } from "./project-action-availability.js";
+import { cachedProjectReachablePlugins, pluginReachable } from "./project-action-availability.js";
 
 function enablementMap(reachable: ReadonlySet<string>): ReadonlyMap<string, boolean> {
   return new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.manifest.plugin_uuid, pluginReachable(entry, reachable)]));
@@ -56,7 +56,7 @@ export async function readPartitionPluginMembershipSet(
     if (!catalog.listPartitions().some(row => row.project_id === partitionId)) return null;
     const membership = catalog.projectPluginMembership(partitionId);
     const pluginId = (key: string) => builtinPluginByProjectKey(key)?.manifest.plugin_uuid ?? key;
-    const members = new Set([...membership.plugins, ...projectMembershipReach(membership)].map(pluginId));
+    const members = new Set(membership.plugins.map(pluginId));
     const disabled = new Set(catalog.disabledPartitionPlugins(partitionId).map(pluginId));
     return { members, disabled };
   }, everyWithoutCatalog);
@@ -109,31 +109,26 @@ export async function partitionPluginMembers(
   home: string,
   partitionId: string,
   entries: ReadonlyMap<string, Pick<PluginPlatformEntry, "definition">>,
-  declaredIds: ReadonlySet<string>,
+  fixtures: ReadonlySet<string>,
   everyWithoutCatalog = false,
 ): Promise<PartitionPluginMembers> {
   const read = await readPartitionPluginMembershipSet(home, partitionId, everyWithoutCatalog);
   const pluginIds = [...entries.keys()];
   if (read.state === "every") return { members: pluginIds, known: true };
   if (read.state === "unknown") {
-    return { members: pluginIds.filter(id => declaredIds.has(id) && !builtinPluginByManifestId(id)), known: false };
+    return { members: pluginIds.filter(id => fixtures.has(id)), known: false };
   }
   const { members: catalogMembers, disabled } = read.value;
   return {
-    members: pluginIds.filter(id => {
-      if (disabled.has(id)) return false;
-      if (builtinPluginByManifestId(id)) return catalogMembers.has(id);
-      if (declaredIds.has(id)) return true;
-      const entry = entries.get(id);
-      return catalogMembers.has(id) || (entry !== undefined && isPersonalScopePackage(entry.definition.manifest));
-    }),
+    members: pluginIds.filter(id => partitionReachesPlugin(id, entries.get(id)!.definition.manifest,
+      catalogMembers, disabled, fixtures.has(id))),
     known: true,
   };
 }
 
 /** Compare what the supervisor is expected to run on either side of the committed Catalog change. */
 export function changedProjectPluginEnablement(before: ProjectPluginMembership, after: ProjectPluginMembership): ReadonlyMap<string, boolean> {
-  const previous = projectMembershipReach(before), saved = projectMembershipReach(after);
+  const previous = new Set(before.plugins), saved = new Set(after.plugins);
   const changed = new Map<string, boolean>();
   for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
     const desired = pluginReachable(entry, saved);

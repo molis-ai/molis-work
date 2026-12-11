@@ -54,6 +54,10 @@ type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_
 export const hasStoredPackage = (record: { readonly package_digest?: string } | null | undefined): record is { readonly package_digest: string } =>
   typeof record?.package_digest === 'string' && record.package_digest.length > 0;
 
+/** R8, C-09: a withdrawn or quarantined installation cannot be reached through an old partition membership. */
+export const isAvailableInstallState = ({ state }: Pick<PluginInstanceRecord, 'state'>): boolean =>
+  state !== 'uninstalled' && state !== 'disabled' && state !== 'quarantined';
+
 /**
  * A personal Skill pack (user decision 2026-11-28, 「个人技能保留，自动带进每个项目」): a content package — Skills only, no code — that declares the
  * Home scope. It is installed once in the Home's install table and the platform makes it a member of every partition, later projects included.

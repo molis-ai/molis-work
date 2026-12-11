@@ -1,7 +1,7 @@
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { stageDataAction, stageDataInput } from "@molis-ai/molis-work-app-workbench";
-import { stageRequestParams, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
+import { stageRequestParams } from "@molis-ai/molis-work-plugin-sdk";
+import type { ProjectPageRoute } from "./page-routes.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { optionalPluginQuery } from "./web-view.js";
 
@@ -29,14 +29,8 @@ export async function declaredStageData(shown: readonly string[], bind: (action:
  * page route that plugin's own Manifest declares, by project plugin id. Another plugin's route, an unmatched path and a match with a refused
  * parameter give nothing; a parameter the stage does not name, or the route does not declare, is never here. No plugin is named.
  */
-export function declaredStageRequests(shown: readonly string[], match: DeclaredPageRouteMatch | null,
-  entries: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS): Record<string, Readonly<Record<string, string>>> {
-  const showing = new Set(shown);
-  const requests: Record<string, Readonly<Record<string, string>>> = {};
-  for (const entry of entries) {
-    const input = showing.has(entry.project_plugin_id) ? stageDataInput(entry.manifest) : undefined;
-    if (!input || !match || match.rejected || match.plugin_id !== entry.manifest.plugin_uuid) continue;
-    requests[entry.project_plugin_id] = stageRequestParams(input, match.params);
-  }
-  return requests;
+export function declaredStageRequests(shown: readonly string[], match: ProjectPageRoute | null): Record<string, Readonly<Record<string, string>>> {
+  if (!match || match.rejected || !shown.includes(match.project_plugin_id)) return {};
+  const input = stageDataInput(match.manifest);
+  return input ? { [match.project_plugin_id]: stageRequestParams(input, match.params) } : {};
 }

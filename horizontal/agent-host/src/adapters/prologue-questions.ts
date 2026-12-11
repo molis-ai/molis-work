@@ -3,8 +3,9 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { AgentQuestion, AgentQuestionProblem } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
-// Prologue clamps questionnaire settings to this L5 ceiling. The host imposes no smaller answer budget.
-export const QUESTIONNAIRE_ANSWER_LIMITS = { ...QUESTIONNAIRE_LIMITS, maxTextChars: 1_000_000, maxOtherChars: 1_000_000 };
+// Choice questions use the SDK ceiling for “other”. Text questions inherit the unlimited SDK default.
+export const QUESTIONNAIRE_OVERRIDES = { maxOtherChars: 1_000_000 };
+const answerLimits = { ...QUESTIONNAIRE_LIMITS, ...QUESTIONNAIRE_OVERRIDES };
 
 /** Discard model-supplied text limits before the SDK freezes the question. The person's answer never passes through this hook. */
 export const unconstrainedTextQuestions: HookHandler = context => {
@@ -57,8 +58,11 @@ export function projectQuestion(question: PendingQuestion): AgentQuestion {
 
 /** Every question the answer cannot be accepted for; the SDK's own rules, so what is shown here is what `answer` will decide. */
 export function answerProblems(questions: readonly PendingQuestion[], answers: QuestionnaireAnswer["answers"]): AgentQuestionProblem[] {
-  return validateQuestionnaireAnswer(questions, answers, QUESTIONNAIRE_ANSWER_LIMITS).map(problem => {
-    if (problem.reason === "too-long") throw agentErrors.material_too_large(uiText.text("workbench.agent-question-card.runtime-answer-capacity", { limit: QUESTIONNAIRE_ANSWER_LIMITS.maxTextChars }));
+  return validateQuestionnaireAnswer(questions, answers, answerLimits).map(problem => {
+    if (problem.reason === "too-long") {
+      const limit = questions.find(q => q.index === problem.question)?.maxLength ?? answerLimits.maxOtherChars;
+      throw agentErrors.material_too_large(uiText.text("workbench.agent-question-card.runtime-answer-capacity", { limit }));
+    }
     return { question: problem.question, ...(problem.id === undefined ? {} : { id: problem.id }), reason: problem.reason };
   });
 }

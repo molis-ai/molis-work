@@ -1,6 +1,12 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `8c2d293676`（2026-12-10，单次调用带工具交答案）
+## 当前包 · 官方 main `4d5cd8c768`（2026-12-10，ask-user 文本回答默认不限长）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,833,051 字节**，SHA-256 为 `18ab04ea85bcab2a91dcc170426bcdd312ba4223bac083942a8e85037cc0b2e5`。官方 main 提交 `4d5cd8c7685612664c1275f0f0c28b40b00e8403` 的树是 `6c2cb705f745e2daab2afe8436faa44b1fd51c9b`，直接父提交为 #246。[Prologue #247](https://github.com/molis-ai/molis-prologue/pull/247) 去掉了工具说明中的 2000 字上限。Work 采用 SDK 的文本题默认值，并在开题前丢弃模型给出的单题 `maxLength`。
+
+从三个独立的官方 `git archive` 离线构建。前两次使用上游锁定的 Node 24.14.0，第三次使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0。两次 `cmp -s` 确认三个包逐字节相同。[上游 Quality 运行 48727755161](https://github.com/molis-ai/molis-prologue/actions/runs/48727755161) 通过。来源表累计记录 179 个 Prologue 提交。换下的 #246 包可用 Git blob `7a71971180f9d4b900347ef003b36944afa5673c` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：official main 8c2d293677（2026-12-10，单次调用带工具交答案）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,832,836 字节**，SHA-256 为 `b3de8282a4677680e4ad2e4f52d2fa12b46eacb9302b8697030a951dc19125cb`。源码取自官方 main 提交 `8c2d29367760b31708682413b6dcdaffba5e6541`，树为 `a96ba815878018e88b2a911f4ffb750e4d88947f`。用户 2026-12-10 确认先合上游、再换包（写死整改方案第 9 节 Q7，W0-1b）。相对 #244 多两个首父提交：[#245](https://github.com/molis-ai/molis-prologue/pull/245) · [#246](https://github.com/molis-ai/molis-prologue/pull/246)
 

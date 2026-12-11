@@ -73,6 +73,7 @@ export {
   type ResolvedModelSelection,
 } from "./model-configuration.js";
 export { fetchModelList, listProviderModels, modelListErrors, modelListRequest, readModelListPage, type ListedModel, type ModelListPage, type ModelListSend } from "./model-list.js";
+export { truncateForModel } from "./model-text.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
 export { subagentExecution } from "./subagent-authority.js";
 export { waitForSubagentChange } from "./subagent-wait.js";

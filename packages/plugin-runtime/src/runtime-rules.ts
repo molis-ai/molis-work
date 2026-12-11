@@ -42,10 +42,6 @@ export function selectedEntrypoint(manifest: PluginManifest, deployment: PluginD
   return entrypoint.entrypoint;
 }
 
-export function safeErrorMessage(error: unknown): string {
-  return error instanceof Error && error.message.trim() ? error.message : "数据无法读取";
-}
-
 /** Normal recovery never releases quarantine; only the explicit lifecycle operation admits that state. */
 export function assertRecoverableState(record: PluginInstanceRecord, releaseQuarantine: boolean): void {
   if (record.state !== (releaseQuarantine ? "quarantined" : "crashed")) {

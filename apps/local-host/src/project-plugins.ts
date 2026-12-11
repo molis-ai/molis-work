@@ -16,7 +16,7 @@ import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 import { afterTransaction } from "@molis-ai/molis-work-module-artifacts";
 import { hostLog } from "./host-log.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
-import { registeredNativePlugin } from "./native-plugin-release-artifact.js";
+import { registeredNativePlugin } from "./host-code-registration.js";
 import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { installationSwitchedOff, projectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";

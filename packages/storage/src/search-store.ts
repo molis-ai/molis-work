@@ -3,7 +3,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { prepareFtsStatement } from "./fts-statement.js";
 import { sqliteErrorName } from "./sqlite-connection.js";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
-import type { HomeStoreDeclaration } from "./home-stores.js";
 
 /**
  * The Home's rebuildable `search/search.db` and the text folding its full-text tables share (specs/archive/system-search §7). The
@@ -153,6 +152,3 @@ export function openSearchStoreDatabase(homeDirectory: string, what: string): Da
     return open();
   }
 }
-
-/** The search index in the Home's store registry (W4-11): its own `search_meta` version, rebuilt when it does not match. */
-export const TEXT_SEARCH_HOME_STORE: HomeStoreDeclaration = { path: TEXT_SEARCH_STORE };

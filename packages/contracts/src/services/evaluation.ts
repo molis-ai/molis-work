@@ -2,7 +2,6 @@ import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import { ALL_MODEL_API_FORMATS } from "../modules/model-providers.js";
 import {
   OBSERVATION_OUTCOMES,
@@ -37,13 +36,6 @@ import {
 } from "./evaluation-types.js";
 
 export * from "./evaluation-types.js";
-
-export const servicesEvaluationContract = {
-  contractId: "io.molis.work.service.evaluation.v1",
-  kind: "service",
-  maturity: "implemented",
-  ssot: "specs/observation-collection/evaluation-path-design.md",
-} as const satisfies ContractDescriptor;
 
 export const EVALUATION_PROVIDER_ID = "system.evaluation";
 

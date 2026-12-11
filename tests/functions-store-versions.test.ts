@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { mock, type TestContext } from "node:test";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { createFunctionsService, FUNCTIONS_HOME_STORE, judgmentConfigReplica, type TypeSafeProvider } from "@molis-ai/molis-work-module-judgment-rules";
+import { createFunctionsService, FUNCTIONS_HOME_TABLES, judgmentConfigReplica, type TypeSafeProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 
 const criteria = [{ key: "save", description: "Save the note" }, { key: "skip", description: "No change" }];
@@ -119,8 +119,8 @@ test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remo
   const homeB = await mkdtemp(join(tmpdir(), "functions-sync-b-"));
   const storeA = createFunctionsService({ home: homeA, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
   const storeB = createFunctionsService({ home: homeB, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
-  const dbA = new DatabaseSync(homeSqlitePath(homeA, FUNCTIONS_HOME_STORE.path));
-  const dbB = new DatabaseSync(homeSqlitePath(homeB, FUNCTIONS_HOME_STORE.path));
+  const dbA = new DatabaseSync(homeSqlitePath(homeA, FUNCTIONS_HOME_TABLES.block));
+  const dbB = new DatabaseSync(homeSqlitePath(homeB, FUNCTIONS_HOME_TABLES.block));
   t.after(async () => {
     dbA.close(); dbB.close(); storeA.close(); storeB.close();
     await rm(homeA, { recursive: true, force: true });

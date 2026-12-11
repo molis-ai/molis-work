@@ -67,6 +67,7 @@
 - **运行时能力矩阵新增 `session.message`（BL-371）**：`services/agent-host-runtime` 的 `AGENT_RUNTIME_CAPABILITIES` 加入 `session.message`，表示运行时能在自己的两个会话之间替人传信。Host 按适配器实际接上的 `messages.sendForPeople` 与 `messages.act` 报告：缺任何一个就报 `unsupported`，只收窄、不放宽。Coding 的委派在建会话之前先查这一项，查不到就回 `coding.runtime_unavailable`，不再先建会话、失败后再归档。
 - **Goals 的 `./contract` 不再转发 SDK 的 `array`/`nullable`（BL-goals-contract-forwards）**：这两个名字只是把 `arraySchema`/`nullableSchema` 换成 Goals 的名字再发布。Goals 内部改为直接从 `@molis-ai/molis-work-plugin-sdk` 引入；仓外没有调用方。`object` 保留：它是 Goals 自己的包装（把 SDK 构造器放宽成 `ActionSchema`，好配 Goals 手写的类型），和 `text`、`identifier`、`enumeration` 同类。
 - **`ContractDescriptor.schemaVersion` 删除（BL-contract-schema-version-readers）**：7 个 `contract.*` 描述符一并去掉这个字段；描述符只剩 `contractId`、`kind`、`maturity`、`ssot`。唯一真读它的是 Evaluation，用它当规则结果的 `rule_version`，现改读 `services/evaluation` 新增的 `EVALUATION_RULES_REVISION`（取值仍是 `1`）。公开 API 快照已在 `113-2` 退役，不需要重新生成。
+- **合同描述符与 `platform/package` 子路径删除（BL-docs-code-divergence-1211 D9）**：`ContractDescriptor`、`ContractMaturity` 与 `services/*` 的 6 个描述符（blueprints、evaluation、im、memory、sessions、surface-composition）没有生产读取方，连同只剩它们的 `./platform/package` 子路径一并删除；包的成熟度只认 `docs/SSOT-MATRIX.md`。`modules/projects` 的 `modulesProjectsContract` 改为普通常量 `PROJECTS_CONTRACT_ID`（同步拿它当项目目录的主人 id，取值不变）。
 
 ### 存储版本变更登记
 

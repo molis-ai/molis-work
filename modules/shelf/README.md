@@ -54,7 +54,7 @@ node scripts/run-tests.mjs tests/shelf-plugin.test.ts
 
 - 负责：个人置物架：材料副本、副本任务、Hash、提取结果组织与剪贴板历史。
 - 不负责：项目 Goal 事实、Artifact 版本、桌面轮盘与热键。
-- 公开入口：`@molis-ai/molis-work-module-shelf`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）与平台部件表面出口 `@molis-ai/molis-work-module-shelf/surface`（`src/surface/index.ts`，承接 `system.shelf` 的动作、提示词与 `/api/platform/shelf` 界面，由 Host 与 Workbench 装配）；合同入口 `@molis-ai/molis-work-contracts/platform/package`（包描述；Shelf 自己的合同是本包的 `@molis-ai/molis-work-module-shelf/contract`，`src/contract.ts`，PG-111 起由本包拥有，contracts 包里没有 Shelf 子路径）。
+- 公开入口：`@molis-ai/molis-work-module-shelf`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）与平台部件表面出口 `@molis-ai/molis-work-module-shelf/surface`（`src/surface/index.ts`，承接 `system.shelf` 的动作、提示词与 `/api/platform/shelf` 界面，由 Host 与 Workbench 装配）；合同入口 `@molis-ai/molis-work-contracts/platform/plugin`（Shelf 自己的合同是本包的 `@molis-ai/molis-work-module-shelf/contract`，`src/contract.ts`，PG-111 起由本包拥有，contracts 包里没有 Shelf 子路径）。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。方向：只依赖 contracts/modules、contracts/services 与 plugin-sdk（执行生命周期）；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 文字编辑通过 `writeCopy` 直接写入新的内容寻址版本文件（旧版本不可变字节保留于 `files/<item_id>/versions/<hash>/`）；`expected_content_hash` 为可选观察信息，单人本机保存不因旧指纹阻塞（决定 88 / P1-06），而存储/云同步原子 `compareAndSet` 争用仍由 `S-139` / `C-12` 守卫。原导入 hash 不因编辑改变。

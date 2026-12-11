@@ -47,8 +47,9 @@ interface ConversationGrant { readonly grantId: string; readonly scopeKey: Permi
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
 const isLocalAccess = (capability: string) => capability.startsWith("local:");
-/** Capabilities whose allow, once the person turns it off, stays an explicit deny: local file and network access, and a plugin's platform services. */
-const keptOff = (capability: string) => isLocalAccess(capability) || capability.startsWith(capabilities.service(""));
+/** Capabilities that keep an explicit off decision when their allow is withdrawn. */
+const keptOff = (capability: string) => isLocalAccess(capability) || capability.startsWith(capabilities.service(""))
+  || capability.startsWith(capabilities.action(""));
 /**
  * Capabilities whose stored record carries durable revocation/tombstone state (`S-work-delegations`, `S-77`):
  * direct `revoke()` transitions `allow` in-place to explicit `deny` with revoked metadata and NEVER hard-deletes an existing `deny` tombstone.
@@ -404,12 +405,13 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
     // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
     // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
-    if (keptOff(input.capability) || input.capability.startsWith(capabilities.action("")) || input.capability.startsWith("assistant:")
+    if (keptOff(input.capability) || input.capability.startsWith("assistant:")
       || input.capability === capabilities.operateBrowser || input.capability === capabilities.operateComputer) {
+      const hadDecision = Boolean(slot?.allow || slot?.deny);
       const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
       // Turning off a platform service, this computer's access, or an action/assistant policy that was allowed by default takes no stored
       // allow away, yet it is a revocation all the same (C-09): in-flight calls relying on it are told at once.
-      if (!slot?.allow && !slot?.deny && !isLocalAccess(input.capability)) revoking!.push(denied);
+      if (!hadDecision && !isLocalAccess(input.capability)) revoking!.push(denied);
     } else if (slot?.allow) remove(db, slot.allow);
   }
 
@@ -434,7 +436,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       return;
     }
     if (row.effect === "allow" && keptOff(row.capability)) {
-      store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+      applyToggleInTx(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, enabled: false });
     } else remove(db, row);
   }
 

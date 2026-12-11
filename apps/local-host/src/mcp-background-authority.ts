@@ -1,6 +1,6 @@
-import { PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, type PermissionRevokedEvent, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { assertMcpActionAuthority, captureMcpRevocationFence, clientSubjectKey, mcpGrantErrors, resolveMcpActionContext, type McpPermissionService, type McpRevocationFence } from "./mcp-client-calls.js";
+import { assertMcpActionAuthority, captureMcpRevocationFence, clientActionScope, clientSubjectKey, mcpActionGrantKey, mcpGrantErrors, resolveMcpActionContext, type McpPermissionService, type McpRevocationFence } from "./mcp-client-calls.js";
 
 type ActionGrantRow = Omit<ActionView, "availability">;
 type BackgroundPermissionService = McpPermissionService & Partial<Pick<UnifiedPermissionService, "onRevoked">>;
@@ -21,7 +21,6 @@ export function mcpBackgroundAuthority(
   return (references, additionalPermissions = []) => {
     caller.signal?.throwIfAborted();
     requireSynchronous(assertHost());
-    const pinned: readonly ActionReference[] = references.map(ref => Object.freeze({ ...ref }));
     const required = Object.freeze([...new Set(additionalPermissions)]);
     if (!required.every(permission => caller.permissions.includes(permission))) {
       throw mcpGrantErrors.permission_revoked("Cannot keep a permission that is not granted now");
@@ -29,6 +28,18 @@ export function mcpBackgroundAuthority(
     const controller = new AbortController();
     const initialService = permissions();
     const activeFence = fence ?? captureMcpRevocationFence(initialService);
+    // A retained call keeps the provider admitted at acceptance, even if a peer with the same capability becomes available later.
+    const pinned = references.map(ref => {
+      let providerId = ref.provider_id;
+      if (!providerId) {
+        const rows = catalog.filter(view => view.capability_id === ref.capability_id);
+        const matches = resolveMcpActionContext(caller, rows, initialService, activeFence).allowed_actions ?? [];
+        if (matches.length > 1) throw new ActionError("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id");
+        providerId = matches[0]?.provider_id;
+        if (!providerId) throw mcpGrantErrors.action_revoked("The action this background task relies on is unavailable");
+      }
+      return Object.freeze({ capability_id: ref.capability_id, provider_id: providerId });
+    });
     const clientSubject = clientSubjectKey(caller.actor_id);
     const projectScope = caller.project_id ? permissionScopeKey({ kind: "partition", partitionId: caller.project_id }) : undefined;
     let currentCatalog = catalog;
@@ -69,12 +80,17 @@ export function mcpBackgroundAuthority(
       if (event.capability === capability.clientUse && (event.scopeKey === "home" || event.scopeKey === projectScope)) {
         return mcpGrantErrors.permission_revoked("This client's access switch is off");
       }
-      if (event.capability.startsWith("action:")) {
-        const capId = event.capability.slice("action:".length);
-        if (pinned.some(reference => reference.capability_id === capId)) {
+      const revoked = currentCatalog.find(view => {
+        if (mcpActionGrantKey(view) !== event.capability) return false;
+        const scope = clientActionScope(view, caller);
+        return scope !== undefined && permissionScopeKey(scope) === event.scopeKey;
+      });
+      if (revoked) {
+        if (pinned.some(reference => reference.capability_id === revoked.capability_id
+          && reference.provider_id === revoked.provider.provider_id)) {
           return mcpGrantErrors.action_revoked("The action grant this background task relies on was revoked");
         }
-        if (required.length > 0 && currentCatalog.some(view => view.capability_id === capId && view.action.permissions.some(p => required.includes(p)))) {
+        if (revoked.action.permissions.some(permission => required.includes(permission))) {
           const permitted = resolveMcpActionContext(retained, currentCatalog, permissions(), activeFence).permissions;
           if (!required.every(permission => permitted.includes(permission))) {
             return mcpGrantErrors.permission_revoked("The grant this background task relies on was revoked");

@@ -17,12 +17,19 @@
 - 标「由 113 评审 r-d9091 / r-d8a7 线修」的 4 行由那两条线修，本清单不改，合入后在此注明 PR。
 - 「已跟踪」的 4 条（`prologue-confirmed-plan.ts:292` 进度正则 → 硬编码 B18；`memory/src/service.ts:1177` 0.85 自动合并、`:358` 关键词召回 → 硬编码 F1）不在本清单修。
 
-## 待用户裁定（不在本清单修，裁定后再补）
+## 用户裁定（2026-12-11）与要做的事
 
-1. 这些上限是物理上限（登记到 CQ §4 保留）还是业务上限（去掉）：置物架 `shelf.items.admit` 文字 2,000,000（`modules/shelf/src/contract.ts:95`，同 RIC ③）、Pages 正文 1,500,000 / Markdown 1,000,000（`plugins/native/pages/src/document.ts:84`）、Git 合并单文件 256 KiB / 整合 2 MiB / 单独解决 1 MiB（`plugins/native/git/src/action-definitions.ts:92` 等）、外部会话单文件 64 MiB（`horizontal/sessions/src/adapters/shared.ts:440`；另有 Gemini 超大文件误报 `version_unreadable` 的小缺陷）。
-2. 超出模型窗口时能否直接拒绝，还是必须作为按需材料交给模型：Todo 整理每次 180,000（`plugins/native/todo/src/organize-actions.ts:137`，同 RIC ①）、起草（`apps/local-host/src/drafting/draft-service.ts:108`，同 RIC ⑪）、导入知识库的文本文件超过 2 MiB 只存开头（`modules/artifacts/src/artifact-document-import.ts:221,279-280`）。
-3. 早先的设计是否按决定 90 改：Schedule 回复首行 `IMPORTANT: yes/no`（`plugins/native/schedule/src/reply.ts:6`，用户 2026-10-16 选定，见 `specs/ai-development-handbook/validation-plugins.md` B5）；Form 接收工作流交来的列表时去掉列表符转成问题、不留原文（`plugins/native/form/src/content-actions.ts:40`）。
-4. 两条记忆只差大小写、空格、换行或句末句号时，算「已记住」还是存成新版本（`horizontal/memory/src/duplicates.ts:34`）。
+1. 大内容上限逐项定：
+   - 置物架 `shelf.items.admit` 文字 2,000,000（`modules/shelf/src/contract.ts:95`）：**保留**，作为物理上限登记进 CQ §4（与剪贴板同一行），超出时说明原因。
+   - Pages 正文 1,500,000 / Markdown 1,000,000（`plugins/native/pages/src/document.ts:84`、`actions.ts:50,176`）：**保留**，登记进 CQ §4，超出时说明原因。
+   - Git 合并单文件 256 KiB / 整合 2 MiB / 单独解决 1 MiB（`plugins/native/git/src/action-definitions.ts:92`、`coding/src/routes-writers.ts:20`、`git/src/integration.ts:154,165`、`git/src/schemas.ts:19`、`git/src/operations.ts:331`）：**去掉**，大文件也能在页面里解决冲突（分段传输，不设字数上限）。
+   - 外部会话单文件 64 MiB（`horizontal/sessions/src/adapters/shared.ts:440`）：**保留**，登记进 CQ §4；超出时明确说「文件太大」，并修掉 Gemini 超大文件误报 `version_unreadable`。
+2. 超出模型窗口：**改成按需材料，不拒绝、不截**。Todo 整理（`plugins/native/todo/src/organize-actions.ts:137`）、起草（`apps/local-host/src/drafting/draft-service.ts:108`）都把放不下的全文作为按需材料交给模型；导入知识库的文本文件（`modules/artifacts/src/artifact-document-import.ts:221,279-280`）存全文。
+3. Schedule 与 Form：**都改成工具调用**，让模型调用工具给结构化结果，不再读模型文本。Schedule 的「是否重要」由模型调用工具给出（`plugins/native/schedule/src/reply.ts:6`），不再读首行 `IMPORTANT: yes/no`；Form 接收工作流交来的内容时，由模型调用工具给出问题（`plugins/native/form/src/content-actions.ts:40`），不再按列表符拆，交来的原文保留。
+4. 记忆去重：**存成新版本**。只差大小写、空格、换行或句末句号也按本人写的存；只有逐字相同才算已记住（`horizontal/memory/src/duplicates.ts:34`）。
+
+待裁定（修复中新发现）：
+- `apps/local-host/src/automation-recommender/scan.ts:135`：按决定 90 应交给模型判断「项目里已经有什么」，但 `specs/automation-recommender/spec.md` §7 规定交给模型的证据只限路径和声明的依赖，不含说明文件正文。
 
 ## 逐条记录
 
@@ -229,4 +236,4 @@ BL files: `FS` = `specs/backlog/BL-decision-90-91-final-sweep.md`, `RIC` = `spec
 
 | 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| BL-decision-90-91-codex-sweep | 见上：成立 72 条按四块修，待裁定 10 条等用户 | 2026-12-11 Codex 全仓复查 + 独立核实 | 整改 | 本 PR 分区修复中；裁定项等用户 | 无 | 高 | Codex |
+| BL-decision-90-91-codex-sweep | 见上：成立 72 条按四块修，10 条已裁定一并修 | 2026-12-11 Codex 全仓复查 + 独立核实 | 整改 | 本 PR 分区修复中；裁定已于 2026-12-11 给出，一并修 | 无 | 高 | Codex |

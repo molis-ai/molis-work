@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -96,7 +97,7 @@ type GoalsGoldenView = MolisWorkWebView & {
 };
 
 const baseView = JSON.parse(readFileSync(new URL("view.json", GOLDEN), "utf8")) as GoalsGoldenView;
-const view: GoalsGoldenView = { ...baseView, project: PROJECT, projects: [PROJECT], route_prefix: "/projects/golden", demo: false, shown_plugins: ["goals"], enabled_plugins: ["goals"] };
+const view: GoalsGoldenView = { ...baseView, project: PROJECT, projects: [PROJECT], route_prefix: "/projects/golden", demo: false, shown_plugins: [builtinPluginUuid("goals")], enabled_plugins: [builtinPluginUuid("goals")] };
 // The existing frozen view contains Chinese DTO labels. These English fields come from an independent production read of
 // the same seeded Goal states; all business values and every other fixture field stay in the original view.
 type ViewWords = Pick<GoalsGoldenView["goals"][number], "status_label" | "main_action_label" | "action_summary">;

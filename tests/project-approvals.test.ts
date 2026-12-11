@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ActionError, actionReachesAudience, type ActionCallContext, type ActionProvider, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -1329,7 +1330,7 @@ test("113 P3 决定 70 C-09 the shipped plugins' agreement is recorded only by a
   // C-09: the person turns one off. The sample entry records again (as making the sample again does) and it stays off.
   const off = recorded[0]!.capability;
   await service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: partitionId }, { scope, subjectKey, capability: off, enabled: false });
-  await recordProjectEnabledConsentAtHome(throwaway, partitionId, ["feed"]);
+  await recordProjectEnabledConsentAtHome(throwaway, partitionId, [builtinPluginUuid("feed")]);
   const fresh = createHostPermissions(throwaway, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
   closing.push(fresh.close);
   const now = await held(fresh.service);

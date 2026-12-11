@@ -61,7 +61,7 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
   await browser.waitFor("document.querySelector('[data-directories-list]').textContent.includes('coding-first-read')");
   await browser.click("[data-directories-list] [data-directory-row]:has([title$='/coding-first-read']) [data-act=set-default]");
   await browser.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-first-read')");
-  await browser.click('[data-plugin-strip] [data-plugin-id="coding"]');
+  await browser.click('[data-plugin-strip] [data-work-surface-open="coding"]');
   await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);
   await browser.waitFor(`document.querySelector('[data-work-surface="coding"]')?.dataset.uiClientState === 'ready'`);
   await evaluate(interceptRequests);

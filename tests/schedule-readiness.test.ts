@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SchedulePluginRouteTable, SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -106,7 +107,7 @@ function renderReadinessForm(): string {
   const words = registeredBuiltinText(scheduleManifest);
   assert.ok(words);
   const primitives: ScheduleUiModel["primitives"] = { escape: String, icon: name => `<i data-icon="${name}"></i>`, text: zh, formatDate: value => value };
-  const model = { route_prefix: "/projects/p1", shown_plugins: ["schedule"], data: { jobs: [], tasks: [] }, primitives };
+  const model = { route_prefix: "/projects/p1", shown_plugins: [builtinPluginUuid("schedule")], data: { jobs: [], tasks: [] }, primitives };
   return runWithLocale("zh", () => runWithRegisteredText(words, () => scheduleUiContribution.render({
     contribution_id: "io.molis.work.native.schedule.ui.v1", surface: "workbench", model,
   })));

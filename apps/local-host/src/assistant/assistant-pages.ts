@@ -1,15 +1,10 @@
 import { pluginTabTitles } from "@molis-ai/molis-work-app-workbench";
-import { ARTIFACTS_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "../plugin-registry.js";
-import { builtinMarketDirectory } from "../plugin-directory.js";
+import { effectivePageDirectory, builtinMarketDirectory } from "../plugin-directory.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
 
 /** The project's first page. It is a fixed entry of the workbench rail, not a plugin, so no project lists it. */
 const PROJECT_HOME_PAGE = "home";
-const RAIL_PAGES = new Set<string>([ARTIFACTS_PROJECT_PLUGIN_ID, ...PLATFORM_PLUGIN_REGISTRATIONS
-  .filter(({ manifest }) => manifest.ui.views?.some(view => view.slot === "navigator" || view.slot === "island"))
-  .map(({ project_plugin_id }) => project_plugin_id)]);
 
 /**
  * Attention rules use the page ids reported by the workbench rail (PG-036). A page is available when the plugin
@@ -19,8 +14,9 @@ export function installedPagesPort(withCatalog: LocalWebCatalogRunner, homeDirec
   return () => withCatalog({ homeDirectory }, catalog => {
     const pages = new Set<string>([PROJECT_HOME_PAGE]);
     for (const project of catalog.listPartitions()) {
-      for (const id of catalog.projectPluginMembership(project.project_id).plugins) {
-        if (RAIL_PAGES.has(id)) pages.add(id);
+      const members = new Set(catalog.projectPluginMembership(project.project_id).plugins);
+      for (const entry of effectivePageDirectory(project.project_id, homeDirectory)) {
+        if (members.has(entry.plugin_id) && entry.ui.views.some(view => view.slot === "navigator" || view.slot === "island")) pages.add(entry.id);
       }
     }
     return [...pages];

@@ -7,6 +7,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots, specEvidenceDirectory } from "./fixtures/review-evidence.js";
+import { until } from "./fixtures/workbench-audit-browser.js";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
@@ -26,7 +27,8 @@ const quickDatesModel = async (prompt: string) => {
 };
 
 for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, complete and undo, batch, detail editing, delete`, { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, quickDatesModel, undefined, undefined, { chrome });
+  // A5 / decision 70: this person works in a project with Todo enabled. All edits still use its real routes and store.
+  const browser = await openGoalBrowser(t, "user", undefined, quickDatesModel, undefined, undefined, { chrome, projectPlugins: ["todo"] });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const child = await pluginFrameBrowser(t, browser, "todo");
@@ -50,8 +52,8 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
   await browser.waitFor("document.body.dataset.desktopSurface === 'todo'");
   await waitFor("document.querySelector('[data-todo-loading]').hidden && !document.querySelector('[data-todo-empty]').hidden");
   assert.equal(await evaluate("document.querySelector('[data-todo-empty-title]').textContent"), "今天没有要处理的事");
@@ -149,10 +151,11 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await waitFor("document.querySelector('[data-todo-pop=date]').hidden && document.querySelector('[data-todo-prop-value=planned]').textContent.startsWith('明天')");
   assert.match(String(await evaluate("document.querySelector('[data-todo-facts]').textContent")), /明天 截止.*还有 1 天.*计划明天做/u);
   await type("[data-todo-field=notes]", "先确认方案版本");
+  const waiting = await until(() => byTitle("明天前给王总回电话"), item => item?.notes === "先确认方案版本", "The edited Todo note was not saved");
+  assert.ok(waiting);
   await waitFor("document.querySelector('[data-todo-save-status]').textContent === '已保存' && document.querySelector('[data-todo-state-name]').textContent === '等待他人'");
   await waitFor("document.querySelector('[data-todo-history]').textContent.includes('你改了') && document.querySelector('[data-todo-history-summary]').textContent.includes('最近：你改了')");
   assert.equal(await evaluate("document.querySelector('[data-todo-history-fold]').open"), false, "the history is one line until opened");
-  const waiting = byTitle("明天前给王总回电话")!;
   assert.equal(waiting.status, "waiting");
   assert.deepEqual([waiting.waiting?.who, waiting.waiting?.what], ["王总", "回电时间"]);
   assert.equal(waiting.notes, "先确认方案版本");
@@ -196,8 +199,8 @@ test("113-B2 Todo continues the list and history, and an Assistant edit reaches 
     });
   } finally { store.close(); }
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
   await click("[data-todo-view=all]");
   const row = `[data-todo-row="${id}"]`;
   await waitFor("!document.querySelector('[data-todo-more]').hidden");
@@ -247,18 +250,25 @@ test("Todo reminders and the project home: a due reminder shows once, later and 
 
   // Todo declares reminder events for Recent. Its overview card still requires a presentation declaration.
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await browser.waitFor("!!document.querySelector('[data-work-surface=home] [data-home-sources]')?.checkVisibility()");
-  assert.equal(await browser.evaluate("document.querySelector('[data-home-card=\"e09bb1cc-e709-492a-a1f8-b27ed89514c8\"]')"), null);
-  const recent = String(await browser.evaluate("[...document.querySelectorAll('[data-home-recent]')].map(row => row.textContent).join(' ')"));
-  assert.match(recent, /交报销单/);
-  assert.match(recent, /逾期的方案/);
-  const otherSections = await browser.evaluate("(() => { const home = document.querySelector('[data-work-surface=home]').cloneNode(true); home.querySelectorAll('[data-home-recent]').forEach(row => row.remove()); return home.textContent; })()");
-  assert.doesNotMatch(String(otherSections), /交报销单|逾期的方案/);
+  // Decision 88 / D8: Recent loads after the Home shell. Check the titles and their placement in the same render.
+  const home = await until(() => browser.evaluate<{ ids: string[]; recent: string; other: string; card: boolean } | null>(`(() => {
+    const surface = document.querySelector('[data-work-surface=home]')?.cloneNode(true);
+    if (!surface) return null;
+    const rows = [...surface.querySelectorAll('[data-home-recent]')];
+    const ids = rows.map(row => row.dataset.homeRecent), recent = rows.map(row => row.textContent).join(' ');
+    rows.forEach(row => row.remove());
+    return { ids, recent, other: surface.textContent, card: !!surface.querySelector('[data-home-card="e09bb1cc-e709-492a-a1f8-b27ed89514c8"]') };
+  })()`), snapshot => [dueId, overdueId].every(id => snapshot?.ids.some(key => key.includes(id))), "Home did not show the seeded Todo reminders");
+  assert.ok(home);
+  assert.equal(home.card, false);
+  assert.match(home.recent, /交报销单/);
+  assert.match(home.recent, /逾期的方案/);
+  assert.doesNotMatch(home.other, /交报销单|逾期的方案/);
   await screenshot("home");
 
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
   await waitFor("!document.querySelector('[data-todo-reminders]').hidden && document.querySelectorAll('[data-todo-reminder]').length === 2");
   assert.match(String(await evaluate("document.querySelector('[data-todo-reminders]').textContent")), /错过：/);
   await screenshot("reminders");
@@ -307,8 +317,8 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
   await waitFor("!document.querySelector('[data-todo-view=review]').hidden && document.querySelector('[data-todo-view=review]').textContent.includes('3')");
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-candidate]').length === 3");
@@ -357,8 +367,8 @@ test("390px: opening an organize result by id keeps that batch in view", { timeo
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 700, deviceScaleFactor: 1, mobile: true }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=todo]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-plugin-id=todo]");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=todo]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "todo") await browser.click("[data-plugin-strip] [data-work-surface-open=todo]");
   await waitFor("!document.querySelector('[data-todo-view=review]').hidden");
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-batch-review]').length === 5");

@@ -18,8 +18,8 @@ import {
   registerEvaluationReplayScenario,
   type LocalWebCatalogRunner,
 } from "@molis-ai/molis-work-app-local-host";
-import { PAGES_SUBJECT_KIND, pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { PAGES_SUBJECT_KIND, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
+import { todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { EVALUATION_RULES_REVISION } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
   STAND_IN_DUMMY_TOKEN,
@@ -77,10 +77,10 @@ async function createCatalogProjects(withCatalog: LocalWebCatalogRunner, home: s
     const main = await catalog.createProject({ display_name: "评测主项目", actor_id: LOCAL_PERSON_ACTOR_ID });
     const hold = await catalog.createProject({ display_name: "留存豁免对比项目", actor_id: LOCAL_PERSON_ACTOR_ID });
     const replay = await catalog.createProject({ display_name: "隔离回放项目", actor_id: LOCAL_PERSON_ACTOR_ID });
-    for (const pluginId of ["pages", "todo"] as const) {
+    for (const pluginId of [pagesManifest.plugin_uuid, todoManifest.plugin_uuid]) {
       catalog.addProjectPlugin({ project_id: main.project_id, plugin_id: pluginId, actor_id: LOCAL_PERSON_ACTOR_ID });
     }
-    catalog.addProjectPlugin({ project_id: replay.project_id, plugin_id: "todo", actor_id: LOCAL_PERSON_ACTOR_ID });
+    catalog.addProjectPlugin({ project_id: replay.project_id, plugin_id: todoManifest.plugin_uuid, actor_id: LOCAL_PERSON_ACTOR_ID });
     return {
       mainRef: molisWorkHostProjectReference({ projectId: main.project_id, databasePath: main.database_path }),
       holdRef: molisWorkHostProjectReference({ projectId: hold.project_id, databasePath: hold.database_path }),

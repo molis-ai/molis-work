@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -31,7 +32,7 @@ test("context handlers preserve a denied binding and hold the catalog open throu
   const withCatalog = localHost.configurePersonalPlanning(homeDirectory, withMolisWorkProjectCatalog);
   try {
     const project = await fixture.createProject({ display_name: "Scoped connection", actor_id: "user" });
-    fixture.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "user" });
+    fixture.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" });
     const host: MolisWorkRuntimeContextHost = { homeDirectory,
       runtimeContext: { runtime_id: "codex", stable_work_context_id: "host-session", host_declares_stable: true } };
     fixture.bindRuntimeContext({ context: host.runtimeContext, project_id: project.project_id, actor_id: "user" });

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -94,7 +95,7 @@ test("工作流程是分区插件（第 107 批起），排在左边栏，客户
   }
   // Edits to a workflow also change what search indexes for it.
   for (const id of ["workflows.create", "workflows.update", "workflows.delete"]) assert.ok(action(id).invalidates?.includes("search"), id);
-  const entry = withPageText("zh", ["workflows"], () => railEntries(["workflows"]).find((item) => item.id === "workflows"));
+  const entry = withPageText("zh", ["workflows"], () => railEntries([builtinPluginUuid("workflows")]).find((item) => item.surface === "workflows"));
   assert.equal(entry?.label, "工作流程");
   assert.equal(entry?.glyph, "workflow");
   assert.doesNotThrow(() => new Function("return " + WORKFLOWS_CLIENT_FACTORY_SCRIPT));
@@ -124,7 +125,7 @@ async function withProject(t: test.TestContext, run: (ctx: {
   const prompts: string[] = [];
   const served = await openTestHome(t, { catalogPolicy: false, host: {
     completeText: async (prompt) => { prompts.push(prompt); return modelReply(); } } });
-  const project = await served.createProject("Workflows route", ["feed", "inbox", "pages", "lingguang", "workflows"]);
+  const project = await served.createProject("Workflows route", ["feed", "inbox", "pages", "lingguang", "workflows"].map(builtinPluginUuid));
   const projectId = project.project_id;
   const db = new LocalProjectDatabase(project.database_path);
   const feed = createLocalFeedApplication(db.db);

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,7 +15,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 test("SYS-15-S7: new projects enable Schedule; settings stop its Runtime, preserve tasks and restore the same installation", { timeout: 60_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Schedule lifecycle");
   const withHostCatalog = f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
-  assert.ok(await withHostCatalog({ homeDirectory: f.home }, catalog => catalog.listProjectPlugins(project.project_id).includes("schedule")));
+  assert.ok(await withHostCatalog({ homeDirectory: f.home }, catalog => catalog.listProjectPlugins(project.project_id).includes(builtinPluginUuid("schedule"))));
   const caller = { actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const client = typedActionClient(f.host.actionClient(project.reference));
   const created = await client.invoke(caller, scheduleActions.createTask, { title: "Morning brief", instructions: "Summarize supplied facts", time: "08:30" });
@@ -25,8 +26,8 @@ test("SYS-15-S7: new projects enable Schedule; settings stop its Runtime, preser
   t.after(() => scheduleStorage.close());
   const jobs = createOwnScheduleJobs(scheduleStorage.db), job = jobs.get(created.task.job_id!)!;
   const change = async (method: string) => method === "DELETE"
-    ? f.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(f.web, project.project_id) })
-    : f.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(f.web, project.project_id) });
+    ? f.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(f.web, project.project_id) })
+    : f.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(f.web, project.project_id) });
   await change("DELETE");
   // Per-partition plugins stop their instance in this partition (leaving the Home install record "installed" so other partitions keep running) and clear this partition's due entries.
   assert.equal(records.get(before.install_id)!.state, "installed");

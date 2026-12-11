@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -102,7 +103,7 @@ export async function mainlineRig(t: TestContext, plugins: { notes: NotesPlugin;
   for (const name of names) {
     const project = await withCatalog({ homeDirectory: home }, async projects => {
       const created = await projects.createProject({ display_name: name, actor_id: "user" });
-      projects.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" });
+      projects.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" });
       return created;
     });
     references.set(name, molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }));

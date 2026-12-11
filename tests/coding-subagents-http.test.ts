@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -115,7 +116,7 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
     { provider_id: "fixture", model_id: "different-next-model" },
   ], `http://127.0.0.1:${address.port}`);
   const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
-  const project = await f.project("Coding budget recovery", ["coding"]);
+  const project = await f.project("Coding budget recovery", [builtinPluginUuid("coding")]);
   const directory = join(home, "budget-recovery");
   await mkdir(directory);
   await writeFile(join(directory, "note.txt"), "Fixture content remains unchanged.\n");

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError as ContractsError } from "@molis-ai/molis-work-contracts/platform/actions";
 import * as goalsPluginExports from "@molis-ai/molis-work-plugin-goals";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
@@ -185,9 +186,9 @@ test("灵光在岛上，不在侧栏轨；Manifest 声明 island 槽", () => {
   parsePluginManifest(lingguangManifest);
   // #901 (PRR-12) put the stage view first; a view is placed by its slot, not its position in the list.
   assert.equal(lingguangManifest.ui.views?.find((view) => view.view_id === "island")?.slot, "island");
-  const enabled = ["goals", "lingguang", "pages"] as const;
-  assert.equal(railEntries([...enabled]).some((entry) => entry.id === "lingguang"), false);
-  assert.deepEqual(islandEntries([...enabled]).map((entry) => entry.id), ["lingguang"]);
+  const enabled = ["goals", "lingguang", "pages"].map(builtinPluginUuid);
+  assert.equal(railEntries([...enabled]).some((entry) => entry.id === builtinPluginUuid("lingguang")), false);
+  assert.deepEqual(islandEntries([...enabled]).map((entry) => entry.surface), ["lingguang"]);
 });
 
 test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write", () => {
@@ -400,7 +401,7 @@ test("绑定项目的 MCP promote 走 Host Artifact 口", async t => {
       // The Home is served so that the project and the client's grants are made the way a person makes them, through the settings routes.
       const served = await serveTestHost(t, { home, host });
       // Batch 107 (做法 A): Pages is no longer a personal plugin, so a new project carries it only once it is added.
-      const project = await served.createProject("MCP Promote", ["pages"]);
+      const project = await served.createProject("MCP Promote", [builtinPluginUuid("pages")]);
       const databasePath = project.database_path;
       const caller = { actor_id: "runtime:codex", project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "runtime:codex" }, permissions: [] };
       const createName = molisWorkActionToolName(pagesActions.create), readName = molisWorkActionToolName(pagesActions.get), promoteName = molisWorkActionToolName(pagesActions.promote);

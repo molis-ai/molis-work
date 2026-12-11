@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ActionService } from '@molis-ai/molis-work-kernel';
@@ -42,7 +43,7 @@ test('passive owner reference checks see current facts and lose access with the 
 });
 
 test('a fresh Pages replica receives documents with Goals references on its first round', { timeout: 90_000 }, async t => {
-  const { owner, source, target } = await syncOwnerPair(t, ['goals', 'pages']);
+  const { owner, source, target } = await syncOwnerPair(t, ['goals', 'pages'].map(builtinPluginUuid));
   const client = (side: typeof source) => bindActionClient(side.actions(), () => ({
     ...person(['goals:read', 'goals:write', 'pages:read', 'pages:write'], side.project().project_id), actor_id: owner,
   }));
@@ -70,7 +71,7 @@ test('a fresh Pages replica receives documents with Goals references on its firs
 
 test('BCDR-01 rows synced into an installation that lists into search reach the next search on the receiving Home', { timeout: 90_000 }, async t => {
   // Lingguang declares its search refresh, so search trusts a listing until told: the sync round has to tell it.
-  const { owner, source, target } = await syncOwnerPair(t, ['lingguang']);
+  const { owner, source, target } = await syncOwnerPair(t, ['lingguang'].map(builtinPluginUuid));
   const client = (side: typeof source) => bindActionClient(side.actions(), () => ({
     ...person([...LINGGUANG_ACTION_PERMISSIONS, SEARCH_READ_PERMISSION], side.project().project_id), actor_id: owner,
   }));
@@ -97,7 +98,7 @@ test('BCDR-01 rows synced into an installation that lists into search reach the 
 });
 
 test('B2R-07 a sleeping member partition can read and retry its declared collection without starting the app', { timeout: 90_000 }, async t => {
-  const { target } = await syncOwnerPair(t, ['todo']);
+  const { target } = await syncOwnerPair(t, [builtinPluginUuid('todo')]);
   const project = target.project(), host = existingPartitionPluginHost(target.home)!;
   await target.host.closeProject(molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }));
   await host.assembly.stopPlugin(todoManifest.plugin_uuid, project.project_id);

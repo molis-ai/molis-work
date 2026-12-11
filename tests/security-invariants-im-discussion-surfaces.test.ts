@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -15,16 +16,17 @@ async function json<T>(response: Response, status = 200): Promise<T> {
 }
 
 test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the original message and require both current authorities", { timeout: 60_000 }, async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Discussion references", ["ppt"]), prefix = "/projects/" + project.project_id;
+  const f = await serveHomeRuntime(t), project = await f.project("Discussion references", [builtinPluginUuid("ppt")]), prefix = "/projects/" + project.project_id;
   const http = (...args: Parameters<typeof f.request>) => f.request(...args).catch(cause => {
     throw new Error("Transport refused " + (args[1]?.method ?? "GET") + " " + args[0], { cause });
   });
   const { projects: listedProjects } = await json<{ projects: Array<{ project_id: string; revision: string }> }>(await http("/api/settings/project-plugins"));
   const pluginsRevision = listedProjects.find(item => item.project_id === project.project_id)?.revision;
   assert.ok(pluginsRevision);
-  await json(await http(`/api/settings/projects/${project.project_id}/plugins`, { method: "POST", body: { plugin_id: "goals", expected_revision: pluginsRevision } }));
+  await json(await http(`/api/settings/projects/${project.project_id}/plugins`, { method: "POST", body: { plugin_id: builtinPluginUuid("goals"), expected_revision: pluginsRevision } }));
   assert.equal((await http(prefix + "/")).status, 200);
-  const names = Array.from({ length: 8 }, (_, index) => "Discussion object " + index);
+  // H13 removed the eight-object cap. Every reference still needs current authority and keeps its original position.
+  const names = Array.from({ length: 9 }, (_, index) => "Discussion object " + index);
   const subjects = [];
   for (const title of names) {
     const { goal } = await json<{ goal: { goal_id: string } }>(await http(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals",
@@ -51,7 +53,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const request = { client_id: randomUUID(), body: "", subjects };
   await json(await post(messages, request, owner.cookie, false), 403);
   await json(await post(messages, request, guest.cookie), 403);
-  await json(await post(messages, { ...request, subjects: [...subjects, subjects[0]] }), 400);
+  await json(await post(messages, { ...request, subjects: subjects[0] }), 400);
   await json(await post(messages, { ...request, subjects: [{ ...subjects[0], title: "forged" }] }), 400);
   await json(await post(messages, { ...request, subjects: [subjects[0], { kind: "goal", id: "not-readable" }] }), 404);
   assert.equal((db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n, 0, "invalid objects cannot leave a partially written message");
@@ -89,11 +91,11 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   await json(await post(surfaces, ask, guest.cookie), 403);
   const display = await json<SurfaceHomeDisplay>(await post(surfaces, ask));
   assert.deepEqual(display.groups[0]?.items.map(item => item.subject), subjects.slice(0, 6));
-  assert.equal(display.groups[0]?.overflow?.count, 2);
+  assert.equal(display.groups[0]?.overflow?.count, subjects.length - 6);
   assert.deepEqual(display.groups[1]?.items.map(item => item.subject), subjects);
   assert.deepEqual(display.groups[2]?.items.map(item => item.subject), [subjects[2]]);
   assert.deepEqual(display.groups[3]?.items.map(item => item.subject), [subjects[4], subjects[1]]);
-  assert.equal(display.display.rows.length, 8, "shared display fields are returned once per object in the whole batch");
+  assert.equal(display.display.rows.length, subjects.length, "shared display fields are returned once per object in the whole batch");
   assert.deepEqual(display.display.rows.map(row => row.read.state === "ok" && row.read.values?.title), names);
   const record = display.display.rows[0]!;
   const click = { views: [ask.views[0]], click: { owner_plugin_id: record.owner, target: { kind: "object", subject: record.subject, installation: record.installation } } };

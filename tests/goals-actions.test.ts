@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -28,7 +29,7 @@ const LAUNCHER_TIMEOUT = 120_000;
 
 test("Goals actions keep the runtime author; the management caller and the first-run door record the local person and refuse a supplied actor", async () => {
   const home = await mkdtemp(join(tmpdir(), "goals-actions-"));
-  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Goals", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
+  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Goals", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let blocked = false, creates = 0;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: (_caller, view) => {
@@ -107,7 +108,7 @@ async function openGoalsMcp(t: TestContext) {
     active = `after ${name}`; activeStarted = Date.now(); return result;
   };
   const home = await mkdtemp(join(tmpdir(), "goals-actions-mcp-"));
-  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "MCP Goals", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
+  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "MCP Goals", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const caller: ActionCallContext = { actor_id: "runtime:goals-actions", project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:goals-actions" }, permissions: [] };

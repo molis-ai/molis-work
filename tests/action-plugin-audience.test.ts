@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -25,7 +26,7 @@ const plugin: ActionCallContext = { actor_id: "plugin:studio.x", project_id: "p"
 
 test("generated plugins reach what agents reach, except what cannot be undone or opts out; others see no change", async () => {
   const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
-  service.registerProvider({ provider: { provider_id: "goals", title: "Goals", kind: "plugin", plugin_id: "goals" }, definitions,
+  service.registerProvider({ provider: { provider_id: "goals", title: "Goals", kind: "plugin", plugin_id: builtinPluginUuid("goals") }, definitions,
     handlers: definitions.map(definition => ({ capability_id: definition.capability_id, handle: () => ({ ok: definition.capability_id }) })) });
   assert.deepEqual(service.discover(plugin).map(view => view.capability_id).sort(), ["goals.list", "goals.note", "lingguang.capture"],
     "reads and reversible writes offered to agents, plus what is offered to plugins directly");

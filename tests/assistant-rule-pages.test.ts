@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -60,7 +61,7 @@ test("PG-036: a plugin installed in a project can have its page named by a rule;
   const { installed, addRule, install } = await setup(t);
   assert.ok(!(await installed()).includes("coding"), "the plugin is not installed in any project yet");
   await assert.rejects(addRule(quiet(["coding"])), /coding/);
-  await install("coding");
+  await install(builtinPluginUuid("coding"));
   const pages = await installed();
   assert.ok(pages.includes("coding") && pages.includes("schedule") && pages.includes("home"), "the project plugin, one the personal space shows and the project home are all there");
   const { rules } = await addRule(quiet(["coding", "schedule", "home"]));
@@ -99,16 +100,16 @@ test("PG-036: a page no installed plugin has is refused, over HTTP and as an act
 test("PG-036: the add action accepts an installed page and refuses one whose plugin is not installed", async t => {
   const { home, install } = await setup(t);
   await assert.rejects(addByAction(home, quiet(["feed"])), /feed/);
-  await install("feed");
+  await install(builtinPluginUuid("feed"));
   const added = await addByAction(home, quiet(["feed"]));
   assert.deepEqual(added.rules.map(rule => rule.surfaces), [["feed"]]);
 });
 
 test("PG-036: after the plugin is taken out of every project its page is refused; a rule that already names it can still be turned off", async t => {
   const { installed, addRule, install, remove } = await setup(t);
-  await install("coding");
+  await install(builtinPluginUuid("coding"));
   const { rules: [rule] } = await addRule(quiet(["coding"]));
-  await remove("coding");
+  await remove(builtinPluginUuid("coding"));
   assert.ok(!(await installed()).includes("coding"));
   await assert.rejects(addRule(quiet(["coding"])), /coding/);
   const { rules: off } = await addRule({ ...quiet(["coding"]), enabled: false }, rule!.rule_id);
@@ -118,12 +119,12 @@ test("PG-036: after the plugin is taken out of every project its page is refused
 
 test("PG-036: a plugin the person took out of every project and the personal space drops out of the pages a rule may name", async t => {
   const { installed, addRule, install, remove, addPersonal, removePersonal } = await setup(t);
-  await install("jelly");
-  await addPersonal("jelly");
+  await install(builtinPluginUuid("jelly"));
+  await addPersonal(builtinPluginUuid("jelly"));
   assert.ok((await installed()).includes("jelly"));
-  await remove("jelly");
+  await remove(builtinPluginUuid("jelly"));
   assert.ok((await installed()).includes("jelly"), "the personal space still shows it");
-  await removePersonal("jelly");
+  await removePersonal(builtinPluginUuid("jelly"));
   assert.ok(!(await installed()).includes("jelly"));
   await assert.rejects(addRule(quiet(["jelly"])), /jelly/);
 });

@@ -37,7 +37,7 @@ let settingsIcons: ReadonlyMap<string, PluginIconName> | undefined;
 function declaredSettingsIcons(): ReadonlyMap<string, PluginIconName> {
   if (settingsIcons) return settingsIcons;
   const known = new Set<string>(registeredIconNames());
-  settingsIcons = new Map(settingsEntries(builtinPluginDirectory().map((entry) => entry.id))
+  settingsIcons = new Map(settingsEntries(builtinPluginDirectory().map((entry) => entry.plugin_id))
     .flatMap((view) => view.icon && known.has(view.icon) ? [[view.contribution_id, view.icon as PluginIconName] as const] : []));
   return settingsIcons;
 }

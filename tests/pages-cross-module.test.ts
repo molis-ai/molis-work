@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,7 +20,7 @@ async function fixture(t: any, completeText: HostCompleteText | null = async () 
   const home = await mkdtemp(join(tmpdir(), "pages-cross-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "Pages", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   catalog.close();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText });

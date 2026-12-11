@@ -70,7 +70,7 @@ const SURFACES: Surface[] = [
   {
     id: "goal-frame",
     open: async ({ click, waitFor, openGoalFrame }) => {
-      await click('[data-plugin-strip] [data-plugin-id="goals"]');
+      await click('[data-plugin-strip] [data-work-surface-open="goals"]');
       await waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'", 15_000);
       await openGoalFrame('.tree-node[data-select-goal="CORE"]');
     },

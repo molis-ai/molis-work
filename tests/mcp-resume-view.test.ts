@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -73,7 +74,7 @@ test("context_resolve shows Goals' own pick as the focus and writes no Session",
   let host: ReturnType<typeof createMolisWorkLocalHost> | undefined;
   try {
     const project = await catalog.createProject({ display_name: "Host 焦点恢复", actor_id: "focus-user" });
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: "focus-user" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "focus-user" });
     store = new LocalProjectDatabase(project.database_path);
     let tick = Date.parse("2026-09-10T00:00:00.000Z");
     const app = new GoalProjectApplication(store, () => new Date(tick++));

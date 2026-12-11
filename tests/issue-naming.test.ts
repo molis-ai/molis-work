@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -213,7 +214,7 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   const answers: string[] = [], prompts: string[] = [];
   const f = await serveHomeRuntime(t, { completeText: async prompt => { prompts.push(JSON.stringify(prompt)); return answers.shift() ?? assert.fail("no scripted answer"); } });
   // Issues runs in the personal space it is added to (batch 108).
-  const space = await f.personal(["issues"]);
+  const space = await f.personal([builtinPluginUuid("issues")]);
   const call = async <T>(path: string, body?: unknown) => {
     const response = await f.request(`/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, body === undefined ? {} : { method: "POST", body });
     assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T;
@@ -234,7 +235,7 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   assert.deepEqual(list.items.map(item => [item.id, item.version]), [[draft_id, 1]], "only the named draft became a record");
 
   // A Home without a text model says so in a way the page can read, and the draft stays for a manual save.
-  const bare = await serveHomeRuntime(t, { completeText: null }), unnamed = crypto.randomUUID(), bareSpace = await bare.personal(["issues"]);
+  const bare = await serveHomeRuntime(t, { completeText: null }), unnamed = crypto.randomUUID(), bareSpace = await bare.personal([builtinPluginUuid("issues")]);
   const post = (path: string, body: unknown) => bare.request(`/projects/${bareSpace.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, { method: "POST", body });
   assert.equal((await post("prepare", { draft_id: unnamed, description: "点保存没反应" })).status, 200);
   const refused = await post("name-draft", { draft_id: unnamed });
@@ -246,7 +247,7 @@ test("B8 the Host rejects malformed naming replies and surrounding prose; both n
   const named = { status: "named", title: "Save stalls", type: "bug" };
   let reply = "";
   const f = await serveHomeRuntime(t, { completeText: async () => reply });
-  const space = await f.personal(["issues"]);
+  const space = await f.personal([builtinPluginUuid("issues")]);
   const post = (path: string, body: unknown) => f.request(`/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, { method: "POST", body });
   const draft_id = crypto.randomUUID(), description = " Save stalls\nwhen I edit a note. ";
   assert.ok((await post("prepare", { draft_id, description })).ok);

@@ -90,7 +90,7 @@ export interface ImRotateInviteInput extends ImMutation { token: string }
  * create the first reply in the same transaction; one is required without a source.
  * A source supplies itself and at most three preceding group messages as context.
  * Message POSTs accept quote_id only for an existing message in the same room.
- * A protected local project discussion can send up to eight object references
+ * A protected local project discussion can send ordered object references
  * with or without text. Duplicates keep their first position. Ordinary chat
  * responses, quotes and shares carry message identity, not object references
  * or display values. The workbench uses that identity to read current objects.

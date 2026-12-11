@@ -1,4 +1,5 @@
 import { personalSpace } from "./fixtures/assistant-partition.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Stage 3b-2a of specs/ai-input-receipts (§4.6, D34): from the Assistant, a supplement its round has not put in the context
 // is taken back, and a correction names the input it corrects; one sent after the round ended waits in the session. The
 // runtime's ledger is the only owner of these facts, so this runs the Assistant against the real Prologue runtime.
@@ -100,7 +101,7 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-written-")));
   await seedConfiguredModels(home, [{ provider_id: "local-only", model_id: "fixture-model" }], modelEndpoint);
   const f = await serveHomeRuntime(t, { homeDirectory: home });
-  const project = await f.project("Assistant page-written", ["todo"]);
+  const project = await f.project("Assistant page-written", [builtinPluginUuid("todo")]);
   const api = `/projects/${project.project_id}/api/assistant`;
 
   type WorkRow = { work_id: string; session_id?: string; state: string };

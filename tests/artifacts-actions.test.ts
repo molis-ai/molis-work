@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm, writeFile, realpath } from "node:fs/promises";
@@ -28,7 +29,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
   try {
     await withCatalog({ homeDirectory: home }, async catalog => {
       const project = await catalog.createProject({ display_name: "Artifact actions", actor_id: "owner" });
-      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "owner" });
+      catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "owner" });
       assert.throws(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "owner" }),
         (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found", "the platform has no project Plugin membership");
 
@@ -109,7 +110,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
         const shown = (await client.discover(person)).filter(row => isPages(row) && row.availability.available).map(row => row.capability_id);
         assert.throws(() => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "owner" }),
           (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");
-        catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "owner" });
+        catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "owner" });
         const without = await client.discover(person);
         assert.ok(without.filter(row => row.provider.provider_id === ARTIFACTS_PROVIDER_ID).every(row => row.availability.available), "every 成果库 action is still available");
         assert.deepEqual((await bound.invoke(a.read, { reference: exact })).selected, mcpRecord);
@@ -117,7 +118,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
         const left = without.filter(row => isPages(row) && shown.includes(row.capability_id));
         assert.ok(shown.length > 0 && left.every(row => !row.availability.available && row.availability.code === "actions.plugin_disabled"),
           "a plugin's own action in the same project is still refused: the plugin list gates plugins");
-        catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "owner" });
+        catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "owner" });
         assert.throws(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "owner" }),
           (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found", "the platform has no project Plugin membership");
       } finally {

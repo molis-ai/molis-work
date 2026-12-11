@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -161,7 +162,7 @@ test("the address bar opens web addresses, searches the rest and refuses other s
 test("real Host: the file tab lists and previews plugin files through the action directory; a new plugin joins by declaring and leaves when stopped", { timeout: 120_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "side-panel-files-"));
   const [a] = await withCatalog({ homeDirectory: home }, async catalog => [await catalog.createProject({ display_name: "侧栏项目", actor_id: "owner" })]);
-  await withCatalog({ homeDirectory: home }, catalog => { for (const plugin_id of ["pages", "lingguang"]) catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" }); });
+  await withCatalog({ homeDirectory: home }, catalog => { for (const plugin_id of ["pages", "lingguang"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" }); });
   const ref = molisWorkHostProjectReference({ databasePath: a.database_path, projectId: a.project_id });
   // A plugin nobody told the Host about but a test fixture (batch 109-3: fixtures run in each partition): its declarations alone put its files in the panel.
   const entries = defineFileEntriesAction("newcomer.files.entries", [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
@@ -227,7 +228,7 @@ test("real Host: the file tab lists and previews plugin files through the action
 
     // Hidden from this project, a plugin leaves the side panel as it leaves the page: no tab, no files; shown again, back.
     const membership = (hide: boolean) => withHostCatalog({ homeDirectory: home }, catalog => {
-      for (const plugin_id of ["pages", "lingguang"]) hide ? catalog.removeProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" })
+      for (const plugin_id of ["pages", "lingguang"].map(builtinPluginUuid)) hide ? catalog.removeProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" })
         : catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" });
     });
     await membership(true);

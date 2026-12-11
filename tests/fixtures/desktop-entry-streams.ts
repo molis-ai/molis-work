@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -21,9 +22,9 @@ export async function seedEntryProject(homeDirectory: string): Promise<string> {
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   try {
     const project = await catalog.createProject({ display_name: "Shutdown stream fixture", actor_id: "test-user" });
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "git", actor_id: "test-user" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("git"), actor_id: "test-user" });
     // The person turned these plugins on, as the product's own entries record it (决定 70 行为即授权; batch 113 P3): their agreement to the services those plugins use only on a stored allow.
-    await recordProjectEnabledConsentAtHome(homeDirectory, project.project_id, ["git"]);
+    await recordProjectEnabledConsentAtHome(homeDirectory, project.project_id, [builtinPluginUuid("git")]);
     return project.project_id;
   } finally { await catalog.close(); }
 }

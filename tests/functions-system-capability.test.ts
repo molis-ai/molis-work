@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -232,7 +233,7 @@ test("authoring names the owning plugin by its plugin id, never by the installat
 /** A Home whose project has opened, so the shipped scenes have registered and written the rules they declare (RAC-484). */
 async function openHomeWithRules(t: TestContext) {
   const home = await openTestHome(t, { host: { functions: { env: {}, credential: () => null } } });
-  const project = await home.createProject("规则", ["feed", "inbox"]);
+  const project = await home.createProject("规则", ["feed", "inbox"].map(builtinPluginUuid));
   await home.inspect("owner", project.project_id);
   return home.home;
 }
@@ -356,13 +357,13 @@ test("home dock HTTP binds a published function at the scene without executing w
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   const created = await catalog.createProject({ display_name: "卡底绑定", actor_id: "test" });
   // The Home dock's choices are the Inbox's options: they exist while the project has the Inbox (FI-6: a Runtime plugin of the project, not always there).
-  for (const plugin_id of ["feed", "inbox"]) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test" });
+  for (const plugin_id of ["feed", "inbox"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   const token = "home-dock-test-token-0123456789012345";
   catalog.close();
   // The person turned these plugins on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
   // enable records it, which writing the catalog directly does not, or the plugin does not start.
-  await recordProjectEnabledConsentAtHome(homeDirectory, created.project_id, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(homeDirectory, created.project_id, ["feed", "inbox"].map(builtinPluginUuid));
   const localHost = new MolisWorkLocalHost({ homeDirectory, functions: { env: { TYPESAFE_API_KEY: "fixture-only" } } });
   const server = createMolisWorkWebServer({ homeDirectory, localHost, controlToken: token });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

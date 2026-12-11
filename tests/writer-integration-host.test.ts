@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
@@ -85,7 +86,7 @@ async function gitWorktree(composition:AgentHostComposition,caller:ReturnType<Re
 for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrates an owned completed child after parent ${parentOutcome}, preserving rejection, stale proposal and restart evidence`,{timeout:120_000},async t=>{
  // Coding is on in the project, as the person adds it: dispatching a child writes its step on the conversation's board, which the Host
  // allows only a plugin enabled there (C-09). The calls below are that installation's own, through its SDK.
- const started=keepCodingStarts(t),f=await gitHomeHost(t,{plugins:["git","coding"],pluginManifests:[codingManifest]}),root=f.repo;
+ const started=keepCodingStarts(t),f=await gitHomeHost(t,{plugins:["git","coding"].map(builtinPluginUuid),pluginManifests:[codingManifest]}),root=f.repo;
  await writeFile(path.join(root,"note.txt"),"base\n");await writeFile(path.join(root,"z-legacy.cfg"),"legacy=1\n");f.git("add",".");f.git("commit","-qm","base");
  let parentCalls=0,childCalls=0;
  const modelEndpoint=await loopbackModel(t,async(_url,init)=>{

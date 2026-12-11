@@ -34,7 +34,8 @@ function declaredManifest(given: PluginRuntimeDatabase, record: PluginInstanceRe
   // A partition keeps no installation of its own: its installations, and their manifests, are in the Home install table (batch 109).
   const db = installDatabaseOf(given) ?? given;
   for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (installedManifestMatches(record, candidate)) return candidate; }
-  return readInstalledManifest(db, record) ?? undefined;
+  const stored = readInstalledManifest(db, record) ?? undefined;
+  return installedManifestMatches(record, stored) ? stored : undefined;
 }
 
 /** Every installation of a project that has not been uninstalled, each with the Manifest it was installed with (undefined when that cannot be read). */
@@ -51,18 +52,22 @@ export function installedPluginManifest(db: PluginRuntimeDatabase, install_id: s
   return record && manifest ? { record, manifest } : null;
 }
 
-/**
- * The Manifest of that plugin's installation in a project, else the Home's, for what its connection slots declare (S-71 provisional);
- * `null` when neither has it.
- */
+/** Read only the installation in the scope of this request. */
 export async function installedPluginManifestFor<Reference>(install_id: string, plugin_id: string,
   home: { installation(id: string): PluginInstanceRecord | null; manifestOf(id: string): PluginManifest | undefined } | undefined,
-  inProject: (reference: Reference) => Promise<{ record: PluginInstanceRecord; manifest: PluginManifest } | null>, reference: Reference | undefined) {
-  const installed = reference === undefined ? null : await inProject(reference);
-  const homeRecord = installed ? null : home?.installation(install_id);
-  const manifest = installed ? installed.record.plugin_id === plugin_id ? installed.manifest : undefined
-    : homeRecord?.install_id === install_id && homeRecord.plugin_id === plugin_id ? home?.manifestOf(plugin_id) : undefined;
-  return manifest ?? null;
+  inProject: (reference: Reference) => Promise<{ record: PluginInstanceRecord; manifest: PluginManifest } | null>, reference: Reference | null | undefined) {
+  if (reference === null) return null;
+  let record: PluginInstanceRecord | null | undefined, manifest: PluginManifest | undefined;
+  if (reference === undefined) {
+    record = home?.installation(install_id);
+    if (record?.plugin_id === plugin_id) manifest = home?.manifestOf(plugin_id);
+  } else {
+    const installed = await inProject(reference);
+    record = installed?.record;
+    manifest = installed?.manifest;
+  }
+  return record?.install_id === install_id && record.plugin_id === plugin_id && record.state !== "uninstalled"
+    && installedManifestMatches(record, manifest) ? manifest : null;
 }
 
 /**

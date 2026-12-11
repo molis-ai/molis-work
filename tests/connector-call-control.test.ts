@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -12,6 +13,7 @@ import { resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 
 // FI-C-01/02, S-97: actual Runtime -> sourcePull -> default registry -> SDK -> production Gmail -> controlled HTTP.
@@ -42,7 +44,7 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
     };
     return bound;
   });
-  const project = await fixture.createProject("Controlled Gmail", ["feed"]), reference = project.reference;
+  const project = await fixture.createProject("Controlled Gmail", [builtinPluginUuid("feed")]), reference = project.reference;
   oauthNetwork(t, (url, init) => transport(url, init));
   const projectRuntime = await fixture.host.withProject(reference, value => value);
   const registry = fixture.host.actionRegistry(reference);
@@ -74,6 +76,8 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
   await recordInstallConsent(fixture.host.permissions!.service, definition.manifest, reference.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id });
   const started = await platform.start([{ definition: registerHostCode(definition), grants: PERMISSIONS }]);
   assert.deepEqual(started.failed, []);
+  // A2 / A3: a running installation and its service grants still require membership in the calling project.
+  await addProjectPlugin(fixture.web, reference.project_id, id);
   const install = platform.runtime.list().find(row => row.plugin_id === id)!;
   stop = async () => { await platform.closeCoordination(); if (platform.runtime.get(install.install_id)?.state === "running") await platform.runtime.stop(install.install_id); };
   const bind = (connectionId: string, record_key = "source-a", expectedConnectionId?: string) => withConnectorConnections(home, store => store.bind({

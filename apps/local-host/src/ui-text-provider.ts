@@ -4,7 +4,8 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
-import { pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginLocaleReader, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { installedManifestMatches } from "./installed-stage-identity.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -129,16 +130,10 @@ export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleRea
   return reader;
 }
 
-/** The build's registered Manifest of an installation, only when the installed declaration is that one (same digest). */
-export function registeredInstallationManifest(record: PluginInstanceRecord): PluginManifest | undefined {
-  const manifest = shippedPartByManifestId(record.plugin_id)?.manifest;
-  return manifest && pluginManifestDigest(manifest) === record.manifest_digest ? manifest : undefined;
-}
-
 /** The installed declaration must match the build before its words can come from the registration. */
 export function registeredInstallationText(record: PluginInstanceRecord): PluginLocaleReader | null {
-  const manifest = registeredInstallationManifest(record);
-  return manifest ? registeredBuiltinText(manifest) : null;
+  const manifest = shippedPartByManifestId(record.plugin_id)?.manifest;
+  return installedManifestMatches(record, manifest) ? registeredBuiltinText(manifest) : null;
 }
 
 /** Read the Workbench's own selected display words from its registered language files. */

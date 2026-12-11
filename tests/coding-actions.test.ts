@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -12,10 +13,10 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
   const home = await mkdtemp(join(tmpdir(), "coding-actions-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "编码动作", actor_id: "web-user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("coding"), actor_id: "web-user" });
   catalog.close();
   // The person turned Coding on: its agreement to drive Git (vcs:run, batch 113 #2627) is recorded as their enable records it.
-  await recordProjectEnabledConsentAtHome(home, project.project_id, ["coding"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, [builtinPluginUuid("coding")]);
   const workspace = { workspace_id: "fixture", canonical_path: await realpath(home), realpath_verified: true as const, display_name: "fixture" };
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspaceFor: async () => workspace, workspacesFor: async () => [workspace] });
   // Coding reads the project's folders through `projects.directories.get`, which the Home catalog answers.

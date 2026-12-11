@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -368,7 +369,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
 test("decision-67 a partition lists and reads no Skill of a built-in plugin it has not enabled, though that plugin's installation is the Home's", { timeout: 90_000 }, async t => {
   const f = await serveHomeRuntime(t);
   // Todo is enabled in one project and not the other; its installation, and so its declared methods, belong to the Home (batch 107).
-  const enabled = await f.project("Todo here", ["todo"]), other = await f.project("No todo");
+  const enabled = await f.project("Todo here", [builtinPluginUuid("todo")]), other = await f.project("No todo");
   const list = async (space: typeof enabled) => ((await f.host.actionClient(space.reference).invoke(personIn(SKILLS_PERMISSIONS, space.project_id),
     skillCatalogActions.list, {})) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_uuid);
   const offered = await list(enabled);

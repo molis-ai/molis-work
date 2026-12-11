@@ -171,7 +171,7 @@ export function renderDeclaredStages({ enabled, hostSurfaces = false, rendered, 
   const shown = new Set(enabled), refused = new Set(unavailable);
   let page: RenderedStagePage | undefined;
   const panels: Record<string, string> = {}, overlays: string[] = [], surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
-  const entries: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG.filter(entry => HOST_FRAMED_SURFACES.includes(entry) ? hostSurfaces : shown.has(entry.project_plugin_id));
+  const entries: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG.filter(entry => HOST_FRAMED_SURFACES.includes(entry) ? hostSurfaces : shown.has(entry.manifest.plugin_uuid));
   const html = entries.flatMap(entry => {
     if (refused.has(entry.project_plugin_id)) return [];
     const contributionId = declaredStageContributionId(entry);

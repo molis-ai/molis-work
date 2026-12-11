@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { chmod, copyFile, lstat, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
@@ -354,7 +355,7 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
       const expectedRevision = projectPluginsList.projects.find((item) => item.project_id === created.project.project_id)?.revision;
       assert.equal(typeof expectedRevision, "string");
       const enableGoals = await post(origin, token, `/api/settings/projects/${created.project.project_id}/plugins`, {
-        plugin_id: "goals",
+        plugin_id: builtinPluginUuid("goals"),
         expected_revision: expectedRevision,
       });
       assert.equal(enableGoals.status, 200, await enableGoals.text());

@@ -211,7 +211,7 @@ export class MolisWorkProjectCatalog {
     this.prepareSyncedProjectRestore = this.personalProjects.prepareSyncedProjectRestore.bind(this.personalProjects);
     this.projectPluginRequirements = id => {
       this.projects.query.getProject(id);
-      const installed = new Set(installedProjectPlugins(homeDirectory).map(plugin => plugin.project_plugin_id));
+      const installed = new Set(installedProjectPlugins(homeDirectory).map(plugin => plugin.plugin_id));
       return projectPluginRequirements(db, id, pluginId => installed.has(pluginId));
     };
     this.projectDeletion = new ManagedProjectDeletion(this.projects, this.projectsDirectory, {

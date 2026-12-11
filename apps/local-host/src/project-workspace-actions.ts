@@ -18,7 +18,6 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { checkWorkspaceFile } from "./workspace-files.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
-import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
 import { hostErrors } from "./host-errors.js";
@@ -155,24 +154,15 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
  * What follows a partition's members changing, wherever the write was made (the membership actions, a package installed with its
  * `enable_with` companions): a member taken out ends the terminals it opened in this project (a Home instance keeps running, so nothing else
  * ends them), and each member that moved tells the partition assembly.
- * Answers which kinds moved: built-in plugins, which the open project's plugin platform re-reads, and packages (members that are no
- * built-in plugin), which only its installed plugins re-read.
  */
-export function partitionMembersMoved(home: string, projectId: string, before: readonly string[], after: readonly string[]): { builtins: boolean; packages: boolean } {
-  const previous = new Set(before), current = new Set(after);
-  let builtins = false, packages = false;
-  for (const key of new Set([...previous, ...current])) {
-    const enabled = current.has(key);
-    if (previous.has(key) === enabled) continue;
-    const entry = builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key);
-    if (entry) builtins = true; else packages = true;
-    const pluginId = entry?.manifest.plugin_uuid ?? key;
+export function partitionMembersMoved(home: string, projectId: string, before: readonly string[], after: readonly string[]) {
+  const changes = changedProjectPluginEnablement(before, after);
+  for (const [pluginId, enabled] of changes) {
     if (!enabled) endPluginTerminalsInProject(home, pluginId, projectId);
     partitionPluginMembershipChanged(home, pluginId, projectId, enabled);
   }
-  // The chooser's background tasks come from the committed membership, including resting projects.
-  if (builtins || packages) attentionChanged(projectId);
-  return { builtins, packages };
+  if (changes.size) attentionChanged(projectId);
+  return changes;
 }
 
 /** The Catalog owns membership even when the project's runtime has never been opened. */
@@ -205,13 +195,13 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
         recordConsent(caller, enabled);
       }
       const home = catalogOwner()?.home;
-      const moved = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins) : { packages: false };
-      if (moved.packages) {
+      const changed = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins)
+        : changedProjectPluginEnablement(before.plugins, saved.plugins);
+      if (!changed.size) return saved;
+      if (home) {
         try { await refreshOpenInstalledPlugins(projectId); }
         catch (error) { hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }); }
       }
-      const changed = changedProjectPluginEnablement(before, saved);
-      if (changed.size === 0) return saved;
       try {
         const unfinished = await refreshOpenProjectPlugins(projectId);
         if (!unfinished?.some(item => changed.get(item.plugin_id) === item.desired_enabled)) return saved;

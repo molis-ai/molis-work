@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
 import assert from "node:assert/strict";
@@ -178,7 +179,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
   const composition = localHost.ensureAgentService(home, () => { throw new Error("the Host already owns its Home's Agent service"); });
   // The tool lives on this Host, whose real catalog and access settings serve the grant.
   served = await serveTestHost(null, { home, host: localHost });
-  const project = await served.createProject("Numbers", ["goals"]);
+  const project = await served.createProject("Numbers", [builtinPluginUuid("goals")]);
   const reference = project.reference;
   // Once the web server serves this Home, a project's directories are the catalog's: bind the one this round works in, as its output (SSC-15).
   const withHostCatalog = localHost.configurePersonalPlanning(home, withCatalog);
@@ -592,7 +593,7 @@ test("S-task-grant-subjects a reader can report only to its own installation for
     return { saved: storage.get("round-result"), notes: database.all("SELECT note FROM round_reports").map(row => row.note) };
   });
   const a = await w.open("Reported round");
-  await addProjectPlugin(w.served.web, a.project.project_id, "todo");
+  await addProjectPlugin(w.served.web, a.project.project_id, builtinPluginUuid("todo"));
   const other = todoActions.create;
   for (const action of [other, roundNotes, roundReach["a send out of the Home"], roundReach["a deletion"],
     roundReach["an external local_write"], roundReach["a command using a network service"], roundReach["a change requiring review"], roundReach["a process"]]) {
@@ -709,10 +710,10 @@ test("S-task-grant-subjects C-11 C-08 C-09 a read-only round reads only this pro
   const w = await roundWorld(t), a = await w.open("Round"), b = await w.open("Other project");
   // Todo is a partition plugin: each project keeps its own to-dos. Jelly is taken out of this project, so it is not one of its enabled parts.
   for (const project of [a.project, b.project]) {
-    await addProjectPlugin(w.served.web, project.project_id, "todo");
+    await addProjectPlugin(w.served.web, project.project_id, builtinPluginUuid("todo"));
     await w.localHost.actionClient(project.reference).invoke(w.person(project.project_id, TODO_ACTION_PERMISSIONS), todoActions.create, { title: `只在 ${project.display_name}` });
   }
-  await w.removePlugin(a.project.project_id, "jelly");
+  await w.removePlugin(a.project.project_id, builtinPluginUuid("jelly"));
   await a.run({}, async gateway => {
     const views = await w.found(gateway), ids = views.map(view => view.capability_id);
     // Only narrows: the round's catalog is this project's read queries, nothing that writes, sends or deletes (C-08), nothing Home-wide.
@@ -772,7 +773,7 @@ test("S-task-grant-subjects C-11 C-08 C-09 a read-only round reads only this pro
     await pending;
     assert.equal((await w.found(gateway)).some(view => view.capability_id === roundNotes.capability_id), false, "and it leaves the catalog");
     await assert.rejects(gateway!.invoke(notes, {}), roundRefused("mcp.action_revoked"), "the next call is refused");
-    await w.removePlugin(a.project.project_id, "todo");
+    await w.removePlugin(a.project.project_id, builtinPluginUuid("todo"));
     assert.ok((await w.found(gateway)).filter(view => view.capability_id === "todo.items.list").every(view => view.availability.available === false),
       "a part the project no longer has is not callable");
     await assert.rejects(gateway!.invoke(w.exact(todoList), { view: "all" }), roundRefused("actions.plugin_disabled"), "and its read is refused");

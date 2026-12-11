@@ -1,9 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isFrozenRegisteredManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { sameInstalledRelease, type InstalledRelease } from "./installed-release.js";
+import { shippedOwnerManifest } from "./host-surfaces.js";
+import { hasStoredPackage, sameInstalledRelease, type InstalledRelease } from "./installed-release.js";
 
 /** The query a framed stage document is asked for with; without it the page is a direct visit and opens the workbench. */
 export const FRAME_PARAM = "frame", FRAME_VALUE = "workbench";
@@ -49,12 +50,25 @@ export function assertStageInstallation(scope: SurfaceInstallationRef["scope"], 
 }
 
 const frozenDigests = new WeakMap<PluginManifest, string>();
-export function installedManifestMatches(record: PluginInstanceRecord, manifest: PluginManifest | undefined): manifest is PluginManifest {
-  if (!manifest || record.plugin_id !== manifest.plugin_uuid) return false;
+export function installedManifestMatches(record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest"> & Partial<Pick<PluginInstanceRecord, "install_id" | "package_digest">>, manifest: PluginManifest | undefined): manifest is PluginManifest {
+  if (!manifest || record.plugin_id !== manifest.plugin_uuid || record.install_id !== undefined && record.install_id !== record.plugin_id
+    || hasStoredPackage(record) && shippedOwnerManifest(record.plugin_id)) return false;
   const frozen = isFrozenRegisteredManifest(manifest);
   const digest = frozen && frozenDigests.get(manifest) || pluginManifestDigest(manifest);
   if (frozen) frozenDigests.set(manifest, digest);
   return record.manifest_digest === digest;
+}
+
+/** C-10/C-11: the manifest and activation must both belong to the specified installation. */
+export function activationMatchesInstallation(record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "installation_generation" | "manifest_digest">,
+  source: { readonly manifest: PluginManifest; readonly activation: PluginStartContext }): boolean {
+  return record.install_id === record.plugin_id && source.activation.plugin_id === record.plugin_id && source.activation.install_id === record.install_id
+    && source.activation.installation_generation === record.installation_generation && installedManifestMatches(record, source.manifest);
+}
+
+export function runningInstallationMatches(record: PluginInstanceRecord,
+  source: { readonly manifest: PluginManifest; readonly activation: PluginStartContext }): boolean {
+  return record.state === "running" && activationMatchesInstallation(record, source);
 }
 
 /** The renderer must have the artifact of this exact installed release, even when its version string did not change. */

@@ -21,7 +21,7 @@ export const IMMERSIVE_NAVIGATION_FACTORY_SCRIPT = `(host) => {
     if (canonical === "settings") return "settings";
     if (canonical === "project-settings") return "project-settings";
     if (document.querySelector('[data-plugin-section="' + CSS.escape(canonical) + '"]')) return canonical;
-    return [...(pluginRail?.querySelectorAll("[data-plugin-id]") || [])].some(button => button.dataset.pluginId === canonical) ? canonical : "";
+    return [...(pluginRail?.querySelectorAll("[data-plugin-id]") || [])].some(button => button.dataset.workSurfaceOpen === canonical) ? canonical : "";
   };
   const syncPresence = () => {
     const drawerOpen = narrow() && workspace.dataset.mobileView === "tree";
@@ -44,14 +44,14 @@ export const IMMERSIVE_NAVIGATION_FACTORY_SCRIPT = `(host) => {
     const plugin = currentPlugin();
     if (heading) heading.hidden = false;
     strip?.querySelectorAll("[data-plugin-id]").forEach(button => {
-      const active = button.dataset.pluginId === plugin;
+      const active = button.dataset.workSurfaceOpen === plugin;
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });
     // The bar's menus hold entries too (settings under the project, the market in the Dock menu), as does the foot's account bar
     // (设置); they show where you are.
     document.querySelectorAll("[data-assistant-island] [data-plugin-id], [data-dock] :is([data-personal-menu], [data-global-menu]) [data-plugin-id], [data-bar-account] [data-plugin-id]").forEach(button => {
-      const active = button.dataset.pluginId === plugin;
+      const active = button.dataset.workSurfaceOpen === plugin;
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     });

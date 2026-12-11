@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
@@ -24,7 +25,7 @@ test("WLN-37 Coding registers its sessions as events with the event registry's t
 
 test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one under way or waiting is beside now with its task behind it, one that ended today is behind now in its own state, an old one is not on the line; the waiting count and the panel agree", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Alpha", ["coding"]);
+  const project = await home.createProject("Alpha", [builtinPluginUuid("coding")]);
   await startProjectPlugins(home.host, project.reference);
   const now = Date.now(), at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
   const store = new LocalProjectDatabase(project.database_path), coding = codingSessions(home.home, project.project_id);

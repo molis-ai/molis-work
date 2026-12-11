@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -60,7 +61,7 @@ test("运行中的插件给出面板时，它就出现在目录里", () => {
   const panel = '<div data-coding-panel>会话列表</div>';
   const view = {
     ...baseView(),
-    enabled_plugins: ["goals", "inbox", "feed", "files", "coding"],
+    enabled_plugins: [builtinPluginUuid("goals"), builtinPluginUuid("inbox"), builtinPluginUuid("feed"), "files", builtinPluginUuid("coding")],
     plugin_panels: { coding: panel },
   } as MolisWorkWebView;
   const html = renderMolisWorkWeb(view);
@@ -69,7 +70,7 @@ test("运行中的插件给出面板时，它就出现在目录里", () => {
 });
 
 test("面板只影响给出它的那个插件，别的照旧", () => {
-  const enabled = ["goals", "inbox", "feed", "files", "coding"];
+  const enabled = [builtinPluginUuid("goals"), builtinPluginUuid("inbox"), builtinPluginUuid("feed"), "files", builtinPluginUuid("coding")];
   const before = renderMolisWorkWeb({ ...baseView(), enabled_plugins: enabled } as MolisWorkWebView);
   const view = {
     ...baseView(),

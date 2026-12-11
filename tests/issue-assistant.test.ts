@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
@@ -66,7 +67,7 @@ async function assistantHome(t: TestContext) {
   };
   // Issues runs in each partition it is added to (batch 108): the person adds it to the personal space and opens the Assistant there, so the
   // work runs in that partition. (Personal work outside any partition reaches the personal space only from batch 110.)
-  await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, "issues");
+  await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), PERSONAL_SPACE_PROJECT_ID, builtinPluginUuid("issues"));
   const space = `/projects/${PERSONAL_SPACE_PROJECT_ID}`, issuesRoute = `${space}/api/plugins/${ISSUES_PLUGIN_ID}`;
   const list = () => request<IssueListResult>(`${issuesRoute}/list`);
   const state = async (id: string, predicate: (view: AssistantWorkView) => boolean) => {

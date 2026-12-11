@@ -1,5 +1,6 @@
 import { intakeMaterial, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { effectivePluginManifests, projectKeyOf } from "./effective-plugin-manifests.js";
+import { pluginSurface } from "./plugin-registry.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 
 /** What onboarding hands a plugin (contract-design §2.5). */
 export type OnboardingMaterialKind = "code_root" | "documents" | "drafts";
@@ -7,8 +8,8 @@ export type OnboardingMaterialKind = "code_root" | "documents" | "drafts";
 /** A plugin that declares it takes a kind of onboarding material (batch12-design §7.3), with the action that takes it. */
 export interface OnboardingTaker {
   readonly plugin_id: string;
-  /** The key the project's plugin list uses for it. */
-  readonly project_plugin_id: string;
+  /** The workbench surface for the link to the result. */
+  readonly surface: string;
   /** The Manifest's name, as the plugin market lists it. */
   readonly name: string;
   /** Its own declared action, with its own permissions; the platform calls this one only. */
@@ -27,7 +28,6 @@ export interface OnboardingTaker {
  */
 export function onboardingTakers(kind: OnboardingMaterialKind, project?: { id?: string; home: string }): OnboardingTaker[] {
   return effectivePluginManifests(project?.id, project?.home).flatMap(manifest => {
-    const project_plugin_id = projectKeyOf(manifest);
     const action = manifest.actions?.find(item => intakeMaterial(item.action.intake, kind));
     if (!action) return [];
     const own = (ref: { capability_id: string }) => {
@@ -36,7 +36,7 @@ export function onboardingTakers(kind: OnboardingMaterialKind, project?: { id?: 
     };
     const material = intakeMaterial(action.action.intake, "drafts"), get = material && own(material.get), keep = material && own(material.keep);
     if (material && !(get && keep)) return [];
-    return [{ plugin_id: manifest.plugin_uuid, project_plugin_id, name: manifest.name, take: { ...action, provider_id: manifest.plugin_uuid } as ActionDefinition,
+    return [{ plugin_id: manifest.plugin_uuid, surface: pluginSurface(manifest), name: manifest.name, take: { ...action, provider_id: manifest.plugin_uuid } as ActionDefinition,
       ...(get && keep ? { drafts: { get, keep, item_kind: (action.action.intake as { item_kind: string }).item_kind } } : {}) }];
   });
 }

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -34,7 +35,7 @@ function fixture() {
 }
 const fileRef = (n: number, revision = sha(`file ${n}`)): MaterialRef => ({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws1", [`${n}.md`]) }, pin: { mode: "current", read_revision: revision } });
 const caller = (audience: "user" | "plugin"): ActionCallContext => ({ actor_id: audience === "user" ? "local-person" : "plugin:goals", project_id: "p", audience, principal: simulatedPrincipal(audience), permissions: [],
-  ...(audience === "plugin" ? { calling_plugin_uuid: "goals" } : {}) });
+  ...(audience === "plugin" ? { calling_plugin_uuid: builtinPluginUuid("goals") } : {}) });
 
 const view = (capability_id: string, provider: ActionView["provider"], options: { kinds?: string[]; available?: boolean; reader?: boolean } = {}): ActionView => ({
   capability_id, operation: "query", provider,
@@ -42,9 +43,9 @@ const view = (capability_id: string, provider: ActionView["provider"], options: 
   action: { title: capability_id, description: "", kind: "query", effect: "read", audiences: ["user", "plugin"], permissions: [], subject_kinds: options.kinds ?? ["project"],
     input_schema: {}, output_schema: {}, ...(options.reader ? { input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE } : {}) },
 }) as unknown as ActionView;
-const goals = { provider_id: "goals", title: "目标", kind: "plugin", plugin_id: "goals" } as const;
+const goals = { provider_id: builtinPluginUuid("goals"), title: "目标", kind: "plugin", plugin_id: builtinPluginUuid("goals") } as const;
 const library = { provider_id: "artifacts-install-1", title: "成果库", kind: "plugin", plugin_id: "system.artifacts" } as const;
-const pages = { provider_id: "pages-install-1", title: "Pages", kind: "plugin", plugin_id: "pages" } as const;
+const pages = { provider_id: "pages-install-1", title: "Pages", kind: "plugin", plugin_id: builtinPluginUuid("pages") } as const;
 
 /** The catalog a caller discovers: the folder reads, and object readers of a few kinds as the tests need them. */
 function catalog(options: { files?: boolean; pagesAvailable?: boolean; libraryAvailable?: boolean } = {}) {
@@ -95,7 +96,7 @@ test("SSC-30: a plugin's reference to another plugin's object and one to a delet
     // The person is told which: no access now (owner still named, the reader not called), or gone.
     const person = await readMaterialOrigins(caller("user"), asked, { compare: true }, ports(directories, client).ports);
     assert.deepEqual(person.map(item => [item.origin?.state, item.origin?.owner]), [
-      ["forbidden", { kind: "plugin", id: "pages", title: "Pages" }], ["missing", { kind: "plugin", id: "goals", title: "目标" }]]);
+      ["forbidden", { kind: "plugin", id: builtinPluginUuid("pages"), title: "Pages" }], ["missing", { kind: "plugin", id: builtinPluginUuid("goals"), title: "目标" }]]);
     assert.ok(root);
   } finally { cleanup(); }
 });
@@ -288,13 +289,13 @@ test("SSC-12: “最近用过” keeps only what the caller can read now, says n
     const answer = await handler(materialRecentActions.record.capability_id).handle(call("plugin"), { refs: [fileRef(1), page, deleted, elsewhere, fileRef(2)] });
     assert.deepEqual(answer, {}, "no count, no reason");
     const recent = new MaterialRecentUses(db, "test-project");
-    assert.deepEqual(recent.page({ kind: "plugin", id: "goals" }).items, [fileRef(2), fileRef(1)]);
+    assert.deepEqual(recent.page({ kind: "plugin", id: builtinPluginUuid("goals") }).items, [fileRef(2), fileRef(1)]);
     // The person's list is their own; one recorded under a revoked call is not kept.
     refuse = true;
     await assert.rejects(handler(materialRecentActions.record.capability_id).handle(call("user"), { refs: [fileRef(3)] }) as Promise<unknown>, { code: "actions.forbidden" });
     assert.deepEqual(recent.page({ kind: "user", id: "local-person" }).items, []);
     refuse = false;
-    recent.record({ kind: "plugin", id: "goals" }, [page, deleted], "2026-11-08T00:01:00.000Z");
+    recent.record({ kind: "plugin", id: builtinPluginUuid("goals") }, [page, deleted], "2026-11-08T00:01:00.000Z");
     recent.record({ kind: "user", id: "local-person" }, [page, { subject: { kind: "twice", id: "x" }, pin: { mode: "current", read_revision: "v" } }], "2026-11-08T00:01:00.000Z");
     const read = handler(materialRecentActions.read.capability_id);
     const plugin = await read.handle(call("plugin"), {}) as { items: { ref: MaterialRef }[] };

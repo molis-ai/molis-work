@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -26,7 +27,7 @@ const reading = ["workspace:read"];
 // Opening and fixing write as well, so they ask what Files' open and capture asked (BSH-05).
 const writing = ["artifact:read", "artifact:write", "storage:private", "workspace:read"];
 
-async function materialsHome(t: TestContext, plugins: readonly string[] = ["diff"]) {
+async function materialsHome(t: TestContext, plugins: readonly string[] = [builtinPluginUuid("diff")]) {
   const f = await openTestHome(t);
   const project = await f.createProject("Materials", plugins);
   const folder = await realpath(await mkdtemp(join(tmpdir(), "materials-output-")));
@@ -114,7 +115,7 @@ test("BSH-05 materials.capture fixes what was seen as the platform's process ite
 });
 
 test("BSH-05 the snapshots the materials service fixes reach Diff by its default sources, and Diff compares those, not the disk", { timeout: 60_000 }, async t => {
-  const m = await materialsHome(t, ["diff"]);
+  const m = await materialsHome(t, [builtinPluginUuid("diff")]);
   const first = "中文🙂\nfirst\n", second = "中文🙂\nsecond\n";
   const compared = async () => (await m.call<{ view: { phase: string; rows: ReadonlyArray<{ kind: string; text: string }> } }>(diffActions.state, {}, person(["artifact:read"], m.project.project_id))).view;
   assert.equal((await compared()).phase, "waiting", "nothing fixed yet");
@@ -354,7 +355,7 @@ test("BSH-08 the side panel's reader reaches the materials service as the person
 });
 
 test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact reference: checked with the materials service, kept by id and version, read back as the reader", { timeout: 60_000 }, async t => {
-  const m = await materialsHome(t, ["diff", "goals"]);
+  const m = await materialsHome(t, ["diff", "goals"].map(builtinPluginUuid));
   const prefix = `/projects/${m.project.project_id}`, goalId = "goal-materials";
   await m.f.web.post(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, { title: "资料目标", goal_id: goalId, idempotency_key: goalId });
   const fixed = await m.f.web.post<MaterialsCaptureResult>(`${prefix}/api/materials/capture`, { workspace_id: m.output.workspace_id, path: ["notes.md"], fingerprint: sha("第一行\nsecond line 🙂\n") });

@@ -11,7 +11,8 @@ import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai
 import type { WebRequestContext } from "./web-route-table.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
-import { installedPluginManifest } from "./plugin-installation-directory.js";
+import { installedPluginEntries } from "./plugin-installation-directory.js";
+import { installedManifestMatches } from "./installed-stage-identity.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { localizeActionErrorResponse, readErrorWord, readWorkbenchText } from "./ui-error-words.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
@@ -97,14 +98,11 @@ export function connectionChoice(connection: import("@molis-ai/molis-work-contra
     auth_method: connection.auth_method, state: connection.state } : null;
 }
 
-/** The installations the person sees here: the Home's, then the project's; one install id once (a plugin with two instances). */
-async function installationsHere(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined) {
-  const home = (host.shelf?.records() ?? []).filter(record => record.state !== "uninstalled")
-    .flatMap(record => { const manifest = host.shelf?.manifestOf(record.plugin_id); return manifest ? [{ record, manifest }] : []; });
-  const project = reference ? await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db).list()
-    .filter(record => record.state !== "uninstalled").flatMap(record => installedPluginManifest(runtime.store.db, record.install_id) ?? [])) : [];
-  const seen = new Set<string>();
-  return [...home, ...project].filter(({ record }) => !seen.has(record.install_id) && Boolean(seen.add(record.install_id))) as Array<{ record: PluginInstanceRecord; manifest: PluginManifest }>;
+/** List slots from the same scope and installed declaration used by the binding action. */
+async function installationsHere(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined): Promise<Array<{ record: PluginInstanceRecord; manifest: PluginManifest }>> {
+  const rows = reference ? await host.withProject(reference, runtime => installedPluginEntries(runtime.store.db))
+    : (host.shelf?.records() ?? []).map(record => ({ record, manifest: host.shelf?.manifestOf(record.plugin_id) }));
+  return rows.flatMap(({ record, manifest }) => record.state !== "uninstalled" && installedManifestMatches(record, manifest) ? [{ record, manifest }] : []);
 }
 
 export async function pluginSlotRows(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, home?: string): Promise<PluginSlotRow[]> {

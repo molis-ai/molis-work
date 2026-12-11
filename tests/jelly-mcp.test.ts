@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -14,7 +15,7 @@ import { residentMcpGrants } from "./fixtures/resident-mcp-grants.js";
 test("standard MCP clients share Jelly rows, keep their permissions and can undo a delete after a client restart", { timeout: 90_000 }, async t => {
   const homes = await Promise.all([openTestHome(t), openTestHome(t)]);
   // Jelly works in a partition (batch 108): each Home's clients are bound to one project that has it.
-  const projects = new Map(await Promise.all(homes.map(async home => [home, await home.createProject("Calendar", ["jelly"])] as const)));
+  const projects = new Map(await Promise.all(homes.map(async home => [home, await home.createProject("Calendar", [builtinPluginUuid("jelly")])] as const)));
   const clients: Client[] = [];
   const grant = residentMcpGrants();
   const connect = async (resident: TestHome, access = "write") => {

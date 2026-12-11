@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { PROJECT_SETTINGS_READS, fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -17,7 +18,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
   const root = mkdtempSync(join(tmpdir(), "coding-state-coalesce-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: root });
   const project = await catalog.createProject({ display_name: "Coding state coalesce", actor_id: "web-user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("coding"), actor_id: "web-user" });
   const enabledPlugins = catalog.listProjectPlugins(project.project_id);
   catalog.close();
   await recordProjectEnabledConsentAtHome(root, project.project_id, enabledPlugins);

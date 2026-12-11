@@ -39,9 +39,9 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=images`)}` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-id=images]')");
+  await browser.waitFor("document.querySelector('[data-work-surface-open=images]')");
   if (await browser.evaluate("document.body.dataset.desktopSurface") !== "images") {
-    await browser.click('[data-plugin-strip] [data-plugin-id="images"]');
+    await browser.click('[data-plugin-strip] [data-work-surface-open="images"]');
   }
   await browser.waitFor("document.body.dataset.desktopSurface === 'images'");
   // The frame's server-rendered document shows before its client has started: wait for the client (its request globals) before
@@ -122,8 +122,8 @@ test("the image service picker fills its form from model-provider templates in J
   const { clientReady, click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, "images");
   await command("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=ja&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=images`)}` }, sessionId));
-  await browser.waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=images]')");
-  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "images") await browser.click('[data-plugin-strip] [data-plugin-id="images"]');
+  await browser.waitFor("document.querySelector('[data-plugin-strip] [data-work-surface-open=images]')");
+  if (await browser.evaluate("document.body.dataset.desktopSurface") !== "images") await browser.click('[data-plugin-strip] [data-work-surface-open="images"]');
   await clientReady();
   await click("[data-images-new]");
   await click("[data-images-connection-empty] [data-images-connections]");

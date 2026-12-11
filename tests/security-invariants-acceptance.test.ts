@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -131,11 +132,11 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
         : { available: true },
     },
   });
-  const project = await env.createProject("Acceptance APR-15/16", ["todo"]), pid = project.project_id, ref = project.reference;
+  const project = await env.createProject("Acceptance APR-15/16", [builtinPluginUuid("todo")]), pid = project.project_id, ref = project.reference;
   await env.host.shelf?.ready();
   await env.host.ensureWebCatalog(env.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: env.home },
     (catalog: { removeProjectPlugin(input: { project_id: string; plugin_id: string; actor_id: string }): unknown }) =>
-      catalog.removeProjectPlugin({ project_id: pid, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID }));
+      catalog.removeProjectPlugin({ project_id: pid, plugin_id: builtinPluginUuid("goals"), actor_id: LOCAL_PERSON_ACTOR_ID }));
   const personCtx = await env.host.localPersonContext(ref);
   const preparedMetadata = await env.host.inspectActions(personCtx, ref) as ReadonlyArray<{ provider: { plugin_id?: string; project_id?: string | null; provider_id: string }; availability: { available: boolean; code?: string } }>;
   const goalsViews = preparedMetadata.filter(view => view.provider.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && view.provider.project_id === pid);
@@ -326,7 +327,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
 
 test("S-acceptance-person-decides concurrent same-request_key decide commits one decision without ghost rows", { timeout: 60_000 }, async t => {
   const env = await openTestHome(t);
-  const project = await env.createProject("Concurrent Decide", ["todo"]), pid = project.project_id, ref = project.reference;
+  const project = await env.createProject("Concurrent Decide", [builtinPluginUuid("todo")]), pid = project.project_id, ref = project.reference;
   const todoPerson = person(pid, { permissions: [...ALL, "todo:read"] });
   const preparedMetadata = await env.host.inspectPreparedActionMetadata(todoPerson, ref) as ReadonlyArray<{ provider: { plugin_id?: string; provider_id: string } }>;
   const providerId = preparedMetadata.find(view => view.provider.plugin_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8")!.provider.provider_id;

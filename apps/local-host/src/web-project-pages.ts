@@ -184,16 +184,16 @@ export function createLocalProjectPagesHttp(ports: {
       return true;
     }
     const view = await readWebView();
-    if (!view.shown_plugins?.includes(match.project_plugin_id)) {
+    if (!view.shown_plugins?.includes(match.plugin_id)) {
       sendJson(response, 404, { error: "页面内容不存在" });
       return true;
     }
-    const stageError = stageErrorsOf(view)?.[match.project_plugin_id];
+    const stageError = stageErrorsOf(view)?.[match.plugin_id];
     if (stageError) {
       sendJson(response, actionHttpStatus(stageError), actionErrorBody(stageError));
       return true;
     }
-    const rawStage = view.stage_data?.[match.project_plugin_id];
+    const rawStage = view.stage_data?.[match.plugin_id];
     const payload = asStagePayload(rawStage);
     if (payload?.route_error) {
       const { status, error, code } = payload.route_error;
@@ -203,7 +203,7 @@ export function createLocalProjectPagesHttp(ports: {
     const stageData = payload?.artifact_subject_id
       ? { ...payload, artifact_context: await readSubjectArtifactContext(payload.artifact_subject_id, artifactActions, readArtifactDisplay, view.project?.project_id, homeDirectory) }
       : rawStage;
-    const rendered = declaredPageSurface(match.project_plugin_id, match.route_id, view, stageData, match.params);
+    const rendered = declaredPageSurface(match.plugin_id, match.route_id, view, stageData, match.params);
     if (!rendered && match.kind === "fragment") {
       sendJson(response, 404, { error: "页面内容不存在" });
       return true;
@@ -231,16 +231,16 @@ export function createLocalProjectPagesHttp(ports: {
     const eventCursor = homeDirectory ? await pluginPagesFor(homeDirectory).events.settledCursor(options.projectId ?? null) : undefined;
     let view = await readWebView();
     if (!isRoot && match) {
-      if (!view.shown_plugins?.includes(match.project_plugin_id)) {
+      if (!view.shown_plugins?.includes(match.plugin_id)) {
         sendJson(response, 404, { error: "页面不存在" });
         return true;
       }
-      const stageError = stageErrorsOf(view)?.[match.project_plugin_id];
+      const stageError = stageErrorsOf(view)?.[match.plugin_id];
       if (stageError) {
         sendJson(response, actionHttpStatus(stageError), actionErrorBody(stageError));
         return true;
       }
-      const routeError = asStagePayload(view.stage_data?.[match.project_plugin_id])?.route_error;
+      const routeError = asStagePayload(view.stage_data?.[match.plugin_id])?.route_error;
       if (routeError) {
         sendJson(response, routeError.status, { error: routeError.error });
         return true;
@@ -254,11 +254,11 @@ export function createLocalProjectPagesHttp(ports: {
         project: view.project && store ? { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, view.project.project_id, withMolisWorkProjectCatalog) } : view.project };
     }
     if (store) view = await withStageArtifactContexts(view, artifactActions, readArtifactDisplay, homeDirectory);
-    if (store && projectConfiguration !== null) {
+    if (store) {
       if (!pluginServices) throw new Error("项目插件缺少统一动作服务装配");
-      view = await withProjectPluginSurfaces(view, { store, projectId: options.projectId, homeDirectory, configuration: projectConfiguration, pluginServices, stageModel: declaredStageModel });
+      view = await withProjectPluginSurfaces(view, { store, projectId: options.projectId, homeDirectory, configuration: projectConfiguration ?? { plugins: view.shown_plugins ?? [] }, pluginServices, stageModel: declaredStageModel });
     }
-    if (!isRoot && match && !view.page_stage) view = { ...view, initial_plugin: match.project_plugin_id };
+    if (!isRoot && match && !view.page_stage) view = { ...view, initial_plugin: view.plugin_directory?.find(entry => entry.plugin_id === match.plugin_id)?.id ?? match.plugin_id };
     if (url.searchParams.has("workbenchPane")) view = { ...view, pane_plugin: url.searchParams.get("panePlugin") || "home" };
     else if (url.searchParams.has("openPlugin")) view = { ...view, initial_plugin: url.searchParams.get("openPlugin") || undefined };
     const html = renderMolisWorkWeb(view, controlToken, eventCursor);

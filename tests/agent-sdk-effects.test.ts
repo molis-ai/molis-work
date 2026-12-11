@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import test from "node:test";
@@ -210,7 +211,7 @@ for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session r
     const written = (await inspector.storage.list({ kind: appId + "~sessions" })).records;
     if (phase === "sdk-session" || written.length) { entered.resolve(); await release.promise; }
   }, assert_current: () => { if (!current) throw new Error("original session guard revoked"); } },
-    () => adapter.createSession({ project_id: "project", plugin_id: "coding", install_id: "install", actor_id: "person", title: "Held", directory: { canonical_path: home, realpath_verified: true } }));
+    () => adapter.createSession({ project_id: "project", plugin_id: builtinPluginUuid("coding"), install_id: "install", actor_id: "person", title: "Held", directory: { canonical_path: home, realpath_verified: true } }));
   const rejected = assert.rejects(pending, { message: "original session guard revoked" }); await entered.promise;
   const before = (await inspector.storage.list({ kind: appId + "~sessions" })).records;
   assert.equal(before.length, phase === "owner-index" ? 1 : 0, "the second barrier is after the SDK's actual Session commit");
@@ -228,7 +229,7 @@ for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session r
   }
   const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
   assert.deepEqual((await inspector.storage.list({ kind: indexKind })).records, []);
-  const fresh = await adapter.createSession({ project_id: "project", plugin_id: "coding", install_id: "install", actor_id: "person", title: "Fresh", directory: { canonical_path: home, realpath_verified: true } });
+  const fresh = await adapter.createSession({ project_id: "project", plugin_id: builtinPluginUuid("coding"), install_id: "install", actor_id: "person", title: "Fresh", directory: { canonical_path: home, realpath_verified: true } });
   assert.equal((await adapter.readSession(fresh)).title, "Fresh");
   await adapter.close();
   const reopened = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: home }) });

@@ -36,9 +36,9 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
     ui: { views: [{ view_id: "app", slot: "stage", title: name, ...glyph ? { icon: glyph } : {} }] } } as PluginDirectoryEntry);
   const notes = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", books = "d3c8bfff-843c-434d-8b8c-41a5526c7346", local = "d91497f8-e430-4ba8-8966-840b283bcb0d";
   const directory = pluginDirectoryFor([pkg(notes, "Notes <1>", { home: true }), pkg(books, "Books", { home: true }, "book"), pkg(local, "Local", {})]);
-  const available = railEntries([], directory).map(item => item.id);
+  const available = railEntries([local], directory).map(item => item.id);
   assert.ok(available.includes(local) && !available.includes(notes) && !available.includes(books));
-  const rail = railEntries([notes, books], directory), entry = (id: string) => rail.find(item => item.id === id);
+  const rail = railEntries([notes, books, local], directory), entry = (id: string) => rail.find(item => item.id === id);
   assert.deepEqual({ group: entry(notes)?.group, glyph: entry(notes)?.glyph, label: entry(notes)?.label, surface: entry(notes)?.surface },
     { group: null, glyph: "package", label: "Notes <1>", surface: notes }, "the default icon; the name is escaped where the switcher writes it");
   assert.deepEqual({ group: entry(books)?.group, glyph: entry(books)?.glyph }, { group: null, glyph: "book" }, "the icon the package picked");

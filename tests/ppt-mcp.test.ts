@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -15,7 +16,7 @@ import { residentMcpGrants } from "./fixtures/resident-mcp-grants.js";
 // whole test at two files at once): the budget only stops a hang, it is not a speed check.
 test("PPT standard MCP shares exports, concurrent edits and fixed publication across processes",{timeout:120_000},async t=>{
   const resident=await openTestHome(t),home=resident.home,clients:Client[]=[];
-  const projects={a:await resident.createProject('PPT A',[PPT_PROJECT_PLUGIN_ID]),b:await resident.createProject('PPT B',[PPT_PROJECT_PLUGIN_ID])};
+  const projects={a:await resident.createProject('PPT A',[builtinPluginUuid(PPT_PROJECT_PLUGIN_ID)]),b:await resident.createProject('PPT B',[builtinPluginUuid(PPT_PROJECT_PLUGIN_ID)])};
   const grant=residentMcpGrants();
   const connect=async(project:string,access='write')=>{
     const ref=projects[project as keyof typeof projects],actor=`runtime:fixture-${access}`;

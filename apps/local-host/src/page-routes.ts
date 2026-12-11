@@ -1,10 +1,9 @@
 import { matchDeclaredPageRoute, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
-import { effectivePluginManifests, projectKeyOf } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 export interface ProjectPageRoute extends DeclaredPageRouteMatch {
   readonly manifest: PluginManifest;
-  readonly project_plugin_id: string;
 }
 
 /**
@@ -17,5 +16,5 @@ export function matchPageRoute(url: URL, projectId: string, home?: string): Proj
   const match = matchDeclaredPageRoute(manifests, url.pathname, url.searchParams);
   if (!match) return null;
   const manifest = manifests.find(item => item.plugin_uuid === match.plugin_id)!;
-  return { ...match, manifest, project_plugin_id: projectKeyOf(manifest) };
+  return { ...match, manifest };
 }

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -7,7 +8,7 @@ import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", consumer: "ui", person: true } as const;
 const at = "2026-10-23T01:00:00.000Z";
 function receipt(state: AgentMemoryUseReceipt["contexts"][number]["status"], ids: readonly string[], call = "call-1"): AgentMemoryUseReceipt {
-  return { run: { session_id: "session", run_id: "run" }, owner: { actor_id: caller.actor_id, project_id: "project", plugin_id: "coding", install_id: "coding" },
+  return { run: { session_id: "session", run_id: "run" }, owner: { actor_id: caller.actor_id, project_id: "project", plugin_id: builtinPluginUuid("coding"), install_id: "coding" },
     started_at: at, consumer: "agent", usage: { title: "Release preparation", work_id: "work" }, contexts: [{ call_id: call, status: state,
       tokens: 80, budget_tokens: 800, basis: "conservative-estimate", parts: [{ index: 0, tokens: 80, form: "entry" }],
       references: ids.map(memory_id => ({ memory_id, version: 1, receipt_id: "retrieval" })) }] };

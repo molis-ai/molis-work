@@ -12,7 +12,6 @@ import { readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { installedPageSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { webEntryMessage } from "./entry-user-action.js";
 import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-event-http.js";
@@ -71,10 +70,7 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
     return true;
   }
   if (runtimeUpdates) {
-    const updates = projectPluginPlatforms(record).flatMap(platform => platform.upgradeCandidates()).map(candidate => ({
-      ...candidate,
-      project_plugin_id: builtinPluginByManifestId(candidate.plugin_id)?.project_plugin_id ?? null,
-    }));
+    const updates = projectPluginPlatforms(record).flatMap(platform => platform.upgradeCandidates());
     sendLocalWebJson(response, 200, { updates });
     return true;
   }

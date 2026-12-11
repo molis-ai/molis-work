@@ -10,15 +10,15 @@ import { isAvailableInstallState } from "./installed-release.js";
 import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
-import { isHomePluginStoreRefusal, openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
+import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
-import { partitionReachesPlugin, pluginReachDirectory, projectKeyOf } from "./effective-plugin-manifests.js";
+import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { forgetInstalledPackageEntry, readInstalledPackageEntries } from "./partition-installed-entries.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PartitionPluginAssembly, type PartitionPluginLease, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
-import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import {
   ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, forgetInstallationPlatformRecords,
   markPartitionChanged, partitionIdsOnDisk, partitionOverviewLibraries, PartitionPlatformServices, registerPartitionDue, type OverviewInstallation,
@@ -180,20 +180,10 @@ export function partitionChanged(home: string, partitionId: string, installId?: 
  */
 export function partitionPluginMembershipChanged(home: string, pluginId: string, partitionId: string, enabled: boolean): void {
   const host = existingPartitionPluginHost(home);
-  const declared = host?.manifestOf(pluginId);
-  const builtin = builtinPluginByManifestId(pluginId)?.manifest;
-  let installed: { readonly install_id: string; readonly manifest: PluginManifest } | undefined;
-  if (!declared && !builtin) {
-    try {
-      const found = readHomePluginInstallations(home, id => builtinPluginByManifestId(id)?.manifest, { pluginId })[0];
-      if (found) installed = { install_id: found.install_id, manifest: found.manifest };
-    } catch (error) {
-      if (!isHomePluginStoreRefusal(error)) throw error;
-    }
-  }
-  const manifest = declared ?? builtin ?? installed?.manifest;
+  const entry = pluginReachDirectory(home).get(pluginId);
+  const manifest = entry ? entry.manifest : host?.fixtureManifest(pluginId);
   if (!manifest) return;
-  const installId = installed?.install_id ?? installIdentity(manifest);
+  const installId = entry?.record?.install_id ?? installIdentity(manifest);
   if (enabled) {
     if (manifest.overview_projection?.kinds.length) partitionChanged(home, partitionId, installId);
     if (manifest.overview_projection?.rolling_window) {
@@ -296,15 +286,8 @@ export class PartitionPluginHost {
       },
       members: async partitionId => (await this.members(partitionId)).members,
       installation: pluginId => {
-        this.syncInstalledEntries();
-        const entry = this.entries.get(pluginId);
-        if (entry) return { install_id: installIdentity(entry.definition.manifest) };
-        try {
-          const found = readHomePluginInstallations(this.home, undefined, { availableOnly: true, pluginId })[0];
-          return found ? { install_id: found.install_id } : null;
-        } catch {
-          return null;
-        }
+        const manifest = this.manifestOf(pluginId);
+        return manifest ? { install_id: installIdentity(manifest) } : null;
       },
       start: (scope, reason) => this.start(scope, reason),
       lifecycle: partitionLifecycleRecords(home),
@@ -380,18 +363,13 @@ export class PartitionPluginHost {
 
   /** The Manifest of a plugin this Host runs per partition (both declared built-ins and installed packages). */
   manifestOf(pluginId: string): PluginPlatformEntry["definition"]["manifest"] | undefined {
-    const entry = this.entryOf(pluginId);
-    if (entry) return entry.definition.manifest;
-    for (const { plugin_id: id, partition_id: part } of this.assembly.instances()) {
-      if (id !== pluginId) continue;
-      const manifest = this.assembly.started(id, part)?.platform.supervisor.manifest(pluginId);
-      if (manifest) return manifest;
-    }
-    try {
-      return readHomePluginInstallations(this.home, undefined, { availableOnly: true, pluginId })[0]?.manifest;
-    } catch {
-      return undefined;
-    }
+    const declaration = pluginReachDirectory(this.home).get(pluginId);
+    return declaration ? declaration.manifest : this.fixtureManifest(pluginId);
+  }
+
+  /** R8, C-10: fixtures explicitly admitted by this Host have no Home installation before first start. */
+  fixtureManifest(pluginId: string): PluginManifest | undefined {
+    return this.fixtureIds.has(pluginId) ? this.entries.get(pluginId)?.definition.manifest : undefined;
   }
 
   /** Reads the original publisher's declared name without opening a partition or starting a plugin. */
@@ -495,7 +473,7 @@ export class PartitionPluginHost {
     const offer = (entryInstallId: string, manifest: PluginManifest) => {
       if (candidates.has(manifest.plugin_uuid) || !manifest.overview_projection?.kinds.length) return;
       if (installId !== undefined && entryInstallId !== installId) return;
-      if (partitionReach && !partitionReachesPlugin(projectKeyOf(manifest), manifest,
+      if (partitionReach && !partitionReachesPlugin(manifest.plugin_uuid, manifest,
         partitionReach.reachable, partitionReach.disabled, this.fixtureIds.has(manifest.plugin_uuid))) return;
       candidates.set(manifest.plugin_uuid, { install_id: entryInstallId, manifest });
     };
@@ -512,6 +490,7 @@ export class PartitionPluginHost {
       }
     }
     for (const id of this.fixtureIds) {
+      if (directory.has(id)) continue;
       const manifest = this.entries.get(id)?.definition.manifest;
       if (manifest) offer(installIdentity(manifest), manifest);
     }
@@ -576,8 +555,11 @@ export class PartitionPluginHost {
 
   /** The instance this plugin runs on in this partition, if it is running; never starts one. */
   platform(pluginId: string, partitionId: string): PluginPlatform | undefined {
-    return this.assembly.started(pluginId, partitionId)?.platform
-      ?? this.platforms(partitionId).find(platform => platform.supervisor.state(pluginId) !== null || platform.hasInstanceRecord(pluginId));
+    const instance = this.assembly.started(pluginId, partitionId);
+    if (instance) return instance.platform;
+    // Hand-installed test plugins can share a platform. A shared Home row alone does not own an activation.
+    const matches = this.platforms(partitionId).filter(platform => platform.supervisor.state(pluginId) !== null || platform.hasInstanceRecord(pluginId));
+    return matches.length === 1 ? matches[0] : undefined;
   }
 
   /**

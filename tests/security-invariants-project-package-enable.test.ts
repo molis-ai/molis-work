@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
@@ -6,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { homeAgentDefinitions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { captureRuntimeStageOwner, runningPluginDirectory, effectivePluginManifests, exportPluginData, installedPluginDeclarations, homeAgentDefinitions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -73,6 +74,8 @@ test("A3 S-15 S-84 enabling in an unopened project grants only the confirmed ins
   await source.install(bundle(PACKAGE_PLUGIN_ID, confirmed));
   const preview = (id: string, permissions: string[]) =>
     source.client.invoke(source.caller, ref(pluginInstallActions.preview), { bundle: bundle(id, permissions) });
+  await assert.rejects(preview(codingManifest.plugin_uuid, confirmed), { code: "plugin.id_namespace_conflict" });
+  assert.deepEqual(rows(b.project_id, codingManifest.plugin_uuid), []);
   // An unconfirmed upgrade of the same UUID and a preview of another UUID are both outside this installation.
   const upgrade = await preview(PACKAGE_PLUGIN_ID, [...confirmed, "vcs:run"]) as { preview_id: string };
   await preview(SECOND_PLUGIN_ID, confirmed);
@@ -126,6 +129,50 @@ test("A3 S-15 S-84 enabling in an unopened project grants only the confirmed ins
   assert.throws(() => owner.assert_authority_current!(list), { code: "actions.forbidden" });
 });
 
+test("A5 C-10/C-11 a replaced installation cannot acquire the old stage, declaration or build grants", sandboxTimeout, async t => {
+  const f = await serveHomeRuntime(t);
+  const pluginId = codingManifest.plugin_uuid;
+  const a = await f.project("Running installation", [pluginId]), b = await f.project("Separate grant scope");
+  await f.host.localPersonContext(a.reference);
+  const { platform, install } = await partitionInstallation(f.host, a, pluginId);
+  const stage = { manifest: codingManifest, project_plugin_id: "coding" };
+  const owner = captureRuntimeStageOwner(platform, "project", stage);
+  assert.ok(owner);
+  const records = homeInstallRecords(t, f.home);
+  // A replaced row can be visible before the old partition activation has been stopped.
+  records.save({ ...install, installation_generation: randomUUID() });
+  try {
+    assert.throws(owner.assertCurrent, { code: "actions.provider_changed" });
+    assert.equal(runningPluginDirectory(platform.supervisor, f.home).some(entry => entry.plugin_id === stage.manifest.plugin_uuid), false);
+    assert.equal(captureRuntimeStageOwner(platform, "project", stage), undefined);
+    assert.ok(!effectivePluginManifests(a.project_id, f.home).some(manifest => manifest.plugin_uuid === pluginId));
+
+    // A package installed in an earlier build now collides with a build-owned UUID (S-75).
+    const external = projectPackage(f, b);
+    await external.install(codeBundle());
+    const stored = records.get((await external.row()).install_id)!;
+    records.save(install);
+    records.save({ ...stored, plugin_id: pluginId });
+    try {
+      const selected = installedPluginDeclarations(f.home).find(entry => entry.plugin_id === pluginId);
+      assert.equal(selected?.record?.install_id, install.install_id);
+      assert.deepEqual(selected?.manifest, codingManifest);
+      assert.ok(!installedPluginDeclarations(f.home).some(entry => entry.record?.install_id === stored.install_id));
+      assert.equal(captureRuntimeStageOwner(platform, "project", stage)?.install_id, install.install_id);
+    } finally { records.save(stored); }
+    records.save({ ...install, package_digest: stored.package_digest });
+    assert.throws(owner.assertCurrent, { code: "actions.provider_changed" });
+    const declaration = installedPluginDeclarations(f.home).find(entry => entry.plugin_id === pluginId);
+    assert.ok(declaration?.record);
+    assert.equal(declaration.manifest, undefined);
+    await assert.rejects(exportPluginData({ homeDirectory: f.home, resolveProject: async () => a.reference },
+      { plugin_id: pluginId, project_id: a.project_id }), { code: "host.plugin_data_not_found" });
+    await assert.rejects(addProjectPlugin(f.web, b.project_id, pluginId), { code: "catalog.plugin_not_found" });
+    assert.deepEqual(f.host.permissions!.service.listGrantsSync({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: b.project_id }),
+      subjectKey: pluginSubjectKey(pluginId) }), []);
+  } finally { records.save(install); }
+});
+
 test("A3 S-15 enabling a build-confirmed plugin records its machine service only in the selected project", sandboxTimeout, async t => {
   const opened = new Set<string>();
   const f = await serveHomeRuntime(t, { onRuntimeOpen: project => { opened.add(project.project_id); } });
@@ -135,7 +182,7 @@ test("A3 S-15 enabling a build-confirmed plugin records its machine service only
   const decisions = () => service.listGrantsSync({ subjectKey, capabilityPrefix: item })
     .filter(row => row.capability === item).map(row => [row.scope, row.effect]);
   assert.deepEqual(decisions(), []);
-  await addProjectPlugin(f.web, b.project_id, "coding");
+  await addProjectPlugin(f.web, b.project_id, builtinPluginUuid("coding"));
   assert.equal(opened.has(b.project_id), false);
   assert.deepEqual(decisions(), [[{ kind: "partition", partitionId: b.project_id }, "allow"]]);
 });
@@ -153,7 +200,7 @@ test("A3 S-15 S-84 a synced project member holds build permissions only there, r
   const catalog = f.host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
   const b = await catalog.withCatalog({ homeDirectory: home }, async projects => {
     const project = await projects.ensureSyncedProject({ project_id: `project-${randomUUID()}`, display_name: "Synced project", actor_id: "alice" }, () => {});
-    for (const plugin_id of ["coding", PACKAGE_PLUGIN_ID]) projects.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "alice" });
+    for (const plugin_id of [builtinPluginUuid("coding"), PACKAGE_PLUGIN_ID]) projects.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "alice" });
     return { ...project, reference: molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) };
   });
   const service = f.host.permissions!.service, scope = { kind: "partition", partitionId: b.project_id } as const;

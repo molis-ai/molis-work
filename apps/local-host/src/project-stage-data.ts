@@ -2,7 +2,7 @@ import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-c
 import { stageDataAction, stageDataInput } from "@molis-ai/molis-work-app-workbench";
 import { stageRequestParams } from "@molis-ai/molis-work-plugin-sdk";
 import type { ProjectPageRoute } from "./page-routes.js";
-import { effectivePluginManifests, projectKeyOf } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { optionalPluginQuery } from "./web-view.js";
 
 /**
@@ -18,7 +18,7 @@ export async function declaredStageData(shown: readonly string[], bind: (action:
   partition?: { projectId: string; home: string }): Promise<Record<string, unknown>> {
   const showing = new Set(shown);
   const reads = effectivePluginManifests(partition?.projectId, partition?.home).flatMap(manifest => {
-    const id = projectKeyOf(manifest);
+    const id = manifest.plugin_uuid;
     const action = showing.has(id) ? stageDataAction(manifest) : undefined;
     return action ? [{ id, action }] : [];
   });
@@ -32,7 +32,7 @@ export async function declaredStageData(shown: readonly string[], bind: (action:
  * parameter give nothing; a parameter the stage does not name, or the route does not declare, is never here. No plugin is named.
  */
 export function declaredStageRequests(shown: readonly string[], match: ProjectPageRoute | null): Record<string, Readonly<Record<string, string>>> {
-  if (!match || match.rejected || !shown.includes(match.project_plugin_id)) return {};
+  if (!match || match.rejected || !shown.includes(match.plugin_id)) return {};
   const input = stageDataInput(match.manifest);
-  return input ? { [match.project_plugin_id]: stageRequestParams(input, match.params) } : {};
+  return input ? { [match.plugin_id]: stageRequestParams(input, match.params) } : {};
 }

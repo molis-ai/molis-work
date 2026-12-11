@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -750,7 +751,7 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
         },
       },
     });
-    const proj = await home.createProject("Alpha", ["coding", "goals"]);
+    const proj = await home.createProject("Alpha", ["coding", "goals"].map(builtinPluginUuid));
     const ref = proj.reference;
     const personProjectCaller = await home.host.localPersonContext(ref);
     await home.web.get(`/projects/${proj.project_id}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/goals`);

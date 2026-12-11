@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -25,8 +26,8 @@ async function withoutGoals(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "goals-absent-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "没有 Goals", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "test" });
-  assert.equal(catalog.listProjectPlugins(project.project_id).includes("goals"), false, "the project has no Goals");
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "test" });
+  assert.equal(catalog.listProjectPlugins(project.project_id).includes(builtinPluginUuid("goals")), false, "the project has no Goals");
   // The server builds its own Host, with the catalog policy for which plugins a project's actions may reach, as the app's does.
   catalog.close();
   const controlToken = resolveWebControlToken({ homeDirectory: home });
@@ -53,8 +54,8 @@ test("RAC-400 PEQ-01 a project without Goals draws its page, its settings (the g
   assert.match(page, /data-desktop-surface="home"/, "the page opens on the project's home");
   // The plugin list carries the Host's marks: with the agreement taken back, Goals is one to add again (a tile "not added"), never one the
   // project has, and there is no link into it.
-  assert.match(page, /class="plugin-rail-tile is-available" data-plugin-tile="goals"/, "Goals is one to add, not one the project has");
-  assert.doesNotMatch(page, /class="plugin-rail-tile(?: is-kept)?" data-plugin-tile="goals"|data-plugin-id="goals"/, "the project's plugin list does not hold Goals");
+  assert.match(page, new RegExp(`class="plugin-rail-tile is-available" data-plugin-tile="${builtinPluginUuid("goals")}"`), "Goals is one to add, not one the project has");
+  assert.doesNotMatch(page, new RegExp(`class="plugin-rail-tile(?: is-kept)?" data-plugin-tile="${builtinPluginUuid("goals")}"|data-work-surface-open="goals"`), "the project's plugin list does not hold Goals");
   // PEQ-01: the project's guidance is the platform's (contract-design §9), so a project without Goals still lists and draws it.
   const settings = await fetch(`${env.prefix}/settings/guidance`).then(response => response.text());
   assert.match(settings, /class="guidance-document"/, "PEQ-01: the guidance page is drawn without Goals");
@@ -95,9 +96,9 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   const home = await mkdtemp(join(tmpdir(), "peq-goals-lifecycle-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "默认项目无 Goals", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "test" });
   // PEQ-12: a brand-new project has no Goals without any prior consent revocation.
-  assert.equal(catalog.listProjectPlugins(project.project_id).includes("goals"), false, "PEQ-12: new project does not enable Goals");
+  assert.equal(catalog.listProjectPlugins(project.project_id).includes(builtinPluginUuid("goals")), false, "PEQ-12: new project does not enable Goals");
   catalog.close();
   const controlToken = resolveWebControlToken({ homeDirectory: home });
   const host = new MolisWorkLocalHost({ homeDirectory: home });
@@ -137,7 +138,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.equal(guidanceWrite.status, 200, "PEQ-01: platform project guidance write succeeds without Goals");
 
   // Add co-installed project plugins alongside Goals (PEQ-01: Pages, Coding, Feed, Inbox).
-  for (const pluginId of ["pages", "coding", "feed", "inbox", "goals"]) {
+  for (const pluginId of ["pages", "coding", "feed", "inbox", "goals"].map(builtinPluginUuid)) {
     const added = await changePlugin("POST", pluginId);
     assert.equal(added.status, 200, `enable ${pluginId}: ${await added.text()}`);
   }
@@ -194,7 +195,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.match(withGoalsHtml, /移除后保留的目标/);
 
   // Remove Goals: succeeds (PEQ-01/PEQ-12), removes Goals framed surface and bootstrap, refuses Goals routes, keeps DB rows (PEQ-02).
-  assert.equal((await changePlugin("DELETE", "goals")).status, 200, "PEQ-01: Goals can be removed from a project");
+  assert.equal((await changePlugin("DELETE", builtinPluginUuid("goals"))).status, 200, "PEQ-01: Goals can be removed from a project");
   const removedHtml = await fetch(prefix + "/").then(r => r.text());
   assert.doesNotMatch(removedHtml, /data-plugin-shell-style="goals"|data-work-surface="goals"|id="molis-work-data"/, "PEQ-08: Goals surface and bootstrap leave when Goals is removed");
   assert.equal((await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).status, 403, "PEQ-01: Goals routes refused after removal");
@@ -229,7 +230,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.equal(resolved.project?.project_id, project.project_id);
 
   // Re-add Goals: Goals, relation, work event history, and platform acceptance + decision are all intact (PEQ-02).
-  assert.equal((await changePlugin("POST", "goals")).status, 200, "PEQ-02: Goals can be re-added");
+  assert.equal((await changePlugin("POST", builtinPluginUuid("goals"))).status, 200, "PEQ-02: Goals can be re-added");
   const restoredDir = await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`);
   assert.equal(restoredDir.status, 200);
   const restoredJson = await restoredDir.json() as { goals: Array<{ goal_id: string; title: string }> };
@@ -239,7 +240,7 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   const boardJson = await fetch(`${prefix}/api/board`).then(r => r.json()) as {
     stage_data?: { goals?: { collection?: { snapshot?: { relations?: Array<{ from_goal_id: string; to_goal_id: string; type: string; state: string }> } } } };
   };
-  const relations = boardJson.stage_data?.goals?.collection?.snapshot?.relations ?? [];
+  const relations = boardJson.stage_data[builtinPluginUuid("goals")]?.collection?.snapshot?.relations ?? [];
   assert.ok(relations.some(rel => rel.from_goal_id === "PEQ-KEEP-1" && rel.to_goal_id === "PEQ-KEEP-2" && rel.type === "depends_on" && rel.state === "active"),
     `PEQ-02: Goal relation preserved across remove and re-add (got ${JSON.stringify(relations)})`);
 

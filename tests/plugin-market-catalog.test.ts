@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -23,8 +24,7 @@ test("plugin market is a catalog directory, not a centered landing form", () => 
   assert.match(html, /data-market-scope="all"/);
   assert.match(html, /data-market-scope="added"/);
   assert.match(html, /class="plugin-market-list"/);
-  assert.match(html, /data-market-add="coding"/);
-  assert.match(html, /data-market-runtime-id="4195638c-0ef3-4d89-9f95-e97baad5e8c8"/);
+  assert.match(html, new RegExp(`data-market-add="${builtinPluginUuid("coding")}"`));
   assert.doesNotMatch(html, /data-market-add="artifacts"/);
   assert.match(html, /data-market-version hidden/);
   assert.match(html, /#icon-rss/);
@@ -39,10 +39,10 @@ test("plugin market is a catalog directory, not a centered landing form", () => 
 test("RAC-1310 a market card says what it brings and what it takes, from the directory's companions", () => {
   const marked = (marks: Readonly<Record<string, { companions?: readonly string[] }>>) =>
     builtinPluginDirectory().map(entry => ({ ...entry, ...marks[entry.id] }));
-  const card = (html: string, id: string) => html.match(new RegExp(`<article[^>]*data-market-plugin="${id}"[^>]*>`))?.[0] ?? "";
-  const related = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({ feed: { companions: ["inbox"] } }));
-  assert.match(card(related, "feed"), /data-market-needs="inbox"/, "adding Feed brings Inbox");
-  assert.match(card(related, "inbox"), /data-market-needed-by="feed"/, "removing Inbox takes Feed with it");
+  const card = (html: string, id: string) => html.match(new RegExp(`<article[^>]*data-market-plugin="${builtinPluginUuid(id)}"[^>]*>`))?.[0] ?? "";
+  const related = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({ feed: { companions: [builtinPluginUuid("inbox")] } }));
+  assert.match(card(related, "feed"), new RegExp(`data-market-needs="${builtinPluginUuid("inbox")}"`), "adding Feed brings Inbox");
+  assert.match(card(related, "inbox"), new RegExp(`data-market-needed-by="${builtinPluginUuid("feed")}"`), "removing Inbox takes Feed with it");
   const plain = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({}));
   assert.doesNotMatch(plain, /data-market-needs|data-market-needed-by/, "no companions, no attributes");
 });

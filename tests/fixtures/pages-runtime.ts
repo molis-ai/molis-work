@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -6,7 +7,7 @@ import { serveHomeRuntime, person } from "./home-runtime.js";
 
 /** Actual project Runtime and HTTP, with an isolated Home and no real model unless the test gives one. */
 export async function servePages(t: TestContext, options: Parameters<typeof serveHomeRuntime>[1] = {}) {
-  const f = await serveHomeRuntime(t, options), project = await f.project("Pages Runtime", ["pages"]);
+  const f = await serveHomeRuntime(t, options), project = await f.project("Pages Runtime", [builtinPluginUuid("pages")]);
   return pagesIn(f, project);
 }
 

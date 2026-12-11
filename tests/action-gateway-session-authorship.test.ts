@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // R-KERNEL-OWNER-01: this refusal comes from session authorship in the Kernel; missing Runtime identity remains an MCP refusal.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -22,7 +23,7 @@ test("the gateway refuses a Runtime client that names no Session for an action t
   const home = await mkdtemp(join(tmpdir(), "action-gateway-authorship-"));
   const project = await withCatalog({ homeDirectory: home }, async catalog => {
     const created = await catalog.createProject({ display_name: "Gateway", actor_id: "user" });
-    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" });
+    catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" });
     return created;
   });
   const reference = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });

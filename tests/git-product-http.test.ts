@@ -46,7 +46,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     await start(); const projects: string[] = [];
     for (const display_name of ["Git A", "Git B"]) { const created = await request("/api/settings/projects", "POST", { display_name, user_confirmed: true }); assert.equal(created.status, 201); projects.push(created.body.project.project_id);
       // Coding brings Git (`enable_with`); Diff is enabled on its own: no plugin reaches another through it (S-72, C-10).
-      for (const plugin_id of ["coding", "diff"]) assert.equal((await request(`/api/settings/projects/${projects.at(-1)}/plugins`, "POST", { plugin_id, expected_revision: await projectPluginRevisionAt(origin, projects.at(-1)!) })).status, 200); }
+      for (const plugin_id of ["coding", "diff"].map(builtinPluginUuid)) assert.equal((await request(`/api/settings/projects/${projects.at(-1)}/plugins`, "POST", { plugin_id, expected_revision: await projectPluginRevisionAt(origin, projects.at(-1)!) })).status, 200); }
     const api = (plugin: string, suffix: string, project = projects[0]) => `/projects/${project}/api/plugins/${builtinPluginUuid(plugin)}${suffix}`;
     // Git shows and stages in the project's output, set in its settings as the person does (SSC-15, SSC-17).
     const web = directoriesWebOf(request);

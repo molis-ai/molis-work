@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -552,7 +553,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
 test("BLIND-28 saves an automation report only to the document plugin the person selects in this project", { ...sandboxTimeout, timeout: 95_000 }, async t => {
   const fixture = await openTestHome(t);
   await automationFitModel(t, fixture);
-  const project = await fixture.createProject("Multi-document save target", ["pages"]);
+  const project = await fixture.createProject("Multi-document save target", [builtinPluginUuid("pages")]);
   const folder = join(fixture.home, "multi-doc-project");
   await mkdir(folder);
   await writeFile(join(folder, "package.json"), JSON.stringify({ devDependencies: { vitest: "1.0.0" } }));
@@ -586,7 +587,7 @@ test("BLIND-28 saves an automation report only to the document plugin the person
   });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle });
   await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
-  const other = await fixture.createProject("Pages only", ["pages"]);
+  const other = await fixture.createProject("Pages only", [builtinPluginUuid("pages")]);
 
   await fixture.host.closeProject(project.reference);
   const save_token = (await scan(fixture, project)).save_token;

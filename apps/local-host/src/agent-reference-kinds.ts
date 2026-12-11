@@ -4,7 +4,7 @@ import { projectReferenceKinds } from "./agent-question-surfaces.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { effectivePluginManifests, projectKeyOf } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 
 /**
  * The Host's port for each round's kinds: read from the round's project as the local person, who is the one a reference
@@ -17,7 +17,7 @@ export function referenceKindsPort(localHost: MolisWorkLocalHost, homeDirectory:
     const reference = localHost.projects().find(row => row.project_id === owner.project_id && row.state !== "closing");
     if (!reference) return [];
     const views = await localHost.actionClient(reference).discover(await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS));
-    const shown = new Set(effectivePluginManifests(owner.project_id, homeDirectory).map(projectKeyOf));
+    const shown = new Set(effectivePluginManifests(owner.project_id, homeDirectory).map(manifest => manifest.plugin_uuid));
     return projectReferenceKinds(views, shown);
   };
 }

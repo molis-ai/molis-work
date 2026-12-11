@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,7 +39,7 @@ async function openChooser(t: TestContext) {
   const others: string[] = [];
   for (const name of ["Coding 开发沙盒", LONG_NAME, "Footballnia"]) others.push((await createProject(browser.web, name)).project_id);
   // PEQ-02: Goals is off on new projects by default; enable it on the first empty project so the chooser shows a publisher with no progress yet.
-  await addProjectPlugin(browser.web, others[0]!, "goals");
+  await addProjectPlugin(browser.web, others[0]!, builtinPluginUuid("goals"));
   mkdirSync(join(homeDirectory, "config"), { recursive: true });
   const memory = { schema_version: 1, last_project_id: projectId!, projects: {
     [projectId!]: { last_opened_at: hoursAgo(2), description: "把目录交互的每一步都在真实浏览器里走一遍，确认它们顺手。" },
@@ -327,7 +328,7 @@ test("BCS-01 BCS-02 BCS-03: the chooser searches the person's own content in the
   if (!chooser) return;
   const { evaluate, waitFor, navigate, click, press, view, open, settled, command, sessionId, homeDirectory, others } = chooser;
   // The personal space starts with Schedule only (decision 66): the person adds Knowledge there before it holds anything to find.
-  await addProjectPlugin(chooser.web, PERSONAL_SPACE_PROJECT_ID, "cognia");
+  await addProjectPlugin(chooser.web, PERSONAL_SPACE_PROJECT_ID, builtinPluginUuid("cognia"));
   const store = openCogniaStore(homeDirectory);
   try { store.createMaterial({ title: "个人知识：鲸落", body: "鲸落是深海生态的重要养分来源" }); } finally { store.close(); }
   await view(1440);

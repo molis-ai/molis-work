@@ -34,7 +34,7 @@ function projectSideTabs(enabled: readonly string[], routePrefix: string, direct
       src: `${routePrefix}/side/${encodeURIComponent(side.project_plugin_id)}/${encodeURIComponent(side.view_id)}` }))];
 }
 function stagedFrameSource(view: WorkbenchShellPageView, id: string) {
-  const drawn = view.plugin_stage_views?.[`project:${id}`] ?? view.plugin_stage_views?.[`home:${id}`];
+  const drawn = view.plugin_stage_views?.[`project:${id}`];
   const descriptor = drawn?.descriptor;
   const main = descriptor?.surfaces?.find(surface => surface.surface_id === "workbench" && surface.target_slot_id === "workbench.main");
   if (!drawn?.producer || !descriptor || !main) return null;
@@ -66,7 +66,7 @@ function deferredSurfaces(enabledPlugins: readonly string[], view: WorkbenchShel
     if (view.pane_plugin && view.pane_plugin !== match[3]) return match[1]!.replace(/>$/, ' data-pane-placeholder>') + match[5];
     if (!isolatedIds.has(match[3]!)) return match[1]!.replace(/>$/, ' data-deferred-surface>') + '<template data-deferred-content>' + match[4] + '</template>' + match[5];
     const id = match[3]!, entry = WORKBENCH_SURFACE_CATALOG.find(plugin => plugin.project_plugin_id === id);
-    const source = stagedFrameSource(view, id), settings = listPluginSettingsNavItems(enabledPlugins).some(item => item.section_id === id);
+    const source = entry && stagedFrameSource(view, entry.manifest.plugin_uuid), settings = listPluginSettingsNavItems(enabledPlugins).some(item => item.section_id === id);
     return renderPluginFrameSurface(html, id, (titles[id] ?? entry?.manifest.name ?? id), true, settings, id, source?.mount, entry?.manifest.plugin_uuid, source?.producer, Boolean(source));
   };
   return (html: string): string => defer(html).replace(/^(\s*<[a-z][^>]*\bdata-work-surface="([^"]+)"[^>]*)(>)/u,
@@ -156,7 +156,7 @@ function renderProjectReferenceDialog(_L: (text: string) => string): string {
 interface ResolvedShellStageSelection {
   readonly page: RenderedStagePage | undefined;
   readonly parts: RenderedStagePage["parts"] | undefined;
-  readonly offered: ReadonlyArray<{ readonly id: string }>;
+  readonly offered: ReadonlyArray<{ readonly surface: string }>;
   readonly initialDesktopSurface: string;
   readonly initialDesktopDirectory: string;
   readonly directoryEmpty: boolean;
@@ -178,18 +178,18 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
   const offered = [
     ...railEntries(enabledPlugins, directory),
     ...islandEntries(enabledPlugins, directory),
-    ...HOST_FRAMED_SURFACES.map(surface => ({ id: surface.project_plugin_id })),
+    ...HOST_FRAMED_SURFACES.map(surface => ({ surface: surface.project_plugin_id })),
   ];
+  const requestedId = directory.find(entry => entry.id === requested)?.plugin_id;
   const contributions = requested
     ? [
-        view.plugin_stage_views?.[`home:${requested}`],
-        view.plugin_stage_views?.[`project:${requested}`],
-        ...WORKBENCH_SURFACE_CATALOG.filter(entry => entry.project_plugin_id === requested).flatMap(entry => entry.workbench.contributions),
+        view.plugin_stage_views?.[`project:${requestedId}`],
+        ...(view.plugin_stage_views ? HOST_FRAMED_SURFACES : WORKBENCH_SURFACE_CATALOG).filter(entry => entry.project_plugin_id === requested).flatMap(entry => entry.workbench.contributions),
       ]
     : [];
   const requestedMain = Boolean(
     requested
-    && offered.some(entry => entry.id === requested)
+    && offered.some(entry => entry.surface === requested)
     && !Object.hasOwn(places.side, requested)
     && !(view.unavailable_plugin_stages ?? []).some(stage => stage.surface === requested)
     && contributions.some(contribution => contribution?.descriptor.surfaces?.some(surface => surface.surface_id === "workbench"
@@ -198,8 +198,8 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
       && surfaces.some(drawn => drawn.contribution_id === contribution.descriptor.contribution_id && drawn.surface === surface.surface_id))),
   );
   const initialDesktopSurface = parts?.open_stage ? page!.owner : requested && requestedMain ? requested : "home";
-  const initialDesktopDirectory = railEntries(enabledPlugins, directory).some(entry => entry.id === initialDesktopSurface
-    && directoryPanelIdentity(entry.id, directoryPanels[entry.id] ?? "").ids.includes(initialDesktopSurface))
+  const initialDesktopDirectory = railEntries(enabledPlugins, directory).some(entry => entry.surface === initialDesktopSurface
+    && directoryPanelIdentity(entry.surface, directoryPanels[entry.surface] ?? "").ids.includes(initialDesktopSurface))
     ? initialDesktopSurface
     : "root";
   return {
@@ -244,7 +244,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   const bootstrap = parts?.bootstrap;
   return `
   ${renderIconSprite()}
-  ${renderPluginDirectoryData([...directory, ...hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.id === surface.id))], offered.map(entry => entry.id), places)}
+  ${renderPluginDirectoryData([...directory, ...hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.id === surface.id))], offered.map(entry => entry.surface), places)}
   ${renderPluginTabTitlesData(pluginTabTitles(directory))}
   <div class="app">
     <main class="immersive-workspace${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
@@ -310,7 +310,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
   function renderMolisWorkWeb(view: TView, controlToken = "", eventCursor?: string): string {
     const enabledPlugins = shownPagePlugins(view);
     const declared = renderDeclaredStages({
-      enabled: enabledPlugins,
+      enabled: view.plugin_stage_views ? [] : enabledPlugins,
       hostSurfaces: true,
       rendered: view.plugin_stage_surfaces ?? [],
       unavailable: (view.unavailable_plugin_stages ?? []).map(stage => stage.surface),

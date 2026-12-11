@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -176,7 +177,7 @@ test("QEA-64 · a real generated pending handoff can finish after its model is d
   const home = await realpath(await mkdtemp(join(tmpdir(), "workflow-pending-model-")));
   await seedConfiguredModels(home, [{ provider_id: "workflow-model", model_id: "fixture" }], model.base);
   const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
-  const proj = await f.project("生成后恢复项目", ["feed", "pages", "workflows"]);
+  const proj = await f.project("生成后恢复项目", ["feed", "pages", "workflows"].map(builtinPluginUuid));
   const project = proj.project_id;
   const path = `/projects/${project}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const item = await f.host.withProject(proj.reference, async ({ store }) => {

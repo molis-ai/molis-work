@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import { IncomingMessage } from "node:http";
@@ -11,7 +12,7 @@ test("W2-18-NATIVE-BODY-01 Runtime Schedule accepts Chinese within budget and re
   let modelCalls = 0;
   const edge = await serveHomeRuntime(t, { completeText: async () => { modelCalls++; throw new Error('no model request expected'); } });
   const project = await edge.project('Schedule body test');
-  assert.equal((await edge.request(`/api/settings/projects/${project.project_id}/plugins`, { method: 'POST', body: { plugin_id: 'schedule', expected_revision: await projectPluginRevisionAt(edge.origin, project.project_id) } })).status, 200);
+  assert.equal((await edge.request(`/api/settings/projects/${project.project_id}/plugins`, { method: 'POST', body: { plugin_id: builtinPluginUuid('schedule'), expected_revision: await projectPluginRevisionAt(edge.origin, project.project_id) } })).status, 200);
   const path = `/projects/${project.project_id}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336`;
   const input = { title: '中文任务', instructions: '读取中文内容', time: '08:30' };
   const saved = await edge.request(path + '/tasks', { method: 'POST', body: input });
@@ -45,7 +46,7 @@ test("W2-18-NATIVE-BODY-02 a platform route refuses a body that is not a JSON ob
     }
   }
   const settings = `/api/settings/projects/${project.project_id}/plugins`, revision = await projectPluginRevisionAt(edge.origin, project.project_id);
-  assert.equal((await edge.request(settings, { method: 'POST', body: { plugin_id: 'schedule', expected_revision: revision } })).status, 200);
+  assert.equal((await edge.request(settings, { method: 'POST', body: { plugin_id: builtinPluginUuid('schedule'), expected_revision: revision } })).status, 200);
   const tasks = `/projects/${project.project_id}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks`;
   for (const raw of ['null', '[]', '123']) {
     const answered = await edge.request(tasks, { method: 'POST', raw });

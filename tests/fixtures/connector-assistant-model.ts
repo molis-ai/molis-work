@@ -11,6 +11,31 @@ import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
 import { isWorkTitle, WORK_TITLE } from "./work-title.js";
 
 export type ScriptedCall = { name: string; input: unknown };
+type HistoryRecord = { record: number; source: string; origin?: string; partCount: number; parts: { text: string }[] };
+
+function keepRecord(row: HistoryRecord): boolean {
+  if (row.source === "user") return true;
+  if (row.source !== "tool-result") return false;
+  if (row.origin?.startsWith("read-capability:")) return true;
+  // Replayed results carry the run as origin and the original tool name in the stored envelope.
+  if (!row.origin?.startsWith("run:")) return false;
+  const history = row.parts.map(part => part.text).join("");
+  try { return JSON.parse(history.slice(history.indexOf("\n") + 1)).name === "read-capability"; } catch { return false; }
+}
+
+// Prologue #248 can compact history between business turns. Its separate, tool-free request takes original record ranges.
+function compactionAnswer(body: Record<string, unknown>): string | undefined {
+  if (body.tools || !Array.isArray(body.messages)) return;
+  const input = body.messages[0]?.content;
+  if (typeof input !== "string") return;
+  let data: { instructions?: unknown; retained?: unknown; older?: HistoryRecord[] } | null;
+  try { data = JSON.parse(input); } catch { return; }
+  if (!Array.isArray(data?.instructions) || !Array.isArray(data.retained) || !Array.isArray(data.older)) return;
+  // Keep the person's instructions and actual resource reads across a continuation and Host restart.
+  const selections = data.older.filter(keepRecord)
+    .map(row => ({ record: row.record, startPart: 1, endPart: row.partCount }));
+  return JSON.stringify({ selections });
+}
 /**
  * A wait belongs to a step the round holds, and a round binds only its conversation's board: `steps` are board-open calls the model makes
  * right before the reply turn each is keyed by. `reply` keeps counting as if they were not there.
@@ -31,8 +56,8 @@ export async function scriptedModelServer(t: TestContext, script: (body: Record<
     const raw = Buffer.concat(chunks).toString("utf8"), body = JSON.parse(raw) as Record<string, unknown>;
     // The Home's background knowledge cards (specs/project-knowledge §5), background memory extraction (memory.extract) and a
     // new work's automatic title are answered aside and kept out of both lists unless explicitly opted in: they are not the assistant's calls.
-    const background = isKnowledgeOrganize(raw) ? organizedCardFor(raw)
-      : !options.includeMemoryExtract && isMemoryExtract(raw) ? MEMORY_EXTRACT_EMPTY : isWorkTitle(raw) ? WORK_TITLE : undefined;
+    const background = compactionAnswer(body) ?? (isKnowledgeOrganize(raw) ? organizedCardFor(raw)
+      : !options.includeMemoryExtract && isMemoryExtract(raw) ? MEMORY_EXTRACT_EMPTY : isWorkTitle(raw) ? WORK_TITLE : undefined);
     if (background === undefined) allRequests.push(body);
     const reviewed = background ?? endingReviewAnswer(body, review);
     if (reviewed === undefined) requests.push(body);

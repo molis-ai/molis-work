@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
@@ -58,9 +59,9 @@ async function inboxRecords(f: Fixture) {
 
 /** Inbox chosen, warmed and then removed: its home card is the restore card. */
 async function removedInbox(f: Fixture) {
-  await setMember(f, "inbox", true);
+  await setMember(f, builtinPluginUuid("inbox"), true);
   await f.warm();
-  await setMember(f, "inbox", false);
+  await setMember(f, builtinPluginUuid("inbox"), false);
   const card = findCard(await f.read(), INBOX);
   assert.equal(card?.state, "disabled");
   const enable = card.plugin_card?.enable;
@@ -186,7 +187,7 @@ test("SCS-07 SCS-08 Catalog hiding, actual member removal and an actual failed s
   const f = await fixture(t);
   // The crashing fixture is no catalog plugin: a Host fixture runs in each partition and is enabled where it runs (batch 109-3,
   // `partitionPluginMembers`), so only the catalog's Inbox is added here.
-  await setMember(f, "inbox", true);
+  await setMember(f, builtinPluginUuid("inbox"), true);
   await f.warm();
   const read = await f.read();
   assert.equal(findCard(read, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1")?.state, "ok");
@@ -212,7 +213,7 @@ test("SCS-07 SCS-08 Catalog hiding, actual member removal and an actual failed s
   assert.deepEqual(cold.plugin_card, {});
   await f.warm();
 
-  await setMember(f, "inbox", false);
+  await setMember(f, builtinPluginUuid("inbox"), false);
   const next = await f.read();
   const disabled = findCard(next, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
   assert.equal(disabled?.state, "disabled");
@@ -266,9 +267,9 @@ test("SCS-11 a committed homepage command keeps its fact if the original authori
 test("S-surface-composition SCS-12 a removed native plugin comes back from its home card through Projects' setter, and only with the revision it showed", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   const stale = await removedInbox(f), events = memberEvents(f).length;
-  await setMember(f, "inbox", true);
-  await setMember(f, "inbox", false);
-  assert.equal((await members(f)).plugins.includes("inbox"), false, "an ABA leaves the same members under a new revision");
+  await setMember(f, builtinPluginUuid("inbox"), true);
+  await setMember(f, builtinPluginUuid("inbox"), false);
+  assert.equal((await members(f)).plugins.includes(builtinPluginUuid("inbox")), false, "an ABA leaves the same members under a new revision");
   await json(await f.click(INBOX, stale), 409);
   assert.equal(memberEvents(f).length, events + 2, "the stale card writes nothing");
 
@@ -285,9 +286,9 @@ test("S-surface-composition SCS-12 a removed native plugin comes back from its h
   const restored = await json<{ kind: string }>(await f.click(INBOX, card));
   assert.deepEqual(restored, { kind: "enabled" });
   const after = await members(f);
-  assert.ok(after.plugins.includes("inbox"));
+  assert.ok(after.plugins.includes(builtinPluginUuid("inbox")));
   assert.notEqual(after.revision, before.revision);
-  assert.deepEqual(memberEvents(f).at(-1), { type: "project.plugin_added", plugin_id: "inbox" });
+  assert.deepEqual(memberEvents(f).at(-1), { type: "project.plugin_added", plugin_id: builtinPluginUuid("inbox") });
   assert.equal(record().state, "running", "the Runtime switched the restored member on");
   assert.equal(findCard(await f.read(), INBOX)?.state, "ok");
   const count = memberEvents(f).length;
@@ -364,7 +365,7 @@ test("S-surface-composition SCS-12 a restore saved before its Runtime switch fai
   assert.equal(answer.details.committed, true);
   const saved = await members(f);
   assert.deepEqual(answer.details.membership, saved);
-  assert.ok(saved.plugins.includes("inbox"), "the choice is saved although the switch did not finish");
+  assert.ok(saved.plugins.includes(builtinPluginUuid("inbox")), "the choice is saved although the switch did not finish");
   assert.equal(memberEvents(f).length, events + 1);
   await json(await f.click(INBOX, card), 409);
   assert.equal(memberEvents(f).length, events + 1, "a retry with the shown card writes nothing");

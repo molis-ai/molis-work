@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -62,11 +63,11 @@ function pageRequest(answers: (url: string, method: string) => Answer, requests:
 const STATE = "/projects/project-1/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state";
 const MEMBERSHIP = "/api/settings/project-plugins";
 const ENABLE = "/api/settings/projects/project-1/plugins";
-const observation = (revision: string) => answer(200, { projects: [{ project_id: "project-1", plugins: ["goals"], revision }] });
+const observation = (revision: string) => answer(200, { projects: [{ project_id: "project-1", plugins: [builtinPluginUuid("goals")], revision }] });
 
 function hostEnableFixture(answers: (url: string, method: string) => Answer, locale: "zh" | "en" = "zh") {
   const card = new FakeElement();
-  card.dataset.pluginId = "coding";
+  card.dataset.pluginId = builtinPluginUuid("coding");
   card.dataset.projectId = "project-1";
   card.dataset.expectedRevision = "first";
   const statusEl = card.part("[data-settings-plugin-enable-status]");
@@ -180,7 +181,7 @@ test("SPC-C08 trusted Host enable card uses observed revision, reads again on co
   await page.button.fire("click");
   await page.settled();
   assert.deepEqual(page.requests.filter(request => request.method === "POST"), ["first", "second"].map(expected_revision => ({
-    url: ENABLE, method: "POST", body: { plugin_id: "coding", expected_revision },
+    url: ENABLE, method: "POST", body: { plugin_id: builtinPluginUuid("coding"), expected_revision },
   })));
   assert.equal(page.rereads(), 1, "enabling triggers an in-place settings re-read");
   assert.equal(page.location.reloads, 0);
@@ -189,7 +190,7 @@ test("SPC-C08 trusted Host enable card uses observed revision, reads again on co
 test("SPC-C08 a committed membership change leaves the refresh message and removes the enable button", async () => {
   const page = hostEnableFixture((url, method) => url === ENABLE && method === "POST" ? answer(503, {
     error: "插件选择已保存，切换尚未完成。请刷新项目。", code: "host.project_plugins_refresh_failed", details: {
-      committed: true, membership: { plugins: ["coding", "goals"], revision: "committed" },
+      committed: true, membership: { plugins: ["coding", "goals"].map(builtinPluginUuid), revision: "committed" },
     },
   }) : answer(500, {}));
   await page.button.fire("click");

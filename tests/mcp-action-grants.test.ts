@@ -22,7 +22,7 @@ function view(scope: "home" | "project" = "project", _version = 1, provider = "u
 
 /**
  * What a client may call is the permission service's answer, asked at every check (batch 113 BLIND-14): an in-memory service, and the
- * person's own settings writes on it (an outside client's switch per space, `client:use`; a single action turned on or off, `action:<id>`).
+ * person's own settings writes on it (an outside client's switch per space, `client:use`; a provider's action turned on or off).
  */
 function permissions(t: TestContext) {
   const built = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
@@ -36,7 +36,7 @@ function permissions(t: TestContext) {
     /** The person turns one action of a client on (a lasting allow) or off (an explicit deny), in the space it works in. */
     action: (clientId: string, projectId: string | null, row: ActionView, enabled: boolean) => service.patchToggle(settingsPerson(projectId), {
       scope: row.action.scope === "home" || !projectId ? { kind: "home" } : { kind: "partition", partitionId: projectId },
-      subjectKey: clientSubjectKey(clientId), capability: capability.action(row.capability_id), enabled }),
+      subjectKey: clientSubjectKey(clientId), capability: capability.mcpAction(row.provider.provider_id, row.capability_id), enabled }),
   };
 }
 
@@ -270,6 +270,14 @@ test("P1-02 C-09 mcpSessionsRevokedBy matches client:use, service:connections:us
   assert.ok(onClientUse, "client:use matches MCP sessions");
   assert.equal(onClientUse!(clientSession), true);
   assert.equal(onClientUse!(pluginSession), false);
+  const connectorAction = capability.mcpAction("system.connectors#mcp:s1", "mcp.connector.shared.read");
+  const onConnector = mcpSessionsRevokedBy(event(connectorAction, "partition:p1", clientSession.subject));
+  assert.ok(onConnector);
+  assert.equal(onConnector(clientSession), true);
+  assert.equal(onConnector({ ...clientSession, id: "s2" }), false);
+  assert.equal(onConnector({ ...clientSession, project: "p2" }), false);
+  assert.equal(onConnector({ ...clientSession, subject: "mcp_client:another" }), false);
+  assert.equal(mcpSessionsRevokedBy(event("action:mcp.connector.shared.read", "partition:p1", clientSession.subject)), undefined);
 
   const onConnectionsUse = mcpSessionsRevokedBy(event(capability.service("connections:use"), "partition:p1", `plugin:${pluginUuid}`));
   assert.ok(onConnectionsUse, "service:connections:use matches MCP sessions");

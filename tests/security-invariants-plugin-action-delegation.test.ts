@@ -17,7 +17,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import { switchServicesTo } from "./fixtures/runtime-grants.js";
+import { setServiceSwitch, switchServicesTo } from "./fixtures/runtime-grants.js";
 
 /**
  * S-43: a plugin that declares and holds `actions:delegate` reaches the Host's action directory from inside its own running action, as
@@ -111,6 +111,45 @@ async function setup(t: TestContext, probes: readonly Probe[] = [delegateProbe("
   return { ...served, project, platform, probe, installation, regrant, switchTo, client, ran, targetsSeen, availabilitySeen, hold, offer, caller, run,
     log: () => readFileSync(join(served.home, "logs/action-calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>) };
 }
+
+test("S-15 only a verified person entry can hand on a service its intermediary plugins do not hold", async t => {
+  const outer = delegateProbe("outerrelay"), inner = delegateProbe("innerrelay", { permissions: ["terminal:run"] });
+  const s = await setup(t, [outer, inner]);
+  await s.regrant(inner, [...GRANTED, "terminal:run"]);
+  const write = target("delegate.use_service", ["user", "mcp", "agent", "workflow"], ["terminal:run"]);
+  const server = { provider_id: "delegation-targets", title: "Delegation target", kind: "system" as const };
+  let effects = 0, hold = false;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  t.after(s.host.actionRegistry(s.project.reference).registerProvider({ provider: server, definitions: [write], handlers: [{ ...write,
+    async handle(caller) {
+      if (hold) { entered.resolve(); await release.promise; }
+      await caller.beforeEffect();
+      effects++;
+      return "done";
+    } }] }));
+  const person = { ...s.caller, permissions: [...s.caller.permissions, "terminal:run"] };
+  const direct: Directive = { op: "invoke", reference: { ...ref(write), provider_id: server.provider_id } };
+  const relay: Directive = { op: "invoke", reference: { ...ref(inner.action), provider_id: inner.id }, input: direct };
+  assert.equal(await s.run(relay, person, outer), "done");
+  const client: ActionCallContext = { ...person, actor_id: "client", audience: "mcp", principal: { kind: "mcp_client", client_id: "client" } };
+  const callers: ActionCallContext[] = [client,
+    { ...person, actor_id: "workflow", audience: "workflow", principal: { kind: "workflow", workflow_id: "work" } },
+    { ...person, actor_id: "system", audience: "user", principal: { kind: "system" } },
+    { ...person, actor_id: "assistant", audience: "agent", principal: { kind: "assistant" } }];
+  for (const caller of callers) {
+    assert.equal(await s.run(direct, caller, inner), "done", caller.principal.kind);
+    await assert.rejects(s.run(relay, caller, outer), { code: "actions.plugin_permission" }, caller.principal.kind);
+  }
+  assert.equal(effects, 1 + callers.length);
+  hold = true;
+  const pending = s.run(direct, client, inner);
+  try {
+    await Promise.race([entered.promise, pending.then(() => assert.fail("the target never reached its effect check"))]);
+    await setServiceSwitch(s.host.permissions!.service, inner.id, s.project.project_id, "terminal:run", false);
+  } finally { release.resolve(); }
+  await assert.rejects(pending, { code: "plugin.grant_denied" });
+  assert.equal(effects, 1 + callers.length);
+});
 
 test("W5-01-DELEGATE-01 S-43 only a plugin whose Manifest declares actions:delegate gets services.actions.directory", async t => {
   const undeclared = delegateProbe("undeclared", { declare: false }), declared = delegateProbe("declared");

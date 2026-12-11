@@ -15,11 +15,15 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities, agentWriteCheckerActions, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginAgentRunInput, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { JELLY_PLUGIN_ID, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
+import { createFeedContentHandlers, FEED_PLUGIN_ID, feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { TODO_ACTION_PERMISSIONS, todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -455,14 +459,15 @@ type RoundCalls = (gateway: AgentActionClient | undefined) => Promise<void>;
  * A Home assembled as the product assembles it and served over its web server, with the round reader in every project and a Runtime of
  * our own: each round runs `during` with the action gateway the Host gave it (the calls a model would make), then ends.
  */
-async function roundWorld(t: TestContext) {
+async function roundWorld(t: TestContext, extraPermissions: readonly string[] = []) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "read-only-round-")));
   const contexts: PluginStartContext[] = [];
   const handled: Array<{ capability_id: string; actor_id: string; audit_actor_id: string | undefined }> = [];
   const reached = [roundNotes, ...Object.values(roundReach)];
   const definition: PluginDefinition = { manifest: { plugin_uuid: ROUND_PLUGIN, name: "Round reader", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "agent:run", reason: "Run its background tasks" }], capabilities: { provides: [] },
+    permissions: [{ permission: "agent:run", reason: "Run its background tasks" },
+      ...extraPermissions.map(permission => ({ permission, reason: "Read the requested materials" }))], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [...reached, roundBrief],
     agent: { roles: [{ role_id: "brief", name: "Brief", workspace: "business", execution: "read-only", prompts: ["brief"], host_tools: [] },
       { role_id: "operator", name: "Operator", workspace: "business", execution: "operate", prompts: ["brief"], host_tools: [] }], prompts: [{ prompt_id: "brief", version: 1 }] } },
@@ -561,6 +566,74 @@ async function roundWorld(t: TestContext) {
 const roundRefused = (code: string) => ({ code });
 const roundReference = (provider_id: string, action: Pick<ActionDefinition, "capability_id">): ExactActionReference => ({ capability_id: action.capability_id, provider_id });
 
+async function offerRoundFeed(t: TestContext, w: Awaited<ReturnType<typeof roundWorld>>, round: Awaited<ReturnType<typeof w.open>>, beforeRead?: () => Promise<void>) {
+  const { project } = round;
+  const body = "Only the authorized reader sees this Feed body";
+  const { item, definition, handler } = await w.localHost.withProject(project.reference, ({ store }) => {
+    const source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "Fixture source" }).source;
+    const feed = createLocalFeedApplication(store.db, undefined, project.project_id);
+    const item = feed.ingestItem({ source, externalId: "round-feed-body",
+      title: "Fixture item", summary: "A summary", body, occurredAt: "2026-12-10T00:00:00.000Z", attention: false }).item;
+    const definition = feedManifest.actions!.find(action => action.capability_id === feedContentActions.read.capability_id);
+    const handler = createFeedContentHandlers(feed, project.project_id, async item => {
+      await beforeRead?.();
+      return item;
+    }).find(action => action.capability_id === feedContentActions.read.capability_id);
+    assert.ok(definition && handler);
+    return { item, definition, handler };
+  });
+  // Register Feed's actual declaration and content reader over the isolated Feed library.
+  const provider_id = "fixture.feed-content";
+  t.after(w.localHost.actionRegistry(project.reference).registerProvider({ provider: { provider_id,
+    kind: "plugin", plugin_id: FEED_PLUGIN_ID, title: "Feed", project_id: project.project_id }, definitions: [definition], handlers: [handler] }));
+  const read = roundReference(provider_id, feedContentActions.read), input = { item_id: item.item_id };
+  const client = w.localHost.actionClient(project.reference);
+  const permissioned = w.person(project.project_id, ["feed:read", "evidence:read"]);
+  assert.equal((await client.invoke(permissioned, read, input) as { body: string }).body, body);
+  return { read, input, body };
+}
+
+test("S-15 a plugin with agent:run and without feed:read cannot discover or read Feed bodies through its Agent", async t => {
+  const w = await roundWorld(t), round = await w.open("Feed permission");
+  const { read, input } = await offerRoundFeed(t, w, round);
+  await round.run({}, async gateway => {
+    assert.ok(gateway);
+    await assert.rejects(gateway.invoke(read, input), { kind: "forbidden" });
+    assert.ok(!(await w.found(gateway)).some(view => view.capability_id === read.capability_id && view.availability.available));
+    assert.ok(!(await gateway.discoverOne(read))?.availability.available);
+    await w.localHost.permissions!.service.patchToggle(w.person(round.project.project_id), {
+      scope: { kind: "partition", partitionId: round.project.project_id }, subjectKey: "plugin:" + ROUND_PLUGIN,
+      capability: capability.action(read.capability_id), enabled: true,
+    });
+    await assert.rejects(gateway.invoke(read, input), { kind: "forbidden" });
+  });
+});
+
+test("S-15 turning off the originating plugin's feed:read during an Agent read prevents delivery of the Feed body", async t => {
+  const w = await roundWorld(t, ["feed:read"]), round = await w.open("Live Feed permission");
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let hold = false;
+  const { read, input, body } = await offerRoundFeed(t, w, round, async () => {
+    if (hold) { entered.resolve(); await release.promise; }
+  });
+  let refusedAtDelivery = false;
+  const run = round.run({}, async gateway => {
+    assert.ok(gateway);
+    assert.equal((await gateway.discoverOne(read))?.availability.available, true);
+    assert.equal((await gateway.invoke(read, input) as { body: string }).body, body);
+    hold = true;
+    const pending = gateway.invoke(read, input);
+    try {
+      await Promise.race([entered.promise, pending.then(() => assert.fail("the Feed read ended before hydration"))]);
+      await setServiceSwitch(w.localHost.permissions!.service, ROUND_PLUGIN, round.project.project_id, "feed:read", false);
+    } finally { release.resolve(); }
+    await assert.rejects(pending, { code: "actions.plugin_permission" });
+    refusedAtDelivery = true;
+  });
+  await assert.rejects(run, { code: "plugin.grant_denied" });
+  assert.equal(refusedAtDelivery, true);
+});
+
 test("S-task-grant-subjects C-11 C-08 C-09 a read-only round reads only this project's enabled read queries: never a write, a send or a deletion, never the person's own actions, never another project, and nothing once its plugin or the action is turned off", { timeout: 120_000 }, async t => {
   const w = await roundWorld(t), a = await w.open("Round"), b = await w.open("Other project");
   // Todo is a partition plugin: each project keeps its own to-dos. Jelly is taken out of this project, so it is not one of its enabled parts.
@@ -623,7 +696,7 @@ test("S-task-grant-subjects C-11 C-08 C-09 a read-only round reads only this pro
     w.hold.entered = Promise.withResolvers(); w.hold.release = Promise.withResolvers(); w.hold.armed = true;
     const pending = assert.rejects(gateway!.invoke(notes, {}), roundRefused("mcp.action_revoked"), "the call under way is refused");
     await w.hold.entered.promise;
-    await allowClientActions(w.localHost, `agent:${PROLOGUE}`, a.project.project_id, [roundNotes], false);
+    await allowClientActions(w.localHost, `agent:${PROLOGUE}`, a.project.project_id, [notes], false);
     w.hold.release.resolve();
     await pending;
     assert.equal((await w.found(gateway)).some(view => view.capability_id === roundNotes.capability_id), false, "and it leaves the catalog");

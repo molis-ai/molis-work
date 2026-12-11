@@ -135,7 +135,7 @@ specs/molis-work-architecture-reorganization/spec.md
 - 新代码只能通过 public entrypoint 调用其他 owner；禁止 deep import、跨 Module Store 和 App 直写业务数据库。
 - 已建的 package 要有真实实现：不得注册假 Provider、假 Store、UI 入口或伪成功 API；还没建的目标只留在 SSOT 的 `absent` 行。
 - 每个迁移切片同时更新目标 package README 和对应 Module/Service 文档。
-- 文件、类与函数的长度只是评审建议，不设门禁，见 [包的开发要求](system/DEVELOPMENT-REQUIREMENTS.md#写法)「写法」。
+- 文件、类与函数的长度只是评审建议，不设门禁，见 [代码质量与防腐开发规范 §1](system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)「体量参考线」。
 
 ## 对外 MCP
 
@@ -191,7 +191,7 @@ molis-work-mcp
 
 - **预热工作树**：`pnpm worktree:new <lane>`（支持 `--from <ref>` 栈式分支、`--filter <pkg>` 首轮预构建与离线依赖/安全构建缓存复用）。
 - **T0 · 编码循环（2–10 s，免全局 `machine-slot`）**：单包构建 `pnpm --filter <包> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test <文件>`（或 `node scripts/run-tests.mjs` 跑 1–3 个显式非浏览器单测文件）。新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件）。
-- **T1 · 定稿提 PR 前（仅跑 1 次，2–3 min）**：`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`。
+- **T1 · 定稿提 PR 前（仅跑 1 次，2–3 min）**：`pnpm t1`，依次跑 `pnpm build`、`node scripts/affected-tests.mjs --run`、`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci`、`pnpm secrets:check`。
 - **效率自检（`pnpm dev:efficiency`）**：会话中段（每 ~30 分钟 / 25 次工具调用或连续 2 次失败后）跑 `--hours 4` 查 6 项红灯并即时纠偏；T1 交接跑 `--hours 24`；每周或阶段关口跑 `--hours 168` 保持非开发空转 `< 30%`。
 - **T2 · 全量 `full-suite`（仅 CI，日常 PR 不跑）**：仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，**本机不跑全量**。
 
@@ -202,12 +202,8 @@ molis-work-mcp
 pnpm --filter @molis-ai/molis-work-plugin-goals run build
 node --test tests/goals-example.test.ts
 
-# T1 · 定稿交接（PR 前仅跑 1 次）
-pnpm build
-node scripts/affected-tests.mjs --run
-pnpm health:check
-pnpm boundary:check
-pnpm secrets:check
+# T1 · 定稿交接（PR 前仅跑 1 次）：build、affected-tests、health:check、boundary:check、lint:ci、secrets:check
+pnpm t1
 pnpm dev:efficiency --hours 24
 
 # 按需全量 workspace / 发布检查（非编码循环命令）

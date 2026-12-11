@@ -1,6 +1,5 @@
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import { workPartition } from "./assistant-service-shared.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRuntimeAdapter, AgentRunView, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLearningRequest } from "../memory/memory-learning.js";
@@ -49,8 +48,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     if (!trigger || (body.run_id !== undefined && body.run_id !== trigger.run_id)
       || (body.session_id !== undefined && body.session_id !== task.session_id)) return null;
     const projectId = workPartition(work);
-    // A person-level caller (no partition) reads personal work, which runs in the personal space.
-    if (caller && (caller.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== projectId) return null;
+    if (caller && caller.project_id !== projectId) return null;
     // A conversation deleted since (by its owner, or with its project) has nothing left to learn from.
     const lifecycle = await adapter.sessionLifecycle?.read({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id })
       .catch((error: unknown) => { if (sessionGone(error)) return undefined; throw error; });

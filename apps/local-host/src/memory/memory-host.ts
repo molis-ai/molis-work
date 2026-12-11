@@ -382,7 +382,7 @@ function projectSessionPluginTitles(localHost: MolisWorkLocalHost, caller: Actio
  * invoked with the local person's own context in this page's scope (the project page reaches that project's memories).
  */
 export async function handleMemoryHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
+  ports: { localHost: MolisWorkLocalHost; projectRef?: LocalHostProjectReference; personalSpace?(): Promise<LocalHostProjectReference>; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
   const abort = new AbortController();
   let releaseSession: (() => void) | undefined;
   const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "调用已取消")); };
@@ -391,14 +391,16 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
     async handle({ method, pathname, body: rawBody }) {
       if (!memoryHostFor(ports.localHost)) return { status: 503, body: { error: "记忆服务还没有就绪，请稍后再试", code: "memory.unavailable" } };
       let parts = pathname.slice("/api/memory/".length).split("/").map(decodeURIComponent);
-      const client = ports.projectRef ? ports.localHost.actionClient(ports.projectRef) : ports.localHost.homeActionClient();
+      // Home's own Assistant-session page manages that session in the personal space. Global settings keep the person layer.
+      const projectRef = ports.projectRef ?? (parts[0] === "sessions" && parts[1] === "assistant" ? await ports.personalSpace?.() : undefined);
+      const client = projectRef ? ports.localHost.actionClient(projectRef) : ports.localHost.homeActionClient();
       const { body, operation_id } = memoryCommandBody(rawBody);
       // N42: one person context serves this whole request, prepared when the route first really calls an action; a path this
       // door does not answer prepares none. The session entry below needs the base caller to bind, so it prepares it itself.
       // These two read the route as the door received it, before a session entry shortens `parts`.
       const explicitRecall = method === "POST" && parts.length === 1 && parts[0] === "recall";
       let pending: Promise<ActionCallContext> | undefined;
-      const baseContext = () => pending ??= localWebActionContext(ports.localHost, ports.projectRef, LOCAL_OWNER_PERMISSIONS, abort.signal).then(caller => ({ ...caller,
+      const baseContext = () => pending ??= localWebActionContext(ports.localHost, projectRef, LOCAL_OWNER_PERMISSIONS, abort.signal).then(caller => ({ ...caller,
         ...(method === "POST" && operation_id ? { memory_operation_id: operation_id } : {}),
         ...(explicitRecall ? { memory_read_mode: "explicit" as const } : {}) }));
       let session: ActionCallContext["memory_session"];
@@ -417,7 +419,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
           caller: await baseContext(), kind: parsed.kind, id: parsed.id,
           ...(parsed.pluginId !== undefined ? { pluginId: parsed.pluginId } : {}),
           ...(parsed.providerId !== undefined ? { providerId: parsed.providerId } : {}),
-          projectRef: ports.projectRef,
+          projectRef,
           mode: reading ? "read" : deleting ? "delete" : "write",
           ...(deleting && parts[0] === "clear" && operation_id ? { operation_id } : {}),
           ...(ports.assistantBinding ? { assistantBinding: ports.assistantBinding } : {}),
@@ -434,7 +436,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
         if (setting?.state !== "ok") throw memoryErrors.unavailable(setting?.reason ?? "记忆偏好暂不可用");
         return { preference_setting: setting, prefs: decodePreferenceSetting(setting.value) };
       };
-      const pageLabels = async (page: MemoryPageResponse) => ({ objects: await objectTitles(ports.localHost, ports.projectRef,
+      const pageLabels = async (page: MemoryPageResponse) => ({ objects: await objectTitles(ports.localHost, projectRef,
         page.items.flatMap(item => item.applies.objects ?? []), await context()).catch(() => ({})) });
       if (method === "GET" && parts.length === 1 && parts[0] === "operations") {
         if (session && url.searchParams.has("scope")) throw memoryErrors.invalid("会话操作查询不能另选范围");
@@ -453,7 +455,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       }
       // Side sections retain their contracts; formal memories use the same bounded page as subsequent requests.
       if (method === "GET" && parts.length === 1 && parts[0] === "overview") {
-        const wanted = scope(url.searchParams.get("scope")) ?? (ports.projectRef ? "project" : "personal");
+        const wanted = scope(url.searchParams.get("scope")) ?? (projectRef ? "project" : "personal");
         const [page, prefs, candidates, changes] = await Promise.all([
           call(memoryActions.page, { scope: wanted }), session ? call(memoryActions.prefs, { scope: wanted })
             : call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
@@ -463,14 +465,14 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
             return { candidates: null };
           }), call(memoryActions.changes, { scope: wanted, limit: 30 }),
         ]);
-        const pluginTitles = projectSessionPluginTitles(ports.localHost, await context(), ports.projectRef);
-        return { status: 200, body: { scope: wanted, ...(page as object), project_id: wanted === "project" ? ports.projectRef?.project_id : null, ...(prefs as object), ...(candidates as object), ...(changes as object), pairs: null,
+        const pluginTitles = projectSessionPluginTitles(ports.localHost, await context(), projectRef);
+        return { status: 200, body: { scope: wanted, ...(page as object), project_id: wanted === "project" ? projectRef?.project_id : null, ...(prefs as object), ...(candidates as object), ...(changes as object), pairs: null,
           ...(sessionOwner ? { session_owner: sessionOwner } : {}),
           ...(pluginTitles ? { plugin_titles: pluginTitles } : {}),
           labels: await pageLabels(page as MemoryPageResponse), scenes: memorySceneChoices(hosts.get(ports.localHost)!.home), last_upkeep: memoryHostFor(ports.localHost)?.service.lastUpkeep(LOCAL_PERSON) ?? null } };
       }
       if (method === "GET" && parts.length === 1 && parts[0] === "pairs") return { status: 200,
-        body: await call(memoryActions.pairs, { scope: url.searchParams.get("scope") ?? (ports.projectRef ? "project" : "personal") }) };
+        body: await call(memoryActions.pairs, { scope: url.searchParams.get("scope") ?? (projectRef ? "project" : "personal") }) };
       if (method === "GET" && parts.length === 3 && parts[0] === "items" && parts[2] === "history") return { status: 200, body: await call(memoryActions.history, { memory_id: parts[1] }) };
       if (method !== "POST") return null;
       if (session && parts.length === 1 && parts[0] === "clear") return { status: 200, body: await call(memoryActions.sessionClear, body) };

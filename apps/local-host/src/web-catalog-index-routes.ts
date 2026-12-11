@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { handlePluginPageHttp } from "./plugin-page-http.js";
 import { handleDirectoryGrantHttp } from "./plugin-directory-http.js";
 import { handlePluginConsentSettingsHttp } from "./plugin-consent-settings-http.js";
@@ -41,7 +42,7 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   // Personal memories are managed from the global settings, outside any project.
   { id: "memory", handle: async ({ request, response, url, serverOptions, localHost, assistant }) =>
     Boolean(serverOptions.homeDirectory) && url.pathname.startsWith("/api/memory/") && await handleMemoryHttp(request, response, url,
-      { localHost, ...(assistant ? { assistantBinding: id => assistantServiceFor(assistant).service.memorySessionBinding(id) } : {}) }) },
+      { localHost, ...(assistant ? { personalSpace: () => assistant.projectReference(PERSONAL_SPACE_PROJECT_ID), assistantBinding: id => assistantServiceFor(assistant).service.memorySessionBinding(id) } : {}) }) },
   { id: "assistant", handle: async ({ request, response, url, assistant, serverOptions }) =>
     Boolean(assistant) && url.pathname.startsWith("/api/assistant/") && await handleAssistantHttp(request, response, url, assistant!, serverOptions.assertAccountCurrent) },
   { id: "attention", handle: async ({ request, response, url, assistant, localHost }) => Boolean(assistant) && await handleAttentionHttp(request, response, url,

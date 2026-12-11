@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -13,7 +13,7 @@ import { pluginMemoryScene } from "./memory-plugin-scene.js";
 import { isMemorySessionScene } from "@molis-ai/molis-work-contracts/services/memory";
 
 export interface AssistantMemoryBindingProjection {
-  session_id: string | null; project_ref: LocalHostProjectReference | null; archived: boolean;
+  session_id: string | null; project_ref: LocalHostProjectReference; archived: boolean;
 }
 export type AssistantMemoryBindingReader = (id: string) => AssistantMemoryBindingProjection;
 export interface MemorySessionOwnerView {
@@ -30,19 +30,18 @@ const validSelectorId = (value: string | undefined): value is string =>
 
 function validateSessionSelector(input: {
   caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string; projectRef?: LocalHostProjectReference;
-}): { kind: MemorySessionTarget["kind"]; project_id: string | null } {
+}): { kind: MemorySessionTarget["kind"]; project_id: string } {
   const { caller } = input;
   if (caller.audience !== "user" || caller.principal.kind !== "human" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID)
     throw memoryErrors.forbidden("只有本人业务入口可以管理会话记忆");
   if (!isMemorySessionScene(input.kind) || !validSelectorId(input.id))
     throw memoryErrors.invalid("会话记忆需要明确的业务会话");
-  const kind = input.kind as MemorySessionTarget["kind"], project_id = input.projectRef?.project_id ?? null;
-  if (caller.project_id !== project_id) throw memoryErrors.scope("业务会话不属于当前项目");
+  const kind = input.kind as MemorySessionTarget["kind"], project_id = input.projectRef?.project_id;
+  if (!project_id || caller.project_id !== project_id) throw memoryErrors.scope("业务会话不属于当前项目");
   if (kind === "assistant") {
     if (input.pluginId !== undefined || input.providerId !== undefined)
       throw memoryErrors.invalid("助理会话记忆不能指定插件提供方");
   } else {
-    if (!input.projectRef) throw memoryErrors.scope("业务会话需要原项目");
     if (!validSelectorId(input.pluginId) || (input.providerId !== undefined && !validSelectorId(input.providerId)))
       throw memoryErrors.invalid("插件会话记忆需要明确的插件提供方");
   }
@@ -113,21 +112,19 @@ export async function bindMemorySession(input: {
       assertCurrent();
       if (value.session_id !== input.id || value.project_id !== project_id) throw memoryErrors.scope("业务会话绑定不属于当前项目");
       return { session: value.runtime, archived: value.archived, plugin_id: pinned.provider.plugin_id!, provider_id: pinned.provider.provider_id,
-        title: pinned.provider.title || pinned.provider.plugin_id!, install_id: pinned.provider.plugin_install_id!, owner_project: project_id! };
+        title: pinned.provider.title || pinned.provider.plugin_id!, install_id: pinned.provider.plugin_install_id!, owner_project: project_id };
     }
     if (!input.assistantBinding) throw memoryErrors.unavailable("原助理会话主人不可用");
     const value = input.assistantBinding(input.id);
-    // Personal work runs in the personal space; a person-level caller (no partition) manages it there too.
-    const partition = value.project_ref?.project_id ?? PERSONAL_SPACE_PROJECT_ID;
-    if (partition !== (project_id ?? PERSONAL_SPACE_PROJECT_ID)) throw memoryErrors.scope("助理会话不属于当前项目");
+    if (value.project_ref.project_id !== project_id) throw memoryErrors.scope("助理会话不属于当前项目");
     return { session: value.session_id ? { runtime_id: "prologue", session_id: value.session_id } : null, archived: value.archived,
-      plugin_id: ASSISTANT_PLUGIN_ID, provider_id: null, title: null, install_id: ASSISTANT_INSTALL_ID, owner_project: partition };
+      plugin_id: ASSISTANT_PLUGIN_ID, provider_id: null, title: null, install_id: ASSISTANT_INSTALL_ID, owner_project: project_id };
   };
   const first = await business();
   if (!first.session || first.session.runtime_id !== "prologue") throw memoryErrors.unavailable("这项业务尚无可管理的原执行会话");
   const target: MemorySessionTarget = kind === "assistant"
     ? Object.freeze({ kind, id: input.id, project_id })
-    : Object.freeze({ kind, id: input.id, project_id: project_id!, plugin_id: first.plugin_id, provider_id: first.provider_id! });
+    : Object.freeze({ kind, id: input.id, project_id, plugin_id: first.plugin_id, provider_id: first.provider_id! });
   const ownerView: MemorySessionOwnerView = Object.freeze({
     kind, id: input.id,
     plugin_id: kind === "assistant" ? null : first.plugin_id,

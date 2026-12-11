@@ -221,7 +221,7 @@ for (const scenario of ['upload','policy-widened','policy-revoked','instance-sto
       return result;
     }, {}); // The mock overload for optional methods takes explicit options.
     await client.run();
-    assert.equal(asyncCall.mock.callCount(),1,asyncCall.mock.callCount()===0?client.status().error??'encoder was not reached':undefined);
+    assert.equal(asyncCall.mock.callCount(),1,asyncCall.mock.callCount()===0?JSON.stringify(client.status().error ?? 'encoder was not reached'):undefined);
     assert.equal(ownerCompletions,1);
     if(scenario==='upload'||scenario==='policy-widened'){
       if(scenario==='upload')assert.ok(replies>=2,'separate event-loop turns must answer plugin availability during compression');

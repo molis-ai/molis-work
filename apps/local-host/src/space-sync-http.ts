@@ -1,10 +1,12 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { presentSyncProblems, presentSyncReason, presentSyncStatus } from './personal-sync-words.js';
 import { withConflictPartition } from './sync-partition-pages.js';
 import { hostname } from "node:os";
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import type { LocalPersonalSync } from './personal-sync-settings-status.js';
 import {readLocalWebBody,sendLocalWebJson} from './web-http.js';
 import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsCopy,type LocalProjectsCopyContext} from './personal-project-copy.js';
-import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
+import { localizeActionErrorResponse, readErrorWord } from "./ui-error-words.js";
 
 /** The caller has already checked the current space, Origin, control token and mutation key. */
 export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;local:boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
@@ -52,14 +54,21 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       let value:unknown;
       switch(url.pathname){
         case '/api/sync':
-          if(query.get('view')==='indicator'){value={available:true,...service.indicatorStatus()};break;}
-          value={available:true,...await service.settingsStatus(),device_label:hostname()};break;
+          if(query.get('view')==='indicator'){
+            const status = service.indicatorStatus();
+            value = {available:true,...status,...presentSyncProblems(status.error)};break;
+          }
+          value={available:true,...presentSyncStatus(await service.settingsStatus()),device_label:hostname()};break;
         case '/api/sync/conflicts': {
           const after = query.get('after');
-          value = withConflictPartition(query.get('partition'), () => service.listConflicts(namespace, after === null ? undefined : { key: after, waiting: query.get('waiting') === 'true', snapshot: query.get('snapshot') ?? '' }));
+          const page = withConflictPartition(query.get('partition'), () => service.listConflicts(namespace, after === null ? undefined : { key: after, waiting: query.get('waiting') === 'true', snapshot: query.get('snapshot') ?? '' }));
+          value = {...page, conflicts: page.conflicts.map(presentSyncReason)};
           break;
         }
-        case '/api/sync/conflict':value=service.inspectConflict(namespace,key);break;
+        case '/api/sync/conflict': {
+          const conflict = service.inspectConflict(namespace,key);
+          value = conflict && presentSyncReason(conflict);break;
+        }
         case '/api/sync/recoveries':value={items:service.recoveries(namespace)};break;
         case '/api/sync/recovery':value=service.inspectRecovery(namespace,query.get('id')??'');break;
         case '/api/sync/trash':value=await service.trash(query.has('before')?Number(query.get('before')):undefined);break;
@@ -81,7 +90,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         case '/api/sync/run':await service.run();break;
         case '/api/sync/retry-item':await service.retryItem(ns,asset,body.direction as 'upload'|'download');break;
         case '/api/sync/resolve':
-          if(!Number.isSafeInteger(body.revision)||typeof body.state!=='string'||!/^[a-f0-9]{64}$/.test(body.state))throw new Error(readErrorWord("common.error.sync-conflict-review"));
+          if(!Number.isSafeInteger(body.revision)||typeof body.state!=='string'||!/^[a-f0-9]{64}$/.test(body.state))throw new ActionError('actions.conflict','actions.conflict',{text_key:'common.error.sync-conflict-review'});
           await service.resolve(ns,asset,body.choice as 'local'|'remote',revision,body.state);break;
         case '/api/sync/restore-recovery':await service.restoreRecovery(ns,String(body.id),body.choice as 'local'|'remote',revision);break;
         case '/api/sync/restore-trash':await service.restoreTrash(ns,asset,revision,String(body.operationId));break;
@@ -92,10 +101,11 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       }
     }else{sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;}
     service.invalidateSettings();
-    sendLocalWebJson(response,200,{available:true,...service.status(),device_label:hostname()});
+    sendLocalWebJson(response,200,{available:true,...presentSyncStatus(service.status()),device_label:hostname()});
   } catch (error) {
     if (!response.headersSent && !response.destroyed) {
-      sendLocalWebJson(response, 409, { error: localizeWebErrorMessage(error, "common.error.sync-unavailable") });
+      const failure = error instanceof ActionError ? error : new ActionError('sync.unavailable', 'sync.unavailable', {kind:'unavailable'});
+      sendLocalWebJson(response, 409, localizeActionErrorResponse(failure).body);
     }
   }
 }

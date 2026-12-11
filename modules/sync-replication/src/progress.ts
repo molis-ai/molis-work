@@ -26,7 +26,7 @@ export function syncProgress(input: {
   policy: SpaceSyncPolicy;
   collections: readonly { selection: SpaceSyncPolicy['selections'][number]; pending: number; waitingCount: number; decisionCount: number; failures: readonly unknown[] }[];
   running: boolean;
-  error: string | null;
+  error: readonly import('./sync-errors.js').SyncProblem[] | null;
   lastSuccess: string | null;
 }): SpaceSyncProgress {
   const selected = new Set(input.policy.selections.map(syncNamespace));

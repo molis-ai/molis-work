@@ -47,7 +47,7 @@ function fixture(t: import('node:test').TestContext) {
 test('S-136 PCSYNC-14 SDK original-byte unavailability does not quarantine or starve another dynamically registered asset',async t=>{
  const f=fixture(t);f.unavailable(true);f.healthy();await f.service.save({...f.service.policy(),selections:[f.selection()]});await f.service.run();
  assert.equal(f.calls().mutations,1);const status=f.service.status();assert.equal(status.collections[0]!.pending,1);assert.deepEqual(status.collections[0]!.failures,[]);
- assert.match(status.error!,/暂时不可用/);assert.doesNotMatch(status.error!,/PRIVATE_ORIGINAL_PATH/);assert.equal(JSON.parse(f.raw()!).data.note,'local original');
+ assert.equal(status.error?.[0]?.code,'plugin.sync_unavailable');assert.doesNotMatch(JSON.stringify(status.error),/PRIVATE_ORIGINAL_PATH/);assert.equal(JSON.parse(f.raw()!).data.note,'local original');
  f.unavailable(false);await f.service.run();assert.equal(f.calls().mutations,2);assert.equal(f.service.status().error,null);assert.equal(f.service.status().collections[0]!.pending,0);
 });
 
@@ -64,14 +64,14 @@ test('S-136 PCSYNC-21/25 discovering a Runtime collection never selects it; disa
   const reads = f.readCount(); f.enabled(false);
   assert.deepEqual(f.service.status().unavailable, [selected]); assert.deepEqual(f.service.status().collections, []); assert.equal(f.readCount(), reads);
   await f.service.run(); assert.deepEqual(f.service.policy().selections, [selected]); assert.equal(f.readCount(), reads, 'disabled owner is not opened');
-  assert.match(f.service.status().error!,/已选同步集合不可用/);assert.equal(f.service.status().lastSuccess,lastSuccess,'an unavailable selection does not claim a new successful run');
+  assert.deepEqual(f.service.status().error,[{code:'sync.selections_unavailable',details:{count:1}}]);assert.equal(f.service.status().lastSuccess,lastSuccess,'an unavailable selection does not claim a new successful run');
   // Decision 70: an upgrade is a new plugin UUID, never a format version inside the same identity.
   const replacement = 'b9c4f1d2-6a3e-4f57-9d18-2c7e5a0b3f61';
   f.enabled(true); f.replace(replacement); await f.service.run();
   assert.deepEqual(f.service.policy().selections, [selected], 'discovery cannot approve a replacement plugin');
   assert.deepEqual(f.service.status().unavailable, [selected]); assert.equal(f.service.status().collections[0]!.selection.plugin_uuid, replacement);
   assert.notEqual(syncNamespace(f.selection()), syncNamespace(selected));
-  assert.match(f.service.status().error!,/已选同步集合不可用/);assert.equal(f.service.status().lastSuccess,lastSuccess);
+  assert.deepEqual(f.service.status().error,[{code:'sync.selections_unavailable',details:{count:1}}]);assert.equal(f.service.status().lastSuccess,lastSuccess);
 });
 
 test('S-136 PCSYNC-14/27 an unavailable selected owner prevents false success without blocking a healthy collection',async t=>{
@@ -85,14 +85,14 @@ test('S-136 PCSYNC-14/27 an unavailable selected owner prevents false success wi
  f.provider(async()=>[f.registration(),other]);await f.service.save({...f.service.policy(),selections:[f.selection(),selection]});
  const before=opens;enabled=false;await f.service.run();
  const status=f.service.status();assert.equal(f.calls().mutations,1);assert.equal(status.collections[0]!.pending,0);assert.equal(opens,before);
- assert.deepEqual(status.unavailable,[selection]);assert.match(status.error!,/已选同步集合不可用/);assert.equal(status.lastSuccess,null);
+ assert.deepEqual(status.unavailable,[selection]);assert.deepEqual(status.error,[{code:'sync.selections_unavailable',details:{count:1}}]);assert.equal(status.lastSuccess,null);
  enabled=true;await f.service.run();assert.equal(f.service.status().error,null);assert.ok(f.service.status().lastSuccess);
 });
 
 test('S-136 PCSYNC-06/25 cancelled discovery publishes nothing and sends no requests; malformed replacement retains the checked directory', async t => {
   const f = fixture(t); await f.service.run(); const before = f.raw(), calls = f.calls().networkCalls;
   f.provider(async () => [f.registration(), f.registration()]); await f.service.run();
-  assert.match(f.service.status().error!, /重复集合/); assert.equal(f.service.status().collections.length, 1); assert.equal(f.calls().networkCalls, calls); assert.equal(f.raw(), before);
+  assert.equal(f.service.status().error?.[0]?.code,'sync.duplicate_collection'); assert.equal(f.service.status().collections.length, 1); assert.equal(f.calls().networkCalls, calls); assert.equal(f.raw(), before);
   const revoked = fixture(t); let resume!: () => void;
   const wait = new Promise<void>(resolve => { resume = resolve; }); revoked.provider(async () => { await wait; return [revoked.registration()]; });
   const original = revoked.raw(), run = revoked.service.run(); revoked.revoke(); resume(); await run;
@@ -112,7 +112,7 @@ test('S-136 PCSYNC-06/25 stopping a plugin while awaiting a token cannot dispatc
   f.enabled(false); resume(); await run;
   assert.equal(f.calls().mutations, 0, 'lifecycle is checked again after token refresh, before network dispatch');
   assert.equal(JSON.parse(f.raw()!).outbox[0].operation.operationId, frozen); assert.equal(JSON.parse(f.raw()!).data.note, 'local original');
-  assert.match(f.service.status().error!, /实例或授权已变化/); assert.equal(f.service.status().unavailable.length, 1);
+  assert.equal(f.service.status().error?.[0]?.code,'sync.registration_changed'); assert.equal(f.service.status().unavailable.length, 1);
   f.tokenGate(async () => {}); f.enabled(true); await f.service.run(); assert.equal(f.calls().mutations, 1); assert.equal(f.service.status().collections[0]!.pending, 0);
 });
 

@@ -1,6 +1,6 @@
 import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import type {SyncEvent,SyncLocalProtection} from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { createSyncBodySerialization } from '@molis-ai/molis-work-sync-journal';
+import { createSyncBodySerialization, syncFailureCode } from '@molis-ai/molis-work-sync-journal';
 import {withSyncDatabase} from './database.js';
 import {ActionError,platformErrorKind} from '@molis-ai/molis-work-contracts/platform/actions';
 import {pinSyncProtection} from './local-protection.js';
@@ -40,7 +40,7 @@ export function syncItemFailures(home:string,authorize:()=>void,protection?:Sync
     deferred:(namespace:string,dependencyChanged=false):SyncEvent[]=>{pin(namespace);return db(c=>c.prepare("SELECT key,event FROM sync_failures WHERE namespace=? AND direction='download' AND automatic=1 AND (? OR next_retry_at<=?) ORDER BY revision LIMIT 20").all(namespace,dependencyChanged?1:0,Date.now()).map(row=>serialization.read(row.event,binding(namespace,String(row.key)),'deferred_event') as SyncEvent));},
     save(namespace:string,key:string,direction:'upload'|'download',error:unknown,event?:SyncEvent,automatic=false){pin(namespace);db(c=>{
       c.exec('BEGIN IMMEDIATE');try{
-        const reason=protection?'同步资产暂时不可用，原内容已保留':error instanceof SyntaxError?'同步内容格式无效，原内容已保留':error instanceof Error?error.message.slice(0,1000):'同步资产校验失败';
+        const reason=protection?'sync.asset_unavailable':syncFailureCode(error,'sync.asset_invalid');
         const revision=event?.revision??0;
         const delaysRetry=automatic&&!(error instanceof ActionError&&error.details?.sync_resume===true);
         const previous=delaysRetry?c.prepare('SELECT attempts FROM sync_failures WHERE namespace=? AND key=? AND direction=? AND revision=? AND automatic=1').get(namespace,key,direction,revision):undefined;

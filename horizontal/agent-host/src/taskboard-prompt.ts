@@ -11,7 +11,7 @@ import type { AgentPromptRegistration } from "@molis-ai/molis-work-contracts/ser
 export const TASKBOARD_PROMPT_OWNER = "system:agent-host";
 
 export const TASKBOARD_PROMPT: AgentPromptRegistration = {
-  prompt_id: "taskboard", version: 2, kind: "agent", layer: "base", override_policy: "protected",
+  prompt_id: "taskboard", version: 3, kind: "agent", layer: "base", override_policy: "protected",
   title: "任务板的用法", purpose: "告诉在任务板上干活的每一轮（含子任务）什么时候报告、什么时候分派、怎样等待，以及子任务的自述为什么不算证据",
   used_by: [
     { key: "workbench.agent-agent-host-prompt.taskboard.used-by-1", fallback: "Coding" },

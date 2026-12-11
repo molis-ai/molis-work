@@ -7,9 +7,8 @@ import type {
 import { isValidStoryPoints } from "../execution-plan.js";
 
 /**
- * What a person decided about one step, recorded by the Host when it applied the amendment. Step metrics and
- * reconcile state are read from these facts, never back from report note text: a note is for reading, and a model
- * holding the step can write any note it likes.
+ * The person's amendments and the step holder's intermediate progress, recorded by the Host. Step metrics and
+ * reconcile state are read from these facts. Report notes are for reading.
  * `reported`: a board report at `at_ms` records a reconcile decision (otherwise the projection shows one for it).
  */
 export type StepFact =

@@ -19,12 +19,21 @@ const PUBLIC_V6 = "2606:4700:4700::1111";
 
 let site: Server;
 let echo: ReturnType<typeof createTcpServer>;
-const seen: { path: string; headers: IncomingHttpHeaders }[] = [];
+const seen: { path: string; headers: IncomingHttpHeaders; body: string }[] = [];
+const hanging: (() => void)[] = [];
+
+// Ports a test asks the forwarder for, standing for what the site on this machine does: echo bytes back, or answer an HTTP request with
+// a status line Node will not write again. Any other port reaches the HTTP site, which answers `/hang` never.
+const ECHO = 7, BAD_STATUS = 8, BAD_REASON = 9;
 
 before(async () => {
   site = createServer((incoming, response) => {
-    seen.push({ path: incoming.url ?? "", headers: incoming.headers });
-    response.end(`site:${incoming.url}`);
+    let body = "";
+    incoming.setEncoding("utf8").on("data", chunk => { body += chunk; }).on("end", () => {
+      seen.push({ path: incoming.url ?? "", headers: incoming.headers, body });
+      if (incoming.url === "/hang") hanging.push(() => response.destroy());
+      else response.end(`site:${incoming.url}`);
+    });
   });
   echo = createTcpServer(socket => socket.pipe(socket));
   site.listen(0, "127.0.0.1");
@@ -32,9 +41,22 @@ before(async () => {
   await Promise.all([once(site, "listening"), once(echo, "listening")]);
 });
 after(async () => {
+  for (const end of hanging) end();
   site.close();
   echo.close();
 });
+
+/** A server that answers every HTTP request with `statusLine` and nothing else. */
+async function answering(t: TestContext, statusLine: string): Promise<number> {
+  const server = createTcpServer(socket => {
+    socket.once("data", () => socket.end(`${statusLine}\r\ncontent-length: 0\r\n\r\n`));
+    socket.on("error", () => socket.destroy());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  return (server.address() as AddressInfo).port;
+}
 
 interface Harness {
   readonly core: NetworkForwarderCore;
@@ -44,7 +66,12 @@ interface Harness {
 }
 
 /** A forwarder whose resolver answers from `names` (and `records` for the fake-IP check), and whose connects land on this machine. */
-async function harness(t: TestContext, names: Record<string, readonly string[] | (() => Promise<readonly string[]>)>, records: Record<string, readonly string[]> = {}): Promise<Harness> {
+async function harness(
+  t: TestContext,
+  names: Record<string, readonly string[] | (() => Promise<readonly string[]>)>,
+  records: Record<string, readonly string[]> = {},
+  servers: Partial<Record<number, number>> = {},
+): Promise<Harness> {
   const dials: string[] = [], lookups: string[] = [];
   const ports: ForwarderPorts = {
     lookup: async hostname => {
@@ -57,7 +84,7 @@ async function harness(t: TestContext, names: Record<string, readonly string[] |
     records: async hostname => records[hostname] ?? [],
     dial: (target: ForwarderAddress, port: number): Socket => {
       dials.push(target.address);
-      const local = port === 7 ? (echo.address() as AddressInfo).port : (site.address() as AddressInfo).port;
+      const local = servers[port] ?? (port === ECHO ? (echo.address() as AddressInfo).port : (site.address() as AddressInfo).port);
       return connect(local, "127.0.0.1");
     },
   };
@@ -117,7 +144,9 @@ test("S-plugin-network-forwarder an address written as the target is held to the
   const targets = [
     "169.254.169.254", "[fd00:ec2::254]", "127.0.0.1", "[::1]", "10.0.0.1", "172.16.5.4", "192.168.1.1", "100.64.0.1", "0.0.0.0",
     // IPv4 behind IPv6 spellings, and numeric shorthands the URL parser turns into 127.0.0.1.
-    "[::ffff:127.0.0.1]", "[::ffff:a9fe:a9fe]", "[64:ff9b::a9fe:a9fe]", "0x7f.1", "2130706433",
+    "[::ffff:127.0.0.1]", "[::ffff:a9fe:a9fe]", "[64:ff9b::a9fe:a9fe]", "0x7f.1", "2130706433", "0177.0.0.1",
+    // A trailing dot and percent-encoding are spellings the URL parser undoes before the address is judged.
+    "169.254.169.254.", "%31%32%37.0.0.1",
     // The fake-IP block is reachable only by a name; written as an address it is refused.
     "198.18.0.1",
   ];
@@ -165,7 +194,7 @@ test("S-plugin-network-forwarder DNS rebinding: the connection goes to the addre
   let asked = 0;
   const { core, port, dials, lookups } = await harness(t, { "rebind.example": async () => (asked++ === 0 ? [PUBLIC_V4] : ["169.254.169.254"]) });
   const token = core.issue();
-  const first = await tunnel(port, "rebind.example:7", token);
+  const first = await tunnel(port, `rebind.example:${ECHO}`, token);
   assert.equal(first.status, 200);
   first.socket.write("ping");
   const [data] = await once(first.socket, "data") as [Buffer];
@@ -174,29 +203,29 @@ test("S-plugin-network-forwarder DNS rebinding: the connection goes to the addre
   assert.deepEqual(dials, [PUBLIC_V4]);
   assert.deepEqual(lookups, ["rebind.example"]);
   // The next request asks again and gets the protected answer: refused, and nothing more is connected.
-  const second = await tunnel(port, "rebind.example:7", token);
+  const second = await tunnel(port, `rebind.example:${ECHO}`, token);
   assert.deepEqual([second.status, second.refusal], [403, "private_address"]);
   second.socket.destroy();
   assert.deepEqual(dials, [PUBLIC_V4]);
 });
 
-test("S-plugin-network-forwarder a fake-IP proxy's placeholder is passed only when the name's real records are all public", async t => {
+test("S-plugin-network-forwarder a fake-IP proxy's placeholder is passed only when the name's real records are all public, and the connection goes to those records", async t => {
   const { core, port, dials } = await harness(t, 
     { "proxied.example": ["198.18.0.7"], "inside.example": ["198.18.0.8"], "unknown.example": ["198.18.0.9"] },
     { "proxied.example": [PUBLIC_V4], "inside.example": [PUBLIC_V4, "10.1.2.3"] },
   );
   const token = core.issue();
-  const passed = await tunnel(port, "proxied.example:7", token);
+  const passed = await tunnel(port, `proxied.example:${ECHO}`, token);
   assert.equal(passed.status, 200);
   passed.socket.destroy();
-  // Still to the placeholder, so the person's own proxy carries it.
-  assert.deepEqual(dials, ["198.18.0.7"]);
+  // To the real record that was checked, never to the placeholder the plugin's name was answered with.
+  assert.deepEqual(dials, [PUBLIC_V4]);
   for (const name of ["inside.example", "unknown.example"]) {
-    const answer = await tunnel(port, `${name}:7`, token);
+    const answer = await tunnel(port, `${name}:${ECHO}`, token);
     assert.deepEqual([answer.status, answer.refusal], [403, "private_address"], name);
     answer.socket.destroy();
   }
-  assert.deepEqual(dials, ["198.18.0.7"]);
+  assert.deepEqual(dials, [PUBLIC_V4]);
 });
 
 test("S-plugin-network-forwarder a public site is reached by CONNECT and by a plain proxy request, without the forwarder's credential", async t => {
@@ -207,7 +236,7 @@ test("S-plugin-network-forwarder a public site is reached by CONNECT and by a pl
   const forwarded = seen.at(-1)!;
   assert.equal(forwarded.headers["proxy-authorization"], undefined);
   assert.equal(forwarded.headers.host, "public.example");
-  const answer = await tunnel(port, "v6.example:7", token);
+  const answer = await tunnel(port, `v6.example:${ECHO}`, token);
   assert.equal(answer.status, 200);
   answer.socket.write("over v6");
   const [data] = await once(answer.socket, "data") as [Buffer];
@@ -234,12 +263,12 @@ test("S-plugin-network-forwarder only CONNECT and plain http proxy requests are 
 test("S-plugin-network-forwarder revoking a credential ends its open connections and refuses its next request, other credentials untouched", async t => {
   const { core, port } = await harness(t, { "public.example": [PUBLIC_V4] });
   const revoked = core.issue(), kept = core.issue();
-  const open = await tunnel(port, "public.example:7", revoked);
-  const neighbour = await tunnel(port, "public.example:7", kept);
+  const open = await tunnel(port, `public.example:${ECHO}`, revoked);
+  const neighbour = await tunnel(port, `public.example:${ECHO}`, kept);
   assert.deepEqual([open.status, neighbour.status], [200, 200]);
   core.revoke(revoked);
   await closed(open.socket);
-  const next = await tunnel(port, "public.example:7", revoked);
+  const next = await tunnel(port, `public.example:${ECHO}`, revoked);
   assert.deepEqual([next.status, next.refusal], [407, "credential"]);
   next.socket.destroy();
   neighbour.socket.write("still here");
@@ -253,7 +282,7 @@ test("S-plugin-network-forwarder a request still being checked when its credenti
   const pending = new Promise<readonly string[]>(resolve => { answer = resolve; });
   const { core, port, dials, lookups } = await harness(t, { "slow.example": () => pending });
   const token = core.issue();
-  const asked = tunnel(port, "slow.example:7", token);
+  const asked = tunnel(port, `slow.example:${ECHO}`, token);
   while (!lookups.length) await new Promise(resolve => setImmediate(resolve));
   core.revoke(token);
   answer([PUBLIC_V4]);
@@ -279,7 +308,64 @@ test("S-plugin-network-forwarder Node's own HTTP clients reach a public site thr
   assert.deepEqual(dials, [PUBLIC_V4, PUBLIC_V4]);
 });
 
-test("S-plugin-network-forwarder the Host's forwarder thread refuses protected targets on the system resolver and ends a revoked credential", async () => {
+test("S-plugin-network-forwarder revoking a credential ends a plain proxy request in flight", async t => {
+  const { core, port } = await harness(t, { "public.example": [PUBLIC_V4] });
+  const token = core.issue();
+  const asked = proxied(port, "http://public.example/hang", token).then(() => "answered", () => "ended");
+  while (!seen.some(request => request.path === "/hang")) await new Promise(resolve => setImmediate(resolve));
+  core.revoke(token);
+  assert.equal(await asked, "ended");
+});
+
+test("S-plugin-network-forwarder a request its plugin left while it was being checked connects nowhere", async t => {
+  let answer!: (addresses: readonly string[]) => void;
+  const pending = new Promise<readonly string[]>(resolve => { answer = resolve; });
+  const { core, port, dials, lookups } = await harness(t, { "slow.example": () => pending });
+  const token = core.issue();
+  const arrived = once(core.server, "connection") as Promise<[Socket]>;
+  const outgoing = request({ host: "127.0.0.1", port, method: "CONNECT", path: `slow.example:${ECHO}`, headers: { "proxy-authorization": basic(token) } });
+  outgoing.on("error", () => {});
+  outgoing.end();
+  const [forwarderSide] = await arrived;
+  while (!lookups.length) await new Promise(resolve => setImmediate(resolve));
+  outgoing.destroy();
+  // The forwarder has seen the plugin leave before the name is answered.
+  if (!forwarderSide.destroyed) await once(forwarderSide, "close");
+  answer([PUBLIC_V4]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(dials, []);
+});
+
+test("S-plugin-network-forwarder a site's malformed answer ends only that request, and the forwarder serves the next", async t => {
+  const badStatus = await answering(t, "HTTP/1.1 099 x");
+  const badReason = await answering(t, "HTTP/1.1 200 o\x01k");
+  const { core, port } = await harness(t, { "public.example": [PUBLIC_V4] }, {}, { [BAD_STATUS]: badStatus, [BAD_REASON]: badReason });
+  const token = core.issue();
+  for (const site of [`http://public.example:${BAD_STATUS}/`, `http://public.example:${BAD_REASON}/`]) {
+    const answer = await proxied(port, site, token).catch(() => undefined);
+    assert.notEqual(answer?.status, 200, site);
+  }
+  const next = await proxied(port, "http://public.example/after", token);
+  assert.deepEqual([next.status, next.body], [200, "site:/after"]);
+});
+
+test("S-plugin-network-forwarder a request's body reaches the site as sent, whatever its Connection header names", async t => {
+  const { core, port } = await harness(t, { "public.example": [PUBLIC_V4] });
+  const token = core.issue();
+  const body = "a=1&GET /second HTTP/1.1";
+  const status = await new Promise<number>((resolve, reject) => {
+    const outgoing = request({ host: "127.0.0.1", port, method: "POST", path: "http://public.example/post", headers: {
+      host: "public.example", "proxy-authorization": basic(token), "content-length": String(Buffer.byteLength(body)), connection: "content-length",
+    } }, answer => { answer.resume(); resolve(answer.statusCode ?? 0); });
+    outgoing.once("error", reject);
+    outgoing.end(body);
+  });
+  assert.equal(status, 200);
+  assert.deepEqual(seen.filter(request => request.path === "/post").map(request => request.body), [body]);
+  assert.equal(seen.some(request => request.path === "/second"), false);
+});
+
+test("S-plugin-network-forwarder the Host's forwarder process refuses protected targets on the system resolver and a revoked credential's next request", async () => {
   const forwarder = await startNetworkForwarder();
   try {
     const token = await forwarder.issue();
@@ -297,4 +383,12 @@ test("S-plugin-network-forwarder the Host's forwarder thread refuses protected t
   } finally {
     await forwarder.close();
   }
+  // Closed, the forwarder's process is gone and its port takes no connection.
+  const refused = await new Promise<string>(resolve => {
+    const socket = connect(forwarder.port, "127.0.0.1");
+    socket.once("connect", () => { socket.destroy(); resolve("connected"); });
+    socket.once("error", error => resolve((error as NodeJS.ErrnoException).code ?? "error"));
+  });
+  assert.equal(refused, "ECONNREFUSED");
+  await forwarder.revoke("anything");
 });

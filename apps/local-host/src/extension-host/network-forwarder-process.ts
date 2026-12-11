@@ -1,13 +1,18 @@
 /**
- * The network forwarder's own thread (`network-forwarder.ts` starts it). It runs apart from the Host's main thread because that thread
- * blocks on a plugin's synchronous code for as long as `EXTENSION_HOST_SILENCE_MS`: in it, every plugin's traffic would stop meanwhile.
+ * The network forwarder's own process (`network-forwarder.ts` starts it). It runs apart from the Host, not as a thread of it:
+ *
+ * - the Host's main thread blocks on a plugin's synchronous code for as long as `EXTENSION_HOST_SILENCE_MS`, and every plugin's traffic
+ *   would stop meanwhile;
+ * - what plugins make it hold — open connections, name lookups that never answer — would otherwise come out of the Host's own file
+ *   descriptors and of the thread pool its file, crypto and zlib work shares. Here they come out of this process alone: a plugin can
+ *   at worst stall the network of plugins, never the Host.
  *
  * The policy is `network-forwarder-core.ts`; this file gives it the system resolver and plain TCP connects, listens on numeric loopback
- * (S-01) and answers the Host's `issue` and `revoke`. Credentials never leave the thread except to the Host that asked for one.
+ * (S-01) and answers the Host's `issue` and `revoke` over the IPC channel. It holds no secret but the credentials it issues, which go
+ * only to the Host that asked; its environment is empty. When the Host goes away, so does it.
  */
 import { lookup, resolve4, resolve6 } from "node:dns/promises";
 import { connect } from "node:net";
-import { parentPort } from "node:worker_threads";
 import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { createNetworkForwarderCore, type ForwarderPorts } from "./network-forwarder-core.js";
 import type { ForwarderReply, ForwarderRequest } from "./network-forwarder.js";
@@ -27,9 +32,8 @@ const systemPorts: ForwarderPorts = {
   dial: (target, port) => connect({ host: target.address, family: target.family, port }),
 };
 
-const port = parentPort!;
 const core = createNetworkForwarderCore(systemPorts);
-const reply = (message: ForwarderReply) => port.postMessage(message);
+const reply = (message: ForwarderReply) => { process.send?.(message); };
 
 core.server.on("error", error => reply({ t: "failed", error: error.message }));
 core.server.listen(0, LOOPBACK_BIND_HOST, () => {
@@ -37,7 +41,7 @@ core.server.listen(0, LOOPBACK_BIND_HOST, () => {
   if (address && typeof address === "object") reply({ t: "listening", port: address.port });
 });
 
-port.on("message", (message: ForwarderRequest) => {
+process.on("message", (message: ForwarderRequest) => {
   switch (message.t) {
     case "issue":
       reply({ t: "issued", id: message.id, token: core.issue() });
@@ -49,8 +53,10 @@ port.on("message", (message: ForwarderRequest) => {
     case "close":
       void core.close().finally(() => {
         reply({ t: "closed", id: message.id });
-        port.close();
+        process.disconnect?.();
       });
       return;
   }
 });
+// The Host went away (or closed it): so does every connection it forwarded.
+process.on("disconnect", () => process.exit(0));

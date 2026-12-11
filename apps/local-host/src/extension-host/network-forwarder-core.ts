@@ -11,11 +11,13 @@
  * - the connection goes to an address that was checked, never to the name again, so DNS cannot change its answer between the check and
  *   the connect (rebinding).
  *
- * A fake-IP proxy (Clash, Surge, Stash) answers every name from 198.18.0.0/15 and routes that block through itself. When every protected
- * answer is such a placeholder, the name is asked again of the machine's configured DNS servers, as `resolveModelHostname` does; only
- * when every real record is public does the request go on, still to the placeholder, so the person's own proxy carries it.
+ * A fake-IP proxy (Clash, Surge, Stash) answers every name from 198.18.0.0/15. When every protected answer is such a placeholder, the
+ * name is asked again of the machine's configured DNS servers, as `resolveModelHostname` does; only when every real record is public
+ * does the request go on, and it goes to those real records, never to the placeholder. A placeholder stands for a name the proxy itself
+ * resolves again when it connects (`public-address.ts`: only an approved name may be reached that way), and the plugin chose this name,
+ * so the address that was checked is the one connected to here too. The proxy's own capture of all traffic (TUN) still carries it.
  *
- * Everything outside the policy comes in through `ports`: the thread (`network-forwarder-thread.ts`) passes the system resolver and
+ * Everything outside the policy comes in through `ports`: the forwarder process (`network-forwarder-process.ts`) passes the system resolver and
  * plain TCP connects; nothing a plugin can reach chooses them.
  */
 import { randomBytes } from "node:crypto";
@@ -138,11 +140,12 @@ async function checkedAddresses(host: string, ports: ForwarderPorts): Promise<re
   let records: readonly string[];
   try { records = await ports.records(name); } catch { throw new Refused("unresolved"); }
   if (!records.length || !records.every(record => isPublicAddress(record))) throw new Refused("private_address");
-  return answers;
+  return records.map(address => ({ address, family: isIP(address) }));
 }
 
 function forwardedHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
-  const named = new Set(String(headers.connection ?? "").toLowerCase().split(",").map(token => token.trim()).filter(Boolean));
+  // `Connection` may name more hop-by-hop headers, but never the message's own framing: a body is sent as long as it says it is.
+  const named = new Set(String(headers.connection ?? "").toLowerCase().split(",").map(token => token.trim()).filter(token => token && token !== "content-length"));
   const out: OutgoingHttpHeaders = {};
   for (const [name, value] of Object.entries(headers)) {
     if (value !== undefined && !HOP_HEADERS.has(name) && !named.has(name)) out[name] = value;
@@ -169,24 +172,34 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
     return grant;
   };
 
-  const assertLive = (grant: Grant) => { if (grant.revoked) throw new Refused("credential"); };
+  /**
+   * Whether the request may still go on: its grant is live and the plugin is still waiting for it. A plugin that left mid-check, or whose
+   * grant was revoked meanwhile, gets no connection opened for it.
+   */
+  const assertWanted = (grant: Grant, gone: () => boolean) => {
+    if (grant.revoked) throw new Refused("credential");
+    if (gone()) throw new Refused("request");
+  };
 
-  /** The first checked address that takes the connection, asked one after the other; the grant is checked again before each. */
-  const connectTo = async (grant: Grant, addresses: readonly ForwarderAddress[], port: number): Promise<Socket> => {
+  /** The first checked address that takes the connection, asked one after the other; the request is checked again before each and after. */
+  const connectTo = async (grant: Grant, gone: () => boolean, addresses: readonly ForwarderAddress[], port: number): Promise<Socket> => {
     for (const target of addresses) {
-      assertLive(grant);
+      assertWanted(grant, gone);
       const socket = ports.dial(target, port);
       hold(grant, socket);
+      // `close` too: a socket destroyed by a revocation while it connects says neither `connect` nor `error`.
       const connected = await new Promise<boolean>(done => {
         socket.once("connect", () => done(true));
         socket.once("error", () => done(false));
+        socket.once("close", () => done(false));
       });
       if (connected) {
-        if (grant.revoked) { socket.destroy(); throw new Refused("credential"); }
+        try { assertWanted(grant, gone); } catch (error) { socket.destroy(); throw error; }
         return socket;
       }
       socket.destroy();
     }
+    assertWanted(grant, gone);
     throw new Refused("connect");
   };
 
@@ -199,8 +212,9 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
 
   const refuseResponse = (response: ServerResponse, reason: ForwarderRefusal) => {
     if (response.headersSent) { response.destroy(); return; }
-    const [status] = STATUS[reason];
-    response.writeHead(status, {
+    const [status, text] = STATUS[reason];
+    // The reason is always given: a failed `writeHead` leaves the site's own (rejected) reason on the response for the next one to reuse.
+    response.writeHead(status, text, {
       [FORWARDER_REFUSAL_HEADER]: reason,
       connection: "close",
       "content-length": "0",
@@ -213,37 +227,71 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
 
   server.on("connect", (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
     client.on("error", () => client.destroy());
+    let left = false, tunnelled = false;
+    client.once("close", () => { left = true; });
+    // The server keeps its sockets half-open: a plugin that hangs up is seen as `end`, not `close`. Before the tunnel exists, that is
+    // the plugin leaving; once it exists, a half-close is the plugin's to make and the pipe carries it.
+    client.once("end", () => {
+      if (tunnelled) return;
+      left = true;
+      client.destroy();
+    });
+    // The server hands the socket over paused, and a paused socket never notices its peer leave. Read it while the target is checked,
+    // keeping what the plugin sends early (a TLS hello) for the tunnel; past the stream's own buffer size it is paused again.
+    const early: Buffer[] = head.length ? [head] : [];
+    let held = head.length;
+    const keep = (chunk: Buffer) => {
+      early.push(chunk);
+      held += chunk.length;
+      if (held >= client.readableHighWaterMark) client.pause();
+    };
+    client.on("data", keep);
     void (async () => {
       const grant = grantOf(incoming.headers, client);
       const { host, port } = connectTarget(incoming.url);
       const addresses = await checkedAddresses(host, ports);
-      const upstream = await connectTo(grant, addresses, port);
+      const upstream = await connectTo(grant, () => left, addresses, port);
       upstream.on("error", () => { upstream.destroy(); client.destroy(); });
       client.on("close", () => upstream.destroy());
       upstream.on("close", () => client.destroy());
+      client.off("data", keep);
+      tunnelled = true;
       client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      if (head.length) upstream.write(head);
+      for (const chunk of early) upstream.write(chunk);
       client.pipe(upstream);
       upstream.pipe(client);
     })().catch(error => refuseRaw(client, error instanceof Refused ? error.reason : "connect"));
   });
 
   server.on("request", (incoming: IncomingMessage, response: ServerResponse) => {
+    let left = false;
+    response.once("close", () => { left = true; });
     void (async () => {
       const grant = grantOf(incoming.headers, incoming.socket);
       const { url, host, port } = absoluteTarget(incoming.url);
       const addresses = await checkedAddresses(host, ports);
-      const upstream = await connectTo(grant, addresses, port);
+      const upstream = await connectTo(grant, () => left, addresses, port);
+      response.once("close", () => upstream.destroy());
       const outgoing = httpRequest({
         method: incoming.method,
         path: url.pathname + url.search,
         headers: { ...forwardedHeaders(incoming.headers), host: url.host, connection: "close" },
         createConnection: () => upstream,
       }, answer => {
-        response.writeHead(answer.statusCode ?? 502, answer.statusMessage, forwardedHeaders(answer.headers));
+        answer.on("error", () => response.destroy());
+        // The site's answer is the plugin's to read, not the forwarder's to trust: a status or reason Node will not write again (a status
+        // under 100, a control character in the reason) ends this one request, and never the forwarder.
+        try {
+          response.writeHead(answer.statusCode ?? 502, answer.statusMessage, forwardedHeaders(answer.headers));
+        } catch {
+          answer.destroy();
+          refuseResponse(response, "connect");
+          return;
+        }
         answer.pipe(response);
       });
       outgoing.on("error", () => { if (!response.headersSent) refuseResponse(response, "connect"); else response.destroy(); });
+      incoming.on("error", () => outgoing.destroy());
       incoming.pipe(outgoing);
     })().catch(error => refuseResponse(response, error instanceof Refused ? error.reason : "connect"));
   });

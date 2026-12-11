@@ -23,8 +23,8 @@ import { personalConfigRegistrations } from './personal-config-sync.js';
 
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
 export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void)=>Promise<readonly SyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
-  const endpoint = cloudServiceEndpoint();
-  if(!endpoint)return null;
+  const destination = cloudServiceEndpoint();
+  if(!destination)return null;
   const check=()=>{lease.assertCurrent();assertActive();};
   let children:readonly SyncRegistration[]=[],discovered:readonly (SyncRegistration & { settingsRevision?(): string | null })[]=[];
   const hasPluginReference=(projectId:string,reference:{owner:string;collectionId?:string;assetId:string;version?:number})=>{
@@ -73,7 +73,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   service = new LocalPersonalSync({
     home,
     spaceId: space.spaceId,
-    endpoint,
+    ...destination,
     authority: { ...lease, assertCurrent: check },
     registrations: staticRegistrations,
     ...(discover

@@ -1,7 +1,6 @@
 import type { MolisWorkRuntimeContextHost, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkRuntimeContextResolution } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import { ActionError, objectLink, type ResumeItem, type ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { mcpWebUrl } from "./goal-presentation.js";
 import type { McpPresentationErrorFactory } from "./goal-presentation.js";
 
@@ -14,6 +13,7 @@ type ProjectConnection = NonNullable<MolisWorkRuntimeContextResolution["connecti
 export type McpResumeSection = { plugin_id: string; plugin: string } & ({ summary: ResumeSummary } | { error: { code: string; message: string } });
 
 export interface McpContextPresentationPorts {
+  homeHostUrl(homeDirectory: string | undefined): string;
   connection: RuntimeProjectConnectionState;
   readGuidance(connection: ProjectConnection): Promise<McpGuidanceFacts>;
   /** Every resume summary declared in the project, by plugin. */
@@ -29,7 +29,7 @@ export function createMcpContextPresenter(ports: McpContextPresentationPorts) {
     host: MolisWorkRuntimeContextHost,
   ): Promise<string> {
     const contextSignal = ports.contextSignal?.();
-    const webBaseUrl = host.webBaseUrl ?? loopbackOrigin(DEFAULT_HOST_PORT);
+    const webBaseUrl = host.webBaseUrl ?? ports.homeHostUrl(host.homeDirectory);
     const projectUrl = resolution.connection
       ? mcpWebUrl(`/projects/${encodeURIComponent(resolution.connection.project_id)}`, webBaseUrl, ports.createError)
       : null;

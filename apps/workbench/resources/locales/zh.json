@@ -8656,7 +8656,7 @@
     "workbench.settings.plugin-enable-failed": "启用失败，请重试",
     "workbench.roles.plugin-templates": "已安装插件提供的角色",
     "workbench.web-launcher.unsupported-flag": "Molis Work Web 只按项目启动；{flag} 已不支持。请先在 Molis Work 里创建或打开项目，或通过 MCP 连接项目。",
-    "workbench.web-launcher.ports-occupied": "本地端口 127.0.0.1:4173–4199 都被其他程序占用了，Molis Work Web 暂时无法启动。",
+    "workbench.web-launcher.ports-occupied": "本地端口 {addresses} 都被其他程序占用了，Molis Work Web 暂时无法启动。",
     "workbench.web-launcher.invalid-mcp-config": "MCP 启动参数无效，请检查数据目录和端口配置。",
     "workbench.web-launcher.project-list-note": "项目列表（网页不会修改活跃会话绑定）",
     "workbench.agent-review.reconcile-unavailable": "这项操作暂时还不能核对结果。",

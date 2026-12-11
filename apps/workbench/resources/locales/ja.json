@@ -8501,7 +8501,7 @@
     "workbench.settings.plugin-enable-failed": "有効化できませんでした。再度お試しください",
     "workbench.roles.plugin-templates": "インストール済みプラグインのロール",
     "workbench.web-launcher.unsupported-flag": "Molis Work Web はプロジェクト単位でのみ起動します。{flag} はサポートされなくなりました。Molis Work でプロジェクトを作成または開くか、MCP 経由で接続してください。",
-    "workbench.web-launcher.ports-occupied": "ローカルポート 127.0.0.1:4173–4199 がすべて使用中のため、Molis Work Web を起動できませんでした。",
+    "workbench.web-launcher.ports-occupied": "ローカルポート {addresses} がすべて使用中のため、Molis Work Web を起動できませんでした。",
     "workbench.web-launcher.invalid-mcp-config": "MCP の起動設定が無効です。",
     "workbench.web-launcher.project-list-note": "プロジェクト一覧（Web ページからはアクティブなセッションの紐づけを変更しません）",
     "workbench.agent-review.reconcile-unavailable": "この操作の結果は今は確認できません。",

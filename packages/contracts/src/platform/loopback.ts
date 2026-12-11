@@ -1,7 +1,9 @@
+import ports from "./local-service-ports.json" with { type: "json" };
+
 /**
  * "Is this address this machine?", written once. The control entry, the sockets, the action gateway, the OAuth return
  * addresses and the endpoint checks of the connectors all ask it; before, each wrote its own list and the lists differed
- * (specs/archive/repository-anti-corruption §6, security invariant S-09). It has no dependencies and no effects.
+ * (specs/archive/repository-anti-corruption §6, security invariant S-09). These checks perform no I/O.
  *
  * It answers about names only. It never resolves DNS: `localhost` is accepted where a caller allows names, because the
  * browser and the desktop shell address the host by it, and refused where a caller asks for `numeric` (a process talking
@@ -25,8 +27,11 @@ export const LOOPBACK_HOSTNAMES: readonly LoopbackHostname[] = Object.freeze(["1
  */
 export const LOOPBACK_BIND_HOST = "127.0.0.1" satisfies LoopbackHostname;
 
-/** The port the Host listens on when nothing else is configured or recorded (it falls back to the next free port when this one is taken). */
+/** R8: resident Host default (RES-07). The port the Host listens on when nothing else is configured or recorded (it falls back to the next free port when this one is taken). */
 export const DEFAULT_HOST_PORT = 4173;
+
+/** R8: E5 local service presets. Explicit Host/CLI configuration selects another port. */
+export const DEFAULT_LOCAL_SERVICE_PORTS = Object.freeze(ports);
 
 export interface LoopbackOriginOptions {
   /** Which spelling of this machine; {@link LOOPBACK_BIND_HOST} when not given. */
@@ -115,6 +120,13 @@ export function isLoopbackHttpUrl(url: URL, options: LoopbackOptions = {}): bool
  */
 export function isLoopbackHttpOrigin(url: URL, options: LoopbackOptions = {}): boolean {
   return isLoopbackHttpUrl(url, options) && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash;
+}
+
+/** A canonical HTTP origin pinned to the numeric IPv4 listener (S-125); port zero cannot identify a listening service. */
+export function isLocalServiceOrigin(value: string): boolean {
+  const url = URL.parse(value);
+  return url !== null && url.origin === value && url.protocol === "http:" && url.hostname === LOOPBACK_BIND_HOST
+    && url.port !== "0";
 }
 
 const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::([1-9]\d{0,4}|0))?$/iu;

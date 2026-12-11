@@ -7,3 +7,6 @@
  * drift, so the release pull request changes this one line along with the package files.
  */
 export const PRODUCT_VERSION = "0.1.0";
+
+/** R8: registered Prologue application identity used by the Host and its memory authorization policy. */
+export const PROLOGUE_APP_ID = "io.molis.work";

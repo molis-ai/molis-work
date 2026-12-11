@@ -363,7 +363,7 @@ test("P8 an installed package supplies its own catalog metadata and document imp
   const home = await openTestHome(t);
   const project = await createPackageProject(home, "Integration catalog");
   const declared = service("project-library", { category: "organization", ui_kind: "books" });
-  const ordinary = service("ordinary");
+  const ordinary = service("ordinary", { project_hints: { git_hosts: ["git.corp.example"] } });
   const importer: PluginIntegrationDeclaration = { integration_id: "library-import", kind: "document_import",
     service_id: declared.service_id, document_source: "library-doc", connection_methods: ["token"] };
   const manifest = manifestOf("0b6f1c52-6a0e-4f43-9d3e-2f7d1e8a4c11", [declared, ordinary], [importer]);
@@ -380,6 +380,7 @@ test("P8 an installed package supplies its own catalog metadata and document imp
   assert.ok(card.uses?.includes("document_import"));
   const plain = directory.find(entry => entry.connector_id === ordinary.service_id);
   assert.ok(plain);
+  assert.deepEqual(registry.connectionServices().find(entry => entry.owner === manifest.plugin_uuid && entry.declaration.service_id === ordinary.service_id)?.declaration.project_hints?.git_hosts, ["git.corp.example"]);
   assert.equal(plain.category, undefined);
   assert.equal(plain.ui_kind, undefined);
   assert.deepEqual(registry.integration(importer.integration_id), { declaration: importer, plugin_id: manifest.plugin_uuid });

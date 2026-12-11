@@ -1,3 +1,4 @@
+import { PROLOGUE_APP_ID, PRODUCT_VERSION } from "./product-version.js";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -164,7 +165,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
         // the Host's search path the way every local program is (C-06).
         ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, process.env.PATH ?? "") } }),
         reviewQueue: agentHost.reviews,
-        app: { appId: "io.molis.work", appVersion: "0.0.0" },
+        app: { appId: PROLOGUE_APP_ID, appVersion: PRODUCT_VERSION },
       });
       const adapter = await initialization;
       if (disposed) return;

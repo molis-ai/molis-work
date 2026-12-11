@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -142,7 +143,7 @@ test("a work keeps what it used and produced; an edit by hand shows as changed a
 
     // Other entries can ask which works relate to the note.
     assert.deepEqual((await f.service.reads.related("project", { kind: "note", id })).map(row => [row.work_id, row.relation]), [[sent.work.work_id, "result"]]);
-    assert.deepEqual(await f.service.reads.related(null, { kind: "note", id }), [], "a project's objects are not another scope's");
+    assert.deepEqual(await f.service.reads.related(PERSONAL_SPACE_PROJECT_ID, { kind: "note", id }), [], "a project's objects are not another scope's");
 
     // Continue the same work.
     assert.equal(id, "n1");

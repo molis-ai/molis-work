@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ledgerDatabase } from "../context-ledger-database.js";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
@@ -16,11 +17,11 @@ const RELATION_OF = new Map<string, AssistantRelation>(Object.entries(ASSISTANT_
 const RANK: Record<AssistantRelation, number> = { origin: 0, material: 1, session: 2, result: 3 };
 
 /** A work, as the source of its relations. */
-export interface WorkIdentity { work_id: string; project_id: string | null }
+export interface WorkIdentity { work_id: string; project_id: string }
 
-/** A work as the source of its relations: its project namespace, or none for personal work. */
+/** A work as the source of its relations: the partition that owns its objects and executor sessions. */
 export function identity(work: { work_id: string; scope: AssistantScope }): WorkIdentity {
-  return { work_id: work.work_id, project_id: work.scope.kind === "project" ? work.scope.project_id : null };
+  return { work_id: work.work_id, project_id: work.scope.kind === "project" ? work.scope.project_id : PERSONAL_SPACE_PROJECT_ID };
 }
 
 /** A version as a relation keeps it: none when the object has no version. */
@@ -110,9 +111,9 @@ export class AssistantRelations {
   }
 
   /** The works that relate to one object in a project, whatever the revision they recorded. */
-  forObject(projectId: string | null, object: Pick<RelatedObject, "kind" | "id">): Array<WorkRelation & { work_id: string }> {
+  forObject(projectId: string, object: Pick<RelatedObject, "kind" | "id">): Array<WorkRelation & { work_id: string }> {
     return this.ledger.query.list(ACCESS).filter(edge => edge.source.module === "assistant" && edge.target.module === "plugins"
-      && edge.target.object_type === object.kind && edge.target.id === object.id && (edge.target.project_id ?? null) === projectId)
+      && edge.target.object_type === object.kind && edge.target.id === object.id && edge.target.project_id === projectId)
       .map(edge => { const row = this.view(edge); return row ? { ...row, work_id: edge.source.id } : null; })
       .filter((row): row is WorkRelation & { work_id: string } => row !== null);
   }

@@ -286,7 +286,7 @@ test("S-partition-isolation AP-02 AssistantService rejects personal objects for 
   });
   const personalWork = store.create({ actor_id: "web-user", title: "Personal", scope: { kind: "personal" }, origin: null });
   store.relations.link({ work_id: projectWork.work_id, project_id: "proj-a" }, "origin", { kind: "todo_item", id: "t1", revision: "1" }, "test");
-  store.relations.link({ work_id: personalWork.work_id, project_id: null }, "origin", { kind: "todo_item", id: "t1", revision: "1" }, "test");
+  store.relations.link({ work_id: personalWork.work_id, project_id: PERSONAL_SPACE_PROJECT_ID }, "origin", { kind: "todo_item", id: "t1", revision: "1" }, "test");
 
   let returnedProjectId: string | null | undefined = "personal";
   const readerView = {

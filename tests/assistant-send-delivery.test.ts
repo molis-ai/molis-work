@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 // specs/unified-input-voice/implementation-plan.md K0b (UIC-03, UIC-12), UIV-17: the Assistant's Send carries how a supplement
 // reaches the round under way — 补充 (next-boundary, the default), 打断并改向 (interrupt), 下一轮再做 (after-run). The choice
 // reaches the runtime as it was made; it is refused where it means nothing, and never turned into another kind of send:
@@ -113,7 +114,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const untouched = store.get("web-user", empty.work_id);
   assert.equal(untouched.session_id, null, "UIV-17 no session was opened for them");
   assert.equal(untouched.continuation_hold, undefined, "UIV-17 no input hold was written");
-  assert.deepEqual(store.relations.forWork({ work_id: empty.work_id, project_id: null }), [], "UIV-17 no material link was written");
+  assert.deepEqual(store.relations.forWork({ work_id: empty.work_id, project_id: PERSONAL_SPACE_PROJECT_ID }), [], "UIV-17 no material link was written");
 });
 
 test("UIC-12 UIV-17: the HTTP Send refuses delivery on a new work, with an answer, or with a value it does not know, before anything is written", { timeout: 60_000 }, async t => {

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRelatedAction, assistantRelatedRegistration, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
@@ -36,7 +36,7 @@ async function fixture(t: TestContext) {
     personalSpace: async () => { asked++; return personal; },
     scopeActions: async () => ({ discover: async () => [], invoke: async () => ({ events: [], issues: [] }) }) }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
-  return { service, store, asked: () => asked };
+  return { service, store, local, asked: () => asked };
 }
 
 test("110-1d: personal work asked from a project page, the Home or the personal space runs in the personal space", { timeout: 90_000 }, async t => {
@@ -57,4 +57,18 @@ test("110-1d: personal work asked from a project page, the Home or the personal 
   assert.deepEqual(store.get("web-user", inProject.work.work_id).project_ref, board);
   // Memory binds the personal work to the personal space, like any partition's work.
   assert.deepEqual(service.memorySessionBinding(fromHome.work.work_id).project_ref, personal);
+});
+
+test("a result of work started on Home is related on the personal-space page only", async t => {
+  const { service, local } = await fixture(t);
+  const work = await service.send({ text: "整理这份文稿", request_id: "personal-result-01" }, {});
+  const object = { kind: "note", id: "draft" };
+  await service.outcomes.receiveResult(work.work.work_id, { object, source: { surface: "notes" } });
+  for (const partition of [personal, board]) {
+    local.actionRegistry(partition).registerProvider({ provider: { provider_id: assistantRelatedAction.provider_id, kind: "system", title: "Assistant" },
+      ...assistantRelatedRegistration(() => ({ related: (id, subject) => service.reads.related(id, subject), read: id => service.read(id) })) });
+    const result = await local.actionClient(partition).invoke({ actor_id: "web-user", project_id: partition.project_id, audience: "user",
+      principal: { kind: "human", entry: "workbench" }, permissions: [] }, assistantRelatedAction, object) as { works: { work_id: string; relation: string }[] };
+    assert.deepEqual(result.works.map(row => [row.work_id, row.relation]), partition === personal ? [[work.work.work_id, "result"]] : []);
+  }
 });

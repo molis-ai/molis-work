@@ -32,7 +32,7 @@ async function assistantHome(t: { after(fn: () => Promise<void> | void): void })
       time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() });
     store.raiseNotice(ACTOR, { kind: "result", work_id: work.work_id, work_title: work.title, text: { original: "做完了" } }, `notice-${work.work_id}`);
     store.addRound(work.work_id, { run_id: `run-${work.work_id}`, text: "第一轮", materials: [], context: null, started_at: new Date().toISOString() });
-    store.relations.link({ work_id: work.work_id, project_id: work.project_ref?.project_id ?? null }, "origin", { kind: "pages.doc", id: `doc-${work.work_id}`, revision: "1" }, "从文稿开始");
+    store.relations.link({ work_id: work.work_id, project_id: work.scope.kind === "project" ? work.scope.project_id : "personal" }, "origin", { kind: "pages.doc", id: `doc-${work.work_id}`, revision: "1" }, "从文稿开始");
   }
   return { home, db, store, gone, archived, kept, personal };
 }

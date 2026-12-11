@@ -258,7 +258,7 @@ export class AssistantWorkReads {
   }
 
   /** The works that relate to an object in a project (or in the person's own scope), for that object's page. */
-  async related(projectId: string | null, subject: { kind: string; id: string }): Promise<AssistantRelatedWork[]> {
+  async related(projectId: string, subject: { kind: string; id: string }): Promise<AssistantRelatedWork[]> {
     const rows = this.store.relations.forObject(projectId, subject);
     const out: AssistantRelatedWork[] = [];
     for (const row of rows) {

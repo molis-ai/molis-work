@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -615,7 +616,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     await assert.rejects(service.send(send, {}), { code: "agent.material_capacity_full" });
     assert.equal(store.get("web-user", work.work_id).draft, send.text);
     assert.deepEqual(store.rounds(work.work_id), []);
-    const links = () => store.relations.forWork({ work_id: work.work_id, project_id: null }).filter(row => row.relation === "material");
+    const links = () => store.relations.forWork({ work_id: work.work_id, project_id: PERSONAL_SPACE_PROJECT_ID }).filter(row => row.relation === "material");
     assert.deepEqual(links(), []);
 
     // AC-T21 / QRF-06: the work already exists, but the refused round has received none of its materials.
@@ -628,7 +629,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
       const draft = store.list("web-user").find(row => row.draft === text);
       assert.ok(draft);
       assert.deepEqual(store.rounds(draft.work_id), []);
-      assert.deepEqual(store.relations.forWork({ work_id: draft.work_id, project_id: null }).map(row => [row.relation, row.object.id]),
+      assert.deepEqual(store.relations.forWork({ work_id: draft.work_id, project_id: PERSONAL_SPACE_PROJECT_ID }).map(row => [row.relation, row.object.id]),
         origin ? [["origin", origin]] : []);
     }
     refuse.mock.restore();

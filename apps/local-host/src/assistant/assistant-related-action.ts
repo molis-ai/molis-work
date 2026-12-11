@@ -6,7 +6,7 @@ type RelatedWork = AssistantRelatedWork & { readonly results: readonly Assistant
 
 /** What reading related works needs of the Assistant service. */
 export interface RelatedWorksSource {
-  related(projectId: string | null, subject: RelatedInput): Promise<AssistantRelatedWork[]>;
+  related(projectId: string, subject: RelatedInput): Promise<AssistantRelatedWork[]>;
   read(workId: string): Promise<{ readonly objects: readonly AssistantWorkObject[] }>;
 }
 
@@ -32,7 +32,7 @@ export const assistantRelatedAction: ActionDefinition<RelatedInput, { works: rea
 };
 
 /** The related works with each one's results (other than the object itself); a work that cannot be read shows no results. */
-export async function relatedWorks(service: RelatedWorksSource, projectId: string | null, object: RelatedInput): Promise<{ works: RelatedWork[] }> {
+export async function relatedWorks(service: RelatedWorksSource, projectId: string, object: RelatedInput): Promise<{ works: RelatedWork[] }> {
   const related = await service.related(projectId, object);
   const works = await Promise.all(related.map(async work => {
     try {
@@ -53,6 +53,7 @@ export function assistantRelatedRegistration(service: () => RelatedWorksSource):
       if (!reader || reader.action.permissions.some(permission => !caller.permissions.includes(permission)))
         throw new ActionError("actions.forbidden", "插件只能读自己对象的相关工作");
     }
+    if (caller.project_id === null) throw new ActionError("actions.project_required", "请在对象所在的分区查看相关工作");
     return relatedWorks(service(), caller.project_id, object);
   } }] };
 }

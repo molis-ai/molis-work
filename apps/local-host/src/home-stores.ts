@@ -21,7 +21,6 @@ import { AGENT_DECLARATIONS_HOME_TABLES } from "./agent-definitions/agent-declar
 import { RUN_HOME_STORE } from "./host-presence.js";
 import { AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_PATH } from "./automation-recommender/index.js";
 import { CONNECTORS_HOME_TABLES } from "./connectors/store.js";
-import { OUTBOUND_MCP_HOME_TABLES } from "./connectors/outbound-mcp.js";
 import { WEB_SEARCH_HOME_TABLES } from "./web-search-store.js";
 import { OBSERVATION_HOME_TABLES } from "@molis-ai/molis-work-service-observation";
 import { BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints";
@@ -34,7 +33,7 @@ import { PLUGIN_STUDIO_HOME_TABLES } from "@molis-ai/molis-work-plugin-studio";
 import {
   AGENT_DEFINITIONS_HOME_TABLES, ASSISTANT_HOME_TABLES, CONVERSATION_ATTACHMENTS_HOME_STORE,
   CONVERSATION_ATTACHMENTS_HOME_TABLES, DISCUSSION_HOME_STORE, HOME_PLUGIN_RUNTIME_HOME_TABLES,
-  homeRestoreLeftovers, PLACEMENT_HOME_TABLES,
+  homeRestoreLeftovers, OUTBOUND_MCP_HOME_TABLES, PLACEMENT_HOME_TABLES,
 } from "./home-table-schemas.js";
 
 const owned = (owner: string, ...stores: readonly HomeStoreDeclaration[]): HomeStore[] => stores.map(store => ({ ...store, owner }));

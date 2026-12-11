@@ -6,7 +6,7 @@ import type { AutomationRecommender, AutomationScanPorts } from "./automation-re
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { bindLocalWebAction } from "./local-web-actions.js";
-import { HOST_PROVIDER_ID } from "./local-host.js";
+import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { createHash } from "node:crypto";
 import type { OnboardingDocumentsInput, OnboardingDocumentsResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { OnboardingTaker } from "./onboarding-takers.js";

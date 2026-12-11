@@ -9,7 +9,8 @@ import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modu
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
-import { HOST_PROVIDER_ID, type LocalHost } from "./local-host.js";
+import type { LocalHost } from "./local-host.js";
+import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
 
 /** Whether a folder of the project is on disk yet, checked before it is read (§3 「碰磁盘之前」); a folder the person chose always is. */

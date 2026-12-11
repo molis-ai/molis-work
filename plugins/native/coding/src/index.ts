@@ -11,7 +11,7 @@ export { codingInteractionHtml } from "./interaction-html.js";
 export { codingContinuation, CONTINUATION_MARKER, MENTIONS_MARKER } from "./continuation.js";
 export { roundRequest, roundTask, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
 export { createCodingCodePaint } from "./code-paint-client.js";
-export { commitDraftMaterial, commitMessageFrom } from "./commit-draft.js";
+export { commitDraftMaterial } from "./commit-draft.js";
 export { planMaterial, planTask } from "./plans.js";
 export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./plan-content.js";
 export { mentionedPaths, attachMentions, workspaceFileIndex, symbolsIn, symbolBlock } from "./mentions.js";

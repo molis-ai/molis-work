@@ -1634,6 +1634,7 @@
     "coding.session.lifecycle-unavailable": "State unavailable",
     "coding.session.name": "Session name",
     "coding.session.name-saved": "Session name saved.",
+    "coding.session.title-draft-reply": "Session title unavailable · View model reply",
     "coding.session.new-title": "New coding session",
     "coding.session.priority": "Priority",
     "coding.session.reconcile": "Results to check",

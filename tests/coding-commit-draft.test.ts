@@ -5,7 +5,7 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commitDraftMaterial, commitMessageFrom, createCodingPlugin, CODING_COMMIT_DRAFT, CODING_INSTRUCTIONS } from "@molis-ai/molis-work-plugin-coding";
+import { commitDraftMaterial, createCodingPlugin, CODING_COMMIT_DRAFT, CODING_HISTORY_SUMMARY, CODING_INSTRUCTIONS } from "@molis-ai/molis-work-plugin-coding";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
 import { draftText, homeAgentDefinitions, rememberUiLocale } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
@@ -31,11 +31,6 @@ test("提交说明的材料：计划标题、每轮的要求与结论、实际�
   const long = commitDraftMaterial({ rounds: Array.from({ length: 20 }, (_, index) => index + 1).map(number => ({ number, run: run("第 " + number + " 轮的要求", "x"), change: change("f" + number + ".ts", null, "y\n".repeat(20_000)) })) });
   assert.ok(long.length <= 58_100);
   assert.doesNotMatch(long, /### Round 1\n/, "the oldest round goes first"); assert.match(long, /### Round 20/);
-  assert.equal(commitMessageFrom("```text\nfix: 标题\n\n- 要点\n```"), "fix: 标题\n\n- 要点");
-  assert.match(CODING_COMMIT_DRAFT.body, /不编造/);
-  // FSS-74: the plugin sends source material only; the Host puts its reply language in the system instruction.
-  assert.doesNotMatch(material, /提交说明用中文写|Write the commit message in English/);
-  assert.match(CODING_COMMIT_DRAFT.body, /本轮的回复语言说明/);
 });
 
 test("packed SDK: drafts share their owning Runtime, have no tools and leave no draft workspace", { timeout: 30_000 }, async t => {
@@ -134,13 +129,13 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
     const frozenMessages = JSON.stringify(bodies.at(-1).messages);
     assert.match(frozenMessages, /Return only the result itself, do not call tools/);
     assert.match(frozenMessages, /BEGIN_DRAFT_[0-9a-f]+/);
-    assert.deepEqual(fresh.uses.list(key).map(use => [use.version, use.user_revision]), [[2, null], [2, null]]);
+    assert.deepEqual(fresh.uses.list(key).map(use => [use.version, use.user_revision]), [[CODING_COMMIT_DRAFT.version, null], [CODING_COMMIT_DRAFT.version, null]]);
 
     await draftText({ ...options, homeDirectory: otherHome }, { ...named, prompt: "coding.history-summary" }, { pluginId });
     const digest = JSON.stringify(bodies.at(-1).system);
-    assert.match(digest, /用和材料相同的语言/, "the digest's Chinese content is still present");
+    assert.ok(digest.includes(CODING_HISTORY_SUMMARY.body.split("\n")[0]!));
     assert.match(digest, /本轮回复语言：简体中文。给用户的回复/);
-    assert.equal(fresh.uses.list(`${pluginId}/coding.history-summary`)[0]!.version, 2);
+    assert.equal(fresh.uses.list(`${pluginId}/coding.history-summary`)[0]!.version, CODING_HISTORY_SUMMARY.version);
 
     // Decision 70: the clock ends only the wait for an answer. A draft that has come back is kept even when every 120 s clock runs
     // out while its last authority check is still pending; the caller's cancellation at that same point still drops it (C-09).

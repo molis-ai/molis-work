@@ -9,7 +9,8 @@ import type { RunView, TurnView } from "./shapes.js";
 
 /** What a turn's text is drawn from, so a turn already drawn from the same text is left alone. */
 function renderKeyOf(turn: TurnView, run: RunView): string {
-  return turn.text + (run.frozen.role_id === "planner" ? "|" + run.phase : "");
+  const titleReply = turn.kind === "user" && !turn.steer ? run.round?.title_draft_reply : undefined;
+  return (titleReply === undefined ? "" : "title-draft-reply|") + turn.text + (run.frozen.role_id === "planner" ? "|" + run.phase : "");
 }
 
 /** Puts a turn's words in its node: a plan or a split as its own card, otherwise the Host's HTML (streamed while it is being written). */

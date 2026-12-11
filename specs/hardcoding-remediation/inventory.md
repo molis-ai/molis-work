@@ -263,5 +263,5 @@ A2#38～41 的用户裁定和落实情况见[输入上限待办](../backlog/BL-d
 
 | # | 位置 | 写死了什么 | 换场景会坏在哪 | 组 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `plugins/native/goals/src/momentum-styles.ts`（如 141-170 行）、`shell-styles.ts:14` | 前者有 39 处 `html[data-resolved-theme="dark"]`，后者还有 1 处 | 主题改色要逐处跟改；改用公共主题色和控件样式 | UI | 待做 |
-| 2 | `plugins/native/ppt/src/styles.ts:102-104`、`apps/workbench/src/scripts/client/global-search.ts:321`、`apps/workbench/src/side-panel-computer.ts:60,65`、`plugins/native/pages/src/styles.ts:55-114` | 放映备注、搜索高亮和侧栏主按钮写死颜色；Pages 用 `!important` 强盖边框、背景和焦点样式 | 换主题后颜色或焦点提示可能看不清；改用对应的主题色，收窄 Pages 的样式覆盖 | UI | 待做 |
+| 1 | `plugins/native/goals/src/momentum-styles.ts`（如 141-170 行）、`shell-styles.ts:14` | 前者有 39 处 `html[data-resolved-theme="dark"]`，后者还有 1 处 | 主题改色要逐处跟改；改用公共主题色和控件样式 | UI | 已合 #3013（A6 UI：主题令牌） |
+| 2 | `plugins/native/ppt/src/styles.ts:102-104`、`apps/workbench/src/scripts/client/global-search.ts:321`、`apps/workbench/src/side-panel-computer.ts:60,65`、`plugins/native/pages/src/styles.ts:55-114` | 放映备注、搜索高亮和侧栏主按钮写死颜色；Pages 用 `!important` 强盖边框、背景和焦点样式 | 换主题后颜色或焦点提示可能看不清；改用对应的主题色，收窄 Pages 的样式覆盖 | UI | 已合 #3013（A6 UI：主题令牌） |

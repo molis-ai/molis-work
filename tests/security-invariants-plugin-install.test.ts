@@ -784,7 +784,7 @@ test("RAC-2640/2643 S-84 S-105 preview exposes each packaged body and compares t
     assert.deepEqual(offered(), [["shared", PACKAGE_PLUGIN_ID], ["removed-method", PACKAGE_PLUGIN_ID]]);
     const roles = () => homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
     const roleBodies = () => roles().map(role => [role.role_id, role.name, role.source.kind === "plugin" && role.source.plugin_id,
-      homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]);
+      homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, "package").body]);
     assert.deepEqual(roleBodies(), [["reviewer", "审阅角色", PACKAGE_PLUGIN_ID, prefix + "旧尾部"], ["leaving", "将移除角色", PACKAGE_PLUGIN_ID, "将移除的角色正文"]], "the preview keeps the installed roles");
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
     assert.notEqual((await h.plugins())[0]!.manifest_digest, installedDigest, "the confirmed replacement is what is installed");
@@ -807,7 +807,7 @@ test("RAC-2636 X-3 S-105 a package whose role prompt is empty installs and start
       roles: { reviewer: { name: "审阅角色", body: "" }, checker: { name: "核对角色", body: "逐项核对。" } } }));
     assert.deepEqual((await h.plugins()).map(row => row.state), ["running"], "it installs and runs");
     const roles = homeAgentDefinitions(h.home).offeredRoles().filter(role => role.owner_id === PACKAGE_PLUGIN_ID);
-    assert.deepEqual(roles.map(role => [role.role_id, homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, undefined, "package").body]),
+    assert.deepEqual(roles.map(role => [role.role_id, homeAgentDefinitions(h.home).roleMaterial(role.install_id, role.owner_id, role.role_id, "package").body]),
       [["reviewer", ""], ["checker", "逐项核对。"]], "both roles are registered, the empty one as written");
   } finally { await h.close(); }
 });

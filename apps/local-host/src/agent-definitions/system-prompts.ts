@@ -152,5 +152,5 @@ export const ASSISTANT_WORK_TITLE = defineInstructionPrompt({
 export const TEAM_AI_REPLY = defineInstructionPrompt({
   owner_id: "system:team-ai", prompt_id: "team-ai.reply", version: 1, title: "团队 AI 回复",
   purpose: "使用发起人选择的个人模型回答团队空间里的请求", used_by: [{ key: "workbench.team-ai.title", fallback: "团队 AI" }],
-  ...promptBody("team-ai.reply"),
+  ...readLocalizedMarkdown(new URL("../../prompts/", import.meta.url), "team-ai.reply", [], file => readFileSync(file, "utf8")),
 });

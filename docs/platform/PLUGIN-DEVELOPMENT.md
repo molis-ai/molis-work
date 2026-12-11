@@ -691,3 +691,7 @@ A material reference can carry the owner’s complete identifier, revision and a
 Skill body reads and explicit round selections accept every unique exact reference in the request. Each reference keeps its installation scope and manual or automatic provenance. Context tool publications carry all valid groups, actions and labels.
 
 Subject readers accept `{ subject_id, cursor?, page_size? }`. Use the SDK’s `subjectContextPage(snapshot, request, caller)`. A plain read returns the entire text. A paged read counts Unicode code points and returns an opaque continuation bound to the caller, object and revision. Authorize each read and pass its `next_cursor` back unchanged until it is null. The declared schema includes all input fields and guarantees the common output fields. Owners can add fields and choose their own business limits. An owner that cuts its own text sets `truncated` and can count the cut, in code points, as `omitted`.
+
+### Realtime editing
+
+Declare `realtime: { rooms: true }` to open SDK rooms from a team plugin view. The Host scopes the connection to its originating page, project, plugin and tenant. A plugin owns its operation format and decides how to present conflicts. Keep the view’s authored draft separate from received room content.

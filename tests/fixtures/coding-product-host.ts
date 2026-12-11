@@ -100,7 +100,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     return { host, origin, controlToken, release };
   };
   let current = await open(); release = current.release;
-  const call = async <Output>(projectId: string, path: string, body?: unknown, locale?: "en" | "zh", method = body === undefined ? "GET" : "POST"): Promise<{ status: number; body: Output }> => {
+  const call = async <Output>(projectId: string, path: string, body?: unknown, locale?: "en" | "zh" | "ja", method = body === undefined ? "GET" : "POST"): Promise<{ status: number; body: Output }> => {
     const { origin, controlToken } = current;
     const response = await fetch(origin + `/projects/${projectId}` + path, { method, headers: {
       origin, "content-type": "application/json", "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID(),

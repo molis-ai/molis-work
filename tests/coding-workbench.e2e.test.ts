@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -27,6 +28,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
     : (active as Frame).click(selector, 1, "center", 30_000);
   const prefix = `${b.origin}/projects/${b.projectId}`;
   const workspace = join(b.homeDirectory, "coding-fixture");
+  await writeFile(join(b.homeDirectory, "language-servers.json"), JSON.stringify({ servers: [{ extensions: [".ts"], command: process.execPath, args: [fileURLToPath(new URL("./fixtures/fake-lsp-server.mjs", import.meta.url))] }] }));
   await mkdir(join(workspace, "nested"), { recursive: true });
   await writeFile(join(workspace, "note.txt"), "first\n中文🙂\n");
   await writeFile(join(workspace, "symbols.ts"), "export function greet(name: string): string {\n  return `hi ${name}`;\n}\n");

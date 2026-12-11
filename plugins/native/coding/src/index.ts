@@ -14,7 +14,7 @@ export { createCodingCodePaint } from "./code-paint-client.js";
 export { commitDraftMaterial } from "./commit-draft.js";
 export { planMaterial, planTask } from "./plans.js";
 export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./plan-content.js";
-export { mentionedPaths, attachMentions, workspaceFileIndex, symbolsIn, symbolBlock } from "./mentions.js";
+export { mentionedPaths, attachMentions, workspaceFileIndex } from "./mentions.js";
 export { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, HISTORY_DIGEST_MARKER, HISTORY_DIGEST_RATIO } from "./history-digest.js";
 export { writeCheckCache, type CodingWriteCheck } from "./write-checks.js";
 export { DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";

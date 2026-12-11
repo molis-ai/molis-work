@@ -1,3 +1,4 @@
+import { workspaceLanguageHandlers } from "./workspace-languages.js";
 import path from "node:path";
 import { ProjectRuntimeSettings } from "./project-runtime-settings.js";
 import { personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
@@ -123,6 +124,7 @@ export function projectWorkspaceFiles(ports: ProjectCapabilityPorts): ProjectWor
 export function registerProjectCapabilities(
   host: LocalHost<MolisWorkProjectRuntime>,
   ports: ProjectCapabilityPorts = {},
+  home?: string,
 ): readonly ActionProviderRegistration[] {
   const { workspaceFor } = ports;
   const current = async (projectId: string) => ports.workspacesFor ? await ports.workspacesFor(projectId) : [await workspaceFor!(projectId)].filter((item): item is ProjectWorkspaceRef => item !== null);
@@ -162,7 +164,8 @@ export function registerProjectCapabilities(
     invocation.assertAuthorityCurrent();
     return new ProjectRuntimeSettings(runtime.store.db).select(runtime.project_id, runtimeId);
   });
-  if (!ports.workspacesFor && !workspaceFor) return [];
+  const files = projectWorkspaceFiles(ports);
+  if (!files) return [];
   return [{ provider: { provider_id: HOST_PROVIDER_ID, title: "Molis Work", title_text: { owner: "workbench", key: "workbench.provider.host" }, kind: "system" },
-    definitions: [workspaceReadActions.file, projectPromptCommandsCapability], handlers: [readFile, readCommands] }];
+    definitions: [...Object.values(workspaceReadActions), projectPromptCommandsCapability], handlers: [readFile, readCommands, ...workspaceLanguageHandlers(home, files)] }];
 }

@@ -95,7 +95,7 @@ Rules when a Contract / Foundation PR must edit a hub:
 
 2. Add only your own lines in your own place. Never reorder, rename, or reformat in passing.
 3. On a conflict, keep both sides' entries and run `pnpm boundary:check` and `pnpm health:check`.
-4. Changes to guardrail scripts, `tooling/gates/` or `.github/workflows/` require user approval first (`AGENTS.md`, "Collaboration") and belong in their own dedicated infrastructure PR.
+4. Changes to guardrail scripts, `tooling/gates/` or `.github/workflows/` require user approval first (`AGENTS.md`, "Red Lines") and belong in their own dedicated infrastructure PR.
 5. If you rename or delete a test listed in `tests/ci-product-subset.txt`, update that file in the same PR.
 
 ### 2.1 Conflicts in generated files and JSON dictionaries

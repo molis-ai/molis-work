@@ -18,7 +18,7 @@
 
 ### 关键语义规则
 
-- **默认长期有效与卸载不清权**：除本人显式选「仅允许本次（`once`）」或手动撤销外，一切授权长期有效，跨会话、跨重启与跨升级保持。**停用与卸载仅撤运行期注册并触发 `onRevoked`（`C-09`），绝不清理 `UnifiedPermissionService` 的长期授权**；同 UUID 重装平滑续用。通过 `patchToggle` 关闭的 `local:*`、`service:*` 或单项 `action:*` 写为同键显式拒绝，仅本人重新打开开关（`ui_toggle`）才解除。
+- **默认长期有效与卸载不清权**：除本人显式选「仅允许本次（`once`）」或手动撤销外，一切授权长期有效，跨会话、跨重启与跨升级保持。**停用与卸载仅撤运行期注册并触发 `onRevoked`（`C-09`），绝不清理 `UnifiedPermissionService` 的长期授权**；同 UUID 重装平滑续用。关闭 `local:*`、`service:*` 或单项 `action:*`，以及在「权限与放行」撤销其允许，均写为同键显式拒绝，仅本人重新打开开关（`ui_toggle`）才解除。
 - **用户自有资产统一修改权 `asset:edit:<kind>:<id>`**：Skill、Character、Memory 与判断规则（`EDITABLE_ASSET_KINDS`）彻底去版本锁、保存即生效，谁能修改统一查 `asset:edit:<kind>:<id>`：
   - 默认仅限本人与本人显式授予的主体；
   - 对 `ASSET_MANAGE_PERMISSIONS` 登记的资产（`judgment-rule` → `functions:manage`），持有管理许可的已启用插件可新建、修改、停用（`via: "manage_permission"`），删除仅限本人界面操作且正在使用的规则改成未填完时拒存；

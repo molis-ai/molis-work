@@ -13,7 +13,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { FUNCTIONS_HOME_TABLES } from "@molis-ai/molis-work-module-judgment-rules";
 import {
-  EVIDENCE_HOME_TABLES, HOME_BLOCKS, OWNER_FILES_DIRECTORY, homeStoreRegistry,
+  ASSET_BLOBS_DIRECTORY, ASSET_BLOBS_HOME_TABLES, EVIDENCE_HOME_TABLES, HOME_BLOCKS, OWNER_FILES_DIRECTORY, homeStoreRegistry,
   registerHomeTables, type HomeStoreDeclaration, type HomeTables,
 } from "@molis-ai/molis-work-storage";
 import { MEMORY_FORGETTING_HOME_STORE, MEMORY_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-service-memory";
@@ -52,6 +52,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   PLUGIN_STUDIO_HOME_TABLES,
   KNOWLEDGE_HOME_TABLES,
   EVIDENCE_HOME_TABLES,
+  ASSET_BLOBS_HOME_TABLES,
   CLOUD_IM_TABLES,
   APPEARANCE_HOME_TABLES,
   CONTEXT_LEDGER_HOME_TABLES,
@@ -95,7 +96,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("apps/local-host", CONTEXT_ONBOARDING_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_STORE),
     ...owned("modules/artifacts", ARTIFACTS_HOME_STORE),
     // The 4 unified Home SQLite blocks: `home/home.db`, `observation/observation.db`, `search/search.db`, `sync/sync.db` (SLIM-05).
-    ...owned("packages/storage", ...at(...HOME_BLOCKS)),
+    ...owned("packages/storage", ...at(...HOME_BLOCKS, ASSET_BLOBS_DIRECTORY)),
     ...owned("horizontal/memory", MEMORY_FORGETTING_HOME_STORE),
     ...owned("packages/storage", ...at(HOME_SECURITY_DIRNAME)),
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),

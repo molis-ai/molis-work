@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  acquireStorageOwner, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, inspectEvidenceContentSnapshot,
+  ASSET_BLOBS_DIRECTORY, acquireStorageOwner, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, inspectEvidenceContentSnapshot,
   inspectSealedSecretsSnapshot, isSnapshotSqlite, readSqliteStore, readStorageSpace, releaseHeldHomeSqlite,
   snapshotFileDigest, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
@@ -61,6 +61,8 @@ const SKIPPED_PATTERNS = [
   /^agent-runtime\/leases$/u,
   /^agent-image-intake$/u,
   /^(?:cache|search)$/u,
+  // Writes still being staged: each is put in place or removed while a running Home is copied.
+  /^blobs\/\.staging$/u,
   /(?:^|\/)(?:node_modules|\.venv|\.cache)$/u,
 ];
 const fold = (path: string) => path.normalize("NFC").toLowerCase();
@@ -187,10 +189,19 @@ function cloneUnchanged(source: string, target: string, item: string, first: Sta
   throw homeSnapshotErrors.changed(`快照期间这个文件一直在变，没有做快照：${item}`);
 }
 
+/**
+ * Assets' bytes are copied after every library beside them: a version a library names was kept before it was recorded, so a copy of a running
+ * Home never holds a version whose bytes came too late. A file no record names yet is only spare.
+ */
+const assetsLast = (path: string) => (a: string, b: string) => {
+  const last = (name: string) => Number(within(path ? `${path}/${name}` : name) === ASSET_BLOBS_DIRECTORY);
+  return last(a) - last(b) || (a < b ? -1 : Number(a > b));
+};
+
 async function copyHome(home: string, data: string, online: boolean, signal: AbortSignal | undefined, assertCurrent: () => void): Promise<HomeSnapshotEntry[]> {
   const entries: HomeSnapshotEntry[] = [];
   const visit = async (path: string): Promise<void> => {
-    for (const name of readdirSync(path ? join(home, path) : home).sort()) {
+    for (const name of readdirSync(path ? join(home, path) : home).sort(assetsLast(path))) {
       signal?.throwIfAborted();
       assertCurrent();
       const item = path ? path + "/" + name : name;

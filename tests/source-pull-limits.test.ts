@@ -62,7 +62,8 @@ test("R2 the Manifest's limits are positive integers of a service it knows; anyt
 
 async function platform(t: TestContext) {
   let stop = async () => {}; t.after(() => stop());
-  const home = await openTestHome(t);
+  // These in-process definitions are started directly on the test platform. The real package test below uses catalog membership.
+  const home = await openTestHome(t, { catalogPolicy: false });
   const reference = (await home.createProject("Pull limits")).reference, host = home.host;
   const runtime = await host.withProject(reference, value => value);
   const registry = host.actionRegistry(reference), client = { ...host.actionClient(reference), ...host.syncActionClient(reference) };

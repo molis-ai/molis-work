@@ -38,6 +38,45 @@ test("discovery snapshots preserve original rules, resource paths and binary con
   assert.equal(discover.get("unknown"), null);
 });
 
+test("discovery and storage keep full metadata, rules, Skills and resources past the former import caps", t => {
+  const { home, discover } = fixture(t), root = join(home, ".claude");
+  const executable = join(home, ".local", "bin", "claude");
+  put(executable, "#!/bin/sh\nexit 1\n");
+  chmodSync(executable, 0o755);
+  const name = "章".repeat(199) + "🚀  full name";
+  const description = "录".repeat(7_999) + "🧭  full description\nNext paragraph.";
+  const condition = `paths:\n  - ${"sample/".repeat(1_400)}**`;
+  const rule = `---\n${condition}\n---\nInspect the source.\n`;
+  const count = 205;
+  for (let i = 0; i < count; i++) {
+    put(join(root, "rules", `${i}.md`), i === count - 1 ? rule : `Rule ${i}\n`);
+    const skill = join(root, "skills", String(i));
+    const source = i === count - 1 ? `---\nname: ${name}\ndescription: |-\n${description.split("\n").map(line => `  ${line}`).join("\n")}\n---\nUse the resources.\n` : `Skill ${i}\n`;
+    put(join(skill, "SKILL.md"), source);
+    const resources = i === count - 1 ? 305 : 20;
+    for (let j = 0; j < resources; j++) put(join(skill, "references", `${j}.md`), `Resource ${i}/${j}\n`);
+  }
+  const { snapshot, warnings } = discover.discover({ runtime_id: "claude-code" })[0]!;
+  assert.deepEqual(warnings, []);
+  assert.equal(snapshot.rules.length, count);
+  assert.equal(snapshot.skills.length, count);
+  assert.equal(snapshot.skills.reduce((sum, skill) => sum + skill.files.length, 0), (count - 1) * 21 + 306);
+  assert.deepEqual(snapshot.rules.find(item => item.path.endsWith(`/${count - 1}.md`)), {
+    path: join(realpathSync(root), "rules", `${count - 1}.md`), scope: "global", condition, content: rule,
+  });
+  const skill = snapshot.skills.find(item => item.path.endsWith(`/${count - 1}`))!;
+  assert.equal(skill.name, name);
+  assert.equal(skill.description, description);
+  assert.equal(skill.files.length, 306);
+  assert.equal(skill.files.find(file => file.path === "references/304.md")?.content, `Resource ${count - 1}/304\n`);
+
+  const store = openCharacters(join(home, "store"), "actor");
+  t.after(() => store.close());
+  const { character } = store.service.import(snapshot, all(snapshot));
+  const saved = store.service.roles.snapshot(null, { kind: "personal", character_id: character.character_id });
+  assert.deepEqual(saved.import_snapshot, snapshot);
+});
+
 test("selected imported contents persist, stay fixed in an admitted round and refresh on an explicit import", t => {
   const { home, discover } = fixture(t);
   put(join(home, ".codex/AGENTS.md"), "exact rule\n" + "x".repeat(22_000));
@@ -92,7 +131,8 @@ test("manual import excludes credentials and dependencies, and reports unreadabl
   assert.deepEqual(clean.snapshot.skills[0]!.files.map(file => file.path), ["SKILL.md"]);
   assert.equal(clean.snapshot.skills[0]!.incomplete, undefined, "intentionally excluded files do not make a skill incomplete");
   put(join(home, "outside.txt"), "OUTSIDE"); symlinkSync(join(home, "outside.txt"), join(skill, "leak.txt"));
-  put(join(skill, "too-big.txt"), "x".repeat(CHARACTER_IMPORT_LIMITS.fileBytes + 1));
+  const oversized = "字".repeat(Math.floor(CHARACTER_IMPORT_LIMITS.fileBytes / 3) + 1);
+  put(join(skill, "too-big.txt"), oversized);
   const candidate = discover.discover({ runtime_id: "codex", config_root: root })[0]!;
   assert.deepEqual(candidate.snapshot.skills[0]!.files.map(file => file.path), ["SKILL.md"]);
   assert.equal(candidate.snapshot.skills[0]!.compatibility, "native-only");
@@ -101,9 +141,12 @@ test("manual import excludes credentials and dependencies, and reports unreadabl
   assert.equal(JSON.stringify(candidate.snapshot).includes("PRIVATE"), false); assert.equal(JSON.stringify(candidate.snapshot).includes("DEPENDENCY"), false);
   assert.equal(candidate.warnings.some(warning => warning.includes(".env") || warning.includes("node_modules")), false);
   assert.ok(candidate.warnings.some(warning => warning.includes("leak.txt")));
-  assert.ok(candidate.warnings.some(warning => warning.includes("too-big")));
+  const refusal = candidate.warnings.find(warning => warning.includes("too-big.txt"));
+  assert.ok(refusal?.includes(String(CHARACTER_IMPORT_LIMITS.fileBytes)), "the reason identifies the buffer's byte limit");
   assert.throws(() => discover.discover({ config_root: root }), { code: "characters.invalid" }); assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }), { code: "characters.invalid" });
   const snapshot = candidate.snapshot;
+  assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, rules: [{ ...snapshot.rules[0], content: oversized }] }),
+    error => error instanceof Error && error.message.includes(String(CHARACTER_IMPORT_LIMITS.fileBytes)));
   for (const path of ["../outside", "/absolute", "foo/../../outside", "C:\\secret", "foo//bar"]) {
     assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, skills: [{ ...snapshot.skills[0], files: [{ path, encoding: "utf8", content: "malicious" }] }] }), { message: /安全的相对路径/ });
   }

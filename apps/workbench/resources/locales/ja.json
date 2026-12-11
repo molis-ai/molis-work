@@ -6248,7 +6248,6 @@
     "workbench.side-panel-browser.page-asks-file": "ページがファイル選択を求めています",
     "workbench.side-panel-browser.page-asks-input": "ページが入力を求めています",
     "workbench.side-panel-browser.page-crashed": "ページがクラッシュしました",
-    "workbench.side-panel-browser.page-long-only-its-beginning-was-taken": "ページが長いため先頭部分のみ取り込みました",
     "workbench.side-panel-browser.refresh": "更新",
     "workbench.side-panel-browser.reload": "再読み込み",
     "workbench.side-panel-browser.restart-browser": "ブラウザを再起動",

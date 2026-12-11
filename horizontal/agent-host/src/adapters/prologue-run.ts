@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { ROUND_TEXT_READER, roundTextReader } from "./prologue-text-reader.js";
+import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { roundTextReader } from "./prologue-text-reader.js";
 import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
 import { TIMER_MAX_MS } from "./prologue-inference.js";
 import { markDispatchRefusal } from "../inference.js";
@@ -256,7 +256,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   }
   mcpTools.sort(compareCodeUnits);
   const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
-    ...((input.text_materials ?? []).some(item => item.read_by_range) ? [ROUND_TEXT_READER] : []),
+    ...(surface.readObservationText || (input.text_materials ?? []).some(item => item.read_by_range) ? [ROUND_TEXT_READER] : []),
     ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
   const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
@@ -883,15 +883,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     };
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch,
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
-    const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, item.title + "\n\n" + item.text]));
-    const reader = originals.size ? roundTextReader(async (id, offset, length) => {
-      const fence = await prepareDispatch();
-      runDone.signal.throwIfAborted();
-      fence();
-      const text = originals.get(id);
-      if (text === undefined) throw new Error("本轮没有这份原文");
-      return readTextRange(text, offset, length);
-    }, index.ref.id) : undefined;
     const surfaceControl = { ...dispatchGuard,
       assertCurrent: () => { if (!accepted) requireSynchronous(input.assertBeforeStart?.(), "最终授权检查必须同步完成"); assertDispatchCurrent(); },
       beforeEffect: async () => { if (accepted) return dispatchGuard.beforeEffect(); await input.beforeStart?.(); surfaceControl.assertCurrent(); },
@@ -920,6 +911,17 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(actionTools?.names ?? [])]);
     const materials = await roundMaterials(deps, input, index, session, mode.none, onBoard, plan);
     surface = await roundSurface(deps, input, index, session, mode.business, surfaceControl);
+    const readObservationText = surface.readObservationText;
+    const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, item.title + "\n\n" + item.text]));
+    const reader = originals.size || readObservationText ? roundTextReader(async (id, offset, length) => {
+      const fence = await prepareDispatch();
+      runDone.signal.throwIfAborted();
+      fence();
+      const text = originals.get(id);
+      if (text !== undefined) return readTextRange(text, offset, length);
+      if (readObservationText) return { ...await readObservationText(id, offset, length), source: "untrusted-browser-observation" };
+      throw new Error("This round has no text with that reference.");
+    }, index.ref.id) : undefined;
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
     // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or
     // stopped by now leaves the queue as it was: the start's check comes first, so the cell is not cancelled for a start that

@@ -6926,7 +6926,6 @@
     "workbench.side-panel-browser.page-asks-file": "The page asks for a file",
     "workbench.side-panel-browser.page-asks-input": "The page asks for input",
     "workbench.side-panel-browser.page-crashed": "The page crashed",
-    "workbench.side-panel-browser.page-long-only-its-beginning-was-taken": "The page is long; only its beginning was taken",
     "workbench.side-panel-browser.refresh": "Refresh",
     "workbench.side-panel-browser.reload": "Reload",
     "workbench.side-panel-browser.restart-browser": "Restart browser",

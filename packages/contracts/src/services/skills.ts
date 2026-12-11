@@ -5,7 +5,7 @@ import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema as object } from "../platform/object-schema.js";
 import { isPluginSceneName, PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
-import { CHARACTER_IMPORT_LIMITS, CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/character-import.js";
+import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/character-import.js";
 import type { SkillSelection } from "./agent-definitions.js";
 import { skillRefSchema, skillSelectionSchema as skillSelection } from "./skill-ref-schema.js";
 
@@ -534,7 +534,7 @@ export const skillImportActions = {
     input_schema: inputSchemaFor<SkillImportPreviewRequest>()(object({ source: { oneOf: [object({ kind: { const: "runtime" }, runtime_id: { enum: [...CHARACTER_IMPORT_RUNTIMES] } }),
       object({ kind: { const: "project_directory" }, directory_id: id })] } })),
     output_schema: object({ preview_id: text, package: object({ plugin_id: text, installed: { type: "boolean" } }), applies_to: appliesTo,
-      candidates: { type: "array", maxItems: CHARACTER_IMPORT_LIMITS.skills, items: object({ skill_id: text, name: text, description: text, file_count: count, bytes: count,
+      candidates: { type: "array", items: object({ skill_id: text, name: text, description: text, file_count: count, bytes: count,
         importable: { type: "boolean" }, applies_to: appliesTo, applies_to_from: { enum: ["file", "suggested"] }, compatibility: { enum: ["portable", "native-only"] }, reason: text,
         runs_scripts: { type: "boolean" }, change: { enum: ["new", "upgrade"] } },
         ["skill_id", "name", "description", "file_count", "bytes", "importable", "compatibility", "runs_scripts", "change"]) },

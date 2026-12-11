@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -503,7 +504,7 @@ test("each visible type is previewed by its owner: Pages renders its own version
   const directory = await mkdtemp(join(tmpdir(), "molis-work-artifact-pages-preview-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
   const project = await catalog.createProject({ display_name: "Pages results", actor_id: "fixture-user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
   catalog.close();
   const store = new LocalProjectDatabase(project.database_path);
   const library = openProjectVersionStores(store);

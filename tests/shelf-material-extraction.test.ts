@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createExtractablePdf, hashBytes, ocrLanguages, ocrMarkdown } from "@molis-ai/molis-work-module-shelf";
-import { shelfActions as a, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
+import { createExtractablePdf, hashBytes } from "@molis-ai/molis-work-module-shelf";
+import { shelfActions as a, shelfStorePorts, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
 import { shelfStoreProvider, openTestShelfStore } from "./shelf-direct-actions.js";
 import { extractMaterial } from "../apps/local-host/src/material-extraction.js";
-import { materialImageTextAvailable } from "../apps/local-host/src/material-native.js";
+import { materialImageTextAvailable, materialOcrLanguages } from "../apps/local-host/src/material-native.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
@@ -48,7 +48,12 @@ for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"]
       const job = (await store.snapshot()).running_jobs[0]!; assert.ok(job);
       const fast = await service.invoke(caller, a.admit, { text: "Another material while parsing", title: "fast" });
       assert.equal(fast.item.kind, "markdown");
-      if (stop === "cancel") controller.abort();
+      if (stop === "cancel") {
+        await store.hide(item.item_id);
+        assert.equal(store.readFile(item.item_id).item.hidden, true);
+        await assert.rejects(store.deleteCopy(item.item_id), { code: "shelf.busy" });
+        controller.abort();
+      }
       if (stop === "revoke") allowed = false;
       if (stop === "withdraw") dispose();
       if (stop === "copy-change") await writeFile(copy, createExtractablePdf("Edited while reading"));
@@ -117,25 +122,31 @@ test("Shelf preserves all selected PDF/image materials, OCR language and line-le
     const first = await store.admit({ filename: "one.pdf", bytes: pdf });
     const second = await store.admit({ filename: "two.pdf", bytes: createExtractablePdf("Second selected document") });
     const third = await store.admit({ filename: "scan.png", bytes: Buffer.from("fixture bytes") });
-    const result = await store.runJob({ recipe: "extract_text", item_ids: [first.item_id, second.item_id, third.item_id], option_id: "en" });
-    assert.deepEqual(seen, [["en-US"]]);
+    const surface = shelfStorePorts(() => store, () => ({ available: true }), undefined, async () => ["fr-FR"]);
+    const recipe = (await surface.snapshot()).recipes.find(item => item.recipe === "extract_text");
+    const french = recipe?.choices.find(choice => choice.id === "fr-FR");
+    assert.ok(french, "the language reported by the device is offered on the Shelf");
+    const result = await store.runJob({ recipe: "extract_text", item_ids: [first.item_id, second.item_id, third.item_id], option_id: french.id });
+    assert.deepEqual(seen, [["fr-FR"]]);
     const text = store.readFile(result.result!.item_id).bytes.toString("utf8");
     for (const expected of ["## one.pdf", "Preserve the original", "## two.pdf", "Second selected document", "## scan.png", "Uncertain（待确认）", "Unknown（待确认）", "仅提取第一张图片"]) assert.ok(text.includes(expected), expected);
     assert.doesNotMatch(text, /Clear（待确认）/);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test("the packaged Host Vision helper reads clear English and Chinese with line confidence", { skip: process.platform !== "darwin", timeout: 60_000 }, async () => {
+test("the packaged Vision catalog offers French and its recognizer reads the selected languages", { skip: process.platform !== "darwin", timeout: 60_000 }, async () => {
   assert.equal(materialImageTextAvailable(), true);
   const home = await mkdtemp(join(tmpdir(), "shelf-vision-languages-"));
   try {
+    const french = (await materialOcrLanguages()).find(tag => new Intl.Locale(tag).language === "fr");
+    assert.ok(french, "French is available through the installed Vision engine");
     const fixture = join(home, "image.swift");
     await writeFile(fixture, `import Foundation
 import AppKit
 let rect = NSRect(x: 0, y: 0, width: 1400, height: 440)
 let image = NSImage(size: rect.size)
 image.lockFocus(); NSColor.white.setFill(); rect.fill()
-for (text, y) in [("Shared Material Reader", 260.0), ("材料提取", 100.0)] {
+for (text, y) in [("Shared Material Reader", 320.0), ("Crème brûlée", 200.0), ("材料提取", 80.0)] {
   (text as NSString).draw(at: NSPoint(x: 80, y: y), withAttributes: [.font: NSFont.systemFont(ofSize: 64), .foregroundColor: NSColor.black])
 }
 image.unlockFocus()
@@ -144,9 +155,10 @@ try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWi
 `);
     execFileSync("swift", [fixture, join(home, "source.png")], { timeout: 30_000 });
     const bytes = readFileSync(join(home, "source.png"));
-    for (const languages of [["en-US"], ["zh-Hans"], ["zh-Hans", "en-US"]] as const) {
+    for (const languages of [["en-US"], ["zh-Hans"], ["zh-Hans", "en-US"], [french]]) {
       const result = await extractMaterial({ file_name: "scan.png", bytes }, { ocrLanguages: languages });
       if (languages.some(language => language === "en-US")) assert.match(result.text, /Shared Material Reader/);
+      if (languages.includes(french)) assert.ok(result.text.includes("Crème brûlée"), result.text);
       if (languages.some(language => language === "zh-Hans")) assert.match(result.text, /材料提取/);
       assert.ok(result.pages[0]!.lines!.length > 0);
       assert.equal(result.pages[0]!.lines!.map(line => line.text).join("\n"), result.pages[0]!.text);
@@ -189,14 +201,4 @@ test("an old running record without a live execution is preserved without replay
     assert.equal((await reopened.cancelJob("interrupted")).status, "cancelled");
     assert.equal(calls, 1); assert.equal((await reopened.snapshot()).results.length, 1);
   } finally { await rm(home, { recursive: true, force: true }); }
-});
-
-test("Shelf OCR language map supports ja-JP and trilingual default without binary zh/en branching", () => {
-  assert.deepEqual(ocrLanguages("zh"), ["zh-Hans"]);
-  assert.deepEqual(ocrLanguages("en"), ["en-US"]);
-  assert.deepEqual(ocrLanguages("ja"), ["ja-JP"]);
-  assert.deepEqual(ocrLanguages("auto"), ["zh-Hans", "en-US", "ja-JP"]);
-  assert.deepEqual(ocrLanguages(undefined), ["zh-Hans", "en-US", "ja-JP"]);
-  assert.match(ocrMarkdown([{ name: "scan.png", lines: [{ text: "Line", confidence: 0.4 }] }]), /Line（待确认）/);
-  assert.equal(ocrMarkdown([]), "没有识别到文字。\n");
 });

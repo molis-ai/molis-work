@@ -143,19 +143,22 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   t.after(async () => { await screenshot(b, "coding-final").catch(() => {}); });
   const owner = await c.start("检查独立工作树移除");
   await openDirectories();
+  // Where the card sits in the results panel on every frame it shows: nothing may come in above it once it can be pressed.
+  await c.evaluate(`(() => { const card = document.querySelector('[data-coding-writer-directory-reviews]'), at = window.__cardAt = [];
+    const frame = () => { if (card.checkVisibility() && card.offsetHeight && at.at(-1) !== card.offsetTop) at.push(card.offsetTop); requestAnimationFrame(frame); }; frame(); })()`);
   await c.click("[data-coding-writer-directories-create]");
-  const approve = async (phase = "done") => {
+  const approve =async (phase = "done") => {
     await c.evaluate("document.querySelector('[data-coding-writer-directory-reviews]').scrollIntoView({block:'center'})");
     await b.waitFor("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].some(n => getComputedStyle(n).visibility === 'visible' && n.getBoundingClientRect().height > 0)", 20000);
     const reviewId = await b.evaluate<string>("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].find(n => getComputedStyle(n).visibility === 'visible').dataset.agentReviewApprove");
-    // The card follows the conversation, which is still laying itself out: approve from the keyboard, where its place does not matter.
-    await b.evaluate(`document.querySelector('[data-agent-review-approve="${reviewId}"]').focus()`);
-    for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, b.sessionId);
+    await b.click(`[data-agent-review-approve="${reviewId}"]`);
     await b.waitFor("!!document.querySelector('[data-page-dialog=confirm] [type=submit]')", 20000);
     await b.click("[data-page-dialog=confirm] [type=submit]");
     try { await b.waitFor(`document.querySelector('[data-agent-review-item="${reviewId}"]')?.dataset.agentReviewPhase === '${phase}'`, 20000); } catch (error) { t.diagnostic(await b.evaluate("[...document.querySelectorAll('[data-host-review-slot]')].map(n=>n.innerText).join(String.fromCharCode(10))")); throw error; }
   };
   await approve();
+  const cardAt = await c.evaluate<number[]>("window.__cardAt");
+  assert.equal(cardAt.length, 1, "the review card moved while it could be pressed: " + cardAt.join(", "));
   await openDirectories();
   await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1", 20000);
   const tree = await c.evaluate<string>("document.querySelector('[data-coding-writer-directories-list] section p').textContent");

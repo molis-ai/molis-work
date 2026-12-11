@@ -37,8 +37,8 @@ export function memoryRunRecipe(caller: MemoryCaller, request: MemoryRecallReque
   return { class_restrictions, pinned: [], consumer: caller.consumer, usage: { title: useTitle(caller, request.used_for), ...(caller.work ? { work_id: caller.work.work_id } : {}) },
     current_scene,
     scopes: places.map(where => ({ scope: where.scope === "personal" ? "user" : where.scope, owner: where.owner })),
-    task: automatic, skip: !automatic, budget_tokens: options.budgetTokens ?? 800,
-    budget_chars: Math.max(100, request.budget_chars ?? 3000),
+    task: automatic, skip: !automatic, ...(options.budgetTokens === undefined ? {} : { budget_tokens: options.budgetTokens }),
+    ...(request.budget_chars === undefined ? {} : { budget_chars: request.budget_chars }),
     ...(Object.keys(facts).length ? { facts } : {}),
     // A Run is never the person: it reads its own plugin's entries and shared ones, as every caller other than the person does.
     namespaces: caller.plugin_id ? [caller.plugin_id, null] : [null], receipt_id: `recall-${sources.newId()}`, omitted: [] };

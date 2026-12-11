@@ -39,6 +39,7 @@ class RolesPage {
   private readonly adoptionRequests = new Map<string, string>();
   private ui: PageUi = { add: false, menu: null, diff: null, flash: null };
   private busy = false;
+  private pendingNotice = false;
   private importing: CharacterRecord | null = null;
 
   constructor(root: HTMLElement) {
@@ -69,6 +70,7 @@ class RolesPage {
     pageRequest()<T>(this.api + path, { method, body, fallback: uiText.text("workbench.characters.request-failed") });
 
   private note(text: string, undo?: () => Promise<void>): void {
+    this.pendingNotice = false;
     const box = this.q("notice");
     box.replaceChildren();
     if (!text) return;
@@ -110,12 +112,12 @@ class RolesPage {
   private async act(action: () => Promise<unknown>, focus?: string): Promise<void> {
     if (this.busy) return;
     this.busy = true; this.render();
-    // Controls are disabled while a change is in hand; one that takes a moment says so (not the first read, which shows its own line).
-    const pending = say("workbench.roles.working"), slow = this.catalog ? setTimeout(() => this.note(pending), 400) : undefined;
+    // R8 role editor feedback preset (#2111): a short action need not flash a notice. This delay only affects the label.
+    const pending = say("workbench.roles.working"), slow = this.catalog ? setTimeout(() => { this.note(pending); this.pendingNotice = true; }, 400) : undefined;
     try { await action(); } catch (error) { this.note(messageOf(error) || say("workbench.characters.failure-kept")); }
     finally {
       clearTimeout(slow);
-      if (this.q("notice").textContent === pending) this.note("");
+      if (this.pendingNotice) this.note("");
       this.busy = false; this.render(focus);
     }
   }

@@ -3,7 +3,6 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTerminalAgentPhase, type AgentRunHandle, type AgentRunView, type AgentRuntimeAdapter, type AgentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, markPluginActionChecked, pluginActivationOpen, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
-import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
@@ -34,7 +33,12 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
         || input.timeout_ms !== undefined && (!Number.isSafeInteger(input.timeout_ms) || input.timeout_ms <= 0)) {
         throw new ActionError("actions.input_invalid", "Agent 任务、标题、工作区或时限无效");
       }
-      const reads = readsProject(role);
+      const reports = input.report_action !== undefined;
+      if (reports && (typeof input.report_action !== "string" || !input.report_action)) throw new ActionError("actions.input_invalid", "报告动作名称无效");
+      const reads = role.execution === "read-only";
+      if (reports && (role.execution !== undefined && !reads || role.workspace === "none")) {
+        throw new ActionError("actions.forbidden", "报告动作只用于可使用工具的只读角色");
+      }
       let continuation: RetainedActionAuthority | undefined;
       let authorityScope = scope;
       const check = () => {
@@ -77,7 +81,12 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
         const runtime = pluginAgentRuntime(home);
         if (!runtime) throw new ActionError("actions.connection_required", "此 Home 的 Agent 服务尚未接通");
         await beforeEffect(); await lifetime.wait(runtime.ready); assertCurrent();
-        const prepared = await lifetime.wait(runtime.preparePlugin(caller, reads)); assertCurrent();
+        let report: unknown;
+        const prepared = await lifetime.wait(runtime.preparePlugin(caller, reads, input.report_action === undefined ? undefined : {
+          reference: { capability_id: input.report_action, provider_id: context.provider_id },
+          beforeEffect, assertCurrent: () => { waiting.throwIfAborted(); assertCurrent(); },
+          accept: output => { report = output; },
+        })); assertCurrent();
         let workspace: AgentWorkspace;
         if (role.workspace === "none" || role.workspace === "business") {
           if (input.workspace_id !== undefined) throw new ActionError("actions.input_invalid", "此角色不接收工作区");
@@ -88,7 +97,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
           if (!chosen?.realpath_verified) throw new ActionError("actions.forbidden", "这个项目没有授权的工作区");
           workspace = { directory: { canonical_path: chosen.canonical_path, realpath_verified: true } };
         }
-        return await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent, revocationSignal: lifetime.signal }, waiting, assertCurrent, reads,
+        const result = await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent, revocationSignal: lifetime.signal }, waiting, assertCurrent, reads || reports,
           (adapter, handle) => {
             if ("definition" in scope && scope.caller.retainAuthority && scope.caller.current_action) {
               const source = scope.caller;
@@ -101,19 +110,11 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
             retainWaitingAuthority(adapter, handle, lifetime.signal, release);
             retained = true;
           });
+        return result.phase === "completed" && report !== undefined ? { ...result, report } : result;
       } finally { if (!retained) release(); clock?.dispose(); }
     },
   });
   return { client, dispose() { active = false; for (const controller of controllers) controller.abort(new ActionError("actions.forbidden", "插件已停止")); controllers.clear(); } };
-}
-
-/**
- * Whether a round reads the project's data through the action gateway: every role that runs read-only does, with the space's default
- * (batch 113 P3a; D-23 「创建定时任务即自动授最小读权（同域默认放行，免写授权记录）」, decision 70: a task inherits what the partition has
- * enabled). It reads the project's read queries only, besides whatever folder its workspace gives it; a role that writes is given no actions.
- */
-function readsProject(role: AgentRoleDeclaration): boolean {
-  return role.execution === "read-only";
 }
 
 async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPluginCaller, input: PluginAgentRunInput, workspace: AgentWorkspace,
@@ -143,8 +144,9 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
     }
     cancelOnExit = !isTerminalAgentPhase(view.phase);
     if (view.phase !== "completed") throw new ActionError("actions.execution_failed", view.stop_reason || `Agent 以 ${view.phase} 结束`);
-    const text = [...view.turns].reverse().find(turn => turn.kind === "assistant")?.text;
-    if (!text?.trim()) throw new ActionError("actions.output_invalid", "Agent 没有写出正文");
+    const text = [...view.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
+    // A reporting round may finish with just its tool call. Its receipt and its reply are independent.
+    if (input.report_action === undefined && !text.trim()) throw new ActionError("actions.output_invalid", "Agent 没有写出正文");
     return { session, run: handle.ref, phase: "completed", text };
   } finally {
     // Cleanup controls only the handle created above. Revocation cannot prevent stopping that run.

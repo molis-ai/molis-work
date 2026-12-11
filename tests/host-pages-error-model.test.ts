@@ -1,3 +1,5 @@
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 // RAC-2812: complete Artifact HTTP error-model regression after the platform route rename.
 import assert from "node:assert/strict";
@@ -154,7 +156,7 @@ test("the catalog's failures are ActionErrors with a code and the kind each answ
   };
   expect(capture(() => catalog.getProject("no-such-project")), "catalog.project_not_found", 404);
   await assert.rejects(catalog.createProject({ display_name: "  ", actor_id: "user" }), (error: unknown) => { expect(error, "catalog.invalid_name", 400); return true; });
-  expect(capture(() => catalog.addProjectPlugin({ project_id: "no-such-project", plugin_id: "goals", actor_id: "user" })), "catalog.project_not_found", 404);
+  expect(capture(() => catalog.addProjectPlugin({ project_id: "no-such-project", plugin_id: builtinPluginUuid("goals"), actor_id: "user" })), "catalog.project_not_found", 404);
   const project = await catalog.createProject({ display_name: "目录项目", actor_id: "user" });
   expect(capture(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "no-such-plugin", actor_id: "user" })), "catalog.plugin_not_found", 400);
   // The codes of the runtime-context entries the catalog serves are its callers' mistakes: 400, as the class answered them.
@@ -256,11 +258,11 @@ test("the plugin routes of the settings tell a missing project from every other 
       headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": `host-pages-key-${++sequence}-${Date.now()}` } });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
-  const missing = await call("POST", "/api/settings/projects/no-such-project/plugins", { plugin_id: "goals", expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
+  const missing = await call("POST", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([missing.status, missing.body.code], [404, "catalog.project_not_found"]);
-  const unknown = await call("POST", `/api/settings/projects/${project.project_id}/plugins`, { plugin_id: "no-such-plugin", expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
+  const unknown = await call("POST", `/api/settings/projects/${project.project_id}/plugins`, { plugin_id: testPluginUuid("no-such-plugin"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([unknown.status, unknown.body.code], [400, "catalog.plugin_not_found"]);
-  const removed = await call("DELETE", "/api/settings/projects/no-such-project/plugins", { plugin_id: "goals", expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
+  const removed = await call("DELETE", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([removed.status, removed.body.code], [404, "catalog.project_not_found"]);
   // IUI-02: pre-runWithLocale 404 (inner platform-part route) responds in the request's resolved locale (en/ja), never leaking Chinese.
   for (const [acceptLanguage, match] of [["en-US", /not found|endpoint|doesn.?t exist/iu], ["ja-JP", /[\p{Script=Hiragana}\p{Script=Katakana}]/u]] as const) {

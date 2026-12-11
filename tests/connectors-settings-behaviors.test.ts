@@ -128,7 +128,9 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
     assert.ok(row.capabilities.every((item) => item.label.length > 0), row.connector_id);
     assert.ok(row.capabilities.some((item) => item.fulfillment === "live"), row.connector_id);
     if (!["model-api", "mcp-bearer", "github", "gmail"].includes(row.connector_id)) {
-      assert.equal(row.auth_kind, row.connector_id === "loom" ? "none" : row.connector_id === "notion" ? "oauth" : row.connector_id === "feishu" ? "feishu" : "token", row.connector_id);
+      const service = catalogIntegrationManifest(row.connector_id).connection_services?.find(entry => entry.service_id === row.connector_id);
+      assert.ok(service, row.connector_id);
+      assert.equal(row.auth_kind, service.auth_kind, row.connector_id);
       assert.equal(existsSync(join(ROOT, "..", "plugins", "official-integrations", row.connector_id)), false, row.connector_id);
     }
   }

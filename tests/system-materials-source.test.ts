@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -117,7 +118,7 @@ test("BSH-06 the settings page lists a shipped plugin's platform default the per
   const { HomeConsentLedger } = await import("@molis-ai/molis-work-app-local-host");
   const f = await openTestHome(t);
   const DIFF_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
-  const project = await f.createProject("Pending defaults", ["diff"]);
+  const project = await f.createProject("Pending defaults", [builtinPluginUuid("diff")]);
   type View = { plugin_id: string; pending_defaults: { port: string; source_plugin_id: string; source_name: string; source_port: string }[] };
   const pending = async () => (await f.web.get<{ plugins: View[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`)).plugins.find(row => row.plugin_id === DIFF_ID)!.pending_defaults;
   assert.deepEqual(await pending(), [], "a true first install was agreed by the Host's build");

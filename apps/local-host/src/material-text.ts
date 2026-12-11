@@ -1,5 +1,5 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { MaterialExtraction, MaterialLimits } from "@molis-ai/molis-work-contracts/services/materials";
+import type { MaterialExtraction, MaterialFormat, MaterialLimits } from "@molis-ai/molis-work-contracts/services/materials";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
@@ -101,11 +101,11 @@ export function decodeMaterialText(bytes: Uint8Array, options: { allowUtf16Bom?:
   return source;
 }
 
-export function extractMaterialText(bytes: Uint8Array, extension: string, markdown: boolean, limits: MaterialLimits): MaterialExtraction {
+export function extractMaterialText(bytes: Uint8Array, format: MaterialFormat["document"], markdown: boolean, limits: MaterialLimits): MaterialExtraction {
   const source = decodeMaterialText(bytes);
-  const html = extension === ".html" || extension === ".htm";
+  const html = format === "html";
   const parsed = html ? extractMaterialHtml(source, markdown) : { text: source.trim(),
-    title: [".md", ".markdown"].includes(extension) ? /^# ([^\r\n]+)/mu.exec(source)?.[1] : undefined };
+    title: format === "markdown" ? /^# ([^\r\n]+)/mu.exec(source)?.[1] : undefined };
   const text = boundedMaterialText(parsed.text, limits), truncated = text !== parsed.text;
   const issues = truncated ? ["正文达到提取容量上限"] : [];
   if (html) issues.push("仅提取 HTML 可见文字；未读取图片、样式、脚本或外部资源");

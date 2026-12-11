@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 const IDLE_INTERVALS = [15_000, 30_000, 60_000, 120_000] as const;
 
 /** Opt-in scheduling only. Explicit runs can execute without creating an automatic timer. */
@@ -18,7 +19,7 @@ export function syncScheduler(run: () => void, inflight: () => boolean, retryDel
       timer = null;
       if (retryDelay() > 0) schedule();
       else if (!revoked()) run();
-    }, retryAfter > 0 ? Math.min(2_147_483_647, retryAfter) : next);
+    }, retryAfter > 0 ? Math.min(MAX_TIMER_MS, retryAfter) : next);
     timer.unref();
   };
   return {

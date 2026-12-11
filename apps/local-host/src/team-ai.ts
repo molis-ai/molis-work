@@ -19,7 +19,7 @@ export interface TeamAiAuthority {
 }
 
 function teamAiEndpoint(operation: "access" | "invoke") {
-  const endpoint = cloudServiceEndpoint();
+  const endpoint = cloudServiceEndpoint()?.endpoint;
   if (!endpoint) throw new ActionError("actions.unavailable", "团队 AI 服务未配置");
   return new URL("/v1/team/ai/" + operation, endpoint);
 }

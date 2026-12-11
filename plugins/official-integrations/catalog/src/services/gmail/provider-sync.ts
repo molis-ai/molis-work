@@ -5,9 +5,9 @@ import {
   classifyGmailHttpBoundaryFailure, networkFailure, providerFailure, staleHistoryFailure,
 } from "./errors.js";
 import {
-  GMAIL_DETAIL_FETCH_LIMIT, GMAIL_FULL_SYNC_MESSAGE_LIMIT, GMAIL_HISTORY_PAGE_LIMIT,
+  GMAIL_HISTORY_PAGE_LIMIT,
   buildGmailLiveCursor, initialGmailHistoryReduceState, isValidGmailHistoryId, reduceGmailHistoryPage,
-  type GmailHistoryReduceState, type GmailHistoryPageDecision, type GmailLiveCursor, type GmailSyncEntryDecision,
+  type GmailHistoryReduceState, type GmailHistoryPageDecision, type GmailLiveCursor,
 } from "./history-cursor.js";
 import { gmailScopeMatchesLabels, type GmailScope } from "./scope.js";
 import { classifyGmailPath, getLabelIds, mapMessageDetailToItem, nowIso } from "./provider-message.js";
@@ -55,9 +55,9 @@ const MESSAGE_DETAIL_HEADERS = [
  * without depending on Google's unencoded URL form. No historyId is sent or
  * read here - the full-sync cursor comes from users.getProfile.
  */
-function buildMessagesListUrl(opts: { maxResults: number; query?: string }): string {
+function buildMessagesListUrl(opts: { pageToken?: string; query?: string }): string {
   const params = new URLSearchParams();
-  params.set("maxResults", String(opts.maxResults));
+  if (opts.pageToken) params.set("pageToken", opts.pageToken);
   if (opts.query) params.set("q", opts.query);
   return `${MESSAGES_PATH}?${params.toString()}`;
 }
@@ -107,58 +107,41 @@ type ProfileHistoryOutcome = {
   emailAddress: string;
 } | ConnectorSyncFailure;
 
-type MessagesListOutcome = { ok: true; ids: string[] } | ConnectorSyncFailure;
+type MessagesListOutcome = { ok: true; ids: string[]; nextPageToken?: string } | ConnectorSyncFailure;
 
 type DetailFetchOutcome =
   | { ok: true; byId: Map<string, ConnectorIngestItem>; raceSkipped: Set<string> }
   | ConnectorSyncFailure;
 
 // =============================================================================
-// Full sync path - profile high-water mark + bounded recent unread snapshot.
+// Full sync path - profile high-water mark + paginated message snapshot.
 // =============================================================================
 
-export async function runFullSync(
-  ctx: GmailFetchContext,
-  decision: Extract<GmailSyncEntryDecision, { decision: "full_sync" }>,
-): Promise<ConnectorSyncResult> {
-  const maxMessages = Math.min(decision.maxMessages, GMAIL_FULL_SYNC_MESSAGE_LIMIT);
-  const maxDetails = Math.min(decision.maxDetails, GMAIL_DETAIL_FETCH_LIMIT);
-
-  // 1) Capture a real provider high-water mark BEFORE listing messages.
+export async function runFullSync(ctx: GmailFetchContext): Promise<ConnectorSyncResult> {
+  // Capture a real provider high-water mark BEFORE listing messages.
   //    Messages arriving during the scan are still covered by the next
   //    incremental sync (history.list returns changes after this id).
   const profile = await fetchProfileHighWaterMark(ctx);
   if (!profile.ok) return profile;
 
-  // 2) Bounded unread list - the payload carries no historyId.
-  const list = await fetchMessagesList(ctx, maxMessages);
-  if (!list.ok) return list;
-
-  // 3) Bounded, deduped candidate ids for metadata fetches.
-  const candidateIds: string[] = [];
-  for (const id of list.ids) {
-    if (candidateIds.length >= maxDetails) break;
-    if (!candidateIds.includes(id)) candidateIds.push(id);
-  }
-
-  // 4) Bounded detail fetches; a required detail failure aborts the run.
-  const details = await fetchBoundedDetails({
-    ctx,
-    ids: candidateIds,
-    maxDetails,
-    accountEmail: profile.emailAddress,
-  });
-  if (!details.ok) return details;
-
   const items: ConnectorIngestItem[] = [];
-  for (const id of candidateIds) {
-    if (details.raceSkipped.has(id)) continue;
-    const item = details.byId.get(id);
-    if (item) items.push(item);
-  }
+  const seen = new Set<string>();
+  const pages = new Set<string>();
+  let pageToken: string | undefined;
+  do {
+    const list = await fetchMessagesList(ctx, pageToken);
+    if (!list.ok) return list;
+    const ids = list.ids.filter(id => !seen.has(id));
+    const details = await fetchDetails({ ctx, ids, accountEmail: profile.emailAddress });
+    if (!details.ok) return details;
+    items.push(...details.byId.values());
+    for (const id of ids) seen.add(id);
+    pageToken = list.nextPageToken;
+    if (pageToken && pages.has(pageToken)) return providerFailure("list", { reason: "malformed" });
+    if (pageToken) pages.add(pageToken);
+  } while (pageToken);
 
-  // 5) Only now - after list + every required detail finished - is the
-  //    validated profile historyId eligible to become the next cursor.
+  // Commit the profile watermark only after every page and detail has finished.
   const at = nowIso(ctx.nowMs);
   const cursor = buildGmailLiveCursor({
     historyId: profile.historyId,
@@ -231,16 +214,16 @@ async function fetchProfileHighWaterMark(
 }
 
 /**
- * Bounded users.messages.list for the configured range. Returns deduped ids only;
+ * One users.messages.list page for the configured range. Returns deduped ids only;
  * never reads historyId from the list payload (the cursor comes from profile).
  */
 async function fetchMessagesList(
   ctx: GmailFetchContext,
-  maxMessages: number,
+  pageToken?: string,
 ): Promise<MessagesListOutcome> {
   const authHeaders = { headers: { Authorization: `Bearer ${ctx.token}` } };
   const url = `https://${GMAIL_HOST}${buildMessagesListUrl({
-    maxResults: maxMessages,
+    pageToken,
     query: ctx.scope,
   })}`;
   let res: Response;
@@ -264,17 +247,16 @@ async function fetchMessagesList(
   if (!isRecord(json)) {
     return providerFailure("list", { reason: "malformed" });
   }
-  const messagesRaw = (json as { messages?: unknown }).messages;
-  const messages: unknown[] = Array.isArray(messagesRaw) ? messagesRaw : [];
-  const ids: string[] = [];
-  for (const raw of messages.slice(0, maxMessages)) {
-    if (!isRecord(raw)) continue;
-    const id = raw.id;
-    if (typeof id !== "string" || id.length === 0) continue;
-    if (id.length > 128) continue;
-    if (!ids.includes(id)) ids.push(id);
+  const messages = json.messages === undefined ? [] : json.messages;
+  if (!Array.isArray(messages)) return providerFailure("list", { reason: "malformed" });
+  const ids = new Set<string>();
+  for (const raw of messages) {
+    if (!isRecord(raw) || typeof raw.id !== "string" || !raw.id) return providerFailure("list", { reason: "malformed" });
+    ids.add(raw.id);
   }
-  return { ok: true, ids };
+  const next = json.nextPageToken;
+  if (next !== undefined && (typeof next !== "string" || !next)) return providerFailure("list", { reason: "malformed" });
+  return { ok: true, ids: [...ids], ...(next ? { nextPageToken: next } : {}) };
 }
 
 // =============================================================================
@@ -352,10 +334,9 @@ export async function runIncremental(
   }
   if (!completed) return providerFailure("history", { reason: "malformed" });
 
-  const details = await fetchBoundedDetails({
+  const details = await fetchDetails({
     ctx,
     ids: completed.messageIds,
-    maxDetails: GMAIL_DETAIL_FETCH_LIMIT,
     accountEmail: profile.emailAddress,
   });
   if (!details.ok) return details;
@@ -379,10 +360,9 @@ export async function runIncremental(
 // Bounded detail fetch - exact URL routing, race-safe detail 404/410 skipping.
 // =============================================================================
 
-async function fetchBoundedDetails(opts: {
+async function fetchDetails(opts: {
   ctx: GmailFetchContext;
   ids: string[];
-  maxDetails: number;
   accountEmail: string;
 }): Promise<DetailFetchOutcome> {
   const { ctx } = opts;
@@ -390,7 +370,7 @@ async function fetchBoundedDetails(opts: {
   const byId = new Map<string, ConnectorIngestItem>();
   const raceSkipped = new Set<string>();
 
-  for (const id of opts.ids.slice(0, opts.maxDetails)) {
+  for (const id of opts.ids) {
     const url = `https://${GMAIL_HOST}${buildMessageDetailUrl(id)}`;
     let det: Response;
     try {

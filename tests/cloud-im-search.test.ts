@@ -40,6 +40,10 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
         return Response.json({ messages: next ? [next] : [], threads: [], afterSequence: next?.sequence ?? after,
           lastSequence: retraction?.sequence ?? room.lastSequence });
       }
+      case "/v1/im/rooms/room/messages": {
+        const before = Number(url.searchParams.get("beforeSequence")), size = Number(url.searchParams.get("limit"));
+        return Response.json({ messages: all.filter(row => row.sequence < before).reverse().slice(0, size) });
+      }
       case "/v1/im/rooms/room/search": {
         asked.push(url.searchParams);
         const before = Number(url.searchParams.get("beforeSequence") ?? Number.MAX_SAFE_INTEGER), size = Number(url.searchParams.get("limit"));
@@ -72,6 +76,20 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
   assert.ok(pages > 1);
   assert.ok(asked.every(params => params.get("limit") === "80"), "the caller's page size goes to the service");
   assert.equal(asked[0]!.has("beforeSequence"), false);
+
+  const history = async (before: number) => {
+    const response = await runtime.request(base + "/rooms/room/messages?before=" + before);
+    assert.equal(response.status, 200);
+    return await response.json() as { messages: { sequence: number }[]; has_more: boolean; next_before: number | null };
+  };
+  const first = await history(all.length + 1);
+  assert.ok(first.has_more);
+  assert.equal(first.next_before, first.messages[0]!.sequence);
+  const fullLast = await history(first.messages.length + 1);
+  assert.equal(fullLast.messages.length, first.messages.length);
+  assert.equal(fullLast.messages[0]!.sequence, all[0]!.sequence);
+  assert.equal(fullLast.has_more, false);
+  assert.equal(fullLast.next_before, null);
 
   // Looks like a cursor but is not one: a cursor that is not a positive whole number is refused before the service is asked.
   const before = asked.length;

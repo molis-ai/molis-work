@@ -49,7 +49,7 @@ export function pagePresentation(scope: FrameScope, frame: HTMLIFrameElement, ro
       detail.source = { surface: pack.id, title: root.dataset.workSurfaceLabel ?? pack.id };
       document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail }));
     } else if (message.name === "assistant-surface-changed") {
-      detail.plugin_id = pack.id;
+      detail.plugin_id = pack.plugin_id;
       window.dispatchEvent(new CustomEvent("molis:assistant-surface-changed", { detail }));
     } else if (message.name === "placement-convert" && gesture()) {
       detail.page_id = pageId;

@@ -1,15 +1,8 @@
-import { builtinPluginByManifestId, builtinPluginByProjectKey, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
-import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
-import { isPersonalScopePackage } from "./installed-release.js";
+import { partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { everyShippedPluginWithoutCatalog, pluginCatalogFor } from "./home-side.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import { cachedProjectReachablePlugins, pluginReachable, projectMembershipReach } from "./project-action-availability.js";
-
-function enablementMap(reachable: ReadonlySet<string>): ReadonlyMap<string, boolean> {
-  return new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.manifest.plugin_uuid, pluginReachable(entry, reachable)]));
-}
 
 /**
  * What a partition's membership read gave, the one judgement every plugin path takes it by (built-in and installed alike, C-09):
@@ -35,11 +28,7 @@ export async function readPartitionMembership<T>(
   return value === null ? { state: "unknown" } : { state: "known", value };
 }
 
-/**
- * One partition's member and disabled plugin UUIDs, normalized once from the project catalog so built-in plugins
- * (stored in `partition_plugins` by `project_plugin_id`) and installed packages
- * (stored by `plugin_uuid`) are judged by the exact same `members.has(plugin_id)` / `disabled.has(plugin_id)` rule.
- */
+/** A partition's stored membership and its explicit off switches, both keyed by UUID. */
 export interface PartitionPluginMembershipSet {
   readonly members: ReadonlySet<string>;
   readonly disabled: ReadonlySet<string>;
@@ -55,9 +44,8 @@ export async function readPartitionPluginMembershipSet(
   return readPartitionMembership(home, catalog => {
     if (!catalog.listPartitions().some(row => row.project_id === partitionId)) return null;
     const membership = catalog.projectPluginMembership(partitionId);
-    const pluginId = (key: string) => builtinPluginByProjectKey(key)?.manifest.plugin_uuid ?? key;
-    const members = new Set([...membership.plugins, ...projectMembershipReach(membership)].map(pluginId));
-    const disabled = new Set(catalog.disabledPartitionPlugins(partitionId).map(pluginId));
+    const members = new Set(membership.plugins);
+    const disabled = new Set(catalog.disabledPartitionPlugins(partitionId));
     return { members, disabled };
   }, everyWithoutCatalog);
 }
@@ -83,16 +71,6 @@ export function personalSpaceMembershipOf(
   return { disabled: membership.state === "known" && membership.value.disabled.has(record.plugin_id) };
 }
 
-/**
- * Which built-in plugins a project enables, by the one list actions and routes read (PG-013), so what a project runs and what it may call
- * never disagree. The catalog remains the only project enablement fact. No Home is a standalone fixture: every plugin is a member.
- */
-export async function projectPluginEnablement(home: string | undefined, projectId: string, everyWithoutCatalog = false): Promise<PartitionMembershipRead<ReadonlyMap<string, boolean>>> {
-  if (!home) return { state: "every" };
-  const read = await readPartitionMembership(home, catalog => cachedProjectReachablePlugins(catalog, projectId), everyWithoutCatalog);
-  return read.state === "known" ? { state: "known", value: enablementMap(read.value) } : read;
-}
-
 /** Which of a partition's plugins it enables now, and whether that was read from the catalog at all. */
 export interface PartitionPluginMembers {
   readonly members: readonly string[];
@@ -112,6 +90,7 @@ export async function partitionPluginMembers(
   partitionId: string,
   entries: ReadonlyMap<string, Pick<PluginPlatformEntry, "definition">>,
   declaredIds: ReadonlySet<string>,
+  fixtures: ReadonlySet<string>,
   everyWithoutCatalog = false,
   disabledInInstance: (pluginId: string) => boolean = () => false,
 ): Promise<PartitionPluginMembers> {
@@ -123,28 +102,23 @@ export async function partitionPluginMembers(
     return { members: pluginIds.filter(id => !off.has(id)), off, known: true };
   }
   if (read.state === "unknown") {
-    return { members: pluginIds.filter(id => declaredIds.has(id) && !builtinPluginByManifestId(id)), off: new Set(), known: false };
+    return { members: pluginIds.filter(id => fixtures.has(id)), off: new Set(), known: false };
   }
   const { members: catalogMembers, disabled } = read.value;
-  const members = pluginIds.filter(id => {
-    if (disabled.has(id)) return false;
-    if (builtinPluginByManifestId(id)) return catalogMembers.has(id);
-    if (declaredIds.has(id)) return true;
-    const entry = entries.get(id);
-    return catalogMembers.has(id) || (entry !== undefined && isPersonalScopePackage(entry.definition.manifest));
-  });
+  const members = pluginIds.filter(id => partitionReachesPlugin(id, entries.get(id)!.definition.manifest,
+    catalogMembers, disabled, fixtures.has(id)));
   const off = new Set([...declaredIds, ...disabled]);
   for (const id of members) off.delete(id);
   return { members, off, known: true };
 }
 
 /** Compare what the supervisor is expected to run on either side of the committed Catalog change. */
-export function changedProjectPluginEnablement(before: ProjectPluginMembership, after: ProjectPluginMembership): ReadonlyMap<string, boolean> {
-  const previous = projectMembershipReach(before), saved = projectMembershipReach(after);
+export function changedProjectPluginEnablement(before: readonly string[], after: readonly string[]): ReadonlyMap<string, boolean> {
+  const previous = new Set(before), saved = new Set(after);
   const changed = new Map<string, boolean>();
-  for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
-    const desired = pluginReachable(entry, saved);
-    if (desired !== pluginReachable(entry, previous)) changed.set(entry.manifest.plugin_uuid, desired);
+  for (const id of new Set([...previous, ...saved])) {
+    const desired = saved.has(id);
+    if (desired !== previous.has(id)) changed.set(id, desired);
   }
   return changed;
 }

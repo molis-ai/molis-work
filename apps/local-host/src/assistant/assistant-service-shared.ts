@@ -16,7 +16,6 @@ import type { MaterialRef, MaterialsReadResult } from "@molis-ai/molis-work-cont
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
 import type { AssistantRoundFactPorts } from "./assistant-directory.js";
-import { withinTime } from "./assistant-material-scan.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
@@ -32,13 +31,6 @@ import type { AssistantLandingPorts } from "./assistant-landing.js";
 
 /** What the Assistant's service and its collaborators share: the Host port, the runtime's name, and checks every one of them makes. */
 export const RUNTIME = "prologue";
-
-/**
- * The person's own words in one message, draft or answer. Not brought text: what pages, files and picks bring goes beside the
- * words as materials and follows `CONVERSATION_ATTACHMENT_LIMITS` (one file's beginning, a round's count and total). Longer
- * words are refused as they are, never cut, so nothing the person wrote is lost without them knowing.
- */
-export const MAX_TEXT = 20_000;
 
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts, Pick<AssistantFollowUpPorts<StoredWork>, "pages"> {
   reminderSourceName?(pluginId: string, installId: string): string | undefined;
@@ -176,8 +168,8 @@ export async function whereNow(work: StoredWork, actions: PersonActions | null, 
   const describe = (await actions.discover().catch(() => [] as ActionView[])).find(view => view.capability_id === "placement.describe" && view.availability.available);
   if (!describe) return null;
   try {
-    const found = await withinTime(actions.invoke({ capability_id: describe.capability_id, provider_id: describe.provider.provider_id },
-      { object: { kind: subject.kind, id: subject.id, project_id: workPartition(work) } })) as
+    const found = await actions.invoke({ capability_id: describe.capability_id, provider_id: describe.provider.provider_id },
+      { object: { kind: subject.kind, id: subject.id, project_id: workPartition(work) } }) as
       { state: string; title: string; location: { title: string; kind: "personal" | "project"; project_id: string | null } | null };
     if (found.state !== "ok" || !found.location) return null;
     if (found.location.project_id === workPartition(work)) return null;

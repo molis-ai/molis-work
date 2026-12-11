@@ -161,6 +161,7 @@ export interface PrologueRunTiming {
 }
 
 export interface PrologueRuntimePort {
+  budgets?: import("@molis-ai/molis-work-contracts/services/assistant-budgets").AssistantBudgets;
   /** The SDK path really runs with no authorized root and no tools. */
   workspaceNone?: boolean;
   /** The SDK runs App-tools work (`workspace: "app"`): no root, the session pack's actions and root-free tools. */

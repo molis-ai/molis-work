@@ -1,4 +1,5 @@
 import { serveShellEvents } from "./attention-http.js";
+import { renderPackageDirectoryPanels } from "./web-project-pages.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { actionPermission } from "./permission-host.js";
@@ -37,7 +38,7 @@ import { handleSurfaceHomeHttp } from "./surface-home-http.js";
 import { handleSurfaceAttentionHttp } from "./surface-position-http.js";
 import { handleSurfaceSlotHttp } from "./surface-slot-http.js";
 import { UI_LANGUAGE_PREVIEW_HEADER } from "./web-ui-preference.js";
-import { partitionStageEntries, readRuntimeStageData, renderPartitionPluginStages, stageEntryFor, runtimeStageOwner, setStageErrors, shownRuntimeOwners, type RuntimeStageOwner } from "./project-plugin-stages.js";
+import { readRuntimeStageData, renderPartitionPluginStages, stageEntryFor, runtimeStageOwner, setStageErrors, shownRuntimeOwners, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { handlePluginStageFragmentHttp } from "./plugin-stage-fragment-http.js";
 import { handleSubjectContextHttp } from "./subject-context-http.js";
 import { declaredStageRequests } from "./project-stage-data.js";
@@ -48,7 +49,7 @@ import { isCatalogIndexPath, redirectFunctionsPage, resolveWebRequest } from "./
 import { catalogErrors } from "./project-catalog-contract.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { handleShelfHttp } from "./shelf-part-http.js";
-import { pagePluginDirectory } from "./plugin-directory.js";
+import { effectivePageDirectory } from "./plugin-directory.js";
 import { dispatchWebRoutes, type WebRequestContext, type WebRoute } from "./web-route-table.js";
 import { assistantPortsFor, CATALOG_INDEX_ROUTES } from "./web-catalog-index-routes.js";
 import { homeRouteProjectPlugins, projectPluginServices, projectRequestContext, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
@@ -241,12 +242,13 @@ function projectRuntimeContext(context: ProjectRequestContext, runtime: MolisWor
 }
 
 /** What the project page shows: the shell view and the stages of the plugins this project shows (PEQ-01, PEQ-03). */
-function projectWebView({ options, webViewCache, localHost, hostReference, shownPluginSelection, composition, pluginPorts, serverOptions }: Omit<ProjectRuntimeContext, "readWebView">,
+function projectWebView({ options, webViewCache, localHost, hostReference, shownPluginSelection, shownPluginsFresh, composition, pluginPorts, serverOptions }: Omit<ProjectRuntimeContext, "readWebView">,
   { scope = "shell", projectOpen = false }: { scope?: "shell" | "page"; projectOpen?: boolean } = {}) {
   return async (pageMatch?: ProjectPageRoute | null): Promise<MolisWorkWebView> => {
     let view = await cachedMolisWorkWebView(webViewCache, options);
     // The page, its refresh and its fragments use the current membership and the project halves supplied by the Host.
-    const { shown, revision } = await shownPluginSelection(options.projectId, projectOpen);
+    const { shown, revision } = scope === "page" ? { shown: await shownPluginsFresh(options.projectId), revision: undefined }
+      : await shownPluginSelection(options.projectId, projectOpen);
     view = { ...view, shown_plugins: shown, project_plugin_revision: revision };
     if (scope === "shell" && serverOptions.homeDirectory && readStorageSpace(serverOptions.homeDirectory)?.kind === "team") {
       const access = await readCatalogAccess(serverOptions.homeDirectory);
@@ -255,22 +257,23 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     }
     // Each shown plugin's stage reads its own data, as the person and with only that read's permissions (T-133).
     // A stage is given only the request parameters it names in `stage_data.input`, from its own plugin's declared page route (T-116).
-    const owner = pageMatch?.owner;
-    const stage_request = pageMatch && owner ? declaredStageRequests([owner.entry.project_plugin_id], pageMatch, [owner.entry]) : {};
+    const owner = pageMatch && shown.includes(pageMatch.plugin_id) ? pageMatch.owner : undefined;
+    const stage_request = pageMatch && owner ? declaredStageRequests(shown, { ...pageMatch, ...owner.entry }) : {};
     view = { ...view, ...(pageMatch && !pageMatch.rejected ? { page_owner: pageMatch.plugin_id } : {}),
       ...(Object.keys(stage_request).length > 0 ? { stage_request } : {}) };
     const plugins = await ensureProjectPlugins(pluginPorts, projectOpen ? "open" : "refresh");
-    const stagePlugins = scope === "page" ? (owner ? [owner.entry.project_plugin_id] : []) : shown;
+    const stagePlugins = scope === "page" ? shown.filter(id => id === pageMatch?.plugin_id) : shown;
     const prepared = await readRuntimeStageData(plugins, stagePlugins,
-      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner);
-    view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views };
+      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner,
+      scope === "shell" ? (captured, surfaces, data) => renderPackageDirectoryPanels(captured, surfaces,
+        composition.workbenchRenderer.declaredStageModel(captured.entry.manifest.plugin_uuid, view), data) : undefined);
+    view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views, plugin_directory: effectivePageDirectory(options.projectId, serverOptions.homeDirectory) };
     // A fragment consumes its matched owner's data, not the other stages or the Home shell.
-    if (scope === "page") return setStageErrors({ ...view, plugin_directory: pagePluginDirectory() }, prepared.errors);
-    const partitionStages = renderPartitionPluginStages(partitionStageEntries(plugins, new Set(stagePlugins)), { views: prepared?.views, page_owner: view.page_owner,
+    if (scope === "page") return setStageErrors(view, prepared.errors);
+    const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner,
       model: id => composition.workbenchRenderer.declaredStageModel(id, view) });
-    return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_panels: partitionStages.panels, plugin_overlays: partitionStages.overlays,
-      plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable,
-      plugin_directory: pagePluginDirectory() }, prepared.errors);
+    return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_panels: { ...partitionStages.panels, ...prepared.panels }, plugin_overlays: partitionStages.overlays,
+      plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable }, prepared.errors);
   };
 }
 
@@ -283,8 +286,8 @@ const asPerson = ({ localHost, hostReference }: ProjectRuntimeContext, permissio
 
 /** The project settings pages, the platform's guidance among them (contract-design §9). */
 const projectSettingsRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
-  { id: "project-settings", handle: ({ request, response, url, readWebView, controlToken, webEntryActions, composition, store, serverOptions }) =>
-    composition.projectPagesHttp.settings(request, response, url, readWebView, controlToken, webEntryActions, store, serverOptions.homeDirectory) },
+  { id: "project-settings", handle: ({ request, response, url, readWebView, controlToken, webEntryActions, composition, serverOptions }) =>
+    composition.projectPagesHttp.settings(request, response, url, readWebView, controlToken, webEntryActions, serverOptions.homeDirectory) },
 ];
 
 /** The stages the project page redraws in place, and the home dock's judgment; both drop the page's cached view when they change it. */
@@ -292,7 +295,8 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "plugin-stage", handle: ({ request, response, url, webViewCache, options, composition, shownPlugins, localHost, hostReference, pluginPorts }) =>
     handlePluginStageFragmentHttp(request, response, url, { shown: () => shownPlugins(options.projectId),
       invalidateWebView: () => webViewCache.delete(options.databasePath), renderer: composition.workbenchRenderer,
-      context: { route_prefix: options.routePrefix ?? "", project: options.project ?? null, demo: Boolean(options.demo) },
+      context: { route_prefix: options.routePrefix ?? "", project: options.project ?? null, demo: Boolean(options.demo),
+        get plugin_directory() { return effectivePageDirectory(options.projectId, pluginPorts.homeDirectory); } },
       bind: (action, owner, signal) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: ownerRead(owner) }),
       allowPluginStageRead: (callingPluginUuid, callingProjectId, owner, action) => {
         if (callingProjectId !== options.projectId) return false;
@@ -323,7 +327,7 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
 const projectPageRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "project-reference", handle: context => handleLocalProjectReferenceHttp(context.request, context.response, context.url, asPerson(context, ARTIFACT_ACTION_PERMISSIONS)) },
   { id: "project-fragments", handle: context => context.composition.projectPagesHttp.fragments(context.request, context.response, context.url, context.readPageRoute, projectWebView(context, { scope: "page" }),
-    asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay) },
+    asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay, context.serverOptions.homeDirectory) },
   { id: "project-page", handle: context => context.composition.projectPagesHttp.page(context.request, context.response, context.url, context.readPageRoute, context.options, context.serverOptions.homeDirectory,
     projectWebView(context, { projectOpen: true }), context.controlToken,
     asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay, context.store,

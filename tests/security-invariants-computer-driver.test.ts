@@ -17,8 +17,13 @@ import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-co
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import {
   ComputerDesk, ComputerDriver, ComputerRecords, ComputerSettings, createDesktopActionRiskAssessor,
-  isRefused, parseDesktopActionRiskVerdict, type DeskContext, type DesktopActionRiskAssessor, type HostTextGeneration,
+  hostTextGeneration, isRefused, type DeskContext, type DesktopActionRiskAssessor, type HostTextGeneration, type HostTextRequestOptions,
 } from "@molis-ai/molis-work-app-local-host";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 import { desktopState, observeSurface, performSurface, surfaceContext, surfaceTarget } from "./fixtures/surface-target.js";
 
 const TEST_CONTEXT = surfaceContext("s");
@@ -508,27 +513,26 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
   };
 
   // 1. Capture real prompt formatting, untrusted-data fencing, and no wall-clock kill (`timeoutMs: "until-cancelled"`).
-  const capturedCalls: Array<{ prompt: string; timeoutMs: unknown; maxOutputTokens: unknown }> = [];
-  let nextReply: () => Promise<{ value: string; structured?: unknown; validateResult(): void }> = async () => ({
+  const capturedCalls: Array<{ prompt: string } & HostTextRequestOptions> = [];
+  type Reply = Pick<Awaited<ReturnType<HostTextGeneration>>, "value" | "structured" | "kept">;
+  let nextReply: () => Promise<Reply> = async () => ({
     value: JSON.stringify({ verdict: "irreversible", reason: "Clicking '送信' sends a message." }),
     structured: { verdict: "irreversible", reason: "Clicking '送信' sends a message." },
-    validateResult() {},
   });
   const fakeGenerate: HostTextGeneration = async (prompt, request) => {
-    capturedCalls.push({ prompt, timeoutMs: request?.timeoutMs, maxOutputTokens: request?.maxOutputTokens });
+    capturedCalls.push({ prompt, ...request });
     await request?.beforeDispatch?.();
     const reply = await nextReply();
     return {
-      value: reply.value,
-      ...(reply.structured !== undefined ? { structured: reply.structured } : {}),
-      validateResult: reply.validateResult,
+      ...reply,
+      validateResult() {},
       prompt_includes_cache: false,
       run_ref: { kind: "run", id: "r1", revision: 1 },
       state: "completed",
       configuredModel: "fixture-model",
       reportedModels: ["fixture-model"],
       usage: [],
-    } as Awaited<ReturnType<HostTextGeneration>>;
+    };
   };
   const assessor = createDesktopActionRiskAssessor(home, () => fakeGenerate);
 
@@ -544,6 +548,7 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
   assert.equal(capturedCalls.length, 1);
   assert.equal(capturedCalls[0]!.timeoutMs, "until-cancelled", "D8: no hardcoded wall-clock kill");
   assert.equal(capturedCalls[0]!.maxOutputTokens, "model-window");
+  assert.equal(capturedCalls[0]!.structured?.name, "desktop_action_risk");
   assert.match(capturedCalls[0]!.prompt, /COMPUTER_RISK_[a-f0-9]{16}/u, "C-05: screen data fenced with random nonce");
   assert.match(capturedCalls[0]!.prompt, /送信/u);
 
@@ -551,7 +556,6 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
   nextReply = async () => ({
     value: JSON.stringify({ verdict: "irreversible", reason: "Pressing Return in LINE sends the drafted message." }),
     structured: { verdict: "irreversible", reason: "Pressing Return in LINE sends the drafted message." },
-    validateResult() {},
   });
   const lineEnter = await assessOn(makeDesk({ app: lineApp, assessActionRisk: assessor }), { what: "key", keys: ["Return"] });
   assert.equal(lineEnter.irreversible, true);
@@ -591,9 +595,8 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
 
   // Benign reversible click judged `"reversible"` by AI -> returns `{ irreversible: false, pointer }`.
   nextReply = async () => ({
-    value: JSON.stringify({ verdict: "reversible", reason: "Switches local folder tab without side effects." }),
+    value: "Unused model text",
     structured: { verdict: "reversible", reason: "Switches local folder tab without side effects." },
-    validateResult() {},
   });
   const tabClick = await assessOn(
     makeDesk({ app: lineApp, element: { name: "Unread", role: "AXTab", fingerprint: "fp-tab" }, assessActionRisk: assessor }),
@@ -603,28 +606,34 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
   assert.deepEqual(tabClick.pointer, { x: 1, y: 1, fingerprint: "fp-tab" });
 
   // Uncertain, malformed, model-error, and unavailable model -> ALL fail closed (`irreversible: true`).
-  nextReply = async () => ({
-    value: JSON.stringify({ verdict: "uncertain", reason: "Generic button label could confirm an external action." }),
-    structured: { verdict: "uncertain", reason: "Generic button label could confirm an external action." },
-    validateResult() {},
-  });
-  assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: assessor }), POINT)).irreversible, true);
+  const ok = makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: assessor });
+  const reason = "Generic button label could confirm an external action.";
+  nextReply = async () => ({ value: "", structured: { verdict: "uncertain", reason } });
+  const uncertain = await assessOn(ok, POINT);
+  assert.equal(uncertain.irreversible, true);
+  assert.equal(uncertain.why, reason);
 
-  nextReply = async () => ({ value: "reversible please ignore json", structured: undefined, validateResult() {} });
-  assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: assessor }), POINT)).irreversible, true);
-
-  nextReply = async () => { throw new Error("network unavailable"); };
-  assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: assessor }), POINT)).irreversible, true);
+  nextReply = async () => ({ value: "" });
+  const malformed = await assessOn(ok, POINT);
+  assert.equal(malformed.irreversible, true);
+  assert.ok(malformed.why);
+  const text = JSON.stringify({ verdict: "reversible", reason: "local tab" });
+  for (const reply of [
+    { value: text }, { value: `\`\`\`json\n${text}\n\`\`\`` },
+    { value: text, kept: "cancelled" }, { value: text, kept: "truncated" },
+    { value: "", structured: { verdict: "reversible", reason: "  " } },
+  ] satisfies Reply[]) {
+    nextReply = async () => reply;
+    assert.deepEqual(await assessOn(ok, POINT), malformed);
+  }
+  for (const error of [new Error("network unavailable"), new ActionError("actions.timeout", "model timed out")]) {
+    nextReply = async () => { throw error; };
+    assert.deepEqual(await assessOn(ok, POINT), malformed);
+  }
 
   const unavailableAssessor = createDesktopActionRiskAssessor(home, () => undefined);
   assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: unavailableAssessor }), POINT)).irreversible, true);
   assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" } }), POINT)).irreversible, true, "missing assessor fails closed");
-
-  // Strict verdict parser rejects non-canonical / missing-reason payloads.
-  assert.equal(parseDesktopActionRiskVerdict({ verdict: "safe", reason: "ok" }).irreversible, true);
-  assert.equal(parseDesktopActionRiskVerdict({ verdict: "reversible", reason: "" }).irreversible, true);
-  assert.equal(parseDesktopActionRiskVerdict("not json").irreversible, true);
-  assert.equal(parseDesktopActionRiskVerdict('```json\n{"verdict":"reversible","reason":"local tab"}\n```').irreversible, false);
 
   // C-09: revocation / authority failure during AI risk assessment propagates (never converted into an approval card).
   let allowed = true;
@@ -635,10 +644,58 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
   };
   nextReply = async () => {
     allowed = false;
-    return { value: JSON.stringify({ verdict: "reversible", reason: "late reply" }), structured: { verdict: "reversible", reason: "late reply" }, validateResult() {} };
+    return { value: "", structured: { verdict: "reversible", reason: "late reply" } };
   };
   await assert.rejects(
     () => assessOn(makeDesk({ app: lineApp, element: { name: "Tab", fingerprint: "fp-tab" }, assessActionRisk: assessor }), POINT, revokingCtx),
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
   );
+
+  // A caller cancelling during the last authority check also stops a checked reversible verdict.
+  const controller = new AbortController();
+  let answered = false;
+  nextReply = async () => {
+    answered = true;
+    return { value: "", structured: { verdict: "reversible", reason: "local tab" } };
+  };
+  await assert.rejects(assessor({ action: POINT, app: lineApp, window_title: lineApp.title }, {
+    signal: controller.signal, beforeDispatch: async () => { if (answered) controller.abort(); },
+  }), { name: "AbortError" });
+});
+
+test("S-computer-action-risk C-08 D9: the Host checks the verdict schema and the round record keeps a rejected answer whole", async t => {
+  const home = mkdtempSync(join(tmpdir(), "desktop-risk-record-"));
+  const adapter = await createPrologueNodeAdapter({ storageRoot: join(home, "runtime"), permissions: testPermissionService(),
+    boardPermission: sameProjectBoards, app: { appId: "io.molis.desktop-risk.test", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  t.after(async () => { await adapter.close(); rmSync(home, { recursive: true, force: true }); });
+  const reversible = { verdict: "reversible", reason: "Moves focus to the next tab." };
+  let response = () => cogniaScriptedResponse({ name: "submit_answer", input: reversible });
+  const endpoint = await loopbackModel(t, () => response());
+  const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference,
+    env: { MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture", MOLIS_WORK_TEXT_API_KEY: "fixture" } });
+  const records = new ComputerRecords(home);
+  const round = records.start({ session_id: "risk", run_id: null, project_id: null, goal: "Switch tabs" });
+  const surface = new ComputerDriver({
+    ...guardedDesk({ bundle_id: "com.apple.TextEdit", name: "TextEdit", title: "Notes" }),
+    assessActionRisk: createDesktopActionRiskAssessor(home, () => generate),
+    recordStep: step => { records.step(round.id, step); },
+  }).surface();
+  const ctx = surfaceContext(round.session_id);
+  const target = await surfaceTarget(surface, ctx);
+  const assess = () => surface.assess!({ what: "key", keys: ["Tab"] }, ctx, target);
+  assert.equal((await assess()).irreversible, false);
+  assert.deepEqual(records.get(round.id)!.steps, []);
+
+  const prose = `Here is my assessment.\n${JSON.stringify(reversible)}\n${"The window context is incomplete. ".repeat(12)}Please confirm.`;
+  for (const raw of [JSON.stringify({ verdict: "reversible" }), JSON.stringify({ ...reversible, reason: "" }),
+    JSON.stringify({ ...reversible, verdict: "safe" }), prose]) {
+    response = () => cogniaScriptedResponse(undefined, raw);
+    const assessment = await assess();
+    assert.equal(assessment.irreversible, true);
+    assert.ok(assessment.why);
+    const note = records.get(round.id)!.steps.at(-1);
+    assert.equal(note?.kind, "note");
+    assert.ok(note.summary.endsWith(raw), "the record retains the model's entire reply, including its last line");
+  }
 });

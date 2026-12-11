@@ -34,7 +34,7 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 interface Reply {
   project: { project_id: string }; workspaces: Array<{ workspace_id: string }>; sources: Array<{ id: string; plugin_id: string; kinds: Array<{ kind: string }> }>;
   page: { entries: Array<{ title: string; subject: { id: string } }> }; content: { encoding: string; media_type: string; data: string };
-  result: { text: string; outcome: string }; view: { phase: string }; session: { session_id: string }; files: string[]; symbols: Array<{ name: string }>;
+  result: { text: string; outcome: string }; view: { phase: string }; session: { session_id: string }; files: string[];
 }
 
 const readFile = workspaceReadActions.file, readGit = gitActions.inspect;
@@ -147,7 +147,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
   const projectId = project.project_id;
   catalog.changeDirectories({ project_id: projectId, actor_id: "web-user", change: { kind: "set_default", target: { workspace_path: folder } },
     expected_revision: catalog.projectDirectories(projectId).revision });
-  for (const plugin_id of ["goals", "git"]) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "web-user" });
+  for (const plugin_id of ["goals", "git"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "web-user" });
   catalog.close();
   const workspace = (await withMolisWorkProjectCatalog({ homeDirectory: home }, item => item.listWorkspaceDirectory(projectId))).find(item => item.canonical_path === folder)!;
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId });
@@ -260,11 +260,12 @@ test("Git and Coding read the linked folder through the one action in a real Hos
     const created = await request("/api/settings/projects", "POST", { display_name: "读取同一个动作", user_confirmed: true });
     assert.equal(created.status, 201);
     const id = created.body.project.project_id as string;
-    for (const pluginId of ["coding", "git"]) assert.equal((await request(`/api/settings/projects/${id}/plugins`, "POST", { plugin_id: pluginId, expected_revision: await projectPluginRevisionAt(origin, id) })).status, 200);
+    for (const pluginId of ["coding", "git"].map(builtinPluginUuid)) assert.equal((await request(`/api/settings/projects/${id}/plugins`, "POST", { plugin_id: pluginId, expected_revision: await projectPluginRevisionAt(origin, id) })).status, 200);
     const directory = path.join(root, "repository"); await mkdir(join(directory, "src"), { recursive: true });
     await writeFile(join(directory, "note.txt"), "中文🙂\nfirst\n");
     await writeFile(join(directory, "chart.png"), PNG);
     await writeFile(join(directory, "src", "streaks.ts"), "export function currentStreak(days: number) { return days; }\n");
+    await writeFile(join(root, "language-servers.json"), JSON.stringify({ servers: [{ extensions: [".ts"], command: join(root, "missing-language-server") }] }));
     execFileSync("git", ["init", "-q", "-b", "main"], { cwd: directory });
     // The folder is the project's output, set in its settings as the person does: the side panel and Git show the output (SSC-17).
     const workspace = (await setProjectDefaultFolder(directoriesWebOf(request), id, directory)).workspace_id;
@@ -291,7 +292,7 @@ test("Git and Coding read the linked folder through the one action in a real Hos
     const gitState = await request(plugin("git", "/state"));
     assert.equal(gitState.status, 200, JSON.stringify(gitState.body)); assert.equal(gitState.body.view.phase, "ready");
 
-    // Coding: the files and definitions a person can name with @ come from the same action.
+    // Coding can read the file. With no installed server its definitions are unavailable.
     const session = await request(plugin("coding", "/sessions"), "POST", { title: "读文件" });
     assert.equal(session.status, 200, JSON.stringify(session.body));
     const sessionId = session.body.session.session_id as string;
@@ -300,7 +301,7 @@ test("Git and Coding read the linked folder through the one action in a real Hos
     assert.deepEqual(index.body.files, ["chart.png", "note.txt", "src/", "src/streaks.ts"]);
     const symbols = await request(plugin("coding", `/sessions/${sessionId}/symbols?workspace_id=${workspace}&path=src/streaks.ts`));
     assert.equal(symbols.status, 200, JSON.stringify(symbols.body));
-    assert.deepEqual(symbols.body.symbols.map((symbol: { name: string }) => symbol.name), ["currentStreak"]);
+    assert.deepEqual(symbols.body, { outcome: "no-service" });
     const other = await request(plugin("coding", `/sessions/${sessionId}/files?workspace_id=another-folder`));
     assert.equal(other.status, 400, "a folder the project did not link is never read");
   } finally {

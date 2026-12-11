@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { collectRun, type ExactRef, type Runtime } from "@prologue/sdk";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { endingClaims, type EndingClaim, type RoundFacts } from "./announce-guard.js";
+import type { RoundFacts } from "./announce-guard.js";
+import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologue-structured-answer.js";
 
 /**
  * What a writable round really did, from the Host's own records, and the one model call that checks the round's last
@@ -14,6 +15,7 @@ import { endingClaims, type EndingClaim, type RoundFacts } from "./announce-guar
  */
 
 export interface EndingRound {
+  readonly business: boolean;
   readonly reply: string;
   readonly facts: RoundFacts;
   /** Whether the round could keep memories: given and on, switched off by the person, or handed down without the tool. */
@@ -37,9 +39,13 @@ export interface ReviewModel {
 /** The review's time: well inside the stop hook's own (a hook that does not answer holds the ending). */
 export const REVIEW_TIMEOUT_MS = 30_000;
 
+const BUSINESS_CLAIMS = ["changed", "kept", "forgot", "button"] as const;
+const CODING_CLAIMS = ["changed"] as const;
+export type EndingClaim = typeof BUSINESS_CLAIMS[number] | "will_do";
+
 /**
  * The claims in the round's last words that its facts do not bear out. Anything that goes wrong (no answer in time, an
- * answer that is not the asked JSON, a refused dispatch) finds none: the ending is let through, never held on a guess.
+ * answer outside the schema, a refused dispatch) finds none: the ending is let through, never held on a guess.
  */
 export async function reviewEnding(runtime: Runtime, model: ReviewModel, round: EndingRound, signal: AbortSignal): Promise<EndingClaim[]> {
   const boundary = randomBytes(12).toString("hex");
@@ -50,19 +56,30 @@ export async function reviewEnding(runtime: Runtime, model: ReviewModel, round: 
   const data = { ...(round.request?.trim() ? { request: round.request } : {}), reply: round.reply.slice(-3000), ...(earlier.trim() ? { earlier: earlier.slice(-1500) } : {}),
     facts: { tools, ...(round.memory ? { memory: round.memory } : {}), ...(round.materials.length ? { materials: round.materials } : {}) } };
   try {
-    const text = await model.dispatch(async () => {
+    const fields = round.business ? BUSINESS_CLAIMS : CODING_CLAIMS;
+    const schema = { type: "object", properties: {
+      last: { type: "string", enum: ["next_step", "question", "blocker", "result", "answer"] },
+      ...Object.fromEntries(fields.map(field => [field, { type: "string" }])),
+    }, required: ["last", ...fields] } as const;
+    const route = structuredRoute(model.protocol, { schema, name: "ending_review" }, { tool: false });
+    return await model.dispatch(async () => {
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
         const run = await session.startRun({ protocol: model.protocol, endpoint: model.endpoint, model: model.model, credentialRef: model.credentialRef,
-          messages: [{ role: "system", text: model.instructions }, { role: "user", text: fencedMaterials(data, boundary) }], timeoutMs: REVIEW_TIMEOUT_MS,
+          messages: [...toolFreeInstructions(model.instructions, route), { role: "user", text: fencedMaterials(data, boundary) }], timeoutMs: REVIEW_TIMEOUT_MS,
           ...(model.promptCache ? { promptCache: model.promptCache } : {}),
-          params: { maxOutputTokens: 1024 } });
+          params: { maxOutputTokens: 1024, ...route.params } });
         const result = await collectRun(run, { signal, maxTextChars: 8000, maxEvents: 10_000 });
         // A review longer than its bounds is not read: the run is stopped and the ending goes through unreviewed.
         if (result.truncated) await run.cancel();
-        return result.state === "completed" ? result.text : "";
+        if (result.state !== "completed") return [];
+        const checked = locallyChecked(result.text, route.schema);
+        if (!checked) return [];
+        const answer = checked.value as Record<typeof fields[number] | "last", string>;
+        const claims: EndingClaim[] = fields.filter(field => answer[field].trim());
+        if (answer.last === "next_step") claims.push("will_do");
+        return claims;
       } finally { await session.archive(); }
     });
-    return endingClaims(text);
   } catch { return []; /* not reviewed: let the ending through */ }
 }

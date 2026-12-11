@@ -63,6 +63,9 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
     }
     // A value off the Fibonacci scale stays as the planner gave it: the plan keeps it and the page notes it, rather than
     // refusing the whole answer (BP coding plan story points). Only a positive number reads as points at all.
+    if (defaultEstimateSource === "agent" && one.story_points !== undefined
+      && !(typeof one.story_points === "number" && Number.isFinite(one.story_points) && one.story_points > 0))
+      throw Object.assign(new Error("计划步骤的点数必须大于零"), { codingKey: "coding.server.plan-points-positive" });
     if (typeof one.story_points === "number" && Number.isFinite(one.story_points) && one.story_points > 0) {
       parsed.story_points = one.story_points;
       const source = defaultEstimateSource === "agent" ? "agent" : one.estimate_source ?? defaultEstimateSource;
@@ -117,8 +120,15 @@ export const plannerResultSchema: NonNullable<AgentRoleDeclaration["result_schem
   },
 };
 
-/** The page and the draft writer both require a completed planner round and a valid submitted proposal. */
-export function submittedPlan(run: { phase: string; frozen: { role_id: string }; submitted_result?: Record<string, unknown> }): CodingPlanContent | undefined {
+type PlanSubmission = { phase: string; frozen: { role_id: string }; submitted_result?: Record<string, unknown> };
+
+/** The draft writer reports the domain error from a submitted plan, including the offending step. */
+export function parseSubmittedPlan(run: PlanSubmission): CodingPlanContent | undefined {
   if (run.phase !== "completed" || run.frozen.role_id !== "planner" || !Array.isArray(run.submitted_result?.blockers)) return undefined;
-  try { return parseCodingPlan(run.submitted_result, "agent"); } catch { return undefined; }
+  return parseCodingPlan(run.submitted_result, "agent");
+}
+
+/** The page offers only a proposal the draft writer can adopt. */
+export function submittedPlan(run: PlanSubmission): CodingPlanContent | undefined {
+  try { return parseSubmittedPlan(run); } catch { return undefined; }
 }

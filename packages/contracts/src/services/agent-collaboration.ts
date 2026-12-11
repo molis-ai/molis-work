@@ -31,7 +31,7 @@ export interface AgentCollaborationWait {
   mode: "all" | "any";
   until: "success" | "settled";
   on_failure: "block" | "continue";
-  deadline_at: string;
+  deadline_at?: string;
   conditions: AgentCollaborationCondition[];
   state: AgentCollaborationWaitState;
   /** The person went on before it was over: nothing it waited for is counted as done. */
@@ -198,11 +198,11 @@ export interface AgentConversationBoardPort {
   /**
    * Follow a job the work started (§6.0o): a step `job.<key>` under the root that no session holds and no round runs,
    * ended by the Host's wait on `query` the way the job ended: done → succeeded; failed, or not done within
-   * `deadline_ms` → failed; no longer checkable → needs-reconciliation. The query is asked first after `every.first_ms`,
+   * an explicit `deadline_ms` → failed; omitted → wait until settled or stopped; no longer checkable → needs-reconciliation. The query is asked first after `every.first_ms`,
    * then twice as long each time, at most every `every.max_ms` (within the runtime's bounds). Nothing goes on from it,
    * and neither the work's wait for its parts nor its rounds take it. Following the same key again changes nothing.
    */
-  follow(input: { taskboard_id: string; key: string; job_id: string; title: string; query: AgentWorkJobQuery; deadline_ms: number; every: { first_ms: number; max_ms: number } }): Promise<{ node_id: string }>;
+  follow(input: { taskboard_id: string; key: string; job_id: string; title: string; query: AgentWorkJobQuery; deadline_ms?: number; every: { first_ms: number; max_ms: number } }): Promise<{ node_id: string }>;
   /** Each time a followed job's step ends, and at once for each that has ended. */
   onJobEnded(listener: (ended: { taskboard_id: string; node_id: string }) => void): () => void;
 }

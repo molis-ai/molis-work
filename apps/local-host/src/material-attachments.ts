@@ -1,3 +1,4 @@
+import { OFFICE_ARCHIVE_LIMITS } from "./office-archive-limits.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -7,14 +8,14 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import {
   CONVERSATION_ATTACHMENT_LIMITS, CONVERSATION_ATTACHMENT_SUBJECT_KIND, type ConversationAttachment, type ConversationAttachmentContent,
   type ConversationAttachmentImageType, type ConversationAttachmentRequest, type ConversationAttachmentUploadRequest, type MaterialUpload,
-  materialTypeOf,
+  materialTypeOf, materialFormatOf,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { extractHomeMaterial } from "./material-home.js";
 import { runMaterialWorker } from "./material-worker.js";
 import { activationPartition } from "./activation-partition.js";
-import { extractOoxmlText, OOXML_LIMITS, OoxmlExtractionError } from "./assistant/ooxml-extract.js";
+import { extractOoxmlText, OoxmlExtractionError } from "./assistant/ooxml-extract.js";
 
 /**
  * Conversation attachments (platform capability audit 2026-11-14 §6): what the person brings into a conversation, kept by the
@@ -75,13 +76,13 @@ function decoded(upload: MaterialUpload): { name: string; bytes: Buffer } {
 
 /** A document's text, read by the platform's own readers; keeps full extracted text up to the L5 OOM guard so chunked readers never lose trailing sections. */
 async function documentText(name: string, bytes: Buffer, signal: AbortSignal | undefined): Promise<{ text: string; meta: NonNullable<ConversationAttachment["text"]> }> {
-  const extension = path.extname(name).toLowerCase();
-  // [L5] OOM guard matching OOXML_LIMITS.maxExpandedBytes (32 MiB) instead of prematurely truncating at 200K chars before chunked expansion.
-  const max = OOXML_LIMITS.maxExpandedBytes;
-  if (extension === ".docx") {
+  const office = materialFormatOf(name)?.office;
+  // [L5] OOM guard matching OFFICE_ARCHIVE_LIMITS.maxExpandedBytes instead of prematurely truncating at 200K chars before chunked expansion.
+  const max = OFFICE_ARCHIVE_LIMITS.maxExpandedBytes;
+  if (office === "docx") {
     const { text: body } = await runMaterialWorker<{ text: string }>(
       "material-office-worker.js",
-      { bytes: new Uint8Array(bytes), type: "docx" },
+      { bytes: new Uint8Array(bytes), type: office },
       { signal },
       "文档",
     );
@@ -98,10 +99,10 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
       },
     };
   }
-  if (extension === ".xlsx" || extension === ".pptx") {
+  if (office === "xlsx" || office === "pptx") {
     let body: string;
     try {
-      body = extractOoxmlText(bytes, extension === ".xlsx" ? "xlsx" : "pptx", { ...(signal ? { signal } : {}) });
+      body = extractOoxmlText(bytes, office, { ...(signal ? { signal } : {}) });
     } catch (error) {
       if (error instanceof OoxmlExtractionError) {
         if (error.reason === "compression_bomb" || error.reason === "expanded_too_large" || error.reason === "too_many_entries") {
@@ -140,8 +141,7 @@ function attachmentOf(row: AttachmentRow): ConversationAttachment {
   return { ref, title: row.title, kind: row.kind, media_type: row.media_type, byte_length: row.byte_length, ...(row.text_meta ? { text: JSON.parse(row.text_meta) as NonNullable<ConversationAttachment["text"]> } : {}) };
 }
 interface AttachmentRow { sha256: string; title: string; kind: "image" | "document"; media_type: string; byte_length: number; text: string | null; text_meta: string | null }
-/** `admit` sees a newly read document's text before anything is kept: a caller with no room for it throws, and nothing is written. */
-type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: () => void | Promise<void>; admit?: (text: string) => void };
+type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: () => void | Promise<void> };
 /** Host-owned views can download an original once the caller's saved reference has been checked. */
 export type AttachmentRead = Omit<ConversationAttachmentRequest, "as"> & { as: ConversationAttachmentRequest["as"] | "original" };
 export type AttachmentReadResult = ConversationAttachmentContent & { original?: Uint8Array };
@@ -233,7 +233,6 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
     if (current && existsSync(target)) return { attachment: attachmentOf(current), created: false };
   }
   const read = saved || image ? null : await documentText(name, bytes, options.signal);
-  if (read) options.admit?.(read.text);
   const row: AttachmentRow = saved ?? { sha256, title: name, kind: image ? "image" : "document", media_type: image ?? mediaTypeOf(name), byte_length: bytes.length,
     text: read?.text ?? null, text_meta: read ? JSON.stringify(read.meta) : null };
   const temporary = path.join(directory, `.${sha256}.${randomUUID()}`);
@@ -333,13 +332,5 @@ async function forget(home: string, where: string, values: string[]): Promise<vo
 
 /** What a document is, by its name, for the person and for the record; its text is what the model reads. */
 function mediaTypeOf(name: string): string {
-  const types: Record<string, string> = {
-    ".pdf": "application/pdf",
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ".md": "text/markdown", ".markdown": "text/markdown",
-    ".txt": "text/plain", ".csv": "text/csv", ".json": "application/json", ".html": "text/html", ".htm": "text/html", ".log": "text/plain",
-  };
-  return types[path.extname(name).toLowerCase()] ?? "application/octet-stream";
+  return materialFormatOf(name)?.mime ?? "application/octet-stream";
 }

@@ -28,7 +28,8 @@ export async function promoteDataset(database: PluginDatabase, artifacts: Plugin
       artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION,
       content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, columns, rows })) },
       metadata: { dataset_id: id, title }, origin: { kind: "pinned", subject: { kind: "dataset", id }, revision: String(current.version) },
-      title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
+      // The library requires a title. Use the artifact ID for its registration and keep the empty title in the snapshot.
+      title: title || artifactId, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
     const artifact = { artifact_id: pinned.artifact_id, version: pinned.version };
     return { dataset: { ...current, ...changes, artifact_id: artifact.artifact_id, artifact_version: artifact.version, version: current.version + 1 },
       artifact, recovered: false };

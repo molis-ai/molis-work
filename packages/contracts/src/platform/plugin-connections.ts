@@ -9,6 +9,7 @@ export const PLUGIN_CONNECTIONS_PERMISSION = "connections:use";
 export interface PluginConnectionSlotDeclaration {
   readonly slot_id: string;
   readonly service_id: string;
+  readonly service_kind?: never;
   /** Shown to the person where they choose the account. */
   readonly reason: string;
   /**
@@ -20,14 +21,39 @@ export interface PluginConnectionSlotDeclaration {
 
 export type PluginConnectionBinding = "installation" | "per_record";
 
+/** E2 (2026-12-10), S-71/S-97. Each catalog source service has a record slot named for its service id. */
+export interface PluginCatalogSourceSlotDeclaration {
+  readonly service_kind: "source";
+  readonly binding: "per_record";
+  readonly reason: string;
+  readonly slot_id?: never;
+  readonly service_id?: never;
+}
+
 /** A `per_record` slot's record key: up to 128 characters, none of them `/`, `:` or a control character. */
 export const PLUGIN_CONNECTION_RECORD_KEY_MAX = 128;
 export const isPluginConnectionRecordKey = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= PLUGIN_CONNECTION_RECORD_KEY_MAX && !/[/:\u0000-\u001f\u007f]/u.test(value);
 
 export interface PluginConnectionsDeclaration {
-  readonly slots: readonly PluginConnectionSlotDeclaration[];
+  readonly slots: readonly (PluginConnectionSlotDeclaration | PluginCatalogSourceSlotDeclaration)[];
 }
+
+/** R8 C-02/S-71. Slot ids in binding keys use the Manifest's closed 1–64 character service-id format. */
+export const isPluginConnectionSlotId = (id: unknown): id is string =>
+  typeof id === "string" && /^[a-z][a-z0-9-]{0,63}$/u.test(id);
+
+/** Matches the declaration only. A catalog slot also needs the Host's live source check before use. */
+export function matchPluginConnectionSlot(connections: PluginConnectionsDeclaration | undefined, slot_id: unknown) {
+  if (!isPluginConnectionSlotId(slot_id)) return undefined;
+  const named = connections?.slots.find(slot => slot.slot_id === slot_id);
+  if (named?.service_id !== undefined) return named;
+  const catalog = connections?.slots.find(slot => slot.service_kind === "source");
+  if (catalog) return { ...catalog, slot_id, service_id: slot_id };
+  return undefined;
+}
+
+export type MatchedPluginConnectionSlot = NonNullable<ReturnType<typeof matchPluginConnectionSlot>>;
 
 export type PluginConnectionMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
 

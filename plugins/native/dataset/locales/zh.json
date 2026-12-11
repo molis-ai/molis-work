@@ -3,6 +3,7 @@
   "owner": "2c190cf4-acdf-4090-b805-ddfbc6327da3",
   "locale": "zh",
   "messages": {
+    "dataset.table.untitled": "未命名数据表",
     "dataset.error.sync-artifact-pending": "等待数据表关联的成果版本",
     "dataset.error.sync-record-invalid": "数据表同步数据不合法",
     "dataset.action.delete": "删除",

@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
@@ -113,6 +114,41 @@ test("待审列表读得到，批准之后回执说「还没发生」", async ()
     assert.equal(receipt.status, "approved");
     assert.equal(receipt.effect_settled, false,
       "批准只是允许它发生，不是它已经发生");
+  } finally {
+    item.server.close();
+  }
+});
+
+test("C6: an incomplete edit explains the refusal on its card and cannot be approved through the decision door", async () => {
+  const item = await fixture();
+  try {
+    const edit = pending("unreadable-base");
+    assert.ok(edit.document.kind === "text-edit");
+    edit.document.before_text = null; // The proposal claims an existing file, but its base could not be produced.
+    item.agentHost.reviews.request(edit);
+    const delivered: string[] = [];
+    item.agentHost.reviews.registerDecisionHandler(edit.review_id, async (input, commit) => {
+      const receipt = await commit();
+      delivered.push(input.decision);
+      return receipt;
+    });
+    const headers = { "accept-language": "ja", "content-type": "application/json" };
+    const listed = await fetch(item.base + "/api/agent/reviews?status=pending", { headers });
+    const { reviews, html } = await listed.json() as { reviews: Array<{ decisions: AgentReviewDecisions }>; html: string };
+    const decision = reviews[0]!.decisions.approve;
+    assert.ok(!decision.available);
+    const notice = pageText("ja")("workbench.agent-review.change-unavailable");
+    assert.ok(html.includes(notice));
+    assert.doesNotMatch(html, /data-agent-review-approve=/);
+    const respond = (decision: string) => fetch(item.base + "/api/agent/reviews/decide", { method: "POST", headers,
+      body: JSON.stringify({ review_id: edit.review_id, version: edit.reference.version, decision }) });
+    const refused = await respond("approve");
+    assert.equal(refused.status, 403);
+    assert.equal((await refused.json() as { code: string }).code, decision.code);
+    assert.equal(item.agentHost.reviews.receipt(edit.review_id)?.status, "pending");
+    assert.deepEqual(delivered, []);
+    assert.equal((await respond("reject")).status, 200);
+    assert.deepEqual(delivered, ["reject"]);
   } finally {
     item.server.close();
   }

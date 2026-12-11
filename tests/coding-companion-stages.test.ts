@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { fakeGoalDirectory, pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -26,7 +27,7 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 
 type State = Awaited<ReturnType<typeof ensureProjectPlugins>>;
 const repoRoot = process.cwd();
-const SHOWN = ["coding", "git", "diff"];
+const SHOWN = ["coding", "git", "diff"].map(builtinPluginUuid);
 const escape = (value: unknown) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 /** The page's primitives with `text` answering the key itself, so the markup says which stable key each place uses. */
 const model = (shown: readonly string[] = SHOWN) => () => ({ route_prefix: "/p", shown_plugins: shown, primitives: { escape, text: (key: string) => key } });
@@ -128,7 +129,7 @@ test("RAC-434 each companion's own stage keeps the markup the Coding client fill
     // A list companion reaches the files it compares through the platform's 资料, which every project page has, so the
     // way is the same whichever plugins the project shows (Files, the plugin it used to name, retired in batch 06).
     assert.match(stageDocumentOf(stageOf(html, "diff")), /data-companion-open="materials"/);
-    const without = renderProjectRuntimeStages(state, store, { shown: ["coding", "diff"], drawn: [], model: model(["coding", "diff"]) }).html;
+    const without = renderProjectRuntimeStages(state, store, { shown: ["coding", "diff"].map(builtinPluginUuid), drawn: [], model: model(["coding", "diff"].map(builtinPluginUuid)) }).html;
     assert.match(stageDocumentOf(stageOf(without, "diff")), /data-companion-open="materials"/);
     assert.equal(stageOf(without, "git"), "", "a plugin the project does not show draws no stage");
   });

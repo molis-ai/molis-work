@@ -315,7 +315,6 @@ test("F-pm3-04 Feed capture content, scene preview and information plan redact s
     sources: [{ source_id: "src-1", name: `源 ${secretSummary}`, enabled: true }],
     items: [{ item_id: "item-1", source_id: "src-1", title: `标题 ${secretTitle}`, summary: `摘要 ${secretSummary}` }],
     attention_entries: [{ entry_id: "entry-1", subject_type: "feed_item", subject_id: "item-1", status: "open" }],
-    titleOf: () => `标题 ${secretTitle}`,
   }, PROJECT, { prompt: `整理 ${secretPrompt}`, selected_item_id: "item-1" });
   const planData = feedInformationPlanData(planContext, `整理 ${secretPrompt}`);
   const serializedPlan = JSON.stringify(planContext) + "\n" + planData;

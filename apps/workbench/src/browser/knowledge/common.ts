@@ -54,7 +54,6 @@ export function readerOf(receipt: KnowledgeReadReceipt): string {
   const name = receipt.agent || receipt.actor_id;
   if (receipt.actor_id === LOCAL_PERSON_ACTOR_ID && !receipt.agent) return uiText.text("workbench.common.label");
   if (/^assistant\b/u.test(name)) return uiText.text("workbench.common.assistant");
-  if (/coding/u.test(name)) return "Coding";
   if (receipt.audience === "mcp") return uiText.text("workbench.common.external-ai-clients") + " · " + name;
   return name;
 }

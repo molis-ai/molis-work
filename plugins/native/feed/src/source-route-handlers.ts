@@ -18,7 +18,8 @@ export function createFeedSourceRouteHandlers(options: FeedRouteHandlerPorts): R
       return { status: result.registered ? 201 : 200, body: result };
     },
     "feed.sources.add-account": async ({ request }) => {
-      const result = await options.actions.invoke(feedSourceActions.add_account, { service: request.body.service as AddFeedAccountSourceInput["service"], name: String(request.body.name ?? "") });
+      const result = await options.actions.invoke(feedSourceActions.add_account, { service: request.body.service as AddFeedAccountSourceInput["service"],
+        ...(request.body.integration_id === undefined ? {} : { integration_id: request.body.integration_id as string }), name: String(request.body.name ?? "") });
       return { status: result.registered ? 201 : 200, body: result };
     },
     "feed.sources.update": async ({ params, request }) => {

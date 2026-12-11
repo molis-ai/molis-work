@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -7,17 +8,17 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { LOCALE_COOKIE, MolisWorkLocalHost, ModelProviderStore, recordShippedEnabledConsentAtHome, withConnectorConnections, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { LOCALE_COOKIE, MolisWorkLocalHost, ModelProviderStore, recordProjectEnabledConsentAtHome, withConnectorConnections, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCard } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./coding-session-title.js";
-import { isWorkTitle, WORK_TITLE } from "./work-title.js";
+import { isWorkTitle, WORK_TITLE_ANSWER } from "./work-title.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 
-export type CodingProviderRequest = { system?: string | Array<{ type: string; text?: string }>; messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
+export type CodingProviderRequest = { tools?: Array<{ name: string; description: string }>; system?: string | Array<{ type: string; text?: string }>; messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
 
 /** Real HTTP, catalog, workspace authorization, Agent Host and the installed SDK; only the provider response is controlled. */
 export async function codingProductHost(t: TestContext, respond: (request: CodingProviderRequest, turn: number) => Response | Promise<Response>, options: {
@@ -43,10 +44,10 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   await mkdir(directory);
   const project = await catalog.createProject({ display_name: "Coding product path", actor_id: "web-user" });
   const other = await catalog.createProject({ display_name: "Other material owner", actor_id: "web-user" });
-  for (const row of [project, other]) for (const plugin_id of options.plugins ?? ["coding"]) catalog.addProjectPlugin({ project_id: row.project_id, plugin_id, actor_id: "web-user" });
+  for (const row of [project, other]) for (const plugin_id of options.plugins ?? [builtinPluginUuid("coding")]) catalog.addProjectPlugin({ project_id: row.project_id, plugin_id, actor_id: "web-user" });
   // The person turned these plugins on (Coding and the Git it brings), as the product's own entries record it (决定 70 行为即授权; batch 113
   // P3): their agreement to the services those plugins use only on a stored allow.
-  for (const row of [project, other]) await recordShippedEnabledConsentAtHome(home, row.project_id, catalog.listProjectPlugins(row.project_id));
+  for (const row of [project, other]) await recordProjectEnabledConsentAtHome(home, row.project_id, catalog.listProjectPlugins(row.project_id));
   catalog.close();
   const requests: CodingProviderRequest[] = [];
   // Every Provider request, including Knowledge and invalid JSON; kept in memory, never printed as diagnostics.
@@ -59,7 +60,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       const payload = JSON.parse(body) as CodingProviderRequest;
       // Naming a new Coding session is a separate draft. Keep that response out of the scripted turns of its running task.
       const result = isCodingSessionTitle(JSON.stringify(payload.system ?? "")) ? cogniaModelResponse(CODING_SESSION_TITLE_ANSWER)
-        : isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE)
+        : isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE_ANSWER)
         : options.memoryExtractAside && isMemoryExtract(body) ? cogniaModelResponse(MEMORY_EXTRACT_EMPTY) : await respond(payload, requests.push(payload));
       response.writeHead(result.status, Object.fromEntries(result.headers)); response.end(await result.text());
     } catch (error) { response.writeHead(500).end(error instanceof Error ? error.message : String(error)); }
@@ -92,7 +93,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     return { host, origin, controlToken, release };
   };
   let current = await open(); release = current.release;
-  const call = async <Output>(projectId: string, path: string, body?: unknown, locale?: "en" | "zh", method = body === undefined ? "GET" : "POST"): Promise<{ status: number; body: Output }> => {
+  const call = async <Output>(projectId: string, path: string, body?: unknown, locale?: "en" | "zh" | "ja", method = body === undefined ? "GET" : "POST"): Promise<{ status: number; body: Output }> => {
     const { origin, controlToken } = current;
     const response = await fetch(origin + `/projects/${projectId}` + path, { method, headers: {
       origin, "content-type": "application/json", "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID(),

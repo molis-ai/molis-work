@@ -37,7 +37,14 @@ export function commitDraftMaterial(input: { planTitle?: string; rounds: Readonl
   return joined(true).length > LIMIT ? joined(false) : joined(true);
 }
 
-/** The model's reply as a commit message: without a code fence it may have added anyway. */
-export function commitMessageFrom(text: string): string {
-  return text.trim().replace(/^```[\w-]*\n([\s\S]*?)\n```$/, "$1").trim();
+export const COMMIT_DRAFT_OUTPUT = {
+  name: "coding_commit_message",
+  schema: { type: "object", additionalProperties: false, required: ["title", "bullets"],
+    properties: { title: { type: "string" }, bullets: { type: "array", items: { type: "string" } } } },
+};
+
+export interface CommitMessageDraft { title: string; bullets: string[] }
+
+export function composeCommitMessage({ title, bullets }: CommitMessageDraft): string {
+  return bullets.length ? [title, "", ...bullets.map(bullet => `- ${bullet}`)].join("\n") : title;
 }

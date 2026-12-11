@@ -38,7 +38,7 @@ function rels(entries: readonly { id: string; type: string; target: string }[]):
 }
 
 const run = (text: string, size: number, color: string, bold = false) =>
-  `<a:r><a:rPr${lang()} altLang="en-US" sz="${size}"${bold ? ' b="1"' : ""} dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:rPr><a:t>${esc(text)}</a:t></a:r>`;
+  `<a:r><a:rPr${lang()} sz="${size}"${bold ? ' b="1"' : ""} dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:rPr><a:t>${esc(text)}</a:t></a:r>`;
 
 function slideXml(deck: Deck, index: number): string {
   const slide = deck.slides[index]!;

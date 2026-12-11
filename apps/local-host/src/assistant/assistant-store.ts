@@ -1,3 +1,5 @@
+import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { workReference } from "./assistant-service-shared.js";
 import path from "node:path";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
@@ -283,8 +285,20 @@ export class AssistantStore {
   list(actorId: string, options: { archived?: boolean | "any"; limit?: number; root_taskboard_id?: string } = {}): StoredWork[] {
     const [low, high] = options.archived === "any" ? [0, 1] : options.archived ? [1, 1] : [0, 0];
     return this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND archived BETWEEN ? AND ? AND (? IS NULL OR (json_extract(body,'$.taskboard_id')=? AND json_extract(body,'$.delegated_by') IS NULL)) ORDER BY updated_at DESC LIMIT ?")
-      .all(actorId, low, high, options.root_taskboard_id ?? null, options.root_taskboard_id ?? null, options.limit ?? 50).map(row => readStoredWork(row.body))
+      .all(actorId, low, high, options.root_taskboard_id ?? null, options.root_taskboard_id ?? null, options.limit ?? -1).map(row => readStoredWork(row.body))
       .map(work => work.executor ? work : { ...work, executor: { kind: "assistant" as const } });
+  }
+
+  /** Newest active works first. Tied timestamps have a stable order even if the anchor is archived. */
+  workPage(actorId: string, request: PageRequest): Page<StoredWork> {
+    // §7 C2: the former first-screen size is a page default. Every remaining work has a cursor.
+    const size = pageSize(request.page_size, 50);
+    const cursor = pageCursor(["text", "text"], actorId, ["assistant.works"]);
+    const after = cursor.decode(request.cursor);
+    const seek = after ? " AND (updated_at,work_id) < (?,?)" : "";
+    const rows = this.db.prepare(`SELECT body FROM assistant_works WHERE actor_id=? AND archived=0${seek}
+      ORDER BY updated_at DESC, work_id DESC LIMIT ?`).all(actorId, ...(after ?? []), BigInt(size) + 1n);
+    return finishCursorPage(rows.map(row => readStoredWork(row.body)), size, last => cursor.encode(last.updated_at, last.work_id));
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
@@ -419,13 +433,10 @@ export class AssistantStore {
     this.preferences.set(actorId, key, value);
   }
 
-  /**
-   * Whether any of the person's works changed, or a card of theirs was run or settled, since `at`: a job one of them
-   * started may still be followed only then (it is followed for a bounded time).
-   */
-  activeSince(actorId: string, at: string): boolean {
-    return Boolean(this.db.prepare("SELECT 1 FROM assistant_works WHERE actor_id=? AND updated_at>? LIMIT 1").get(actorId, at)
-      ?? this.db.prepare("SELECT 1 FROM assistant_cards c JOIN assistant_works w ON w.work_id=c.work_id WHERE w.actor_id=? AND json_extract(c.body,'$.updated_at')>? LIMIT 1").get(actorId, at));
+  /** A saved work or delegated part may have jobs on its graph when the Host starts. */
+  hasWorkGraph(actorId: string): boolean {
+    return Boolean(this.db.prepare(`SELECT 1 FROM assistant_works WHERE actor_id=?
+      AND COALESCE(json_extract(body,'$.delegated_by.taskboard_id'),json_extract(body,'$.taskboard_id')) IS NOT NULL LIMIT 1`).get(actorId));
   }
 
   undos(actorId: string, workId: string): StoredUndo[] {

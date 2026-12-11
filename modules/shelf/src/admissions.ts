@@ -25,6 +25,7 @@ import { captureWebsite, websiteFilename, WEBSITE_MIME } from "./website.js";
 
 /** A folder comes in whole, up to the same 32 MB as one file: its copies travel to Shelf in one request. */
 export const SHELF_FOLDER_MAX_BYTES = 32 * 1024 * 1024;
+/** R8: Shelf bounds the file entries materialized and copied in one folder admission. */
 export const SHELF_FOLDER_MAX_ENTRIES = 10_000;
 
 /** Everything that puts a copy on the shelf: a file, a folder, pasted text, a link, the sample, a result used again as material. */

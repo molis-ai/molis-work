@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,7 @@ async function read<T>(response: Response, status = 200): Promise<T> {
 test("IUI-07 IUI-08 IUI-10 IUI-13: Inbox's real mount has one current trusted render and confirms a Feed offer once", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Inbox presents the Feed origin"), other = await f.project("Other project");
   const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
-  for (const plugin of ["feed", "inbox"]) await addProjectPlugin(web, project.project_id, plugin);
+  for (const plugin of ["feed", "inbox"].map(builtinPluginUuid)) await addProjectPlugin(web, project.project_id, plugin);
   const prefix = "/projects/" + project.project_id, endpoint = prefix + "/api/contextual/surface-slot", pages = prefix + "/api/host/plugin-pages";
   const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
   t.after(() => store.close());
@@ -453,7 +454,7 @@ test("S-surface-slots IUI-10: a native Inbox offer with a lost reply cannot exec
 
   const f = await serveHomeRuntime(t), project = await f.project("Inbox lost reply IUI-10");
   const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
-  for (const plugin of ["feed", "inbox"]) await addProjectPlugin(web, project.project_id, plugin);
+  for (const plugin of ["feed", "inbox"].map(builtinPluginUuid)) await addProjectPlugin(web, project.project_id, plugin);
   const prefix = "/projects/" + project.project_id, endpoint = prefix + "/api/contextual/surface-slot", pages = prefix + "/api/host/plugin-pages";
   const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
   t.after(() => store.close());

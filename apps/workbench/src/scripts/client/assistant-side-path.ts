@@ -147,7 +147,7 @@ export const ASSISTANT_SIDE_PATH_PART = String.raw`  /* 还等你处理: everyth
             content.append(detail);
           }
         }
-        if (followUp.enabled) content.append(el("span", "assistant-item-sub", globalThis.t.text(view.schedule_survives_close ? "workbench.assistant-followup.keep-running" : "workbench.assistant-followup.need-running")));
+        if (followUp.enabled) content.append(el("span", "assistant-item-sub", globalThis.t.text(view.schedule_survives_close === undefined ? "workbench.assistant-followup.attaching" : view.schedule_survives_close ? "workbench.assistant-followup.keep-running" : "workbench.assistant-followup.need-running")));
         return row;
       }));
       const done = children.filter((child) => child.state === "completed" || child.taken_back).length;

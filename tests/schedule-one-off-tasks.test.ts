@@ -64,7 +64,7 @@ for (const phase of ["awaiting-input", "awaiting-review"] as const) {
 
 test("RISK-07 a one-off task about a risk runs once at its time, names the risk in its round, then stops and is not woken again", async () => {
   const subjects: unknown[] = [];
-  const h = harness(async input => { subjects.push(input.subject); return { text: "IMPORTANT: no\n没有变化。", important: false }; });
+  const h = harness(async input => { subjects.push(input.subject); return { text: "没有变化。", important: false }; });
   try {
     const at = inAnHour();
     const { task } = await h.actions.invoke(scheduleActions.createTask, { title: "复查风险", instructions: "看看这条风险", repeat: "none", at, subject });
@@ -104,7 +104,7 @@ test("RISK-07 a one-off round that failed is not retried by the reconcile loop: 
 });
 
 test("RISK-07 a one-off task past its time cannot be resumed; given a new time it is on again and due then", async () => {
-  const h = harness(async () => ({ text: "IMPORTANT: no\n好", important: false }));
+  const h = harness(async () => ({ text: "好", important: false }));
   try {
     const at = inAnHour();
     const { task } = await h.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", repeat: "none", at, subject });
@@ -122,7 +122,7 @@ test("RISK-07 a one-off task past its time cannot be resumed; given a new time i
 });
 
 test("RISK-07 editing a one-off task without saying how it repeats keeps it one-off at its time (Schedule's page sends only title, instructions and time)", async () => {
-  const h = harness(async () => ({ text: "IMPORTANT: no\n好", important: false }));
+  const h = harness(async () => ({ text: "好", important: false }));
   try {
     const at = inAnHour();
     const { task } = await h.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", repeat: "none", at, subject });
@@ -137,8 +137,8 @@ test("RISK-07 editing a one-off task without saying how it repeats keeps it one-
 });
 
 test("96-1 editing a task reads that one task by its id, never the list; a repeat left out is kept; another project's id edits nothing", async () => {
-  const here = harness(async () => ({ text: "IMPORTANT: no\n好", important: false }));
-  const there = harness(async () => ({ text: "IMPORTANT: no\n好", important: false }));
+  const here = harness(async () => ({ text: "好", important: false }));
+  const there = harness(async () => ({ text: "好", important: false }));
   try {
     const at = inAnHour();
     const { task: once } = await here.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", repeat: "none", at });
@@ -173,7 +173,11 @@ test("RISK-07 a one-off time is checked as a reminder's: with a time zone, not p
       () => h.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", ...input }),
       (error: { code?: string }) => error.code === "schedule.task_invalid");
     await refused({ repeat: "none" });
-    await refused({ repeat: "none", at: "2099-01-01T09:00:00" });
+    await assert.rejects(
+      () => h.actions.invoke(scheduleActions.createTask, { title: "復習", instructions: "確認", repeat: "none", at: "2099-01-01T09:00:00" }),
+      { code: "schedule.task_invalid", text_key: "schedule.error.time-zone", text_args: { example: "YYYY-MM-DDTHH:mm:ss±HH:mm" } },
+      "the localized example shows where to supply the offset for the target time",
+    );
     await refused({ repeat: "none", at: new Date(Date.now() - 60_000).toISOString() });
     await refused({ repeat: "none", at: new Date(Date.now() + 400 * 86_400_000).toISOString() });
     await refused({});
@@ -188,7 +192,7 @@ test("RISK-07 a one-off time is checked as a reminder's: with a time zone, not p
 // only pausing or deleting stops the round from writing (C-09).
 test("RISK-07 C3 a round whose one-off time moved forward while it ran keeps the paid answer and stays enabled; deleting while running writes nothing (C-09)", async () => {
   const entered = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>();
-  const h = harness(async () => { entered.resolve(); await gate.promise; return { text: "IMPORTANT: no\n本轮付费结果", important: false }; });
+  const h = harness(async () => { entered.resolve(); await gate.promise; return { text: "本轮付费结果", important: false }; });
   try {
     const at = inAnHour();
     const { task } = await h.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", repeat: "none", at, subject });
@@ -206,7 +210,7 @@ test("RISK-07 C3 a round whose one-off time moved forward while it ran keeps the
   } finally { gate.resolve(); h.db.close(); }
 
   const delEntered = Promise.withResolvers<void>(), delGate = Promise.withResolvers<void>();
-  const hDel = harness(async () => { delEntered.resolve(); await delGate.promise; return { text: "IMPORTANT: no\n删除后的迟到结果", important: false }; });
+  const hDel = harness(async () => { delEntered.resolve(); await delGate.promise; return { text: "删除后的迟到结果", important: false }; });
   try {
     const at = inAnHour();
     const { task } = await hDel.actions.invoke(scheduleActions.createTask, { title: "将删除", instructions: "看", repeat: "none", at, subject });
@@ -238,7 +242,7 @@ test("RISK-07 tasks.list with a subject lists only that object's tasks, whole; w
 
 test("RISK-07 the reader's round carries the task's object; a task without one carries none", async () => {
   const asked: Array<{ role_id: string; title: string; task: string }> = [];
-  const agents = { run: async (request: { role_id: string; title: string; task: string }) => { asked.push(request); return { phase: "completed", text: "IMPORTANT: no\n没有变化。" }; } };
+  const agents = { run: async (request: { role_id: string; title: string; task: string }) => { asked.push(request); return { phase: "completed" as const, text: "没有变化。" }; } };
   const runner = scheduledTaskRunner(agents as never);
   const h = harness(input => runner.run(input as never));
   try {

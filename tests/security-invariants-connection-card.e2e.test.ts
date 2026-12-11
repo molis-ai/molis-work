@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // SECURITY-INVARIANTS S-plugin-connection-card, the shell's half (specs/assistant-service-connections/spec.md §13.5, C3): the connection
 // card a plugin page asks for is drawn by the workbench outside the page's frame, and writes only on the person's own, deliberate press.
 // What the page can do to it (send made-up messages, move it, half show it, press for the person, go away) writes nothing; what it hears
@@ -61,7 +62,7 @@ async function open(t: TestContext) {
   const { projectId, homeDirectory } = browser;
   assert.ok(projectId);
   const client = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
-  await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: "feed", expected_revision: await projectPluginRevision(client, projectId) });
+  await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(client, projectId) });
   const api = `/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const source = (await client.post<{ source: { source_id: string } }>(api + "/sources/accounts", { service: "github", name: "Card source" })).source.source_id;
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
@@ -466,8 +467,8 @@ async function smallestWindowCard(t: TestContext, forge = false) {
     };
     requestAnimationFrame(each);
   })()`);
-  await browser.waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=images]')");
-  await browser.click('[data-plugin-strip] [data-plugin-id="images"]');
+  await browser.waitFor("document.querySelector('[data-plugin-strip] [data-work-surface-open=images]')");
+  await browser.click('[data-plugin-strip] [data-work-surface-open="images"]');
   await waitFor("document.querySelector('[data-images-new]')");
   await click('[data-images-new]');
   await click(IMAGES_SERVICES);

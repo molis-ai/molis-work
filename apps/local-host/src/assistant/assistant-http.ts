@@ -392,8 +392,7 @@ export const assistantPanelActions = {
     async (entry, { body }, caller) => {
       // Read first, kept only if the page and the person's grant are still current (the platform's attachment write runs `beforeEffect` last).
       const control = assistantPermissionCaller(caller, entry.page);
-      return { material: await of(entry).service.materialAccess.readAttachment({ name: String(body.name ?? ""), data: String(body.data ?? ""),
-        ...(typeof body.room === "number" && Number.isFinite(body.room) ? { room: body.room } : {}) },
+      return { material: await of(entry).service.materialAccess.readAttachment({ name: String(body.name ?? ""), data: String(body.data ?? "") },
         { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: control.beforeEffect }) };
     }),
   notices: panel("notices", "local_write", "记下通知已看或略过", ofPanel, (entry, { body }) => ({ settled: of(entry).service.notices.settleNotices(
@@ -536,7 +535,11 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       }
       const thread = await handleThreadHttp(parts, method, url, body, ports);
       if (thread) return thread;
-      if (method === "GET" && parts.length === 1 && parts[0] === "works") return { status: 200, body: { works: await service.list() } };
+      if (method === "GET" && parts.length === 1 && parts[0] === "works") {
+        const size = url.searchParams.get("page_size");
+        const page = await service.workPage({ cursor: url.searchParams.get("cursor"), ...(size !== null ? { page_size: Number(size) } : {}) });
+        return { status: 200, body: page };
+      }
       // The works that relate to one object here: for that object's own page ("belongs to …", continue it).
       if (method === "GET" && parts.length === 1 && parts[0] === "related") {
         const kind = url.searchParams.get("kind") ?? "", id = url.searchParams.get("id") ?? "";
@@ -616,6 +619,10 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       if (parts[0] !== "works" || !parts[1]) return null;
       const workId = parts[1];
       if (method === "GET" && parts.length === 2) return { status: 200, body: await service.read(workId) };
+      if (method === "GET" && parts.length === 3 && parts[2] === "objects") {
+        const size = url.searchParams.get("page_size");
+        return { status: 200, body: await service.objects(workId, { cursor: url.searchParams.get("cursor"), ...(size === null ? {} : { page_size: Number(size) }) }) };
+      }
       // The earlier rounds of a work, a page at a time before the round named (`AssistantWorkView.earlier_rounds`).
       if (method === "GET" && parts.length === 3 && parts[2] === "rounds") return { status: 200, body: await service.rounds(workId, url.searchParams.get("before") ?? "") };
       if (method === "GET" && parts.length === 3 && parts[2] === "sdk-subtasks") return { status: 200, body: { children: await service.sdkSubtasks.list(workId) } };
@@ -629,7 +636,10 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         return { status: 200, body: await service.checkSubtaskRequest(workId, parts[4]!) };
       }
       if (method === "GET" && parts.length === 3 && parts[2] === "recovery") return { status: 200, body: await service.recovery(workId) };
-      if (method === "GET" && parts.length === 3 && parts[2] === "surroundings") return { status: 200, body: await surroundings(workId) };
+      if (method === "GET" && parts.length === 3 && parts[2] === "surroundings") {
+        const size = url.searchParams.get("page_size");
+        return { status: 200, body: await surroundings(workId, { cursor: url.searchParams.get("cursor"), ...(size === null ? {} : { page_size: Number(size) }) }) };
+      }
       if (method === "GET" && parts.length === 4 && parts[2] === "materials") return { status: 200, body: { material: await service.materialAccess.material(workId, parts[3]!) } };
       if (method === "GET" && parts.length === 5 && parts[2] === "materials" && parts[4] === "image") return { status: 200, body: { image: await service.materialAccess.materialImage(workId, parts[3]!) } };
       if (method === "GET" && parts.length === 5 && parts[2] === "materials" && parts[4] === "original") {

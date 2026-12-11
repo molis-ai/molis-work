@@ -8,6 +8,8 @@ import { memoryErrors } from "./errors.js";
 export function defaultPrefs(scope: MemoryScope, preset: "reviewed" | "assisted" = "assisted"): MemoryPrefs {
   return {
     enabled: true, task_recall: true, form: true, auto: preset === "assisted", learn_from_work: true, learn_from_ui: true,
+    // R8 product preset (F1/Q4): preserve automatic duplicate merging until the person chooses review.
+    auto_merge: true,
     consumers: { assistant: true, agent: true, ui: true, plugin: true, mcp: scope === "project" },
     plugins: {}, class_restrictions: [],
   };
@@ -38,7 +40,7 @@ export function completePrefs(scope: MemoryScope, ...layers: Array<Partial<Memor
       if (!isMemoryClassRestrictions(layer.class_restrictions)) throw memoryErrors.invalid("记忆分类限制含未知字段、取值或重复选择条件");
       out.class_restrictions = structuredClone(layer.class_restrictions);
     }
-    for (const key of ["enabled", "task_recall", "form", "auto", "learn_from_work", "learn_from_ui"] as const) if (typeof layer[key] === "boolean") out[key] = layer[key]!;
+    for (const key of ["enabled", "task_recall", "form", "auto", "auto_merge", "learn_from_work", "learn_from_ui"] as const) if (typeof layer[key] === "boolean") out[key] = layer[key]!;
     if (layer.consumers && typeof layer.consumers === "object") for (const consumer of MEMORY_CONSUMERS)
       if (typeof layer.consumers[consumer] === "boolean") out.consumers[consumer] = layer.consumers[consumer];
     if (layer.plugins && typeof layer.plugins === "object") for (const [pluginId, rule] of Object.entries(layer.plugins)) {

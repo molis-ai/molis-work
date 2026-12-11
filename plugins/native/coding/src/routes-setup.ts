@@ -1,13 +1,14 @@
 import { codingArtifacts, CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
-import { symbolsIn, workspaceFileIndex, workspaceFileReader } from "./mentions.js";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { workspaceFileIndex, workspaceFileReader } from "./mentions.js";
 import { withRound } from "./rounds.js";
 import { parseCodingPlan } from "./plan-content.js";
 import { confirmedPlan, planFromRun, planMaterial, planReference, portableCodingPlan } from "./plans.js";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { bodyOf, savedActions } from "./route-selections.js";
 import { codingActions, codingActionControl } from "./route-entry.js";
-import { text } from "./run-inputs.js";
+import { filled, text } from "./run-inputs.js";
 import { libraryRuntime, limitsCharacters, runtimeDirectory } from "./runtime-choice.js";
 import { projectFolders } from "./project-folders.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -166,15 +167,12 @@ const ROUTES: RouteMaker[] = [
   },
   // The definitions in one file a person can name as "@path#name", read through the same read-only action.
   (a) => {
-    const { context, route } = a;
+    const { route } = a;
     return route("coding.symbols", async (request, api, execution) => {
       selected(a, request, execution);
-      const workspaceId = text(request.query?.workspace_id, "coding.field.workspace", 200), path = text(request.query?.path, "coding.field.file", 1000);
-      const workspaces = await projectFolders(api!);
-      if (!workspaces.some(entry => entry.workspace_id === workspaceId && entry.realpath_verified)) throw codingFailure("coding.server.authorize-workspace");
-      if (path.split("/").includes("..")) throw codingFailure("coding.server.file-path");
-      const file = await workspaceFileReader(context)({ workspace_id: workspaceId, path: path.split("/").filter(Boolean), kind: "text" });
-      return { path, symbols: file.outcome === "text" ? symbolsIn(path, file.text) : [], ...(file.outcome === "text" ? {} : { unreadable: file.outcome }) };
+      const workspaceId = filled(request.query?.workspace_id, "coding.field.workspace");
+      const path = filled(request.query?.path, "coding.field.file", true);
+      return api.invoke(workspaceReadActions.symbols, { workspace_id: workspaceId, path: path.split("/") });
     });
   },
 ];

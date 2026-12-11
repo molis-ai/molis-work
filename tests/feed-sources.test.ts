@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
@@ -15,7 +16,7 @@ const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_I
 import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, recordShippedEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -605,13 +606,13 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
   let databasePath!: string;
   const projectId = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
     const created = await catalog.createProject({ display_name: "来源", actor_id: "test" });
-    if (!catalog.listProjectPlugins(created.project_id).includes("feed")) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "feed", actor_id: "test" });
+    if (!catalog.listProjectPlugins(created.project_id).includes(builtinPluginUuid("feed"))) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
     databasePath = catalog.getProject(created.project_id).database_path;
     const seeded = new LocalProjectDatabase(databasePath);
     try { gmailSource(seeded.db, created.project_id); } finally { seeded.close(); }
     return created.project_id;
   });
-  await recordShippedEnabledConsentAtHome(home, projectId, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(home, projectId, ["feed", "inbox"].map(builtinPluginUuid));
   const prefix = `/projects/${encodeURIComponent(projectId)}`;
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -721,7 +722,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     };
     assert.equal(feed.connector_auth.github.bound, true);
     // Feed's own stage reads the instance vocabulary (S-97); the page carries that owner result.
-    assert.ok(((await (await fetch(`${origin}${prefix}/api/board`)).json()) as { stage_data: { feed: { source_catalog: unknown[] } } }).stage_data.feed.source_catalog.length > 0);
+    assert.ok(((await (await fetch(`${origin}${prefix}/api/board`)).json()) as { stage_data: { feed: { source_catalog: unknown[] } } }).stage_data[builtinPluginUuid("feed")].source_catalog.length > 0);
     assert.equal(feed.sources.some((source) => source.kind === "github"), false, "a connection alone adds no Feed source");
     assert.equal(JSON.stringify(feed).includes("github-test-token-12345"), false);
 

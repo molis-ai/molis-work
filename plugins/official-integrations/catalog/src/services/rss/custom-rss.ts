@@ -5,6 +5,7 @@
  * store them in plaintext; Activity / Run ledgers must not.
  */
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 
 export const CUSTOM_RSS_DEFINITION_ID = "custom-rss";
@@ -19,16 +20,6 @@ export const CUSTOM_RSS_MAX_URL_LENGTH = 2048;
 
 const IPV4_LITERAL = /^(?:\d{1,3}\.){3}\d{1,3}$/u;
 const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
-const BLOCKED_SUFFIXES = Object.freeze([
-  ".local",
-  ".internal",
-  ".localhost",
-  ".lan",
-  ".home",
-  ".corp",
-  ".onion",
-  ".arpa",
-]);
 
 /**
  * The fetch form of a custom feed address: C-04 (SSRF) normalisation of the outgoing copy only (no fragment, no default port,
@@ -90,14 +81,7 @@ export function isDisallowedResolvedAddress(address: string): boolean {
 }
 
 function isPublicDnsHostname(hostname: string): boolean {
-  if (!hostname || hostname === "localhost" || hostname.includes(":")) {
-    return false;
-  }
-  if (IPV4_LITERAL.test(hostname)) return false;
-  if (hostname === "metadata.google.internal") return false;
-  if (BLOCKED_SUFFIXES.some((suffix) => hostname.endsWith(suffix))) {
-    return false;
-  }
+  if (isLocalOnlyHostname(hostname) || IPV4_LITERAL.test(hostname)) return false;
   const labels = hostname.split(".");
   if (labels.length < 2) return false;
   return labels.every((label) => DNS_LABEL.test(label));

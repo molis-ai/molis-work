@@ -9,6 +9,13 @@ import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-k
 import { createImDomain, ImError, type ImSession, type ImEvents, type ImIdentity } from "../modules/local-collab/src/im/index.js";
 import type { ImMember, ImMessagePage, ImMessage, ImRoom, ImSearchPage, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 
+test("a discussion message retains all distinct object references in their supplied order", async () => {
+  const { messageSubjects } = await import("../modules/local-collab/src/im/subjects.js");
+  const subjects = Array.from({ length: 19 }, (_, i) => ({ kind: "note", id: String(i) }));
+  assert.deepEqual(messageSubjects([...subjects, subjects[0]]), subjects);
+  assert.throws(() => messageSubjects([...subjects, { kind: "note" }]), { code: "im.invalid_subjects" });
+});
+
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "molis-im-domain-"));
   let db: SqliteDatabase, domain: ReturnType<typeof createImDomain>, server: http.Server, origin = "";

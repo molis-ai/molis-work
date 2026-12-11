@@ -300,8 +300,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
           if (question.pending_revision === undefined) throw new Error("旧问题缺少精确版本，不能提交答案");
           const original = await this.#runtime.readPendingQuestion!(run, question.pending_id, question.pending_revision);
           return original === null ? null : { ...original, sequence: question.sequence };
-        } catch (error) {
-          return { ...question, answerable: false, unavailable_reason: error instanceof Error ? error.message : "原问题暂时不可读取" };
+        } catch {
+          return { ...question, answerable: false, unavailable_code: "unreadable" as const };
         }
       }))).filter((question): question is AgentPendingQuestion => question !== null);
     }

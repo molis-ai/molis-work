@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -432,7 +433,7 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   assert.deepEqual([...reached!], [records[0]!.entry_key]);
   const ui = new UiHost(); ui.register(ownedInboxUiContribution);
   const render = (value: typeof data) => ui.render({ contribution_id: INBOX_UI_CONTRIBUTION_ID, surface: "workbench", model: {
-    route_prefix: "/projects/owner-stage", shown_plugins: ["inbox"], data: value, primitives,
+    route_prefix: "/projects/owner-stage", shown_plugins: [builtinPluginUuid("inbox")], data: value, primitives,
   } });
   const html = render(data);
   assert.match(html, /Readable owner item/); assert.match(html, /原消息内容已不可用/); assert.match(html, /原来源已不可用/); assert.match(html, /原目标已不可用/);

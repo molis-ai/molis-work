@@ -13,7 +13,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 /** Only the catalog and project guidance participate in the inspectable tenant transport. */
 export async function createTeamSync(input: {
-  home: string; space: StorageSpace; teamId: string; endpoint: string; lease: PersonalAccountLease;
+  home: string; space: StorageSpace; teamId: string; endpoint: string; localOrigin?: string; lease: PersonalAccountLease;
   check(): void; readOnly(): void; revoke(reason: TeamRevocationCode): void | Promise<void>;
   withCatalog: LocalWebCatalogRunner; readCatalog?: SyncCatalogReader; lifecycleService?: ProjectDeletionService;
 }): Promise<LocalPersonalSync> {
@@ -42,7 +42,7 @@ export async function createTeamSync(input: {
     check();
   }
   service = new LocalPersonalSync({
-    home, spaceId: space.spaceId, endpoint, registrations,
+    home, spaceId: space.spaceId, endpoint, localOrigin: input.localOrigin, registrations,
     subscribeChanges: (signal, notify) => watchTeamHints({ endpoint, teamId, lease: { ...lease, assertCurrent: check } }, signal, notify),
     authority: { ...lease, assertCurrent: check, team: { id: teamId, readOnly: input.readOnly, revoke(reason) {
       if (revoked) return;

@@ -10,7 +10,6 @@ import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
 import { homeOfferActions, type HomeActionOffers } from "../apps/local-host/dist/home-offer-actions.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -30,7 +29,7 @@ test("Feed item commands are directory actions: Home prepares and runs them, the
   const first = ingest("one", "客户反馈导出失败"), second = ingest("two", "周报已生成"), third = ingest("three", "需要跟进的合同");
   seed.close();
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...HOME_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, "context-ledger:write"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...HOME_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions, "context-ledger:write"] };
   const client = host.actionClient(reference);
   const actions = bindActionClient(client, () => caller);
   const prepare = async (itemId: string, context = caller) => await client.invoke(context, homeOfferActions.offers, { subject: { kind: "feed_item", id: itemId }, request_id: "req-" + itemId }) as HomeActionOffers;

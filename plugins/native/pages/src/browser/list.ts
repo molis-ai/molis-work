@@ -54,7 +54,7 @@ const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   mark.innerHTML = ICON("note");
   const title = document.createElement("strong");
   title.title = record.title;
-  title.textContent = record.title;
+  title.textContent = record.title || uiText.text("pages.doc.untitled");
   leading.append(mark, title);
   const meta = make("span", "plugin-stage-meta");
   meta.textContent = formatDirectoryDate(record.updated_at, uiText);
@@ -347,7 +347,7 @@ const paintList = (page: PagesPage) => {
     if (starred.length) rowsEl.append(renderFold(page, "starred", uiText.text("pages.star.add"), starred, !closed.has("starred")));
     page.folders.forEach((folder) => {
       const items = shown.filter((record) => record.folder_id === folder.id);
-      rowsEl.append(renderFold(page, folder.id, folder.title, items, !closed.has(folder.id), folderActions(page, folder)));
+      rowsEl.append(renderFold(page, folder.id, folder.title || uiText.text("pages.folder.untitled"), items, !closed.has(folder.id), folderActions(page, folder)));
     });
     const unfiled = shown.filter((record) => !record.folder_id);
     if (unfiled.length) rowsEl.append(renderFold(page, "", uiText.text("pages.folder.unfiled"), unfiled, !closed.has("")));

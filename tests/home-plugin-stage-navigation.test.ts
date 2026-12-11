@@ -64,7 +64,7 @@ const packageSurface = (html: string, pluginId: string) => stagesOf(html).find(s
 /** The switcher's entry a project page draws for a package (its button in the tile), or none. */
 const entryOf = (html: string, pluginId: string) => {
   const surface = packageSurface(html, pluginId);
-  return surface ? new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-plugin-id="${escaped(surface)}"[^>]*>.*?</button>`, "s").exec(html)?.[0] : undefined;
+  return surface ? new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-work-surface-open="${escaped(surface)}"[^>]*>.*?</button>`, "s").exec(html)?.[0] : undefined;
 };
 /** The switcher group its tile is in. */
 const groupOf = (html: string, pluginId: string) => new RegExp(`data-plugin-tile="${escaped(pluginId)}"(?: data-rail-group="([^"]+)")?`, "u").exec(html)?.[1];
@@ -162,7 +162,7 @@ test("RAC-2623 a package that did not come back stays on the tool bar, and its p
     assert.ok(!opened.text.includes('"mode":"code"'), "and is not the package's page");
     assert.deepEqual(stagesOf(project.text), [], "no stage is drawn for it in the project");
     assert.ok(directoryEntry(project.text, surface), "it is still in the switcher, under the surface it ran at");
-    assert.match(project.text, new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-plugin-id="${escaped(surface)}"`, "u"), "with its button");
+    assert.match(project.text, new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-work-surface-open="${escaped(surface)}"`, "u"), "with its button");
     assert.match(project.text, reason, "the project's placeholder says why");
     // The placeholder marks it as not started, so the switcher and the Dock draw the amber point for it (07-1 S4b), as the Home's did.
     const at = `data-work-surface="${escaped(surface)}"`, mark = "data-project-plugin-unavailable";

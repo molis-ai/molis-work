@@ -93,6 +93,32 @@ test("ASC-56 服务分页时取完每一页，不设条数上限；没说还有�
   }), (error: { code?: string }) => error.code === "agent.model_list.rate_limited");
 });
 
+test("a slow provider list arrives intact, and a separate caller can cancel its own read", async t => {
+  const elapsed = new AbortController(), person = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => elapsed.signal);
+  let arrived = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const server = createServer(async (_request, response) => {
+    arrived.resolve();
+    await release.promise;
+    response.end(JSON.stringify({ data: [{ id: "late-model" }] }));
+  });
+  const base_url = await listen(server);
+  t.after(() => { release.resolve(); server.closeAllConnections(); server.close(); });
+  const input = { base_url, api_format: "openai-chat-completions" as const, api_key: "" };
+  const late = listProviderModels(input);
+  await arrived.promise;
+  arrived = Promise.withResolvers<void>();
+  const cancelled = listProviderModels(input, { signal: person.signal });
+  await arrived.promise;
+  const refused = assert.rejects(cancelled, { name: "AbortError" });
+  person.abort();
+  await refused;
+  elapsed.abort();
+  release.resolve();
+  assert.deepEqual((await late).map(model => model.model_id), ["late-model"]);
+});
+
 test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已存密钥去它绑定的地址或本人在表单上改的地址，别处在用就拒；什么都不写", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "molis-model-list-"));
   const controlToken = "model-list-control-token-0123456789abcdef";

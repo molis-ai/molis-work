@@ -1,3 +1,4 @@
+import { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -26,7 +27,6 @@ export interface HomeSqliteOpenOptions {
   readonly defensive?: boolean;
 }
 
-const DEFAULT_BUSY_TIMEOUT_MS = 5000;
 
 export function openHomeSqliteDatabase(
   homeDirectory: string,
@@ -36,7 +36,7 @@ export function openHomeSqliteDatabase(
 ): DatabaseSync {
   const dbPath = homeSqlitePath(homeDirectory, storeName);
   mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
-  const busyTimeoutMs = Math.max(0, Math.trunc(options.busyTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS));
+  const busyTimeoutMs = Math.max(0, Math.trunc(options.busyTimeoutMs ?? SQLITE_BUSY_TIMEOUT_MS));
   const db = new DatabaseSync(dbPath);
   try {
     if (options.defensive !== false) {

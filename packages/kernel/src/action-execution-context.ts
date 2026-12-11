@@ -97,6 +97,7 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
     });
   };
   return { ...context, retain_background_authority: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),
+    ...(context.plugin_round_report ? { query_only: true as const } : {}),
     ...(parent ? { parent_action: parent } : {}),
     ...effectGuard(context, reference, permissions, assertCurrent, effect),
     retainAuthority: (references, options) => retain(references, false, [], options?.audience), retainBackgroundAuthority: additionalPermissions => retain([reference], true, additionalPermissions) };

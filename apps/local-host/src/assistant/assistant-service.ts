@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkView, listWorkViews } from "./assistant-work-view.js";
@@ -58,7 +59,6 @@ export type { AssistantServicePorts, AssistantCaller } from "./assistant-service
 export { holdingRule } from "./assistant-notices.js";
 export { spokenTurns, stopInWords, presentActivity, TOOL_ACTIVITY_VERBS } from "./assistant-present.js";
 /** Recall words: the platform memory's own (Chinese two-character pieces and Latin words). */
-export { recallKeywords } from "@molis-ai/molis-work-service-memory";
 export { sameLocalTimeLater } from "./assistant-followups.js";
 
 function checkContext(value: unknown): AssistantContextSnapshot | null {
@@ -134,9 +134,9 @@ export class AssistantService {
       rules: () => store.rules(actorId), setRules: rules => store.setRules(actorId, rules), pages: () => ports.pages(),
       host: () => ports.host(), state: (host, work) => this.reads.stateFor(host, work), executorGone: work => this.reads.executorGone(work), schedule: () => this.notices.schedule(),
       send: (work, words, request_id, stillCurrent) => this.hostStarted(() => this.send({ work_id: work.work_id, text: say.text(words), request_id }, {}, "host", stillCurrent)) });
-    this.delegations = new AssistantDelegations({ store, actorId, subtaskReports: { kick: id => this.subtaskReports.kick(id), attach: () => this.subtaskReports.attach() }, stepGate: this.continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
+    this.delegations = new AssistantDelegations({ store, actorId, subtaskReports: { read: (...args) => this.subtaskReports.read(...args), kick: id => this.subtaskReports.kick(id), attach: () => this.subtaskReports.attach() }, stepGate: this.continuations.stepGate, host: () => ports.host(), ...(ports.characters ? { characters: project => ports.characters!(project) } : {}),
       stateOf: (host, work) => this.reads.stateFor(host, work), latestRun: (host, work) => this.reads.latestRun(host, work), chooseCharacter: (work, choice, assertCurrent) => this.chooseCharacter(work, choice, assertCurrent),
-      lastReply: async work => [...((await this.reads.assistantPart(work)).rounds.at(-1)?.turns ?? [])].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text?.trim(),
+      lastReply: async work => [...((await this.reads.assistantPart(work)).rounds.at(-1)?.turns ?? [])].reverse().find(turn => turn.kind === "assistant" && turn.text?.trim())?.text,
       read: workId => this.read(workId),
       lineEvents: async work => lineEventsFor(await (await ports.authority(work)).actions?.(RUNTIME)),
       // As the work itself: its own authority (an action the person switched off for the Assistant is refused here too) and its session.
@@ -175,20 +175,27 @@ export class AssistantService {
       },
       start: (work, text) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true })),
       followed: async projectId => new Set((await Promise.all(
-        store.list(actorId, { limit: Number.MAX_SAFE_INTEGER })
+        store.list(actorId)
           .filter(work => workPartition(work) === projectId)
           .map(work => this.jobs.followedJobIds(work)),
       )).flat()),
     });
   }
 
-  list(): Promise<AssistantWork[]> { return listWorkViews(this.store, this.ports, this.actorId, this.reads, this.notices); }
+  list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId), this.ports, this.reads, this.notices); }
+
+  async workPage(request: PageRequest): Promise<Page<AssistantWork>> {
+    const page = this.store.workPage(this.actorId, request);
+    return { items: await listWorkViews(page.items, this.ports, this.reads, this.notices), next_cursor: page.next_cursor };
+  }
 
   /** The same business owner, without reading a Run, an executor or conversation contents. */
   memorySessionBinding(workId: string): { session_id: string | null; project_ref: LocalHostProjectReference; archived: boolean } {
     const work = this.store.get(this.actorId, workId);
     return { session_id: work.session_id, project_ref: { ...workReference(work) }, archived: work.archived };
   }
+
+  objects(workId: string, request: PageRequest) { return this.reads.workObjectPage(this.store.get(this.actorId, workId), request); }
 
   read(workId: string): Promise<AssistantWorkView> {
     return readWorkView(workId, this.store, this.ports, this.actorId, { reads: this.reads, dispatcher: this.dispatcher, continuations: this.continuations,
@@ -304,7 +311,7 @@ export class AssistantService {
       if (materials.some(item => item.reference)) materials = await this.materials.readReferences(work, materials, caller.reply_locale ?? this.ports.lastLocale?.());
       const methods = await this.materials.chosenMethods(work, materials);
       if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, this.store.rounds(work.work_id), (await this.ports.host()).adapter(RUNTIME)));
-      assertRoleMaterials(methods.chosen);
+      assertRoleMaterials(methods.chosen, this.store.preferences.budgets(this.actorId).untrustedChars);
       await caller.beforeStart?.();
       assertSendCurrent(stillCurrent);
       assertInput();
@@ -348,7 +355,9 @@ export class AssistantService {
   async control(workId: string, control: AssistantControl, caller?: AgentActionReviewControl): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     if (control.subtask) return this.workSubtasks.stop(workId, control, caller);
-    if (control?.kind === "withdraw") {
+    if (control?.kind === "stop-following") {
+      await this.jobs.stopFollowing(work, control.node_id, caller);
+    } else if (control?.kind === "withdraw") {
       await withdrawInput(work, this.store.rounds(work.work_id), control, { executor: () => this.dispatcher.executorOf(work), runtime: async () => inputsOf((await this.ports.host()).adapter(RUNTIME)),
         beforeWithdraw: (session_id, input_id) => { const source = memoryInputSource({ actor_id: this.actorId, session_id, input_id, kind: "supplement" }); for (const cancel of this.memorySourceWithdrawals) cancel(source.event_id); } });
     } else await controlAssistantWork(work, control, this.controlPorts(), caller);

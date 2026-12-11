@@ -32,9 +32,9 @@ function refusedBeforeMaking(response: ServerResponse, homeDirectory: string | u
 }
 
 /** Who takes a code folder is what Manifests declare; each is called with its own declared action's permissions only (batch12-design §7.7 C1). */
-function takePorts(ports: OnboardingHttpPorts, localHost: MolisWorkLocalHost) {
+function takePorts(ports: OnboardingHttpPorts, localHost: MolisWorkLocalHost, home: string) {
   return {
-    takers: (kind: OnboardingMaterialKind) => onboardingTakers(kind),
+    takers: (kind: OnboardingMaterialKind) => onboardingTakers(kind, { home }),
     take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal) => {
       const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
       return bindLocalWebAction(localHost, molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), definition, signal ? { signal } : {});
@@ -55,7 +55,7 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
     }, sessions: async (home, projectId, signal) => {
       const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
       return bindLocalWebProjectAiActions(localHost, molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION], { signal });
-    }, consent: (_home, projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled), ...takePorts(ports, localHost) }, localHost)(request, response, url, homeDirectory ?? resolveConfiguredHome())) return true;
+    }, consent: (_home, projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled), ...takePorts(ports, localHost, homeDirectory ?? resolveConfiguredHome()) }, localHost)(request, response, url, homeDirectory ?? resolveConfiguredHome())) return true;
     if (request.method === "GET" && url.pathname === "/api/onboarding/status") {
       sendJson(response, 200, molisWorkOnboardingStatus(homeDirectory, projectCount));
       return true;

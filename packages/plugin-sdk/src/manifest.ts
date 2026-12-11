@@ -14,7 +14,6 @@ import { inspectContentPlugin } from "./content-plugin.js";
 import { quoted, refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations } from "./skill-declarations.js";
 import { validateSettingsDeclaration } from "./settings-declaration.js";
-import { validateAdoptsDeclaration } from "./adopts-declaration.js";
 import { isRecord } from "./json-value.js";
 import { artifactDeclarationProblems } from "./artifact-declarations.js";
 import { backgroundDeclarationProblems } from "./background-declarations.js";
@@ -46,7 +45,7 @@ const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const PERMISSION_ENTRY_KEYS: ReadonlySet<string> = new Set(["permission", "reason", "reason_text", "origins"]);
 // Adding or removing a contract field must also update the wire validator.
 const MANIFEST_FIELDS = {
-  action_scenes: true, actions: true, adopts: true, agent: true, artifacts: true, attention: true, background: true,
+  action_scenes: true, actions: true, agent: true, artifacts: true, attention: true, background: true,
   badges: true, blueprint: true, capabilities: true, connection_services: true, connections: true, databases: true,
   dependencies: true, entrypoints: true, events: true, file_handlers: true, home: true, image_generation: true,
   integrations: true, kind: true, limits: true, local_access: true, local_tools: true, mainline: true, market: true,
@@ -263,7 +262,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...subjectContextProblems(parsed));
   problems.push(...localeDeclarationProblems(parsed));
   problems.push(...uiHelpDeclarationProblems(parsed));
-  problems.push(...validateSettingsDeclaration(parsed), ...blueprintDeclarationProblems(parsed, ui), ...validateAdoptsDeclaration(parsed));
+  problems.push(...validateSettingsDeclaration(parsed), ...blueprintDeclarationProblems(parsed, ui));
   problems.push(...inspectRouteDeclarations(parsed));
   problems.push(...inspectRequirementDeclarations(parsed));
   problems.push(...inspectPortPermissions(parsed));

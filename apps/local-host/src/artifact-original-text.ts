@@ -1,12 +1,10 @@
 import type { ImportedDocumentWarning } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { materialTypeOf, type MaterialExtraction, type MaterialExtractionOptions } from "@molis-ai/molis-work-contracts/services/materials";
+import { materialFormatOf, type MaterialExtraction, type MaterialExtractionOptions } from "@molis-ai/molis-work-contracts/services/materials";
 import { extractMaterial } from "./material-extraction.js";
 import { extractHomeMaterial } from "./material-home.js";
 import { isMaterialFailure } from "./material-text.js";
 import { runMaterialWorker } from "./material-worker.js";
 
-/** What officeparser reads, by extension (the worker is told the type; it never sniffs a PDF or anything else). */
-const OFFICE: Record<string, string> = { docx: "docx", pptx: "pptx", xlsx: "xlsx", odt: "odt", ods: "ods", odp: "odp", rtf: "rtf", epub: "epub" };
 /** The import waits for the text (user 2026-10-19: during import, with a time limit); past it the original is kept without text. */
 const LIMIT_MS = { office: 60_000, pdf: 60_000, image: 60_000, scan: 120_000 };
 
@@ -37,7 +35,7 @@ function nativeFailure(error: unknown): OriginalText {
  */
 export async function readOriginalText(file: { filename: string; bytes: Buffer }, options: OriginalTextOptions = {}): Promise<OriginalText> {
   const { signal } = options;
-  const extension = file.filename.toLowerCase().match(/\.([a-z0-9]+)$/u)?.[1] ?? "", type = materialTypeOf(file.filename);
+  const format = materialFormatOf(file.filename), type = format?.extractor;
   const source = { file_name: file.filename, bytes: file.bytes };
   const within = (timeoutMs: number) => ({ ...(signal ? { signal } : {}), timeoutMs });
   const native = async (options: MaterialExtractionOptions, empty: string): Promise<OriginalText> => {
@@ -47,8 +45,8 @@ export async function readOriginalText(file: { filename: string; bytes: Buffer }
     return read.text.trim() ? { text: read.text, warnings: [{ key: "workbench.import.warning-ocr-text" }] } : nameOnly(empty);
   };
   try {
-    if (OFFICE[extension]) {
-      const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type: OFFICE[extension] }, within(LIMIT_MS.office), "文档");
+    if (format?.office) {
+      const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type: format.office }, within(LIMIT_MS.office), "文档");
       return read.text ? { text: read.text, warnings: [] } : nameOnly("workbench.import.warning-empty-document");
     }
     if (type === "image") return await native(within(LIMIT_MS.image), "workbench.import.warning-empty-image");

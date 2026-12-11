@@ -41,7 +41,7 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
       try { material = await ports.readMaterial(input.subject.id, caller); }
       catch (error) { caller.signal?.throwIfAborted(); if (error instanceof ActionError) return null; throw error; }
       return { request_id: `inbox-pages:${createHash("sha256").update(JSON.stringify([input.request_id, input.subject.id])).digest("hex")}`,
-        entry_keys: [material.entry_id], title: "材料整理",
+        entry_keys: [material.entry_id], title: "",
         instructions: "围绕所选材料整理一份简洁的综合工作稿，区分事实、作者自述、推断和待核查。每个主要结论标明材料编号，不把多条材料的差异抹平成共识。正文不重复标题。" };
     },
     pagesResults: async (caller: ActionCallContext) => (await ports.generations(caller))
@@ -49,7 +49,7 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
     generatePages: async (input: InboxPagesInput, caller: ActionExecutionContext) => {
       const entryKeys = [...new Set(input.entry_keys)].sort();
       const instructions = input.instructions.trim(), title = input.title.trim();
-      if (!instructions || !title) throw inboxErrors.invalid("请填写标题和处理要求");
+      if (!instructions) throw inboxErrors.invalid("请填写处理要求");
       const request_hash = inboxPagesRequestHash(input);
       const existing = await ports.generation(input.request_id, caller);
       if (existing && existing.request_hash !== request_hash) throw inboxErrors.invalid("材料或要求已改变，请重新生成");

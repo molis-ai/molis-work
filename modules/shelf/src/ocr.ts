@@ -5,27 +5,11 @@ export interface ShelfOcrLine {
   readonly confidence: number | null;
 }
 
-export type ShelfOcrLanguage = "zh-Hans" | "en-US" | "ja-JP";
-
-const OCR_LANGUAGE_CHOICES: Readonly<Record<string, readonly ShelfOcrLanguage[]>> = {
-  zh: ["zh-Hans"],
-  en: ["en-US"],
-  ja: ["ja-JP"],
-};
-const DEFAULT_OCR_LANGUAGES: readonly ShelfOcrLanguage[] = ["zh-Hans", "en-US", "ja-JP"];
-
 export const OCR_LOW_CONFIDENCE = 0.5;
 export const OCR_MISSING = "这台机器还没有本机文字识别";
 
 export function ocrMissingText(): string {
   return tryUiText("shelf.bar.this-mac-has-no-on") ?? OCR_MISSING;
-}
-
-export function ocrLanguages(choiceId: string | null | undefined): ShelfOcrLanguage[] {
-  if (choiceId && Object.hasOwn(OCR_LANGUAGE_CHOICES, choiceId)) {
-    return [...OCR_LANGUAGE_CHOICES[choiceId]!];
-  }
-  return [...DEFAULT_OCR_LANGUAGES];
 }
 
 /** DropAgent `ImageText.markdown`: one line each, low confidence marked. */

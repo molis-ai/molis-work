@@ -462,7 +462,7 @@ test("Gmail incremental sync enforces the configured range and preserves account
   assert.equal(calls.some((url) => url.includes("/messages/ordinary-2")), true, "incremental candidates are checked against labels");
 });
 
-test("Gmail range changes force one bounded full sync instead of reusing the old history range", async () => {
+test("Gmail range changes force a complete full sync instead of reusing the old history range", async () => {
   const calls: string[] = [];
   const connector = createGmailProvider({
     accessToken: "gmail-scope-change-token",

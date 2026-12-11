@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -109,7 +110,7 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
 /** A project with a Feed item, and the Workflows plugin's own page routes: the production path of the person's press of continue. */
 async function workflowsHome(t: TestContext) {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Goals person", ["goals", "feed", "workflows"]);
+  const project = await served.createProject("Goals person", ["goals", "feed", "workflows"].map(builtinPluginUuid));
   const seed = new LocalProjectDatabase(project.database_path);
   try {
     const source = createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
@@ -128,7 +129,7 @@ async function workflowsHome(t: TestContext) {
     const step = { plugin: "action", action: { ref: { capability_id: goalsActions.create.capability_id, provider_id: GOALS_PLUGIN_ID },
       title: goalsActions.create.action.title, group: "Goals", mapping } };
     const created = await call("POST", "/workflows", { title: `到 Goals ${key}`, chain: { stations: [{ plugin: "feed" }, step],
-      links: [{ kind: "function", title_template: "{标题}", body_template: "{正文}", instructions: "" }] } });
+      links: [{ kind: "function", title_template: "{title}", body_template: "{body}", instructions: "" }] } });
     assert.equal(created.status, 200, JSON.stringify(created.body));
     const workflowId = (created.body.workflow as { workflow_id: string }).workflow_id;
     const items = (await call("GET", "/workflows/stations/feed/items")).body.items as Array<{ item_id: string }>;

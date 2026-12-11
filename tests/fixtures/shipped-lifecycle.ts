@@ -37,7 +37,6 @@ export interface Shipped {
    */
   readonly stops_when_removed?: true;
   /** Another plugin's key whose removal takes this one out of the project (it needs that one, or that one embeds it); adding this back brings it too. */
-  readonly removed_by?: string;
   /**
    * A held service the plugin's `write` uses (running a command or a tool, sending out): the walk turns it off in the permission service
    * and sees the plugin still start, that write refused and nothing written. Without one the walk turns nothing off (batch 113 P3).
@@ -122,7 +121,7 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
   let served = await serve(home, host);
   let walkFailure: { error: unknown } | undefined;
   try {
-    const project = await served.createProject("Lifecycle", plugin.joins ? [plugin.key] : []);
+    const project = await served.createProject("Lifecycle", plugin.joins ? [plugin.plugin_id] : []);
     const settings = `/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`;
     let at = viewOf(served, project, plugin);
 
@@ -137,12 +136,12 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     assert.deepEqual({ state: first.state, manifest_digest: first.manifest_digest, execution: first.execution }, { state: "running", manifest_digest: build, execution: "sandbox" });
 
     // Taken out of the project: its routes and actions there are refused; a personal plugin's installation keeps running, a project plugin's stops.
-    assert.equal(await answer(served.web.delete(settings, { plugin_id: plugin.removed_by ?? plugin.key, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
+    assert.equal(await answer(served.web.delete(settings, { plugin_id: plugin.plugin_id, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
     assert.equal(await answer(plugin.titles(served.web, at.routes, at.call)), "403 actions.plugin_disabled", `${plugin.key}: removed from the project`);
     assert.deepEqual(await at.callable(), [], `${plugin.key}: nothing of it to call in the project`);
     assert.equal((await at.installation())?.state, partitioned(plugin.plugin_id) ? "installed" : plugin.stops_when_removed ? "disabled" : "running", `${plugin.key}: its installation after removal`);
     // Added back: what was written is there, in the same installation.
-    assert.equal(await answer(served.web.post(settings, { plugin_id: plugin.key, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
+    assert.equal(await answer(served.web.post(settings, { plugin_id: plugin.plugin_id, expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: added back, with its data`);
     assert.deepEqual(await at.callable(), callable);
     assert.deepEqual(await at.installation(), first, `${plugin.key}: the same installation, running`);

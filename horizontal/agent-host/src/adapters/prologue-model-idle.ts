@@ -1,10 +1,9 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { createPrologueError } from "@prologue/sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { NodeHost } from "./prologue-node-kit.js";
-import { TIMER_MAX_MS } from "./prologue-inference.js";
 
 // L5-12: Node timers use a signed 32-bit delay. Longer preferences wait in slices.
-const MAX_TIMER_MS = 2 ** 31 - 1;
 
 // The Node adapter can also be used headless, with no active interface language.
 export function modelIdleReason(): string {
@@ -20,8 +19,8 @@ export function withModelIdleWatchdog(host: NodeHost, roundIdleMs: () => number 
     ...host,
     async prepareModelNetwork(request) {
       const idleMs = roundIdleMs();
-      // A call with no deadline of its own carries TIMER_MAX_MS (a finite stand-in for "none", so the run can be written down) or Infinity.
-      if (request.channel !== "model" || idleMs === undefined || request.timeoutMs < TIMER_MAX_MS) return host.prepareModelNetwork(request);
+      // A call with no deadline of its own carries MAX_TIMER_MS (a finite stand-in for "none", so the run can be written down) or Infinity.
+      if (request.channel !== "model" || idleMs === undefined || request.timeoutMs < MAX_TIMER_MS) return host.prepareModelNetwork(request);
       const handle = await host.prepareModelNetwork(request);
       durations.set(handle, idleMs);
       return handle;

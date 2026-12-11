@@ -2,8 +2,8 @@ import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  isPluginConnectionRecordKey, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest,
-  type PluginConnectionResponse, type PluginConnectionsClient, type PluginConnectionSlotDeclaration,
+  isPluginConnectionRecordKey, matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest,
+  type PluginConnectionResponse, type PluginConnectionsClient, type MatchedPluginConnectionSlot,
 } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
 
@@ -65,6 +65,7 @@ export interface PluginConnectionTarget {
   readonly install_id: string;
   readonly slot_id: string;
   readonly service_id: string;
+  readonly service_kind?: "source";
   readonly project_id?: string;
   readonly record_key?: string;
 }
@@ -72,7 +73,7 @@ export interface PluginConnectionTarget {
 /** The Host's side: binding, credential, origin and transport. No plugin code chooses any of them. */
 export interface PluginConnectionsPort {
   request(target: PluginConnectionTarget, request: PluginConnectionDispatch): Promise<PluginConnectionResponse>;
-  describe(target: PluginConnectionTarget): PluginConnectionDescription;
+  describe(target: PluginConnectionTarget): PluginConnectionDescription | Promise<PluginConnectionDescription>;
   /** Removes a `per_record` binding; it never adds or widens one. */
   release(target: PluginConnectionTarget): void;
 }
@@ -91,7 +92,6 @@ export interface PluginConnectionsGate extends PluginInstance {
  * and so is any method but GET and HEAD, and `release`, inside a read-only call. A `per_record` slot's record is the call's project's.
  */
 export function createPluginConnectionsClient(manifest: PluginManifest, port: PluginConnectionsPort, gate: PluginConnectionsGate): PluginConnectionsClient {
-  const slots = new Map((manifest.connections?.slots ?? []).map(slot => [slot.slot_id, slot]));
   const enter = (slot_id: unknown, record_key: unknown, sends: boolean, releases = false) => {
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw errors.connections_call_required("连接只能在本插件自己的动作或后台作业里使用");
@@ -100,8 +100,9 @@ export function createPluginConnectionsClient(manifest: PluginManifest, port: Pl
       if (sends && scope.definition.action.scheduling !== "concurrent") throw errors.connections_action_not_concurrent("使用连接的动作必须声明 scheduling: concurrent");
     }
     if (!scope.caller.permissions.includes(PLUGIN_CONNECTIONS_PERMISSION)) throw errors.connections_permission_undeclared(`这次调用没有 ${PLUGIN_CONNECTIONS_PERMISSION}`);
-    const slot = typeof slot_id === "string" ? slots.get(slot_id) : undefined;
-    if (!slot) throw errors.connections_slot_undeclared(`连接槽 ${String(slot_id)} 没有在 Manifest 的 connections.slots 里声明`);
+    const slot = matchPluginConnectionSlot(manifest.connections, slot_id);
+    // C-02 / E2: a catalog source slot allows the source driver to pull, never a general HTTP request.
+    if (!slot || (sends && slot.service_kind === "source")) throw errors.connections_slot_undeclared(`连接槽 ${String(slot_id)} 没有为本次使用声明`);
     if (releases && slot.binding !== "per_record") throw errors.connections_release_unsupported(`连接槽 ${slot.slot_id} 按安装绑定，账号只能由本人在设置里解除`);
     return { scope, slot, target: slotTarget(manifest, gate, slot, record_key, scope.caller.project_id) };
   };
@@ -129,9 +130,11 @@ export function createPluginConnectionsClient(manifest: PluginManifest, port: Pl
     },
     async describe(slot_id: string, record_key?: string): Promise<PluginConnectionDescription> {
       const { scope, target } = enter(slot_id, record_key, false);
-      currentFor(scope, scope.signal)();
+      const current = currentFor(scope, scope.signal);
+      current();
       // Rebuilt from the three fields, so nothing else the Host's side might carry reaches the plugin.
-      const { bound, display_name, state } = port.describe(target);
+      const { bound, display_name, state } = await port.describe(target);
+      current();
       return bound ? { bound, ...(display_name === undefined ? {} : { display_name }), ...(state === undefined ? {} : { state }) } : { bound };
     },
     async release(slot_id: string, record_key: string): Promise<void> {
@@ -191,9 +194,10 @@ export function createSourceAccountClient(port: SourceAccountPort, call: Connect
 }
 
 /** The binding a call reaches: an installation slot takes no record key; a `per_record` slot needs one, and the call's own project. */
-export function slotTarget(manifest: PluginManifest, gate: PluginConnectionsGate, slot: PluginConnectionSlotDeclaration, record_key: unknown,
+export function slotTarget(manifest: PluginManifest, gate: PluginConnectionsGate, slot: MatchedPluginConnectionSlot, record_key: unknown,
   project_id: string | null): PluginConnectionTarget {
-  const target = { plugin_id: manifest.plugin_uuid, install_id: gate.install_id, slot_id: slot.slot_id, service_id: slot.service_id };
+  const target = { plugin_id: manifest.plugin_uuid, install_id: gate.install_id, slot_id: slot.slot_id, service_id: slot.service_id,
+    ...(slot.service_kind ? { service_kind: slot.service_kind } : {}) };
   if (slot.binding !== "per_record") {
     if (record_key !== undefined) throw errors.connections_record_key_invalid(`连接槽 ${slot.slot_id} 按安装绑定，不带记录键`);
     return target;

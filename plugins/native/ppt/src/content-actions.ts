@@ -1,7 +1,8 @@
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PPT_SUBJECT_KIND, type PptRecord, type PptSlideInput } from "./contract.js";
+import { PPT_SUBJECT_KIND, type PptOutline, type PptRecord } from "./contract.js";
 import { pptErrors } from "./error.js";
 import type { PptStores } from "./store.js";
 
@@ -32,7 +33,7 @@ export function pptMarkdown(record: PptRecord): string {
  * Only the line's own marker (heading `#`, list `-`/`1.`, task `[ ]`, quote `>`) is read as structure; the text after it is kept as written.
  * The title is the outline's `#` heading, else `fallbackTitle`; empty when neither has one, and the store then names the deck as untitled.
  */
-export function slidesFromMarkdown(markdown: string, fallbackTitle: string): { title: string; slides: PptSlideInput[] } {
+export function slidesFromMarkdown(markdown: string, fallbackTitle = ""): PptOutline {
   const clean = (value: string) => value.trim();
   const lines = markdown.replace(/\r\n?/gu, "\n").split("\n");
   let title = "";
@@ -65,13 +66,13 @@ export function slidesFromMarkdown(markdown: string, fallbackTitle: string): { t
 export function createPptContentHandlers(stores: PptStores): ActionHandlerBinding[] {
   const receive = notifyingWrite(stores);
   return bindWorkflowContentHandlers(pptContentActions, {
-    list: (request, caller) => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deck.title, caption: deck.slides.length + " 页", at: deck.updated_at })), request, 100, caller)),
-    read: ({ item_id }) => stores.read(store => { const deck = store.get(item_id); return { title: deck.title, body: pptMarkdown(deck), source: "演示稿" }; }),
+    list: (request, caller) => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deck.title || t.text("ppt.deck.untitled"), caption: deck.slides.length + " 页", at: deck.updated_at })), request, 100, caller)),
+    read: ({ item_id }) => stores.read(store => { const deck = store.get(item_id); return { title: deck.title || t.text("ppt.deck.untitled"), body: pptMarkdown(deck), source: "演示稿" }; }),
     receive: ({ title, body, request_id }, caller) => receive(caller, store => {
       const outline = slidesFromMarkdown(body, title);
       const deck = store.receive(request_id, outline.title, outline.slides);
-      return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title };
+      return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title || t.text("ppt.deck.untitled") };
     }),
-    create: ({ title }, caller) => stores.write(caller, store => { const deck = store.create({ title }); return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title }; }),
+    create: ({ title }, caller) => stores.write(caller, store => { const deck = store.create({ title }); return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title || t.text("ppt.deck.untitled") }; }),
   });
 }

@@ -1,3 +1,4 @@
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import fs from "node:fs";
 import path from "node:path";
 import type { RuntimeWorkContext, RuntimeSessionHostSignals } from "@molis-ai/molis-work-contracts/modules/private-work-context";
@@ -59,11 +60,9 @@ export function runtimeSessionHostSignalsFromEnvironment(
 }
 
 function stableRuntimeSessionId(runtimeId: string, environment: NodeJS.ProcessEnv): string | null {
-  if (runtimeId === "codex") return environment.CODEX_THREAD_ID?.trim() || null;
-  if (runtimeId === "claude-code") {
-    return environment.CLAUDE_CODE_SESSION_ID?.trim()
-      || environment.CLAUDE_SESSION_ID?.trim()
-      || null;
+  for (const key of externalTool(runtimeId)?.session_env ?? []) {
+    const id = environment[key]?.trim();
+    if (id) return id;
   }
   return null;
 }

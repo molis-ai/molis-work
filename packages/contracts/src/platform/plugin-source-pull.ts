@@ -1,3 +1,5 @@
+import type { ConnectionServiceCategory } from "./plugin-integrations.js";
+import type { OwnedTextRef } from "./ui-text.js";
 import type { ConnectorPollResult, ConnectorRawEvent } from "../services/connector-host.js";
 
 /** What a plugin holds to pull a public feed (a catalog entry, or an address a person chose) through the platform (`services.sourcePull.pull`). */
@@ -239,12 +241,22 @@ export interface RssFetchReceipt {
   readonly home_url?: string;
 }
 
+export interface ConnectorSourceCatalogEntry {
+  readonly plugin_id: string;
+  readonly label_ref: OwnedTextRef;
+  readonly service_id: string;
+  readonly integration_id: string;
+  readonly category?: ConnectionServiceCategory;
+}
+
 /**
  * Pulling the accounts a person bound to a plugin's records, through the platform's integration registry. The credential stays
  * with the platform: the plugin gets the events the provider returned and the adapter's drafts, nothing that names the account.
  * Needs `connections:use` as well as `sources:pull_connector`, in the action and in the caller.
  */
 export interface PluginConnectorSourceClient {
+  /** Active source declarations. Reading the catalog reads no account or binding. */
+  catalog(): Promise<readonly ConnectorSourceCatalogEntry[]>;
   /** Whether the integration is registered as a source of this slot's service, and its adapter's identity. Pure. */
   open(slot_id: string, integration_id: string): Promise<{ readonly adapter: RawEventAdapter["adapter"] }>;
   /** Concurrent actions and jobs only, never read-only. The binding is read when the pull starts and again when it ends; a change refuses it. */
@@ -252,10 +264,10 @@ export interface PluginConnectorSourceClient {
   /** The integration's adapter on one raw event. Pure: it reads no account. */
   adapt(request: { readonly slot_id: string; readonly integration_id: string; readonly record_key: string; readonly event: ConnectorRawEvent }): Promise<ConnectorSignalDraft>;
   /**
-   * For services the Manifest declares a slot for: whether the Home has a connected account of each, whether it can be pulled, and its name;
+   * For the requested services covered by the Manifest (all when omitted, including current sources for a catalog slot): whether the Home has a connected account of each, whether it can be pulled, and its name;
    * never a credential or token. A pure read: any call of this installation may ask, asked of the permission service as a read.
    */
-  accounts(service_ids: readonly string[]): Promise<Readonly<Record<string, PluginConnectorAccountState>>>;
+  accounts(service_ids?: readonly string[]): Promise<Readonly<Record<string, PluginConnectorAccountState>>>;
 }
 
 /**

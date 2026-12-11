@@ -129,13 +129,18 @@ test("Host sends the selected OCR languages to its helper and rejects invalid li
     lines: [{ text: "Known line", confidence: 0.9 }] }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
   const fixture = (value: unknown) => writeFileSync(helper,
     `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(args)},JSON.stringify(process.argv.slice(2)));process.stdout.write(${JSON.stringify(JSON.stringify(value))});\n`, { mode: 0o700 });
-  const extract = createMaterialExtractor({ platform: "darwin", helperPath: helper });
+  const extract = createMaterialExtractor({ platform: "darwin", helperPath: helper, locale: "ja" });
   try {
     fixture(base);
+    await extract(source);
+    assert.deepEqual(JSON.parse(readFileSync(args, "utf8")).slice(2), ["--prefer-language", "ja"]);
+    for (const ocrLanguages of [[], [42] as never, ["ja,fr"]]) {
+      await assert.rejects(extract(source, { ocrLanguages }), { code: "material.invalid_limits" });
+    }
     const result = await extract(source, { ocrLanguages: ["zh-Hans", "en-US"] });
     assert.deepEqual(JSON.parse(readFileSync(args, "utf8")).slice(2), ["--languages", "zh-Hans,en-US"]);
-    await extract(source, { ocrLanguages: ["ja-JP", "ja-JP", "en-US"] });
-    assert.deepEqual(JSON.parse(readFileSync(args, "utf8")).slice(2), ["--languages", "ja-JP,en-US"], "duplicate OCR language tags are deduplicated preserving order");
+    await extract(source, { ocrLanguages: ["fr-FR", "fr-FR", "ja-JP"] });
+    assert.deepEqual(JSON.parse(readFileSync(args, "utf8")).slice(2), ["--languages", "fr-FR,ja-JP"], "duplicate OCR language tags are deduplicated preserving order");
     assert.deepEqual(result.pages[0]!.lines, [{ text: "Known line", confidence: 0.9 }]);
     for (const line of [{ text: "Known line", confidence: 2 }, { text: "Different line", confidence: 0.9 }]) {
       fixture({ ...base, pages: [{ ...base.pages[0], lines: [line] }] });

@@ -1,4 +1,3 @@
-import { decodeJsonOutput } from "@prologue/sdk";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, HOST_GOVERNED_TOOLS, MEMORY_TOOLS } from "./prologue-action-gateway.js";
 import { AGENT_TOOLS, SURFACE_TOOLS } from "../tool-catalog.js";
 
@@ -206,20 +205,4 @@ function collectIds(text: string, into: Set<string>): void {
     if ((key === "code" || key === "error_code") && /^[a-z]+(?:\.[a-z_]+)+$/.test(node)) into.add(node);
   };
   walk(value, undefined, 0);
-}
-
-/** What a reply may claim against the facts. */
-const ENDING_CLAIMS = ["changed", "kept", "forgot", "button", "will_do"] as const;
-export type EndingClaim = typeof ENDING_CLAIMS[number];
-
-/**
- * The claims a review answered. The owner's instructions ask for one JSON line, {"last", "changed", "kept", "forgot",
- * "button"}: an ending that is the next step to take (last: "next_step"), and each kind of change for which it copied a
- * sentence saying the round made it. Anything else (not that JSON, an unknown value) reads as none.
- */
-export function endingClaims(text: string): EndingClaim[] {
-  const decoded = decodeJsonOutput(text.trim(), { allowCodeFence: true });
-  if (!decoded.ok || !decoded.value || typeof decoded.value !== "object") return [];
-  const answer = decoded.value as Record<string, unknown>;
-  return ENDING_CLAIMS.filter(name => name === "will_do" ? answer.last === "next_step" : typeof answer[name] === "string" && Boolean((answer[name] as string).trim()));
 }

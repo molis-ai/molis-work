@@ -1,6 +1,6 @@
 import { codingArtifacts } from "./artifacts.js";
 import { readCodingChangeSet } from "./changeset.js";
-import { DELEGATION_ENDED, DELEGATION_STATE_KEY, MAX_DELEGATION_HOPS, type DelegationState } from "./cooperation.js";
+import { DELEGATION_ENDED, DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
 import { dispatchCodingDelegation } from "./delegation-dispatch.js";
 import { asAttachment, isDelegation } from "./delegation-view.js";
 import { CODING_MATERIALS_MAX, artifactMaterial, materialArtifact, materialSelection, resolveMaterials, savedMaterials, type CodingMaterial } from "./materials.js";
@@ -112,7 +112,6 @@ const ROUTES: RouteMaker[] = [
       // How far the work has been passed on: one more than the delegation this session was created for.
       const letters = await actions.invoke(agent.readMessages, [record.runtime_id, mine]);
       const hops = letters.filter(letter => isDelegation(letter) && letter.to_session === mine).at(-1)?.hops ?? 0;
-      if (hops + 1 > MAX_DELEGATION_HOPS) throw codingFailure("coding.server.delegation-hops", { max: MAX_DELEGATION_HOPS, hops });
       return dispatchCodingDelegation(context, execution, record,
         { mine, task, title, materials, hops, ttlMs: DELEGATION_TTL_MS }, beforeWrite,
         target => runtimeSessionOf(a, target, api, execution, beforeWrite), (letter, observed, side) => delegationView(a, side, letter, observed));

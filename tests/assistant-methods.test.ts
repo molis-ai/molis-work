@@ -14,7 +14,7 @@ import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAutoChars, skillCatalogAct
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
@@ -247,14 +247,14 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     name: index >= 30 ? `工作方法 ${index}` : index >= 24 ? `叠加方法 ${index}` : `领域方法 ${index}`,
   }));
   const manualSkill: SkillCatalogEntry = { ...entry(99), ref: { ...entry(99).ref, skill_id: "manual-only" }, name: "手动专属", state: "manual" };
-  let clock = new Date("2026-11-23T09:15:12.345Z");
+  let clock = new Date("2026-11-23T07:59:12.345Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
   const service = new AssistantService(store, {
     personalSpace,
     pages: async () => [],
     host: async () => { throw new Error("no round"); },
     authority: async () => { throw new Error("no round"); },
-    timeZone: "Asia/Shanghai",
+    timeZone: "America/Los_Angeles",
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
@@ -273,7 +273,7 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const roundMaterials = async (
     materials: AssistantMaterial[],
   ): Promise<{ materials: AgentTextMaterial[]; skillHandles?: ReadonlyMap<string, SkillSelection> }> =>
-    service["materials"].roundMaterials(work, materials, null, offered, [], false, true);
+    service["materials"].roundMaterials(work, materials, null, offered, [], false, true, "ja");
   const first = await roundMaterials([]);
   // All 37 auto skills appear (no .slice(0, 20) truncation); manual skill never gets a handle.
   assert.equal(first.skillHandles?.size, 37, "every auto skill gets a compact handle");
@@ -291,8 +291,8 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.ok(capIndex >= 0 && methodsIndex > capIndex && sitIndex > methodsIndex, `expected capabilities < methods < situation, got ${[capIndex, methodsIndex, sitIndex].join(",")}`);
   // Minute-level local timestamp: advancing seconds within the same minute keeps `situation` byte-identical.
   const firstSituation = first.materials[sitIndex]!.text;
-  assert.doesNotMatch(firstSituation, /2026-11-23T09:15:12/, "no ISO second/ms timestamp in situation");
-  clock = new Date("2026-11-23T09:15:58.999Z");
+  assert.ok(firstSituation.includes("2026-11-22T23:59:00-08:00"), "the round gives the local day and the offset for its own zone");
+  clock = new Date("2026-11-23T07:59:58.999Z");
   const second = await roundMaterials([]);
   assert.equal(second.materials.find(m => m.material_id === "situation")!.text, firstSituation, "situation stays cache-identical within the same minute");
   const role = (text: string): AssistantMaterial => ({ material_id: "r1", kind: "method", title: "角色", explicit: true, text,
@@ -310,7 +310,7 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const roleWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "role-r1");
   assert.equal(roleWhole?.text.length, roleRoom, "a role that fills one material goes whole");
   assert.doesNotThrow(() => agentTextMaterialContent(roleWhole!), "and the runtime takes it as it is");
-  assert.ok(roleRoom + 1 < CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, "a role longer than one material is still within brought text's bound");
+  assert.ok(roleRoom + 1 < DEFAULT_ASSISTANT_BUDGETS.materialChars, "a role longer than one material is still within brought text's bound");
   // P1AH4-05: the same rejection is translated at the exit, including when the reader changes language.
   await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => {
     assert.ok(e instanceof ActionError);
@@ -570,7 +570,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
         reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
     }
-    const { round_materials: most } = CONVERSATION_ATTACHMENT_LIMITS;
+    const { materialsPerSend: most } = DEFAULT_ASSISTANT_BUDGETS;
     const full = Array.from({ length: most }, (_, i) => ({ material_id: `c${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: i < 5 ? "长".repeat(18_000) : `短 ${i}` }));
     const sentC = await service.send({ work_id: workC.work_id, text: "继续处理", request_id: "overflow-sent-1", materials: full }, {});
     await until(async () => (await service.read(sentC.work.work_id)).work.state === "completed", "case C");
@@ -580,7 +580,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
 
     // Case D (U-LIM, decision 91): a text past one material's bound sent straight to the Send entry is kept and given to the round
     // whole, under the title it came with.
-    const { material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
+    const { materialChars: one } = DEFAULT_ASSISTANT_BUDGETS;
     const longText = "长🟢\n".repeat(Math.ceil((one + 10) / 4));
     const sentD = await service.send({ text: "看这一段", request_id: "overflow-one-1",
       materials: [{ material_id: "d1", kind: "text", title: "长文", explicit: true, text: longText }] }, {});
@@ -600,7 +600,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
 
     // A long request stays in the conversation and is offered to the model through the round's reader.
     const workF = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "长消息", origin: null });
-    const words = "字".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars + 1) + "\n🟢末尾";
+    const words = "字".repeat(DEFAULT_ASSISTANT_BUDGETS.materialChars + 1) + "\n🟢末尾";
     const sentF = await service.send({ work_id: workF.work_id, text: words, request_id: "long-words" }, {});
     await until(async () => (await service.read(workF.work_id)).work.state === "completed", "case F");
     assert.deepEqual(store.rounds(workF.work_id).map(item => item.text), [words]);

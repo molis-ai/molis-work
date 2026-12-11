@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { get as httpGet } from "node:http";
 import { access, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
@@ -36,7 +37,7 @@ function scan(fixture: TestHome, project: TestProject): Promise<AutomationReport
 // AUT-03, AUT-04 and AUT-05 are proven by the gap, de-duplication and availability cases in this file.
 test("AUT-01–05: cold project uses its authorized folder, a bounded parser and a read-only action", { timeout: 40_000 }, async t => {
   const fixture = await openTestHome(t);
-  const project = await fixture.createProject("Report project", ["pages"]);
+  const project = await fixture.createProject("Report project", [builtinPluginUuid("pages")]);
   const own = join(fixture.home, "own"), unrelated = join(fixture.home, "other");
   await mkdir(join(own, ".claude"), { recursive: true });
   await mkdir(unrelated);
@@ -66,7 +67,7 @@ test("AUT-01–05: cold project uses its authorized folder, a bounded parser and
   assert.equal(await readFile(join(own, "package.json"), "utf8"), packageText);
 
   // Onboarding binds the chosen workspace via set_default; recommendations must still scan it.
-  const onboarded = await fixture.createProject("Onboarding output workspace project", ["pages"]);
+  const onboarded = await fixture.createProject("Onboarding output workspace project", [builtinPluginUuid("pages")]);
   const onboardFolder = join(fixture.home, "onboard-output");
   await mkdir(onboardFolder);
   await writeFile(join(onboardFolder, "package.json"), JSON.stringify({ devDependencies: { vitest: "1.0.0" } }));
@@ -90,7 +91,7 @@ test("AUT-01/05: a directory removed during its original read cannot produce or 
     }
     return { available: true };
   } } });
-  const project = await fixture.createProject("Directory grant changes", ["pages"]);
+  const project = await fixture.createProject("Directory grant changes", [builtinPluginUuid("pages")]);
   const folder = join(fixture.home, "workspace-to-remove");
   await mkdir(folder); await writeFile(join(folder, "package.json"), '{"dependencies":{"react":"1.0.0"}}');
   await attachAutomationWorkspace(fixture, project, folder);
@@ -119,8 +120,8 @@ test("AUT-01/05: a directory removed during its original read cannot produce or 
 test("AUT-02–07: only actual Skill matches, setting state stays with the Skill owner, and Pages saves once", { timeout: 70_000 }, async t => {
   const fixture = await openTestHome(t);
   const model = await automationFitModel(t, fixture);
-  const project = await fixture.createProject("Recommendations with a signed Skill", ["pages"]);
-  const other = await fixture.createProject("Separate project", ["pages"]);
+  const project = await fixture.createProject("Recommendations with a signed Skill", [builtinPluginUuid("pages")]);
+  const other = await fixture.createProject("Separate project", [builtinPluginUuid("pages")]);
   const base = `/projects/${project.project_id}`;
   const workspace = join(fixture.home, "workspace");
   await mkdir(join(workspace, ".claude", "skills"), { recursive: true });
@@ -156,7 +157,7 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   assert.deepEqual([saved.open.surface, saved.open.id], ["pages", saved.document_id]);
   const bare = await fixture.createProject("No document keeper", []);
   await fixture.host.ensureWebCatalog(fixture.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: fixture.home },
-    owner => owner.removeProjectPlugin({ project_id: bare.project_id, plugin_id: "pages", actor_id: LOCAL_PERSON_ACTOR_ID }));
+    owner => owner.removeProjectPlugin({ project_id: bare.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: LOCAL_PERSON_ACTOR_ID }));
   const bareReport = await scan(fixture, bare);
   await assert.rejects(fixture.web.post(pathFor(bare) + "/save", { save_token: bareReport.save_token }), { code: "actions.service_unavailable" },
     "with no plugin in the project that keeps a handed-over text, nothing names one to save to");

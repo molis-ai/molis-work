@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -47,7 +48,7 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
   let host = new MolisWorkLocalHost(options), served = await serveTestHost(null, { home, host });
   try {
     // A reminder reaches the person through Feed, the receiver of the platform's notifications (FI-6 step 4a), so the project runs Feed and Inbox.
-    const project = await served.createProject("Resident public jobs", ["feed", "inbox"]), actor = "runtime:periodic";
+    const project = await served.createProject("Resident public jobs", ["feed", "inbox"].map(builtinPluginUuid)), actor = "runtime:periodic";
     await served.grant(actor, project.project_id, [automaticSchedule]);
     const caller = { actor_id: actor, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: actor }, permissions: [] };
     const gateway = () => new LocalActionGatewayClient({ url: served.origin, homeDirectory: home, clientId: actor, projectId: project.project_id, controlToken: served.controlToken });

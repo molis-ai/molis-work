@@ -1,3 +1,4 @@
+import { datasetDisplayTitle } from "../display-title.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { textCell } from "./dom.js";
@@ -35,8 +36,8 @@ export function installList(page: DatasetPage): void {
     const leading = document.createElement("span");
     leading.className = "mw-stage-leading";
     const title = document.createElement("strong");
-    title.title = record.title;
-    title.textContent = record.title;
+    title.title = datasetDisplayTitle(record);
+    title.textContent = title.title;
     leading.append(title);
     const columns = record.column_count, rows = record.row_count;
     row.append(
@@ -87,7 +88,7 @@ export function installList(page: DatasetPage): void {
     if (index >= 0) s.records[index] = summary;
     else s.records.unshift(summary);
     page.renderList();
-    el.titleEl.textContent = record.title;
+    el.titleEl.textContent = datasetDisplayTitle(record);
     page.paintStatus(record);
     page.markSelected(record.id);
     if (redraw) {

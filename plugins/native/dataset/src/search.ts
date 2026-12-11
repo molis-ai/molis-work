@@ -1,3 +1,4 @@
+import { datasetDisplayTitle } from "./display-title.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionHandlerBinding, type FileContentInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_PROJECT_PLUGIN_ID, type DatasetRecord } from "./contract.js";
@@ -35,17 +36,17 @@ function datasetSearchContent(dataset: DatasetRecord): string {
 export function createDatasetSearchHandlers(withStore: <T>(run: (store: DatasetStore) => T) => T): ActionHandlerBinding[] {
   return [
     bindSearchEntriesHandler(datasetSearchActions.entries, () => withStore(store => store.list().map(dataset => ({
-      subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: dataset.title, summary: searchText(dataset.description, 400),
+      subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: datasetDisplayTitle(dataset), summary: searchText(dataset.description, 400),
       updated_at: dataset.updated_at, content: "context" as const, open: { surface: DATASET_PROJECT_PLUGIN_ID, id: dataset.id } })))),
     bindFileEntriesHandler(datasetSearchActions.files, () => withStore(store => store.list().map(dataset => ({
-      subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: `${dataset.title || "数据表"}.csv`, folder: [],
+      subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: `${datasetDisplayTitle(dataset)}.csv`, folder: [],
       media_type: "text/csv", size: null, updated_at: dataset.updated_at, open: { surface: DATASET_PROJECT_PLUGIN_ID, id: dataset.id } })))),
     { ...datasetSearchActions.fileContent, handle: (_caller, input) => withStore(store => {
       const subject = (input as FileContentInput).subject;
       let dataset: DatasetRecord;
       try { dataset = store.get(subject.id); }
       catch { throw datasetErrors.not_found("数据表已删除"); }
-      return fileContentOf({ subject, revision: String(dataset.version), title: `${dataset.title || "数据表"}.csv`, media_type: "text/csv", text: datasetCsv(dataset) });
+      return fileContentOf({ subject, revision: String(dataset.version), title: `${datasetDisplayTitle(dataset)}.csv`, media_type: "text/csv", text: datasetCsv(dataset) });
     }) },
     bindActionHandler(datasetSearchActions.subject, (input, caller) => withStore(store => {
       let dataset: DatasetRecord;
@@ -54,7 +55,7 @@ export function createDatasetSearchHandlers(withStore: <T>(run: (store: DatasetS
         if ((error as { code?: string })?.code === "dataset.not_found") throw datasetErrors.not_found("数据表已删除");
         throw error;
       }
-      return subjectContextPage({ subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: dataset.title, content: datasetSearchContent(dataset), open: { surface: DATASET_PROJECT_PLUGIN_ID, id: dataset.id } }, input, caller);
+      return subjectContextPage({ subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: datasetDisplayTitle(dataset), content: datasetSearchContent(dataset), open: { surface: DATASET_PROJECT_PLUGIN_ID, id: dataset.id } }, input, caller);
     })),
   ];
 }

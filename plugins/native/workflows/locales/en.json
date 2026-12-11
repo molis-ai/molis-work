@@ -3,6 +3,7 @@
   "owner": "738c293f-f4f6-4752-9526-2580d65c2ae4",
   "locale": "en",
   "messages": {
+    "workflows.handoff.template": "Title: {title}\nBody: {body}",
     "workflows.error.sync-definition-pending": "Waiting for the workflow definition to sync.",
     "workflows.error.sync-instance-running": "A workflow running on this device cannot be replaced by the remote copy.",
     "workflows.error.sync-key-scope": "The workflow’s sync ID belongs to another location.",
@@ -42,7 +43,7 @@
     "workflows.field.source": "Source",
     "workflows.field.title": "Title",
     "workflows.flow.gone": "This workflow doesn’t exist or was deleted",
-    "workflows.flow.new-title": "New workflow",
+    "workflows.flow.untitled": "Untitled workflow",
     "workflows.gap.after": "Add after {a}",
     "workflows.gap.at-end": "Add a plugin at the end",
     "workflows.gap.at-start": "Add a plugin at the start",

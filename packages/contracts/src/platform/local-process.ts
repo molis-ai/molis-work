@@ -168,11 +168,7 @@ export function absoluteSearchPath(searchPath: string, syntax: SearchPathSyntax)
   return searchPath.split(syntax.delimiter).filter((directory) => isAbsoluteDirectory(directory, syntax)).join(syntax.delimiter);
 }
 
-/**
- * Keys the Host itself reads from its environment without a `MOLIS_WORK_` prefix: the model providers it calls with them (MiniMax for
- * the Host's own text completion, Typesafe for contextual answers and judgment rules). They are the Host's credentials, not the person's
- * setting for the programs it starts (C-02).
- */
+// R8 (C-02): strip both development/test provider keys from child processes in every release profile.
 const HOST_CREDENTIAL_NAMES: ReadonlySet<string> = new Set(["MINIMAX_API_KEY", "TYPESAFE_API_KEY"]);
 
 /**

@@ -18,6 +18,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import { MolisWorkLocalHost, ensureSystemAgentService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { memoryForAgentRun, memoryHostFor, recordMemoryUsage } from "../apps/local-host/dist/memory/memory-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
@@ -100,13 +101,15 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
   let release!: () => void, entered!: () => void, hold = false;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const waiting = new Promise<void>(resolve => { entered = resolve; });
-  let requests = 0;
+  let requests = 0, selections = 0;
   const server = createServer(async (request, response) => {
-    for await (const _chunk of request) { /* Consume the actual SDK request. */ }
-    requests++;
-    hold = true;
+    const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const selection = memorySelectionAnswer(JSON.parse(Buffer.concat(chunks).toString()));
+    if (selection) selections++;
+    else { requests++; hold = true; }
     response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end('data: {"choices":[{"index":0,"delta":{"content":"Ready."},"finish_reason":null}]}\n\n'
+    const delta = { choices: [{ index: 0, delta: { content: selection ? JSON.stringify(selection) : "Ready." }, finish_reason: null }] };
+    response.end(`data: ${JSON.stringify(delta)}\n\n`
       + 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":2}}\n\ndata: [DONE]\n\n');
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -158,7 +161,7 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
   const terminal = await new Promise<AgentRunView>(resolve => {
     adapter.observe(handle.ref, view => { if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) resolve(view); });
   });
-  assert.equal(terminal.phase, "completed"); assert.equal(requests, 1);
+  assert.equal(terminal.phase, "completed"); assert.equal(requests, 1); assert.equal(selections, 1);
   await waiting;
   assert.ok(terminal.memory_recalled?.contexts?.some(call => call.status === "response-observed" && call.references.some(ref => ref.memory_id === saved.memory!.memory_id)));
   const before = openMemoryLedger({ homeDirectory: home });
@@ -214,6 +217,12 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
   };
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const wire = JSON.parse(Buffer.concat(chunks).toString()), selection = memorySelectionAnswer(wire);
+    if (selection) {
+      const tool = wire.tools?.find((tool: { name: string }) => tool.name === "submit_answer");
+      const reply = tool ? cogniaScriptedResponse({ name: tool.name, input: selection }) : cogniaModelResponse(JSON.stringify(selection));
+      response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await reply.text()); return;
+    }
     const question = ++requests === 1;
     if (!question) { memoryRequest = Buffer.concat(chunks).toString(); entered(); await gate; response.once("finish", finished); }
     const reply = question ? cogniaScriptedResponse({ name: "ask-user", input: { why: "确认安排", questions: [

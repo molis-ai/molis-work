@@ -55,24 +55,17 @@ export const PAGES_STYLES = `
   }
   .pages-title {
     display: block; width: min(46rem, calc(100% - 48px)); margin: 48px auto 4px;
-    padding: 0 24px 0 76px; border: 0 !important; border-radius: 0; background: transparent !important;
+    padding: 0 24px 0 76px; border: 0; border-radius: 0; background: transparent;
     color: var(--content-ink, var(--ink)); font-size: 40px; line-height: 1.2; font-weight: 600;
-    letter-spacing: -0.03em; outline: none; box-shadow: none !important;
+    letter-spacing: -0.03em;
     /* Says it is cut while not being edited. */
     text-overflow: ellipsis;
   }
   .pages-title::placeholder { color: var(--faint); font-weight: 600; }
-  .pages-title:focus, .pages-title:focus-visible,
-  body.immersive-workbench [data-pages="workbench"] .pages-title:focus,
-  body.immersive-workbench [data-pages="workbench"] .pages-title:focus-visible {
-    border: 0 !important; background: transparent !important; box-shadow: none !important; outline: none !important;
-  }
-  body.immersive-workbench [data-pages="workbench"] ::selection,
-  body.immersive-workbench [data-pages="workbench"] ::-moz-selection,
-  .pages-title::selection, .pages-title::-moz-selection,
-  .pages-editor-host .ProseMirror::selection, .pages-editor-host .ProseMirror ::selection,
-  .pages-editor-host .ProseMirror::-moz-selection, .pages-editor-host .ProseMirror ::-moz-selection {
-    background: var(--content-select) !important; color: inherit !important;
+  .pages-title::selection,
+  .pages-editor-host .ProseMirror::selection,
+  .pages-editor-host .ProseMirror ::selection {
+    background: var(--content-select); color: inherit;
   }
   .pages-editor-host {
     position: relative;
@@ -80,20 +73,11 @@ export const PAGES_STYLES = `
     min-height: 12rem;
     --pages-gutter: 76px;
   }
-  .pages-editor-host, .pages-editor-host .ProseMirror {
-    outline: none !important; box-shadow: none !important; border: 0;
-  }
   .pages-editor-host .ProseMirror {
     min-height: 12rem; padding: 4px 24px 120px var(--pages-gutter);
     color: var(--content-ink, var(--ink)); font-size: 13px; line-height: 1.7;
     caret-color: var(--content-ink, var(--ink));
     white-space: pre-wrap; overflow-wrap: break-word;
-  }
-  .pages-editor-host .ProseMirror:focus, .pages-editor-host .ProseMirror:focus-visible,
-  body.immersive-workbench [data-pages="workbench"] .pages-editor-host .ProseMirror:focus,
-  body.immersive-workbench [data-pages="workbench"] .pages-editor-host .ProseMirror:focus-visible,
-  body.immersive-workbench [data-pages="workbench"] .pages-editor-host:focus-within {
-    outline: none !important; box-shadow: none !important; border-color: transparent;
   }
   .pages-editor-host .ProseMirror > :not(.pages-insert-line) {
     border-radius: 6px;
@@ -111,10 +95,9 @@ export const PAGES_STYLES = `
     background: var(--content-select);
     border-radius: 6px;
   }
-  .pages-editor-host .ProseMirror .ProseMirror-selectednode,
-  .pages-editor-host .ProseMirror > .ProseMirror-selectednode {
-    outline: none !important;
-    box-shadow: none !important;
+  .pages-editor-host .ProseMirror .ProseMirror-selectednode {
+    outline: none;
+    box-shadow: none;
     background: var(--content-select);
     border-radius: 6px;
   }

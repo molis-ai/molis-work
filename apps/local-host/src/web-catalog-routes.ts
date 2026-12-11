@@ -163,7 +163,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
     response.end(composition.workbenchRenderer.renderMolisWorkProjectIndex(projects, controlToken, {
       now: new Date().toISOString(), last_project_id: remembered.last_project_id,
       opened: Object.fromEntries(Object.entries(remembered.projects).flatMap(([id, record]) => record.last_opened_at ? [[id, record.last_opened_at]] : [])),
-      plugin_directory: pagePluginDirectory(),
+      plugin_directory: pagePluginDirectory(serverOptions.homeDirectory),
       eventCursor,
     }));
     return true;

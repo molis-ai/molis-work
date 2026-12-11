@@ -31,14 +31,15 @@ export const githubIntegrationManifest = {
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },
   connection_services: [{
+    guides: connectionGuide,
     service_id: "github",
     title: "GitHub",
     group_id: "code",
     summary: { key: "github.connection.summary" },
     auth_kind: "oauth",
     categories: ["source-control", "project-tracker"],
-    // What its account brings in is filed as organization work (work events of Feed and Inbox).
-    account_scope: "organization",
+    // R8 catalog data. This service brings in organization work.
+    category: "organization",
     project_hints: { git_hosts: ["github.com"], files: [".github/"] },
     card: { purpose: { key: "github.connection.purpose" } },
     // Two ways to sign in, side by side: the web flow for a client of the person's own, and the device flow for the product's (the person
@@ -80,5 +81,5 @@ export function createGithubIntegrationPlugin(input: {
     presentAccount: (cursor, label) => githubAccountPresentation(cursor, label),
     now: input.now,
   });
-  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("github", path), guides: { github: connectionGuide } } };
+  return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("github", path) } };
 }

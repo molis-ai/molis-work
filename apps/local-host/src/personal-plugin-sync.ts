@@ -5,34 +5,39 @@ import { PLATFORM_SYNC_COLLECTIONS } from "./platform-sync-catalog.js";
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
 import { ensureStorageSpace, homeSqlitePath } from '@molis-ai/molis-work-storage';
 import type { SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
-import { builtinSyncBindings } from './builtin-sync.js';
+import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 import { personalDocumentOptions } from './personal-document-options.js';
 
-/** The platform's own Home documents (Shelf's copies). Partition content never binds here, so nothing here creates a partition or enables a plugin. */
-export function createPersonalPluginRegistrations(home:string,spaceId:string,userId:string,check:()=>void):SyncRegistration[]{
-  const space=ensureStorageSpace(home);if(space.kind!=='personal'||space.spaceId!==spaceId||space.ownerUserId!==userId)throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
-  return builtinSyncBindings().map<SyncRegistration>(({entry,collection,binding:sync,selection,dependencies})=>{
-    // The document sits in the plugin's own folder, `plugin-files/<plugin_uuid>/`; the folder is made on the first borrow, never by listing.
-    let context: NonNullable<ReturnType<typeof personalDocumentOptions>> | undefined;
-    const documentContext = () => {
-      if (context) return context;
-      const declaration = entry.manifest.owner_files;
-      if (!declaration?.entries.some(file => file.kind === 'file' && file.name === sync.path)) throw new Error('SYNC_DOCUMENT_OWNER_MISMATCH');
-      const options = personalDocumentOptions(home, entry.manifest.plugin_uuid, sync.path, check, { declaration, read: check, write: check });
-      if (!options || options.spaceId !== spaceId) throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
-      return context = options;
+/** Static Home parts own only their fixed documents. All installed plugin libraries come from runtime discovery. */
+export function personalDocumentRegistrations(home: string, spaceId: string, userId: string, check: () => void): SyncRegistration[] {
+  const space = ensureStorageSpace(home);
+  if (space.kind !== "personal" || space.spaceId !== spaceId || space.ownerUserId !== userId) throw new Error("SYNC_PERSONAL_SPACE_REQUIRED");
+  return HOST_SURFACE_REGISTRATIONS.flatMap(({ manifest, syncDocuments }) => (manifest.sync?.collections ?? []).flatMap(collection => {
+    if (!syncDocuments || !Object.hasOwn(syncDocuments, collection.id)) return [];
+    const document = syncDocuments[collection.id]!, path = collection.owner_document, declaration = manifest.owner_files;
+    if (!path || !declaration?.entries.some(file => file.kind === "file" && file.name === path)) throw new Error("SYNC_DOCUMENT_OWNER_MISMATCH");
+    let opened: NonNullable<ReturnType<typeof personalDocumentOptions>> | undefined;
+    const context = () => {
+      check();
+      if (opened) return opened;
+      const value = personalDocumentOptions(home, manifest.plugin_uuid, path, check, {declaration, read: check, write: check});
+      if (!value || value.spaceId !== spaceId) throw new Error("SYNC_PERSONAL_SPACE_REQUIRED");
+      return opened = value;
     };
-    let replica: ReturnType<typeof sync.open> | undefined;
-    const registration: SyncRegistration & { settingsRevision(): string | null } = {
-      locate: sync.locate, selection, dependencies, title: collection.title, content: sync.content?.({ spaceId, authorize: check }),
+    let replica: ReturnType<typeof document.open> | undefined;
+    const identity = (id: string) => ({plugin_uuid: manifest.plugin_uuid, collection_id: id});
+    return [versionedSyncRegistration({
+      selection: identity(collection.id), dependencies: collection.requires.map(identity), title: collection.title,
+      content: document.content?.({spaceId, authorize: check}),
       async refresh() { check(); }, async prepare() { check(); },
-      settingsRevision() { check(); return replica?.statusRevision?.() ?? null; },
-      withReplica(run) { check(); if (!replica) { const opened = documentContext(); replica = sync.open(opened.root, opened); } check(); return run(replica); },
-    };
-    return sync.statusScope === 'document'
-      ? versionedSyncRegistration(registration, () => documentContext().storage.revision(), () => documentContext().authorize())
-      : registration;
-  });
+      withReplica(run) {
+        const owner = context();
+        replica ??= document.open(owner.root, owner);
+        check();
+        return run(replica);
+      },
+    }, () => context().storage.revision(), () => context().authorize())];
+  }));
 }
 
 /** Characters is a platform service after main's migration; its personal draft store keeps the existing consent identity. */

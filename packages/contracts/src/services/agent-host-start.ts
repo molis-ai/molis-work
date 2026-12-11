@@ -1,3 +1,5 @@
+import { MAX_TIMER_MS } from "../platform/timer.js";
+import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
 /** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
 import type { UiLanguageTag } from "../platform/ui-text.js";
 import { ActionError } from "../platform/action-errors.js";
@@ -134,12 +136,10 @@ export interface AgentImageMaterial {
   media_type: string;
 }
 
-/**
- * The most one text material the runtime takes, its source header included, in UTF-16 units. A longer text is split into
- * several materials by its sender; signed data cannot be split, so this is its whole limit. Work owns this number: the Agent Host
- * hands it to Prologue as `config.context.maxUntrustedChars`, the most one untrusted context item carries (user decision 2026-12-03).
- */
-export const AGENT_TEXT_MATERIAL_CHARS = 20_000;
+/** Default SDK inline budget including the source header (R8, §9 Q1). Long originals can travel by reference. */
+export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChars;
+/** R8 protocol catalog: maximum size of the round text reader's material identifier. */
+export const AGENT_TEXT_MATERIAL_ID_CHARS = 240;
 
 const inlineTitleChars = 2000;
 const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(material.source_artifact_id !== undefined
@@ -147,16 +147,16 @@ const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(mat
   : { title: material.title, material_id: material.material_id });
 
 /** Carry a pinned plan whole through the range reader when its inline representation would exceed the context budget. */
-export function planTextMaterial(material: AgentTextMaterial): AgentTextMaterial {
+export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): AgentTextMaterial {
   checkTextMaterial(material);
   if (material.read_by_range || (material.title.length <= inlineTitleChars
-    && inlineMaterialHeader(material).length + 2 + material.text.length <= AGENT_TEXT_MATERIAL_CHARS)) return material;
+    && inlineMaterialHeader(material).length + 2 + material.text.length <= maxChars)) return material;
   return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
 }
 
 function checkTextMaterial(material: AgentTextMaterial): void {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
-  if (!material || typeof material.title !== "string" || !okStr(material.material_id, 240) || typeof material.text !== "string") {
+  if (!material || typeof material.title !== "string" || !okStr(material.material_id, AGENT_TEXT_MATERIAL_ID_CHARS) || typeof material.text !== "string") {
     throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
   const sourced = "source_artifact_id" in material || "source_version" in material;
@@ -170,13 +170,13 @@ function checkTextMaterial(material: AgentTextMaterial): void {
 }
 
 /** Metadata and verbatim body share one data resource, never a role/system prompt. */
-export function agentTextMaterialContent(material: AgentTextMaterial): string {
+export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
   checkTextMaterial(material);
   if (!material.read_by_range && material.title.length > inlineTitleChars) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." });
   const header = inlineMaterialHeader(material);
   const content = `${header}\n\n${material.text}`;
-  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(AGENT_TEXT_MATERIAL_CHARS).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
+  if (content.length > maxChars) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(maxChars).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
   return content;
 }
 
@@ -244,7 +244,7 @@ export function parseAgentRunBudget(value: AgentRunBudget | undefined): AgentRun
   for (const field of ["max_turns", "max_output_tokens", "max_total_tokens", "max_duration_ms", "context_window_tokens"] as const) {
     const limit = value[field];
     if (limit === undefined) continue;
-    if (!Number.isSafeInteger(limit) || limit < 1 || field === "max_duration_ms" && limit > 2_147_483_647) throw new Error(`执行预算 ${field} 必须为有效的正整数`);
+    if (!Number.isSafeInteger(limit) || limit < 1 || field === "max_duration_ms" && limit > MAX_TIMER_MS) throw new Error(`执行预算 ${field} 必须为有效的正整数`);
     budget[field] = limit;
   }
   return budget;
@@ -466,6 +466,10 @@ export interface AgentDelegatedWork {
   requirements?: AgentDelegatedAcceptance;
 }
 
+export interface AgentReportRange {
+  work_id: string; request_id: string; run_id: string; offset: number; length: number;
+}
+
 export interface AgentDelegation {
   /**
    * `character`: one of the professional roles offered this round (its id); the sub-task then runs as exactly that role.
@@ -475,6 +479,8 @@ export interface AgentDelegation {
   start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; character?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all, or the given ones), waiting up to `wait_ms` for them to finish or need the person. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
+  /** One page of a terminal report from a person's accepted request in this work's own child. */
+  readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
   follow_up(workId: string, text: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
@@ -525,10 +531,18 @@ export interface AgentActionReviewAuthority extends AgentActionReviewControl {
   }>;
 }
 
+/** A single report tool bound to the launching installation and run. Its input cannot name a target. */
+interface AgentRoundReport {
+  view: ActionView;
+  submit(input: unknown, signal: AbortSignal): Promise<unknown>;
+}
+
 export interface AgentActionClient {
   discover(): Promise<readonly ActionView[]>;
   /** Point-lookup of one action without listing the full directory. */
   discoverOne?(reference: ActionReference): Promise<ActionView | undefined>;
+  /** Host-only. Only the launching read-only round binds this tool. Child rounds receive their own ordinary action clients. */
+  bindRoundReport?(): Promise<AgentRoundReport>;
   /** Who reads this round's replies: absent, the person; `work`, the work that handed this one over (a delegated work reports to it). */
   reader?: "work";
   /** Delegate sub-tasks to separate works (see AgentDelegation). Absent: this round cannot delegate. */
@@ -565,7 +579,7 @@ export interface AgentFrozenRole {
   memory?: AgentRecalledMemory;
   workspace?: "required" | "none" | "business";
   /** Trusted Host composition only. `operate` lets the gateway request changes; reads are always allowed. */
-  action_gateway?: { client: AgentActionClient; operate: boolean };
+  action_gateway?: { client: AgentActionClient; operate: boolean; report?: AgentRoundReport };
   /** Trusted Host composition only. Never serialized into run history. */
   actions?: { tools: ActionView[]; client: AgentActionClient };
   character_skill_ids?: string[];

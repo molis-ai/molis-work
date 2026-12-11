@@ -1,3 +1,4 @@
+import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
@@ -40,7 +41,7 @@ import { pageOpenRecords } from "./open-record.js";
 import { createFrameInteractionGate, type FrameGestureCheck } from "./interaction-credential.js";
 import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
 import { frameEnvironment } from "./appearance.js";
-import { frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
+import { displayedLanguage, frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageComposerSourcePicker } from "./composer-source-picker.js";
 import { pageToolbarActions } from "./toolbar-actions.js";
@@ -806,7 +807,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
           await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
           scope.assertCurrent(signal);
           const response = await molisWorkRequest<Response>(target.pathname + target.search, { as: "response", scope, signal });
-          if (response.headers.get("x-molis-page-owner") !== pack.plugin_id) throw new Error("View unavailable");
+          // C-10: a declared path can also match another owner's route. Only the responding A2 handler identifies the owner.
+          if (response.redirected || response.headers.get(PLUGIN_ROUTE_OWNER_HEADER) !== pack.plugin_id) {
+            await response.body?.cancel();
+            throw new Error("View unavailable");
+          }
           const rawText = await response.text();
           let body: unknown = null;
           if (!response.ok) { try { body = rawText ? JSON.parse(rawText) : null; } catch { body = null; } }
@@ -950,7 +955,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow, itemTab: ownItemTab(root, pack),
     nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
-      ? { language: { tag: (pageLanguage() || "zh") as import("@molis-ai/molis-work-contracts/platform/ui").UiLanguageTag, html_lang: document.documentElement.lang || "zh-CN", intl: document.documentElement.lang || "zh-CN", direction: "ltr" }, owner: pack.plugin_id, packs: [] }
+      ? { language: displayedLanguage(), owner: pack.plugin_id, packs: [] }
       : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
     stage: frameStageWords(root, pack.id),
     projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),

@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -202,6 +200,16 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   assert.match(material, /未完成计划步骤：「补齐回归用例」/);
 });
 
+test("Coding explains a runtime permission denial from its code across languages", () => {
+  const packs = chinesePagePacks("coding");
+  withPagePacks("zh", packs, () => {
+    const text = pageTextForPacks("zh", packs);
+    const timeline = createCodingTimeline(codingTimelineWords(text));
+    assert.equal(timeline.explainFailure("許可されていません", "EFFECT_NOT_AUTHORIZED")?.title, text("coding.failure.not-authorized"));
+    assert.equal(timeline.explainFailure("The document mentions EFFECT_NOT_AUTHORIZED"), null);
+  });
+});
+
 test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unknown command ends, and pre-existing failures", () => {
   const packs = chinesePagePacks("coding");
   withPagePacks("zh", packs, () => {
@@ -286,13 +294,7 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
       git_conflicted_count: 0,
       git_merging: false,
       is_git_repo: true,
-      deps_manager: "pnpm",
-      deps_installed: false,
-      script_names: ["test", "dev"],
-      ports: [5173],
-      env_template: ".env.example",
-      env_keys: ["DATABASE_URL"],
-      has_local_env: false,
+      languages: [{ language: "custom", command: "custom-server", state: "missing" }],
       worktrees: { active: 1, problem_count: 0, cleanup_count: 0 },
       checked_at: "2026-11-14T10:00:00.000Z",
     });
@@ -301,11 +303,7 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
     assert.match(envHtml, /开始前已有/);
     // What was there before the round began is a fact, not something that asks for the person: no amber (screen-polish P0).
     assert.match(envHtml, /class="mw-badge mw-badge--neutral"[^>]*>开始前已有</, "the pre-existing badge is neutral");
-    assert.match(envHtml, /基线测试/);
-    assert.match(envHtml, /pnpm test/);
-    assert.ok(envHtml.includes("data-slot=\"env-recovery\""), "attaches inline recovery alert for missing deps/env");
-    assert.ok(envHtml.includes("data-coding-env-action=\"install-deps\""), "attaches actionable dependency recovery button");
-    assert.ok(envHtml.includes("data-coding-env-action=\"open-files\""), "attaches actionable env/files recovery button");
+    assert.ok(envHtml.includes("custom-server"));
 
     const baseFrozen = {
       model_id: "m",
@@ -325,14 +323,14 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
     assert.match(beforeHtml, /前 12,000 字/);
     const afterHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
-      activity: [{ name: "knowledge.read@1", target: "art-pdf", state: "completed" }],
+      activity: [{ name: "knowledge.read@1", read_material_id: "mat-pdf", state: "completed" }],
     });
     assert.match(afterHtml, /已接着读/);
-    const productionToolHtml = buildRoundMaterialsHtml({
+    const unrelatedToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
       activity: [{ name: "molis-action-gateway-0123456789ab", target: "art-pdf", state: "completed" }],
     });
-    assert.match(productionToolHtml, /已接着读/, "the real molis-action-* tool name is recognized, not only the synthetic test name");
+    assert.equal(unrelatedToolHtml, beforeHtml, "mentioning an artifact without a completed material read leaves it unread");
   });
 });
 
@@ -363,50 +361,6 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     assert.match(parentBadge.text, /8/);
     assert.match(parentBadge.title, /2/);
 
-    const hasEnvHtml = buildEnvironmentChecklistHtml({
-      workspace_id: "ws-env",
-      status: "attention",
-      branch: "main",
-      head_commit: "e8b410caabbcc",
-      dirty_count: 0,
-      git_conflicted_count: 0,
-      git_merging: false,
-      is_git_repo: true,
-      deps_manager: "pnpm",
-      deps_installed: false,
-      script_names: ["test", "dev"],
-      ports: [5173],
-      env_template: ".env.example",
-      env_keys: ["DATABASE_URL", "STRIPE_SECRET_KEY"],
-      has_local_env: true,
-      worktrees: { active: 0, problem_count: 0, cleanup_count: 0 },
-      checked_at: "2026-11-15T00:00:00.000Z",
-    });
-    assert.match(hasEnvHtml, /node_modules/);
-    assert.match(hasEnvHtml, /5173/);
-    assert.match(hasEnvHtml, /不读取密钥值/);
-    const missingEnvHtml = buildEnvironmentChecklistHtml({
-      workspace_id: "ws-env",
-      status: "attention",
-      branch: "main",
-      head_commit: "e8b410caabbcc",
-      dirty_count: 0,
-      git_conflicted_count: 0,
-      git_merging: false,
-      is_git_repo: true,
-      deps_manager: "pnpm",
-      deps_installed: true,
-      script_names: ["test"],
-      ports: [],
-      env_template: ".env.example",
-      env_keys: ["DATABASE_URL", "STRIPE_SECRET_KEY"],
-      has_local_env: false,
-      worktrees: { active: 0, problem_count: 0, cleanup_count: 0 },
-      checked_at: "2026-11-15T00:00:00.000Z",
-    });
-    assert.match(missingEnvHtml, /DATABASE_URL/);
-    assert.match(missingEnvHtml, /STRIPE_SECRET_KEY/);
-
     // wasMaterialContinuedRead must NOT match workspace `read` tool or 2-char short titles, only knowledge/materials actions.
     const frozenShort = {
       model_id: "m",
@@ -422,13 +376,13 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     };
     const workspaceReadHtml = buildRoundMaterialsHtml({
       frozen: frozenShort,
-      activity: [{ name: "read", target: "src/go.ts", output: "package go", state: "completed" }],
+      activity: [{ name: "read-capability", target: "knowledge.read", output: "page:p-short@rev1: go", state: "completed" }],
     });
     assert.doesNotMatch(workspaceReadHtml, /已接着读/, "workspace read tool and 2-char title must not false-positive continued read");
 
     const gatewayReadHtml = buildRoundMaterialsHtml({
       frozen: frozenShort,
-      activity: [{ name: "read-capability", target: "knowledge.read", output: "{\"subject\":{\"kind\":\"page\",\"id\":\"p-short\"}}", state: "completed" }],
+      activity: [{ name: "read-capability", read_material_id: frozenShort.text_materials[0]!.material_id, state: "completed" }],
     });
     assert.match(gatewayReadHtml, /已接着读/, "gateway read-capability matching subject id marks continued read");
   });
@@ -499,82 +453,6 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     ),
     (err: { code?: string }) => err.code === "agent.pinned_revision_mismatch",
   );
-});
-
-test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.example keys without reading .env secrets", { timeout: 90_000 }, async t => {
-  const { home, project, other, directory, call } = await codingProductHost(t, () => cogniaModelResponse("ok"));
-  execFileSync("git", ["init", "-b", "main"], { cwd: directory, stdio: "ignore" });
-  const pkgContent = "{\"name\":\"demo-app\",\"scripts\":{\"test\":\"vitest run\",\"dev\":\"vite --port 5173\"}}";
-  await writeFile(join(directory, "package.json"), pkgContent, "utf8");
-  await writeFile(join(directory, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n", "utf8");
-  await writeFile(join(directory, ".env.example"), "DATABASE_URL=\nSTRIPE_SECRET_KEY=\n", "utf8");
-
-  interface EnvReadiness {
-    workspace_id: string;
-    canonical_path: string;
-    status: "ready" | "attention";
-    branch: string | null;
-    head_commit: string | null;
-    dirty_count: number;
-    git_conflicted_count: number;
-    git_merging: boolean;
-    is_git_repo: boolean;
-    deps_manager: string | null;
-    deps_installed: boolean;
-    script_names: string[];
-    ports: number[];
-    env_template: string | null;
-    env_keys: string[];
-    has_local_env: boolean;
-    worktrees: { active: number; problem_count: number; cleanup_count: number };
-    checked_at: string;
-  }
-  interface StateBody {
-    workspaces?: Array<{ workspace_id: string }>;
-    environment_readiness?: EnvReadiness;
-  }
-  const missingEnvState = await call<StateBody>(project.project_id, `${CODING_PREFIX}/state`);
-  assert.equal(missingEnvState.status, 200);
-  const missingEnv = missingEnvState.body.environment_readiness!;
-  assert.ok(missingEnv, "environment_readiness is returned on /state");
-  assert.equal(missingEnv.has_local_env, false);
-  assert.deepEqual(missingEnv.env_keys, ["DATABASE_URL", "STRIPE_SECRET_KEY"]);
-  assert.equal(Object.hasOwn(missingEnv, "items"), false, "server never returns pre-translated items");
-  assert.equal(Object.hasOwn(missingEnv, "summary"), false, "server never returns pre-translated summary");
-
-  const targetWsId = missingEnvState.body.workspaces?.[0]?.workspace_id;
-  if (targetWsId) {
-    const explicitWsState = await call<StateBody>(project.project_id, `${CODING_PREFIX}/state?workspace_id=${encodeURIComponent(targetWsId)}`);
-    assert.equal(explicitWsState.status, 200);
-    assert.equal(explicitWsState.body.environment_readiness?.workspace_id, targetWsId);
-  }
-
-  const envDir = join(home, "work-with-env");
-  await mkdir(envDir);
-  execFileSync("git", ["init", "-b", "main"], { cwd: envDir, stdio: "ignore" });
-  await writeFile(join(envDir, "package.json"), pkgContent, "utf8");
-  await writeFile(join(envDir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n", "utf8");
-  await writeFile(join(envDir, ".env.example"), "DATABASE_URL=\nSTRIPE_SECRET_KEY=\n", "utf8");
-  const rawEnvToken = ["sk", "live", "NEVER_READ_FROM_DOTENV_998877"].join("_");
-  await writeFile(join(envDir, ".env"), `DATABASE_URL=postgres://local\n${["STRIPE", "SECRET", "KEY"].join("_")}=${rawEnvToken}\n`, "utf8");
-  const readOtherDirs = await call<{ revision: string }>(other.project_id, "/api/project-settings/directories");
-  const setOtherDir = await call(other.project_id, "/api/project-settings/directories", {
-    change: "set_default", input: { workspace_path: envDir, expected_revision: readOtherDirs.body.revision },
-  });
-  assert.equal(setOtherDir.status, 200);
-
-  const state = await call<StateBody>(other.project_id, `${CODING_PREFIX}/state`);
-  assert.equal(state.status, 200);
-  const env = state.body.environment_readiness;
-  assert.ok(env, "environment_readiness is returned on /state");
-  assert.equal(env.status, "attention", "missing node_modules marks attention");
-  const serialized = JSON.stringify(state.body);
-  assert.equal(serialized.includes(rawEnvToken), false, ".env secret values are never read or returned");
-  assert.equal(env.deps_manager, "pnpm");
-  assert.equal(env.deps_installed, false);
-  assert.deepEqual(env.ports, [5173]);
-  assert.equal(env.has_local_env, true);
-  assert.deepEqual(env.env_keys, ["DATABASE_URL", "STRIPE_SECRET_KEY"]);
 });
 
 test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation and leaf-only weighted progress", () => {
@@ -667,7 +545,10 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   const planRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
     task: "制定导出重构计划", intent: "plan", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
-  assert.equal((await ended(planRun.body.run.ref)).phase, "completed");
+  assert.equal(planRun.status, 200, JSON.stringify(planRun.body));
+  const planned = await ended(planRun.body.run.ref);
+  assert.equal(planned.phase, "completed");
+  for (const write of ["edit-file", "write", "run-command"] as const) assert.ok(!planned.frozen.host_tools.includes(write));
 
   const savedPlan = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan`, {
     expected_revision: 0, run_id: planRun.body.run.ref.run_id,

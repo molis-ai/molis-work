@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { runInNewContext } from "node:vm";
 import { PLACEMENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/placement.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -42,9 +43,9 @@ function withView<T>(run: (view: MolisWorkWebView, goalId: string) => T): T {
 
 const showing = (view: MolisWorkWebView, enabled: readonly string[]) => ({ ...view, enabled_plugins: [...enabled] }) as MolisWorkWebView;
 /** A project that has every plugin but the `hidden` ones (they are listed as hidden as well). */
-const hiding = (view: MolisWorkWebView, hidden: readonly string[]) => ({ ...view, enabled_plugins: EVERYTHING.filter(id => !hidden.includes(id)) }) as MolisWorkWebView;
+const hiding = (view: MolisWorkWebView, hidden: readonly string[]) => ({ ...view, enabled_plugins: EVERYTHING.filter(id => !hidden.map(builtinPluginUuid).includes(id)) }) as MolisWorkWebView;
 const only = (view: MolisWorkWebView, keep: readonly string[]) => ({ ...view,
-  enabled_plugins: ["goals", ...keep.filter(id => BUILTIN_PLUGIN_IDS.includes(id) && id !== "goals")] }) as MolisWorkWebView;
+  enabled_plugins: [builtinPluginUuid("goals"), ...keep.map(builtinPluginUuid)] }) as MolisWorkWebView;
 const creates = (html: string) => [...pluginDocument(html, "goals").matchAll(/data-placement-create="([^"]*)" data-placement-create-title="([^"]*)"[^>]*>([^<]*)</gu)]
   .map(([, station, title, label]) => ({ station, title, label }));
 
@@ -87,7 +88,7 @@ test("RAC-603 every declared create title is worded in English with its own plug
   });
 });
 
-const CREATING = ["pages", "form", "dataset", "ppt"];
+const CREATING = ["pages", "form", "dataset", "ppt"].map(builtinPluginUuid);
 
 test("RAC-600 RAC-602 page defaults, an explicit empty selection, plugins listed as hidden and an explicit selection keep their own visible entries", () => {
   withView((view, goalId) => {
@@ -103,13 +104,13 @@ test("RAC-600 RAC-602 page defaults, an explicit empty selection, plugins listed
     assert.doesNotMatch(emptyHtml, /<[^>]+\b(?:data-work-surface="goals"|data-goal-inputs\b)/u);
 
     // Batch 107: the creating plugins are project plugins like any other; a Goal offers the creates of the ones the project added.
-    assert.deepEqual(creates(draw({ ...defaults, enabled_plugins: ["goals"] }, goalId)), [], "a plugin the project did not add offers no create");
-    const goalHtml = draw({ ...defaults, enabled_plugins: ["goals", ...CREATING] }, goalId);
+    assert.deepEqual(creates(draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals")] }, goalId)), [], "a plugin the project did not add offers no create");
+    const goalHtml = draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals"), ...CREATING] }, goalId);
     assert.deepEqual(creates(goalHtml).map(({ station, title, label }) => [station, title, label]), [
       ["pages", "文档", "文档"], ["form", "问卷", "问卷"], ["dataset", "数据表", "数据表"], ["ppt", "演示稿", "演示稿"],
     ], "a shown Goal keeps every shown plugin's declared create");
 
-    const hiddenHtml = draw({ ...defaults, enabled_plugins: ["goals"] }, goalId);
+    const hiddenHtml = draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals")] }, goalId);
     assert.deepEqual(creates(hiddenHtml), []);
 
     const explicitHtml = draw(only(view, ["ppt"]), goalId);
@@ -134,8 +135,8 @@ test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real 
     delete defaults.enabled_plugins;
     assert.deepEqual(creates(draw(defaults, goalId)), [], "PEQ-02: Goals is off by default");
 
-    assert.deepEqual(creates(draw({ ...defaults, enabled_plugins: ["goals"] }, goalId)).map(kind => kind.station), ["default-goal"]);
-    const goalHtml = draw({ ...defaults, enabled_plugins: ["goals", ...CREATING] }, goalId);
+    assert.deepEqual(creates(draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals")] }, goalId)).map(kind => kind.station), ["default-goal"]);
+    const goalHtml = draw({ ...defaults, enabled_plugins: [builtinPluginUuid("goals"), ...CREATING] }, goalId);
     assert.deepEqual(creates(goalHtml).map(kind => kind.station), ["default-goal", "pages", "form", "dataset", "ppt"]);
     assert.deepEqual(creates(goalHtml)[0], { station: "default-goal", title: "默认 &quot;&lt;/button&gt;&lt;script&gt;&amp;", label: "默认 &quot;&lt;/button&gt;&lt;script&gt;&amp;" });
     assert.doesNotMatch(goalHtml, /默认 "<\/button><script>&/u);

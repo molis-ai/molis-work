@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readKeptJson } from "@molis-ai/molis-work-service-agent-host";
+import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { checkText } from "./assistant-service-shared.js";
 import { ASSISTANT_WORK_TITLE } from "../agent-definitions/system-prompts.js";
@@ -11,7 +11,7 @@ import { replyLanguagePrompt } from "../reply-language.js";
 import type { WebLocale } from "../web-locale.js";
 
 /** The one structured answer the `assistant.work-title` instruction asks for (CODE-QUALITY §8 R3): the title as its own field. */
-const WORK_TITLE_SCHEMA = { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false } as const;
+const WORK_TITLE_SCHEMA = { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false } satisfies PrologueStructuredRequest["schema"];
 
 /**
  * The person names a work: every conversation can be renamed (there is no main conversation named by who it is with). An automatic title never
@@ -43,11 +43,10 @@ export function hostWorkTitler(homeDirectory: string, generation: () => HostText
     const instruction = registeredInstructionBody(homeDirectory, ASSISTANT_WORK_TITLE, ASSISTANT_WORK_TITLE.prompt_id);
     const system = locale ? `${instruction}\n\n${replyLanguagePrompt(locale).body}` : instruction;
     const result = await generate(fencedMaterials({ request }, `REQUEST_${randomUUID().replaceAll("-", "")}`), { system, signal, maxOutputTokens: "model-window",
-      structured: { mode: "local", name: "work_title", schema: WORK_TITLE_SCHEMA as never } });
+      structured: { name: "work_title", schema: WORK_TITLE_SCHEMA } });
     result.validateResult();
     signal.throwIfAborted();
-    // A structure that did not check out is read as far as it goes, the platform's reader of a kept structured answer (decision 70).
-    const answer = (result.structured ?? readKeptJson(result.value)?.value) as { title?: unknown } | undefined;
+    const answer = result.structured as { title?: unknown } | undefined;
     const field = answer && typeof answer === "object" && typeof answer.title === "string" ? answer.title.trim() : "";
     const kept = result.kept ?? (result.structured === undefined ? "structure_invalid" : undefined);
     if (field) return { title: field, ...(kept ? { kept } : {}) };

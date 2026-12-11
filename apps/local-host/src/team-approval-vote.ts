@@ -13,7 +13,7 @@ export interface TeamApprovalBallot {
 /** Called only by the protected Workbench review door after resolving the original owner and option. */
 export async function castTeamApproval(lease: PersonalAccountLease, teamId: string, ballot: TeamApprovalBallot,
   assertCurrent: () => void, signal?: AbortSignal): Promise<number> {
-  const origin = cloudServiceEndpoint();
+  const origin = cloudServiceEndpoint()?.endpoint;
   if (!origin) throw new ActionError("actions.unavailable", "团队审批服务暂不可用");
   const token = await lease.accessToken();
   assertCurrent();

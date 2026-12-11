@@ -48,7 +48,7 @@ export function createWebStorageResources(options: {
     changed: database => webViewCache.delete(database), onError: error => hostLog.warn("schedule", "project_schedulers_not_started", error) });
   // Stop new project rounds before waiting for all periodic tasks already in flight.
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
-  const endpoint=options.cloudImLease && cloudServiceEndpoint();
+  const endpoint=options.cloudImLease && cloudServiceEndpoint()?.endpoint;
   const teamId=readStorageSpace(home)?.teamId ?? undefined;
   const cloud=endpoint && options.cloudImLease
     ? new CloudImClient(home,endpoint,options.cloudImLease,teamId,options.teamReadOnly) : undefined;

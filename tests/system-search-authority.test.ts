@@ -14,6 +14,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { defineSearchEntriesAction, defineSubjectContextAction, subjectContext,
   type ActionDefinition, type ActionExecutionContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SEARCH_PROVIDER_ID, searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
+import { PROJECT_GUIDANCE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 const marker = "ACA005ORIGINALAUTHORITYBODY";
@@ -61,16 +62,16 @@ async function fixture(t: TestContext, defaultOpen = false) {
   const home = { ...await serveTestHost(null, { home: directory, host }), host };
   closeHome = home.close;
   const project = await home.createProject("Original search authority");
-  // When `defaultOpen` is true, entries/reader are NOT explicitly granted on line 137: they are open solely via the space switch (`client:use`, BLIND-14),
-  // whereas permission-free reversible system actions cannot be toggled off individually (User 12-06 §5.6).
-  const permissions = ["form:read"];
+  // In the defaultOpen cases only the space switch grants the source actions (BLIND-14). A nonempty permission keeps them individually revocable (§5.6).
+  // A3 gives a Host-registered source the person's platform read permission. Form's read belongs to its installation.
+  const permissions = [PROJECT_GUIDANCE_READ_PERMISSION];
   const entries = defineSearchEntriesAction("fixture.search.entries", [{ kind: "authority_note", title: "Note", surface: "fixture" },
     { kind: "unrelated_note", title: "Other kind", surface: "fixture" }], "HTTP notes", permissions);
   const reader = defineSubjectContextAction("fixture.search.reader", "authority_note", "Read note", permissions);
   const unrelatedReader = defineSubjectContextAction("fixture.search.other-reader", "unrelated_note", "Read another kind", permissions);
   const peer: ActionDefinition = { capability_id: "fixture.search.peer", operation: "command", action: {
     title: "Independent grant", description: "Shares permissions without authority over this note", kind: "operation", effect: "local_write", scope: "project",
-    audiences: ["user", "mcp"], permissions: ["form:read"], subject_kinds: [],
+    audiences: ["user", "mcp"], permissions, subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "boolean" },
   } };
   const entered = Promise.withResolvers<void>();

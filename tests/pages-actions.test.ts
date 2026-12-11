@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { pagesActions as actions, pagesContentActions as content, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
@@ -14,7 +15,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 /** A project the Home's catalog holds: since the atomic pin (batch 06, N12) only such a project's library takes a Pages publication. */
 async function catalogFixture(t: TestContext, run: (f: { home: string; host: TestHome["host"]; caller: ActionCallContext; client: ReturnType<TestHome["host"]["actionClient"]>;
   bound: ReturnType<typeof bindActionClient>; ref: TestProject["reference"]; reopen: () => Promise<void> }) => Promise<void>) {
-  const f = await openTestHome(t), project = await f.createProject("Pages actions", ["pages"]);
+  const f = await openTestHome(t), project = await f.createProject("Pages actions", [builtinPluginUuid("pages")]);
   const ref = project.reference, client = f.host.actionClient(ref);
   const person = async (): Promise<ActionCallContext> => ({ ...await f.host.localPersonContext(ref), actor_id: "owner", permissions: PAGES_ACTION_PERMISSIONS });
   let caller = await person();

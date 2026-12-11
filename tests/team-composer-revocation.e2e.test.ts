@@ -6,6 +6,7 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { markTeamRevoked, resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { ensureStorageSpace, homeSqlitePath, personalStorageSpace, readSqliteStore, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -36,7 +37,7 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   try {
     projectId = (await catalog.createProject({ display_name: "Team project", actor_id: "teammate" })).project_id;
     otherProjectId = (await catalog.createProject({ display_name: "Other team project", actor_id: "teammate" })).project_id;
-    catalog.addProjectPlugin({ project_id: projectId, plugin_id: "pages", actor_id: "teammate" });
+    catalog.addProjectPlugin({ project_id: projectId, plugin_id: PAGES_PLUGIN_ID, actor_id: "teammate" });
   } finally {
     catalog.close();
   }
@@ -71,14 +72,16 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     browser = await ChromeHarness.start(installation, { executable });
     const page = await browser.page();
     const frames = { command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: page.evaluate.bind(page), sessionId: page.sessionId };
-    const documentFrame = await pluginFrameBrowser(t, frames, "pages");
-    const comments = await pluginFrameBrowser(t, frames, "pages", 'iframe[data-side-frame][src*="/side/pages/comments"]');
-    const pagesUrl = `${host.origin}${projectPath}/?openPlugin=pages&openItem=${document.id}`;
+    const commentsTab = `plugin:${PAGES_PROJECT_PLUGIN_ID}/comments`;
+    const commentsOwner = `iframe[data-side-frame][src*="/side/${PAGES_PROJECT_PLUGIN_ID}/comments"]`;
+    const documentFrame = await pluginFrameBrowser(t, frames, PAGES_PROJECT_PLUGIN_ID);
+    const comments = await pluginFrameBrowser(t, frames, PAGES_PROJECT_PLUGIN_ID, commentsOwner);
+    const pagesUrl = `${host.origin}${projectPath}/?${new URLSearchParams({ openPlugin: PAGES_PROJECT_PLUGIN_ID, openItem: document.id })}`;
     const openComments = async () => {
       await page.command("Page.navigate", { url: pagesUrl });
       await documentFrame.waitFor("document.querySelector('[data-pages-title]')?.value === 'Shared page'");
-      await page.wait(`document.querySelector('[data-side-tab="plugin:pages/comments"]:not([hidden])')`);
-      assert.equal(await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open',{ detail:{tab:'plugin:pages/comments'}, cancelable:true }))`), false);
+      await page.wait(`document.querySelector('[data-side-tab="${commentsTab}"]:not([hidden])')`);
+      assert.equal(await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open',{ detail:{tab:${JSON.stringify(commentsTab)}}, cancelable:true }))`), false);
       await comments.waitFor("document.querySelector('[data-comment-form]:not([hidden]) textarea:not([disabled])')").catch(async error => {
         const state = await comments.evaluate('({text: document.body.innerText, comments: !!document.querySelector("[data-pages-comments]"), form: document.querySelector("[data-comment-form]")?.hidden, disabled: document.querySelector("[data-comment-draft]")?.disabled})');
         throw new Error(JSON.stringify(state), {cause: error});

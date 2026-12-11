@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LocalSqliteStorage, personalStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
-import { scheduleCollection, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
+import { createSchedulePlugin, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
 
 const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
@@ -13,12 +13,7 @@ const key = JSON.stringify([projectId, "schedule_task", "task-1"]);
 function fixture() {
   const collectionId = "conversation_tasks";
   const owner = partitionPluginSyncFixture({
-    space, projectId, manifest: scheduleManifest, collectionId,
-    bindings(context) {
-      const sync = context.services?.sync;
-      assert.ok(sync);
-      return [{ collection_id: collectionId, replica: sync.collection(collectionId, scheduleCollection(projectId)) }];
-    },
+    space, projectId, definition: createSchedulePlugin(), collectionId,
   });
   const storage = new LocalSqliteStorage(partitionPluginScope(owner.home, projectId, scheduleManifest.plugin_uuid, `${scheduleManifest.plugin_uuid}-test`).libraryPath());
   return { ...owner, db: storage.db, close() { storage.close(); owner.close(); } };
@@ -40,6 +35,9 @@ test("Schedule task transfers without its run transcript, and no destination job
   const a = fixture(), b = fixture();
   try {
     task(a.db);
+    const why = "项目有新的截止时间";
+    a.db.prepare("INSERT INTO schedule_conversation_turns (turn_id,task_id,kind,text,important,why,created_at) VALUES (?,?,?,?,?,?,?)")
+      .run("reported-turn", "task-1", "assistant", "请检查新排期。", 1, why, "2026-10-15T00:00:00.000Z");
     const mutation = a.replica.next();
     assert.ok(mutation);
     assert.equal(mutation.key, key);
@@ -54,7 +52,7 @@ test("Schedule task transfers without its run transcript, and no destination job
     a.replica.receive({ ...mutation, revision: 1 });
     assert.equal(a.replica.next(), null);
     assert.equal(a.db.prepare<[], { enabled: number; job_id: string | null }>("SELECT enabled,job_id FROM schedule_conversation_tasks").get()?.job_id, "local-job");
-    assert.equal(a.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns").get()?.n, 1, "receiving never drops the local transcript");
+    assert.equal(a.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns").get()?.n, 2, "receiving never drops the local transcript");
     a.db.prepare("INSERT INTO schedule_conversation_turns (turn_id,task_id,kind,text,important,created_at) VALUES (?,?,?,?,?,?)").run("turn-2", "task-1", "assistant", "完成", 0, "2026-10-14T00:01:00.000Z");
     assert.equal(a.replica.next(), null, "a new transcript turn is not an outbound change");
   } finally { a.close(); b.close(); }

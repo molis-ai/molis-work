@@ -18,7 +18,8 @@ interface PinOwner {
 
 /** Makes the real project action lose its live caller guard while both databases are still in the transaction. */
 export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner): Promise<void> {
-  const h = await openTestHome(t), project = await h.createProject("Pin authority", [owner.slug]);
+  // A5 keys project membership by the plugin's manifest UUID.
+  const h = await openTestHome(t), project = await h.createProject("Pin authority", [owner.manifest.plugin_uuid]);
   const person = await h.host.localPersonContext(project.reference), client = h.host.actionClient(project.reference);
   const read = (id: string) => client.invoke(person, owner.actions.get, { id });
   const created = await client.invoke(person, owner.actions.create, { title: "Authority" }) as Record<string, { id: string; version: number }>;

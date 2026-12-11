@@ -3,6 +3,7 @@
   "owner": "738c293f-f4f6-4752-9526-2580d65c2ae4",
   "locale": "ja",
   "messages": {
+    "workflows.handoff.template": "タイトル：{title}\n本文：{body}",
     "workflows.error.sync-definition-pending": "ワークフロー定義の同期を待っています。",
     "workflows.error.sync-instance-running": "この端末で実行中のワークフローは受信した記録で置き換えられません。",
     "workflows.error.sync-key-scope": "このワークフローの同期識別子は別の場所に属しています。",
@@ -42,7 +43,7 @@
     "workflows.field.source": "ソース",
     "workflows.field.title": "タイトル",
     "workflows.flow.gone": "このワークフローは存在しないか、すでに削除されています",
-    "workflows.flow.new-title": "新しいワークフロー",
+    "workflows.flow.untitled": "無題のワークフロー",
     "workflows.gap.after": "{a} の後に追加",
     "workflows.gap.at-end": "末尾にプラグインを追加",
     "workflows.gap.at-start": "先頭にプラグインを追加",

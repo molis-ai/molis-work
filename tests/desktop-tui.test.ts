@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -11,7 +12,7 @@ import { WebSocket, type RawData } from "ws";
 
 
 import { createServer } from "node:http";
-import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, recordShippedEnabledConsentAtHome, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
+import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, HOST_SURFACE_REGISTRATIONS, recordProjectEnabledConsentAtHome, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
@@ -369,8 +370,8 @@ async function catalogFixture() {
       binding_scope: "session",
     });
     // Goals, Feed and Inbox actions honor the project's enabled plugins; these journeys use them, so the project enables and consents to them.
-    for (const plugin_id of ["goals", "feed", "inbox"]) if (!catalog.listProjectPlugins(created.project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test-user" });
-    await recordShippedEnabledConsentAtHome(homeDirectory, created.project_id, catalog.listProjectPlugins(created.project_id));
+    for (const plugin_id of ["goals", "feed", "inbox"].map(builtinPluginUuid)) if (!catalog.listProjectPlugins(created.project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test-user" });
+    await recordProjectEnabledConsentAtHome(homeDirectory, created.project_id, catalog.listProjectPlugins(created.project_id));
     const project = catalog.getProject(created.project_id);
     return { homeDirectory, project };
   } finally {
@@ -511,10 +512,10 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.ok(pluginStrip);
     assert.match(pluginStrip, /data-plugin-id="home"[^>]*data-work-surface-open="home"/);
     for (const plugin of ["goals", "inbox", "feed", "artifacts"]) {
-      assert.match(pluginStrip, new RegExp(`data-plugin-id="${plugin}"`));
+      assert.match(pluginStrip, new RegExp(`data-work-surface-open="${plugin}"`));
     }
     assert.doesNotMatch(pluginStrip, /data-plugin-id="shelf"/, "Shelf is a platform part, a tab of the side panel, not an entry of the switcher");
-    assert.match(pluginStrip, /data-plugin-id="goals"[\s\S]*data-plugin-id="inbox"/);
+    assert.match(pluginStrip, /data-work-surface-open="goals"[\s\S]*data-work-surface-open="inbox"/);
     // No rail (WLN-16, 第 32 批): the top strip carries the Dock, the open tabs and the ＋ that opens the start page (search,
     // the two buttons that get more plugins, every plugin with its own Dock button), then the person's own tray, the side's
     // glyphs and the project, whose menu holds the person. The foot is the work line alone, with the Assistant's input in
@@ -548,9 +549,9 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     const railItems = pluginStrip?.slice(pluginStrip.indexOf('<div class="plugin-rail-items"'), pluginStrip.indexOf("data-rail-tools-toggle") + "data-rail-tools-toggle".length) ?? "";
     assert.match(railItems, /^<div class="plugin-rail-items"[^>]*><button[^>]*data-plugin-id="home"/);
     // The backbone sits under the first purpose heading, 推进 (plugin-e2e-review §3.1).
-    assert.match(railItems, /data-plugin-id="home"[\s\S]*class="plugin-rail-group" data-rail-zone="tools">推进<\/p>[\s\S]*data-plugin-id="goals"[\s\S]*data-plugin-id="inbox"[\s\S]*data-plugin-id="feed"[\s\S]*data-rail-tools-toggle/);
+    assert.match(railItems, /data-plugin-id="home"[\s\S]*class="plugin-rail-group" data-rail-zone="tools">推进<\/p>[\s\S]*data-work-surface-open="goals"[\s\S]*data-work-surface-open="inbox"[\s\S]*data-work-surface-open="feed"[\s\S]*data-rail-tools-toggle/);
     assert.doesNotMatch(railItems, /data-plugin-id="(market|plugin-builder|settings)"/, "the market and the studio are buttons at the head of the switcher, settings under the project");
-    assert.match(extend, /data-global-menu[\s\S]*data-plugin-id="market"[^>]*data-work-surface-open="market"[\s\S]*data-plugin-id="plugin-builder"/);
+    assert.match(extend, /data-global-menu[\s\S]*data-work-surface-open="market"[\s\S]*data-work-surface-open="plugin-builder"/);
     assert.ok(browser.indexOf('class="plugin-picker-extend"') < browser.indexOf('class="plugin-rail-items"'), "the two buttons are above the project's own entry");
     assert.doesNotMatch(browser, /data-dock-choices|class="dock-choices"|account-global-heading">常驻在 Dock/, "the Dock's list is the buttons on the tiles, not a second list");
     assert.doesNotMatch(railItems, /plugin-rail-rule/);
@@ -612,8 +613,8 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, /data-plugin-section="feed"/);
     assert.match(ownerDocument(desktop, "data-source-directory"), /data-directory-panel="sources"[^>]*data-source-directory hidden/);
     assert.doesNotMatch(desktop, /data-directory-open="inbox"/);
-    assert.match(desktop, /data-plugin-id="goals"[^>]*data-work-surface-open="goals"/);
-    assert.match(desktop, /data-plugin-id="feed"[^>]*data-work-surface-open="feed"/);
+    assert.match(desktop, /data-work-surface-open="goals"/);
+    assert.match(desktop, /data-work-surface-open="feed"/);
     assert.match(feedDocument, /data-feed-preset="feed"/);
     assert.doesNotMatch(desktop, /data-directory-open="goals"|data-directory-open="feed"|data-directory-open="sources"|data-directory-open="sessions"|data-directory-open="inbox"|data-directory-open="artifacts"|data-directory-open="shelf"|data-feed-views/);
     assert.doesNotMatch(feedDocument, /data-feed-views/);
@@ -1287,11 +1288,15 @@ const surfacePages = async () => {
   }
 };
 
-test("RAC-1930 each plugin button opens the surface named by its own id; Goals' stage is the surface `goals`", async () => {
+test("RAC-1930 each plugin button opens its registered surface; Goals keeps its readable address", async () => {
   const { desktop } = await surfacePages();
   const buttons = [...desktop.matchAll(/<button[^>]*\bdata-plugin-id="([^"]+)"[^>]*\bdata-work-surface-open="([^"]+)"/g)];
-  assert.ok(buttons.some(([, id]) => id === "goals"), "the Goals button is on the page");
-  assert.deepEqual(buttons.filter(([, id, surface]) => id !== surface).map(([, id, surface]) => `${id} → ${surface}`), []);
+  assert.ok(buttons.some(([, id, surface]) => id === builtinPluginUuid("goals") && surface === "goals"), "Goals owns its link");
+  for (const [, id, surface] of buttons) {
+    const platform = HOST_SURFACE_REGISTRATIONS.find(entry => entry.project_plugin_id === surface);
+    if (platform) assert.equal(id, platform.manifest.plugin_uuid);
+    else if (id !== surface) assert.equal(id, builtinPluginUuid(surface!), `the registered plugin owns ${surface}`);
+  }
   assert.match(desktop, /data-work-surface="goals" data-work-surface-label="Goals"/);
   assert.doesNotMatch(desktop, /data-work-surface(?:-open)?="goal"/);
 });
@@ -1362,10 +1367,10 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
   const fixture = await catalogFixture();
   const inboxCatalog = await openMolisWorkProjectCatalog({ homeDirectory: fixture.homeDirectory });
   try {
-    if (!inboxCatalog.listProjectPlugins(fixture.project.project_id).includes("inbox")) {
-      inboxCatalog.addProjectPlugin({ project_id: fixture.project.project_id, plugin_id: "inbox", actor_id: "test-user" });
+    if (!inboxCatalog.listProjectPlugins(fixture.project.project_id).includes(builtinPluginUuid("inbox"))) {
+      inboxCatalog.addProjectPlugin({ project_id: fixture.project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test-user" });
     }
-    await recordShippedEnabledConsentAtHome(fixture.homeDirectory, fixture.project.project_id, inboxCatalog.listProjectPlugins(fixture.project.project_id));
+    await recordProjectEnabledConsentAtHome(fixture.homeDirectory, fixture.project.project_id, inboxCatalog.listProjectPlugins(fixture.project.project_id));
   }
   finally { inboxCatalog.close(); }
   const itemId = "inbox-restart-test";

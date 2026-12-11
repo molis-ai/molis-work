@@ -26,7 +26,7 @@ import type { ConnectorConnectionDeclarer } from "./connectors/store.js";
 import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { BUILTIN_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
 import { anonymousWebSearch } from "./anysearch-web-search.js";
-import { homeKey, homePermissionServiceFor, recordHomeEnabledConsent, servicePermission } from "./permission-host.js";
+import { homeKey, homePermissionServiceFor, recordInstallConsent, servicePermission } from "./permission-host.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { hostLog } from "./host-log.js";
 import { integrationCodeDefinition } from "./installed-code-definition.js";
@@ -532,7 +532,8 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
   let consented: Promise<void> | null = null;
   const consent = (): Promise<void> => {
     if (!home) return Promise.resolve();
-    consented ??= recordHomeEnabledConsent(homePermissionServiceFor(home), [manifest]).catch(error => { consented = null; throw error; });
+    consented ??= recordInstallConsent(homePermissionServiceFor(home), manifest, null, { principal: { kind: "human", entry: "workbench" }, project_id: null })
+      .catch(error => { consented = null; throw error; });
     return consented;
   };
 
@@ -577,7 +578,6 @@ export { shippedIntegrationManifests };
 function shippedConnectionText(entry: ShippedIntegrationRecord) {
   return {
     readLocale: (path: string) => (Object.hasOwn(entry.locales, path) ? entry.locales[path]! : null),
-    guides: entry.guides,
   };
 }
 

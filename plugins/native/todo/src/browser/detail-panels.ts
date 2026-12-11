@@ -22,9 +22,6 @@ const WORK_STATE_MARKS: Record<string, string> = {
 const RESULT_STATE_KEYS: Record<string, string> = {
   changed: "todo.result.changed", missing: "todo.result.missing", unavailable: "todo.result.unavailable", moved: "todo.result.moved",
 };
-const SOURCE_KIND_KEYS: Record<string, string> = {
-  manual: "todo.source.manual", material: "todo.source.material", assistant: "todo.source.assistant", onboarding: "todo.source.onboarding", lingguang: "todo.source.lingguang",
-};
 const RELATION_KEYS: Record<string, string> = {
   blocked_by: "todo.relation.blocked-by", blocks: "todo.relation.blocks", split_from: "todo.relation.split-from", merged: "todo.relation.merged", related: "todo.relation.related",
 };
@@ -47,7 +44,6 @@ const tag = (kind: string, text: string) => {
  * where it lives when the todo belongs to the project being looked at. A todo the person wrote down has no card, only a line.
  */
 export function renderSources(page: TodoPage, item: TodoItem): void {
-  const sourceName = (kind: string) => (kind === "inbox" ? "Inbox" : SOURCE_KIND_KEYS[kind] ? uiText.text(SOURCE_KIND_KEYS[kind]) : "");
   const box = page.$("[data-todo-sources]");
   // The same version drawn again (the detail is often asked for twice as it opens) keeps its nodes, so a click already
   // under way on a source is not lost to a redraw.
@@ -55,9 +51,9 @@ export function renderSources(page: TodoPage, item: TodoItem): void {
   if (box.dataset.drawn === drawn) return;
   box.dataset.drawn = drawn;
   box.replaceChildren();
-  const cards = item.sources.filter((source) => source.kind !== "manual");
+  const cards = item.sources.filter((source) => !source.manually_entered);
   page.$("[data-todo-sources-count]").textContent = cards.length ? String(cards.length) : "";
-  for (const source of item.sources.filter((entry) => entry.kind === "manual").slice(0, cards.length ? 0 : 1)) {
+  for (const source of item.sources.filter((entry) => entry.manually_entered).slice(0, cards.length ? 0 : 1)) {
     const line = make("p", "todo-manual");
     line.innerHTML = iconSvg("edit");
     line.append(uiText.text("todo.source.manual-line", { when: page.timeLabel(source.added_at) }));
@@ -76,7 +72,7 @@ export function renderSources(page: TodoPage, item: TodoItem): void {
       opener(name, here, source.title);
       name.title = uiText.text("todo.source.open-original");
     }
-    head.append(tag(source.kind, sourceName(source.kind)), name, make("time", "", page.timeLabel(source.added_at)));
+    head.append(tag("source", globalThis.say.text(source.label_ref)), name, make("time", "", page.timeLabel(source.added_at)));
     entry.append(head);
     if (source.reason) entry.append(make("p", "", source.reason));
     if (source.excerpt) entry.append(make("blockquote", "", source.excerpt));

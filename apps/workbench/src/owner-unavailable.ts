@@ -21,7 +21,7 @@ export function renderOwnerUnavailablePage(input: {
 }, locale: { readText(text: string, values?: Record<string, string | number>): string; htmlLang(): string; desktop: WorkbenchRendererPorts["desktop"] }): string {
   const { readText } = locale, membership = input.membership;
   const members = membership ? [...new Set(membership.plugins)].map(pluginId => {
-    const entry = SHIPPED_WORKBENCH_PARTS.find(entry => entry.project_plugin_id === pluginId);
+    const entry = SHIPPED_WORKBENCH_PARTS.find(entry => entry.manifest.plugin_uuid === pluginId);
     return `<li data-stored-project-plugin="${escapeHtml(pluginId)}">${escapeHtml(entry?.manifest.name ?? pluginId)}</li>`;
   }).join("") : "";
   // These are failure/status entries, not derived project members. Never invoke a running contribution while its ledger is unreadable.

@@ -1,3 +1,4 @@
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { recordDigestUsage } from "./session-window.js";
 import { type CodingRound, saveRound, withRound } from "./rounds.js";
 import { tellSessionChanged } from "./session-notice.js";
@@ -56,7 +57,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
     if (!round) return;
     // A session still untitled is named beside the following, from its first request, whoever started this round; only for a
     // call that recorded its receipt, as nothing else is set off in the name of a refused one (session-naming.ts).
-    const naming = round.receipted ? nameUntitledSession(a, execution, sessionId, model, codingJobWrite(control)).catch(() => null) : null;
+    const naming = round.receipted ? nameUntitledSession(a, execution, sessionId, round.run, model, codingJobWrite(control)).catch(() => null) : null;
     try { await followRound(control, round); } finally { await naming; }
   });
   async function followRound(control: PluginJobControl, round: NonNullable<Parameters<typeof begin>[0]>) {
@@ -246,7 +247,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
   // Files named with @ travel with the task when running in the linked workspace; worktrees live outside workspaceReadActions.file, so avoid attaching stale main-workspace copies and let the round read from its worktree directly.
   let attached: readonly string[] = [];
-  if (!tree) ({ task, attached } = await attachMentions(workspaceFileReader(context), workspace.workspace_id, task));
+  if (!tree) ({ task, attached } = await attachMentions(workspaceFileReader(context), workspace.workspace_id, task,
+    path => api.invoke(workspaceReadActions.symbols, { workspace_id: workspace.workspace_id, path })));
   const subagent_workspaces: AgentSubagentWorkspace[] = [];
   let writers: CodingRound["writers"];
   if (role === "writers") {
@@ -292,10 +294,20 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     body.auto_skills !== false ? autoSkillsOf(context.services?.actions, control) : Promise.resolve([]),
     roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree),
   ]);
-  const action_tools = withSkillTools(withKnowledgeTools(chosenActions, offered, characterTools), offered, characterTools, auto.length > 0);
+  const selectedActions = withKnowledgeTools(chosenActions, offered, characterTools);
+  if (role === "planner" && (chosenMcpTools.length || selectedActions.some(tool => !offered.some(action => action.capability_id === tool.capability_id
+    && action.provider.provider_id === tool.provider_id && action.operation === "query")))) throw codingFailure("coding.server.plan-tools");
+  const action_tools = withSkillTools(selectedActions, offered, characterTools, auto.length > 0);
   // Validate the session's Goal, picked materials and reask source before listing project knowledge so unreadable picks fail fast.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
   const text_materials = await resolveMaterials(context, selectedMaterials, control);
+  if (body.executor_material !== undefined) {
+    const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown } | null;
+    if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")
+      throw new TypeError("Invalid executor material");
+    text_materials.push({ material_id: material.material_id, title: material.title, text: material.text,
+      delivery: "on-demand", read_by_range: true, total_chars: material.text.length, delivered_chars: 0 });
+  }
   if (goal) text_materials.unshift(goal.material);
   if (plan) text_materials.unshift(planMaterial(plan));
   // 「请 AI 重新问」: the closed question and the person's draft, read here, never from the request.

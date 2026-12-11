@@ -1,8 +1,6 @@
 import { intakeMaterial, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installedArtifacts } from "./artifact-type-registry.js";
-import { readHomePluginInstallations } from "./home-plugin-store.js";
-import { shippedParts } from "./plugin-registry.js";
+import { pluginSurface } from "./plugin-registry.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 
 /** What onboarding hands a plugin (contract-design §2.5). */
 export type OnboardingMaterialKind = "code_root" | "documents" | "drafts";
@@ -10,8 +8,8 @@ export type OnboardingMaterialKind = "code_root" | "documents" | "drafts";
 /** A plugin that declares it takes a kind of onboarding material (batch12-design §7.3), with the action that takes it. */
 export interface OnboardingTaker {
   readonly plugin_id: string;
-  /** The key the project's plugin list uses for it. */
-  readonly project_plugin_id: string;
+  /** The workbench surface for the link to the result. */
+  readonly surface: string;
   /** The Manifest's name, as the plugin market lists it. */
   readonly name: string;
   /** Its own declared action, with its own permissions; the platform calls this one only. */
@@ -28,19 +26,8 @@ export interface OnboardingTaker {
  * (read from their installed Manifest when one is in effect, so an upgrade shows) and the plugins installed on this Host, as the
  * 成果库 reads its producers. A personal registration is still a project plugin (Pages and Todo are), so it is offered when it declares one.
  */
-export function onboardingTakers(kind: OnboardingMaterialKind, project?: { id: string; home: string }): OnboardingTaker[] {
-  const effective = installedArtifacts.effective(project?.id), byId = new Map(effective.map(manifest => [manifest.plugin_uuid, manifest] as const)), known = installedArtifacts.known(project?.id);
-  // Saving from Home also works before the project opens. Read its installed declarations without starting plugins.
-  if (project) for (const { manifest } of readHomePluginInstallations(project.home, undefined, { availableOnly: true })) {
-    if (!byId.has(manifest.plugin_uuid)) byId.set(manifest.plugin_uuid, manifest);
-  }
-  const shipped = shippedParts().flatMap(entry => {
-    const installed = byId.get(entry.manifest.plugin_uuid);
-    return installed ? [[installed, entry.project_plugin_id] as const] : known.has(entry.manifest.plugin_uuid) ? [] : [[entry.manifest, entry.project_plugin_id] as const];
-  });
-  const shippedIds = new Set(shippedParts().map(entry => entry.manifest.plugin_uuid));
-  const sources: ReadonlyArray<readonly [PluginManifest, string]> = [...shipped, ...[...byId.values()].filter(manifest => !shippedIds.has(manifest.plugin_uuid)).map(manifest => [manifest, manifest.plugin_uuid] as const)];
-  return sources.flatMap(([manifest, project_plugin_id]) => {
+export function onboardingTakers(kind: OnboardingMaterialKind, project?: { id?: string; home: string }): OnboardingTaker[] {
+  return effectivePluginManifests(project?.id, project?.home).flatMap(manifest => {
     const action = manifest.actions?.find(item => intakeMaterial(item.action.intake, kind));
     if (!action) return [];
     const own = (ref: { capability_id: string }) => {
@@ -49,7 +36,7 @@ export function onboardingTakers(kind: OnboardingMaterialKind, project?: { id: s
     };
     const material = intakeMaterial(action.action.intake, "drafts"), get = material && own(material.get), keep = material && own(material.keep);
     if (material && !(get && keep)) return [];
-    return [{ plugin_id: manifest.plugin_uuid, project_plugin_id, name: manifest.name, take: { ...action, provider_id: manifest.plugin_uuid } as ActionDefinition,
+    return [{ plugin_id: manifest.plugin_uuid, surface: pluginSurface(manifest), name: manifest.name, take: { ...action, provider_id: manifest.plugin_uuid } as ActionDefinition,
       ...(get && keep ? { drafts: { get, keep, item_kind: (action.action.intake as { item_kind: string }).item_kind } } : {}) }];
   });
 }

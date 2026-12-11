@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -6,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createServer } from "node:http";
 // Host and Coding surface come from the same modules, so one project platform serves both.
-import { handleProjectPluginHttp, releaseProjectPlugins, hostDependencyCheck, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { handleProjectPluginHttp, releaseProjectPlugins, hostDependencyCheck, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { CODING_PLUGIN_ID, CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
@@ -109,11 +110,11 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
   const root = mkdtempSync(join(tmpdir(), "coding-goal-context-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: root });
   const project = await catalog.createProject({ display_name: "Coding goal context", actor_id: "web-user" });
-  for (const plugin_id of ["coding", "goals"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
+  for (const plugin_id of ["coding", "goals"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
   const enabledPlugins = catalog.listProjectPlugins(project.project_id);
   const workspaceId = catalog.projectDirectories(project.project_id).directories[0]!.workspace_id;
   catalog.close();
-  await recordShippedEnabledConsentAtHome(root, project.project_id, enabledPlugins);
+  await recordProjectEnabledConsentAtHome(root, project.project_id, enabledPlugins);
   const projectId = project.project_id, databasePath = project.database_path;
   mkdirSync(dirname(databasePath), { recursive: true });
   seedBoard(databasePath, projectId); await seedConfiguredModels(root);

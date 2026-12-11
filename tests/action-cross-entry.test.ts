@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
@@ -74,7 +75,7 @@ function row(home: TestHome, callId: unknown, capabilityId: string) {
 }
 
 test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action client creates agree on owner facts and findable operation ids", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Cross entry", ["schedule"]);
+  const home = await openTestHome(t), project = await home.createProject("Cross entry", [builtinPluginUuid("schedule")]);
   await home.grant(clientId, project.project_id, [subject.create, subject.delete, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const search: MolisWorkLocalHost["search"] = home.host.search;
@@ -125,7 +126,7 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
 test("113 P3 C-05 C-11 S-15 no entry takes a handed-on mark from the caller: a page request and an MCP call naming a delegating plugin are recorded and judged as the caller's own", { timeout: 60_000 }, async t => {
   // 统筹 12-05 security review (not the user's words): `delegated_by` is set only by the Host where a plugin's action directory or scene hands a
   // call on; the permission service asks that plugin too. Neither a page request (a header) nor an MCP call (its params and `_meta`) can name one.
-  const home = await openTestHome(t), project = await home.createProject("Forged delegation", ["schedule"]);
+  const home = await openTestHome(t), project = await home.createProject("Forged delegation", [builtinPluginUuid("schedule")]);
   await home.grant(clientId, project.project_id, [subject.create, subject.delete, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const forged = "133dbe5c-6e23-4645-85f1-2a500d1ac090";
@@ -156,7 +157,7 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
     async start(context) { actions = context.services?.actions; return { kind: "app", views: [], actions: [] }; }, async stop() {},
   };
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
-  const project = await home.createProject("Cross entry typed service", ["schedule"]);
+  const project = await home.createProject("Cross entry typed service", [builtinPluginUuid("schedule")]);
   await home.host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
   assert.ok(actions, "the production executor opened the fixture's declared service port");
   const changed = t.mock.method(home.host.search!, "changed");
@@ -191,7 +192,7 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
 });
 
 test("W3-09-1-01 T2: an owner refusal keeps its code and each page/MCP/SDK action diagnostic row without changing tasks; page and MCP show it in the owner's own words", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Cross entry refusals", ["schedule"]);
+  const home = await openTestHome(t), project = await home.createProject("Cross entry refusals", [builtinPluginUuid("schedule")]);
   await home.grant(clientId, project.project_id, [subject.create, subject.setEnabled, subject.list]);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
   const path = subject.path(project.project_id), before = await home.web.get(path);
@@ -217,7 +218,7 @@ test("W3-09-1-01 T2: an owner refusal keeps its code and each page/MCP/SDK actio
 });
 
 test("W3-09-1-01 T7: Todo writes in a project made from an earlier read land on the latest item through the page and actual MCP alike, each recorded once", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Home scope caller", ["todo"]);
+  const home = await openTestHome(t), project = await home.createProject("Home scope caller", [builtinPluginUuid("todo")]);
   // Todo answers in the partition it is in (batch 108): the page and the MCP client both reach this project's.
   const items = `/projects/${project.project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   await home.grant(clientId, project.project_id, [todo.create, todo.get, todo.status]);
@@ -256,11 +257,11 @@ test("W3-09-1-01 T5: a real Shelf page caller retains the operation id on schema
 });
 
 test("W3-09-1-01 T6: a stopped Runtime withdraws its actions and rejects page and saved gateway access without owner writes", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Disabled cross entry", ["schedule"]);
+  const home = await openTestHome(t), project = await home.createProject("Disabled cross entry", [builtinPluginUuid("schedule")]);
   await home.grant(clientId, project.project_id, [subject.create, subject.list]);
   const path = subject.path(project.project_id), before = await home.web.get(path);
   const connection = await home.mcp(clientId, project.project_id);
-  await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
+  await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, project.project_id) });
   const input = subject.input("停用后不得新建", "23:00");
   const refusedPage = await page(home, path + "/tasks", input);
   assert.equal(refusedPage.status, 403); assert.equal(refusedPage.body.code, "actions.plugin_disabled");
@@ -279,16 +280,16 @@ test("W3-09-1-01 T6: a stopped Runtime withdraws its actions and rejects page an
   const html = await diagnostics.text();
   assert.ok(html.includes(`data-molis-call-id="${hostId}"`));
   assert.match(html, /actions\.plugin_disabled/u); assert.match(html, /未执行/u);
-  await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
+  await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, project.project_id) });
   assert.deepEqual(await home.web.get(path), before, "reenabling exposes the unchanged owner's task facts");
 });
 
 test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant; reenabling preserves owner facts and revocation still applies", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Named unavailable action", ["schedule"]);
+  const home = await openTestHome(t), project = await home.createProject("Named unavailable action", [builtinPluginUuid("schedule")]);
   await home.grant(clientId, project.project_id, [subject.create, subject.list]);
   const path = subject.path(project.project_id), before = await home.web.get(path);
   const mcp = mcpFor(home, project); t.after(() => mcp.close());
-  await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
+  await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, project.project_id) });
   const input = subject.input("隐藏能力不得写入", "23:00"), fromMcp = await mcpCall(mcp, subject.create.capability_id, input, false);
   assert.equal(fromMcp.result.isError, true); assert.equal(fromMcp.body.code, "actions.plugin_disabled");
   assert.ok(typeof fromMcp.body.error === "string");
@@ -299,7 +300,7 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
     name: `molis_work_v1_action_${subject.delete.capability_id}`, arguments: { task_id: "missing" } } });
   assert.match(JSON.stringify(ungranted), /mcp\.tool_unknown/u);
   assert.equal(home.host.callLog!.recent(100).filter(row => row.capability_id === subject.delete.capability_id).length, 0);
-  await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
+  await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, project.project_id) });
   assert.deepEqual(await home.web.get(path), before, "the denied calls preserve actual owner facts after reenabling");
   await home.revoke(clientId, project.project_id, [subject.create]);
   const denied = await mcp.handleMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
@@ -310,7 +311,7 @@ test("W3-09-2-01: a stopped Runtime removes the MCP tool even with a saved grant
 });
 
 test("W3-09-3-01/02: actual Todo MCP batch writes in a project land on the items as they are, the same as the person's page", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Versioned external caller", ["todo"]);
+  const home = await openTestHome(t), project = await home.createProject("Versioned external caller", [builtinPluginUuid("todo")]);
   // Todo answers in the partition it is in (batch 108): the page and the MCP client both reach this project's.
   const items = `/projects/${project.project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   await home.grant(clientId, project.project_id, [todo.create, todo.get, todo.status, todo.batch]);

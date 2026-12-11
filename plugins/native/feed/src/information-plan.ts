@@ -7,12 +7,11 @@ import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { FeedApplication } from "./application.js";
+import { FEED_PAGE_SIZE } from "./contract/feed-page.js";
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { FEED_INFORMATION_PLAN } from "./prompts.js";
 import { FEED_STAGE_INBOX_READ } from "./query-actions.js";
 
-/** The data the prompt describes stays bounded: at most this many sources, recent items and open Inbox entries. */
-const SOURCE_LIMIT = 20, ITEM_LIMIT = 20, INBOX_LIMIT = 20;
 const ACTIVE = new Set(["open", "in_progress"]);
 const text = { type: "string" };
 
@@ -62,28 +61,24 @@ export const FEED_PLAN_DRAFT_TARGET: ActionReference = { capability_id: "inbox.p
 /** A stand-in for the request id the page makes when it runs the proposal; only the rest of the input is being checked. */
 const DRAFT_CHECK_REQUEST_ID = "feed-information-plan-check";
 
-/** What the plan reads of this project: its sources, its most recent items, Inbox's entries, and an item's title by id. */
+/** Feed sources, items in newest-first order, and this project’s Inbox entries. */
 export interface FeedInformationPlanState {
   readonly sources: ReadonlyArray<{ readonly source_id: string; readonly name: string; readonly enabled: boolean }>;
   readonly items: ReadonlyArray<{ readonly item_id: string; readonly source_id?: string | null; readonly title: string; readonly summary?: string | null }>;
   readonly attention_entries: readonly Pick<AttentionEntryRecord, "entry_id" | "subject_type" | "subject_id" | "status">[];
-  /** An open entry's item may be older than the recent ones; one that is gone has no title. */
-  titleOf(itemId: string): string | undefined;
 }
 
 /**
- * The person's request and this project's state as the data after Feed's registered instruction: at most 20 enabled sources, 20 recent
- * items and 20 open Inbox entries, each title, summary and source name whole (secrets redacted, C-02).
+ * The person's request and this project's state as the data after Feed's registered instruction: enabled sources, items and open Inbox entries, each title, summary and source name whole (secrets redacted, C-02).
  */
 export function feedInformationPlanContext(state: FeedInformationPlanState, projectId: string, input: PlanInput) {
-  const recent = state.items.slice(0, ITEM_LIMIT);
-  const open = state.attention_entries.filter(entry => entry.subject_type === "feed_item" && ACTIVE.has(entry.status)).slice(0, INBOX_LIMIT);
-  const titleOf = (itemId: string) => recent.find(item => item.item_id === itemId)?.title ?? state.titleOf(itemId) ?? "";
-  const items = recent.map(item => ({ id: item.item_id, source_id: item.source_id ?? "", title: redactSecrets(item.title), summary: redactSecrets(item.summary ?? "") }));
+  const open = state.attention_entries.filter(entry => entry.subject_type === "feed_item" && ACTIVE.has(entry.status));
+  const titles = new Map(state.items.map(item => [item.item_id, item.title]));
+  const items = state.items.map(item => ({ id: item.item_id, source_id: item.source_id ?? "", title: redactSecrets(item.title), summary: redactSecrets(item.summary ?? "") }));
   // Feed's own entries, named by Inbox's key for them: that is what Inbox's writing action takes.
-  const inbox = open.map(entry => ({ entry_key: attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entry.entry_id }), item_id: entry.subject_id, title: redactSecrets(titleOf(entry.subject_id)) }));
+  const inbox = open.map(entry => ({ entry_key: attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entry.entry_id }), item_id: entry.subject_id, title: redactSecrets(titles.get(entry.subject_id) ?? "") }));
   return { project_id: projectId, selected_item_id: items.some(item => item.id === input.selected_item_id) ? input.selected_item_id : null,
-    sources: state.sources.filter(source => source.enabled).slice(0, SOURCE_LIMIT).map(source => ({ source_id: source.source_id, name: redactSecrets(source.name) })), items, inbox };
+    sources: state.sources.filter(source => source.enabled).map(source => ({ source_id: source.source_id, name: redactSecrets(source.name) })), items, inbox };
 }
 
 /** The instruction's data: the project's state fenced as untrusted data, then the person's words. */
@@ -107,14 +102,14 @@ export function checkedFeedInformationPlan({ message, action }: PlanReply, conte
     const source_id = action.source_id.trim(), sample_item_id = action.sample_item_id.trim(), name = action.name.trim(), instructions = action.instructions.trim();
     if (source_id && sample_item_id && name && instructions && context.sources.some(source => source.source_id === source_id)
       && context.items.some(item => item.id === sample_item_id && item.source_id === source_id)) {
-      return { message: uiText.text("feed.information-plan.rule-ready"), action: { kind: "configure_filter", source_id, sample_item_id, name, instructions }, context: summary };
+      return { message: message.trim() ? message : uiText.text("feed.information-plan.rule-ready"), action: { kind: "configure_filter", source_id, sample_item_id, name, instructions }, context: summary };
     }
   }
   if (action?.kind === "draft_pages") {
     const entry_keys = [...new Set(action.entry_keys)];
     const title = action.title.trim(), instructions = action.instructions.trim();
-    if (title && instructions && entry_keys.length && entry_keys.every(key => context.inbox.some(entry => entry.entry_key === key))) {
-      return { message: uiText.text("feed.information-plan.writing-ready"), action: { kind: "draft_pages", entry_keys, title, instructions }, context: summary };
+    if (instructions && entry_keys.length && entry_keys.every(key => context.inbox.some(entry => entry.entry_key === key))) {
+      return { message: message.trim() ? message : uiText.text("feed.information-plan.writing-ready"), action: { kind: "draft_pages", entry_keys, title, instructions }, context: summary };
     }
   }
   return noRunnableAction(message, summary);
@@ -127,9 +122,14 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
     const prompt = input.prompt.trim();
     if (!prompt) throw new ActionError("actions.input_invalid", uiText.text("feed.information-plan.prompt-required"));
     const attention_entries = await ports.inboxEntries(caller);
-    const page = (extra: { limit: number; item_id?: string }) => feed.reads.page(projectId, { offset: 0, sort: "newest", status: "all", unread: false, ...extra });
-    const context = feedInformationPlanContext({ sources: feed.sources.list(projectId), items: page({ limit: ITEM_LIMIT }), attention_entries,
-      titleOf: item_id => page({ limit: 1, item_id })[0]?.title }, projectId, { ...input, prompt });
+    const items = [];
+    let cursor: string | null = null;
+    do {
+      const page = feed.reads.messagePage(projectId, { limit: FEED_PAGE_SIZE, offset: 0, sort: "newest", cursor });
+      items.push(...page.items);
+      cursor = page.next_cursor;
+    } while (cursor);
+    const context = feedInformationPlanContext({ sources: feed.sources.list(projectId), items, attention_entries }, projectId, { ...input, prompt });
     const reply = await model.complete(instructed(FEED_INFORMATION_PLAN, feedInformationPlanData(context, prompt)), {
       output: { schema: FEED_INFORMATION_PLAN_REPLY_SCHEMA, name: "feed_information_plan" }, signal: caller.signal,
     });

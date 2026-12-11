@@ -187,8 +187,6 @@ export function resolveWorkspaceFileSubject(subject: { id: string }, directories
   const workspaceId = named ? resolveWorkspaceId(named.workspace_id, directories) : null;
   return named && workspaceId ? { workspace_id: workspaceId, path: named.path } : null;
 }
-/** Folders that are built, fetched or tool state rather than the project's own files: walking a workspace skips them unless asked by name. */
-export const WORKSPACE_SKIPPED_FOLDERS = ["node_modules", ".git", "dist", "build", ".next", ".cache", "target", "__pycache__", ".venv", "vendor"] as const;
 
 /** Display only. Never feed this back into anything that resolves a path. */
 export function pathLabel(path: readonly string[]): string {
@@ -497,11 +495,28 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
  * and declare it as `required_actions` where an action cannot work without the read. A repository read is the Git plugin's
  * own inspect action (batch 109-2).
  */
-const workspaceRead = (title: string, description: string, input: Record<string, unknown>, required: readonly string[]): ActionMetadata => ({
-  title, description, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["workspace:read"], subject_kinds: ["workspace"],
+const workspaceRead = (title: string, description: string, input: Record<string, unknown>, required: readonly string[], audiences: ActionMetadata["audiences"] = ["user", "agent", "workflow", "mcp"]): ActionMetadata => ({
+  title, description, kind: "query", effect: "read", scope: "project", audiences, permissions: ["workspace:read"], subject_kinds: ["workspace"],
   input_schema: { type: "object", properties: input, required }, output_schema: { type: "object" },
 });
+export interface WorkspaceDocumentSymbol {
+  name: string;
+  range: { start: { line: number; character: number }; end: { line: number; character: number } };
+}
+
+export type WorkspaceSymbols =
+  | { outcome: "symbols"; symbols: WorkspaceDocumentSymbol[]; fingerprint: string }
+  | { outcome: "no-service" | "service-unavailable" | "unreadable" };
+
 export const workspaceReadActions = {
+  readiness: { capability_id: "projects.workspace.languages.read", operation: "query",
+    action: /* @__PURE__ */ workspaceRead("查看语言服务", "查看工作目录使用的语言及已安装的服务", { workspace_id: { type: "string" } }, ["workspace_id"], ["plugin"]),
+  } as ActionDefinition<{ workspace_id: string }, import("../services/agent-host-start.js").AgentRunCodeIntelligence>,
+  symbols: { capability_id: "projects.workspace.symbols.read", operation: "query",
+    action: /* @__PURE__ */ workspaceRead("读取文件定义", "用已安装的只读语言服务列出授权文件里的定义", {
+      workspace_id: { type: "string" }, path: { type: "array", items: { type: "string" } },
+    }, ["workspace_id", "path"], ["plugin"]),
+  } as ActionDefinition<{ workspace_id: string; path: readonly string[] }, WorkspaceSymbols>,
   file: { capability_id: "projects.workspace.files.read", operation: "query",
     action: /* @__PURE__ */ workspaceRead("读取项目目录文件", "按路径列出当前项目已关联工作目录中的条目，或读取一个文本文件；只读，路径相对于工作目录。kind 为 bytes（整份文件，供图片、PDF 预览）时，只有宿主运行的、持有 workspace:read 的插件能用；其他调用方（用户、内置 Agent、工作流、MCP 客户端、生成的沙箱插件）用 bytes 会被拒绝（actions.forbidden），请读目录或文本",
       { workspace_id: { type: "string", minLength: 1, title: "工作目录" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "路径" },

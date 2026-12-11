@@ -60,6 +60,7 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
     takeovers: () => use(() => desk.takeovers()),
     ready: async () => { assertCurrent(); await context.beforeEffect(); assertCurrent(); await desk.ready(context); assertCurrent(); },
     readiness: async () => { assertCurrent(); const result = await desk.readiness(context); assertCurrent(); return result; },
+    noteRepeats: count => use(() => desk.noteRepeats?.(count)),
     mark: (summary, point) => use(() => desk.mark(summary, point)), activity: () => use(() => desk.activity()),
     recordStep: (step, png) => use(() => desk.recordStep(step, png)), emitFrame: png => use(() => desk.emitFrame(png)),
     rememberProduced: png => use(() => desk.rememberProduced(png)), masked: bytes => use(() => desk.masked(bytes)),

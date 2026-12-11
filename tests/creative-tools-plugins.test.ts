@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
@@ -50,7 +51,7 @@ function emptyView(): MolisWorkWebView {
     project: { project_id: PROJECT, display_name: "创作工具" },
     projects: [{ project_id: PROJECT, display_name: "创作工具" }],
     route_prefix: `/projects/${PROJECT}`,
-    enabled_plugins: ["form", "dataset", "ppt"],
+    enabled_plugins: ["form", "dataset", "ppt"].map(builtinPluginUuid),
     demo: false,
     active_goal_id: null,
     goals: [],
@@ -83,24 +84,24 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
   assert.equal(BUILTIN_PLUGIN_IDS.includes("functions" as never), false, "判断已迁入系统服务");
   assert.equal([...BUILTIN_PLUGIN_IDS].includes("characters"), false, "角色是宿主设置的一节，不是插件（CHR-1）");
   for (const id of ["form", "dataset", "ppt"]) {
-    assert.equal(BUILTIN_PLUGIN_IDS.includes(id), true, `${id} 由项目添加`);
+    assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid(id)), true, `${id} 由项目添加`);
   }
-  const rail = railEntries(["goals", "form", "dataset", "ppt", "files"]).map((entry) => entry.id);
+  const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("form"), builtinPluginUuid("dataset"), builtinPluginUuid("ppt"), "files"]).map((entry) => entry.surface);
   assert.deepEqual(
     rail.filter((id) => ["form", "dataset", "ppt"].includes(id)),
     ["form", "dataset", "ppt"],
   );
   const market = pluginMarketCards(builtinMarketDirectory());
-  for (const id of ["form", "dataset", "ppt"]) assert.ok(market.some(card => card.id === id), `${id} 可从市场添加到本分区`);
-  assert.equal(market.find((card) => card.id === "form")?.copy, "建问卷，收答卷，看逐题汇总。");
+  for (const id of ["form", "dataset", "ppt"]) assert.ok(market.some(card => card.id === builtinPluginUuid(id)), `${id} 可从市场添加到本分区`);
+  assert.equal(market.find((card) => card.id === builtinPluginUuid("form"))?.copy, "建问卷，收答卷，看逐题汇总。");
 });
 
 test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label 里", () => {
   const owner = renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), plugin_directory: undefined }));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-plugin-id="form"/);
-  assert.match(html, /data-plugin-id="dataset"/);
-  assert.match(html, /data-plugin-id="ppt"/);
+  assert.match(html, /data-work-surface-open="form"/);
+  assert.match(html, /data-work-surface-open="dataset"/);
+  assert.match(html, /data-work-surface-open="ppt"/);
   assert.match(html, /data-form="workbench"/);
   assert.match(html, /data-dataset="workbench"/);
   assert.match(html, /data-ppt="workbench"/);

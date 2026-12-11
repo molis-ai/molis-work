@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import { fencedMaterials, instructed, composeInstructedPrompt, type InstructedPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { SKILL_LIMITS, type PluginMethodDeclaration, type SkillAppliesTo } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
+import { SKILL_LIMITS, type PluginMethodDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
   type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillFieldsProposal, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
@@ -18,7 +18,7 @@ import { contentPackageDraft, mintAssetUuid, type FolderSkill } from '@molis-ai/
 import { t } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
-import { parsedJson } from './agent-definitions/skill-workshop.js';
+import { SKILL_DRAFT_OUTPUT, type SkillFieldReply } from './agent-definitions/skill-field-reply.js';
 import { textModelRequired, type HostTextForCommit, type HostTextRequestOptions } from './host-complete-text.js';
 import { hostLog } from './host-log.js';
 import type { SkillImportPorts } from './skill-import.js';
@@ -171,15 +171,16 @@ export async function draftSkill(intent: string, complete: HostTextForCommit | u
   if (!asked) throw skillErrors.authored_invalid('请说想让这个技能做什么', { field: 'intent' });
   if (!complete) throw textModelRequired('起草技能');
   await authority?.beforeDispatch?.();
-  const answer = await complete(resolve(instructed(SKILL_DRAFT, fencedMaterials({ intent: asked }, randomBytes(8).toString('hex')))), authority);
+  const answer = await complete(resolve(instructed(SKILL_DRAFT, fencedMaterials({ intent: asked }, randomBytes(8).toString('hex')))),
+    { ...authority, structured: SKILL_DRAFT_OUTPUT });
   await authority?.beforeDispatch?.();
   answer.validateResult();
-  const parsed = parsedJson(answer.value);
-  const text = (key: string) => typeof parsed?.[key] === 'string' ? (parsed[key] as string).trim() : '';
-  const name = text('name').replace(/\s+/gu, ' '), description = text('description'), body = text('body').replace(/\r\n?/gu, '\n');
-  if (!name && !description && !body) return { name: '', description: '', applies_to: 'assistant', body: answer.value.trim(), json_invalid: true };
-  const whenNot = text('when_not_to_use');
+  const fields = answer.structured as SkillFieldReply | undefined;
+  const name = fields?.name?.trim().replace(/\s+/gu, ' ') ?? '', description = fields?.description?.trim() ?? '';
+  const body = fields?.body?.trim().replace(/\r\n?/gu, '\n') ?? '';
+  if (!name && !description && !body) return { name: '', description: '', applies_to: 'assistant', body: answer.value, json_invalid: true };
+  const whenNot = fields?.when_not_to_use?.trim(), audience = fields?.applies_to?.trim();
   // A well-formed name is not enough: the model may only pick someone this Home has (BL-b44-coding-scene-enum).
-  const applies = declared(text('applies_to')) ? text('applies_to') as SkillAppliesTo : 'assistant';
+  const applies = audience && declared(audience) ? audience : 'assistant';
   return { name, description, applies_to: applies, body, ...(whenNot ? { when_not_to_use: whenNot } : {}) };
 }

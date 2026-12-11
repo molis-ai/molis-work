@@ -6,7 +6,7 @@
 export const ARTIFACT_HANDOFF_CLIENT_SCRIPT = String.raw`
   const showHandoff = () => {
     detail.querySelectorAll("[data-artifact-executor]").forEach((button) => {
-      const id = button.dataset.artifactHand || "";
+      const id = button.dataset.artifactExecutor || "";
       const tile = id ? document.querySelector('.plugin-rail-items [data-plugin-tile="' + CSS.escape(id) + '"]') : null;
       button.hidden = Boolean(tile && tile.classList.contains("is-available"));
     });

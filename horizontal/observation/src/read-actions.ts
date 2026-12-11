@@ -35,7 +35,7 @@ import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "./coverage-pl
 import { observationErrors } from "./errors.js";
 import { snapshotText } from "./evidence.js";
 import { readStoredSettings, recordingStateOf } from "./management-state.js";
-import { rowsAs, type CoverageGapRow, type CoverageRow } from "./queries.js";
+import { parseQueryTimestamp, rowsAs, type CoverageGapRow, type CoverageRow } from "./queries.js";
 import type { ObservationEnvironment } from "./records.js";
 import type { ObservationWriter } from "./writer.js";
 
@@ -77,19 +77,6 @@ interface StoredRecordRow {
 }
 
 const optional = <K extends string, V>(key: K, value: V | null): { [P in K]?: V } => (value === null ? {} : { [key]: value }) as { [P in K]?: V };
-
-function parseQueryTimestamp(raw: string, endOfDay = false): string {
-  const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
-    const expanded = endOfDay ? `${trimmed}T23:59:59.999Z` : `${trimmed}T00:00:00.000Z`;
-    const ms = Date.parse(expanded);
-    if (!Number.isFinite(ms)) throw observationErrors.invalid_query("日期格式无效");
-    return new Date(ms).toISOString();
-  }
-  const ms = Date.parse(trimmed);
-  if (!Number.isFinite(ms)) throw observationErrors.invalid_query("时间格式无效");
-  return new Date(ms).toISOString();
-}
 
 function toObservationRecord(row: StoredRecordRow): ObservationRecord {
   return {

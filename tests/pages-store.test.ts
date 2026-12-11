@@ -339,3 +339,17 @@ test("F-pm3-18: createPagesSyncContent projects only image.attrs.src, ignores da
     (error: unknown) => error instanceof ActionError && error.code === "pages.sync_invalid",
   );
 });
+
+test("blank page and folder titles survive save, read and copy without storing a display label", async t => {
+  const home = await mkdtemp(join(tmpdir(), "pages-untitled-"));
+  const store = openPagesStore(home, "a"), target = openPagesStore(home, "b");
+  t.after(async () => { store.close(); target.close(); await rm(home, { recursive: true, force: true }); });
+  const folder = store.createFolder({});
+  assert.equal(store.getFolder(folder.id).title, "");
+  const doc = store.create({ folder_id: folder.id });
+  assert.equal(store.get(doc.id).title, "");
+  const exported = store.exportRecord(doc.id);
+  assert.equal(target.putRecord(exported.record, randomUUID()).title, "");
+  store.update(doc.id, { title: "未命名文档" });
+  assert.equal(store.get(doc.id).title, "未命名文档");
+});

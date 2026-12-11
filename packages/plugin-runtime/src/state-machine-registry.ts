@@ -5,31 +5,14 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inspectStateMachineDeclarations } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import { PLUGIN_LIFECYCLE_MACHINE } from "./lifecycle-machine.js";
-import { readInstalledManifest, readPluginRuntimeRecords, type PluginRuntimeDatabase } from "./repository.js";
-
-/** One installation library in the caller's scope, opened for reading. */
-export interface StateMachineRegistryStore {
-  readonly scope: "home" | "project";
-  readonly db: PluginRuntimeDatabase;
-  /** Where an installation in this library runs, when one library holds both kinds (the Home's one install table); else `scope`. */
-  readonly scopeOf?: (record: PluginInstanceRecord) => "home" | "project";
+/** Read-only installation metadata from the Host's declaration directory, including unavailable Manifests. */
+export interface StateMachinePluginSource {
+  readonly plugin_id: string;
+  readonly source: "builtin" | "installed";
+  readonly manifest?: PluginManifest;
+  readonly record?: Pick<PluginInstanceRecord, "install_id" | "state">;
 }
-
-export interface StateMachineRegistryPorts {
-  /** The Manifests of the plugins that ship with this host. */
-  builtin(): readonly PluginManifest[];
-  /** The installation libraries the caller's scope reaches. Nothing is started. */
-  open(projectId: string | undefined): Promise<{ readonly stores: readonly StateMachineRegistryStore[]; close(): void }>;
-  /** Only installations the host still recognizes, before reading their artifacts. */
-  includes?(record: PluginInstanceRecord): boolean;
-  /** The host's verified copy of an installation's Manifest where no release was archived yet (installed, never started). */
-  manifest?(store: StateMachineRegistryStore, record: PluginInstanceRecord): PluginManifest | undefined;
-}
-
-export interface StateMachineRegistrySources {
-  readonly builtin: readonly PluginManifest[];
-  readonly installations: ReadonlyArray<{ readonly scope: "home" | "project"; readonly record: PluginInstanceRecord; readonly manifest: PluginManifest | undefined }>;
-}
+type ReadSources = (projectId: string | undefined, assertCurrent: () => void) => Promise<readonly StateMachinePluginSource[]>;
 
 const PLATFORM_ENTRIES: readonly StateMachineRegistryEntry[] = Object.freeze([Object.freeze({
   owner: "platform", owner_id: "platform.plugin-runtime", scope: "platform", source: "platform",
@@ -50,52 +33,19 @@ function declaredMachines(manifest: PluginManifest): { machines: readonly StateM
  * read is listed as unknown with the reason; an uninstalled one leaves no entry. A built-in plugin is read from the definition this
  * host ships, with the state of its installation in the caller's scope when it has one.
  */
-export function projectStateMachines(sources: StateMachineRegistrySources): StateMachineRegistryEntry[] {
-  const builtin = new Map(sources.builtin.map(manifest => [manifest.plugin_uuid, manifest]));
-  const live = sources.installations.filter(({ record }) => record.state !== "uninstalled");
-  const entries: StateMachineRegistryEntry[] = [...PLATFORM_ENTRIES];
-  for (const manifest of sources.builtin) {
-    const scope = manifest.runtime?.scope === "home" ? "home" : "project";
-    const installed = live.find(({ record, scope: at }) => record.plugin_id === manifest.plugin_uuid && at === scope)?.record;
-    entries.push({ owner: "plugin", owner_id: manifest.plugin_uuid, scope, source: "builtin",
-      install_id: installed?.install_id ?? null, installation_state: installed?.state ?? null, ...declaredMachines(manifest) });
-  }
-  for (const { scope, record, manifest } of live) {
-    if (builtin.has(record.plugin_id)) continue; // an install can never hold a shipped id it does not own (S-75.2)
-    const base = { owner: "plugin", owner_id: record.plugin_id, scope, source: "installed",
-      install_id: record.install_id, installation_state: record.state } as const;
-    entries.push(manifest && manifest.plugin_uuid === record.plugin_id
-      ? { ...base, ...declaredMachines(manifest) } : { ...base, machines: [], unknown: "manifest_unavailable" });
-  }
-  return entries;
-}
-
-function storedManifest(store: StateMachineRegistryStore, record: PluginInstanceRecord, ports: StateMachineRegistryPorts): PluginManifest | undefined {
-  try { return readInstalledManifest(store.db, record) ?? ports.manifest?.(store, record); }
-  catch { return undefined; }
-}
-
-async function readEntries(ports: StateMachineRegistryPorts, projectId: string | undefined, assertCurrent: () => void): Promise<StateMachineRegistryEntry[]> {
-  const opened = await ports.open(projectId);
-  try {
-    assertCurrent();
-    const builtin = ports.builtin(), shipped = new Set(builtin.map(manifest => manifest.plugin_uuid));
-    return projectStateMachines({
-      builtin,
-      installations: opened.stores.flatMap(store => readPluginRuntimeRecords(store.db)
-        .filter(record => record.state !== "uninstalled" && (ports.includes?.(record) ?? true))
-        .map(record => ({ scope: store.scopeOf?.(record) ?? store.scope, record, manifest: shipped.has(record.plugin_id) ? undefined : storedManifest(store, record, ports) }))),
-    });
-  } finally {
-    opened.close();
-  }
+export function projectStateMachines(sources: readonly StateMachinePluginSource[]): StateMachineRegistryEntry[] {
+  return [...PLATFORM_ENTRIES, ...sources.map(({ plugin_id, source, record, manifest }): StateMachineRegistryEntry => ({
+    owner: "plugin", owner_id: plugin_id, scope: manifest?.runtime?.scope ?? "project", source,
+    install_id: record?.install_id ?? null, installation_state: record?.state ?? null,
+    ...(manifest?.plugin_uuid === plugin_id ? declaredMachines(manifest) : { machines: [], unknown: "manifest_unavailable" }),
+  }))];
 }
 
 /**
  * `system.state-machines`: the read-only registry. It stays registered on a host without a Home and answers an empty list with the reason.
  * A query reads stored Manifests only: it starts no plugin, runs no plugin code and grants nothing.
  */
-export function stateMachineActionProvider(ports?: StateMachineRegistryPorts): ActionProviderRegistration {
+export function stateMachineActionProvider(readSources?: ReadSources): ActionProviderRegistration {
   const read = async (caller: ActionCallContext) => {
     const assertCurrent = () => {
       caller.signal?.throwIfAborted();
@@ -103,7 +53,7 @@ export function stateMachineActionProvider(ports?: StateMachineRegistryPorts): A
     };
     assertCurrent();
     // The project is the caller's own, never one named in the input (MCP and Agents get it from their connection).
-    const entries = ports ? await readEntries(ports, caller.project_id ?? undefined, assertCurrent) : [];
+    const entries = readSources ? projectStateMachines(await readSources(caller.project_id ?? undefined, assertCurrent)) : [];
     assertCurrent();
     return entries;
   };
@@ -114,7 +64,7 @@ export function stateMachineActionProvider(ports?: StateMachineRegistryPorts): A
       bindActionHandler(stateMachineActions.list, async (input, caller): Promise<StateMachineListResult> => {
         const all = await read(caller);
         const entries = input.plugin_id ? all.filter(entry => entry.owner === "plugin" && entry.owner_id === input.plugin_id) : all;
-        if (!ports) return { entries, empty_reason: "no_home" };
+        if (!readSources) return { entries, empty_reason: "no_home" };
         return entries.some(entry => entry.owner === "plugin") ? { entries } : { entries, empty_reason: "no_plugins_in_scope" };
       }),
       bindActionHandler(stateMachineActions.get, async (input, caller) => {

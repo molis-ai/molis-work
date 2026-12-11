@@ -51,6 +51,7 @@ export interface Elements {
 }
 
 export interface ImagesState {
+  templates?: readonly import("@molis-ai/molis-work-contracts/modules/model-providers").ImageModelTemplate[];
   context: string;
   conns: ImageConnection[];
   jobs: ImageJob[];

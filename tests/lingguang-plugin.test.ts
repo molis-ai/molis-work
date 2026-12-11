@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -65,7 +66,7 @@ function emptyView(): MolisWorkWebView {
     project: { project_id: PROJECT, display_name: "灵光" },
     projects: [{ project_id: PROJECT, display_name: "灵光" }],
     route_prefix: `/projects/${PROJECT}`,
-    enabled_plugins: ["lingguang"],
+    enabled_plugins: [builtinPluginUuid("lingguang")],
     demo: false,
     active_goal_id: null,
     goals: [],
@@ -86,14 +87,14 @@ function emptyView(): MolisWorkWebView {
 }
 
 test("灵光由项目按分区启用（第 107 批做法 A），岛上叫灵光、图标用 idea", () => {
-  assert.equal(BUILTIN_PLUGIN_IDS.includes("lingguang"), true);
-  const enabled = ["goals", LINGGUANG_PROJECT_PLUGIN_ID, "files"] as const;
-  assert.equal(railEntries([...enabled]).some((item) => item.id === "lingguang"), false);
-  const entry = islandEntries([...enabled]).find((item) => item.id === "lingguang");
+  assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid("lingguang")), true);
+  const enabled = [builtinPluginUuid("goals"), lingguangManifest.plugin_uuid, "files"] as const;
+  assert.equal(railEntries([...enabled]).some((item) => item.id === lingguangManifest.plugin_uuid), false);
+  const entry = islandEntries([...enabled]).find((item) => item.id === lingguangManifest.plugin_uuid);
   assert.equal(entry?.label, "灵光");
   assert.equal(entry?.glyph, "idea");
-  const market = pluginMarketCards(builtinMarketDirectory()).find((card) => card.id === "lingguang");
-  assert.equal(market?.runtime_id, lingguangManifest.plugin_uuid);
+  const market = pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === "lingguang");
+  assert.equal(market?.id, lingguangManifest.plugin_uuid);
   assert.equal(market?.copy, "先记下想法，再决定留下或丢掉。");
   parsePluginManifest(lingguangManifest);
   assert.ok(lingguangManifest.ui.views?.some(view => view.slot === "stage" && view.view_id === "workbench"));
@@ -103,7 +104,7 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
   // A stage the host lists as already rendered (here Lingguang's own, standing in for the host's Coding panels) is kept once.
   const view = {
     ...emptyView(),
-    enabled_plugins: ["goals", "lingguang", "issues"],
+    enabled_plugins: ["goals", "lingguang", "issues"].map(builtinPluginUuid),
     plugin_stage_surfaces: [{ contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, surface: "workbench" }],
     plugin_stages: ['<section data-work-surface="lingguang" data-stage="host"></section>'],
   } as MolisWorkWebView;
@@ -115,14 +116,14 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
   assert.match(pluginDocuments(renderMolisWorkWeb(hostFacts({ ...view, plugin_stage_surfaces: [], plugin_stages: [] } as MolisWorkWebView))).join("\n"), /data-lingguang="directory"/,
     "without the host's stage, Lingguang comes from its Manifest stage");
 
-  const hiddenIssues = { ...view, enabled_plugins: ["goals", "lingguang"] } as MolisWorkWebView;
+  const hiddenIssues = { ...view, enabled_plugins: ["goals", "lingguang"].map(builtinPluginUuid) } as MolisWorkWebView;
   assert.doesNotMatch(pluginDocuments(renderMolisWorkWeb(hostFacts(hiddenIssues))).join("\n"), /data-issue-root/, "a plugin the project does not show gets no fallback stage");
 });
 
 test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 Manifest 的 stage view 渲染", () => {
   const owner = renderMolisWorkWeb(hostFacts(emptyView()));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-plugin-id="lingguang"/);
+  assert.match(html, /data-work-surface-open="lingguang"/);
   // Top strip (WLN-16, 第 32 批): the start page behind ＋ lists every entry of the project, then the person's own tray and
   // the project button; the Assistant sits in the work line at the foot. 灵光 is a tab of the side panel, right after
   // Shelf, the platform part, and still opens as a full stage from the start page.
@@ -139,7 +140,7 @@ test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 
   const strip = html.slice(tabsAt, html.indexOf("</div></div>", tabsAt));
   const tabs = [...strip.matchAll(/data-side-tab="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(tabs.slice(0, 6), ["plugin:shelf/side", "plugin:lingguang/side", "files", "browser", "computer", "discussion"], "侧栏的格按 order 排：Shelf（平台部件）、灵光、文件、浏览器、电脑、讨论，没写 order 的插件格排在后面");
-  assert.match(stack.slice(stripAt, sideAt), /data-plugin-id="lingguang"/, "插件切换列表是项目的全部入口，灵光也在其中");
+  assert.match(stack.slice(stripAt, sideAt), /data-work-surface-open="lingguang"/, "插件切换列表是项目的全部入口，灵光也在其中");
   assert.match(stack, /data-assistant-island/);
   assert.doesNotMatch(stack, /data-assistant-toggle/, "助手是 Dock 里的一个容器，不再是浮窗开关");
   assert.match(stack, /data-assistant-composer/);

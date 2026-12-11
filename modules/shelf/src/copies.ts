@@ -30,7 +30,6 @@ export class ShelfCopies {
   async hide(itemId: string): Promise<void> {
     await this.access.update((catalog) => {
       const item = requireItem(catalog, itemId);
-      assertNotBusy(catalog, itemId, this.access.root);
       item.hidden = true;
     });
   }

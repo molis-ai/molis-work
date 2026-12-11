@@ -81,7 +81,6 @@ export interface State {
   intent: string;
   /** The ways of working as the bar lists them: one this session's runtime has no role for cannot be chosen. */
   intents: readonly { readonly value: string; readonly label: string; readonly disabled?: boolean }[];
-  indexTimer: number;
   indexed: HTMLElement[];
   itemTicket: number;
   lastData: SessionData | null;

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -224,7 +225,7 @@ m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list und
   const probe = homeProbe("takesbuiltinid", "1.0.0", "project");
   const impostor = { ...probe.definition, manifest: { ...probe.definition.manifest, plugin_uuid: todo.manifest.plugin_uuid }, registration: carried };
   const { host, request, personal } = await m_registration_not_trust_serveHomeRuntime(t, { pluginFixtures: { project: [impostor] } });
-  const space = await personal(["todo"]);
+  const space = await personal([builtinPluginUuid("todo")]);
   // The built-in answers its own routes in the partition; the fixture's never run, and nothing of it is installed beside the built-in.
   const items = `/projects/${space.project_id}/api/plugins/${todo.manifest.plugin_uuid}/items?view=all`;
   const answered = await request(items);

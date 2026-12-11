@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -125,7 +126,7 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
     operation({
       listPartitions: () => [{ database_path: database, project_id: DEMO_PROJECT_ID }],
       listProjects: () => [],
-      projectPluginMembership: () => ({ plugins: ["feed"] }),
+      projectPluginMembership: () => ({ plugins: [builtinPluginUuid("feed")] }),
       disabledPartitionPlugins: () => [],
     });
   host.configurePersonalPlanning(home, withCatalog as never);
@@ -190,7 +191,7 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
     // Grants are made through the access settings of the served Home, before the test replaces global fetch for the upstream feed (the web client keeps its own).
     // The pull itself stays in process: it passes its own signal, and this test asserts what the server does when it fires.
     const served = await serveTestHost(t, { home, host });
-    const project = await served.createProject("公开 RSS 授权", ["feed"]);
+    const project = await served.createProject("公开 RSS 授权", [builtinPluginUuid("feed")]);
     const PROJECT = project.project_id, reference = project.reference, owner: ActionCallContext = { ...caller, project_id: PROJECT };
     const store = new LocalProjectDatabase(project.database_path), sources = createLocalFeedSourceService(store.db, PROJECT);
     t.mock.method(globalThis, "fetch", async () => {

@@ -3,7 +3,6 @@ import type { ExternalSessionSource } from "@molis-ai/molis-work-contracts/servi
 import { copyPlainText } from "./api.js";
 
 const uiText = globalThis.t;
-const GH_SCOPE_CMD = "gh auth refresh -h github.com -s repo";
 
 const STATE_TONES = {
   complete: "done",
@@ -43,8 +42,8 @@ function renderSourceActions(source: ExternalSessionSource): string {
   if (source.state === "needs_login" && source.reason === "account_changed") {
     return `<div class="sessions-source-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-source-retry="${id}">${icon("refresh")}<span>${uiText("workbench.sessions.account-switched-back")}</span></button><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-sessions-open-scope="tools">${uiText("workbench.sessions.switch-connection-in-scope")}</button></div>`;
   }
-  if (source.state === "needs_login" && source.reason === "login_expired" && source.entry_id === "copilot-coding-agent") {
-    return `<div class="sessions-source-code"><code>${GH_SCOPE_CMD}</code><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-source-copy-cmd="${escapeHtml(GH_SCOPE_CMD)}">${icon("copy")}<span>${uiText("workbench.sessions.copy-command")}</span></button></div><div class="sessions-source-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-source-retry="${id}">${icon("refresh")}<span>${uiText("workbench.sessions.recheck-login")}</span></button></div>`;
+  if (source.state === "needs_login" && source.reason === "login_expired" && source.login_command) {
+    return `<div class="sessions-source-code"><code>${escapeHtml(source.login_command)}</code><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-source-copy-cmd="${escapeHtml(source.login_command)}">${icon("copy")}<span>${uiText("workbench.sessions.copy-command")}</span></button></div><div class="sessions-source-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-source-retry="${id}">${icon("refresh")}<span>${uiText("workbench.sessions.recheck-login")}</span></button></div>`;
   }
   if (source.state === "needs_login") {
     return `<div class="sessions-source-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-open-scope="tools">${uiText("workbench.sessions.open-scope-connections")}</button></div>`;

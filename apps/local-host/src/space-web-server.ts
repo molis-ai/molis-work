@@ -392,7 +392,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const surfaceLease=initialLease?{...initialLease,assertCurrent:assertAccountCurrent,signal:AbortSignal.any([initialLease.signal,retired.signal])}:undefined;
     const auth=selected.session?.auth, teamId=space.kind==='team'?space.teamId:null;
     const teamRealtime=teamId&&surfaceLease&&auth?new PluginRealtimeRooms(()=>{
-      const endpoint=cloudServiceEndpoint();
+      const endpoint=cloudServiceEndpoint()?.endpoint;
       assertAccountCurrent();
       if(!endpoint||auth.expired()||!isAccountReady(space.spaceId))throw new Error('SPACE_CHANGED');
       return {endpoint,teamId,lease:{...surfaceLease,signal:AbortSignal.any([surfaceLease.signal,auth.cloudSignal()])}};

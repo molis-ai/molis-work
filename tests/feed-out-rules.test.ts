@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-09: these calls exercise the shared binding through real Feed actions, including owner rules and persistence.
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
@@ -466,7 +467,7 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
       "x-molis-work-control-token": TOKEN,
       "x-molis-work-idempotency-key": "add-feed",
     },
-    body: JSON.stringify({ plugin_id: "feed", expected_revision: await projectPluginRevisionAt(origin, project.project_id) }),
+    body: JSON.stringify({ plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) }),
   });
   assert.equal(addFeed.status, 200);
 

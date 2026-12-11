@@ -28,8 +28,8 @@
   "build": {"command": "node build.mjs", "watch_dir": ["src", "../../server/src"]},
   "d1_databases": [{
     "binding": "DB",
-    "database_name": "molis-work-team-b3-xdd505",
-    "database_id": "69b2761f-6426-40d6-bc92-488459f7d914",
+    "database_name": "molis-work-team-b3-l6qmc7l2",
+    "database_id": "5255ee61-06e8-438d-b3ec-5bc9149b39f3",
     "migrations_dir": "../../server/migrations"
   }],
   "r2_buckets": [{

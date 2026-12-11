@@ -46,9 +46,9 @@ test("Standalone companion HTTP routes admit only enabled surfaces", async () =>
       const created = await request("/api/settings/projects", "POST", { display_name: `Standalone ${plugin}`, user_confirmed: true });
       assert.equal(created.status, 201); const id = created.body.project.project_id;
       if (plugin !== "none") {
-        const enabled = await request(`/api/settings/projects/${id}/plugins`, "POST", { plugin_id: plugin, expected_revision: await projectPluginRevisionAt(origin, id) });
+        const enabled = await request(`/api/settings/projects/${id}/plugins`, "POST", { plugin_id: builtinPluginUuid(plugin), expected_revision: await projectPluginRevisionAt(origin, id) });
         assert.equal(enabled.status, 200);
-        if (plugin !== "coding") assert.equal(enabled.body.plugins.includes("coding"), false);
+        if (plugin !== "coding") assert.equal(enabled.body.plugins.includes(builtinPluginUuid("coding")), false);
       }
       const directory = path.join(root, plugin); await mkdir(directory);
       await writeFile(path.join(directory, "note.txt"), "中文🙂\nfirst\n");
@@ -91,7 +91,7 @@ test("Standalone companion HTTP routes admit only enabled surfaces", async () =>
 
     const gitProject = projects.get("git")!;
     // Git's fixed change is read in Diff, which this project enables on its own (S-72).
-    assert.equal((await request(`/api/settings/projects/${gitProject.id}/plugins`, "POST", { plugin_id: "diff", expected_revision: await projectPluginRevisionAt(origin, gitProject.id) })).status, 200);
+    assert.equal((await request(`/api/settings/projects/${gitProject.id}/plugins`, "POST", { plugin_id: builtinPluginUuid("diff"), expected_revision: await projectPluginRevisionAt(origin, gitProject.id) })).status, 200);
     const git = (...args: string[]) => exec("git", args, { cwd: gitProject.directory });
     await git("init", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
     await git("add", "."); await git("commit", "-m", "base");

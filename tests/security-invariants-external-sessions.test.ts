@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo, type Socket } from "node:net";
@@ -506,7 +507,7 @@ test("S-sessions-untrusted-text 1: prompt-injection, HTML, script and tool paylo
     try {
       await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
 
       const unfiledList = await svc.list({ view: "unfiled" }, PERSON);
       const unfiledKey = unfiledList.sessions[0]!.session_key;
@@ -631,8 +632,8 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
       for (const caller of nonPersonCallers) {
         await assert.rejects(() => svc.scopeRead({}, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.scopeSet({ sources: [] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
-        await assert.rejects(() => svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
-        await assert.rejects(() => svc.attributionSet({ session_key: reportedKey, decision: { kind: "project", project_id: "proj-1" }, expected_revision: 0 }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
+        await assert.rejects(() => svc.projectAiReadSet({ allowed: true }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
+        await assert.rejects(() => svc.attributionSet({ session_key: reportedKey, decision: { kind: "project", project_id: "proj-1" } }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.attributionSuggest({ session_keys: [reportedKey] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.discoveryRun({}, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.toolSearch({ entry_id: "claude-code", location_key: "local:x", query: "a" }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
@@ -644,7 +645,7 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
       }
 
       // Even after the person enables project AI read on `proj-1`, `reported` (unconfirmed runtime binding) stays invisible to non-person callers!
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       const agentCaller = nonPersonCallers[0]!;
       const agentList = await svc.list({ view: "project" }, agentCaller);
       assert.equal(agentList.sessions.length, 0);
@@ -691,7 +692,7 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
     try {
       await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
 
       const unfiled = await svc.list({ view: "unfiled" }, PERSON);
       const key = unfiled.sessions[0]!.session_key;
@@ -708,7 +709,7 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
 
       // Only after person calls `attributionSet` does it enter `proj-1`!
       const filed = await svc.attributionSet(
-        { session_key: key, decision: { kind: "project", project_id: "proj-1", suggestion_accepted: true }, expected_revision: 0 },
+        { session_key: key, decision: { kind: "project", project_id: "proj-1", suggestion_accepted: true } },
         PERSON,
       );
       assert.equal(filed.attribution.state, "confirmed");
@@ -750,7 +751,7 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
         },
       },
     });
-    const proj = await home.createProject("Alpha", ["coding", "goals"]);
+    const proj = await home.createProject("Alpha", ["coding", "goals"].map(builtinPluginUuid));
     const ref = proj.reference;
     const personProjectCaller = await home.host.localPersonContext(ref);
     await home.web.get(`/projects/${proj.project_id}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/goals`);
@@ -788,7 +789,7 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
 
     for (const [rev, allowAi] of [[0, false], [0, true]] as const) {
       if (allowAi) {
-        await svc.projectAiReadSet({ allowed: true, expected_revision: rev }, { ...PERSON, project_id: proj.project_id });
+        await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: proj.project_id });
       }
       await assert.rejects(
         () => projectClient.invoke(pluginCaller, { ...knowledgeActions.read, provider_id: KNOWLEDGE_PROVIDER_ID }, { subject: { kind: "external_session", id: sessionKey } }),
@@ -933,7 +934,7 @@ test("S-sessions-recheck-before-return 3: unlinking a root-exact workspace direc
     try {
       await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-exact" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-exact" });
 
       // Steady-state calls after discovery hit the in-memory workspace cache + `dir_*` rows with zero disk `identify()` calls.
       identifyCalls = 0;
@@ -1112,7 +1113,7 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
       };
     }
     if (url.endsWith("/api/sessions/project-ai-read")) {
-      const body = options?.body as { allowed: boolean; expected_revision: number };
+      const body = options?.body as { allowed: boolean };
       if (failNextSet) {
         failNextSet = false;
         throw new Error("simulated write failure");
@@ -1162,7 +1163,7 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
   assert.deepEqual(structuredClone(requests.at(-1)), {
     url: "/projects/proj-1/api/sessions/project-ai-read",
     method: "POST",
-    body: { allowed: false, expected_revision: 3 },
+    body: { allowed: false },
   }, "revoking an initially authorized project sends allowed: false");
   assert.equal(sw.checked, false, "switch stays unchecked after revoke succeeds");
   assert.equal(sw.disabled, false, "switch re-enables after request settles");
@@ -1170,13 +1171,13 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
   // 2. Re-enabling succeeds (`allowed: true`), then a failed revoke rolls `.checked` back to `true`.
   sw.click();
   await flush();
-  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: true, expected_revision: 4 });
+  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: true });
   assert.equal(sw.checked, true);
 
   failNextSet = true;
   sw.click();
   await flush();
-  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: false, expected_revision: 5 });
+  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: false });
   assert.equal(sw.checked, true, "failed revoke rolls native checkbox .checked back to true");
   assert.equal(sw.disabled, false, "switch re-enables after failure");
 
@@ -1186,7 +1187,7 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
   assert.equal(retryBtn.dataset.permitWant, "false");
   dispatch("click", retryBtn);
   await flush();
-  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: false, expected_revision: 5 });
+  assert.deepEqual(structuredClone(requests.at(-1)?.body), { allowed: false });
   assert.equal(sw.checked, false, "successful retry syncs native checkbox .checked to false");
   assert.equal(sw.disabled, false);
 });
@@ -1381,7 +1382,7 @@ test("S-sessions-untrusted-text 4 F-horiz-runtime-45: non-person history.read qu
     try {
       await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
 
       const key = (await svc.list({ view: "all" }, PERSON)).sessions[0]!.session_key;
       const normalHit = await svc.historyRead({ session_key: key, query: "MIGRATION_DECISION", limit: 20 }, agentCaller);
@@ -1540,7 +1541,7 @@ test("S-sessions-untrusted-text 4: the person reads a long message whole, while 
       const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       const key = (await svc.list({ view: "project" }, AI_READER)).sessions[0]!.session_key;
 
       // The person: the message whole, as written, on a page of its own, with no parts.
@@ -1674,7 +1675,7 @@ process.stdin.on("data", chunk => {
       const s0 = await svc.scopeRead({}, PERSON);
       await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "codex", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       const key = (await svc.list({ view: "project" }, AI_READER)).sessions[0]!.session_key;
 
       // The tool's own text still keeps the per-entry bound, the same rule as every other tool.
@@ -1731,7 +1732,7 @@ test("S-sessions-person-decides 3 P1-05 ai-01: SessionsService refuses missing U
     try {
       await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
-      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+      await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
 
       const listed = await svc.list({ view: "project" }, agentCaller);
       assert.equal(listed.sessions.length, 1);

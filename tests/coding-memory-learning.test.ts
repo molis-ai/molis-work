@@ -54,8 +54,8 @@ test("MEM-V0-C2 Coding's protected completed round enters the original durable l
   assert.equal(adapter.schedule!.list("memory.learn").filter(one => one.key === task.key).length, 1);
 });
 
-async function round(f: Awaited<ReturnType<typeof codingProductHost>>, text: string, original = true) {
-  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", {});
+async function round(f: Awaited<ReturnType<typeof codingProductHost>>, text: string, { original = true, title }: { original?: boolean; title?: string } = {}) {
+  const created = await f.call<{ session: { session_id: string } }>(f.project.project_id, coding + "/sessions", { title });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const id = created.body.session.session_id;
   const result = await f.call<{ run: { ref: AgentRunRef } }>(f.project.project_id, coding + `/sessions/${id}/runs`, {
@@ -124,7 +124,7 @@ for (const canonicalOnly of [false, true]) for (const archiveAt of ["extraction"
 
 test("MEM-V0-C2 derived work without a protected personal original never enters automatic learning", { timeout: 60_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("已读。"));
-  const work = await round(f, "本项目以后统一用 pnpm 安装依赖", false);
+  const work = await round(f, "本项目以后统一用 pnpm 安装依赖", { original: false });
   await untilSetup(async () => {
     const current = await f.call<{ session: { state: string } }>(f.project.project_id, coding + `/sessions/${work.id}`);
     return current.body.session.state === "done" ? true : undefined;
@@ -183,7 +183,8 @@ test("MEM-V0-C2 archive during the real SDK first-Storage beforeCommit wait leav
       const final = await control.beforeCommit!(); reached.resolve(); await release.promise; return final;
     } }); } catch (error) { rejected.resolve(error); throw error; }
   });
-  const work = await round(f, "本项目以后统一用 pnpm 安装依赖"); await reached.promise;
+  // An automatic first-round rename would independently invalidate the archive's session revision.
+  const work = await round(f, "本项目以后统一用 pnpm 安装依赖", { title: "归档时的记忆写入" }); await reached.promise;
   const reference = { project_id: f.project.project_id, storage_key: f.project.database_path };
   await f.host.actionClient(reference).invoke(await f.host.localPersonContext(reference),
     { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: work.id, archive: true });

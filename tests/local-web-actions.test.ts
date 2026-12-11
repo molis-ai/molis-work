@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -50,8 +51,8 @@ test("SPC-C08 S-15 the Web Catalog caller refuses foreign providers, missing rou
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const read = () => client.invoke(caller, projectPluginActions.get, {});
   const initial = await read() as VersionedProjectPluginMembership;
-  assert.ok(initial.plugins.includes("schedule"));
-  const input = { plugin_id: "schedule", enabled: false, expected_revision: initial.revision };
+  assert.ok(initial.plugins.includes(builtinPluginUuid("schedule")));
+  const input = { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: initial.revision };
   const membership = { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
   const authority = { signal: new AbortController().signal, sessionCurrent() {} };
   let lookups = 0;
@@ -99,7 +100,7 @@ test("SPC-C08 the Web Catalog entry does not start a project if its registration
   t.mock.method(shelf, "ready", async () => { entered.resolve(); await release.promise; return ready(); });
   const action = { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID };
   const refused = assert.rejects(invokeLocalWebCatalogAction(f.host, async () => project.reference, action,
-    { plugin_id: "schedule", enabled: false, expected_revision: initial.revision },
+    { plugin_id: builtinPluginUuid("schedule"), enabled: false, expected_revision: initial.revision },
     { signal: new AbortController().signal, sessionCurrent() {} }), { code: "actions.forbidden" });
   let replacementCalls = 0;
   try {
@@ -165,6 +166,7 @@ test("ASR-12 local caller construction reads declarations without evaluating dis
 test("real Home HTTP and capability library use installed plugin grants without a Host permission list", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "home-local-grants-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "未知插件权限", actor_id: "owner" }));
+  await withCatalog({ homeDirectory: home }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "owner" }));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const definition = defineSubjectContextAction("newcomer.notes.context", "newcomer-note", "新插件事项", ["newcomer:read"]);
   let reads = 0;
@@ -281,7 +283,7 @@ test("scene-only plugins obtain local-user discovery and configuration from thei
 // owns (`assertInstallIdentity`); Todo, a built-in, stands for it here, in its partition.
 test("a Runtime plugin registered under its plugin_id gets its local-user grants from the installation its registration names, and a Host-assembled provider with the same id gets none", { timeout: 90_000 }, async t => {
   const { host, personal } = await serveHomeRuntime(t);
-  const space = await personal(["todo"]), { reference } = space, pluginId = TODO_PLUGIN_ID;
+  const space = await personal([builtinPluginUuid("todo")]), { reference } = space, pluginId = TODO_PLUGIN_ID;
   const pluginRead = todoManifest.actions!.find(definition => definition.capability_id === "todo.items.list")!;
   const shape = { scope: "project" as const, audiences: ["user" as const], permissions: ["todo:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } };
   const hostRead: ActionDefinition<Record<string, never>, string> = { capability_id: "shared.host-read", operation: "query", action: { ...shape, title: "宿主读取", description: "宿主另外登记的、同名提供方的动作", kind: "query", effect: "read" } };
@@ -290,7 +292,7 @@ test("a Runtime plugin registered under its plugin_id gets its local-user grants
   const withdrawHost = host.actionRegistry(reference).registerProvider({ provider: { provider_id: pluginId, plugin_id: pluginId, title: "宿主", kind: "plugin", project_id: reference.project_id },
     definitions: [hostRead], handlers: [{ ...hostRead, handle: () => "host" }] });
   try {
-    const caller = await localWebActionContext(host, reference, []);
+    const caller = await host.localPersonContext(reference);
     const offered = (caller.allowed_actions ?? []).map(entry => `${entry.capability_id}@${entry.provider_id}`);
     assert.ok(offered.includes(`${pluginRead.capability_id}@${pluginId}`), "the plugin's action is accepted, under its plugin id");
     assert.ok(!offered.some(entry => entry.startsWith("shared.host-read")), "the Host-assembled provider borrows no installation just because its id is the plugin id");
@@ -310,7 +312,7 @@ test("a Runtime plugin registered under its plugin_id gets its local-user grants
 // The same for a consumption scene: one registered under the plugin id is a built-in's (batch 109, S-75), Inbox's next-step scene here.
 test("a scene registered under its plugin_id obtains local-user discovery and configuration from the installation its registration names", { timeout: 90_000 }, async t => {
   const { host, project } = await serveHomeRuntime(t);
-  const space = await project("插件 id 下的消费场景", ["inbox"]), { reference } = space;
+  const space = await project("插件 id 下的消费场景", [builtinPluginUuid("inbox")]), { reference } = space;
   const caller = await localWebActionContext(host, reference, []);
   assert.ok(caller.permissions.includes("inbox:read")); assert.ok(caller.permissions.includes("inbox:write"));
   const target = (await host.sceneClient(reference).targets(caller)).find(value => value.scene_id === INBOX_NEXT_SCENE_ID)!;
@@ -355,7 +357,7 @@ test("the Workbench's own call context, built from the permissions Feed declares
 // Todo is `kind: "native"` and ships with the Host, so before this the person's own permissions carried its writes past a revoked grant.
 test("S-15 with todo:write revoked from its installation, Todo's web route refuses a new item and the person's call context no longer offers Todo's writes", { timeout: 90_000 }, async t => {
   const { host, request, project, personal } = await serveHomeRuntime(t);
-  const space = await personal(["todo"]);
+  const space = await personal([builtinPluginUuid("todo")]);
   const items = `/projects/${space.project_id}/api/plugins/${TODO_PLUGIN_ID}/items`;
   const listed = async () => {
     const response = await request(items); assert.equal(response.status, 200, await response.clone().text());
@@ -490,7 +492,7 @@ test("RAC-339-REVIEW-02 external MCP providers hold only mcp:external and remain
 // refused by the same client, and a grant given afterwards is only seen by a client bound after it.
 test("VUX-35 a bound client refuses a write revoked after it was bound, and a grant given later reaches only a client bound after it", { timeout: 90_000 }, async t => {
   const { host, personal } = await serveHomeRuntime(t);
-  const space = await personal(["todo"]);
+  const space = await personal([builtinPluginUuid("todo")]);
   const create = todoManifest.actions!.find(definition => definition.capability_id === "todo.items.create")!;
   const owner = ["todo:read", "todo:write"];
   await bindLocalWebActions(host, space.reference, owner).discover(); // the partition's Todo starts
@@ -512,7 +514,7 @@ test("VUX-35 a bound client refuses a write revoked after it was bound, and a gr
 // dispatcher's validation and at its last synchronous check, so a control that no longer counts stops the write before the handler.
 test("S-51 a bound client passes its call's control on: a control refusing at beforeEffect or at its last check stops the write", { timeout: 90_000 }, async t => {
   const { host, personal } = await serveHomeRuntime(t);
-  const space = await personal(["todo"]);
+  const space = await personal([builtinPluginUuid("todo")]);
   const [create, list] = ["todo.items.create", "todo.items.list"].map(id => todoManifest.actions!.find(definition => definition.capability_id === id)!) as [ActionDefinition, ActionDefinition];
   const client = bindLocalWebActions(host, space.reference, ["todo:read", "todo:write"]), gone = () => new ActionError("actions.cancelled", "这次跟进已经不算数");
   const total = async () => (await client.invoke(list, {}) as { counts: { all: number } }).counts.all, before = await total();
@@ -527,7 +529,7 @@ test("S-51 a bound client passes its call's control on: a control refusing at be
 // the caller brings. Cognia's routes declare `cognia:read` themselves, so the router's gate is the one asked here.
 test("S-15 with cognia:read revoked from its installation, Cognia's read route is refused while the plugin keeps running", { timeout: 90_000 }, async t => {
   const { host, request, personal } = await serveHomeRuntime(t);
-  const space = await personal(["cognia"]);
+  const space = await personal([builtinPluginUuid("cognia")]);
   const library = `/projects/${space.project_id}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
   const opened = await request(library); assert.equal(opened.status, 200, await opened.clone().text());
   const { install, set } = await narrowRunning(host, space, COGNIA_PLUGIN_ID);
@@ -541,7 +543,7 @@ test("S-15 with cognia:read revoked from its installation, Cognia's read route i
 // by the provider (`actions.plugin_permission`); the read it still holds keeps working.
 test("S-15 with images:read revoked from its installation, the Images jobs route is refused at the route layer", { timeout: 90_000 }, async t => {
   const { host, request, project } = await serveHomeRuntime(t);
-  const plugin = "9be7b865-e8f0-45b5-9a69-56d79237ad94", space = await project("撤掉图片读取授权", ["images"]), { project_id } = space;
+  const plugin = "9be7b865-e8f0-45b5-9a69-56d79237ad94", space = await project("撤掉图片读取授权", [builtinPluginUuid("images")]), { project_id } = space;
   const jobs = `/projects/${project_id}/api/plugins/${plugin}/jobs`;
   assert.deepEqual(await (await request(jobs)).json(), { items: [], next_cursor: null });
   const { install, regrant } = await partitionInstallation(host, space, plugin);

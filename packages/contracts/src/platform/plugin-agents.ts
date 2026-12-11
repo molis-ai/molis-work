@@ -7,6 +7,8 @@ export interface PluginAgentRunInput {
   title: string;
   task: string;
   workspace_id?: string;
+  /** One of this installation's project-local commands for a read-only role to report its result. Bound only for this run. */
+  report_action?: string;
   /**
    * How long the plugin waits for the answer, used as given (D-30); absent, the run has no clock of its own. It ends only the wait: a run
    * that has answered is the plugin's. Cancelling the enclosing action, stopping the plugin or revoking `agent:run` cancels the run and
@@ -19,7 +21,7 @@ export interface PluginAgentRunInput {
 export type PluginAgentRunResult = {
   session: AgentSessionRef;
   run: AgentRunRef;
-} & ({ phase: "completed"; text: string } | { phase: "awaiting-input"; questions: readonly AgentPendingQuestion[] } | { phase: "awaiting-review" });
+} & ({ phase: "completed"; text: string; report?: unknown } | { phase: "awaiting-input"; questions: readonly AgentPendingQuestion[] } | { phase: "awaiting-review" });
 
 /** Requires agent:run, a declared role and an active concurrent command or retained background job. */
 export interface PluginAgentClient {

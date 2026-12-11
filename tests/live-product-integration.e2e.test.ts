@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEMO_PROJECT_ID } from '@molis-ai/molis-work-app-local-host';
@@ -9,7 +10,7 @@ const live = process.env.MOLIS_WORK_LIVE_ACCEPTANCE === '1';
 test('Live public RSS uses production fetch, deduplicates, and opens retained content', {skip:!live,timeout:120000}, async t => {
   const b=await openGoalBrowser(t,true);if(!b)return;
   const catalog=await openMolisWorkProjectCatalog({homeDirectory:b.homeDirectory});
-  catalog.addProjectPlugin({project_id:b.projectId!,plugin_id:'feed',actor_id:'live-acceptance'});catalog.close();
+  catalog.addProjectPlugin({project_id:b.projectId!,plugin_id:builtinPluginUuid('feed'),actor_id:'live-acceptance'});catalog.close();
   const service=createLocalFeedSourceService(b.store.db,DEMO_PROJECT_ID);
   const source=service.register({kind:'custom_rss',name:'公开 RSS 验收',feed_url:'https://simonwillison.net/atom/everything/'}).source;
   const first=await service.sync(source.source_id,{idempotencyKey:'live-first',signal:AbortSignal.timeout(45000)});
@@ -19,7 +20,7 @@ test('Live public RSS uses production fetch, deduplicates, and opens retained co
   assert.equal(second.run.outcome,'completed',JSON.stringify(second.run));
   assert.equal(second.created,0,'unchanged remote entries are not duplicated');
   await b.navigate(()=>b.command('Page.navigate',{url:`${b.origin}/projects/${b.projectId}/`},b.sessionId));
-  await b.click('[data-plugin-id=feed]');
+  await b.click('[data-work-surface-open=feed]');
   const itemId=await b.evaluate<string>("document.querySelector('[data-feed-entry-id]').dataset.feedEntryId");
   await b.click(`[data-feed-entry-id="${itemId}"]`);
   await b.waitFor(`document.querySelector('[data-feed-detail="${itemId}"] [data-feed-action=inbox]')`);

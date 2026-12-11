@@ -18,7 +18,7 @@ export function parsePayload(input: unknown, projectId?: string): Payload {
   if (!encoded) invalid("pages.error.sync_snapshot_missing");
   const object = record(JSON.parse(encoded), ["folders", "documents"]);
   if (!Array.isArray(object.folders) || !Array.isArray(object.documents)) invalid("pages.error.sync_snapshot_collections_invalid");
-  const base = (row: Record<string, unknown>): Folder => ({ id: text(row.id, 80), title: text(row.title),
+  const base = (row: Record<string, unknown>): Folder => ({ id: text(row.id, 80), title: text(row.title, undefined, true),
     created_at: date(row.created_at), updated_at: date(row.updated_at) });
   const folders = object.folders.map(value => base(record(value, ["id", "title", "created_at", "updated_at"])));
   unique(folders);

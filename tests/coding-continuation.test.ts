@@ -64,7 +64,7 @@ test("服务中断后继续时，说明是中断而不是模型出错（按停�
   assert.doesNotMatch(next.task, /。。/);
 });
 
-test("规划轮次继续时仍只返回计划本身，不在计划后附报告", () => {
+test("规划轮次继续时仍用规划工具提交提案", () => {
   const next = codingContinuation({ number: 1, run: run({ frozen: { role_id: "planner" } as never, phase: "failed", stop_reason: "本轮因中断结束。" }), reviews: [], commands: [] });
   assert.equal(next.intent, "plan");
   assert.match(next.task, /submit-result/);

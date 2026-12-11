@@ -1,6 +1,7 @@
+import { CONNECTOR_DISPLAY_GROUPS } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { t as uiText, icon as designIcon, renderAlert, renderButton, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderFunctionsSettings } from "./judgment-rules/settings-ui.js";
-import { CONNECTOR_USES, type ConnectorConnectionView, type ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { CONNECTOR_USES, type ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import { connectorCardText, connectorName, CONNECTOR_SOURCE_MAX_CHARS, CONNECTOR_SUMMARY_MAX_CHARS, connectorPurpose, recommendedMethod, renderConnectorConnect, renderConnectorWays } from "./settings-connector-guide.js";
@@ -36,27 +37,17 @@ interface ConnectorsSettingsPrimitives {
   webSearch?: string;
 }
 
-/** The page's groups, by what a service is for; the directory's groups are the contract's and stay as they are. */
-const DISPLAY_GROUPS: ReadonlyArray<{ id: string; title: string; directory: readonly ConnectorDirectoryGroupId[] }> = [
-  { id: "models", title: "workbench.settings-connectors.models", directory: [] },
-  { id: "code", title: "workbench.settings-connectors.code-projects", directory: ["code", "work"] },
-  { id: "mail", title: "workbench.settings-connectors.mail-calendar", directory: ["mail"] },
-  { id: "docs", title: "workbench.settings-connectors.documents-notes", directory: ["files"] },
-  { id: "chat", title: "workbench.settings-connectors.messages", directory: ["chat", "social"] },
-  { id: "design", title: "workbench.settings-connectors.design", directory: ["design"] },
-  { id: "crm", title: "workbench.settings-connectors.customers-sales", directory: ["crm"] },
-  { id: "search", title: "workbench.settings-connectors.web-search", directory: ["search"] },
-];
 function displayGroup(card: ConnectorSettingsCardView): string {
-  if (card.connector_id === "model-api") return "models";
-  return DISPLAY_GROUPS.find(group => group.directory.includes(card.group_id))?.id ?? "code";
+  if (card.ui_kind && CONNECTOR_DISPLAY_GROUPS.some(group => group.id === card.ui_kind)) return card.ui_kind;
+  return CONNECTOR_DISPLAY_GROUPS.find(group => group.directory.some(id => id === card.group_id))!.id;
 }
 
-export function renderConnectorMark(connectorId: string, escapeHtml: ConnectorsSettingsPrimitives["escapeHtml"]): string {
+export function renderConnectorMark(connectorId: string, escapeHtml: ConnectorsSettingsPrimitives["escapeHtml"], uiKind?: string): string {
   const mark = connectorMark(connectorId);
   if (!mark) {
-    const symbol = connectorId === "mcp-bearer" ? "network" : "sparkles";
-    if (["mcp-bearer", "model-api"].includes(connectorId)) return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true">${designIcon(symbol)}</span>`;
+    // R8 catalog data. Marks belong to declared presentation kinds and apply to any service using one.
+    const symbol = uiKind === "mcp" ? "network" : uiKind === "models" ? "sparkles" : undefined;
+    if (symbol) return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true">${designIcon(symbol)}</span>`;
     return `<span class="settings-connector-mark settings-connector-mark--fallback" data-connector-mark="${escapeHtml(connectorId)}" aria-hidden="true">${escapeHtml(connectorId.slice(0, 2).toUpperCase())}</span>`;
   }
   return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true"><img src="data:image/svg+xml,${encodeURIComponent(mark)}" alt="" width="24" height="24"></span>`;
@@ -67,14 +58,14 @@ function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly 
   const active = connections.filter(connection => connection.state === "connected" && connection.enabled !== false);
   if (!active.length || card.availability !== "live") return "";
   const instructions: Array<{ text: string; label?: string; projectLabel?: string; href?: string; plugin?: string; kind?: string }> = [];
-  if (active.some(row => row.auth_method === "mcp" && row.agent_available !== false) || card.connector_id === "mcp-bearer") instructions.push({ text: uiText.text("workbench.settings-connectors.choose-authorized-account-coding-s-mcp-settings-save"), label: uiText.text("workbench.settings-connectors.set-up-agent-tools"), href: agentToolsSettingsHref(), kind: "mcp-tools" });
+  if (active.some(row => row.auth_method === "mcp" && row.agent_available !== false) || (card.ui_kind === "mcp" && card.declared_by === null)) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-authorized-account-coding-s-mcp-settings-save"), label: uiText.text("workbench.settings-connectors.set-up-agent-tools"), href: agentToolsSettingsHref(), kind: "mcp-tools" });
   if (active.some(row => row.auth_method === "mcp" && row.agent_available === false)) instructions.push({ text: uiText.text("workbench.settings-connectors.connection-uses-provider-s-native-transport-under-advanced") });
   if (active.some(row => row.auth_method === "cli")) instructions.push({ text: uiText.text("workbench.settings-connectors.account-managed-client-machine-can-check-connection-view") });
   if (active.some(row => row.auth_method === "oauth" || row.auth_method === "token")) {
     const sourcePlugin = plugins.using(PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION)?.id;
-    if (card.connector_id === "model-api") instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-model-settings-then-pick-model-check"), label: uiText.text("workbench.settings-connectors.open-model-settings"), href: "/settings/models" });
+    if (card.ui_kind === "models" && card.declared_by === null) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-model-settings-then-pick-model-check"), label: uiText.text("workbench.settings-connectors.open-model-settings"), href: "/settings/models" });
     else if (card.uses?.includes("source_pull") && sourcePlugin) instructions.push({ text: uiText.text("workbench.settings-connectors.project-s-feed-add-source-choose-connected-api"), label: uiText.text("workbench.settings-connectors.choose-project-add-source"), projectLabel: uiText.text("workbench.connectors-settings.open-feed-add-source"), href: "/", plugin: sourcePlugin });
-    else if (card.connector_id !== "mcp-bearer") instructions.push({ text: uiText.text("workbench.settings-connectors.can-check-account-s-authorization-api-connection-doesn") });
+    else if (card.ui_kind !== "mcp" || card.declared_by !== null) instructions.push({ text: uiText.text("workbench.settings-connectors.can-check-account-s-authorization-api-connection-doesn") });
   }
   if (!instructions.length) return "";
   return `<section class="settings-connector-next" data-connector-next><h3>${uiText("workbench.settings-connectors.once-connected")}</h3>${instructions.map(step => `<div class="settings-connector-next__step"><p>${e(step.text)}</p>${step.href ? `<a class="mw-btn mw-btn--secondary" data-connector-next-link="${e(step.plugin || "")}"${step.kind ? ` data-connector-next-kind="${e(step.kind)}"` : ""}${step.projectLabel ? ` data-connector-project-label="${e(step.projectLabel)}"` : ""} href="${e(step.href)}">${e(step.label!)}</a>` : ""}</div>`).join("")}</section>`;
@@ -101,7 +92,7 @@ function renderServiceBody(card: ConnectorSettingsCardView, connections: readonl
     ${source === undefined ? "" : `<p class="settings-connector-source"><small data-connector-source>${e(uiText.text("workbench.settings-connectors.package", { package: source }))}</small></p>`}
     <div class="settings-connector-feedback" data-connector-feedback tabindex="-1" hidden></div>
     ${connections.map(connection => renderConnectionAccount(connection, card, p, connections.filter(other => other !== connection && other.state === "connected" && other.enabled !== false && !other.project_id && other.auth_method === connection.auth_method))).join("")}
-    ${card.connector_id === "model-api" && view.functions_settings ? renderFunctionsSettings({ ...view.functions_settings, embedded: true, primitives: { escape: e, text: readText } }) : ""}
+    ${card.ui_kind === "models" && card.declared_by === null && view.functions_settings ? renderFunctionsSettings({ ...view.functions_settings, embedded: true, primitives: { escape: e, text: readText } }) : ""}
     ${add}
     ${renderNextSteps(card, connections, plugins, p)}
     ${renderAdvanced(connections.map(connection => renderConnectionManage(connection, card, p)).join("") + renderConnectorWays(card, p), p)}
@@ -114,11 +105,11 @@ function renderServiceBody(card: ConnectorSettingsCardView, connections: readonl
  * connected. A service not in yet has no row: there is nothing to connect.
  */
 function renderUseView(cards: readonly ConnectorSettingsCardView[], escapeHtml: ConnectorsSettingsPrimitives["escapeHtml"]): string {
-  const order = (card: ConnectorSettingsCardView) => DISPLAY_GROUPS.findIndex(group => group.id === displayGroup(card));
+  const order = (card: ConnectorSettingsCardView) => CONNECTOR_DISPLAY_GROUPS.findIndex(group => group.id === displayGroup(card));
   const rows = cards.map((card, index) => ({ card, index })).filter(({ card }) => card.uses?.length && card.availability !== "placeholder")
     .sort((a, b) => Number(Boolean(b.card.ready_uses?.length)) - Number(Boolean(a.card.ready_uses?.length)) || order(a.card) - order(b.card) || a.index - b.index)
     .map(({ card }) => {
-      return { id: card.connector_id, mark: renderConnectorMark(card.connector_id, escapeHtml), name: connectorName(card),
+      return { id: card.connector_id, mark: renderConnectorMark(card.connector_id, escapeHtml, card.ui_kind), name: connectorName(card),
         cells: Object.fromEntries<ConnectionUseCell>(card.uses!.map(use => [use, card.ready_uses?.includes(use) ? "ready" : "connect"])) };
     });
   if (!rows.length) return "";
@@ -143,7 +134,7 @@ export function renderConnectorsSettings(
   const item = (card: ConnectorSettingsCardView) => {
     const purpose = connectorPurpose(card, readText);
     return renderConnectionItem({
-      id: `connector-${card.connector_id}`, mark: renderConnectorMark(card.connector_id, escapeHtml),
+      id: `connector-${card.connector_id}`, mark: renderConnectorMark(card.connector_id, escapeHtml, card.ui_kind),
       // A package writes the row's words: the row shows them within their limits, cut in whole characters; the search reads them whole.
       name: connectorName(card), caption: connectorCardText(purpose, CONNECTOR_SUMMARY_MAX_CHARS),
       state: serviceState(card, of(card.connector_id), primitives), body: renderServiceBody(card, of(card.connector_id), view, plugins, primitives),
@@ -155,7 +146,7 @@ export function renderConnectorsSettings(
     { value: "service", label: uiText.text("workbench.connection-uses.by-service"), current: true, attrs: { "data-connectors-view": "service" } },
     { value: "use", label: uiText.text("workbench.connection-uses.by-use"), attrs: { "data-connectors-view": "use" } },
   ] }) : "";
-  const groups = DISPLAY_GROUPS.map(group => {
+  const groups = CONNECTOR_DISPLAY_GROUPS.map(group => {
     const rows = cards.filter(card => displayGroup(card) === group.id).map((card, index) => ({ card, index })).sort((a, b) => rank(a.card) - rank(b.card) || a.index - b.index);
     return rows.length ? `<section class="settings-connector-subgroup" data-connector-subgroup="${group.id}"><h3>${uiText(group.title)}</h3>${rows.map(row => item(row.card)).join("")}</section>` : "";
   }).join("");
@@ -183,7 +174,7 @@ export function renderConnectorsSettings(
         ${useView}
       </div>
       ${primitives.webSearch ?? ""}
-      ${renderPluginSlots(view, cards, connections, { readText, escapeHtml, mark: serviceId => renderConnectorMark(serviceId, escapeHtml) })}
+      ${renderPluginSlots(view, cards, connections, { readText, escapeHtml, mark: serviceId => renderConnectorMark(serviceId, escapeHtml, cards.find(card => card.connector_id === serviceId)?.ui_kind) })}
       ${CLIENT_TEMPLATES(primitives)}
     </div>
   </section>`;

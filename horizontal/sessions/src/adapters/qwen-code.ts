@@ -8,7 +8,6 @@ import {
 import { isValidNativeId, normalizeIsoTimestamp, normalizeTitle } from "./shared.js";
 
 export const qwenCodeAdapter: ExternalSessionSourceAdapter = {
-  entry_id: "qwen-code",
 
   async discoverPage(context: AdapterSourceContext, cursor: string | null, signal: AbortSignal): Promise<AdapterDiscoveryBatch> {
     if (cursor !== null) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };

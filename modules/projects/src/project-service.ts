@@ -2,6 +2,7 @@ import { projectCatalogErrors as catalogErrors } from "@molis-ai/molis-work-cont
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { insertProjectOutput } from "./project-output.js";
 import type {
   AddProjectPluginInput,
@@ -83,7 +84,7 @@ export class ProjectService {
       const recoverTitle = eventType === "project.created" && author?.project_id === null && this.recoverableTitle(record, actorId, author);
       this.repository.projects.insertProject(record);
       for (const pluginId of new Set(this.plugins.initial?.(record.project_id) ?? [])) {
-        if (!this.plugins.has(pluginId)) throw catalogErrors.plugin_not_found("新项目的默认插件未在目录登记");
+        if (!isPluginUuid(pluginId) || !this.plugins.has(pluginId)) throw catalogErrors.plugin_not_found("新项目的默认插件未在目录登记");
         this.repository.projects.addProjectPlugin(record.project_id, pluginId, record.created_at, this.requiredActorId(actorId));
       }
       const eventId = this.appendEvent(record.project_id, eventType, this.requiredActorId(actorId), {
@@ -117,6 +118,7 @@ export class ProjectService {
   /** Records or clears the person's 「停用」 of one member here; membership is unchanged, so its revision is too. */
   setPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
     const partition = this.get(partitionId), actor = this.requiredActorId(actorId);
+    if (!isPluginUuid(pluginId)) throw catalogErrors.plugin_not_found("找不到这个插件");
     return this.repository.projects.setPartitionPluginDisabled(partition.project_id, pluginId, { disabled, at: this.now(), by: actor });
   }
 
@@ -139,7 +141,7 @@ export class ProjectService {
   addPlugin(input: AddProjectPluginInput): ProjectPluginId[] {
     const project = this.get(input.project_id);
     const actor = this.requiredActorId(input.actor_id);
-    if (!this.plugins.has(input.plugin_id)) {
+    if (!isPluginUuid(input.plugin_id) || !this.plugins.has(input.plugin_id)) {
       throw catalogErrors.plugin_not_found("找不到这个插件");
     }
     return this.repository.transaction(() => {
@@ -156,7 +158,7 @@ export class ProjectService {
   removePlugin(input: RemoveProjectPluginInput): ProjectPluginMembership {
     const project = this.get(input.project_id);
     const actor = this.requiredActorId(input.actor_id);
-    if (!this.plugins.has(input.plugin_id)) {
+    if (!isPluginUuid(input.plugin_id) || !this.plugins.has(input.plugin_id)) {
       throw catalogErrors.plugin_not_found("找不到这个插件");
     }
     return this.repository.transaction(() => {
@@ -238,6 +240,7 @@ export class ProjectService {
   /** Synchronize a staged (hidden) project's stored plugin membership to match its source project exactly. */
   syncStagedPlugins(projectId: string, desiredPlugins: readonly ProjectPluginId[], actorId: string): void {
     const id = this.requiredProjectId(projectId);
+    if (!desiredPlugins.every(isPluginUuid)) throw catalogErrors.plugin_not_found("找不到这个插件");
     const desired = new Set(desiredPlugins);
     this.repository.transaction(() => {
       const at = this.now();

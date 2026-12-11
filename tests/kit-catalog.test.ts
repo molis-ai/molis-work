@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -145,7 +146,7 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   const header = packOf(kit, SCHEDULE);
   assert.equal(header.name, named, "named as in the project, not by its UUID");
   // The default member's durable Home row is only "installed". Its enabled state belongs to the personal partition.
-  assert.equal(readHomePluginInstallations(h.f.home, undefined, { installId: header.source!.install_id })[0]?.state, "installed", "reading the kit preserves the Home lifecycle");
+  assert.equal(readHomePluginInstallations(h.f.home, { installId: header.source!.install_id })[0]?.state, "installed", "reading the kit preserves the Home lifecycle");
   assert.deepEqual(header.state, { kind: "active" }, "enabled in personal space: active at Home, not disabled");
   const schedulePrompts = kit.entries.filter(row => row.kind === "prompt" && row.source.kind === "plugin" && row.source.plugin_id === SCHEDULE);
   const sources = schedulePrompts.map(row => row.source.kind === "plugin" ? row.source.title : "");
@@ -162,9 +163,9 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   // personal space makes it active at Home too; removing a plugin from personal space removes it from Home.
   type PartitionPlugins = { projects: Array<{ project_id: string; revision: string }> };
   const revisionOf = async (projectId: string) => (await h.f.web.get<PartitionPlugins>("/api/settings/project-plugins")).projects.find(row => row.project_id === projectId)!.revision;
-  await h.f.web.post(`/api/settings/projects/${encodeURIComponent(h.f.project.project_id)}/plugins`, { plugin_id: "todo", expected_revision: await revisionOf(h.f.project.project_id) });
+  await h.f.web.post(`/api/settings/projects/${encodeURIComponent(h.f.project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("todo"), expected_revision: await revisionOf(h.f.project.project_id) });
   await h.kit();
-  await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: "todo", expected_revision: await revisionOf("personal") });
+  await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: builtinPluginUuid("todo"), expected_revision: await revisionOf("personal") });
   const withTodo = await readHomeKit();
   const todoPack = packOf(withTodo, TODO);
   assert.deepEqual(todoPack?.state, { kind: "active" }, "a databases.partition built-in enabled in personal space is active at Home");
@@ -188,9 +189,9 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   assert.deepEqual(packOf(withPackage, CONTENT_PLUGIN_ID)?.state, { kind: "active" });
   assert.ok(withPackage.entries.some(row => row.kind === "skill" && row.skill.pack.plugin_id === CONTENT_PLUGIN_ID && row.availability.available));
 
-  await h.f.web.delete("/api/settings/projects/personal/plugins", { plugin_id: "schedule", expected_revision: await revisionOf("personal") });
+  await h.f.web.delete("/api/settings/projects/personal/plugins", { plugin_id: builtinPluginUuid("schedule"), expected_revision: await revisionOf("personal") });
   assert.equal(packOf(await readHomeKit(), SCHEDULE), undefined, "removing a plugin from personal space removes it from Home AI kits");
-  await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: "schedule", expected_revision: await revisionOf("personal") });
+  await h.f.web.post("/api/settings/projects/personal/plugins", { plugin_id: builtinPluginUuid("schedule"), expected_revision: await revisionOf("personal") });
   assert.deepEqual(packOf(await readHomeKit(), SCHEDULE)?.state, { kind: "active" }, "re-enabling it in personal space makes it active at Home again");
 });
 

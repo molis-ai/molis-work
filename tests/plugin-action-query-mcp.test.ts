@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -15,7 +16,7 @@ import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 test("AQD-05 actual MCP parent-only and partial grants refuse, full exact grants read Pages, and revocation survives a held call", { timeout: 90_000 }, async t => {
   // The probe runs in the project's partition (batch 109-3), granted exactly its private storage and reading Pages.
   const probe = queryProbe("querymcp", "project"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
-  const project = await s.createProject("Query MCP", ["pages"]);
+  const project = await s.createProject("Query MCP", [builtinPluginUuid("pages")]);
   await startProjectPlugins(s.host, project.reference);
   await (await partitionInstallation(s.host, project, probe.id)).regrant(["storage:private", "pages:read"]);
   const page = await s.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["pages:write"] }, pagesActions.create,

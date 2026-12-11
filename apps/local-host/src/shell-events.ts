@@ -1,6 +1,6 @@
+import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { LOCAL_WEB_BODY_BYTES } from "./web-http.js";
 import { AggregateSlices } from "./aggregate-slices.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -75,7 +75,7 @@ export function invalidationTarget(input: unknown): InvalidateTarget {
     if ((topics === undefined || Array.isArray(topics) && topics.every(isInvalidateTopic))
       && (subjects === undefined || Array.isArray(subjects) && subjects.every(s => s && typeof s.kind === "string" && typeof s.id === "string"))
       && (revision === undefined || typeof revision === "string") && (reason === undefined || typeof reason === "string")) {
-      if (reason !== undefined && (reason.length > LOCAL_WEB_BODY_BYTES || jsonBytes({ reason }) > LOCAL_WEB_BODY_BYTES))
+      if (reason !== undefined && (reason.length > LOCAL_JSON_CONTROL_BYTES || jsonBytes({ reason }) > LOCAL_JSON_CONTROL_BYTES))
         throw new ActionError("actions.input_too_large", "请求内容过大", { kind: "too_large" });
       const unique = new Set<InvalidateTopic>();
       let whole = false;

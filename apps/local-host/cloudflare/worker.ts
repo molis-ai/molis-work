@@ -1,3 +1,4 @@
+import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { connectorApplicationReferences, releaseProfile } from "../src/release-profile.js";
 import { API_OAUTH_PROVIDERS, apiOAuthProvider } from "./providers.js";
 
@@ -43,7 +44,8 @@ async function unseal(env: BrokerEnv, raw: string, kind: string, now: number): P
 }
 function localReturn(raw: string): URL {
   const url = new URL(raw);
-  if (url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+  // R8 (S-09): return only to the fixed Host callback on a non-privileged loopback port.
+  if (!isLoopbackHttpUrl(url) ||
     !url.port || Number(url.port) < 1024 || url.pathname !== CALLBACK || url.username || url.password || url.search || url.hash) throw new Error("invalid_return");
   return url;
 }

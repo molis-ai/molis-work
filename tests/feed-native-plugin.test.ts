@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-09: these calls exercise the shared binding through real Feed actions, including owner rules and persistence.
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -337,9 +338,10 @@ test("BL-917: another service's account source is offered for every service the 
   host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
   const draw = (others?: FeedUiModel["connector_auth"]["others"]) => drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench",
     model: model({ connector_auth: { github: { bound: false }, gmail: { bound: false }, ...(others ? { others } : {}) } }) });
-  const offered = draw([{ service_id: "linear", title: "Linear", bound: true }, { service_id: "notion", title: "Notion", bound: false }]);
+  const offered = draw([{ service_id: "linear", integration_id: "linear-issues", title: "Linear", bound: true }, { service_id: "notion", integration_id: "notion", title: "Notion", bound: false }]);
   assert.match(offered, /data-feed-choose-kind="account"/);
-  assert.match(offered, /<option value="linear" data-feed-account-title="Linear">Linear · 已连接<\/option><option value="notion" data-feed-account-title="Notion">Notion · 未连接<\/option>/);
+  assert.ok(offered.includes('value="linear-issues"'));
+  assert.ok(offered.includes('value="notion"'));
   assert.match(offered, /<form class="feed-account-source" data-feed-add-account="">/);
   assert.match(offered, /value="Linear"/, "the source is named after the first service until the person names it");
   assert.match(offered, /connector=linear/);
@@ -627,7 +629,7 @@ test("Feed draws only what its model holds: an inbox-bound entry keeps the stage
 });
 
 test("A demo project whose Feed holds nothing is given no invented sources or messages (E-3)", () => {
-  const built = buildFeedStageUiModel({ route_prefix: "/projects/demo", shown_plugins: ["feed"], primitives,
+  const built = buildFeedStageUiModel({ route_prefix: "/projects/demo", shown_plugins: [builtinPluginUuid("feed")], primitives,
     context: { project: { project_id: "demo", display_name: "Demo" }, demo: true, cli_availability: {} },
     data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [], run_cursors: {} }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
       connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false } });

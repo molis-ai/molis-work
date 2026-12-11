@@ -4,6 +4,7 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { manifestProblems } from "./fixtures/declaration-manifest.js";
+import { pageText } from "./fixtures/page-text.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 
 const proposal = { title: "Submitted plan", steps: [{ title: "Check", acceptance: "x < 10", story_points: 4 }], blockers: ["Need input", "  ", "Check price"] };
@@ -53,17 +54,26 @@ test("Coding adopts only the latest valid planner submission and leaves malforme
   assert.equal(content.blockers, "Need input\nCheck price");
   assert.deepEqual([content.steps[0]!.story_points, content.steps[0]!.estimate_source], [4, "agent"]);
 
-  for (const [id, submissions] of [
-    ["only-prose", []],
-    ["bad-schema", [proposal, { ...proposal, blockers: "none" }]],
-    ["bad-dependency", [proposal, { ...proposal, steps: [{ title: "Loop", acceptance: "Run", after: [1] }] }]],
+  for (const [id, submissions, errorKey] of [
+    ["only-prose", [], "coding.server.plan-answer-invalid"],
+    ["bad-schema", [proposal, { ...proposal, blockers: "none" }], "coding.server.plan-answer-invalid"],
+    ["bad-dependency", [proposal, { ...proposal, steps: [{ title: "Loop", acceptance: "Run", after: [1] }] }], "coding.server.plan-after"],
+    ["bad-points", [{ ...proposal, steps: [{ title: "Check", acceptance: "Record", story_points: 0 }] }], "coding.server.plan-points-positive"],
   ] as const) {
     await fixture.create(id);
     const rejected = await run(id, [...submissions]);
-    if (id !== "bad-dependency") assert.equal(rejected.view.submitted_result, undefined, id);
-    assert.equal((await rejected.save())?.status, 400, id);
+    if (id === "only-prose" || id === "bad-schema") assert.equal(rejected.view.submitted_result, undefined, id);
+    const refused = await rejected.save();
+    assert.equal(refused?.status, 400, id);
+    assert.equal((refused.body as { error: string }).error, pageText("zh", "coding")(errorKey, { step: 1 }), id);
     assert.equal(((await fixture.call(rejected.path + "/plan"))?.body as { plan: unknown }).plan, null, id);
   }
+  await fixture.create("long-plan");
+  const steps = Array.from({ length: 21 }, (_, i) => ({ title: "Step " + i, acceptance: "验收条件".repeat(300) + i }));
+  const long = await run("long-plan", [{ ...proposal, steps }]);
+  const adopted = await long.save();
+  assert.equal(adopted?.status, 200, JSON.stringify(adopted?.body));
+  assert.deepEqual((adopted.body as { plan: { content: { steps: unknown[] } } }).plan.content.steps, steps);
   const later = await run("valid", [{ ...proposal, steps: [] }]);
   assert.equal((await later.save(1))?.status, 400);
   const current = (await fixture.call(valid.path + "/plan"))?.body as { plan: unknown };

@@ -9,8 +9,6 @@ const codes = defineErrorCodes('host', {
   replica_context_invalid: 'invalid',
   replica_invalid: 'invalid',
   replica_limit: 'too_large',
-  replica_project_unavailable: 'unavailable',
-  replica_project_invalid: 'invalid',
   replica_content_unavailable: 'unavailable',
 });
 export function replicaError(reason: keyof typeof codes) {

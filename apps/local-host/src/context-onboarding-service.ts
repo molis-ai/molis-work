@@ -39,8 +39,7 @@ import {
   stagedJourneyIds,
 } from "./context-onboarding-staging.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
-import { ONBOARDING_TEXT_MODEL_MISSING, onboardingTextModel, type TextModelPort } from "./configured-text-port.js";
-import type { HostTextCommitResult } from "./host-complete-text.js";
+import { ONBOARDING_TEXT_MODEL_MISSING, onboardingTextModel, type OnboardingModelAnswer, type TextModelPort } from "./configured-text-port.js";
 import { sessionReadRefusal } from "./context-onboarding-sessions.js";
 import { readContextMaterials, type SessionReadGuard } from "./context-onboarding-read.js";
 import { partTitle, textParts } from "./context-onboarding-parts.js";
@@ -52,7 +51,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostLog } from "./host-log.js";
 import { contextOnboardingErrors } from "./context-onboarding-errors.js";
-import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
+import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding-takers.js";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 
@@ -60,7 +59,7 @@ export interface ContextOnboardingPorts {
   withCatalog: LocalWebCatalogRunner;
   /** The person's actions in the new project; with `original_file`, for one import that comes with a file the Host staged. */
   actions?: (home: string, projectId: string, original_file?: HostOfferedOriginalFile) => Promise<BoundActionClient>;
-  model?: (home: string) => Promise<TextModelPort<string>>;
+  model?: (home: string) => Promise<TextModelPort>;
   readSource?: typeof readContextSource;
   /**
    * The actions of an existing project's AI (not the person): the round reads the external sessions filed to that project through them,
@@ -349,14 +348,16 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
     signal.throwIfAborted();
     if (!isCurrent()) throw STALE_EPOCH;
     answer.validateResult();
-    const parsed = parseContextSummary(answer.value, unique);
-    const citedLabels = new Set(parsed.references.filter(r => r.used_in_summary).map(r => r.label));
+    // The Host checks the proposal schema. A paid reply outside it stays whole for the person to review (decision 70).
+    const proposal = answer.structured as OnboardingProposal | undefined;
+    const citedLabels = new Set(proposal?.cited);
     for (const source of selectedSources) {
       for (const ref of source.references ?? []) {
         ref.used_in_summary = (source !== sessionSource || Boolean(sessionGuard)) && !ref.duplicate_of && citedLabels.has(ref.label);
       }
     }
-    journey.summary = parsed;
+    journey.summary = { title: proposal?.title ?? "", body: proposal?.body ?? answer.value,
+      references: unique.map(ref => ({ ...ref, used_in_summary: citedLabels.has(ref.label) })) };
     journey.stale_summary = null;
     journey.scope_delta = null;
     journey.failure_kind = null;
@@ -393,6 +394,18 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
     });
   }
 }
+
+interface OnboardingProposal { title: string; body: string; cited: string[] }
+const PROPOSAL_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    body: { type: "string", minLength: 1 },
+    cited: { type: "array", items: { type: "string" } },
+  },
+  required: ["title", "body", "cited"],
+  additionalProperties: false,
+} as const;
 
 type Evidence = { body: string; labels: string[]; title?: string; part?: number };
 const BATCH_LIMIT = 80_000;
@@ -451,12 +464,12 @@ async function* batchesOf(items: AsyncIterable<Evidence>): AsyncGenerator<Eviden
 async function summarizeContext(
   home: string,
   references: ContextReference[],
-  ai: TextModelPort<HostTextCommitResult>,
+  ai: TextModelPort,
   journey: ContextJourney,
   signal: AbortSignal,
   save: () => unknown,
   sessionGuard?: SessionReadGuard,
-): Promise<HostTextCommitResult> {
+): Promise<OnboardingModelAnswer> {
   const cacheKey = JSON.stringify([journey.model, references.map(r => [r.source_id, r.version, r.label]), ...(sessionGuard ? [sessionGuard.revision] : [])]);
   if (journey.synthesis?.key !== cacheKey || !Array.isArray(journey.synthesis.notes)) journey.synthesis = { key: cacheKey, stage: 1, completed: 0, total: 0, notes: [], batches: { done: 0, all: 0 }, timing: { ms: 0, calls: 0 } };
   const checkpoint = journey.synthesis;
@@ -468,9 +481,9 @@ async function summarizeContext(
   const wrap = (instruction: InstructionPrompt, data: unknown) => instructed(instruction, fencedMaterials(data, "MATERIALS_" + randomUUID()));
   // Only the round's own cancellation travels as the signal. The text model's clock (`onboardingTextModel`) ends only the wait for an
   // answer; an answer that came back is kept however late (decision 70).
-  const complete = async (instruction: InstructionPrompt, data: unknown) => {
+  const complete = async (instruction: InstructionPrompt, data: unknown, structured?: PrologueStructuredRequest) => {
     await sessionGuard?.check();
-    return ai.completeText!(wrap(instruction, data), { signal, ...(sessionGuard ? { beforeDispatch: sessionGuard.check } : {}) });
+    return ai.completeText!(wrap(instruction, data), { signal, ...(structured ? { structured } : {}), ...(sessionGuard ? { beforeDispatch: sessionGuard.check } : {}) });
   };
   let evidence = () => materialEvidence(home, journey.id, references), stage = 1;
   for (;;) {
@@ -518,29 +531,13 @@ async function summarizeContext(
   for await (const item of evidence()) final.push(item);
   signal.throwIfAborted();
   checkpoint.stage = stage; checkpoint.completed = 0; checkpoint.total = 1; checkpoint.batches = { done: before, all: before + 1 }; save();
-  const result = await timedCall(checkpoint.timing, () => complete(ONBOARDING_PROPOSAL, final));
+  const result = await timedCall(checkpoint.timing, () => complete(ONBOARDING_PROPOSAL, final, { name: "onboarding_proposal", schema: PROPOSAL_SCHEMA }));
   signal.throwIfAborted();
   await sessionGuard?.check();
   checkpoint.completed = 1; checkpoint.batches = { done: before + 1, all: before + 1 }; save();
   return result;
 }
 
-/**
- * The model's proposal, kept as it came back for the person to review (decision 70: an answer is not refused for its shape or size).
- * A leading heading over some text is the title; otherwise the whole answer is the body and the title is its
- * first line, for the person to change. `[S<n>]` marks the materials it cites; a label of no material cites nothing.
- */
-export function parseContextSummary(raw: string, references: ContextReference[]): NonNullable<ContextJourney["summary"]> {
-  const text = raw.trim();
-  if (!text) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试");
-  const heading = /^#{1,6}[ \t]+([^\r\n]+)\r?\n([\s\S]*\S[\s\S]*)$/u.exec(text);
-  const body = heading ? heading[2]!.trim() : text;
-  const title = heading ? heading[1]!.trim() : text.split(/\r?\n/u, 1)[0]!.trim();
-  const cited = new Set([...body.matchAll(/\[S(\d+)\]/gu)].map(m => "S" + m[1]));
-  return { title, body, references: references.map(r => ({ ...r, used_in_summary: cited.has(r.label) })) };
-}
-
-/**
 /**
  * The taker of `kind` this round uses (contract-design §2.5): the only one, or the one the person chose among several. Undefined when
  * there is none, or several and no choice.
@@ -587,14 +584,14 @@ async function draftFromMaterials(
   // Drafts are made by a taker the drafting partition has (batch 108): the platform adds no plugin there on its own (V6), so a personal
   // space without Todo drafts nothing.
   const chosen = chosenTaker(ports, "drafts", journey.drafts_taker);
-  const present = chosen && await ports.withCatalog({ homeDirectory: home }, catalog => catalog.listProjectPlugins(draftPartition(journey)).some(id => id === chosen.project_plugin_id));
+  const present = chosen && await ports.withCatalog({ homeDirectory: home }, catalog => catalog.listProjectPlugins(draftPartition(journey)).some(id => id === chosen.plugin_id));
   const taker = present ? chosen : undefined;
   if (journey.drafts?.key === bKey && journey.drafts.status === "ready" && journey.drafts.plugin_id === (taker?.plugin_id ?? null)) return;
   let total = 0;
   for await (const _ of draftBatches(home, journey.id, references)) total++;
   const same = journey.drafts?.key === bKey && journey.drafts.plugin_id === taker?.plugin_id;
   if (!taker) { journey.drafts = { plugin_id: null, surface: null, status: "none", key: bKey, batches: [], total, error: null, timing: { ms: 0, calls: 0 } }; save(); return; }
-  const drafts: NonNullable<ContextJourney["drafts"]> = journey.drafts = { plugin_id: taker.plugin_id, surface: taker.project_plugin_id, status: "pending", key: bKey,
+  const drafts: NonNullable<ContextJourney["drafts"]> = journey.drafts = { plugin_id: taker.plugin_id, surface: taker.surface, status: "pending", key: bKey,
     batches: same ? journey.drafts!.batches : [], total, error: null, timing: same ? journey.drafts!.timing : { ms: 0, calls: 0 } }; save();
   try {
     const completed = drafts.batches.length;
@@ -653,7 +650,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   // The materials and the summary are kept as documents by a plugin that declares it does (contract-design §2.5): with none, or several and
   // no choice, nothing is made and the person is told before the project exists.
   const chosen = journey.adoption?.documents ? undefined : chosenTaker(ports, "documents", typeof input.documents_taker === "string" ? input.documents_taker : undefined);
-  const documents = journey.adoption?.documents ?? (chosen && { plugin_id: chosen.plugin_id, project_plugin_id: chosen.project_plugin_id });
+  const documents = journey.adoption?.documents ?? (chosen && { plugin_id: chosen.plugin_id });
   if (!documents) throw new Error((ports.takers?.("documents").length ?? 0) > 1 ? "请先选择用哪个插件保存文档" : "没有能保存文档的插件，项目没有建；装上一个能保存文档的插件后再继续");
   // Only drafts this round made can be kept, however many batches there were.
   const kept = Array.isArray(input.keep) ? input.keep.filter((value): value is string => typeof value === "string") : [];
@@ -664,7 +661,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   const wanted = typeof input.take === "string" && input.blank !== true ? input.take : null;
   const taker = wanted ? ports.takers?.("code_root").find(one => one.plugin_id === wanted) : undefined, root = wanted ? codeRoot(journey) : null;
   if (wanted && !journey.adoption && !(taker && root)) throw new Error("这个文件夹不能这样交出去：只有你自己选的、顶层有项目文件的文件夹，交给声明了能接手的插件");
-  journey.adoption ??= { title, body, blank: input.blank === true, keep, ...(taker && root ? { take: { plugin_id: taker.plugin_id, project_plugin_id: taker.project_plugin_id, code_root: root } } : {}) };
+  journey.adoption ??= { title, body, blank: input.blank === true, keep, ...(taker && root ? { take: { plugin_id: taker.plugin_id, surface: taker.surface, code_root: root } } : {}) };
   journey.adoption.documents ??= documents;
   journey.phase = "adopting"; journey.error = null;
   withContextJourneys(home, store => store.save(journey));
@@ -676,18 +673,18 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
       // the documents taker this round uses, as a new project's does, so it is added when the project does not have it (adding it twice
       // changes nothing).
       if (journey.existing) await ports.withCatalog({ homeDirectory: home }, catalog => {
-        catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: journey.adoption!.documents!.project_plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
+        catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: journey.adoption!.documents!.plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
       });
       else await ports.withCatalog({ homeDirectory: home }, async catalog => {
         await catalog.createProject({ display_name: journey.adoption!.title, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: journey.project_id });
-        catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: journey.adoption!.documents!.project_plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
+        catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: journey.adoption!.documents!.plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
         // The drafts the person kept go to the plugin that drafted them, in the new project.
-        const drafter = journey.drafts?.surface;
+        const drafter = journey.drafts?.plugin_id;
         if (journey.adoption!.keep?.length && drafter) catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: drafter, actor_id: LOCAL_PERSON_ACTOR_ID });
         // Artifact imports use the platform service in every project.
         const take = journey.adoption!.take;
         if (take) {
-          catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: take.project_plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
+          catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: take.plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
           // The person's code folder becomes the project's default directory: their choice, kept by Projects and written here, not by the
           // plugin (and, with it, the project is trusted: batch12-design §3, user 2026-11-13). Once: a retry does not undo a default the person changed since.
           if (!take.default_set) {
@@ -701,13 +698,13 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
       if (!journey.adoption!.blank && !journey.existing) setProjectDescription(home, journey.project_id, descriptionFromSummary(journey.adoption!.body));
       if (!ports.actions) throw new Error("当前环境没有提供动作服务，已确认内容仍保留");
       const client = await ports.actions(home, journey.project_id);
-      const adoption = journey.adoption!, drafter = adoption.keep?.length && !journey.existing ? journey.drafts?.surface : undefined;
+      const adoption = journey.adoption!, drafter = adoption.keep?.length && !journey.existing ? journey.drafts?.plugin_id : undefined;
       const actions = Object.assign(client, { forOriginal: (path: string) => ports.actions!(home, journey.project_id, { path, install_id: ARTIFACTS_PLUGIN_ID }) });
       const documentsTaker = ports.takers?.("documents").find(one => one.plugin_id === journey.adoption!.documents!.plugin_id);
       if (!documentsTaker || !ports.take) throw new Error("保存文档的插件现在不可用，已确认内容仍保留；稍后可以继续保存");
       // The person's press is recorded as their agreement only once every check above passed, so a round that stops here leaves no allow.
-      await ports.consent?.(home, journey.project_id, [adoption.documents!.project_plugin_id, ...(drafter ? [drafter] : []),
-        ...(adoption.take && !journey.existing ? [adoption.take.project_plugin_id] : [])]);
+      await ports.consent?.(home, journey.project_id, [adoption.documents!.plugin_id, ...(drafter ? [drafter] : []),
+        ...(adoption.take && !journey.existing ? [adoption.take.plugin_id] : [])]);
       const keeper = await ports.take(home, journey.project_id, documentsTaker.take);
       const handed = await importAdoptedMaterialsAndSummary({ home, id, journey, actions, documents: { client: keeper, action: documentsTaker.take } });
       await keepDrafts(home, journey, ports);

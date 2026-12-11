@@ -41,6 +41,7 @@ import { BROWSER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/bro
 import { COMPUTER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/computer";
 import { PLUGIN_STATEMENT_SQLITE_VERSION } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { NOTES_CLIENT, packageAuthor, PACKAGE_PLUGIN_ID, codeBundle, withStage } from "./fixtures/code-package.js";
@@ -617,7 +618,8 @@ test("P0-04 F-wb-01 inline script JSON in Home plugin pages and side views escap
       viewId: "side",
       projectId: xssProjectId,
       routePrefix: `/projects/${xssProjectId}`,
-      enabled: ["lingguang"],
+      // A5 keys the enabled set by UUID while the side-view URL keeps its route key.
+      enabled: [builtinPluginUuid("lingguang")],
       controlToken: TOKEN,
     }),
   }));

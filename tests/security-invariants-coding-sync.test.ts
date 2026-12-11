@@ -13,7 +13,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {CodingSessionStore,createCodingSyncBindings,codingManifest,codingContentReplicationDefinition,CODING_CONTENT_REPLICA_ID} from '@molis-ai/molis-work-plugin-coding';
+import {CodingSessionStore,createCodingPlugin,codingManifest,codingContentReplicationDefinition,CODING_CONTENT_REPLICA_ID} from '@molis-ai/molis-work-plugin-coding';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { validateProjectContentReplication } from '@molis-ai/molis-work-module-sync-replication';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
@@ -29,7 +29,7 @@ async function fixture(t:TestContext){
  await withMolisWorkProjectCatalog({homeDirectory:homes[1]},catalog=>catalog.ensureSyncedProject({project_id:project.project_id,display_name:'Coding facts',actor_id:'alice'},()=>{}));
  let active=true;
  const authorize=()=>{if(!active)throw new Error('REVOKED');};
- const owners=homes.map(home=>partitionPluginSyncFixture({home,space,projectId:project.project_id,manifest:codingManifest,bindings:createCodingSyncBindings,collectionId:'sessions',authorize,
+ const owners=homes.map(home=>partitionPluginSyncFixture({home,space,projectId:project.project_id,definition:createCodingPlugin(),collectionId:'sessions',authorize,
    services:{savedHistory:{read:async()=>{throw new Error('NO_LIVE_HISTORY');},validate:readSavedAgentHistory,view:savedAgentHistoryView}}}));
  t.after(()=>owners.forEach(owner=>owner.close()));
  const stores=owners.map(owner=>new CodingSessionStore(owner.client)),replicas=owners.map(owner=>owner.replica);

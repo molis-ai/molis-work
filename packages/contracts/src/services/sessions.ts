@@ -131,6 +131,7 @@ export type ExternalSessionSource = ExternalSessionSourceSummary & {
   /** Always set on a local source; null only on a cloud source with no connection chosen. */
   location_key: string | null;
   skipped_count: number;
+  login_command?: string;
   progress: { read: number; total: number | null } | null;
 };
 
@@ -175,7 +176,7 @@ export interface ExternalSessionRow {
   /** `unknown` when the tool cannot say; never a guess. */
   activity: ExternalSessionActivity;
   attribution: ExternalSessionAttribution;
-  /** What `sessions.attribution.set@1` is given back as `expected_revision`; 0 while the person has decided nothing for this session. */
+  /** Revision of the current filing decision, or zero before the first decision. */
   attribution_revision: number;
   forked_from: string | null;
   return_target: { kind: "command" | "url"; label: string } | null;
@@ -354,7 +355,7 @@ export interface ExternalSessionScopeSetInput {
 }
 
 /** The project comes from the call's context: a change to another project is sent to that project's path. */
-export interface ExternalSessionProjectAiReadSetInput { allowed: boolean; expected_revision?: number }
+export interface ExternalSessionProjectAiReadSetInput { allowed: boolean }
 
 export interface ExternalSessionDiscoveryRunInput { entry_id?: ExternalToolId }
 /** Queued, not done: progress is in `sources`. */
@@ -369,7 +370,6 @@ export interface ExternalSessionAttributionInput {
   session_key: string;
   /** `suggestion_accepted` marks a `project` decision as the suggestion taken; only that kind can carry it, and leaving it out is `false`. */
   decision: { kind: "project"; project_id: string; suggestion_accepted?: boolean } | { kind: "leave_unfiled" } | { kind: "clear" };
-  expected_revision?: number;
 }
 
 /** `retry` asks again for material already answered; without it the same material gets the stored answer. */
@@ -474,7 +474,7 @@ const personRow = { ...row, required: [...row.required, "identity", "attribution
 
 /** One object, so a caller given the summary and the person given all of it read one shape, as `row` does; the branches only pair a state with its reasons. */
 const source = { type: "object", properties: { entry_id: entryId, display_name: text, state: { enum: EXTERNAL_SESSION_SOURCE_STATES }, reason: { type: ["string", "null"] },
-  session_count: count, completed_at: nullableText, next_step: { enum: [...EXTERNAL_SESSION_NEXT_STEPS, null] }, location_key: nullableLocationKey, skipped_count: count,
+  session_count: count, completed_at: nullableText, next_step: { enum: [...EXTERNAL_SESSION_NEXT_STEPS, null] }, location_key: nullableLocationKey, skipped_count: count, login_command: { type: "string" },
   progress: { anyOf: [{ type: "null" }, { type: "object", properties: { read: count, total: { type: ["integer", "null"], minimum: 0 } }, required: ["read", "total"] }] } },
   required: ["entry_id", "display_name", "state", "reason", "session_count", "completed_at", "next_step"],
   anyOf: EXTERNAL_SESSION_SOURCE_STATES.map(state => {
@@ -565,7 +565,7 @@ export const sessionsActions = {
     output_schema: scopeView } } as ActionDefinition<ExternalSessionScopeSetInput, ExternalSessionScopeView>,
   projectAiReadSet: { capability_id: "sessions.project_ai_read.set", operation: "command", action: { ...decision,
     title: "改这个项目的 AI 读取许可", description: "允许或不再允许当前项目的 AI 读归到这个项目的外部会话。项目取自调用上下文。许可不扩大读取范围；已经写进回答的内容不会收回。",
-    input_schema: { type: "object", properties: { allowed: bool, expected_revision: revision }, required: ["allowed"] },
+    input_schema: { type: "object", properties: { allowed: bool }, required: ["allowed"] },
     output_schema: projectAiRead } } as ActionDefinition<ExternalSessionProjectAiReadSetInput, ExternalSessionProjectAiRead>,
   discoveryRun: { capability_id: "sessions.discovery.run", operation: "command", action: { ...decision,
     title: "重新发现外部会话", description: "在后台排一次读取，只排队，立刻返回；不写 entry_id 就是全部允许的来源。进度在列表的 sources 里。",
@@ -573,7 +573,7 @@ export const sessionsActions = {
     output_schema: { type: "object", properties: { queued: entryIds }, required: ["queued"] } } } as ActionDefinition<ExternalSessionDiscoveryRunInput, ExternalSessionDiscoveryRunOutput>,
   attributionSet: { capability_id: "sessions.attribution.set", operation: "command", action: { ...decision,
     title: "决定外部会话归到哪里", description: "只改这一个会话：归到一个项目、先不归，或交回规则。不碰目录关系，不搬文件，不改原工具。归属不授予读取或控制权。",
-    input_schema: { type: "object", properties: { session_key: sessionKey, decision: attributionDecision, expected_revision: revision },
+    input_schema: { type: "object", properties: { session_key: sessionKey, decision: attributionDecision },
       required: ["session_key", "decision"] },
     output_schema: personRow } } as ActionDefinition<ExternalSessionAttributionInput, ExternalSessionRow>,
   attributionSuggest: { capability_id: "sessions.attribution.suggest", operation: "command", action: { ...decision, scheduling: "concurrent" as const,

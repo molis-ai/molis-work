@@ -43,7 +43,7 @@ export async function handleTeamMemoryHttp(req: IncomingMessage, res: ServerResp
   const control = requestAbortSignal(req, res);
   try {
     assertCurrent();
-    const origin = cloudServiceEndpoint();
+    const origin = cloudServiceEndpoint()?.endpoint;
     if (!origin) throw new Error('TEAM_SERVICE_UNAVAILABLE');
     const action = url.pathname.slice('/api/team-memory/'.length);
     const read = req.method === 'GET' && url.pathname === '/api/team-memory';

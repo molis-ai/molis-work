@@ -149,6 +149,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
   readonly #epochs = new Map<string, number>();
   readonly #pending = new Map<string, number>();
   readonly #gates = new Map<string, Promise<void>>();
+  readonly #directoryChanged?: () => void;
   readonly #activationListeners = new Set<(pluginId: string) => void>();
   /** Per Plugin, who is told when its instance may have stopped being active (`PluginActiveInstance.watch`). */
   readonly #changeListeners = new Map<string, Set<() => void>>();
@@ -158,6 +159,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
   constructor(
     runtime: SupervisorRuntime,
     options: {
+      changed?: () => void;
       hostCapabilities?: readonly PluginCapabilityProvider[];
       /**
        * The definitions the partition's other instances may run (a plugin with a library in each partition runs as its own): a default
@@ -166,6 +168,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       peerSources?: (pluginId: string) => { readonly definition: PluginDefinition } | undefined;
     } = {},
   ) {
+    this.#directoryChanged = options.changed;
     this.#runtime = runtime;
     this.#peerSources = options.peerSources;
     this.#hostCapabilities = options.hostCapabilities ?? [];
@@ -656,6 +659,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       message: null,
     };
     this.#states.set(pluginId, state);
+    if (notify) this.#directoryChanged?.();
     if (notify) for (const listener of this.#activationListeners) listener(pluginId);
     return { ...state };
   }
@@ -682,6 +686,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
 
   /** Tells the Plugin's watchers that its state changed; each asks its own instance whether it is still active. */
   #changed(pluginId: string): void {
+    this.#directoryChanged?.();
     for (const listener of [...this.#changeListeners.get(pluginId) ?? []]) {
       try { listener(); } catch { /* Each watcher isolates its own failure. */ }
     }

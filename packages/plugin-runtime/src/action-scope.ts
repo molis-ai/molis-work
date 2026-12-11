@@ -333,10 +333,13 @@ export function currentPluginAction(): PluginActionScope | undefined {
  * (`runInPluginJob`) the job's own checks are asked. Outside every action and job (`start`, a route, a timer set up there) there is
  * no caller to ask, and the installation's live grants, which each service checks itself, decide alone.
  */
-export function assertPluginActionCurrent(instance: PluginInstance): void {
+export function assertPluginActionCurrent(instance: PluginInstance, destination?: "private-storage"): void {
   const scope = currentPluginInvocation();
   if (!scope) return;
-  if (pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "只读场景不能写入业务记录");
+  const report = scope.caller.plugin_round_report;
+  const reportStorage = destination === "private-storage" && report && "definition" in scope && scope.definition.operation === "command"
+    && scope.definition.capability_id === report.capability_id && scope.caller.current_action?.provider_id === report.provider_id;
+  if (!reportStorage && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "只读场景不能写入业务记录");
   assertCapturedPluginActionCurrent(scope, instance);
   markPluginActionChecked(scope);
 }

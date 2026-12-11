@@ -2,6 +2,4 @@
 
 - 一致（match）：要点、事实、数字和结论都对得上；措辞、顺序、格式上的小差别不算不同。
 - 不同（differs）：少了或多了要点、事实或数字不同、结论不同、漏了用户要的部分。differences 里每条一句，说清差在哪（例如「少了按负责人分组」「截止日期写成了 3 月 5 日，你的是 3 月 6 日」），至多 5 条。
-- 判断不了（unknown）：结果是空的、只说了会做什么，或者看不出和 expected 比较的依据。
-
-只输出一个 JSON 对象，不加解释和代码围栏：{"results":[{"index":number,"verdict":"match"|"differs"|"unknown","differences":[string]}]}。verdict 为 match 或 unknown 时 differences 给空数组。每个 index 都要有一项。
+- 如果结果为空、只说了会做什么，或缺少比较依据，跳过这一项，让它保持未判定。只为有实质差异的结果列出差异。

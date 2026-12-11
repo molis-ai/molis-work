@@ -240,7 +240,7 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
    - 换掉：判断规则目标、状态机作用域、记忆场景（改成事件失效，删「重启后生效」）；观测登记已由 #2802 改读 Manifest，A1 只把它换到 P1 口上；
    - 修 bug：同步来的项目永远报第三方插件「未安装」（`project-catalog.ts:259`）；伙伴插件只看自带插件（`:172`）。
 2. A2：页面路由与可达性：`page-routes.ts`、`web-project-pages.ts`、`web-project-platform-routes.ts`、`project-action-availability.ts`。
-3. A3（Mode C）：本人权限与启用同意改为按「已确认安装」一条规则（`local-owner-permissions.ts:65`、`native-content-permissions.ts:7`、`permission-host.ts:664`）。第 9 节 Q3 定后做。
+3. A3（Mode C）：本人权限与启用同意改为按「已确认安装」一条规则（盘点 A1 表第 4、5 行）。跨项目启用的授权范围与已有拒绝按第 9 节 Q3 执行。
 4. A4：workbench 改读运行时目录，涉及导航面板、深链别名、搜索行、记录行、样式特性（设置页已由 #2802 完成）。合同枚举 `coding-basics` / `coding-companions` 改中性名。
 5. A5：P1b 单一身份，删双查链。
 6. A6：同步集合改为声明式、平台适配器执行（工作量最大，可排在本方案最后）。
@@ -255,7 +255,7 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 
 前置：
 - W0-1b（agent-host）：`structured` 按协议能力走原生结构化输出或唯一必调的「提交答案」工具；本地解析只作最后兜底并标 `json_invalid`。同 PR 删 `kept-json.ts` 的扫括号救 JSON 与 `decodePrologueJsonOutput` 导出；#2855 的 `output: { schema }` 改走这条路。
-- W0-1c：`draftText`（编码插件走的宿主起草口）补 `schema` 参数，走同一条路。
+- W0-1c 按 2026-12-10 裁定扩展后台插件使用的 `agent.draft-text`。输入可带 `output: "text" | { schema, name? }`。宿主在首次等待前复制结构，沿 #2855 的 `hostTextGeneration` 路径交给 Prologue 做 `local` 校验。所有回答都保留 `text` 和 `usage`。整份回答符合 schema 时另给 `value`，结构不符或 JSON 前后夹有说明时给 `json_invalid: true`（决定 70）。省略 output 或选纯文本时沿用原返回。验收覆盖以上分支、等待期间改动 schema，以及原调用的取消与撤权。Coding 的切换归 B13。
 
 (a) 插件单次调用改 `output: { schema }`（等 W0-1b，各插件一个 PR）：
 - B1 Todo：整理 `{candidates[], reference_only[]}`；读日期 `{dates[]}`。
@@ -276,8 +276,8 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 - B16 桌面操作风险判定（Mode C，守 `C-07` / `C-08`）：改结构化后保留「判不出按不可逆处理」。
 
 (c) Agent 运行改为主人注册真工具，状态只从工具调用里取：
-- B3 编码规划：工具 `coding.plan.propose {title, steps[], blockers[], change_reason}`，排在 #2810 之后；
-- B17 Schedule 每轮：动作 `schedule.round.report {important, why?}`，删首行 `IMPORTANT: yes/no` 约定；
+- B3 编码规划：规划角色声明 `result_schema`，经 Agent Host 的 `submit-result` 提交 `{title, steps[], blockers[], change_reason}`；Coding 从本轮 `submitted_result` 校验和展示提案；
+- B17 Schedule 每轮用 `schedule.round.report {important, why?}` 交重要性。2026-12-10 用户决定：插件用 `services.agents.run({ report_action, … })` 启动的只读轮可绑定本安装的一项项目内报告命令。宿主核对声明、实际安装、`local_write` 效果与权限，给本轮一个按动作 schema 收参的工具。读目录、其他角色与子轮的权限照旧；报告处理器只可写本插件的私有存储，转调动作仍限只读。调用仍经过权限服务、原调用的写前检查和撤权边界。成功回执随本轮正文返回，Schedule 把最后一次成功报告与完整正文一起写入该回合，未报告按不重要处理。验收入真实调度回合及 S-task-grant-subjects 测试，覆盖报告、无报告、正文首行像旧标记、跨安装和越权命令的拒绝。
 - B18 步骤进度：宿主另加 `step-progress {step_id, percent, basis}` 工具，删 `PROGRESS_UPDATE_RE`（不改 vendor 的 `board-report`）；排在 #2800 之后。
 
 不算 R3、保留：把生成的成品文字渲染成文档块或链接（Pages、写作、助手回复）；`writesToolCallAsText` 发现模型把工具调用写成文字的兜底检查（R8 注明）；外部接口返回的带类型结果（TypeSafe）。B7（`click-commit.ts`）切的是宿主自拼正文，归 #2824。
@@ -367,9 +367,16 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 
 **2026-12-09 弹窗已定**：
 - Q5：Schedule 默认预设挪到发行配置，新项目仍默认带 Schedule，平台代码里不再出现它的 UUID；
-- Q6 日文周首日：跟随运行时语言数据（`ja` 从周日开始），不为日文写例外；以后如要让人自己选，做成设置项；
 - Q7 结构化输出：插件要求按 schema 回答时，宿主按协议能力取最可靠的一条路。协议支持原生结构化输出的（OpenAI 兼容线 `json_schema`）走原生；不支持的（Anthropic 兼容线）只给模型一个「提交答案」工具、`toolChoice: "required"`，工具参数即答案，按 schema 校验；都不行才退回本地校验，不合仍交回原文并标 `json_invalid`。不从自由文本里抠 JSON。实现在 `horizontal/agent-host`（唯一 Prologue 消费方），不改 vendor。记为 W0-1b。
 - Q7 扩展（同日）：**全仓**凡是模型把结果交给代码，一律走工具调用，不让模型按格式写文字再由代码解析。单次调用走上条的「提交答案」工具或原生结构化输出；Agent 运行由主人插件或模块注册真工具（例如提交计划、标记步骤完成、报告阻塞），状态与决定只从工具调用里取，不认回复里的标题、标记词或首行。全仓彻查结果并入 B 组（第 7 节），每个主人一个小 PR，同 PR 删掉旧的解析函数与锁旧格式的测试。
+
+**2026-12-10 用户已定（E2，A4 #8）**：Feed 可使用 Home 当前登记的所有 `kind: "source"` 集成，包括外装集成。Manifest 以一项 `binding: "per_record", service_kind: "source"` 声明账号来源槽，具体槽号取目录服务号。本人在该安装、项目和记录上选账号时，宿主核对服务确有来源；拉取时再核对选中的来源集成及其服务。此声明限于来源拉取和绑定管理。S-71 的作用域、S-97 的双权限、并行动作与非只读要求、拉取前后复核、事件校验和 C-02 错误净化照原约定执行。验收用实际安装的外部来源，覆盖绑定、拉取以及对非来源、跨安装与卸载后调用的拒绝。
+
+**2026-12-10 本人确认**
+- F4（A4 #12）：Coding 环境检查使用 code-intelligence 的语言服务就绪信息，`@` 提及使用语言服务给出的符号和定义范围。首轮前可在 `workspace:read` 下启动本机已安装的服务，只读、断网、无命令执行权限，禁止下载或安装。该语言没有已安装服务时，选择器明确提示，不以正则猜测。
+- A4 #27（Goals，R3）：同一次只读片段查询提供「记录进展」和「拆成步骤」，展示时不调用模型。仅在本人点击「拆成步骤」后，Goals 才通过 `services.model.complete` 调用一次模型，使用具名输出 schema 接收 `steps: [{ title }]`，将返回的步骤写入待确认的结构提案。仅在本人随后确认时才创建正式目标。若宿主标记 `json_invalid`，向本人展示完整模型原文，不添加步骤（决定 70）。Goals 在 Manifest 声明 `model:invoke`。
+- Q6（日文周首日，复核 12 月 9 日决定）：跟随运行时地区数据，日文界面从周日开始，无日文特例。
+- Q8（内置浏览器搜索引擎，取代侧栏 D18 的 Bing 预设）：首次地址栏搜索先由本人在浏览器内选择，再向所选引擎发送搜索词。记住本人的选择，设置页可更改。目录提供 Bing、Google、DuckDuckGo 和已有网页搜索引擎 Brave Search。
 
 - **Q1 助理自己能干多久。** 现在写死：最多 5 个子任务、追问 2 次、自动续做 8 轮、单次最多 100 轮。
   - 推荐：改成设置里可调，默认值不变，单次的 100 轮上限删掉。
@@ -378,9 +385,8 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
   - 草稿一律能存：按「不拒存草稿」原则直接改。
   - 推荐：发送时长材料改为引用，助理需要时自己去读全文，并且知道原文有多长。
   - 另一种：照旧截断，但在消息里注明「已截断」。
-- **Q3 外装插件的权限待遇。** 现在自带插件启用时自动记同意，本人也自动拥有它全部动作的权限；外装插件只有安装授予的部分。
-  - 推荐：一条规则，安装确认过就一样，这是第 69、74、133 条已定的方向。
-  - 另一种：反过来，自带插件也逐项确认。
+- **Q3 外装插件的权限待遇（2026-12-10 用户已定，A3）。** 本人在项目 B 明确启用一份已在项目 A 确认安装的插件，即在 B 同意这份安装已确认的权限。启用只在 B 写入缺少的长期授权，B 已有的拒绝继续有效，项目是否打开不影响结果。以 P1 里当前安装的清单与安装授权为准，自带插件的随构建确认适用同一规则。预览不产生安装授权，另一份安装的确认也不能代用。本人调用插件动作和场景时仍须有相符的运行中安装，并复核当前授权。
+  - **同日第二次裁定。** 自带插件是项目的已启用成员时，即在该项目持有本机当前构建 Manifest 声明的权限。同步恢复的项目成员也如此，无需在本机再点启用。即使 Home 安装记录仍是旧构建，也取当前构建的声明。项目已有的明确拒绝优先，成员资格只在所属项目生效。外装插件仍需本机安装确认及该项目的启用同意，同步成员资格本身不授予它权限。
 - **Q4 记忆召回。** 现在按手调的分数挑出 16 条记忆给助理。
   - 推荐：改成先用全文索引找候选、再让模型挑。代价是每轮多一次模型调用。
   - 另一种：只修分词（支持日文和韩文），分数规则不动。
@@ -394,13 +400,98 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 
 ## 10. 验收
 
-- **行为验收**：
-  - 装一个外装测试插件，声明 `page_routes`、`observation.coverage`、`subject_offer_choices`、`memory_scene` 和 `ports`，全部生效且不用重启；
-  - 同步来的项目能正确显示第三方插件是否已装。
-- **地区验收**：界面切到 `ja`、`TZ=America/Los_Angeles` 时，日期、周、示例时间都对；提示词、工具标签全英文（127 联动）。
-- **截断验收**：超过一页的数据都有「还剩 N 条」或游标；给模型的长文本带省略标记。
-- **结构化验收**（按 Q7）：在 OpenAI 兼容与 Anthropic 兼容两条线上，模型即使习惯在答案前后多说话，插件拿到的仍是合 schema 的结构化值；只在两条原生路都不可用时才出现 `json_invalid`，且原文不丢。
-- **复查**：用附录 B 的 Prompt 对 main 再跑一次，高影响项为零；保留的写死值都带 R8 注释。
+本次在 `lane/acceptance-10`（集成基线 `51c8de608f`）运行以下五项，使用隔离的测试 Home。
+
+### 1. 外装测试插件的五项声明无需重启即可生效
+
+**验收结果 2026-12-11　PASS**
+
+| 声明 | 运行中观察到的行为 | 测试文件与用例名 |
+| --- | --- | --- |
+| `ui.page_routes` | 安装前页面返回 404，安装后页面、片段和刷新路由返回插件内容。停用或卸载后路由消失。 | [installed-page-routes.test.ts](../../tests/installed-page-routes.test.ts) · `a running project serves an external package's declared page, fragment and refresh only while enabled there` |
+| `observation.coverage`、`subject_offer_choices`、`memory_scene` | 同一个包安装后，覆盖表出现该包的事实，已有规则能选中它的推荐动作，插件会话获得声明的记忆场景并能写入、读回该场景的记忆。 | [memory-plugin-scene-installed.test.ts](../../tests/memory-plugin-scene-installed.test.ts) · `an external package supplies a rule target, observation coverage and a memory scene to the running Host` |
+| `ports` | 项目先查询动作，再安装外部包。包通过声明的输出端口发布过程项，宿主按端口返回的版本引用读回发布方、类型和原始数据。必选输入与提供方的关系另见第 2 项。 | [installed-plugin-ports.test.ts](../../tests/installed-plugin-ports.test.ts) · `a running project receives a process item published through a newly installed package's output port` |
+| 已打开的工作台 | 安装后原页面出现插件入口，浏览器确认仍是同一份 document。深链打开指定记录，卸载后入口消失。 | [workbench-installed-directory.e2e.test.ts](../../tests/workbench-installed-directory.e2e.test.ts) · `an open workbench follows a non-bundled plugin's navigation, links, rows and frame styles` |
+
+4 个用例全部通过。浏览器由公共 test-kit 启动，本次 `MOLIS_WORK_TEST_CHROME` 指向独立的 Chrome for Testing headless shell 159.0.8154.59。复跑时将该变量设为本机专用测试浏览器的绝对路径。
+
+```sh
+MOLIS_WORK_TEST_CHROME="${MOLIS_WORK_TEST_CHROME:?请指定专用测试浏览器的绝对路径}" \
+  node scripts/run-tests.mjs --jobs 2 --verbose --fail-on-all-skipped \
+  tests/installed-plugin-ports.test.ts tests/installed-page-routes.test.ts \
+  tests/memory-plugin-scene-installed.test.ts tests/workbench-installed-directory.e2e.test.ts
+```
+
+### 2. 同步来的项目正确显示本机的第三方插件安装状态
+
+**验收结果 2026-12-11　PASS**
+
+A1 用例 `a synced project's required external port provider is installed independently on each device` 在两个隔离 Home 间传递项目和启用记录。接收端选择的提供方起初为 `installed=false, active=false`，本机安装后两项均变为 `true`。两个外部插件中，接收端设置页的缺失名单只列出尚未安装的读取插件。整个文件 21 个用例通过。[security-invariants-project-metadata-sync.test.ts](../../tests/security-invariants-project-metadata-sync.test.ts)
+
+```sh
+node scripts/run-tests.mjs tests/security-invariants-project-metadata-sync.test.ts
+```
+
+### 3. 日文界面在洛杉矶时区使用正确的日期、周首日和时间示例
+
+**验收结果 2026-12-11　PASS**
+
+| 验证点 | 测试文件与用例名 |
+| --- | --- |
+| 洛杉矶晚间跨过 UTC 零点时，「今天」仍是本地日期。日文日期筛选在秋季夏令时结束当天只命中该本地日的记录，预览与实际删除一致。 | [jelly-local-day.test.ts](../../tests/jelly-local-day.test.ts) · `America/Los_Angeles: Jelly's "today" is the computer's date, and the series window rolls at its next midnight`；[observation-management.test.ts](../../tests/observation-management.test.ts) · `Japanese UI date filters preview and delete the same local civil day across the DST change` |
+| 日文日历以星期日为一周的第一天，日期与星期列顺序一致。 | [jelly-local-day.test.ts](../../tests/jelly-local-day.test.ts) · `the calendar week starts on the UI language's first day: Sunday for en-US and ja, Monday for zh-CN` |
+| 日文轮次把 `2026-11-23T07:59Z` 表示为 `2026-11-22T23:59:00-08:00`。Schedule 对缺少偏移量的输入给出格式示例 `YYYY-MM-DDTHH:mm:ss±HH:mm`。 | [assistant-methods.test.ts](../../tests/assistant-methods.test.ts) · `M3: per-round skill handle translation, 37/37 visibility, cold-to-hot ordering, minute timestamp, and pinned situation`；[schedule-one-off-tasks.test.ts](../../tests/schedule-one-off-tasks.test.ts) · `RISK-07 a one-off time is checked as a reminder's: with a time zone, not past, within a year; a daily task still needs its clock` |
+
+```sh
+TZ=America/Los_Angeles node scripts/run-tests.mjs --verbose --fail-on-all-skipped \
+  --test-name-pattern='Japanese UI date filters|the calendar week starts|Jelly.*today|per-round skill handle translation' \
+  tests/observation-management.test.ts tests/jelly-local-day.test.ts tests/assistant-methods.test.ts
+TZ=America/Los_Angeles node scripts/run-tests.mjs tests/schedule-one-off-tasks.test.ts
+```
+
+### 4. 超过一页的数据提供游标或剩余条数，发给模型的长文本标出省略量
+
+**验收结果 2026-12-11　PASS**
+
+| 验证点 | 测试文件与用例名 |
+| --- | --- |
+| 分页读齐工作及其关联对象。代码查询以游标读齐 73 条引用和符号，末页剩余量为零。 | [assistant-work-view.test.ts](../../tests/assistant-work-view.test.ts) · `works and their related objects can be followed past the first page, within the requesting person's scope`；[code-intelligence.test.ts](../../tests/code-intelligence.test.ts) · `a symbol query returns every reference and top-level symbol across pages` |
+| 文件列表越过 2,000 项仍能找到末尾文件。IM 搜索和蓝图库的后续页也能读全。 | [system-materials-actions.test.ts](../../tests/system-materials-actions.test.ts) · `sweep-02 P1-10: side panel file entries paginate past 2,000 files and >8 directory levels without silently dropping tail files`；[im-domain.test.ts](../../tests/im-domain.test.ts) · `IM search pages through every match at the size the caller asks, newest first, and says when more remain`；[blueprint-adoption-service.test.ts](../../tests/blueprint-adoption-service.test.ts) · `P1-10: the scene library pages drafts and adoptions by cursor, so every record past the first page stays reachable` |
+| `truncateForModel` 按 Unicode 字符计数，预览带省略量和材料引用。模拟提供方收到了该预览，再通过材料读取工具分页取回逐字一致的全文。 | [prologue-inference-native.test.ts](../../tests/prologue-inference-native.test.ts) · `a model preview counts whole characters and marks only material it leaves out`、`on-demand text inference exposes only the supplied material reader and returns exact pages` |
+
+```sh
+node scripts/run-tests.mjs --verbose --fail-on-all-skipped \
+  --test-name-pattern='past the first page|every reference and top-level symbol across pages|a model preview counts|on-demand text inference' \
+  tests/assistant-work-view.test.ts tests/code-intelligence.test.ts tests/prologue-inference-native.test.ts
+node scripts/run-tests.mjs --verbose --fail-on-all-skipped \
+  --test-name-pattern='file entries paginate|IM search pages through|the scene library pages' \
+  tests/system-materials-actions.test.ts tests/im-domain.test.ts tests/blueprint-adoption-service.test.ts
+```
+
+### 5. 结构化回答按 §9 决定 Q7 验收
+
+插件要求 schema 时，支持原生结构化输出的协议使用 `json_schema`，否则只提供一个必调的 `submit_answer`（`toolChoice: "required"`），校验工具参数后交给插件。只能取得文本时，宿主对完整回答做本地校验。**自由文本在 JSON 前后夹带说明时，插件收到 `json_invalid: true` 和完整原文，没有结构化值。** 模型同时提交了合规工具参数时，答案取自该次调用的参数。
+
+**验收结果 2026-12-11　PASS**
+
+- 原生请求及必调工具的请求体分别由 `a protocol with native structured output is asked natively, with no tool` 和 `without native output the model gets exactly one required submit tool, and its checked arguments are the answer, prose aside` 核对。两条协议的带说明文本分别由 `a natively asked answer with prose around it is not salvaged either: the original text is kept, marked invalid` 和 `a provider that ignores the required tool answers in text, which gets only the local check: prose around JSON is never salvaged` 核对。整个文件 7 个用例通过。[prologue-structured-answer.test.ts](../../tests/prologue-structured-answer.test.ts)
+- 插件接口对带说明的原文逐字断言 `{ text, json_invalid: true }`。用例为 `output schema: the model is asked for the plugin's structure the Host's one way (a model the Host was given for a test gets the local check), the plugin gets the decoded value when the answer fits, and an answer that does not fit or is not that JSON alone is still the plugin's, as text marked json_invalid (decision 70)`。[plugin-model-service.test.ts](../../tests/plugin-model-service.test.ts)
+- B2 的 Form 将整段原文保存成可编辑草稿。用例为 `hardcoding-remediation B2 a scene change: the model wraps its answer in prose, the Host hands it back json_invalid, and the whole text is kept`。[form-draft-questions.test.ts](../../tests/form-draft-questions.test.ts)
+
+```sh
+node scripts/run-tests.mjs tests/prologue-structured-answer.test.ts
+node scripts/run-tests.mjs --verbose --fail-on-all-skipped \
+  --test-name-pattern='native structured output|one required submit tool|ignores the required tool|a natively asked answer|output schema:|hardcoding-remediation B2' \
+  tests/prologue-structured-answer.test.ts tests/plugin-model-service.test.ts tests/form-draft-questions.test.ts
+```
+
+**工程验证（2026-12-11）**　`pnpm build` 通过。以下三项均以 0 退出，包边界检查报告 0 个错误，健康门禁通过，lint 检查了 4,481 个文件。
+
+```sh
+pnpm boundary:check && pnpm health:check && pnpm lint:ci
+```
+
+**另行验收**　第 127 批联动项（提示词、工具标签全英文）与附录 B 对 main 的复查（高影响项为零、保留的写死值都有 R8 注释）本次未执行。
 
 ## 附录 A：盘点清单
 

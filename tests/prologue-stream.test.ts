@@ -122,7 +122,7 @@ test("an estimated usage number is never presented as the provider's own", () =>
 
   const estimated = emptyPrologueStreamState();
   apply(estimated, { type: "usage", receipt: receipt("estimated") });
-  assert.match(estimated.usage.unavailable_reason ?? "", /保守估算/u);
+  assert.equal(estimated.usage.unavailable_reason, "estimated");
 });
 
 test("waiting for approval stops the run and records what needs deciding", () => {
@@ -369,7 +369,7 @@ test("用量按网络调用累加，流式快照与最终账单不重复计费",
   assert.equal(state.usage.tokens.input, 2400);
   assert.equal(state.usage.tokens.output, 680);
   assert.equal(state.usage.cost_usd, 0.038);
-  assert.match(state.usage.unavailable_reason!, /估算/);
+  assert.equal(state.usage.unavailable_reason, "estimated");
 });
 
 test("未知用量和非美元费用不被呈现为完整的零或美元", () => {
@@ -378,7 +378,7 @@ test("未知用量和非美元费用不被呈现为完整的零或美元", () =>
     cacheRead: { source: "unknown" as const, tokens: undefined },
     cost: { source: "reported", amount: 3, currency: "CNY" } };
   apply(state, { type: "usage-recorded", callId: "a", receipt: unknown });
-  assert.match(state.usage.unavailable_reason!, /未知/);
+  assert.equal(state.usage.unavailable_reason, "partial");
   assert.equal(state.usage.cost_usd, undefined);
   assert.equal(state.usage.tokens.cached_input, undefined);
 });
@@ -502,7 +502,7 @@ test("字段级用量保留部分回执和缓存写入，未知不混成零，�
   apply(state, { type: "run-recovered", atMs: 1789900000000, transcript: "durable-prefix", operations: [] });
   assert.deepEqual(state.usage.tokens, before.tokens);
   assert.deepEqual(state.usage.coverage, before.coverage);
-  assert.match(state.usage.unavailable_reason!, /中断/);
+  assert.equal(state.usage.unavailable_reason, "interrupted");
 });
 
 test("未知来源即使带占位数字也不加入已知用量", () => {
@@ -535,7 +535,7 @@ test("整理请求计入同一小计但不覆盖主调用快照，旧记录与�
   const legacy = emptyPrologueStreamState();
   apply(legacy, { type: "compaction-started" }, { type: "compacted", replaced: 2 });
   assert.deepEqual(legacy.usage.compaction, { recorded_calls: 0, incomplete: true });
-  assert.match(legacy.usage.unavailable_reason!, /尚未报告/);
+  assert.equal(legacy.usage.unavailable_reason, "unreported");
 });
 
 test("a command activity names the whole argv, quoted where a shell would need it", () => {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
+import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import type { PartitionEnablementEntry } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import type { ProjectsSqliteDatabase } from './sqlite.js';
 
@@ -23,11 +24,11 @@ const id=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._
 
 export const partitionEnablementKey=(partitionId:string,pluginId:string)=>JSON.stringify([partitionId,pluginId]);
 
-/** `[partition_id, plugin_id]`, exactly as `partitionEnablementKey` writes it; anything else is refused. */
+/** `[partition_id, plugin_uuid]`, exactly as `partitionEnablementKey` writes it; anything else is refused. */
 export function parsePartitionEnablementKey(key:string,options:Pick<PartitionEnablementOptions,'authorize'>):{partition_id:string;plugin_uuid:string} {
   options.authorize();let parsed:unknown;
   try{parsed=JSON.parse(key);}catch{throw errors.sync_enablement_scope('启用记录的键无效，原件已保留');}
-  if(!Array.isArray(parsed)||parsed.length!==2||!id(parsed[0])||!id(parsed[1])||partitionEnablementKey(parsed[0],parsed[1])!==key)
+  if(!Array.isArray(parsed)||parsed.length!==2||!id(parsed[0])||!isPluginUuid(parsed[1])||partitionEnablementKey(parsed[0],parsed[1])!==key)
     throw errors.sync_enablement_scope('启用记录的键无效，原件已保留');
   return {partition_id:parsed[0],plugin_uuid:parsed[1]};
 }

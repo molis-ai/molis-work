@@ -1,4 +1,4 @@
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS } from "../../apps/local-host/dist/plugin-registry.generated.js";
 
 const BY_PROJECT_KEY = new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]));
 

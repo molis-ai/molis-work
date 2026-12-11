@@ -14,9 +14,8 @@ import { OBSERVATION_PROVIDER_ID, observationActions, type ObservationService } 
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys, purgeObservationPluginFile, type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge } from "@molis-ai/molis-work-service-observation";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { readHomePluginInstallations } from "./home-plugin-store.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { hostLog } from "./host-log.js";
-import { shippedPartByManifestId, shippedParts } from "./plugin-registry.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { observationShellDoor } from "./observation-shell-entry.js";
@@ -118,10 +117,7 @@ export function runtimeObservationCoverage(home: string): {
       if (entry.record_kind === "flow") flowOwners.add(manifest.plugin_uuid);
     }
   };
-  for (const part of shippedParts()) collect(part.manifest);
-  for (const installed of readHomePluginInstallations(home, id => shippedPartByManifestId(id)?.manifest, { availableOnly: true })) {
-    collect(installed.manifest);
-  }
+  for (const manifest of effectivePluginManifests(undefined, home)) collect(manifest);
   return { extraCoverage, flowOwners };
 }
 

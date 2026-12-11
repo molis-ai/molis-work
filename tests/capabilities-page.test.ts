@@ -1,10 +1,11 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { INBOX_ACTION_PERMISSIONS, inboxActions, inboxNextScene, inboxSceneBindingId } from "@molis-ai/molis-work-plugin-inbox";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
@@ -15,8 +16,8 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
   const home = await mkdtemp(join(tmpdir(), "capability-page-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "能力范围", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "feed", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "inbox", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   // The project's plugins (Inbox among them) come from the Catalog, so the Host reads it the way the desktop does.
@@ -24,7 +25,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
   catalog.close();
   // The person turned Feed and Inbox on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
   // enable records it, which writing the catalog directly does not, or the plugin does not start.
-  await recordShippedEnabledConsentAtHome(home, created.project_id, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(home, created.project_id, ["feed", "inbox"].map(builtinPluginUuid));
   const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: {} }, actionAvailability: policy, sceneAvailability: policy });
   const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "capabilities-ui-test-control-token" });

@@ -5,7 +5,6 @@ const PPT_SCHEMA = `
   CREATE TABLE presentations (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
-    untitled INTEGER NOT NULL DEFAULT 0,
     description TEXT NOT NULL,
     color_primary TEXT NOT NULL,
     color_background TEXT NOT NULL,

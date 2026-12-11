@@ -34,7 +34,13 @@ export interface NoulCriteria {
   readonly false_description: string;
 }
 
-export type ScoreCriteria = readonly string[];
+/** R8: D6 A3-31 defines stable score endpoints, distinct from person-authored descriptions. */
+export type ScoreEndpoint = { readonly endpoint: "low" | "high" };
+export type ScoreCriteria = readonly (string | ScoreEndpoint)[];
+export const SCORE_LEVEL_SCHEMA = { anyOf: [{ type: "string" }, { type: "object", properties: { endpoint: { enum: ["low", "high"] } }, required: ["endpoint"], additionalProperties: false }] };
+export function isScoreEndpoint(value: unknown): value is ScoreEndpoint {
+  return typeof value === "object" && value !== null && "endpoint" in value && (value.endpoint === "low" || value.endpoint === "high");
+}
 
 export type JudgmentRuleCriteria = readonly ChoiceCriterion[] | NoulCriteria | ScoreCriteria;
 
@@ -53,7 +59,7 @@ export interface JudgmentRulePreviewRecord {
   readonly choice: string | null;
   readonly noul: number | null;
   readonly score: number | null;
-  readonly legend: readonly string[] | null;
+  readonly legend: ScoreCriteria | null;
   readonly probabilities: Readonly<Record<string, number>>;
   readonly confidence: number | null;
   readonly model: string;
@@ -85,10 +91,12 @@ interface JudgmentRuleRecordBase {
   readonly updated_at: string;
 }
 
-export type JudgmentRuleRecord =
-  | (JudgmentRuleRecordBase & { readonly primitive: "choice"; readonly criteria: readonly ChoiceCriterion[] })
-  | (JudgmentRuleRecordBase & { readonly primitive: "noul"; readonly criteria: NoulCriteria })
-  | (JudgmentRuleRecordBase & { readonly primitive: "score"; readonly criteria: ScoreCriteria });
+export type JudgmentRuleDefinition =
+  | { readonly primitive: "choice"; readonly criteria: readonly ChoiceCriterion[] }
+  | { readonly primitive: "noul"; readonly criteria: NoulCriteria }
+  | { readonly primitive: "score"; readonly criteria: ScoreCriteria };
+
+export type JudgmentRuleRecord = JudgmentRuleRecordBase & JudgmentRuleDefinition;
 
 export interface JudgmentRuleDraftPatch {
   readonly name?: string;
@@ -179,7 +187,7 @@ export interface JudgmentRuleInvokeResult {
     readonly choice?: string | null;
     readonly noul?: number;
     readonly score?: number;
-    readonly legend?: readonly string[];
+    readonly legend?: ScoreCriteria;
   };
   readonly probabilities: Readonly<Record<string, number>>;
   readonly confidence: number | null;
@@ -228,7 +236,7 @@ export interface TypeSafeEvaluateResult {
   readonly choice: string | null;
   readonly noul: number | null;
   readonly score: number | null;
-  readonly legend: readonly string[] | null;
+  readonly legend: ScoreCriteria | null;
   readonly probabilities: Readonly<Record<string, number>>;
   readonly confidence: number | null;
   readonly model: string;

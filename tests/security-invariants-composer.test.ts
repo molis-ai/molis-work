@@ -302,10 +302,10 @@ test("S-composer-source-call B10-R5: Assistant refuses missing picks before crea
   assert.equal((result.body.details as { unreadable: Array<{ material_id: string }> }).unreadable[0]!.material_id, "pick-a");
   assert.equal((result.body.details as { work?: unknown }).work, undefined, "no failure draft was created");
   const works = await f.request("/api/assistant/works");
-  assert.deepEqual((await works.json() as { works: unknown[] }).works, []);
+  assert.deepEqual((await works.json() as { items: unknown[] }).items, []);
   const check = await f.request("/api/assistant/requests/never-sent");
   assert.deepEqual(await check.json(), { state: "not-sent" });
-  assert.deepEqual((await (await f.request("/api/assistant/works")).json() as { works: unknown[] }).works, []);
+  assert.deepEqual((await (await f.request("/api/assistant/works")).json() as { items: unknown[] }).items, []);
 });
 
 

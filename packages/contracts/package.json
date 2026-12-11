@@ -10,6 +10,10 @@
   },
   "sideEffects": false,
   "exports": {
+    "./platform/timer": {
+      "types": "./dist/platform/timer.d.ts",
+      "import": "./dist/platform/timer.js"
+    },
     "./text-range": {
       "types": "./dist/text-range.d.ts",
       "import": "./dist/text-range.js"
@@ -217,6 +221,10 @@
     "./services/prompt-commands": {
       "types": "./dist/services/prompt-commands.d.ts",
       "import": "./dist/services/prompt-commands.js"
+    },
+    "./services/assistant-budgets": {
+      "types": "./dist/services/assistant-budgets.d.ts",
+      "import": "./dist/services/assistant-budgets.js"
     },
     "./services/assistant": {
       "types": "./dist/services/assistant.d.ts",

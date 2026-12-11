@@ -1,6 +1,7 @@
 import {applySyncedProjectRecycle} from './sync-recycle.js';
 import {applyTeamPartitionMembers,teamPartitionMembers} from './partition-enablement.js';
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
+import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import type { ProjectsSqliteDatabase } from './sqlite.js';
 
 const errors=defineErrorCodes('catalog',{sync_project_invalid:'invalid',sync_project_scope:'forbidden',sync_project_lifecycle:'conflict'});
@@ -32,7 +33,7 @@ export function validatePortableProject(key:string,value:unknown,options:Project
   const project:PortableProject={format:1,spaceId:options.spaceId,project:{id:key,title:value.project.title,created_at:value.project.created_at,updated_at:value.project.updated_at}};
   if(!options.team)return project;
   const plugins=value.plugins;
-  if(!Array.isArray(plugins)||!plugins.every(id)||plugins.some((plugin,i)=>i>0&&plugins[i-1]>=plugin))
+  if(!Array.isArray(plugins)||!plugins.every(isPluginUuid)||plugins.some((plugin,i)=>i>0&&plugins[i-1]>=plugin))
     throw errors.sync_project_invalid('项目插件清单格式无效，原件已保留');
   return {...project,plugins:[...plugins]};
 }

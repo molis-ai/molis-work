@@ -13,15 +13,14 @@ import type { AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/se
 import type { LanguageServerSpec } from "./lsp-client.js";
 import { installedTool } from "./tool-fetcher.js";
 
-/** A file at the top of a directory that says which language it is written in, as the extension its server is found by. */
+/** R8 catalog data: a file at the top of a directory that says which language it is written in, as the extension its server is found by. */
 const MARKERS: Readonly<Record<string, string>> = {
   "tsconfig.json": ".ts", "jsconfig.json": ".js", "package.json": ".js",
   "pyproject.toml": ".py", "setup.py": ".py", "requirements.txt": ".py", "Pipfile": ".py",
   "Cargo.toml": ".rs", "go.mod": ".go",
 };
-/** Where source usually sits; only the top of each is read, so a large tree costs a few directory listings. */
+/** R8 catalog data: conventional source directories; only the top of each is read, so a large tree costs a few directory listings. */
 const SOURCE_DIRECTORIES = ["", "src", "lib", "app", "cmd", "pkg"] as const;
-const MAX_LANGUAGES = 8;
 
 function executable(file: string): boolean {
   try { accessSync(file, constants.X_OK); return statSync(file).isFile(); }
@@ -35,48 +34,54 @@ function executable(file: string): boolean {
 export type FindProgram = (name: string) => string | null;
 
 /** The extensions the directory's files and markers name, in the order first seen. */
-async function extensionsIn(rootPath: string): Promise<string[]> {
+async function extensionsIn(listFiles: (sub: string) => Promise<readonly string[]>): Promise<string[]> {
   const found = new Set<string>();
   for (const sub of SOURCE_DIRECTORIES) {
-    const entries = await readdir(path.join(rootPath, sub), { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (!entry.isFile()) continue;
-      const marker = sub === "" ? MARKERS[entry.name] : undefined;
+    for (const name of await listFiles(sub)) {
+      const marker = sub === "" ? MARKERS[name] : undefined;
       if (marker !== undefined) found.add(marker);
-      const extension = path.extname(entry.name).toLowerCase();
+      const extension = path.extname(name).toLowerCase();
       if (extension.length > 1) found.add(extension);
     }
   }
   return [...found];
 }
 
-/** The language a server's id names, with React variants under their language: one row per language the person knows. */
+/** R8 catalog data: the language a server's id names, with React variants under their language: one row per language the person knows. */
 const languageOf = (spec: LanguageServerSpec, extension: string) => (spec.languageId ?? extension.slice(1)).replace(/react$/u, "");
 
 export async function codeIntelligenceReadiness(input: {
   readonly servers: readonly LanguageServerSpec[];
-  readonly rootPath: string;
   readonly tools?: { readonly root: string; readonly registry?: string };
   readonly findProgram: FindProgram;
-}): Promise<AgentRunCodeIntelligence> {
+} & ({ readonly rootPath: string } | { readonly listFiles: (sub: string) => Promise<readonly string[]> })): Promise<AgentRunCodeIntelligence> {
   const rows = new Map<string, LanguageServerSpec>();
-  for (const extension of await extensionsIn(input.rootPath)) {
+  const listFiles = "listFiles" in input ? input.listFiles : async (sub: string) => {
+    const entries = await readdir(path.join(input.rootPath, sub), { withFileTypes: true }).catch(() => []);
+    return entries.filter(entry => entry.isFile()).map(entry => entry.name);
+  };
+  for (const extension of await extensionsIn(listFiles)) {
     const spec = input.servers.find(one => one.extensions.includes(extension));
     if (spec === undefined) continue;
     const language = languageOf(spec, extension);
     if (!rows.has(language)) rows.set(language, spec);
   }
-  // TypeScript's server reads JavaScript too: a TypeScript project shows one row, not two for the same program.
+  // R8 catalog data: TypeScript's server reads JavaScript too: a TypeScript project shows one row, not two for the same program.
   const typescript = rows.get("typescript"), javascript = rows.get("javascript");
   if (typescript !== undefined && javascript?.command === typescript.command) rows.delete("javascript");
   const languages: AgentRunCodeIntelligence["languages"] = [];
   // By language, so a round reads the same however the folder lists its files.
-  for (const [language, spec] of [...rows].sort(([a], [b]) => a.localeCompare(b)).slice(0, MAX_LANGUAGES)) {
-    if (input.findProgram(spec.command) !== null) { languages.push({ language, command: spec.command, state: "ready", source: "this_machine" }); continue; }
-    const tool = spec.install !== undefined && input.tools !== undefined
-      ? await installedTool(spec.install, { toolsRoot: input.tools.root, ...(input.tools.registry === undefined ? {} : { registry: input.tools.registry }) }).catch(() => undefined)
-      : undefined;
-    languages.push(tool && executable(tool) ? { language, command: spec.command, state: "ready", source: "tools" } : { language, command: spec.command, state: "missing" });
+  for (const [language, spec] of [...rows].sort(([a], [b]) => a.localeCompare(b))) {
+    const found = await installedLanguageServer(spec, input.findProgram, input.tools);
+    languages.push(found ? { language, command: spec.command, state: "ready", source: found.source } : { language, command: spec.command, state: "missing" });
   }
   return { languages };
+}
+
+/** Discovery is shared with the picker. This path never calls the installer. */
+export async function installedLanguageServer(spec: LanguageServerSpec, findProgram: FindProgram, tools?: { root: string; registry?: string }) {
+  const local = findProgram(spec.command);
+  if (local) return { command: local, source: "this_machine" as const };
+  const tool = spec.install && tools && await installedTool(spec.install, { toolsRoot: tools.root, registry: tools.registry }).catch(() => undefined);
+  return tool && executable(tool) ? { command: tool, source: "tools" as const } : undefined;
 }

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,7 +13,7 @@ import { observed } from "./fixtures/observation-block.js";
 // the earlier one's evidence. Reading back by version is batch 29's; this proves what is kept.
 
 test("EC-01 OCL-05: each manual save of a document keeps that save's own words, joined to the document; a later save does not overwrite the earlier evidence", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Manual work", ["pages"]);
+  const home = await openTestHome(t), project = await home.createProject("Manual work", [builtinPluginUuid("pages")]);
   const person = await home.host.localPersonContext(project.reference);
   const actions = bindActionClient(home.host.actionClient(project.reference), () => person);
   const { document } = await actions.invoke(pagesActions.create, { title: "周报", markdown: "第一节：周一写的初稿" });

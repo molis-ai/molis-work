@@ -4,7 +4,7 @@ import type { PluginBackgroundClient, PluginJobControl, PluginJobDeclaration } f
 import type { PluginConnectionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { FeedApplication } from "./application.js";
 import { sourceDeletedAt } from "./contract/sources.js";
-import { connectorSlotOf } from "./runtime-connector.js";
+import { connectorSlotOf } from "./integration-key.js";
 import { keptProjectBodyPages } from "./history-pages.js";
 
 // What a Runtime Feed sets right on its own, without a caller (FI-4 step 4e-2f, RAC-493 and RAC-518 of

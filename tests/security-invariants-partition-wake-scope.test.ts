@@ -11,7 +11,8 @@ const selections = todoManifest.sync!.collections.map(collection => ({ plugin_uu
 const reference = (project: { project_id: string; database_path: string }) => molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
 
 test('S-partition-wake-scope discovery and a received change reach a sleeping partition without opening it or starting its plugin', { timeout: 90_000 }, async t => {
-  const { owner, space, source, target } = await syncOwnerPair(t, ['todo'], 2);
+  // A5: the project enables Todo by its manifest UUID on both devices.
+  const { owner, space, source, target } = await syncOwnerPair(t, [todo], 2);
   const asleep = target.project(1), partitions = existingPartitionPluginHost(target.home)!;
   await target.host.closeProject(reference(asleep));
   await partitions.assembly.stopPlugin(todo, asleep.project_id);

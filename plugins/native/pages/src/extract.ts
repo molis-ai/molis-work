@@ -76,7 +76,7 @@ function knowledgePagesFrom(sourceTitle: string, nodes: readonly JsonNode[]): Ex
     const text = current.blocks.map((block) => textOf(block).trim()).join("\n").trim();
     if (text.length >= 8) {
       pages.push({
-        title: `${sourceTitle.trim() || "未命名文档"} · ${current.heading}`,
+        title: [sourceTitle.trim(), current.heading].filter(Boolean).join(" · "),
         body: {
           type: "doc",
           content: [

@@ -1,3 +1,4 @@
+export { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
 /** Local SQLite technical owner. */
 export { readSqliteKeysetPage } from "./sqlite-keyset-page.js";
 export { prepareOpaqueBlobStatements } from "./opaque-blob-statements.js";
@@ -85,6 +86,7 @@ export {
 } from "./search-store.js";
 export { prepareFtsStatement } from "./fts-statement.js";
 export { openLocalAead, sealLocalAead } from "./adapters/local-aead.js";
+export { rankTextCandidates } from "./adapters/rank-text-candidates.js";
 
 export { nativeSqliteOwnerBoundary, type PluginSqlExecution } from './sqlite-owner-boundary.js';
 export { sqliteBaselineTriggers, assertSqliteBaselineTriggers } from './sqlite-baseline-inspection.js';

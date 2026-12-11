@@ -132,6 +132,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(attempt.stop_reason ? { stop_reason: attempt.stop_reason } : {}),
         ...(attempt.stop_category ? { stop_category: attempt.stop_category } : {}),
         ...(attempt.timing ? { timing: attempt.timing } : {}),
+        ...(attempt.action_tool_scope ? { action_tool_scope: attempt.action_tool_scope } : {}),
         ...(attempt.desktop_target ? { desktop_target: attempt.desktop_target } : {}),
         ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}),
         ...(ref ? { terminal: true } : {}),

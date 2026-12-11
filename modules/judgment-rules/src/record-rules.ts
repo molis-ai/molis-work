@@ -3,6 +3,7 @@ import {
   AGENT_MCP_DESTINATION_ID,
   isJudgmentRuleDestinationId,
   functionOutputKeys,
+  isScoreEndpoint, type ScoreCriteria,
   type ChoiceCriterion,
   type JudgmentRuleActionMap,
   type JudgmentRuleCriteria,
@@ -18,7 +19,6 @@ const DEFAULT_CHOICE: readonly ChoiceCriterion[] = [
   { key: "no", description: "" },
 ];
 const DEFAULT_NOUL: NoulCriteria = { true_description: "", false_description: "" };
-const DEFAULT_SCORE: readonly string[] = ["低", "高"];
 
 export function assertReadyToEvaluate(record: JudgmentRuleRecord): void {
   normalizeInstructions(record.instructions);
@@ -33,15 +33,9 @@ export function isReadyToEvaluate(record: JudgmentRuleRecord): boolean {
   try { assertReadyToEvaluate(record); return true; } catch { return false; }
 }
 
-export function defaultName(primitive: JudgmentRulePrimitive): string {
-  if (primitive === "noul") return "未命名判断";
-  if (primitive === "score") return "未命名评分";
-  return "未命名函数";
-}
-
 export function defaultCriteria(primitive: JudgmentRulePrimitive): JudgmentRuleCriteria {
   if (primitive === "noul") return DEFAULT_NOUL;
-  if (primitive === "score") return [...DEFAULT_SCORE];
+  if (primitive === "score") return [{ endpoint: "low" }, { endpoint: "high" }];
   return [...DEFAULT_CHOICE];
 }
 
@@ -141,12 +135,6 @@ export function pruneSceneMap(
   return mapped;
 }
 
-export function normalizeName(value: string): string {
-  const name = value.trim();
-  if (!name) throw functionsErrors.invalid("名称不能为空");
-  return name;
-}
-
 export function normalizeDraftInstructions(value: string): string {
   return value.trim();
 }
@@ -204,12 +192,14 @@ function normalizeNoul(value: JudgmentRuleCriteria, requireComplete: boolean): N
   return { true_description, false_description };
 }
 
-function normalizeScore(value: JudgmentRuleCriteria, requireComplete: boolean): string[] {
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
-    throw functionsErrors.invalid("Score 档位须是文字列表");
-  }
-  const levels = (value as readonly string[]).map((item) => item.trim());
-  if (requireComplete && (levels.length < 2 || levels.some((item) => !item))) {
+function normalizeScore(value: JudgmentRuleCriteria, requireComplete: boolean): ScoreCriteria {
+  if (!Array.isArray(value)) throw functionsErrors.invalid("Score 档位须是列表");
+  const levels = value.map(item => {
+    if (typeof item === "string") return item.trim();
+    if (isScoreEndpoint(item)) return { endpoint: item.endpoint };
+    throw functionsErrors.invalid("Score 档位需要说明或默认端点");
+  });
+  if (requireComplete && (levels.length < 2 || levels.some(item => item === ""))) {
     throw functionsErrors.invalid("Score 至少需要两个写了说明的档位");
   }
   if (!requireComplete && levels.length < 2) {

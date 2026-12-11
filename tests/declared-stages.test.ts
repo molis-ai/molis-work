@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -92,7 +93,7 @@ test("T405-FULL-15: the first paint reserves only the active, enabled and actual
     ["disabled plugin", { shown_plugins: [] }, "root"],
     ["root page", { page_stage: undefined }, "root"],
   ] as const) {
-    const html = renderMolisWorkWeb({ ...emptyView(), shown_plugins: [id], plugin_directory: directory, plugin_panels: panel, page_stage: page, ...overrides });
+    const html = renderMolisWorkWeb({ ...emptyView(), shown_plugins: [directory[0]!.plugin_id], plugin_directory: directory, plugin_panels: panel, page_stage: page, ...overrides });
     const workspace = html.match(/<main class="immersive-workspace[^>]*>/u)![0];
     assert.equal(workspace.includes("is-plugin-directory-empty"), expected === "root", `${name}: initial column width`);
     assert.ok(html.includes(`id="shell-directory-pane" data-desktop-directory="${expected}"`), `${name}: initial aside selection`);
@@ -102,7 +103,7 @@ test("T405-FULL-15: the first paint reserves only the active, enabled and actual
 });
 
 test("MEM-V0-A4-L the noncurrent Feed directory frame stays inside its hidden owner section", () => {
-  const html = draw({ ...emptyView(), enabled_plugins: ["goals", "feed", "inbox"] } as MolisWorkWebView);
+  const html = draw({ ...emptyView(), enabled_plugins: ["goals", "feed", "inbox"].map(builtinPluginUuid) } as MolisWorkWebView);
   const section = html.match(/<section[^>]*data-plugin-section="feed"[^>]*>/u);
   assert.ok(section, "Feed has its original owner section");
   assert.match(section[0], /\shidden(?:\s|>)/, "a noncurrent outer owner remains hidden and deferred clients do not load below hidden ancestors");
@@ -182,7 +183,7 @@ test("W5-06 a plugin the project does not show has no stage, and one a host path
   const todo = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "todo")!;
   const view = {
     ...emptyView(),
-    enabled_plugins: ["goals", "pages"],
+    enabled_plugins: ["goals", "pages"].map(builtinPluginUuid),
     plugin_stage_surfaces: [{ contribution_id: stageContributionId(todo.manifest)!, surface: "workbench" }],
     plugin_stages: ['<section data-work-surface="todo" data-stage="host"></section>'],
   } as MolisWorkWebView;
@@ -209,9 +210,9 @@ test("W5-06 Feed and Inbox draw their stage from this page's view, not the share
   } as unknown as FeedItemRecord;
   const html = draw({
     ...view,
-    enabled_plugins: ["goals", "feed", "inbox"],
+    enabled_plugins: ["goals", "feed", "inbox"].map(builtinPluginUuid),
     feed: { ...(view as MolisWorkWebView & { feed: FeedSnapshot }).feed, feed_items: [item] },
-    stage_data: { inbox: { entries: [], subjects: [], judgments: [], judgment: { name: "Pinned judgment", enabled: true, available: true, reason: null } } },
+    stage_data: { [builtinPluginUuid("inbox")]: { entries: [], subjects: [], judgments: [], judgment: { name: "Pinned judgment", enabled: true, available: true, reason: null } } },
   } as MolisWorkWebView);
   assert.match(stage(html, "feed"), /data-feed-item-id="stage-pin-item"/, "Feed's stage lists the view's feed items");
   const inbox = stage(html, "inbox");

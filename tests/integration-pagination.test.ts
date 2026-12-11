@@ -124,16 +124,16 @@ test("W2-18-GMAIL-01 + W2-18-GMAIL-02: a later HTTP page failure retains the boo
   });
 });
 
-test("W2-18-GMAIL-02: initial snapshot still fetches at most 25 details", async () => {
-  let details = 0;
+test("initial Gmail snapshot fetches every listed detail before committing the profile watermark", async () => {
+  const messages = Array.from({ length: 52 }, (_, index) => ({ id: `m-${index}` }));
   const port = createGmailProvider({ accessToken: "dummy-fixture-token", getNowMs: () => Date.parse(AT), fetchImpl: async url => {
     if (url.includes("/profile")) return json({ historyId: "100", emailAddress: "owner@example.com" });
-    if (url.includes("/messages?")) return json({ messages: Array.from({ length: 52 }, (_, index) => ({ id: `m-${index + 1}` })), nextPageToken: "unused" });
-    details++; return json(gmailMessage(new URL(url).pathname.split("/").at(-1)!));
+    if (url.includes("/messages?")) return json({ messages });
+    return json(gmailMessage(new URL(url).pathname.split("/").at(-1)!));
   } });
   const result = await port.sync({ cursor: null }, connectorControl());
-  assert.equal(result.ok, true); assert.equal(details, 25);
-  if (result.ok) assert.equal(result.items.length, 25);
+  assert.ok(result.ok);
+  assert.deepEqual(result.items.map(item => item.externalId), messages.map(message => `gmail-msg-${message.id}`));
 });
 
 const notifications = Array.from({ length: 51 }, (_, index) => ({ id: `n-${index + 1}`, repository: { full_name: "fixture/repo", html_url: "https://github.com/fixture/repo" },

@@ -7,7 +7,7 @@ import { syncError } from "./sync-errors.js";
 /** The declaration's fields. Anything else is ignored at install and named by `manifestAdvisories`. */
 export const SYNC_DECLARATION_FIELDS = { protocol_version: true, collections: true } satisfies Record<keyof PluginSyncDeclaration, true>;
 export const SYNC_COLLECTION_FIELDS = { id: true, title: true, schema_version: true, requires: true, tracking: true,
-  sections: true, aggregates: true, approval_outcomes: true } satisfies Record<keyof PluginSyncCollection, true>;
+  sections: true, aggregates: true, approval_outcomes: true, adapter: true, owner_document: true, private_document: true } satisfies Record<keyof PluginSyncCollection, true>;
 
 /** The author's declaration with unknown keys removed at the top level and in each collection; known values are kept as written. */
 export function knownPluginSyncFields(value: PluginSyncDeclaration): PluginSyncDeclaration {
@@ -40,12 +40,47 @@ export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaratio
     }
     ids.add(row.id);
     const sections = row.sections !== undefined ? parseSyncSections(row.sections) : undefined;
-    return Object.freeze({ id: row.id, title: row.title, schema_version: Number(row.schema_version), requires: Object.freeze([...row.requires]) as readonly string[], ...(sections ? {sections} : {}), ...(row.tracking !== undefined ? {tracking: parseSyncTracking(row.tracking)} : {}), ...(row.aggregates !== undefined ? {aggregates: parseSyncAggregates(row.aggregates)} : {}), ...(row.approval_outcomes !== undefined ? {approval_outcomes: parseApprovalOutcomes(row.approval_outcomes, sections)} : {}) });
+    const adapter = row.adapter === undefined ? undefined : parseAdapter(row.adapter);
+    const document = row.private_document === undefined ? undefined : syncRecord(row.private_document);
+    if (document && (typeof document.storage_key !== "string" || !document.storage_key || typeof document.records !== "string" || !document.records
+      || adapter?.projection !== "owner" || adapter.availability !== "active" || adapter.local_copy || adapter.location
+      || row.aggregates || sections || row.tracking)) fail("sync.collection_declaration_invalid");
+    if (row.owner_document !== undefined) {
+      if (typeof row.owner_document !== "string" || !row.owner_document || adapter?.projection !== "owner"
+        || document || row.aggregates || sections || row.tracking || adapter.local_copy || adapter.location || adapter.availability)
+        fail("sync.collection_declaration_invalid");
+    } else if (adapter && !document && !(row.aggregates || sections || (adapter.projection === "owner" && row.tracking))) {
+      fail("sync.collection_declaration_invalid");
+    }
+    return Object.freeze({
+      id: row.id, title: row.title, schema_version: Number(row.schema_version), requires: Object.freeze([...row.requires]) as readonly string[],
+      ...(adapter ? {adapter} : {}),
+      ...(document ? {private_document: Object.freeze({storage_key: String(document.storage_key), records: String(document.records)})} : {}),
+      ...(typeof row.owner_document === "string" ? {owner_document: row.owner_document} : {}),
+      ...(sections ? {sections} : {}),
+      ...(row.tracking !== undefined ? {tracking: parseSyncTracking(row.tracking)} : {}),
+      ...(row.aggregates !== undefined ? {aggregates: parseSyncAggregates(row.aggregates)} : {}),
+      ...(row.approval_outcomes !== undefined ? {approval_outcomes: parseApprovalOutcomes(row.approval_outcomes, sections)} : {}),
+    });
   });
   const result = Object.freeze({ protocol_version: 1, collections: Object.freeze(collections) });
   // Validate every node, including currently unselected collections.
   expand(result, [...ids]);
   return result;
+}
+
+function parseAdapter(input: unknown): NonNullable<PluginSyncCollection["adapter"]> {
+  const row = syncRecord(input);
+  if (row.projection !== "declared" && row.projection !== "owner" || row.conflict !== "keep-both"
+    || row.availability !== undefined && row.availability !== "active" && row.availability !== "passive"
+    || row.local_copy !== undefined && row.local_copy !== true) fail("sync.collection_declaration_invalid");
+  const location = row.location === undefined ? undefined : syncRecord(row.location);
+  if (location && (typeof location.surface !== "string" || !location.surface || typeof location.project !== "boolean"
+    || location.record !== undefined && (!Number.isSafeInteger(location.record) || Number(location.record) < 0)
+    || location.item !== undefined && location.item !== true)) fail("sync.collection_declaration_invalid");
+  return Object.freeze({ projection: row.projection, conflict: row.conflict, ...(row.availability ? {availability: row.availability} : {}),
+    ...(row.local_copy ? {local_copy: true} : {}), ...(location ? {location: Object.freeze({surface: String(location.surface), project: location.project as boolean,
+      ...(location.record !== undefined ? {record: Number(location.record)} : {}), ...(location.item ? {item: true as const} : {})})} : {}) });
 }
 
 /**

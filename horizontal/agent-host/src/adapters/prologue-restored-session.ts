@@ -32,7 +32,7 @@ export function restoredSessionRecords(restored: PrologueRestoredSession, readCa
 
 /** One interpretation of persisted progress for both the directory and full history. */
 export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], business = false) {
-  const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved);
+  const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
   const facts = business ? emptyRoundFacts() : undefined;
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
   let firstPrompt = true;

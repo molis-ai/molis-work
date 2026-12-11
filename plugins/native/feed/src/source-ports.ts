@@ -61,18 +61,7 @@ export interface UpdateFeedSourceInput {
   feed_url?: string;
 }
 
-/**
- * The services an account source can be added for: each is a `per_record` slot of Feed's Manifest, pulled through the Home's source
- * integration of that service. GitHub and Gmail are their own sync kinds; every other one is a `connector` source of that service
- * (BL-917). A service the Home has no source integration for is refused when it is pulled.
- */
-export const FEED_ACCOUNT_SERVICES: readonly string[] = [
-  "github", "gmail", "google-calendar", "google-drive", "outlook", "onedrive", "sharepoint", "teams",
-  "dropbox", "box", "notion", "slack", "zoom", "vercel", "cloudflare", "huggingface", "sentry", "supabase",
-  "asana", "airtable", "canva", "hubspot", "intercom", "stripe", "x", "linkedin", "salesforce", "jira",
-  "confluence", "discord", "gitlab", "figma", "linear", "clickup", "monday",
-];
-export interface AddFeedAccountSourceInput { service: string; name: string }
+export interface AddFeedAccountSourceInput { service: string; integration_id?: string; name: string }
 
 export type ConfigureFeedSourceScheduleInput =
   | { mode: "manual" }

@@ -114,7 +114,7 @@ export function languageServersFrom(value: unknown): readonly LanguageServerSpec
 }
 
 /** The server for a path, by extension. */
-function serverFor(servers: readonly LanguageServerSpec[], file: string): { readonly spec: LanguageServerSpec; readonly languageId: string } | undefined {
+export function serverFor(servers: readonly LanguageServerSpec[], file: string): { readonly spec: LanguageServerSpec; readonly languageId: string } | undefined {
   const extension = path.extname(file).toLowerCase();
   const spec = servers.find((one) => one.extensions.includes(extension));
   return spec === undefined ? undefined : { spec, languageId: spec.languageId ?? extension.slice(1) };

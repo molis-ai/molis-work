@@ -7,7 +7,7 @@ import { errorMessage } from "../dom.js";
 import { commitRound } from "./click-commit.js";
 import type { ClickRule } from "./click-types.js";
 import { continueRound, currentSelection, recoverAndContinue, startRound } from "./composer.js";
-import { chooseIntent, refreshState } from "./configuration.js";
+import { refreshState } from "./configuration.js";
 import { shut } from "./composer-state.js";
 import { controls } from "./controls.js";
 import { renderGoalFace } from "./goals.js";
@@ -190,20 +190,7 @@ async function handleEnvAction(page: Page, target: HTMLButtonElement) {
   }
   if (kind === "open-workspace") {
     page.q<HTMLDialogElement>("[data-coding-workspace-dialog]").showModal();
-    return;
   }
-  if (shut(page)) return;
-  const wanted = page.s.intents.find(option => option.value === "execute" && !option.disabled);
-  if (wanted) chooseIntent(page, wanted.value);
-  const prompt = kind === "install-deps"
-    ? uiText.text("coding.env.action.install-deps-prompt", { manifest: target.dataset.manifest || "npm" })
-    : uiText.text("coding.env.action.run-baseline-prompt", { command: target.dataset.command || "npm test" });
-  const existing = page.input.value.trim();
-  page.input.value = existing ? existing + "\n" + prompt : prompt;
-  window.molisFit?.(page.input);
-  page.input.dispatchEvent(new Event("input", { bubbles: true }));
-  page.input.focus();
-  page.input.setSelectionRange(page.input.value.length, page.input.value.length);
 }
 
 export const ROUND_CLICKS: readonly ClickRule[] = [

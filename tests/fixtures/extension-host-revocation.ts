@@ -95,4 +95,3 @@ export function readFromContribution(contribution: PluginContribution) {
   assert.ok(action);
   return () => action.handle(undefined as never, undefined);
 }
-

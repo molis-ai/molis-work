@@ -1,3 +1,5 @@
+import { roundMaterialReads } from "./prologue-material-reads.js";
+import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -136,6 +138,8 @@ export interface PrologueStreamState {
   stop_reason?: string;
   /** What kind of end `stop_reason` describes, set where the event or code said so. */
   stop_category?: AgentStopCategory;
+  error_code?: string;
+  material_reads?: ReturnType<typeof roundMaterialReads>;
   /** The Host held the ending as only a promise, continued it once, and the round still called nothing. */
   ended_without_acting?: true;
   /** Approvals the Run is stopped on. The bridge mirrors these to the Host queue. */
@@ -181,7 +185,7 @@ export function emptyPrologueStreamState(): PrologueStreamState {
     command_calls: [],
     turns: [],
     activity: [],
-    usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "运行时尚未报告用量" },
+    usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
     phase: "starting",
     usage_receipts: new Map(),
     compaction_receipts: new Map(),
@@ -298,7 +302,7 @@ export function closeInterruptedPrologueStream(state: PrologueStreamState, readC
       activity.summary = "运行已中断，未保存此活动的结束结果；请结合核对事实判断。";
     }
   }
-  state.usage.unavailable_reason = "中断前用量未完整保存，已报告部分仍保留";
+  state.usage.unavailable_reason = "interrupted";
 }
 
 /** A Run that ended is not asleep any more: a wait it was in ends with it. */
@@ -321,15 +325,16 @@ function remember(map: WeakMap<PrologueStreamState, Set<string>>, state: Prologu
 }
 
 /** The desk a round was given, when the desktop is attached: the round's start returns it and its attempt keeps it. */
-export interface RoundDesk { readonly desktop_target?: string; readonly desktop_targets?: readonly string[] }
+export interface RoundDesk { readonly action_tool_scope?: string; readonly desktop_target?: string; readonly desktop_targets?: readonly string[] }
 
 /**
  * A run's stream state before its first event, the same for a run just started and one restored. A call to any desk target
  * this session was given is a desktop step whether or not the round listed the surfaces.
  */
-export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk): PrologueStreamState {
+export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: AgentFrozenStart): PrologueStreamState {
   const state = emptyPrologueStreamState();
   state.prompt_includes_cache = promptIncludesCache;
+  if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen, desk.action_tool_scope);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
   for (const id of desk.desktop_targets ?? []) remember(desktopSurfaces, state, id);
   return state;
@@ -364,6 +369,7 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   closeStreaming(state);
   if (call.name === SUBMIT_RESULT_TOOL) state.submission = { call_id: call.id, input: call.input, accepted: false };
   const named = call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
+  state.material_reads?.start(call.id, call.name, call.input);
   if (isSkillReadCall(call.name, call.input)) state.skill_read_calls.add(call.id);
   state.activity.push({
     call_id: call.id,
@@ -387,9 +393,11 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   if (event.name === "surface-observe" && prior.target === DESKTOP_STEP) rememberDesktopObservation(state, event.text);
   if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
   if (state.skill_read_calls.delete(event.callId) && event.outcome === "returned") rememberSkillReads(state.skill_reads, event.text);
+  const materialId = state.material_reads?.finish(event.callId, event.text, event.outcome === "returned" && !event.errorCode);
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
   state.activity[index] = {
     ...prior,
+    ...(materialId ? { read_material_id: materialId } : {}),
     ...failure,
     state: event.errorCode === "EFFECT_RECONCILE_REQUIRED"
       ? "unknown"
@@ -699,6 +707,7 @@ function applyTripped(state: PrologueStreamState, event: PrologueEvent, _at: str
 function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: string | null, readCall?: ApprovalCallReader): boolean {
   const failed = event as Extract<PrologueEvent, { type: "failed"; why?: string }>;
   const code = failed.error?.code;
+  if (code) state.error_code = code;
   if (failed.error?.stop_category === "model-idle") return endRound(state, "stopped", failed.error.safeMessage, readCall, "model-idle");
   if (code === "RUN_INTERRUPTED") return endRound(state, "failed", "本轮因中断结束。已核实的操作已保留，可输入新要求继续。", readCall, "interrupted");
   if (code?.startsWith("CONTEXT_COMPACTION")) {
@@ -781,6 +790,7 @@ export function withRunFacts(state: PrologueStreamState, ended: boolean, view: A
   const requested = ended ? undefined : state.model_requested;
   return {
     ...rest,
+    ...(state.error_code ? { error_code: state.error_code } : {}),
     ...(view.frozen.host_tools.includes(SUBMIT_RESULT_TOOL) && state.submission?.accepted && state.submission.input
       ? { submitted_result: structuredClone(state.submission.input) } : {}),
     ...(state.memory_recalled ? { memory_recalled: structuredClone(state.memory_recalled) } : {}),

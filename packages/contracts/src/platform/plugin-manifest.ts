@@ -128,15 +128,10 @@ export interface ArtifactLinkDeclaration {
   proposal?: boolean;
 }
 
-/**
- * Where a plugin runs (PG-011). Absent: once in each partition that enables it. `scope: "home"` is for a hosted platform surface and a
- * signed integration package, whose registry is the Home's (BL-530, S-80); no catalog plugin says it (batch 109-3).
- */
+/** Personal-space packages are available in each enabled partition. Hosted platform surfaces and integration declarations are shared. */
 export interface PluginRuntimeDeclaration {
   readonly scope: "home";
 }
-/** A bad list costs one message per entry, and a language is a file in the package: far more than any plugin translates into, so the author's mistake, not a real need. */
-
 /** The pattern of an object kind a plugin may give context text for in the person's page (GAS-01). */
 export const UI_SUBJECT_CONTEXT_KIND_PATTERN = "^[a-z][a-z0-9_-]{0,63}$";
 export const isUiSubjectContextKind = (value: unknown): value is UiSubjectContextKind =>
@@ -176,6 +171,10 @@ export interface PluginFileHandlerDeclaration {
   readonly preview_view?: string;
   /** Action `capability_id` declared in `actions[]` that imports matching files. */
   readonly import_action?: string;
+  /** Registered material reader. Discovery carries no authority to pass file bytes to its action. */
+  readonly extract_action?: string;
+  /** Directory basenames this extractor skips when matching a relative path. */
+  readonly skip_directories?: readonly string[];
   /** Action `capability_id` declared in `actions[]` that exports matching files. */
   readonly export_action?: string;
 }
@@ -312,11 +311,7 @@ export interface PluginManifest {
   owner_files?: import("./plugin-owner-files.js").PluginOwnerFilesDeclaration;
   /** The image connections this plugin uses (`services.imageGeneration`, PG-102): the namespace its bindings live in and the permissions that read, bind and generate. */
   image_generation?: import("./plugin-image-generation.js").PluginImageGenerationDeclaration;
-  /**
-   * Where this plugin runs, written here and nowhere else (PG-011). Left out, it is a project plugin. `home` is the Host's own Home
-   * Runtime: only code of the Host's build is started there; an installed code package that writes it is refused at install
-   * (`plugin.home_scope_unavailable`).
-   */
+  /** Personal-space membership. Installed code still executes in its partition's sandbox. */
   runtime?: PluginRuntimeDeclaration;
   /**
    * The plugin's code reads or writes this machine's files, or reaches the network by itself, outside the platform's services
@@ -346,8 +341,6 @@ export interface PluginManifest {
   settings_entries?: import("./settings.js").SettingsDeclaration;
   /** A content pack's Blueprint files. The default is blueprint.json; this lists the translated editions. */
   blueprint?: { locales: string[] };
-  /** Content types this owner can adopt, through its declared actions. */
-  adopts?: readonly import("./blueprints.js").AdoptsDeclaration[];
   /** Complete, callable capabilities registered with the system action service. */
   actions?: readonly import("./actions.js").ActionDefinition[];
   /** Actual judgment consumption points, automatically discovered by configuration UIs. */

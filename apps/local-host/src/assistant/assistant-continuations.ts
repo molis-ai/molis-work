@@ -7,7 +7,7 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { whenThere } from "./assistant-errors.js";
 import { inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
-import { DELEGATION_LIMITS, roundsOnItsOwn } from "./assistant-delegation.js";
+import { roundsOnItsOwn } from "./assistant-delegation.js";
 import { assistantWords } from "./assistant-saved-text.js";
 import { repeatingFailure } from "../host-log.js";
 import { AssistantStepGate } from "./assistant-step-gate.js";
@@ -244,9 +244,10 @@ export class AssistantContinuations {
     if (session.recovery || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) return later("agent.session_busy");
     // So many rounds in a row that no person wrote: the work stops here and says so; the person's next word starts the count again.
     const auto = roundsOnItsOwn(this.ports.store.rounds(work.work_id));
-    if (auto >= DELEGATION_LIMITS.autoRounds) {
+    const { autoRounds } = this.ports.store.preferences.budgets(this.ports.actorId);
+    if (auto >= autoRounds) {
       this.ports.notify?.(work, { label: assistantWords("workbench.assistant-notice.handoff-blocked", { title: work.title }),
-        original: `已经连续自己接着做了 ${DELEGATION_LIMITS.autoRounds} 轮，先停下来等你看一眼；你再说一句，它就接着做` }, `auto-cap-${request.request_key}`.slice(0, 80));
+        original: `已经连续自己接着做了 ${autoRounds} 轮，先停下来等你看一眼；你再说一句，它就接着做` }, `auto-cap-${request.request_key}`.slice(0, 80));
       return { refused: { code: "assistant.auto_round_cap", note: "连续自己接着做的轮数到了上限，等用户看一眼" } };
     }
     if (!this.stepGate.pass(work, "continuation", request.request_key, session.latest_run?.ref.run_id ?? null)) {

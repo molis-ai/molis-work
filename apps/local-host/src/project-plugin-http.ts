@@ -1,3 +1,5 @@
+import { pluginDirectoryMarks } from "./plugin-directory.js";
+import { projectPluginCatalog } from "./effective-plugin-manifests.js";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -10,7 +12,6 @@ import { readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { installedPageSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { webEntryMessage } from "./entry-user-action.js";
 import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-event-http.js";
@@ -28,7 +29,7 @@ import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
 import type { InstalledRelease } from "./installed-release.js";
 import { installedRepairStage, installedStageSurface } from "./installed-stage-section.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
-import { pluginFrameRoutes } from "@molis-ai/molis-work-app-workbench";
+import { pluginFrameDeclarations } from "@molis-ai/molis-work-app-workbench";
 import { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, installedStageSection, renderInstalledPluginBody, renderPluginDocumentShell,
   type PluginDirectoryEntry, type UnavailablePluginStage } from "./workbench-renderer.js";
 
@@ -71,10 +72,7 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
     return true;
   }
   if (runtimeUpdates) {
-    const updates = projectPluginPlatforms(record).flatMap(platform => platform.upgradeCandidates()).map(candidate => ({
-      ...candidate,
-      project_plugin_id: builtinPluginByManifestId(candidate.plugin_id)?.project_plugin_id ?? null,
-    }));
+    const updates = projectPluginPlatforms(record).flatMap(platform => platform.upgradeCandidates());
     sendLocalWebJson(response, 200, { updates });
     return true;
   }
@@ -183,7 +181,7 @@ function installedPluginPage(input: {
   const page = {
     mode: "code",
     plugin_id: release.pluginId,
-    ...pluginFrameRoutes(release.packaged.manifest.ui.page_routes),
+    ...pluginFrameDeclarations(release.packaged.manifest.ui),
     ...(sha ? { client: prefix + "/plugins/" + release.pluginId + "/" + PLUGIN_PACKAGE_FILES.client + "?v=" + sha + "&k=" + codeClientKey(release.pluginId, sha) } : {}),
   };
   return { authorization, page };
@@ -197,6 +195,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
   if (!options.homeDirectory) return [];
   const home = options.homeDirectory;
   const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: home }), prefix = options.routePrefix ?? "";
+  const catalog = projectPluginCatalog(home);
   return installed.records().flatMap((item): InstalledPluginStage[] => {
     const damaged = installed.recovery.damaged(item);
     const repair = damaged && installedRepairStage(damaged, "project", prefix);
@@ -204,7 +203,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
     const release = installed.releaseFor(item.plugin_id);
     if (!release) return [];
     const surface = installedStageSurface(release), words = installedPluginWords(release), label = words.name;
-    const directory: PluginDirectoryEntry = { id: surface, plugin_id: item.plugin_id, chosen: false, ...words };
+    const directory: PluginDirectoryEntry = { id: surface, plugin_id: item.plugin_id, chosen: false, ...pluginDirectoryMarks(item.plugin_id, release.packaged.manifest, catalog), ...words };
     const tables = release.packaged.manifest.databases;
     if ((item.state === "disabled" || item.state === "crashed") && item.last_error_code && tables?.partition &&
         release.packaged.manifest.ui.views?.some(view => view.slot === "stage")) {
@@ -331,7 +330,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
       sendLocalWebJson(response, 200, document);
       return true;
     }
-    return sendHtml(renderPluginDocumentShell({ id: pluginId, plugin_id: pluginId, bundle: INSTALLED_PLUGIN_BUNDLE, lang: htmlLang(),
+    return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, id: pluginId, plugin_id: pluginId, bundle: INSTALLED_PLUGIN_BUNDLE, lang: htmlLang(),
       title: installedPluginWords(release).name, html: renderInstalledPluginBody(pluginId), project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
       accountRegistration: options.accountRegistration, ...document }));
   } catch (error) {

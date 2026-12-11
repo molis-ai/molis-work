@@ -1,3 +1,4 @@
+import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { defineWorkEventsAction, assertWorkEventWindow, type WorkEventWindow, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -35,7 +36,7 @@ export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf:
         : related ? { kind: "item" as const, surface: entry.subject_type === "goal_decision" ? "goals" : "feed", id: entry.subject_id, title: related.title, label: uiText.text("inbox.work-event.open-item") }
         : { kind: "item" as const, surface: "inbox", id: key, title, label: uiText.text("inbox.work-event.view-item") };
       return { event_kind: "attention-created", event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
-        category: sourceFault || ["github", "gmail", "youtube_channel"].includes(item?.source_kind || "") ? "organization" : "personal",
+        category: (sourceFault ? source?.category : item?.category) ?? DEFAULT_CONNECTION_SERVICE_CATEGORY,
         title, summary: sourceFault ? uiText.text("inbox.work-event.source-needs-attention") : entry.subject_type === "goal_decision" ? uiText.text("inbox.work-event.waiting-decision") : item?.summary || sourceLabel,
         content: sourceFault && typeof entry.detail?.user_action === "string" ? entry.detail.user_action
           : related?.content || uiText.text("inbox.work-event.original-unavailable"),

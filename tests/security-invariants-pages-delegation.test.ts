@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -34,7 +35,7 @@ function fixture() {
 }
 
 async function publicationFixture(t: TestContext) {
-  const f = await openTestHome(t), project = await f.createProject("Delegated publication", ["pages"]);
+  const f = await openTestHome(t), project = await f.createProject("Delegated publication", [builtinPluginUuid("pages")]);
   const person = await f.host.localPersonContext(project.reference);
   const bound = bindActionClient(f.host.actionClient(project.reference), () => person);
   const artifacts = (id: string) => f.host.withProject(project.reference, runtime => runtime.artifacts.query.listArtifactVersions(project.project_id, "pages-" + id));

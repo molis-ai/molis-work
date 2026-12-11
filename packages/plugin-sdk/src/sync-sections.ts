@@ -26,8 +26,10 @@ export function syncSectionsTracking(definition: SyncSectionsDeclaration): reado
     const column = table.parent?.projectColumn ?? table.projectColumn ?? 'project_id';
     // A table without a partition column holds only its library's partition (U3); the platform binds it.
     const partition: SyncKeyPart = table.parent || table.columns.includes(column) ? {column} : {scope:'projectId'};
+    const ownProject = table.projectColumn ?? 'project_id';
     return {table:table.name, key:[partition,{literal:definition.kind},partition],
-      ...(table.parent ? { lookup: {table:table.parent.table, match:[{column:table.parent.key,rowColumn:table.parent.column}]} } : {})};
+      ...(table.parent ? { lookup: {table:table.parent.table, match:[{column:table.parent.key,rowColumn:table.parent.column},
+        ...(table.columns.includes(ownProject) ? [{column, rowColumn:ownProject}] : [])]} } : {})};
   }));
 }
 

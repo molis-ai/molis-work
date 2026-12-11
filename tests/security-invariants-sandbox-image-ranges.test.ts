@@ -34,6 +34,7 @@ async function rig(t: test.TestContext, sizes: readonly number[]) {
   let active = true, pause: Promise<void> | undefined, reached: (() => void) | undefined;
   const generated: string[] = [], delivered: unknown[] = [];
   const port: PluginImageGenerationPort = {
+    templates: () => [],
     connections: () => [],
     inspect: () => ({ ...binding, available: true, has_key: true }),
     bind: () => {}, unbind: () => {},

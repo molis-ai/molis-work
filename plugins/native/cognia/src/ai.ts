@@ -1,5 +1,6 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginHostServices, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { COGNIA_ANSWER, COGNIA_PICK } from "./prompts.js";
 import { randomUUID } from "node:crypto";
 import { cogniaErrors, requireCognia, type Draft, type Material, type Reference } from "./types.js";
@@ -15,6 +16,7 @@ const PICK_OUTPUT: PluginModelSchemaOutput = { name: "cognia_pick", schema: {
 } };
 type Answer = { title: string; body: string; cited: string[] };
 export interface CogniaAiPorts {
+  retrieval?: PluginHostServices["retrieval"];
   runtimeLabel?: string;
   unavailableReason?: string;
   complete?(prompt: InstructedPrompt, request: { output: PluginModelSchemaOutput; signal?: AbortSignal }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
@@ -28,7 +30,7 @@ export async function generateCogniaDraft(stores: CogniaStores, input: Record<st
   const question = typeof input.question === "string" ? input.question.trim() : "";
   requireCognia(mode !== "query" || question, "请输入问题");
   ports.signal?.throwIfAborted();
-  const materials = mode === "query" ? await pickForQuestion(stores, question, typeof input.domain_id === "string" ? input.domain_id : "", ports.complete, ports.signal) : stores.read(store => {
+  const materials = mode === "query" ? await pickForQuestion(stores, question, typeof input.domain_id === "string" ? input.domain_id : "", ports.retrieval, ports.complete, ports.signal) : stores.read(store => {
     if (input.material_refs !== undefined) {
       requireCognia(input.material_ids === undefined && Array.isArray(input.material_refs) && input.material_refs.length >= 1 && input.material_refs.length <= 5, "请选择 1–5 个资料版本，不要同时提交资料 ID 和版本引用");
       const refs = input.material_refs as Array<{ id: string; revision: number }>;
@@ -59,8 +61,13 @@ export async function generateCogniaDraft(stores: CogniaStores, input: Record<st
  * The materials a question needs, as the model chooses them from the catalog of the domain's text materials (decision 90). It answers
  * with catalog labels, in order of relevance. A label outside the catalog cannot select a material.
  */
-async function pickForQuestion(stores: CogniaStores, question: string, domain: string, complete: NonNullable<CogniaAiPorts["complete"]>, signal?: AbortSignal): Promise<Material[]> {
-  const candidates = stores.read(store => store.materials("", domain).filter(m => m.role !== "attachment"));
+async function pickForQuestion(stores: CogniaStores, question: string, domain: string, retrieval: PluginHostServices["retrieval"], complete: NonNullable<CogniaAiPorts["complete"]>, signal?: AbortSignal): Promise<Material[]> {
+  if (!retrieval) throw new ActionError("actions.unredeemed", "宿主未提供全文检索");
+  const materials = stores.read(store => store.materials("", domain).filter(m => m.role !== "attachment"));
+  const matches = retrieval.rank(question, materials.map(m => [m.title, m.path, ...m.tags, ...m.aliases, m.body].join("\n")));
+  // The model can still select a translation or paraphrase with no shared search terms.
+  const ordered = new Set([...matches, ...materials.keys()]);
+  const candidates = Array.from(ordered, index => materials[index]!);
   requireCognia(candidates.length, "没有找到相关资料。请换个说法重新提问，或先导入材料。");
   const catalog = candidates.map((m, i) => ({ label: "M" + (i + 1), title: m.title, path: m.path, tags: m.tags, aliases: m.aliases }));
   const reply = await complete(instructed(COGNIA_PICK, `用户问题：${JSON.stringify(question)}\n${fencedMaterials(catalog, "CATALOG_" + randomUUID())}`), { output: PICK_OUTPUT, signal });

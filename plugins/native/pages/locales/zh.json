@@ -3,6 +3,7 @@
   "owner": "94020ba8-1177-4976-a21a-f2ee58b702e2",
   "locale": "zh",
   "messages": {
+    "pages.folder.untitled": "未命名文件夹",
     "pages.error.sync-artifact-pending": "关联成果版本尚未到达",
     "pages.error.sync-body-depth-limit": "文档嵌套过深",
     "pages.error.sync-body-invalid": "文档正文不合法",

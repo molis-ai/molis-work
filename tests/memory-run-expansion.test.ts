@@ -4,10 +4,10 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-co
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
@@ -21,13 +21,11 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
   const reached = { A: Promise.withResolvers<void>(), B: Promise.withResolvers<void>() }, release = Promise.withResolvers<void>();
   t.after(() => release.resolve());
   const seen: Record<"A" | "B", Request[]> = { A: [], B: [] };
-  const budgets: number[] = [], forRun = MemoryService.prototype.forRun;
-  t.mock.method(MemoryService.prototype, "forRun", async function(this: MemoryService, ...args: Parameters<typeof forRun>) {
-    const recipe = await forRun.apply(this, args); if (recipe) budgets.push(recipe.budget_tokens); return recipe;
-  });
   const f = await codingProductHost(t, async given => {
     const request = given as Request, review = endingReviewAnswer(request, () => []);
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const selection = memorySelectionAnswer(request);
+    if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     const key = JSON.stringify(request.messages).includes("C1_RUN_A") ? "A" : "B", turns = seen[key]; turns.push(request);
     if (turns.length <= 2) {
       const tool = request.tools?.find(item => item.name.startsWith("molis-action-") && item.description?.includes(memoryActions.list.action.title));
@@ -88,6 +86,5 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
     assert.equal(JSON.stringify(results(seen[key][1]!)).includes(saved[key]), false, "tool receipts carry no canonical identity");
     assert.ok(JSON.stringify(seen[key][1]!.messages).includes(saved[key]), "canonical Context carries the authorized identity with its body");
   }
-  assert.ok(budgets.length >= 2);
   for (const key of ["A", "B"] as const) assert.equal((await managerFor(key).invoke(memoryActions.list, { scope: "project" })).items.length, 2, "the person's original Action DTO is unchanged");
 });

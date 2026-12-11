@@ -12,4 +12,3 @@ export * from "./plugin.js";
 export * from "./actions.js";
 export * from "./search.js";
 export * from "./content-actions.js";
-export { syncBindings as createJellySyncBindings } from "./sync-binding.js";

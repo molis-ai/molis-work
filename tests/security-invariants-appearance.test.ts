@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -70,7 +71,7 @@ test("FSS-08 FSS-19 FSS-20 FSS-27 FSS-28 B-09 the real Host binds appearance rea
   });
   const selection = { skin: { id: "folio", revision: 1 }, font: { policy: "follow-skin" }, mono: null };
   // A plugin page of the personal space (Issues runs there since batch 108), as the workbench grants it.
-  const space = await fixture.personal(["issues"]);
+  const space = await fixture.personal([builtinPluginUuid("issues")]);
   const grant = await command(`/projects/${space.project_id}/api/host/plugin-pages`, { plugin_id: "1af96624-4c5a-46a1-a53e-e5e5c6fdb973" });
   assert.equal(grant.status, 200, (await grant.clone().text()).slice(0, 300));
   const { page_id } = await grant.json();

@@ -78,26 +78,26 @@ export class FeedSourceService {
 
   /**
    * Adds an account source: it holds no account. The person binds one to it on the platform (the source is the record of the service's
-   * `per_record` slot); until then a pull is refused for want of an account. The same service and name give back the source already there;
+   * `per_record` slot); until then a pull is refused for want of an account. The same service, integration and name give back the source already there;
    * a deleted one comes back with its id and whatever history was kept, and the person binds an account to it again (deleting it unbound it).
    */
-  addAccount(input: AddFeedAccountSourceInput): Promise<{ source: FeedSourceRecord; registered: boolean }> {
+  addAccount(input: Required<AddFeedAccountSourceInput>): Promise<{ source: FeedSourceRecord; registered: boolean }> {
     const write = () => this.registerAccount(input);
     return this.ports.commit ? this.ports.commit(write) : Promise.resolve(this.ports.transaction(write));
   }
 
-  private registerAccount(input: AddFeedAccountSourceInput): { source: FeedSourceRecord; registered: boolean } {
+  private registerAccount(input: Required<AddFeedAccountSourceInput>): { source: FeedSourceRecord; registered: boolean } {
     const name = input.name.trim();
     if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
-    const sourceId = stableId("feed-source", `${this.projectId}\u0000account\u0000${input.service}\u0000${name}`);
+    const sourceId = stableId("feed-source", `${this.projectId}\u0000account\u0000${input.service}\u0000${input.integration_id}\u0000${name}`);
     const existing = this.storedSource(sourceId);
     if (existing && sourceDeletedAt(existing)) return this.revive(existing);
     if (existing) return { source: existing, registered: false };
     const now = this.now().toISOString();
     const source = this.feed.sources.upsert({
-      // GitHub and Gmail are their own sync kinds; any other service's account source is a `connector` source of it (BL-917).
-      project_id: this.projectId, source_id: sourceId, kind: input.service, definition_id: input.service,
-      sync_kind: input.service === "github" || input.service === "gmail" ? input.service : "connector",
+      // R8 product preset (BL-917): only the dedicated GitHub and Gmail integrations use their own sync kinds.
+      project_id: this.projectId, source_id: sourceId, kind: input.service, definition_id: input.integration_id,
+      sync_kind: input.service === input.integration_id && (input.service === "github" || input.service === "gmail") ? input.service : "connector",
       name, description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work", config: {}, schedule: { mode: "manual" },
       cursor: {}, credential_ref: null, account_label: null, last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
     });

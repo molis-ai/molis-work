@@ -39,6 +39,14 @@ function provider(overrides: Partial<ModelProviderRecord> = {}): ModelProviderRe
   };
 }
 
+test("image request shapes preserve a full endpoint and encode a custom model as one Gemini path segment", () => {
+  const endpoint = "https://gateway.example/v1/images/generations";
+  assert.equal(modelRequestShape({ api_format: "openai-images", base_url: endpoint }, "key", "custom").url, endpoint);
+  const gemini = modelRequestShape({ api_format: "gemini-images", base_url: "https://gateway.example/v1beta/" }, "key", "custom/v2");
+  assert.equal(new URL(gemini.url).pathname, "/v1beta/models/custom%2Fv2:generateContent");
+  assert.equal(gemini.headers["x-goog-api-key"], "key");
+});
+
 /** 这两个地址是对着真实服务验证过的，别改坏。 */
 test("两种格式的请求地址，就是真实跑通的那两个", () => {
   const anthropic = modelRequestShape(

@@ -30,6 +30,10 @@ test("sync declarations are optional, validated, immutable and dependency-aware"
   const { sync: _, ...legacy } = pagesManifest;
   assert.equal(parsePluginManifest(legacy).sync, undefined);
   assert.equal(parsePluginManifest(pagesManifest).sync?.collections[0]?.id, "documents");
+  const documents = pagesManifest.sync!.collections[0]!;
+  assert.throws(() => parsePluginSyncDeclaration({ ...pagesManifest.sync, collections: [{
+    ...documents, adapter: { ...documents.adapter, conflict: "overwrite-local" },
+  }] }), hasCode("sync.invalid"));
   const declaration = { protocol_version: 1 as const, collections: [
     { id: "documents", title: "文档", schema_version: 1, requires: ["attachments"] },
     { id: "attachments", title: "附件", schema_version: 1, requires: [] },

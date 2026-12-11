@@ -10,7 +10,7 @@ import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { driverConnector } from "./connector-control.js";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
-  FEED_PLUGIN_ID, feedSourceCatalog, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, integrationKeyOf, providerItemOf,
+  FEED_PLUGIN_ID, feedSourceCatalog, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, connectorSlotOf, integrationKeyOf, providerItemOf,
   type FeedApplication, type FeedSourceRecord, type FeedSourceSchedulerDispatch, type FeedSourceService, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
 import { listRegisterableFeeds, feedCategoryLabel } from "@molis-ai/molis-work-integration-catalog";
@@ -47,7 +47,7 @@ export function createLocalFeedSourceScheduler(db: SqliteDatabase, projectId: st
 
 // This fixture runs without a Plugin Runtime installation, but uses the same record key and connector owner's store as one.
 function accountTarget(source: FeedSourceRecord) {
-  const serviceId = integrationKeyOf(source);
+  const serviceId = connectorSlotOf(source);
   if (serviceId === null) throw pluginErrors.integration_unavailable(`来源 ${source.source_id} 没有可用的账号集成`);
   const scopeId = pluginBindingScope({ install_id: "feed-library-fixture", project_id: source.project_id, record_key: source.source_id });
   return { scopeId, pluginId: FEED_PLUGIN_ID, slotId: serviceId, serviceId };
@@ -103,12 +103,13 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
       if (!account) throw missingAccount();
       const config = source.sync_kind === "gmail" && typeof source.config.scope === "string" ? { scope: source.config.scope } : {};
       const resolvedRegistry = await registry;
-      const integration = await resolvedRegistry.bind(target.serviceId, "source", {
+      const integrationId = integrationKeyOf(source)!;
+      const integration = await resolvedRegistry.bind(integrationId, "source", {
         source_id: source.source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, config,
       });
       const connector = driverConnector(
         integration.connector_driver,
-        providerFactory ? undefined : control => sourceAccountClientFor(homeDirectory, resolvedRegistry, target.serviceId, account.connection_id, control),
+        providerFactory ? undefined : control => sourceAccountClientFor(homeDirectory, resolvedRegistry, integrationId, account.connection_id, control),
       );
       const connectionId = `source:${source.source_id}`;
       const sql = fromProjectConnection(feedDb);

@@ -15,6 +15,8 @@ export interface CodingRound {
   readonly continues?: { readonly line: string };
   /** The account of earlier rounds the round carried ahead of its request, who wrote it, and how many rounds it covers. */
   readonly digest?: { readonly account: string; readonly by: "model" | "records"; readonly rounds: number };
+  /** Original reply when the Host could not validate the title drafted during this round. */
+  readonly title_draft_reply?: string;
   /** Files and folders named with @ travelled after the request, as they were when sent. */
   readonly mentions?: { readonly files: number; readonly folders: number };
   /** A parallel-writers round: the split the person confirmed, one row per granted directory, in grant order. */
@@ -31,11 +33,16 @@ export function saveRound(storage: Storage, ref: AgentRunView["ref"], round: Cod
   storage.set(key(ref), JSON.stringify(round));
 }
 
-/** The run with its record attached, when Coding started it and kept one. */
+export function readRound(storage: Storage | undefined, ref: AgentRunView["ref"]): CodingRound | undefined {
+  const saved = storage?.get(key(ref));
+  if (saved) try { return JSON.parse(saved) as CodingRound; } catch { /* Unreadable record. */ }
+  return undefined;
+}
+
+/** The run with its Coding records attached. */
 export function withRound(context: Pick<PluginStartContext, "services">, run: AgentRunView): CodingRunView {
-  const saved = context.services?.storage?.get(key(run.ref));
-  if (!saved) return run;
-  try { return { ...run, round: JSON.parse(saved) as CodingRound }; } catch { return run; }
+  const round = readRound(context.services?.storage, run.ref);
+  return round ? { ...run, round } : run;
 }
 
 /** A run as any of Coding's readers holds it: the Host's view, or the page's copy of it. */

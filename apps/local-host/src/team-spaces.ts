@@ -85,7 +85,7 @@ export class TeamSeatUnconfirmed extends Error {
 }
 
 export async function readTeamStatus(lease: PersonalAccountLease, teamId: string): Promise<TeamSpaceStatus> {
-  const origin = cloudServiceEndpoint();
+  const origin = cloudServiceEndpoint()?.endpoint;
   if (!origin) throw new Error("SYNC_UNAVAILABLE");
   const signal = AbortSignal.any([lease.signal, AbortSignal.timeout(15_000)]);
   const response = await requestTeamJson(lease, signal, token => fetch(new URL("/v1/team/status", origin), {

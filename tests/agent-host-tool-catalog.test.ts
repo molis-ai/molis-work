@@ -81,7 +81,7 @@ test("the tools that work on the task board are marked once in the set: a round 
   const board = AGENT_TOOLS.filter(tool => tool.board).map(tool => tool.name).sort();
   // Opening, planning and revising the conversation board's cells, reading or reporting a step, waiting on one, and handing work out, to a child role (dispatch-subagent) or to a separate work (delegate-work).
   assert.deepEqual(board, ["await-subagents", "board-open", "board-plan", "board-read", "board-report", "board-revise", "board-wait", "check-delegated-work", "delegate-work", "dispatch-subagent",
-    "follow-up-delegated-work", "steer-subagent", "stop-delegated-work"]);
+    "follow-up-delegated-work", "steer-subagent", "step-progress", "stop-delegated-work"]);
   for (const name of board) assert.equal(worksOnBoard([name]), true, name);
   assert.equal(worksOnBoard(["read-file", "find-capabilities", "ask-user", "session-send"]), false, "no board tool, no board text");
   assert.equal(worksOnBoard([]), false);

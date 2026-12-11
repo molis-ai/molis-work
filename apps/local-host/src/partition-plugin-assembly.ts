@@ -1,3 +1,4 @@
+import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -470,7 +471,7 @@ export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: st
     applySqliteBaseline(writer, file, declaration);
     if (space !== null) bindDatabaseSpace(writer, space);
     writer.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
-    writer.exec("PRAGMA busy_timeout=1000");
+    writer.exec(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS}`);
     try {
       chmodSync(file, 0o600);
     } catch { /* Mode is best-effort on this volume. */ }

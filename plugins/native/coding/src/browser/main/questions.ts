@@ -149,7 +149,7 @@ function syncCard(_page: Page, form: HTMLElement, run: QuestionRun, question: Pe
     node.disabled = !canAnswer;
   });
   const note = form.querySelector("[data-ix-note]");
-  if (!canAnswer && note) note.textContent = question.unavailable_reason || uiText.text("coding.question.closed");
+  if (!canAnswer && note) note.textContent = question.unavailable_code ? uiText.text("common.agent.question." + question.unavailable_code) : question.unavailable_reason || uiText.text("coding.question.closed");
 }
 
 /**

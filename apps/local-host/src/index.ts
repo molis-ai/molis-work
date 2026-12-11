@@ -44,7 +44,7 @@ export { registerHostCode } from "./host-code-registration.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
 export { pluginReachesPersonalSpace } from "./personal-space.js";
-export { actionPermission, createHostPermissions, declaredPluginCapabilities, hasInheritablePredecessorGrants, hostEnabledPlugins, hostPermissionAnswers, inheritPredecessorGrants, recordInstallConsent, recordShippedEnabledConsentAtHome, servicePermission, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
+export { actionPermission, createHostPermissions, declaredPluginCapabilities, hasInheritablePredecessorGrants, hostEnabledPlugins, hostPermissionAnswers, inheritPredecessorGrants, recordInstallConsent, recordProjectEnabledConsentAtHome, servicePermission, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
 export { pluginPredecessorFor, type PluginPredecessorHandle, type PluginPredecessorOptions } from "./plugin-predecessor.js";
 export { hostBoardPermission } from "./board-permission.js";
 export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
@@ -92,7 +92,7 @@ export { syncOwnerConnection, withSyncOwnerConnections } from './sync-owner-conn
 export { pagedPartitionedReplica, withConflictPartition } from './sync-partition-pages.js';
 export { serveSpaceSync } from './space-sync-http.js';
 export { createPersonalSync } from './personal-sync.js';
-export {createPersonalPluginRegistrations} from './personal-plugin-sync.js';
+export {personalDocumentRegistrations} from './personal-plugin-sync.js';
 export {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
 export {createPersonalEnablementRegistration} from './personal-enablement-sync.js';
 export { discoverRuntimeSyncCollections } from './runtime-sync-discovery.js';
@@ -121,7 +121,7 @@ export { closeHomeEvaluation, evaluationForHome } from "./evaluation-host.js";
 export { ownerLabel } from "./web-project-deletion.js";
 export {
   BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS,
-  availableProjectPluginIds, catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
+  catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
 } from "./plugin-registry.js";
 export { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 export { exists } from "./file-reads.js";
@@ -135,7 +135,7 @@ export { readProjectReview, decideProjectReview } from "./project-review-command
 export { projectReviewPerson } from "./project-review-entry.js";
 
 export { createNotificationDelivery, declaredNotificationReceivers } from "./plugin-notification-delivery.js";
-export { HOST_ARTIFACT_PRODUCERS, artifactLinkKindKey, artifactTypeDeclarationKey, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, installedArtifacts, supervisedArtifacts, type ArtifactProducerSource, type CopyOutTypes, type InstalledArtifactView } from "./artifact-type-registry.js";
+export { HOST_ARTIFACT_PRODUCERS, artifactLinkKindKey, artifactTypeDeclarationKey, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, type ArtifactProducerSource, type CopyOutTypes } from "./artifact-type-registry.js";
 export { bindProjectArtifacts, projectArtifactDeclaration } from "./declared-types.js";
 export { heldInstalls, pluginHeldElsewhere, type HeldInstall, type InstallRef, type InstallScope } from "./plugin-holders.js";
 export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
@@ -302,7 +302,8 @@ export { openPartitionPluginLibrary, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAs
 export { PartitionPrivateStorage, readPartitionPrivateValues, type PartitionPrivateStorageOptions } from "./partition-private-storage.js";
 export { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
 export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type PartitionReminder } from "./partition-reminders.js";
-export { openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
+export { openHomePluginStore } from "./home-plugin-store.js";
+export { readHomePluginInstallations } from "./effective-plugin-manifests.js";
 export { announceConnectionChanged } from "./connection-change-events.js";
 export { builtinMarketDirectory, mergePluginDirectories, runningPluginDirectory, type DirectorySource } from "./plugin-directory.js";
 export { runningPluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
@@ -364,7 +365,7 @@ export { attachConversationFile, readConversationAttachment, holdsConversationAt
 export { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
 export { logMemoryLearning, prologueMemoryBackend } from "./memory/memory-host.js";
 export { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "./memory/memory-runtime-policy.js";
-export { forgetInstalledMemoryScene, memorySceneChoices, memorySceneTaxonomy, pluginMemoryScene, rememberInstalledMemoryScene, sceneAfterRestart, skillConsumerOf } from "./memory/memory-plugin-scene.js";
+export { memorySceneChoices, memorySceneTaxonomy, pluginMemoryScene, skillConsumerOf } from "./memory/memory-plugin-scene.js";
 export { memorySources, type MemorySourceOwner } from "./memory/memory-sources.js";
 export { memoryCaller } from "./memory/memory-effect.js";
 export { memoryInputSnapshots } from "./memory/memory-source-identity.js";
@@ -382,7 +383,6 @@ export { listVerifiableComputerApps, type DiscoveredComputerApp } from "./comput
 export { ComputerDriver, type DeskContext } from "./computer/computer-driver.js";
 export {
   createDesktopActionRiskAssessor,
-  parseDesktopActionRiskVerdict,
   preAssessDesktopAction,
   type DesktopActionRiskAssessor,
   type DesktopActionRiskInput,
@@ -455,7 +455,6 @@ export { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 export { readProjectGuidance, projectGuidanceActionProvider } from "./project-guidance-actions.js";
 export { entryUserAction } from "./entry-user-action.js";
 
-export { builtinSyncBindings } from "./builtin-sync.js";
 
 export { personalRuntimeSyncAuthority } from "./personal-runtime-sync-authority.js";
 export { bindPersonalSpaceAuthority, assertPersonalSpaceAuthority } from "./personal-space-authority.js";
@@ -464,7 +463,7 @@ export { createProjectChunkedContent } from "./project-chunked-content.js";
 
 // Trusted embedders compile declared baselines and bind their existing account/copy lease.
 export { bindPluginSyncProject, pluginSyncDatabaseDeclaration, pluginSyncNamespace, pluginSyncTriggers } from "./plugin-sync-database.js";
-export { attentionSyncBindings } from "./attention-sync.js";
+export { declaredActivationSync, declaredSyncBinding } from "./declared-plugin-sync.js";
 
 export type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -490,7 +489,7 @@ export { exportPluginData, pluginDataActionProvider, type PluginDataExportPorts 
 export { runtimeOverview, decideRuntimeRun, runtimeExpiredSeenRequest, runtimeRunDecisionRequest, type RuntimeOverview, type RuntimeOverviewPorts, type RunsClient } from "./runtime-overview.js";
 export { expiredOwnerKey, expiredSeen, markExpiredSeen, type ExpiredSeen } from "./runs-expired-seen.js";
 export { HostPresence, currentHostPresence, PRESENCE_HEARTBEAT_MS, PRESENCE_SLEEP_AFTER_MS, type RuntimeGap } from "./host-presence.js";
-export { attachHostPresence, homeHostUrl, HOST_CANDIDATE_PORTS, isLoopbackPortAvailable, readHostEndpoint, removeHostEndpoint, selectAvailableHostPort, SPARE_HOST_PORT_MAX, SPARE_HOST_PORT_MIN, writeHostEndpoint } from "./host-endpoint.js";
+export { attachHostPresence, homeHostUrl, HOST_CANDIDATE_PORTS, HOST_PORT_SPAN, isLoopbackPortAvailable, readHostEndpoint, removeHostEndpoint, selectAvailableHostPort, SPARE_HOST_PORT_MAX, SPARE_HOST_PORT_MIN, writeHostEndpoint } from "./host-endpoint.js";
 export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } from "./web-entry-actions.js";
 export { createHostObservation, observationPluginDataCleared, runtimeObservationCoverage, type HostObservation } from "./observation-host.js";
@@ -537,3 +536,5 @@ export {
   offersQuiet, readOfferRecord, setOffersQuiet,
   type AdoptedSkill, type Adoption, type AutomationCandidate, type AutomationFitPort, type AutomationScanPorts, type OfferRecord, type OfferedItem, type ScanServiceHints,
 } from "./automation-recommender/index.js";
+
+export { installedPluginDeclarations, effectivePluginManifests, onPluginChanged, watchPluginManifests, type PluginManifestView } from "./effective-plugin-manifests.js";

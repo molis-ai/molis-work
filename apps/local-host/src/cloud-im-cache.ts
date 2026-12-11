@@ -5,6 +5,9 @@ import {
   type PartitionLibrary,
 } from "@molis-ai/molis-work-storage";
 
+/** R8: default IM history page from the room messages protocol. Read one extra row to detect continuation. */
+export const IM_HISTORY_PAGE_SIZE = 50;
+
 export interface CloudRoom {
   id: string;
   projectId: string;
@@ -118,8 +121,8 @@ export class CloudImCache {
   }
   messages(room: string, thread: string, before: number) {
     return this.db
-      .prepare("SELECT data FROM cloud_im_messages WHERE room=? AND thread=? AND seq<? ORDER BY seq DESC LIMIT 51")
-      .all(room, thread, before)
+      .prepare("SELECT data FROM cloud_im_messages WHERE room=? AND thread=? AND seq<? ORDER BY seq DESC LIMIT ?")
+      .all(room, thread, before, IM_HISTORY_PAGE_SIZE + 1)
       .map((row) => JSON.parse(String(row.data)) as CloudMessage);
   }
   message(room: string, id: string) {

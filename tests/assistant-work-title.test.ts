@@ -32,6 +32,8 @@ test("A3: the title comes from the structured title field, whole, with no line o
 test("A3: an answer that is not the asked-for structure is kept as the title and marked, not discarded", async () => {
   const prose = "Here is a title for it:\n加法函数";
   assert.deepEqual(await titler({ value: `  ${prose}\n`, kept: "structure_invalid" }).title(), { title: prose, kept: "structure_invalid" });
+  const example = 'An example only:\n```json\n{"title":"quoted"}\n```';
+  assert.deepEqual(await titler({ value: example, kept: "structure_invalid" }).title(), { title: example, kept: "structure_invalid" });
   assert.deepEqual(await titler({ value: "加法函", kept: "truncated" }).title(), { title: "加法函", kept: "truncated" });
   assert.equal(await titler({ value: JSON.stringify({ title: "  " }), structured: { title: "  " } }).title(), null, "an empty title names nothing");
   assert.equal(await hostWorkTitler("", () => undefined)("写一个加法函数", { signal: new AbortController().signal }), null, "no text model");

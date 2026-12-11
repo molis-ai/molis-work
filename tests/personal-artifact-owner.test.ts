@@ -102,6 +102,7 @@ test("the team-shared rule is unchanged: a shared 成果 stays with the actor th
 const importPorts = (artifacts: ArtifactsModule | ProjectVersionStores["artifacts"], actorId: string, content: () => string) => ({
   projectId: "p", actorId, ownerActorId: person, routePrefix: "/projects/p", artifacts: artifacts as ArtifactsModule,
   readHtml: () => ({ title: "", content: "" }),
+  externalSources: ["notion"],
   readExternal: async () => ({ source: "notion" as const, source_id: "notion-page-1", source_url: "https://notion.so/x", title: "Roadmap", content: content(), format: "markdown" as const, warnings: [], connection_id: "c1" }) });
 
 test("a document a workflow imported can be re-imported by the person after the source changed, and the other way round", async () => {

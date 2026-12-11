@@ -10,7 +10,7 @@ import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
 import type { InboxPagesGeneration, InboxPagesInputSnapshot, InboxPagesDocument } from "./pages-shapes.js";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createInboxActionHandlers, readInboxStageSubjects, type InboxActionEntry } from "./actions.js";
-import { createInboxContentHandlers, type InboxContentPorts, type InboxBriefs, type InboxItemBrief } from "./content-actions.js";
+import { createInboxContentHandlers, type InboxContentPorts, type InboxBriefs, type InboxSourceBrief, type InboxItemBrief } from "./content-actions.js";
 import { inboxOrigin } from "./projection.js";
 import { INBOX_PAGE_SIZE } from "./pagination.js";
 import { createInboxPresentationHandlers } from "./presentation.js";
@@ -167,11 +167,11 @@ export function createInboxPlugin(): PluginDefinition {
         });
       } });
     const briefs = async (_caller: ActionCallContext, ids: { item_ids: readonly string[]; source_ids: readonly string[] }): Promise<InboxBriefs> => {
-      const items = new Map<string, InboxItemBrief>(), sources = new Map<string, { source_id: string; name: string }>();
+      const items = new Map<string, InboxItemBrief>(), sources = new Map<string, InboxSourceBrief>();
       for (const [kind, all] of [["item_ids", ids.item_ids], ["source_ids", ids.source_ids]] as const) {
         for (let from = 0; from < all.length; from += BRIEF_BATCH) {
           // Without Feed installed the entries are still Inbox's to list; they just carry no names.
-          const read = await ask<{ items: InboxItemBrief[]; sources: Array<{ source_id: string; name: string }> }>(FEED.briefs, { [kind]: all.slice(from, from + BRIEF_BATCH) })
+          const read = await ask<{ items: InboxItemBrief[]; sources: InboxSourceBrief[] }>(FEED.briefs, { [kind]: all.slice(from, from + BRIEF_BATCH) })
             .catch(error => { if (feedMissing(error)) return { items: [], sources: [] }; throw error; });
           for (const item of read.items) items.set(item.item_id, item);
           for (const source of read.sources) sources.set(source.source_id, source);

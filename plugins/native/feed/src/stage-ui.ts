@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
@@ -47,7 +47,7 @@ function buildFeedModel(
     rule_authoring_here: view.data.rule_authoring_here,
     facets: view.data.snapshot.facets,
     page: { next_cursor: view.data.snapshot.next_cursor },
-    entries: feedEntries(view, text.readText),
+    entries: feedEntries(view, sources),
     sources,
     source_catalog: (view.data.source_catalog ?? []).map((source) => ({
       id: source.id,
@@ -58,7 +58,8 @@ function buildFeedModel(
     connector_auth: {
       github: view.data.connector_auth?.github ?? { bound: false },
       gmail: view.data.connector_auth?.gmail ?? { bound: false },
-      ...(view.data.connector_auth?.others?.length ? { others: view.data.connector_auth.others } : {}),
+      others: view.data.connector_auth?.others?.map(({ service_id, label_ref, bound }) => ({ service_id, title: say.text(label_ref), bound }))
+        .sort((a, b) => a.title.localeCompare(b.title)),
     },
     out_rules: (view.data.snapshot.out_rules ?? []).map((rule) => ({
       admission: rule.admission,
@@ -75,7 +76,8 @@ function buildFeedModel(
   };
 }
 
-function feedEntries(view: FeedStageView, _L: FeedText["readText"]): FeedUiEntry[] {
+function feedEntries(view: FeedStageView, sources: readonly FeedUiSource[]): FeedUiEntry[] {
+  const providers = new Map(sources.map(source => [source.source_id, source.ui_kind]));
   return [
     ...view.data.snapshot.items.map((item): FeedUiEntry => ({
       entry_id: item.item_id,
@@ -83,7 +85,7 @@ function feedEntries(view: FeedStageView, _L: FeedText["readText"]): FeedUiEntry
       inbox_entry: null,
       item: itemModel({ ...item, item_type: "feed" }),
       preset: "feed",
-      provider: provider(item),
+      provider: (item.source_id && providers.get(item.source_id)) || "other",
       kind_label: "Feed",
       source_label: item.source_label || item.source_kind,
       disposition: item.disposition === "inbox" ? "feed" : item.disposition,
@@ -210,12 +212,4 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
 
 function sourceStatusLabel(status: FeedSourceRecord["status"], _L: FeedText["readText"]): string {
   return ({ active: uiText.text("feed.stage-ui.connected"), paused: uiText.text("feed.stage-ui.paused"), error: uiText.text("feed.stage-ui.needs-attention"), disconnected: uiText.text("feed.stage-ui.disconnected") } as const)[status];
-}
-
-function provider(item: FeedItemRecord): FeedUiEntry["provider"] {
-  const value = `${item.source_kind} ${item.kind} ${item.source_label}`.toLowerCase();
-  if (value.includes("github")) return "github";
-  if (value.includes("gmail") || value.includes("mail")) return "gmail";
-  if (value.includes("rss") || value.includes("atom") || value.includes("feed")) return "rss";
-  return "other";
 }

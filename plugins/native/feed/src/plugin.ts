@@ -136,6 +136,7 @@ export function createFeedPlugin(): PluginDefinition {
     const sourcePull = services?.sourcePull, forget = sourcePull?.forget;
     // An account source is read with the account the person bound to it: both services come with the two optional permissions (`connections:use`, `sources:pull_connector`).
     const connections = services?.connections, connector = sourcePull?.connector, signals = new SignalsModule(ports.sql);
+    const sourceCategories = async () => new Map((await connector?.catalog() ?? []).map(entry => [entry.service_id, entry.category] as const));
     // The platform's evidence ledger, with this partition and installation stamped by the Host: no body is written before it has been told.
     const evidence = services?.evidence;
     const holdBodies = async (sourceId: string, contentRefs: readonly string[]): Promise<void> => {
@@ -209,7 +210,7 @@ export function createFeedPlugin(): PluginDefinition {
     const presentationRecords = feedPresentationRecords(ports.sql);
     const bindings: ActionHandlerBinding[] = [
       ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
-      ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined),
+      ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined, sourceCategories),
       ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("连接状态"), linkedContext,
         stage: { sourceCatalog: vocabulary ? () => feedSourceCatalog(vocabulary) : noVocabulary, recommendations: sceneRuntime.selection.recommendations,
           sourcePresentations: async sources => Object.fromEntries(await Promise.all(sources.flatMap(source => {
@@ -228,12 +229,13 @@ export function createFeedPlugin(): PluginDefinition {
       ...createFeedInboxHandlers(feed, projectId, {
         hydrate,
         authorize: authorizeRuntimeSource(connections),
-        briefs: ({ item_ids, source_ids }) => {
-          const itemMap = item_ids.length ? presentationRecords.briefItems(item_ids) : new Map();
-          const sourceMap = source_ids.length ? presentationRecords.briefSources(source_ids) : new Map();
+        briefs: async ({ item_ids, source_ids }) => {
+          const categories = await sourceCategories();
+          const items = presentationRecords.briefItems(item_ids, categories);
+          const sources = presentationRecords.briefSources(source_ids, categories);
           return {
-            items: item_ids.flatMap(id => { const row = itemMap.get(id); return row ? [row] : []; }),
-            sources: source_ids.flatMap(id => { const row = sourceMap.get(id); return row ? [row] : []; }),
+            items: item_ids.flatMap(id => { const row = items.get(id); return row ? [row] : []; }),
+            sources: source_ids.flatMap(id => { const row = sources.get(id); return row ? [row] : []; }),
           };
         },
         readContentItem: itemId => feedItemRecord(presentationRecords.contentItem(projectId, itemId)),

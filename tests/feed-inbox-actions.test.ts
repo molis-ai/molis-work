@@ -142,7 +142,7 @@ test("RAC-515: briefs give the names an entry is shown under, skip what is not t
     assert.equal(out.items[0]?.title, item.title);
     assert.equal(out.items[0]?.summary, "one line");
     assert.equal("body" in out.items[0]!, false);
-    assert.deepEqual(out.sources, [{ source_id: SOURCE_ID, name: "Reading list" }]);
+    assert.deepEqual(out.sources, [{ source_id: SOURCE_ID, name: "Reading list", category: "personal" }]);
     assert.deepEqual(await handlers(feed).briefs({}), { items: [], sources: [] });
   });
 });

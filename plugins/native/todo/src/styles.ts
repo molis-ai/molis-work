@@ -184,9 +184,8 @@ export const TODO_STYLES = `
   /* Tags: each kind of thing has its own wash from the palette, so kinds read apart at a glance. */
   .todo-tag { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 7px; border-radius: var(--r-tag, 6px); background: var(--control-fill); color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
   .todo-tag:empty { display: none; }
-  .todo-tag[data-kind="inbox"], .todo-tag[data-kind="lingguang"] { background: var(--hue-indigo-soft); color: var(--hue-indigo); }
-  .todo-tag[data-kind="assistant"] { background: var(--accent-soft); color: var(--accent-strong, var(--accent)); }
-  .todo-tag[data-kind="material"], .todo-tag[data-kind="onboarding"] { background: var(--hue-steel-soft); color: var(--hue-steel); }
+  .todo-tag[data-kind="source"] { background: var(--hue-indigo-soft); color: var(--hue-indigo); }
+  .todo-tag[data-kind="material"] { background: var(--hue-steel-soft); color: var(--hue-steel); }
   .todo-tag[data-kind="draft"] { background: var(--hue-purple-soft); color: var(--hue-purple); }
   .todo-tag[data-kind="blocked_by"] { background: var(--hue-cyan-soft); color: var(--hue-cyan); }
   .todo-tag[data-kind="blocks"] { background: var(--amber-soft); color: var(--amber); }

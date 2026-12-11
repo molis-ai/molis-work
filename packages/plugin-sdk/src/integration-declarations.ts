@@ -2,6 +2,7 @@ import { isRecord } from "./json-value.js";
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   CONNECTION_SERVICE_CATEGORIES,
+  CONNECTOR_DISPLAY_GROUPS,
   connectorRequestServiceFrom,
   INTEGRATION_KINDS,
   type ConnectorRequestCredential,
@@ -19,7 +20,7 @@ import { draftTextOwner } from "./ui/text-owner.js";
 const SERVICE_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 const INTEGRATION_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 const DOCUMENT_SOURCE = /^[a-z][a-z0-9-]{0,63}$/u;
-const GROUPS = new Set(["mail", "files", "chat", "code", "work", "design", "crm", "social", "search"]);
+const GROUPS = new Set<string>(CONNECTOR_DISPLAY_GROUPS.flatMap(group => [...group.directory]));
 const AUTH_KINDS = new Set(["oauth", "feishu", "token", "none"]);
 const METHOD_KINDS = new Set(["oauth", "cli", "token", "mcp"]);
 const FULFILLMENTS = new Set(["live", "unfulfilled"]);

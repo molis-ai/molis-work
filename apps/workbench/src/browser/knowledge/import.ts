@@ -1,5 +1,5 @@
 import { isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
-import type { ArtifactImportResult as Imported } from "@molis-ai/molis-work-module-artifacts";
+import type { ArtifactImportResult as Imported, ArtifactDocumentSourceOffer } from "@molis-ai/molis-work-module-artifacts";
 import type { DropMark } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { el, request } from "./common.js";
 
@@ -12,7 +12,7 @@ const textFile = (name: string) => { const type = materialTypeOf(name); return t
 /** Files the Host recognizes while the import waits (a scanned PDF too), which take seconds to minutes. */
 const slowFile = (name: string) => { const type = materialTypeOf(name); return type === "pdf" || type === "image"; };
 interface Picked { file: File; path: string }
-interface ImportSources { offered: Array<{ source: string; service_id: string; title: string }>; connections: Array<{ connection_id: string; service_id: string; display_name: string; state: string }> }
+interface ImportSources { offered: ArtifactDocumentSourceOffer[]; connections: Array<{ connection_id: string; service_id: string; display_name: string; state: string }> }
 
 /** A folder's files keep their path inside it; hidden files and the folders never walked for material (`isSkippedFolder`) are left out. */
 const wanted = (path: string) => !path.split("/").some((segment, index, all) => index < all.length - 1 ? isSkippedFolder(segment) : segment.startsWith("."));
@@ -108,7 +108,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   let picked: Picked[] = [];
 
   let active: ImportBatch | null = null;
-  let sources: ImportSources | null = null;
+  let pendingSources: Promise<ImportSources> | undefined;
   let connected = false;
   const kind = () => (dialog.querySelector<HTMLInputElement>("input[name=kind]:checked")?.value ?? "files");
   const controls = () => {
@@ -150,14 +150,30 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     const online = kind() === "online";
     $("[data-knowledge-import-local]").hidden = online;
     $("[data-knowledge-import-online]").hidden = !online;
-    if (online) { if (!active) status.textContent = ""; await connections(); } else if (!active) drawPicked();
+    if (online) { if (!active) status.textContent = ""; await connections(true); } else if (!active) drawPicked();
   };
-  async function connections() {
+  async function connections(refresh = false) {
     const note = $("[data-knowledge-import-connection-note]");
-    try { sources ??= await request()<ImportSources>(base + "/import/sources"); }
-    catch (error) { note.textContent = request().text(error, uiText.text("workbench.import.connection-state-cannot-be-loaded")); return; }
     const picker = $<HTMLSelectElement>("[data-knowledge-import-source]");
-    if (!picker.options.length) picker.append(...sources.offered.map(offer => new Option(offer.title, offer.source)));
+    const pending = refresh || !pendingSources ? request()<ImportSources>(base + "/import/sources") : pendingSources;
+    pendingSources = pending;
+    connected = false;
+    controls();
+    let sources: ImportSources;
+    try { sources = await pending; }
+    catch (error) {
+      if (pending === pendingSources) {
+        pendingSources = undefined;
+        note.textContent = request().text(error, uiText.text("workbench.import.connection-state-cannot-be-loaded"));
+      }
+      return;
+    }
+    if (pending !== pendingSources) return;
+    if (refresh) {
+      const selected = picker.value;
+      picker.replaceChildren(...sources.offered.map(offer => new Option(globalThis.say.text(offer.label_ref), offer.source)));
+      if (sources.offered.some(offer => offer.source === selected)) picker.value = selected;
+    }
     const service = sources.offered.find(offer => offer.source === picker.value)?.service_id;
     const rows = sources.connections.filter(row => row.service_id === service && row.state === "connected");
     const select = $<HTMLSelectElement>("[data-knowledge-import-connection]");

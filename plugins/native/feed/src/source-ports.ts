@@ -62,9 +62,7 @@ export interface UpdateFeedSourceInput {
 }
 
 /**
- * The services an account source can be added for: each is a `per_record` slot of Feed's Manifest, pulled through the Home's source
- * integration of that service. GitHub and Gmail are their own sync kinds; every other one is a `connector` source of that service
- * (BL-917). A service the Home has no source integration for is refused when it is pulled.
+ * C-02 / S-97: these concrete per-record Manifest slots authorize account reads. Public source discovery uses the Home catalog.
  */
 export const FEED_ACCOUNT_SERVICES: readonly string[] = [
   "github", "gmail", "google-calendar", "google-drive", "outlook", "onedrive", "sharepoint", "teams",

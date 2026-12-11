@@ -229,7 +229,6 @@
     "todo.skill.todo-organize.when-not-to-use": "既存のToDoを進めたり下書きを作ったりする場合（「ToDoを進める」を使用）や、1件の追加・一覧確認・状態変更だけの場合は使いません。",
     "todo.skill.todo-organize.when-to-use": "手元の資料からToDoを整理したいとき、最近届いた資料に見落としがないか調べたいとき、メールが既存の予定にどう影響するか確認したいとき。",
     "todo.source.assistant": "アシスタント",
-    "todo.source.lingguang": "ひらめき",
     "todo.source.manual": "手動",
     "todo.source.material": "資料",
     "todo.source.onboarding": "使い始め",

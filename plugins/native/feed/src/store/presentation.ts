@@ -1,10 +1,13 @@
+import { categoryForSource, type ServiceCategoryMap } from "../integration-key.js";
+import type { ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { SourceSyncKind } from "../contract/sources.js";
 import { feedErrors, type FeedItemRecord, type FeedMaterialRecord } from "../contract/feed.js";
 import { mapFeedItem, mapFeedMaterial, type Row } from "./items/rows.js";
 import type { FeedSql } from "./sql.js";
 
 type ItemMetadata = Pick<FeedItemRecord, "item_id" | "source_id" | "title" | "source_label" | "read_at" | "revision" | "updated_at">;
-export type FeedItemBriefRow = { item_id: string; title: string; source_label: string | null; source_kind: string | null; summary: string; disposition: string };
-export type FeedSourceBriefRow = { source_id: string; name: string };
+export type FeedItemBriefRow = { category: ConnectionServiceCategory; item_id: string; title: string; source_label: string | null; source_kind: string | null; summary: string; disposition: string };
+export type FeedSourceBriefRow = { source_id: string; name: string; category: ConnectionServiceCategory };
 
 const SQL_CHUNK = 200;
 
@@ -25,17 +28,17 @@ export function feedPresentationRecords(sql: FeedSql) {
     },
     recent: (limit: number) => sql.all(`SELECT item_id FROM feed_items WHERE disposition != 'archived'
       ORDER BY updated_at DESC, item_id LIMIT ?`, limit) as Pick<ItemMetadata, "item_id">[],
-    briefItems: (ids: readonly string[]) => {
+    briefItems: (ids: readonly string[], categories: ServiceCategoryMap) => {
       const result = new Map<string, FeedItemBriefRow>();
       const unique = [...new Set(ids)];
       for (let i = 0; i < unique.length; i += SQL_CHUNK) {
         const chunk = unique.slice(i, i + SQL_CHUNK);
-        const rows = sql.all(`SELECT item_id, title, source_label, source_kind, summary, disposition
-          FROM feed_items WHERE item_id IN (${chunk.map(() => "?").join(", ")})`, ...chunk) as Row[];
+        const rows = sql.all(`SELECT i.item_id, i.title, i.source_label, i.source_kind, i.summary, i.disposition, s.sync_kind, s.kind
+          FROM feed_items i LEFT JOIN feed_sources s ON s.source_id = i.source_id WHERE i.item_id IN (${chunk.map(() => "?").join(", ")})`, ...chunk) as Row[];
         for (const row of rows) {
           const itemId = String(row.item_id ?? "");
           result.set(itemId, {
-            item_id: itemId,
+            item_id: itemId, category: categoryForSource(categories, row.sync_kind == null ? undefined : { kind: String(row.kind), sync_kind: row.sync_kind as SourceSyncKind }),
             title: row.title == null ? "" : String(row.title),
             source_label: row.source_label == null ? null : String(row.source_label),
             source_kind: row.source_kind == null ? null : String(row.source_kind),
@@ -46,16 +49,16 @@ export function feedPresentationRecords(sql: FeedSql) {
       }
       return result;
     },
-    briefSources: (ids: readonly string[]) => {
+    briefSources: (ids: readonly string[], categories: ServiceCategoryMap) => {
       const result = new Map<string, FeedSourceBriefRow>();
       const unique = [...new Set(ids)];
       for (let i = 0; i < unique.length; i += SQL_CHUNK) {
         const chunk = unique.slice(i, i + SQL_CHUNK);
-        const rows = sql.all(`SELECT source_id, name FROM feed_sources
+        const rows = sql.all(`SELECT source_id, name, kind, sync_kind FROM feed_sources
           WHERE source_id IN (${chunk.map(() => "?").join(", ")})`, ...chunk) as Row[];
         for (const row of rows) {
           const sourceId = String(row.source_id ?? "");
-          result.set(sourceId, { source_id: sourceId, name: row.name == null ? "" : String(row.name) });
+          result.set(sourceId, { source_id: sourceId, category: categoryForSource(categories, { kind: String(row.kind), sync_kind: row.sync_kind as SourceSyncKind }), name: row.name == null ? "" : String(row.name) });
         }
       }
       return result;

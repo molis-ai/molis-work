@@ -2680,6 +2680,7 @@
     "workbench.connection-service.model-api.token": "模型 API Key",
     "workbench.connection.could-not-connect-terminal": "无法连接终端",
     "workbench.connection.terminal-connection-dropped": "终端连接已断开",
+    "workbench.connection.terminal-message-too-large": "终端无法接收超过 {max_bytes} 字节的单条消息。",
     "workbench.connector-cli.app-client-id": "应用 Client ID",
     "workbench.connector-cli.app-client-secret": "应用 Client Secret",
     "workbench.connector-cli.feishu": "请先用 lark-cli config init 配置飞书应用；应用所属地区必须匹配。",

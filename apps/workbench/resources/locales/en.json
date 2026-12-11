@@ -2846,6 +2846,7 @@
     "workbench.connection-service.model-api.token": "Model API key",
     "workbench.connection.could-not-connect-terminal": "Could not connect to the terminal",
     "workbench.connection.terminal-connection-dropped": "Terminal connection dropped",
+    "workbench.connection.terminal-message-too-large": "The terminal could not accept a message larger than {max_bytes} bytes.",
     "workbench.connector-cli.app-client-id": "App Client ID",
     "workbench.connector-cli.app-client-secret": "App Client Secret",
     "workbench.connector-cli.feishu": "Run lark-cli config init to configure the Feishu app first. Its region must match.",

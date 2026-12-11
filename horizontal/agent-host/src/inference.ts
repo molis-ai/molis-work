@@ -1,10 +1,11 @@
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { listBuiltInProtocols, type ExactRef, type ModelEvent, type StructuredRequest, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
+import { listBuiltInProtocols, type ExactRef, type ModelEvent, type StructuredRequest, type TerminalRunState, type ToolSpec, type UsageReceipt } from "@prologue/sdk";
 
 export { decodeJsonOutput as decodePrologueJsonOutput, checkLocalStructure as checkPrologueLocalStructure } from "@prologue/sdk";
 
 export type PrologueUsageReceipt = UsageReceipt;
 export type PrologueStructuredRequest = StructuredRequest;
+export type PrologueOutputTool = ToolSpec;
 export type PrologueRunRef = ExactRef<"run">;
 export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
   | Extract<ModelEvent, { type: "text-delta" | "model-reported" | "usage-recorded" }>;
@@ -22,6 +23,8 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   protocol: string; endpoint: string; model: string; prompt: string;
   system?: string;
   structured?: PrologueStructuredRequest;
+  /** A one-shot submission tool with checked arguments. It is declared, never executed. */
+  output_tool?: PrologueOutputTool;
   text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Original images selected by the trusted Host; never roots supplied by a model or serialized action. */
   images?: readonly PrologueInputImage[];

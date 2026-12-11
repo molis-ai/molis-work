@@ -499,7 +499,7 @@ export class BrowserPage {
   /** The page's selected text, for the person's own clipboard. */
   async selectedText(): Promise<string> {
     const value = await this.evaluate("String(getSelection?.() ?? '')");
-    return typeof value === "string" ? value.slice(0, 200_000) : "";
+    return typeof value === "string" ? value : "";
   }
 
   async answerDialog(id: string, accept: boolean, promptText?: string): Promise<void> {

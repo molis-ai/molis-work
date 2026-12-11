@@ -56,6 +56,8 @@
 | **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | `mutationKeys <= 4096` 幂等环表 + `O_NOFOLLOW`/令牌长/DNS 64 KiB | 宿主有界环表与安全解析护栏 |
 | **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts` | 64 MiB 磁盘容量 + 90 天滚动清理（无每日条数顶） | 共享观测库磁盘防爆 |
 | **`L5-16`** | `apps/local-host/src/native-plugin-http.ts` 及同步 JSON 路由 | 本地同步缓冲 JSON 请求体 256 KiB | 宿主派发前整包缓冲内存护栏 |
+| **`L5-16`（同类：本机 WebSocket 整包缓冲）** | `apps/local-host/src/pty-socket.ts`、`packages/contracts/src/platform/ui.ts`（`PTY_MESSAGE_MAX_BYTES`）、`apps/workbench/src/terminal/message.ts` | 终端 WebSocket 单条 JSON 消息 1,048,576 字节（含消息封装） | 宿主在解析前整包缓冲内存有界。工作台按顺序分发长粘贴，粘贴总长无此限制。超过单条缓冲容量时拒绝该消息，以关闭码 1009 告知工作台并显示字节上限。 |
+| **[`S-prompt-commands`](security-invariants/S-prompt-commands.md)** | `packages/contracts/src/services/prompt-commands.ts`（`PROMPT_COMMAND_LIMITS.bytes`）、`packages/plugin-sdk/src/prompt-commands.ts` | 单个命令文件正文 65,536 字节（64 KiB） | 命令文件整份读取为提示数据，保护读取和缓冲边界。超出的文件列为 `unreadable: "too-large"`，不读正文。 |
 | **`L5-16`（同类：外部会话文件缓冲）** | `packages/contracts/src/services/sessions.ts`（`EXTERNAL_SESSION_FILE_MAX_BYTES`）、`horizontal/sessions/src/adapters/shared.ts`、`gemini-cli.ts` | 外部会话单个文件 64 MiB | 外部会话历史按文件缓冲后解析，限制单次读取的内存占用。超出以 `sessions.file_too_large` 说明原因；JSONL 只返回上限内读到的完整条目，整文件 JSON 无法部分解析。 |
 | **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/plugin-vcs-service.ts`（`VCS_OUTPUT_LIMIT`） | 插件发起的 `git`/`gh` 一次运行的标准输出与错误合计 8 MiB | 子进程输出整块缓冲在宿主内存里再交回插件；超出即停进程并抛 `vcs.output_too_large`，从不截断。调用方可按次给更大的 `output_limit`；无墙钟，只随调用方取消停止 |
 | **`L5-16`（同类：宿主整块缓冲）+ `C-04`** | `apps/local-host/src/material-web.ts`（`MATERIAL_PAGE_LIMITS`） | 读一页网页：正文（传输与解压后）4 MiB、重定向 5 跳 | 正文整块缓冲在宿主内存里再交给提取，传输与解压字节都有界（同防压缩炸弹）；超出抛 `material.too_large`，从不截断。跳数挡重定向环，每一跳仍按 `C-04`/`S-44` 重查地址。无墙钟，只随调用方取消停止 |

@@ -380,3 +380,13 @@ test("ONB-41, C9: the model-failure classifier covers all six recoverable classe
   assert.equal(classifyContextModelFailure(Object.assign(new Error("x"), { code: "onboarding.context.notes_not_shorter" })), "context_limit");
   assert.equal(classifyContextModelFailure(new Error("something else")), "unknown");
 });
+
+test("decision 90: the onboarding classifier uses structured failures before provider wording", () => {
+  assert.equal(classifyContextModelFailure({ status: 429, message: "This API key has sent too many requests" }), "rate_limit");
+  assert.equal(classifyContextModelFailure({ statusCode: 402, message: "Authentication is required to check billing" }), "rate_limit");
+  assert.equal(classifyContextModelFailure({ code: "agent.inference.empty", get message() { return assert.fail("a code is already available"); } }), "invalid_output");
+  assert.equal(classifyContextModelFailure({ code: "ECONNRESET", message: "The last request said invalid API key" }), "connection");
+  assert.equal(classifyContextModelFailure({ name: "AbortError", message: "Quota lookup interrupted" }), "timeout");
+  assert.equal(classifyContextModelFailure({ status: 503, message: "The last request said invalid API key" }), "unknown");
+  assert.equal(classifyContextModelFailure(new Error("The server replied: invalid API key")), "auth");
+});

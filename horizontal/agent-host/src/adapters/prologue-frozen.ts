@@ -1,4 +1,4 @@
-import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
+import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
@@ -36,6 +36,12 @@ export function effectiveContextWindow(
  */
 export function windowOutputCeiling(contextTokens: number | undefined): number {
   return Math.max(1_024, Math.floor((contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS) / 2));
+}
+
+/** Estimate whether the input and reserved output fit the selected model's window. */
+export function fitsModelInput(contextTokens: number | undefined, outputTokens: number, messages: readonly string[]): boolean {
+  const counter = createConservativeCounter();
+  return messages.reduce((tokens, text) => tokens + counter.count(text).tokens, outputTokens) < (contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS);
 }
 
 export function effectiveCompactionAboveTokens(

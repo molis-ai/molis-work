@@ -2,6 +2,7 @@ import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-wo
 import type { AutomationEvidence, AutomationGap, AutomationHint } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { PluginServiceProjectHints } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { evidenceKey } from "./fit.js";
 
 export interface ScanDirectory { readonly id: string; readonly title: string }
@@ -14,7 +15,8 @@ const MAX_EVIDENCE = 80;
 const MAX_BYTES = 512 * 1024;
 
 type Entry = Extract<WorkspaceFileResult, { outcome: "directory" }>["entries"][number];
-const manifests = new Set(["package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod", ".mcp.json", "AGENTS.md", "CLAUDE.md"]);
+const instructionFiles = new Set(["AGENTS.md", "CLAUDE.md"]);
+const manifests = new Set(["package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod", ".mcp.json", ...instructionFiles]);
 const GIT_CONFIG = [".git", "config"] as const;
 const configured = new Set(["settings.json", "settings.local.json", "hooks.json", "commands.json", "mcp.json", "skills.json"]);
 const dotDirectories = [".claude", ".molis", ".github"];
@@ -30,7 +32,7 @@ const rootEvidence = new Set([...manifests, "Cargo.lock", "pnpm-lock.yaml", "pac
   ".gitlab-ci.yml", "test", "tests", "__tests__", "spec"]);
 const rootToolConfig = /^(?:(?:jest|vitest|playwright|pytest)\.config\.|eslint\.config\.|\.eslintrc|biome\.json|\.prettierrc|tsconfig\.json)/;
 
-/** Whether an entry is project evidence. Only its path leaves (and a manifest's declared dependency names); its text, scripts and env never do. */
+/** Whether an entry's path is project evidence. File contents for fit are collected separately. */
 function isEvidence(entry: Entry, text: string | undefined): boolean {
   const { name, path } = entry;
   if (path[0] === ".claude" || path[0] === ".molis") {
@@ -123,18 +125,16 @@ function hintsOf(entry: Entry, text: string | undefined, { npm, python }: Depend
 }
 
 /** Match an existing declaration by stable name. Keep only bounded tokens, never raw configuration or a token value. */
-function configNames(entry: Entry, text: string | undefined, json: ReturnType<typeof jsonRecord>, add: (id: string) => void) {
+function configNames(entry: Entry, json: ReturnType<typeof jsonRecord>, add: (id: string) => void) {
   if (entry.path.length === 3 && declaredDirectories.has(entry.path[1]!)
     && (entry.kind === "directory" || entry.kind === "file" && entry.name.endsWith(".md"))) add(entry.name.replace(/\.md$/, ""));
-  if (text === undefined) return;
+  if (!json) return;
   const name = entry.name;
   if (name === ".mcp.json" || name === "mcp.json") {
-    const servers = json?.mcpServers;
+    const servers = json.mcpServers;
     if (isRecord(servers)) Object.keys(servers).forEach(add);
-  } else if (name === "AGENTS.md" || name === "CLAUDE.md") {
-    for (const token of text.matchAll(/[a-z][a-z0-9_.-]{1,119}/gi)) add(token[0]);
   } else if (entry.path.length === 2 && configured.has(name)) {
-    for (const [key, value] of Object.entries(json ?? {})) {
+    for (const [key, value] of Object.entries(json)) {
       if (!declaredDirectories.has(key) && key !== "enabledSkills" && key !== "mcpServers") continue;
       if (isRecord(value)) Object.keys(value).forEach(add);
       if (Array.isArray(value)) for (const id of value) if (typeof id === "string") add(id);
@@ -147,6 +147,7 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
   const evidence: AutomationEvidence[] = [], gaps: AutomationGap[] = [], existing = new Set<string>();
   /** What each manifest declares, by `evidenceKey`: for the text model only, never in a report. */
   const dependencies = new Map<string, readonly string[]>();
+  const projectDocuments = new Map<string, string>();
   let bytes = 0, textReads = 0, directoryReads = 0, budget = directories.length > MAX_WORKSPACES;
   if (!directories.length) gaps.push({ code: "no-workspace" });
   const add = (id: string) => { if (existing.size < 4096 && /^[a-z][a-z0-9_.-]{1,119}$/i.test(id)) existing.add(id.toLowerCase()); };
@@ -186,7 +187,7 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
       text = undefined;
       fingerprint = undefined;
     }
-    configNames(entry, text, json, add);
+    configNames(entry, json, add);
     const declared = dependenciesOf(entry, text, json), hints = hintsOf(entry, text, declared, services);
     if (!(entry.path[0] !== GIT_CONFIG[0] && isEvidence(entry, text)) && !hints.length) return;
     if (evidence.length >= MAX_EVIDENCE) { budget = true; return; }
@@ -196,6 +197,10 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
     evidence.push(row);
     const names = [...declared.npm ?? declared.python ?? []].sort();
     if (names.length) dependencies.set(evidenceKey(row), names);
+    // C-02: screen secrets on the outgoing copy. Only fit sees these two root files, inside the S-13 data fence.
+    if (entry.path.length === 1 && instructionFiles.has(entry.name) && text !== undefined) {
+      projectDocuments.set(evidenceKey(row), screenModelMaterial(text).text);
+    }
   };
   for (const directory of selected) {
     directoryReads += 1;
@@ -224,5 +229,5 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
     }
   }
   if (budget) gaps.push({ code: "budget" });
-  return { evidence, dependencies, gaps, existing };
+  return { evidence, dependencies, projectDocuments, gaps, existing };
 }

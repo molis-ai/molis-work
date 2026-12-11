@@ -2630,6 +2630,7 @@
     "workbench.connection-service.model-api.token": "モデルAPIキー",
     "workbench.connection.could-not-connect-terminal": "ターミナルに接続できませんでした",
     "workbench.connection.terminal-connection-dropped": "ターミナル接続が切断されました",
+    "workbench.connection.terminal-message-too-large": "ターミナルは {max_bytes} バイトを超えるメッセージを受け取れません。",
     "workbench.connector-cli.app-client-id": "アプリのClient ID",
     "workbench.connector-cli.app-client-secret": "アプリのClient Secret",
     "workbench.connector-cli.feishu": "先にlark-cli config initを実行してFeishuアプリを設定してください。アプリのリージョンが一致している必要があります。",

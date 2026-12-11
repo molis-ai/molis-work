@@ -20,7 +20,7 @@ export interface AutomationCandidate {
   readonly next: AutomationNext;
 }
 
-/** Candidates still worth suggesting: not already on, not already named in the project, from a directory that could be read. */
+/** Candidates still worth suggesting after checking active state, structured project declarations and directory availability. */
 export function openCandidates(candidates: readonly AutomationCandidate[], gaps: readonly AutomationGap[], existing: ReadonlySet<string>) {
   return candidates.filter(candidate => !candidate.existing && !(candidate.names ?? [candidate.key]).some(name => existing.has(name.toLowerCase()))
     && !gaps.some(gap => gap.category === candidate.category && gap.code === "directory-unavailable"));
@@ -39,7 +39,7 @@ export function matchProjectAutomation(evidence: readonly AutomationEvidence[], 
     const verdict = candidate.service === undefined ? fits.get(fitKey(candidate)) : undefined;
     let matches: readonly AutomationEvidence[];
     if (candidate.service !== undefined) matches = evidence.filter(entry => entry.hints?.some(hint => hint.service_id === candidate.service));
-    else if (verdict?.fits) matches = verdict.evidence.flatMap(key => byKey.get(key) ?? []);
+    else if (verdict?.fits && !verdict.already_configured) matches = verdict.evidence.flatMap(key => byKey.get(key) ?? []);
     else continue;
     if (candidate.service !== undefined && !matches.length) continue;
     const id = createHash("sha256").update(JSON.stringify([candidate.category, candidate.key, ...candidate.service ? [["service", candidate.service]] : []])).digest("hex");

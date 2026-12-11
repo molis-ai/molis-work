@@ -41,7 +41,7 @@ test("SLIM-20-L1q collection returns every part of a large model reply and close
   } finally { await inference.close(); }
 });
 
-test("on-demand text inference exposes only the supplied material reader and returns exact pages", async t => {
+test("a provider context refusal retries with only the supplied material reader and returns exact pages", async t => {
   const home = await mkdtemp(join(tmpdir(), "inference-text-material-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const material = { material_id: "material:opening", title: "Opening message", delivery: "on-demand" as const, text: '🪁A\r\n  "tail"  ' };
@@ -50,6 +50,10 @@ test("on-demand text inference exposes only the supplied material reader and ret
   const endpoint = await loopbackModel(t, async (_url, request) => {
     const body = JSON.parse(request.body);
     requests.push(request.body);
+    if (requests.length === 1) {
+      assert.equal(body.tools, undefined);
+      return Response.json({ error: { type: "invalid_request_error", message: "The request exceeds the maximum context length." } }, { status: 400 });
+    }
     const result = body.messages.at(-1)?.content;
     const block = Array.isArray(result) && result.find(part => part.type === "tool_result");
     let cursor: string | undefined;
@@ -69,9 +73,11 @@ test("on-demand text inference exposes only the supplied material reader and ret
     const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
       MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
     } })!;
-    const result = await generate(material.material_id, { text_materials: [material], structured: { mode: "local", schema: { type: "object" } } });
+    const result = await generate(material.text, { onContextOverflow: () => ({ prompt: material.material_id, text_materials: [material] }),
+      structured: { mode: "local", schema: { type: "object" } } });
     assert.deepEqual(result.structured, { ok: true });
-    assert.ok(requests[0] && !requests[0].includes("tail"));
+    assert.ok(requests[0]?.includes("tail"));
+    assert.ok(requests[1] && !requests[1].includes("tail"));
     assert.equal(pages.join(""), material.text);
   } finally { await adapter.close(); }
 });

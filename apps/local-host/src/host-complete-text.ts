@@ -5,7 +5,7 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 import { resolveConfiguredHome } from "./product-home.js";
 import { DEFAULT_PROMPT_CACHE_MODE, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { prologueProtocolFor, promptIncludesCache, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { prologueProtocolFor, promptIncludesCache, fitsModelInput, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest, type PrologueOutputTool } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MINIMAX_ANTHROPIC_BASE_URL } from "./model-provider-templates.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
@@ -14,6 +14,8 @@ import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
 import { connectorChangeMark } from "./connectors/store.js";
 import type { PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
+
+type TextInput = { readonly prompt: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
 
 interface HostTextRequestBase {
   signal?: AbortSignal;
@@ -24,7 +26,10 @@ interface HostTextRequestBase {
   /** Trusted Host sources; refused only for a configured model marked as not seeing images (decision 51 ③). */
   images?: readonly PrologueInputImage[];
   text_materials?: readonly AgentOnDemandTextMaterial[];
+  /** Alternate delivery of the same input when the estimate or a provider refusal says inline text exceeds the window. */
+  onContextOverflow?(): TextInput;
   structured?: PrologueStructuredRequest;
+  outputTool?: PrologueOutputTool;
   onProgress?(event: PrologueTextProgress): void;
   /** The terminal Prologue receipt, when obtained. No prompt or reply crosses this callback. */
   onReceipt?(receipt: HostTextReceipt): void;
@@ -300,7 +305,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       await checkAuthority();
       credential();
       dispatched = true;
-      const completed = await inference.completeTextResult({
+      const infer = ({ prompt, text_materials }: TextInput) => inference.completeTextResult({
         beforeDispatch: () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted)),
         ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
         ...(request.readText ? { readText: request.readText } : {}),
@@ -310,9 +315,10 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
         prompt, ...(signal ? { signal } : {}), max_output_tokens: maxOutputTokens, timeout_ms: timeoutMs,
         ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
         ...(request.system === undefined ? {} : { system: request.system }),
-        ...(request.text_materials?.length ? { text_materials: request.text_materials } : {}),
+        ...(text_materials?.length ? { text_materials } : {}),
         ...(request.images === undefined ? {} : { images: request.images }),
         ...(request.structured === undefined ? {} : { structured: request.structured }),
+        ...(request.outputTool === undefined ? {} : { output_tool: request.outputTool }),
         onProgress: event => {
           if (event.type === "text-delta") answered = true;
           request.onProgress?.(event);
@@ -320,6 +326,17 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
         ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
         ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
       });
+      let completed: PrologueTextResult;
+      if (request.onContextOverflow && !fitsModelInput(config.context_tokens, maxOutputTokens, [request.system ?? "", prompt])) {
+        completed = await infer(request.onContextOverflow());
+      } else {
+        try { completed = await infer({ prompt, text_materials: request.text_materials }); }
+        catch (error) {
+          if (!request.onContextOverflow || answered || !modelContextOverflow(error)) throw error;
+          await checkAuthority();
+          completed = await infer(request.onContextOverflow());
+        }
+      }
       answered = true;
       const keepCancelled = Boolean(request.keepPartialOnCancel && completed.kept === "cancelled");
       if (!keepCancelled) signal?.throwIfAborted();
@@ -344,8 +361,13 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     throw Object.assign(new Error(message), typeof status === "number" ? { status } : {});
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
-  if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });
+  if (typeof result.value !== "string" || (!result.value.trim() && result.structured === undefined)) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });
   return { ...result, value: result.value.trim(), prompt_includes_cache };
+}
+
+function modelContextOverflow(error: unknown): boolean {
+  return error instanceof PrologueInferenceError
+    && (error.code === "MODEL_CONTEXT_OVERFLOW" || error.code === "CONTEXT_BUDGET_EXCEEDED" || error.status === 413);
 }
 
 function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, protocol: string, prompt_includes_cache: boolean): void {

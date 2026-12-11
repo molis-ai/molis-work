@@ -94,6 +94,10 @@ export function createPrologueInference(runtime: Runtime,
     if (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1) {
       throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
     }
+    const outputTool = input.output_tool;
+    if (outputTool && (input.readText || input.text_materials?.length || input.structured)) {
+      throw new PrologueInferenceError("agent.inference.invalid_output_tool", "提交工具用于单次调用，不能同时要求其他输出结构或读取工具");
+    }
     return withInferenceImages(runtime, input.images, check, async attachments => {
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
@@ -113,7 +117,9 @@ export function createPrologueInference(runtime: Runtime,
         const toolNames = readers.map(tool => tool.registration.name);
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
           credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
-          params: { maxOutputTokens: input.max_output_tokens, ...(input.structured && !(readers.length && input.structured.mode === "local") ? { structured: input.structured } : {}) },
+          ...(outputTool ? { tools: [outputTool] } : {}),
+          params: { maxOutputTokens: input.max_output_tokens, ...(outputTool ? { toolChoice: "required" as const } : {}),
+            ...(input.structured && !(readers.length && input.structured.mode === "local") ? { structured: input.structured } : {}) },
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
         const run = readers.length ? (await runtime.startAgentRun({
           session, start, tools: readers, grants: { toolNames, paths: [] },
@@ -174,6 +180,13 @@ export function createPrologueInference(runtime: Runtime,
             error instanceof PrologueInferenceError ? error.status : undefined, execution);
         }
         wait.current().throwIfAborted();
+        if (outputTool) {
+          const [answer] = result.toolCalls;
+          if (result.toolCalls.length !== 1 || answer?.name !== outputTool.name) {
+            throw new PrologueInferenceError("agent.inference.output_tool_missing", "模型未通过提交工具交回唯一结果", undefined, execution);
+          }
+          return { ...execution, state: "completed", value, structured: answer.input };
+        }
         if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
         if (!input.structured || input.structured.mode === "none") return { ...execution, state: "completed", value };
         if (readers.length && input.structured.schema) {
@@ -270,6 +283,10 @@ function safeError(error: unknown): Error {
   if (error instanceof PrologueInferenceError || isDispatchRefusal(error)) return error;
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "agent.inference.failed";
   const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" && Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined;
+  if (code === "MODEL_HTTP_ERROR" && (status === 413 || (status === undefined || status === 400 || status === 422)
+    && typeof error === "object" && error !== null && "providerReason" in error && error.providerReason === "context-overflow")) {
+    return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "模型请求超出可用的上下文，原材料已保留", status);
+  }
   return new PrologueInferenceError(code, "模型请求失败，原材料已保留", status);
 }
 

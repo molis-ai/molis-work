@@ -113,7 +113,7 @@ export class ObservationLayer {
     this.writer.flush();
     const opened = this.writer.withDatabase(db => sweepExpiredRecords(db, this.options.env.now()));
     if (!opened) return null;
-    const result = opened.value;
+    const result = opened.value?.result ?? null;
     if (result && result.deleted_records > 0) this.writer.clearFolds();
     return result;
   }

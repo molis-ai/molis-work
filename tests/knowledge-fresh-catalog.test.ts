@@ -9,9 +9,9 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { MolisWorkLocalHost, createHomeSnapshot, molisWorkHostProjectReference, resolveWebControlToken, restoreHomeSnapshot } from "@molis-ai/molis-work-app-local-host";
 import type { KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { ArtifactImportResult } from "@molis-ai/molis-work-module-artifacts";
-import { KnowledgeOrganizer } from "@molis-ai/molis-work-service-knowledge";
+import { KnowledgeOrganizer, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { SearchService } from "@molis-ai/molis-work-service-search";
-import { homeSqlitePath, openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // specs/project-knowledge PMAT-41, PMAT-44: what is imported reaches the project's catalog (the cards each round's directory and

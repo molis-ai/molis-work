@@ -135,8 +135,6 @@ function syncButtons(page: ShelfPage): void {
     materialBtn.hidden = !projectPrefix || !selected || Boolean(selClip) || !hasFile(selected);
     (materialBtn as HTMLButtonElement).disabled = busy;
   }
-  const useInProject = on("[data-shelf-use-in-project]");
-  if (useInProject) useInProject.hidden = !projectPrefix || document.body.dataset.projectId === "personal" || !selected || Boolean(selClip);
   const original = on("[data-shelf-original-artifact]"), gone = on("[data-shelf-origin-gone]");
   const source = selected?.artifact_source;
   // The copy stays when its project is deleted (BL-680); there is nowhere to go, so the link gives way to a note that says so.

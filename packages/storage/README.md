@@ -41,7 +41,7 @@ LocalSqliteStorage 打开连接并配置 `WAL`、`synchronous=NORMAL`、外键�
 | [src/schema.ts](src/schema.ts) | schema 辅助与 opaque blob |
 | [src/adapters/local-security-paths.ts](src/adapters/local-security-paths.ts) | Home 作用域 |
 | [src/adapters/file-secret-store.ts](src/adapters/file-secret-store.ts) | 本地凭据适配 |
-| [src/adapters/text-search-index.ts](src/adapters/text-search-index.ts) | 系统搜索的本地全文索引（切分、写入、查询、重建） |
+| [src/search-store.ts](src/search-store.ts) | `search/search.db` 的公共部分：切分与查询计划、开库与完整性检查（索引本身在 `horizontal/search`，卡片字在 `horizontal/knowledge`） |
 | [src/library-commit.ts](src/library-commit.ts) | 插件库写事务的唯一入口（提交前后的钩子、保存点） |
 | [src/derived-index.ts](src/derived-index.ts) | 派生索引的唯一调度（提交前标脏、首次读时重建、内存退避） |
 
@@ -80,7 +80,7 @@ LocalSqliteStorage 打开连接并配置 `WAL`、`synchronous=NORMAL`、外键�
 
 工作区依赖：`@molis-ai/molis-work-contracts` 与 `@molis-ai/molis-work-plugin-sdk`。后者提供凭据封套读取时的对象判断和同步回执比较用的规范化 JSON。其他运行依赖见 [package.json](package.json)。
 
-`createEvidenceContentStore` 为 Feed 保存受限大小的加密正文，Host 显式选择目录并固定 Home。`createSearchOpaqueBlobStore`、`createSearchAead`、`createSearchSecretStore` 为 SEL 提供持久化。Feed 正文只使用 `security/evidence/`；共用 `system:evidence:content-key:v1` 一把密钥。缺钥、错钥或损坏密文拒绝读取和同内容写入，不生成恢复副本或替代密钥。`molis-work-evidence/sha256/...` 引用、现行密文格式及 `opaque_blobs` 表名保持不变；旧的 `createFeedSearch*` 三个导出名已删，只剩 `createSearch*` 一套，不保留第二份存储。来源游标、研究策略和条目处置归消费者。正文按内容寻址、整个 Home 共用，本包看不到谁在引用：`EvidenceContentStore.delete` 删一份正文，`collect({ candidates, isReferenced })` 只删调用方数过引用、确认无人持有的候选；`createSearchOpaqueBlobStore` 返回的 `collect({ namespace, discard })` 按键删 SEL 操作记录（值保持密封、不被读取）。数引用的一方（Feed 删除来源）负责数全。
+`createEvidenceContentStore` 为 Feed 保存受限大小的加密正文，Host 显式选择目录并固定 Home。SEL 的持久化（`createSearchOpaqueBlobStore`、`createSearchAead`、`createSearchSecretStore`）在 `horizontal/search`，用本包的 `openLocalAead`/`sealLocalAead`。Feed 正文只使用 `security/evidence/`；共用 `system:evidence:content-key:v1` 一把密钥。缺钥、错钥或损坏密文拒绝读取和同内容写入，不生成恢复副本或替代密钥。`molis-work-evidence/sha256/...` 引用、现行密文格式及 `opaque_blobs` 表名保持不变；旧的 `createFeedSearch*` 三个导出名已删，只剩 `createSearch*` 一套，不保留第二份存储。来源游标、研究策略和条目处置归消费者。正文按内容寻址、整个 Home 共用，本包看不到谁在引用：`EvidenceContentStore.delete` 删一份正文，`collect({ candidates, isReferenced })` 只删调用方数过引用、确认无人持有的候选；`createSearchOpaqueBlobStore` 返回的 `collect({ namespace, discard })` 按键删 SEL 操作记录（值保持密封、不被读取）。数引用的一方（Feed 删除来源）负责数全。
 
 ## 本地开发
 
@@ -165,7 +165,7 @@ SQLite 自己的授权回调：`SqliteDatabase.setAuthorizer` 接 Node 的 `setA
   - 索引切分：中日韩每字单独、相邻两字成词，其余字母数字按小写词、查询用前缀；候选必须在原文（NFKC、小写）里真实出现才返回，两字中文与 `Q4` 这类短词可查。
   - 正文由读取器提供的条目，只对能读该种类的调用来源返回。
   - 项目被删除时清掉它在个人库里的行：`clearInExistingHomeSqlite` 对已存在的库在一个写事务里运行删除（库不存在就不创建）；`deleteSecretEntriesWithPrefix` 按引用前缀删密封的密钥，不解密；记忆账本的 `forgetScopes` 一并忘掉已不存在的范围。
-- 知识卡与搜索索引适配器的 SQLite 语句读取整数使用 BigInt，避免全文索引遗留的 64 位内部行号使已成功的写入在返回结果时抛错；对外卡片、用量和回执仍沿原合同。回归：`tests/knowledge-cards.test.ts` 的 K01-01 与 `tests/model-first-setup.e2e.test.ts`。
+- 知识卡（`horizontal/knowledge`）与搜索索引（`horizontal/search`）的 SQLite 语句读取整数使用 BigInt，避免全文索引遗留的 64 位内部行号使已成功的写入在返回结果时抛错；对外卡片、用量和回执仍沿原合同。回归：`tests/knowledge-cards.test.ts` 的 K01-01 与 `tests/model-first-setup.e2e.test.ts`。
 - 跨分区证据持有账本（`src/adapters/evidence-ledger.ts`，`EVIDENCE_HOME_TABLES`，`S-98`）：表 `evidence_holds` 落在 `home/home.db`，单事务登记/释放并回收无引用的加密正文（`evidence-content.ts`）。回归：`tests/feed-evidence-holds.test.ts`、`tests/partition-platform-services.test.ts`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/sqlite-driver-conformance.test.ts tests/sqlite-build-options.test.ts tests/storage-baseline.test.ts tests/versioned-file.test.ts tests/security-invariants-versioned-file.test.ts tests/home-store-baselines.test.ts tests/secret-store-keychain-retry.test.ts tests/secret-store-format.test.ts tests/home-backup-recovery.test.ts tests/plugin-private-storage.test.ts tests/system-search.test.ts tests/feed-local-history-delete.test.ts tests/project-deletion-owners.test.ts tests/project-deletion-studios.test.ts tests/security-invariants-secret-snapshot.test.ts tests/secret-store-missing-key.test.ts`
 

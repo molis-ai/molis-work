@@ -32,6 +32,8 @@ function originalMetadata(views: readonly Registered[], source: ActionView, kind
 
 export function bindSurfacePlacement(sample: HomeReadSample, route: Route, item: SurfaceItem, kind: PlacementKind, revision: string, project: string,
   metadata: readonly Registered[]): SurfacePlacementTarget | undefined {
+  // Placement carries objects between partitions only; a Home-level installation's content is not placed.
+  if (route.entry.installation.scope === "home") return undefined;
   if (item.form !== "card" || item.state !== "ok" || !item.actions.some(operation => operation.ref === kind) || !isSafeSurfaceReader(route.reader)) return undefined;
   const form = presentationFormFields(route.object, "card"), subject = item.subject;
   const original = findSubjectReader(sample.directory.filter(view => view.action.scope === route.reader.action.scope), subject.kind, { provider_id: route.reader.provider.provider_id });
@@ -45,7 +47,7 @@ export function bindSurfacePlacement(sample: HomeReadSample, route: Route, item:
   if (placement.some(view => !view)) return undefined;
   sample.retain([route.reader, route.action, ...placement.flatMap(view => view ? [view] : [])]);
   return { object: { subject, values: route.action, fields: form.fields, revision }, reader: route.reader, source: {
-    ...subject, project_id: route.entry.installation.scope === "home" ? null : project,
+    ...subject, project_id: project,
   }, receivers, original: originalMetadata(metadata, route.reader, subject.kind) };
 }
 

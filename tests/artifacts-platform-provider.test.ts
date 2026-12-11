@@ -13,8 +13,7 @@ import {
 import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { HOST_CODE_OWNERS, HOST_PLUGIN_IDS, artifactActionProvider, liveHostJudgmentRuleAuthoringCatalog, localOwnerPermissionsOver } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { SearchService } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 
 // PG-077 step 1 (specs/archive/repository-anti-corruption/slices/pg077-artifacts-provider.md): the 成果库 is the platform's own provider, under the

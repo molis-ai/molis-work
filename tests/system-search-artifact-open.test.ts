@@ -10,8 +10,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { ArtifactsModule, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
-import { SearchService } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 
 // A version the owner lists in search but cannot hand over as text (it is kept only as a file reference): the artifacts

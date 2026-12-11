@@ -3,9 +3,7 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { OVERVIEW_KINDS, OVERVIEW_TABLE, type OverviewKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OverviewIndexLibrary, OverviewIndexPort, OverviewIndexStoredRow, OverviewTableRow } from "@molis-ai/molis-work-contracts/services/search";
-import { openHomeSqliteFile } from "../home-sqlite.js";
-import { readSqliteKeysetPage } from "../sqlite-keyset-page.js";
-import { openSearchStoreDatabase } from "./text-search-index.js";
+import { openHomeSqliteFile, openSearchStoreDatabase, readSqliteKeysetPage } from "@molis-ai/molis-work-storage";
 
 /**
  * Where a partition's files live in a Home: the Home's layout has one owner (`modules/projects`' `partitionRoot`), which the Host passes in;

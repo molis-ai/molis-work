@@ -15,7 +15,8 @@ import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinit
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { ensureStorageSpace, openOverviewIndex, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { openOverviewIndex } from "@molis-ai/molis-work-service-search";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";

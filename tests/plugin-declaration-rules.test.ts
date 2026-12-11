@@ -120,7 +120,7 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "the fragment offers type with the wrong schemas", actions: [defined({ input_type: FRAGMENT_OFFERS_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现片段动作协议 v1 的输入输出合同`, `能力 ${KEY} 的片段动作选项必须有唯一标识、名称、意图、说明及本提供方的目标动作版本`] },
   { rule: "a file source declared on a plain action", actions: [defined({ file_source: {} })], expected: [`能力 ${KEY} 没有兑现文件来源协议 v1：需要规范输入输出、查询类型、对本机用户开放、与角色一致的声明和对应文件种类的打开位置`] },
   { rule: "the file entries type with the wrong schemas", actions: [defined({ input_type: FILE_ENTRIES_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现文件来源协议 v1：需要规范输入输出、查询类型、对本机用户开放、与角色一致的声明和对应文件种类的打开位置`] },
-  { rule: "the placement type with the wrong schemas", actions: [defined({ input_type: PLACEMENT_MOVE_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现放置协议 v1：需要规范输入输出、项目作用域（移动也可以是 Home 作用域）、只对本机用户开放的操作，以及对象种类`] },
+  { rule: "the placement type with the wrong schemas", actions: [defined({ input_type: PLACEMENT_MOVE_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现放置协议 v1：需要规范输入输出、项目作用域、只对本机用户开放的操作，以及对象种类`] },
   { rule: "a workflow content declaration that is not one", actions: [defined({ workflow_content: {} })], expected: [`能力 ${KEY} 的工作流内容合同无效`] },
   { rule: "a workflow content protocol other than 1", actions: [defined({ workflow_content: { ...workflowShape, protocol: 2 } })], expected: [`能力 ${KEY} 的工作流内容合同无效`] },
   { rule: "workflow content that receives while it is the receiver", actions: [defined({ workflow_content: { ...workflowShape, role: "receive", receives: false } })], expected: [`能力 ${KEY} 的工作流内容合同无效`] },
@@ -211,7 +211,7 @@ test("action declarations: the protocol segments follow the generic ones, whiche
   const placement = defined({ input_type: PLACEMENT_MOVE_INPUT_TYPE, undo: {}, workflow_content: {} });
   assert.deepEqual(inspectActionDeclarations([placement], undefined), [
     `能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`,
-    `能力 ${KEY} 没有兑现放置协议 v1：需要规范输入输出、项目作用域（移动也可以是 Home 作用域）、只对本机用户开放的操作，以及对象种类`,
+    `能力 ${KEY} 没有兑现放置协议 v1：需要规范输入输出、项目作用域、只对本机用户开放的操作，以及对象种类`,
     `能力 ${KEY} 的工作流内容合同无效`,
   ]);
 });

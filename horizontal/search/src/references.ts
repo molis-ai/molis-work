@@ -46,6 +46,7 @@ export async function findReferenceCandidates(search: { query(access: ReferenceA
   const seen = new Set<string>();
   const hits = found.hits.filter(hit => {
     const key = `${hit.subject.kind}\u0000${hit.subject.id}`;
+    // A reference names an object of the caller's own partition, or Home-level content (null), which every partition may cite.
     if (seen.has(key) || !kinds.includes(hit.subject.kind) || (hit.project_id !== null && hit.project_id !== access.caller.project_id)) return false;
     seen.add(key);
     return true;

@@ -6,8 +6,7 @@ import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-co
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertPinnedMaterialResult, pinnedMaterialRevisions, withPinnedKnowledgeRevision } from "@molis-ai/molis-work-service-agent-host";
-import { KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, locateSections, type KnowledgeLocateDraftInput } from "@molis-ai/molis-work-service-knowledge";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, locateSections, type KnowledgeLocateDraftInput, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 import { knowledgeWorkspace } from "./fixtures/knowledge-workspace.js";
 

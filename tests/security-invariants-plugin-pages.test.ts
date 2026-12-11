@@ -188,15 +188,21 @@ test("SYS-15-U14 S-47 object placement uses the owner's declared scope and rejec
   const document = store.create({title:"Project document"}); store.close();
   const describe = (headers: Record<string,string>, object: {kind:string;id:string;project_id:string|null}) =>
     f.request(prefix + "/api/placement/describe", {method:"POST",headers,body:{object}});
-  const personal = {kind:"shelf_item",id:item.item_id,project_id:null};
+  // Placement carries objects between partitions only (batch 110): a Shelf item is Home-level and is not a placed object, so it
+  // cannot be named with a Home scope, and a Home plugin page has no placement route of its own.
   const local = {kind:"pages_document",id:document.id,project_id:project.project_id};
-  for (const [headers, object] of [[shelf,personal],[pages,local]] as const) {
-    const response = await describe(headers,object);
-    assert.equal(response.status,200,await response.clone().text());
-  }
-  for (const [headers, object] of [[shelf,{...personal,project_id:project.project_id}], [pages,{...local,project_id:null}],
-    [pages,{...local,project_id:"different-project"}], [shelf,local], [pages,personal]] as const)
+  const accepted = await describe(pages,local);
+  assert.equal(accepted.status,200,await accepted.clone().text());
+  for (const [headers, object] of [[pages,{kind:"shelf_item",id:item.item_id,project_id:project.project_id}],
+    [shelf,local], [shelf,{kind:"shelf_item",id:item.item_id,project_id:project.project_id}]] as const)
     assert.equal((await describe(headers,object)).status,403);
+  for (const [headers, object] of [[pages,{...local,project_id:"different-project"}], [pages,{...local,project_id:null}],
+    [pages,{kind:"shelf_item",id:item.item_id,project_id:null}]] as const)
+    assert.equal((await describe(headers,object)).status,403);
+  // A Home-level object has no partition to name: the placement contract refuses a null scope before any owner is asked.
+  const homeLevel = await describe(shelf,{kind:"shelf_item",id:item.item_id,project_id:null});
+  assert.equal(homeLevel.status,400,await homeLevel.clone().text());
+  assert.equal((await homeLevel.json()).code,"actions.input_invalid");
 });
 
 test("SYS-15 S-47 an opaque frame cannot navigate into owner HTML to recover a token", async t => {

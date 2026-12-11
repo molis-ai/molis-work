@@ -267,10 +267,7 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("packages/storage", "@molis-ai/molis-work-contracts/platform/storage", {
     maturity: "production",
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"],
-    extraDependencies: {
-      "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz"
-    }
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
   }),
   entry("packages/ui-host", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "slice",
@@ -482,7 +479,8 @@ export const WORKSPACE_PACKAGES = [
       "knowledge.recall.v1"
     ],
     extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-plugin-sdk"
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-storage"
     ]
   }),
   entry("horizontal/search", "@molis-ai/molis-work-contracts/services/search", {
@@ -491,7 +489,10 @@ export const WORKSPACE_PACKAGES = [
       "search.query.v1",
       "search.index.v1"
     ],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"],
+    extraDependencies: {
+      "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz"
+    }
   }),
   entry("horizontal/appearance", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "slice",

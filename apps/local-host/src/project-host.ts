@@ -423,7 +423,7 @@ export class MolisWorkLocalHost {
       this.placement = createPlacementHost({ homeDirectory: home, registry: this.host.actionRegistry(),
         projects: async () => this.catalogRunner ? this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions()) : null,
         open: async project => { const value = reference(project); await this.withProject(value, () => undefined); return value; },
-        projectClient: value => this.actionClient(value), homeClient: () => this.homeActionClient(),
+        projectClient: value => this.actionClient(value),
         ownerContext });
       // The per-partition assembly runs while the Host does (batch 107): its due timer and idle sweep start now; a partition a due entry wakes
       // is opened from the catalog, without starting the project's platform.

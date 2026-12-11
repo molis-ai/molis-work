@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { rollbackPreservingError } from "../transaction-errors.js";
-import { prepareFtsStatement } from "./fts-statement.js";
 import type { DatabaseSync } from "node:sqlite";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KNOWLEDGE_RECEIPT_DAYS, type KnowledgeCardsRequest, type KnowledgeCardMatch, type KnowledgeCardRecord, type KnowledgeCardStorePort, type KnowledgeReadReceipt } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { withHomeDatabase, withHomeTransaction, type HomeDatabaseResult, type HomeTables } from "../home-database.js";
-import { normalizeSearchText, openSearchStoreDatabase, relatedQueryPlan, searchQueryPlan, searchTokens } from "./text-search-index.js";
+import {
+  normalizeSearchText, openSearchStoreDatabase, prepareFtsStatement, relatedQueryPlan, rollbackPreservingError, searchQueryPlan, searchTokens,
+  withHomeDatabase, withHomeTransaction, type HomeDatabaseResult, type HomeTables,
+} from "@molis-ai/molis-work-storage";
 
 /**
  * Project knowledge's own records (specs/project-knowledge §4.3): one card per piece, with what organizing wrote and what the
@@ -13,7 +13,7 @@ import { normalizeSearchText, openSearchStoreDatabase, relatedQueryPlan, searchQ
  * days). No piece's text is kept. The records are the Home's facts, in `home.db` (113-4 ②); the cards' own words are indexed beside
  * the system search in the rebuildable `search.db`, with the same tokenizing (113-5 ⑥, `D2-04`: one full-text store, no `knowledge.db`).
  */
-export const KNOWLEDGE_HOME_TABLES: HomeTables = { block: "home", owner: "packages/storage", schema: `
+export const KNOWLEDGE_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/knowledge", schema: `
 CREATE TABLE IF NOT EXISTS knowledge_cards (
   card_id INTEGER PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, body TEXT NOT NULL,
   UNIQUE (project_id, kind, object_id)

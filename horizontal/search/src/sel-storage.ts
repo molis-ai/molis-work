@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import {openLocalAead,sealLocalAead} from "./local-aead.js";
-import type { SqliteDatabase } from "../sqlite.js";
+import { openLocalAead, prepareOpaqueBlobStatements, sealLocalAead, type SecretStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 
 import type {
   SearchAeadPort,
@@ -8,10 +7,8 @@ import type {
   SearchSecretStorePort,
 } from "@adeptify/search-evidence-layer/host/node";
 
-import type { SecretStore } from "./file-secret-store.js";
 
 const AEAD_PREFIX = "molis-work-opaque-aead-v1";
-const SQLITE_NOW_MS = "CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)";
 
 type SqliteChanges = { changes?: number | bigint };
 
@@ -33,22 +30,8 @@ export function createSearchOpaqueBlobStore(
   db: SqliteDatabase,
   assertCurrent?: () => void,
 ): SearchOpaqueBlobStore {
-  const readNowMs = db.prepare(`SELECT ${SQLITE_NOW_MS} AS now_ms`);
-  const readRow = db.prepare(
-    "SELECT opaque, cas_token FROM opaque_blobs WHERE namespace = ? AND key = ?",
-  );
-  const insertIgnore = db.prepare(
-    "INSERT OR IGNORE INTO opaque_blobs (namespace, key, opaque, cas_token) VALUES (?, ?, ?, ?)",
-  );
-  const updateCas = db.prepare(
-    "UPDATE opaque_blobs SET opaque = ?, cas_token = ? WHERE namespace = ? AND key = ? AND cas_token = ?",
-  );
-  const deleteCas = db.prepare(
-    "DELETE FROM opaque_blobs WHERE namespace = ? AND key = ? AND cas_token = ?",
-  );
-  const listKeys = db.prepare(
-    "SELECT key, cas_token FROM opaque_blobs WHERE namespace = ?",
-  );
+  const statements = prepareOpaqueBlobStatements(db);
+  const { readNowMs, readRow, insertIgnore, updateCas, deleteCas, listKeys } = statements;
 
 
   const trustedNowUnixMs = (): number => {
@@ -164,17 +147,11 @@ export function createSearchOpaqueBlobStore(
       return deleted;
     },
 
-    scan: createBlobScanner(db),
+    scan: createBlobScanner(statements),
   };
 }
 
-function createBlobScanner(db: SqliteDatabase): SearchOpaqueBlobStore["scan"] {
-  const scanPage = db.prepare(
-    "SELECT key, opaque, cas_token FROM opaque_blobs WHERE namespace = ? AND key > ? ORDER BY key COLLATE BINARY LIMIT ?",
-  );
-  const scanFirst = db.prepare(
-    "SELECT key, opaque, cas_token FROM opaque_blobs WHERE namespace = ? ORDER BY key COLLATE BINARY LIMIT ?",
-  );
+function createBlobScanner({ scanPage, scanFirst }: ReturnType<typeof prepareOpaqueBlobStatements>): SearchOpaqueBlobStore["scan"] {
   return async (input) => {
     if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 128) {
       throw new Error("Invalid blob scan page");

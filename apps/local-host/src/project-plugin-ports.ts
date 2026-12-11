@@ -11,6 +11,7 @@ import { observeReviewSettlements, type AgentWritePlaces } from "./review-settle
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { ensureInstalledPlugins, runningInstalledPlugins } from "./installed-plugin-host.js";
 import { installedPluginEntries, installedPluginManifest } from "./plugin-installation-directory.js";
+import { recordBuildMemberPermissions } from "./permission-host.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { InstalledPluginEntry } from "./plugin-installed-view.js";
 import type { InstalledRelease } from "./installed-release.js";
@@ -29,7 +30,7 @@ import type { PartitionMembers } from "./installed-plugin-host.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import { projectReachStamp } from "./project-action-availability.js";
+import { projectPluginJudge, projectReachStamp } from "./project-action-availability.js";
 import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet, type PartitionMembershipRead } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-release.js";
@@ -426,11 +427,23 @@ export function withPartitionPluginPorts<Result>(source: ProjectPluginHost, refe
 function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProjectReference, runtime: MolisWorkProjectRuntime): Parameters<typeof ensureProjectPlugins>[0] {
   const { host, options } = source;
   const agents = () => source.agents();
+  const permissions = source.localHost?.permissions?.service;
   return {
     store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: options.homeDirectory,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
-    ...(source.localHost && options.membersWithoutCatalog === "every shipped plugin"
-      ? { consentEveryMember: (ids: readonly string[]) => source.localHost!.recordPersonEnabledConsent(runtime.project_id, ids) } : {}),
+    recordBuildMemberPermissions: permissions ? async pluginId => {
+      const record = () => recordBuildMemberPermissions(permissions, options.homeDirectory, runtime.project_id, pluginId);
+      const catalog = source.catalog?.();
+      if (catalog && options.homeDirectory) {
+        // C-09: opening a sleeping partition may have yielded since acquire checked membership. Check at the write.
+        await catalog({ homeDirectory: options.homeDirectory }, current => {
+          if (projectPluginJudge(current, runtime.project_id)(pluginId) === true) record();
+        });
+      } else if (options.membersWithoutCatalog === "every shipped plugin") {
+        // R8 product decision: a disposable Host may explicitly declare all shipped plugins as members.
+        record();
+      }
+    } : undefined,
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },
     ...(agents() ? { observeReviewSettlements: listener => observeReviewSettlements(agents()!.agentHost.reviews, runtime.project_id, listener,
       agentWritePlaces(source, runtime.project_id)), observeContinuations: listener => agentContinuationStarts(agents()!.agentHost).observeProject(runtime.project_id, listener) } : {}),

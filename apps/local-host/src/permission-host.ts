@@ -579,7 +579,7 @@ const consentScope = (partitionId: string | null): PermissionScope => partitionI
   ? { kind: "home" } : { kind: "partition", partitionId: spaceOf(partitionId) };
 
 /** Writes only missing decisions, together and without yielding between checking the installation and recording consent (C-09, C-11). */
-function recordConfirmedConsent(service: LocalPermissionService, caller: PermissionCaller, manifest: ConsentManifest,
+function recordConfirmedConsent(service: LocalPermissionService, caller: PermissionCaller, manifest: Omit<ConsentManifest, "permissions">,
   grants: readonly string[], scope: PermissionScope, computerScope: PermissionScope): void {
   const items: Array<readonly [PermissionScope, string]> = [];
   if (manifest.local_access?.files) items.push([computerScope, capability.localFiles]);
@@ -704,6 +704,15 @@ export function recordEnabledPluginConsent(service: LocalPermissionService, home
       recordConfirmedConsent(service, caller, manifest, confirmedGrants, scope, scope);
     }
   }
+}
+
+/** R8 product decision Q3: membership carries the build's declared permissions in this project. Install-sheet choices stay with explicit consent. */
+export function recordBuildMemberPermissions(service: LocalPermissionService, home: string | undefined, projectId: string, pluginId: string): void {
+  const member = installedPluginDeclarations(home).find(entry => entry.plugin_id === pluginId && entry.source === "builtin");
+  if (!member?.confirmedGrants) return;
+  const scope = consentScope(projectId);
+  recordConfirmedConsent(service, { principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+    { plugin_uuid: pluginId }, member.confirmedGrants, scope, scope);
 }
 
 /** The person's sample project or a trusted setup can enable members before a Host has opened this Home. */

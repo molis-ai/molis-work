@@ -1,19 +1,25 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { homeAgentDefinitions, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { homeAgentDefinitions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, homeSqlitePath, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { deferred, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref, SECOND_PLUGIN_ID } from "./fixtures/home-sandbox.js";
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, methodBundle, codeBundle } from "./fixtures/code-package.js";
 import { installedPackageHost, sandboxTimeout, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
@@ -132,6 +138,57 @@ test("A3 S-15 enabling a build-confirmed plugin records its machine service only
   await addProjectPlugin(f.web, b.project_id, "coding");
   assert.equal(opened.has(b.project_id), false);
   assert.deepEqual(decisions(), [[{ kind: "partition", partitionId: b.project_id }, "allow"]]);
+});
+
+test("A3 S-15 S-84 a synced project member holds build permissions only there, respects denials and cannot confirm an installed package", sandboxTimeout, async t => {
+  const home = await mkdtemp(join(tmpdir(), "a3-synced-members-"));
+  ensureStorageSpace(home, personalStorageSpace("https://auth.example.test", "work", "alice"));
+  const f = await serveHomeRuntime(t, { homeDirectory: home });
+  const a = await f.project("Local install");
+  await projectPackage(f, a).install(codeBundle(packageAuthor(), (_files, manifest) => ({
+    ...manifest, permissions: [...manifest.permissions, { permission: PLUGIN_VCS_PERMISSION, reason: "Use Git" }],
+  })));
+
+  // Restore actual catalog members through the sync provisioner and catalog, without either local enable action.
+  const catalog = f.host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
+  const b = await catalog.withCatalog({ homeDirectory: home }, async projects => {
+    const project = await projects.ensureSyncedProject({ project_id: `project-${randomUUID()}`, display_name: "Synced project", actor_id: "alice" }, () => {});
+    for (const plugin_id of ["coding", PACKAGE_PLUGIN_ID]) projects.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "alice" });
+    return { ...project, reference: molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) };
+  });
+  const service = f.host.permissions!.service, scope = { kind: "partition", partitionId: b.project_id } as const;
+  const forPlugin = (id: string) => ({ scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(id) });
+  const coding = codingManifest.plugin_uuid, commands = PROMPT_COMMANDS_READ_PERMISSION;
+  assert.deepEqual(service.listGrantsSync(forPlugin(coding)), []);
+  assert.deepEqual(service.listGrantsSync(forPlugin(PACKAGE_PLUGIN_ID)), []);
+  await f.host.localPersonContext(b.reference);
+  const bundled = await partitionInstallation(f.host, b, coding);
+  bundled.platform.runtime.capturePermission(bundled.install.install_id, commands)();
+  bundled.platform.runtime.capturePermission(bundled.install.install_id, PLUGIN_VCS_PERMISSION)();
+  for (const space of [a.project_id, null]) {
+    assert.equal(service.holdsService({ plugin_uuid: coding, space, permission: commands, effect: "read" }), false);
+    assert.deepEqual(service.listGrantsSync({ subjectKey: pluginSubjectKey(coding),
+      scopeKey: permissionScopeKey(space === null ? { kind: "home" } : { kind: "partition", partitionId: space }) }), []);
+  }
+
+  const external = await partitionInstallation(f.host, b, PACKAGE_PLUGIN_ID);
+  assert.equal(external.install.state, "running");
+  assert.throws(() => external.platform.runtime.capturePermission(external.install.install_id, PLUGIN_VCS_PERMISSION), { code: "plugin.grant_denied" });
+  assert.deepEqual(service.listGrantsSync(forPlugin(PACKAGE_PLUGIN_ID)), []);
+  const control = projectPackage(f, b);
+  await control.disable();
+  await control.enable({ ...target, expected_installation: projectInstallation(await control.row()) });
+  const enabled = await partitionInstallation(f.host, b, PACKAGE_PLUGIN_ID);
+  enabled.platform.runtime.capturePermission(enabled.install.install_id, PLUGIN_VCS_PERMISSION)();
+
+  await f.host.closeProject(b.reference);
+  await service.patchToggle(person(b.project_id), { scope, subjectKey: pluginSubjectKey(coding), capability: capability.service(commands), enabled: false });
+  const decisions = service.listGrantsSync(forPlugin(coding));
+  await f.host.localPersonContext(b.reference);
+  const reopened = await partitionInstallation(f.host, b, coding);
+  assert.throws(() => reopened.platform.runtime.capturePermission(reopened.install.install_id, commands), { code: "plugin.grant_denied" });
+  reopened.platform.runtime.capturePermission(reopened.install.install_id, PLUGIN_VCS_PERMISSION)();
+  assert.deepEqual(service.listGrantsSync(forPlugin(coding)), decisions);
 });
 
 test("S-84 SCS-08 project enable requires the displayed disabled installation even across projects", sandboxTimeout, async t => {

@@ -28,7 +28,7 @@
 | 2 | `apps/local-host/src/project-catalog.ts:259` | `projectPluginRequirements(db,id,p=>BUILTIN_PLUGIN_REGISTRY.has(p))` | 同步来的项目永远报第三方插件「未安装」 | A1 | 待做 |
 | 3 | `apps/local-host/src/plugin-directory.ts:52-58` | `builtinMarks` 只给自带插件「伙伴 / 依赖」标记 | 外装插件在目录里缺标记 | A1 | 待做 |
 | 4 | `apps/local-host/src/local-owner-permissions.ts:65`、`native-content-permissions.ts:7` | `manifest.kind === "native"` 时本人自动持有全部动作权限 | 同样的 Manifest，外装插件权限模型不同 | A3 | 本分支已改，动作和场景按实际运行安装核权 |
-| 5 | `apps/local-host/src/permission-host.ts:677-682` | 只给自带插件在启用时记同意 | 同上 | A3 | 本分支已改，按 Q3 在启用项目补记当前安装已确认的权限，保留已有拒绝 |
+| 5 | `apps/local-host/src/permission-host.ts:677-682` | 只给自带插件在启用时记同意 | 同上 | A3 | 已按 Q3 的两次裁定修复。显式启用取本机安装已确认的权限，自带成员取当前构建声明，均只在该项目补记并保留原拒绝 |
 | 6 | `apps/local-host/src/page-routes.ts:10`、`web-project-pages.ts:181,228`、`web-project-platform-routes.ts:189-191` | 只按 `shippedParts()` 匹配 `page_routes` 与 `routes` | 外装插件声明的页面路由 404 | A2 | 待做 |
 | 7 | `apps/local-host/src/project-action-availability.ts:100`（`reachEntry`）、`partition-plugin-host.ts:523-530` | 可达性只判自带插件 | 两套可达模型 | A2 | 待做（#2801、#2854 已合；复核仍分自带 / 外装两支） |
 | 8 | `apps/workbench/src/plugin-catalog.ts:76-120` → `immersive-navigation.ts`、`navigation-surfaces.ts`、`immersive-shell.ts:65` | 导航面板、深链别名在构建时冻结 | 外装插件没有目录面板和深链 | A4 | 待做 |

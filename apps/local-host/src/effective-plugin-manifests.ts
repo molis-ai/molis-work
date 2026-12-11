@@ -4,8 +4,7 @@ import { readInstalledManifest, readPluginRuntimeRecords, resolveActionProviderI
 import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { pluginChanged } from "./plugin-manifest-changes.js";
-import { isPersonalScopePackage } from "./installed-release.js";
-import { installedManifestMatches } from "./installed-stage-identity.js";
+import { hasStoredPackage, isPersonalScopePackage } from "./installed-release.js";
 import { heldPermissions } from "./plugin-callers.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
@@ -45,7 +44,7 @@ export interface PluginDeclaration {
 const storedDeclarations = new WeakMap<object, ReadonlyArray<{ record: PluginInstanceRecord; manifest: PluginManifest | null }>>();
 
 function readPluginDeclarations(home: string | undefined, effectiveOnly: boolean): PluginDeclaration[] {
-  // Q3: the build confirms its own declarations. A stored installation takes precedence, including its grant ceiling.
+  // R8 product decision Q3: the current build confirms its own Manifest. A package uses only its locally confirmed installation.
   const entries = new Map<string, PluginDeclaration>(shippedParts().map(({ manifest }) =>
     [manifest.plugin_uuid, { plugin_id: manifest.plugin_uuid, manifest, source: "builtin",
       confirmedGrants: manifest.permissions.map(item => item.permission) }]));
@@ -67,10 +66,15 @@ function readPluginDeclarations(home: string | undefined, effectiveOnly: boolean
         if (shipped) entries.set(record.plugin_id, { ...shipped, confirmedGrants: undefined });
         continue;
       }
-      const confirmed = storedManifest ?? packages.installedManifest(record)
-        ?? (installedManifestMatches(record, shipped?.manifest) ? shipped.manifest : undefined);
-      entries.set(record.plugin_id, { plugin_id: record.plugin_id, manifest: confirmed ?? shipped?.manifest,
-        record: { install_id: record.install_id, state: record.state }, source: shipped?.source ?? "installed",
+      const installation = { install_id: record.install_id, state: record.state };
+      if (shipped && !hasStoredPackage(record)) {
+        // followHostBuild may not have run yet. The row identifies the installation, the build declares its permissions.
+        entries.set(record.plugin_id, { ...shipped, record: installation });
+        continue;
+      }
+      const confirmed = storedManifest ?? packages.installedManifest(record);
+      entries.set(record.plugin_id, { plugin_id: record.plugin_id, manifest: confirmed,
+        record: installation, source: "installed",
         confirmedGrants: confirmed && heldPermissions(confirmed, record.grants) });
     }
   });

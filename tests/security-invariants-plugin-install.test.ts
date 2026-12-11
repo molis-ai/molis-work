@@ -14,11 +14,13 @@ import type { PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability, permissionScopeKey, permissionSubjectOf, type CallPrincipal, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { completeContentPackagePayload, contentPackageDraft, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { MemoryPluginConsentLedger, parsePluginPackage, PluginRuntime, pluginManifestDigest, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createHostPermissions, recordInstallConsent, recordProjectEnabledConsentAtHome, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -296,6 +298,23 @@ test("A3 S-84 a replacement installation receives only its own confirmed subset 
   const next = install(["vcs:run"]);
   assert.notEqual(next.installation_generation, first.installation_generation);
   assert.deepEqual(await enable("second-project"), [[capability.service("vcs:run"), "allow"]]);
+});
+
+test("A3 S-84 enabling before followHostBuild uses the current build's permissions and leaves the old installation untouched", async t => {
+  const home = await mkdtemp(join(tmpdir(), "a3-previous-build-"));
+  const { db } = openHomePluginStore(home), records = new SqlitePluginRuntimeRepository(db);
+  const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
+  t.after(async () => { permissions.close(); db.close(); await rm(home, { recursive: true, force: true }); });
+  const retired = "terminal:run", current = PROMPT_COMMANDS_READ_PERMISSION;
+  const previous = { ...codingManifest, permissions: [{ permission: retired, reason: "Run a program" }] };
+  const old = { ...installRecord(previous), manifest_digest: pluginManifestDigest(previous), grants: [retired] };
+  records.save(old, previous);
+  await recordProjectEnabledConsentAtHome(home, who.project_id, [codingManifest.plugin_uuid]);
+  const rows = permissions.service.listGrantsSync({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: who.project_id }),
+    subjectKey: pluginSubjectKey(codingManifest.plugin_uuid), effect: "allow" });
+  assert.ok(rows.some(row => row.capability === capability.service(current)));
+  assert.equal(rows.some(row => row.capability === capability.service(retired)), codingManifest.permissions.some(item => item.permission === retired));
+  assert.deepEqual(records.get(old.install_id), old);
 });
 
 test("RAC-383 S-84 an unknown runtime scope is refused before installation with plugin.manifest_invalid, before anything is written", async () => {

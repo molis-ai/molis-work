@@ -28,7 +28,7 @@ import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { bindPrologueInference } from "@molis-ai/molis-work-app-local-host";
+import { bindPrologueInference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -157,9 +157,10 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   const candidates: readonly ContextualCandidate[] = fragmentCandidates(views, selection());
   const counter = candidates.find(item => item.offer_id === "counter")!;
   const asked: Record<string, unknown>[] = [];
+  const credentials: (string | null)[] = [];
   const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
   const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected, probeModel: unexpected,
-    evaluateTypeSafe: async input => { asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
+    evaluateTypeSafe: async input => { credentials.push(await input.resolveCredential(input.credential_ref)); asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
   const unbind = bindPrologueInference(home, inference);
   const actions = { discover: async () => views, invoke: async () => ({ offers: [] }) };
   const server = createServer((request, response) => {
@@ -190,10 +191,16 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.equal(asked.length, 1, "the same context is not asked again");
   assert.equal(definitions.uses.list(NEXT_KEY).length, 1, "and a cached judgment records no use");
 
+  assert.deepEqual(credentials, ["fixture-typesafe-key"]);
+  withConnectorConnections(home, store => {
+    const account = store.createToken({ serviceId: "model-api", displayName: "My contextual judgments", token: "fixture-ui-key" });
+    store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: account.connection_id });
+  });
   const saved = definitions.save(NEXT_KEY, "只看这段话。\n\n选一个。", "web-user");
   definitions.save(SURFACE_KEY, "要不要出面？", "web-user");
   const changed = await judge();
   assert.equal(changed.body.plan.basis, "judgment");
+  assert.equal(credentials.at(-1), "fixture-ui-key");
   assert.equal(asked.length, 2, "an edit in settings takes effect on the next judgment");
   assert.equal(instructionsOf(asked[1]!, "next"), opening + "只看这段话。选一个。");
   assert.equal(instructionsOf(asked[1]!, "surface"), "要不要出面？");

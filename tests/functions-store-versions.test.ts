@@ -18,7 +18,7 @@ const provider: TypeSafeProvider = { async evaluate() { return { primitive: "cho
 
 async function fixture(t: TestContext, name: string) {
   const home = await mkdtemp(join(tmpdir(), `functions-versions-${name}-`));
-  const store = createFunctionsService({ home, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
+  const store = createFunctionsService({ home, credential: () => "fixture-only", provider });
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   return { store, home };
 }
@@ -117,8 +117,8 @@ test("AIC-09: undo cannot take a key another rule took meanwhile", async (t) => 
 test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remote edits and deletes, rejects score+UI scene, and reports key_conflict", async (t) => {
   const homeA = await mkdtemp(join(tmpdir(), "functions-sync-a-"));
   const homeB = await mkdtemp(join(tmpdir(), "functions-sync-b-"));
-  const storeA = createFunctionsService({ home: homeA, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
-  const storeB = createFunctionsService({ home: homeB, credential: () => null, env: { TYPESAFE_API_KEY: "fixture-only" }, provider });
+  const storeA = createFunctionsService({ home: homeA, credential: () => "fixture-only", provider });
+  const storeB = createFunctionsService({ home: homeB, credential: () => "fixture-only", provider });
   const dbA = new DatabaseSync(homeSqlitePath(homeA, FUNCTIONS_HOME_STORE.path));
   const dbB = new DatabaseSync(homeSqlitePath(homeB, FUNCTIONS_HOME_STORE.path));
   t.after(async () => {

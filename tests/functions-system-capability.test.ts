@@ -64,8 +64,7 @@ async function publishChoice(
 ) {
   const service = createFunctionsService({
     home,
-    credential: () => null,
-    env: { TYPESAFE_API_KEY: "sk-test" },
+    credential: () => "sk-test",
     provider: input.provider ?? fixtureProvider(input.keys[0] ?? null),
   });
   const created = service.createChoice({ name: input.name, function_key: input.function_key });
@@ -148,8 +147,7 @@ test("system module offers a saved rule from the existing rule store, tried or n
   await withHome(async (home) => {
     const service = createFunctionsService({
       home,
-      credential: () => null,
-      env: { TYPESAFE_API_KEY: "sk-test" },
+      credential: () => "sk-test",
       provider: fixtureProvider("yes"),
     });
     try {
@@ -300,8 +298,7 @@ test("agent.mcp functions are plain judgments, never a site scene's recommendati
   await withHome(async (home) => {
     const service = createFunctionsService({
       home,
-      credential: () => null,
-      env: { TYPESAFE_API_KEY: "sk-test" },
+      credential: () => "sk-test",
       provider: fixtureProvider("molis_work_v1_form_create"),
     });
     try {

@@ -66,6 +66,7 @@ export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
     key_hint: "workbench.model-provider-template.openai-key" },
   { template_id: "deepseek", display_name: "DeepSeek", base_url: "https://api.deepseek.com", api_format: "openai-chat-completions", model_ids: ["deepseek-flash"],
     key_hint: "workbench.model-provider-template.deepseek-key" },
+  // R8 (provider catalog): the settings form and the dev/test environment share MiniMax’s endpoint, protocol and model.
   { template_id: "minimax", display_name: "MiniMax", base_url: MINIMAX_ANTHROPIC_BASE_URL, api_format: "anthropic-messages", model_ids: ["MiniMax-M3"],
     key_hint: "workbench.model-provider-template.minimax-key" },
   { template_id: "qwen", display_name: "通义千问（阿里云）", display_name_key: "workbench.model-provider-template.qwen-name", base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1", api_format: "openai-chat-completions", model_ids: [],

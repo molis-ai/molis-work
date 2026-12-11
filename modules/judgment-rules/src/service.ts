@@ -13,7 +13,6 @@ import {
   type JudgmentRuleOutcome,
   type JudgmentRulePreviewRecord,
   type JudgmentRulePrimitive,
-  type JudgmentRuleSettingsStatus,
   type JudgmentRecord,
   type TypeSafeEvaluateResult,
   type TypeSafeProvider,
@@ -29,9 +28,8 @@ export type { TypeSafeProvider, TypeSafeEvaluateResult };
 export interface FunctionsServiceOptions {
   /** The Home whose Functions library the service opens, and closes with `close()`. */
   readonly home: string;
-  /** The TypeSafe key of the connection the Home chose for Functions; null when there is none. */
+  /** The Host resolves this Home's selected TypeSafe credential at execution time. */
   readonly credential: () => string | null;
-  readonly env?: NodeJS.Dict<string>;
   readonly provider?: TypeSafeProvider;
 }
 
@@ -44,13 +42,11 @@ const missingProvider: TypeSafeProvider = {
 export class FunctionsService {
   private readonly store: FunctionsStore;
   private readonly credential: () => string | null;
-  private readonly env: NodeJS.Dict<string>;
   private readonly provider: TypeSafeProvider;
 
   constructor(options: FunctionsServiceOptions) {
     this.store = openFunctionsStore(options.home);
     this.credential = options.credential;
-    this.env = options.env ?? {};
     this.provider = options.provider ?? missingProvider;
   }
 
@@ -141,12 +137,6 @@ export class FunctionsService {
 
   delete(id: string): JudgmentRuleRecord {
     return this.store.delete(id);
-  }
-
-  settingsStatus(): JudgmentRuleSettingsStatus {
-    if (envKey(this.env)) return { has_credential: true, source: "env" };
-    if (this.credential()?.trim()) return { has_credential: true, source: "ui" };
-    return { has_credential: false, source: "none" };
   }
 
   async preview(id: string, input: string, signal?: AbortSignal, beforeSave?: () => Promise<void>): Promise<JudgmentRuleRecord> {
@@ -242,26 +232,16 @@ export class FunctionsService {
     const state = input.trim();
     if (!state) throw functionsErrors.invalid("试跑输入不能为空");
     assertReadyToEvaluate(record);
-    const result = await this.provider.evaluate(this.resolveApiKey(), record, state, signal);
+    const key = this.credential()?.trim();
+    if (!key) throw functionsErrors.provider_not_configured("还没有配置 TypeSafe API Key");
+    const result = await this.provider.evaluate(key, record, state, signal);
     signal?.throwIfAborted();
     return result;
-  }
-
-  private resolveApiKey(): string {
-    const fromEnv = envKey(this.env);
-    if (fromEnv) return fromEnv;
-    const stored = this.credential()?.trim() ?? "";
-    if (stored) return stored;
-    throw functionsErrors.provider_not_configured("还没有配置 TypeSafe API Key");
   }
 }
 
 export function createFunctionsService(options: FunctionsServiceOptions): FunctionsService {
   return new FunctionsService(options);
-}
-
-function envKey(env: NodeJS.Dict<string>): string {
-  return env.TYPESAFE_API_KEY?.trim() ?? "";
 }
 
 function outcomeOf(result: TypeSafeEvaluateResult): JudgmentRuleOutcome {

@@ -195,12 +195,12 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
 
 test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and refuses rules made for no scene, unknown rules, read-only callers and rules of another scene", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-rule-identities-"));
-  const options: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_key, record) {
+  const options = { credential: () => "fixture-only", provider: { async evaluate(_key, record) {
     return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null,
       model: record.model, noul: null, score: null, legend: null };
-  } } };
+  } } } satisfies FunctionsHostOptions;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options, completeText: null });
-  const service = createFunctionsService({ home, credential: () => null, ...options });
+  const service = createFunctionsService({ home, ...options });
   try {
     const save = (function_key: string) => {
       const created = service.createChoice({ name: function_key, function_key });

@@ -6,10 +6,10 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import { type OverviewReadRequest, type OverviewReadResult, type PluginDueEntry, type PluginManifest, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DUE_REGISTRY_STORE, DueTimer, openDueRegistry, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { PERSON_SETTINGS_STORE, openPersonSettings, type PersonSettingsInstallation } from "./person-settings/index.js";
-import { OverviewService, overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-ai/molis-work-service-search";
+import { OverviewService, overviewReach, type OverviewGrant, type OverviewLibrary, openOverviewIndex } from "@molis-ai/molis-work-service-search";
 import {
-  createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, homeSqlitePath, openEvidenceLedger, openHomeSqliteFile, openOverviewIndex, openSqliteConnection, runWithMolisWorkHome, TEXT_SEARCH_STORE,
-  type DerivedIndex, type LibraryTransactionHooks,
+  createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, homeSqlitePath, openEvidenceLedger, openHomeSqliteFile,
+  openSqliteConnection, runWithMolisWorkHome, TEXT_SEARCH_STORE, type DerivedIndex, type LibraryTransactionHooks,
 } from "@molis-ai/molis-work-storage";
 import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 import { attentionOverviewNotificationRows } from "./attention-reader.js";

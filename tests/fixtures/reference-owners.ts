@@ -11,8 +11,7 @@ import {
   type ActionCallContext,
   type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openTextSearchIndex } from "@molis-ai/molis-work-storage";
-import { SearchService } from "@molis-ai/molis-work-service-search";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 
 /**
  * Two owners of objects a question may ask for (Goals in projects a and b, Pages in a), each with a search source and a

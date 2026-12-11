@@ -283,7 +283,7 @@ function normalizeDate(value: string | undefined, fallback: string): string {
 
 export { defineWorkflowContentActions, bindWorkflowContentHandlers } from "@molis-ai/molis-work-contracts/platform/actions";
 export {
-  defineObjectMoveAction, defineObjectCopyAction, bindObjectMoveHandler, bindHomeObjectMoveHandler, bindObjectCopyHandler, PERSONAL_SPACE_PROJECT_ID, type PlacementResult,
+  defineObjectMoveAction, defineObjectCopyAction, bindObjectMoveHandler, bindObjectCopyHandler, PERSONAL_SPACE_PROJECT_ID, type PlacementResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 /** 「挂到…」 for any plugin's objects, and the summary MCP reads when a project resumes (contract-design §2.2, §5): what Goals declares, any author may. */
 export { defineResumeSummaryAction } from "@molis-ai/molis-work-contracts/platform/actions";

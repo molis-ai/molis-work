@@ -85,7 +85,8 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(await search(refA, "鲸落", { scope: "project" })), []);
     const homeOnly = await host.homeActionClient().invoke(personalCaller, searchActions.query, { query: "深海生态" }) as SearchQueryResponse;
     assert.deepEqual(ids(homeOnly), ["1057ecf4-58a6-4c70-9d49-8f55c16483f6:cognia_material"]);
-    assert.ok(homeOnly.sources.every(source => source.scope === "personal"), "a caller without a project sees no project source");
+    assert.ok(homeOnly.sources.every(source => source.scope === "personal" || source.scope === "home"), "a caller without a project sees no project source");
+    assert.ok(homeOnly.sources.some(source => source.scope === "home"), "Home-level sources name the Home, never the personal space");
 
     // Shelf: a material reaches as far as it is readable; clipboard history stays with the local person, as every clipboard action does.
     await host.homeActionClient().invoke(personalCaller, shelfActions.admit, { text: "置物架里的抹香鲸观察笔记", title: "抹香鲸观察"});

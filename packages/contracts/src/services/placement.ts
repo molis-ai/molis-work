@@ -9,17 +9,17 @@ export const PLACEMENT_WRITE_PERMISSION = "placement:write";
 export const PLACEMENT_PERMISSIONS = [PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION] as const;
 
 /**
- * One object by its owner's identity. `project_id` is the partition it was last seen in: a project, the personal space
- * (`personal`), or null for Home-level content such as Shelf entries.
+ * One object by its owner's identity. `project_id` is the partition it was last seen in: a project, or the personal space
+ * (`personal`). Home-level content (Shelf entries) is not a placed object.
  */
-export interface PlacedObject { kind: string; id: string; project_id: string | null }
-/** `private`: only the person (the personal space); `home`: the person, and assistants or workflows they granted the plugin to; `project`: the project's environment. */
-export type PlacementAccess = "private" | "home" | "project";
+export interface PlacedObject { kind: string; id: string; project_id: string }
+/** `private`: only the person (the personal space); `project`: the project's environment. */
+export type PlacementAccess = "private" | "project";
 /** Where an object is, in words a person reads: never an internal id. */
 export interface PlacementLocation {
   kind: "personal" | "project";
-  /** The partition: a project id, `personal`, or null for Home-level content. */
-  project_id: string | null;
+  /** The partition: a project id or `personal`. */
+  project_id: string;
   title: string;
   access: PlacementAccess;
   access_label: string;
@@ -27,7 +27,7 @@ export interface PlacementLocation {
 export type PlacementObjectState = keyof typeof STATE_VOCABULARIES.placementObject.states;
 export type PlacementAssociationType = "used_in" | "attached" | "derived_from" | "derived_into" | "copied_from" | "copied_into";
 /** What an object is attached to (「挂到…」): another plugin's object, by its subject kind, and the noun its owner gives that kind. */
-export interface PlacementAttachedTarget { kind: "attached"; project_id: string | null; object: { kind: string; id: string }; noun: string; title: string }
+export interface PlacementAttachedTarget { kind: "attached"; project_id: string; object: { kind: string; id: string }; noun: string; title: string }
 export interface PlacementAssociation {
   /** Ledger key for links the system owns, and for attachments placement made; null for relations the owner plugin keeps itself. */
   key: string | null;
@@ -41,7 +41,7 @@ export interface PlacementAssociation {
   since: string | null;
   removable: boolean;
 }
-export interface PlacementOpen { project_id: string | null; surface: string; id: string }
+export interface PlacementOpen { project_id: string; surface: string; id: string }
 export interface PlacementDescription {
   state: PlacementObjectState;
   /** Why it cannot be read now, or that it was deleted; null when ok. */
@@ -89,11 +89,11 @@ const id = { type: "string", minLength: 1 };
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [{ type: "null" }, schema] });
 const projectRef = { type: "string", minLength: 1, maxLength: 120, pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]*$" };
 const kindSchema = { type: "string", minLength: 1, maxLength: 80 };
-export const PLACED_OBJECT_SCHEMA = { type: "object", properties: { kind: { ...id, maxLength: 80 }, id, project_id: nullable(projectRef) },
+export const PLACED_OBJECT_SCHEMA = { type: "object", properties: { kind: { ...id, maxLength: 80 }, id, project_id: projectRef },
   required: ["kind", "id", "project_id"] };
-const location = { type: "object", properties: { kind: { enum: ["personal", "project"] }, project_id: nullable(projectRef), title: { type: "string" },
-  access: { enum: ["private", "home", "project"] }, access_label: { type: "string" } }, required: ["kind", "project_id", "title", "access", "access_label"] };
-const open = nullable({ type: "object", properties: { project_id: nullable(projectRef), surface: { type: "string" }, id: { type: "string" } }, required: ["project_id", "surface", "id"] });
+const location = { type: "object", properties: { kind: { enum: ["personal", "project"] }, project_id: projectRef, title: { type: "string" },
+  access: { enum: ["private", "project"] }, access_label: { type: "string" } }, required: ["kind", "project_id", "title", "access", "access_label"] };
+const open = nullable({ type: "object", properties: { project_id: projectRef, surface: { type: "string" }, id: { type: "string" } }, required: ["project_id", "surface", "id"] });
 const state = { enum: ["ok", "missing", "unavailable"] };
 const plugin = nullable({ type: "object", properties: { plugin_id: { type: "string" }, title: { type: "string" } }, required: ["plugin_id", "title"] });
 const association = { type: "object", properties: { key: { type: ["string", "null"] }, type: { enum: ["used_in", "attached", "derived_from", "derived_into", "copied_from", "copied_into"] },

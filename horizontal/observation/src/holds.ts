@@ -80,36 +80,6 @@ function measureSeqsBytes(db: DatabaseSync, seqs: readonly number[]): number {
   return bytes;
 }
 
-/** Return the set of live `records.seq` values currently protected by at least one unexpired evaluation hold. */
-export function activeHeldSeqSet(db: DatabaseSync, nowIso: string): Set<number> {
-  const rows = rowsAs<{ seq: number }>(db.prepare(`
-    SELECT DISTINCT r.seq AS seq
-    FROM evaluation_holds h
-    JOIN evaluation_hold_records hr ON hr.hold_id = h.hold_id
-    JOIN records r ON r.seq = hr.seq AND r.record_id = hr.record_id
-    WHERE h.expires_at IS NULL OR h.expires_at > ?
-  `).all(nowIso));
-  return new Set(rows.map((row) => row.seq));
-}
-
-/** Count distinct active `sample_id`s whose held live records intersect `seqs` (used by clean-up preview). */
-export function activeHeldSampleCountForSeqs(db: DatabaseSync, seqs: readonly number[], nowIso: string): number {
-  if (seqs.length === 0) return 0;
-  const target = new Set(seqs);
-  const rows = rowsAs<{ sample_id: string; seq: number }>(db.prepare(`
-    SELECT h.sample_id AS sample_id, r.seq AS seq
-    FROM evaluation_holds h
-    JOIN evaluation_hold_records hr ON hr.hold_id = h.hold_id
-    JOIN records r ON r.seq = hr.seq AND r.record_id = hr.record_id
-    WHERE h.expires_at IS NULL OR h.expires_at > ?
-  `).all(nowIso));
-  const samples = new Set<string>();
-  for (const row of rows) {
-    if (target.has(row.seq)) samples.add(row.sample_id);
-  }
-  return samples.size;
-}
-
 /** Compute the summary `{ count, bytes, retention_days }` of active evaluation sample holds across the Home (or readable projects). */
 export function computeEvaluationHoldsSummary(
   db: DatabaseSync,

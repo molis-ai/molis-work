@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import {
-  ActionError, bindHomeObjectMoveHandler, bindObjectCopyHandler, bindObjectMoveHandler, defineObjectCopyAction, defineObjectMoveAction,
+  ActionError, bindObjectCopyHandler, bindObjectMoveHandler, defineObjectCopyAction, defineObjectMoveAction,
   definePlacementRelationAction, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionSubject, type PlacementRelationRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -16,7 +16,7 @@ const TOPIC = { kind: "topic", id: "t1" };
 const READ = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["notes:read"]);
 /** A plugin keeping the relation `topic` onto `topic`, with the parts it offers (`unavailable` ones present but refused). */
 interface RelationOwner { provider: string; prefix: string; parts?: readonly PlacementRelationRole[]; unavailable?: readonly PlacementRelationRole[]; disabled?: boolean; project?: string }
-interface ToolOwner { provider: string; prefix: string; kind: "move" | "copy"; disabled?: boolean; home?: boolean; project?: string }
+interface ToolOwner { provider: string; prefix: string; kind: "move" | "copy"; disabled?: boolean; project?: string }
 interface Note { title: string; body: string; project: string }
 
 function database(db: DatabaseSync): ContextLedgerDatabase {
@@ -71,14 +71,14 @@ function fixture(t: TestContext, options: { relations?: RelationOwner[]; tools?:
     });
   }
   for (const owner of options.tools ?? []) {
-    const move = defineObjectMoveAction(`${owner.prefix}.move`, ["note"], "笔记", ["notes:write"], owner.home ? "home" : "project");
+    const move = defineObjectMoveAction(`${owner.prefix}.move`, ["note"], "笔记", ["notes:write"]);
     const copy = defineObjectCopyAction(`${owner.prefix}.copy`, ["note"], "笔记", ["notes:write"]);
     const moveNote = (input: { subject: { kind: string; id: string }; to_project_id: string }) => {
       effects.push(`${owner.provider}:move`);
       notes.get(input.subject.id)!.project = input.to_project_id;
       return { subject: input.subject, project_id: input.to_project_id, revision: "2" };
     };
-    const handler = owner.kind === "move" ? owner.home ? bindHomeObjectMoveHandler(move, moveNote) : bindObjectMoveHandler(move, moveNote)
+    const handler = owner.kind === "move" ? bindObjectMoveHandler(move, moveNote)
       : bindObjectCopyHandler(copy, input => {
         effects.push(`${owner.provider}:copy`);
         notes.set("copy", { ...notes.get(input.subject.id)!, project: input.to_project_id });
@@ -154,11 +154,6 @@ for (const reverse of [false, true]) {
     });
   }
 }
-
-test("RAC-641 competing Home movers are refused before any move or placement write", async t => {
-  const f = fixture(t, { tools: [{ provider: "notes:one", prefix: "a", kind: "move", home: true }, { provider: "notes:two", prefix: "z", kind: "move", home: true }] });
-  await refused(f, () => f.service.move({ ...NOTE, project_id: null }, "interview"), 0);
-});
 
 test("RAC-641 two matching actions from the same provider also cannot be selected arbitrarily", async t => {
   for (const kind of ["move", "copy"] as const) await t.test(kind, async t => {

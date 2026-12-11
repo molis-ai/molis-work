@@ -5,8 +5,7 @@ import { join } from "node:path";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { KnowledgeService } from "@molis-ai/molis-work-service-knowledge";
-import { openKnowledgeCards } from "@molis-ai/molis-work-storage";
+import { KnowledgeService, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { initializeBoard } from "./goals-board.js";
 
 /**

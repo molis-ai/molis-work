@@ -17,8 +17,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { SEARCH_PROVIDER_ID, searchActions, type SearchOpenResponse, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { EXTERNAL_SESSION_SUBJECT_KIND, SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
-import { SearchService } from "@molis-ai/molis-work-service-search";
-import { openTextSearchIndex, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
+import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";

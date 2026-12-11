@@ -702,6 +702,9 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
 
   horizontal/mainline:
     dependencies:
@@ -796,12 +799,18 @@ importers:
 
   horizontal/search:
     dependencies:
+      '@adeptify/search-evidence-layer':
+        specifier: file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
+        version: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
 
   horizontal/sessions:
     dependencies:
@@ -1001,9 +1010,6 @@ importers:
 
   packages/storage:
     dependencies:
-      '@adeptify/search-evidence-layer':
-        specifier: file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
-        version: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../contracts

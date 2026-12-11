@@ -15,6 +15,7 @@ Agent 像在代码库里找东西一样一步步找（spec §6.2）：`knowledge
 | [src/related.ts](src/related.ts) | 宽松召回：索引正文与卡片文字两份「有其中一些词」的排序按名次合起来（spec §6.4） |
 | [src/locate.ts](src/locate.ts) | `knowledge.locate`：把分节树交给模型选节，只收回确实存在的节（spec §6.4） |
 | [src/errors.ts](src/errors.ts) | `knowledgeErrors` |
+| [src/cards-store.ts](src/cards-store.ts) | 卡片库：`home.db` 的 `knowledge_cards` 与 `search/search.db` 的卡片字（`KNOWLEDGE_HOME_TABLES`、`openKnowledgeCards`） |
 
 ## 本地开发
 
@@ -34,7 +35,7 @@ read/outline/grep/locate、显式 subject、旧 ref 及本次有界 list/search/
 - 负责：资料的查找结果（卡片）、按所属插件现在的正文给出分节、按分节或位置读原文、在指定资料里逐行查找；只在调用者自己的项目里。
 - 不负责：插件的表与正文（各插件的对象读取器）、索引（`horizontal/search`）、权限授予（动作服务与各入口）、模型调用（以后的整理经 `horizontal/agent-host`）。
 - 公开入口：`@molis-ai/molis-work-service-knowledge`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/knowledge`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（只取 `whole-units` 的整字截，与其它层同一份规则）。方向：只依赖合同与公开 SDK；系统搜索由 Host 作为端口传入，不 import 搜索包（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（只取 `whole-units` 的整字截，与其它层同一份规则）、`@molis-ai/molis-work-storage`（卡片库 [src/cards-store.ts](src/cards-store.ts) 的 SQLite 与公共切分）。方向：只依赖合同与公开 SDK；系统搜索由 Host 作为端口传入，不 import 搜索包（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 每次读取都向所属插件的对象读取器读，带调用者的授权（`retainActionAuthority`）；所属插件的拒绝保留它自己的错误码，不改写成别的。
   - 只读调用者自己项目里的资料；没有项目的调用者被拒绝（`knowledge.scope`），查找结果里不带个人或别的项目的内容。

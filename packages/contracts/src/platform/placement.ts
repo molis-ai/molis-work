@@ -33,19 +33,16 @@ export const PLACEMENT_RESULT_SCHEMA = { type: "object", properties: { subject: 
   revision: { type: "string", minLength: 1 } }, required: ["subject", "project_id", "revision"] };
 
 /** Moving or copying changes who can read an object; only the person decides it, never an agent or a workflow. */
-const metadata = (kinds: readonly string[], title: string, permissions: readonly string[], scope: "project" | "home" = "project") => ({
-  title, kind: "operation" as const, effect: "local_write" as const, scope, audiences: ["user" as const], permissions: [...permissions], subject_kinds: [...kinds],
+const metadata = (kinds: readonly string[], title: string, permissions: readonly string[]) => ({
+  title, kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["user" as const], permissions: [...permissions], subject_kinds: [...kinds],
 });
 
 /**
- * Move keeps the object's identity and every link to it; only where it belongs changes.
- * `project` (the default): the object lives in a project partition and the action runs there, moving it to another partition.
- * `home`: the plugin keeps its objects in the person's Home and records itself which project each belongs to (a todo list);
- * the action runs at Home and `to_project_id` is the new belonging — a project, or the personal space.
+ * Move keeps the object's identity and every link to it; only where it belongs changes. The object lives in a partition (a project
+ * or the personal space) and the action runs there, moving it to another partition.
  */
-export function defineObjectMoveAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[],
-  scope: "project" | "home" = "project"): ActionDefinition<PlacementMoveInput, PlacementResult> {
-  return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions, scope),
+export function defineObjectMoveAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[]): ActionDefinition<PlacementMoveInput, PlacementResult> {
+  return { capability_id: capabilityId, operation: "command", action: { ...metadata(kinds, title, permissions),
     description: `把${title}移到另一个位置（个人空间或项目）；同一份内容，身份不变。`, effect: "local_write",
     input_type: PLACEMENT_MOVE_INPUT_TYPE, output_type: PLACEMENT_MOVE_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementMoveInput>()(PLACEMENT_MOVE_INPUT_SCHEMA), output_schema: PLACEMENT_RESULT_SCHEMA } };
 }
@@ -268,13 +265,6 @@ export function placementSourceProject(caller: ActionCallContext, to: string): s
 export function bindObjectMoveHandler(definition: ActionDefinition<PlacementMoveInput, PlacementResult>,
   move: (input: PlacementMoveInput & { from_project_id: string }, caller: ActionExecutionContext) => PlacementResult | Promise<PlacementResult>): ActionHandlerBinding {
   return bindActionHandler(definition, (input, caller) => move({ ...input, from_project_id: placementSourceProject(caller, input.to_project_id) }, caller));
-}
-
-/** A Home-scoped mover (see defineObjectMoveAction): the plugin knows where the object belongs now; `to_project_id` is where it goes. */
-export function bindHomeObjectMoveHandler(definition: ActionDefinition<PlacementMoveInput, PlacementResult>,
-  move: (input: PlacementMoveInput, caller: ActionExecutionContext) => PlacementResult | Promise<PlacementResult>): ActionHandlerBinding {
-  if (definition.action.scope !== "home") throw new ActionError("actions.definition_invalid", "Home 作用域的移动处理只能绑定 Home 作用域的放置动作");
-  return bindActionHandler(definition, move);
 }
 
 export function bindObjectCopyHandler(definition: ActionDefinition<PlacementCopyInput, PlacementResult>,

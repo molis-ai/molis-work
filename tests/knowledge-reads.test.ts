@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ActionError, subjectContext, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, RoundBudget, knowledgeCatalog } from "@molis-ai/molis-work-service-knowledge";
-import { KNOWLEDGE_HOME_TABLES, forgetHomeProject, openKnowledgeCards, registerHomeTables } from "@molis-ai/molis-work-storage";
+import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, RoundBudget, knowledgeCatalog, KNOWLEDGE_HOME_TABLES, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
+import { forgetHomeProject, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 
 // The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.

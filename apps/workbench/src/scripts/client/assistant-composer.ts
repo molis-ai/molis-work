@@ -180,7 +180,7 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
       };
     }
     // A new work that will not be put in this page's place (a personal one typed on a project page) names where it goes first.
-    const place = project && nextScope !== "project" ? scopeLabel({ kind: "personal" }) + " · " : "";
+    const place = project && nextScope !== "project" ? readText("workbench.assistant-island.personal") + " · " : "";
     // An event's tab in front: the words are about that event (WLN-03); the cross goes back to now.
     const about = eventOf();
     if (about && !work?.reply_target) return { open, icon: "sparkles", label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };

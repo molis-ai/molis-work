@@ -128,14 +128,15 @@ pub(super) async fn ensure(
         access::PROJECT
     );
     let read = || db.prepare(&read_sql).bind(&args);
-    if catalog && member.read_only {
-        let room = read()?
-            .first::<Value>(None)
-            .await?
-            .ok_or(Failure(409, "TEAM_SYNC_READ_ONLY"))?;
-        return Ok(Response::from_json(&room)?);
-    }
-    write_mode::require_write(env)?;
+    let member = if catalog {
+        if let Some(room) = read()?.first::<Value>(None).await? {
+            return Ok(Response::from_json(&room)?);
+        }
+        // Opening a discussion can read an existing room. Allocating one is a write.
+        access::catalog_member(env, auth, db, user, tenant, access::POST).await?
+    } else {
+        member
+    };
     let mut insert_args = args.to_vec();
     insert_args.push(user.id.as_str().into());
     let sets = db.batch(vec![

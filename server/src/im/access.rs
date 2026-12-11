@@ -114,7 +114,6 @@ pub(super) struct Member {
     user: String,
     /// How many times Auth had refused this account's writes to the team, read before Auth was asked this time.
     denials: f64,
-    pub(super) read_only: bool,
     pub(super) catalog_space: Option<String>,
 }
 impl Member {
@@ -165,9 +164,9 @@ pub async fn team(
     if verdict != Verdict::Write {
         record_denial(db, tenant, &user.id).await?;
     }
-    let read_only = match verdict {
-        Verdict::Write => false,
-        Verdict::ReadOnly if !write => true,
+    match verdict {
+        Verdict::Write => (),
+        Verdict::ReadOnly if !write => (),
         Verdict::Disabled => return Err(Failure(403, "TENANT_DISABLED")),
         _ => return Err(Failure(403, "FORBIDDEN")),
     };
@@ -175,7 +174,6 @@ pub async fn team(
         tenant: tenant.to_owned(),
         user: user.id.clone(),
         denials,
-        read_only,
         catalog_space: None,
     })
 }
@@ -220,7 +218,6 @@ pub(super) async fn catalog_member(
         tenant: tenant.to_owned(),
         user: user.id.clone(),
         denials,
-        read_only,
         catalog_space: Some(catalog_space),
     })
 }

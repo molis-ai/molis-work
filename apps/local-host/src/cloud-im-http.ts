@@ -108,7 +108,11 @@ async function roomAction(
       before: positive(url.searchParams.get("cursor"), null), size: positive(url.searchParams.get("page_size"), SEARCH_PAGE_SIZE)!,
     });
     return {
-      items: client.cache((c) => found.messages.map((row) => message(c, row))),
+      items: client.cache((c) => found.messages.flatMap((row) => {
+        // A newer revision can arrive while this search page is in flight.
+        const current = c.message(link.room, row.id);
+        return current?.sequence === row.sequence ? [message(c, current)] : [];
+      })),
       next_cursor: found.next === null ? null : String(found.next),
     };
   }

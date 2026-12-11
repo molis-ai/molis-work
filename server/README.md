@@ -12,7 +12,7 @@ The desktop Host uses its active account token. Every discussion request checks 
 
 Publish a project with `POST /v1/im/shares` using `tenantId`, `localProjectId` and `title`. The response's project ID is scoped to the verified publisher. Team members discover projects through `GET /v1/im/shares?tenantId=…` and open a room with `POST /v1/im/rooms/ensure`. Only the publisher can withdraw the share through `POST /v1/im/shares/revoke`. Every write's own D1 transaction checks that the project is still shared and that the author is still a member: the Worker counts each refusal Auth gives an account for a team (`im_member_denials`), and a write commits only while that count is what it was before its own membership check began.
 
-A project in a team catalog can open its own room using the same room endpoint and its catalog project ID. The room retains that catalog as its owner. Admission checks current Auth membership, discussion grants and the Billing seat. The existing D1 guard also checks that the catalog project remains active when a write commits.
+A project in a team catalog can open its own room using the same room endpoint and its catalog project ID. The room retains that catalog as its owner. Admission checks current Auth membership and the Billing seat. Opening an existing room requires `work.im.read`. Creating a room also requires `work.im.post` and a writable team. The existing D1 guard checks that the catalog project remains active when a write commits.
 
 ## Team memory and approval votes
 

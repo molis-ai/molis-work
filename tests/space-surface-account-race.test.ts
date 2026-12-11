@@ -3,12 +3,18 @@ import test from 'node:test';
 import {basename,join} from 'node:path';
 import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {IncomingMessage,ServerResponse} from 'node:http';
+import {Socket} from 'node:net';
+import {setTimeout as delay} from 'node:timers/promises';
+import {WebSocketServer} from 'ws';
 import {personalStorageSpace, readStorageSpace, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
 import {createSingleHomeTestWebServer} from './fixtures/local-web-core.js';
 import {agentDeclarationsFor, agentDefinitionsFor, openedAgentDefinitions} from '../apps/local-host/dist/agent-definitions/agent-definitions.js';
 import {builtinRegistrations} from '../apps/local-host/dist/agent-definitions/builtin-agents.js';
 import type {PersonalAccountLease} from '../apps/local-host/dist/personal-auth.js';
+import type {PluginRealtimeRooms} from '../apps/local-host/dist/plugin-realtime.js';
 
 test('T6/T7 the team Home enforces live Billing state and retires scoped sessions and Agent stores before regrant', async t => {
   const scopedLeases = new Map<string, PersonalAccountLease>();
@@ -124,6 +130,74 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     if(previousOrigin===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;
     else process.env.MOLIS_WORK_SYNC_ORIGIN=previousOrigin;
     await f.close();
+  }
+});
+
+test('T7 a revoked room immediately verifies current authority even during an older team status read', {timeout:10000}, async t => {
+  const upstream = new WebSocketServer({host:'127.0.0.1',port:0});
+  await once(upstream,'listening');
+  const address=upstream.address();
+  assert.ok(address&&typeof address==='object');
+  const origin='http://127.0.0.1:'+address.port, teamId='team-room-revocation';
+  const previousOrigin=process.env.MOLIS_WORK_SYNC_ORIGIN, previousLocal=process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_ORIGIN=origin;
+  process.env.MOLIS_WORK_SYNC_LOCAL='1';
+  let room:PluginRealtimeRooms|undefined, owner:PersonalAccountLease|undefined;
+  const f=await accountRefreshFixture(t,(home,options)=>{
+    if(options.teamRealtime){room=options.teamRealtime;owner=options.cloudImLease;}
+    return accountProbeCore(home);
+  });
+  const fixtureFetch=fetch;
+  const active={teamId,role:'MEMBER',active:true,syncEnabled:true,readOnly:false,seatAssigned:true,usedBytes:0,limitBytes:1000,
+    abilities:{deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}};
+  const started=Promise.withResolvers<void>(), stale=Promise.withResolvers<Response>();
+  let next:'active'|'previous read'|'revoked'='active', rechecked=0;
+  t.mock.method(globalThis,'fetch',(async(input,init)=>{
+    const url=new URL(String(input));
+    if(url.origin!==origin)return fixtureFetch(input,init);
+    assert.equal(url.pathname,'/v1/team/status');
+    assert.equal(new Headers(init?.headers).get('x-molis-team-id'),teamId);
+    if(next==='previous read'){started.resolve();return stale.promise;}
+    if(next==='revoked'){rechecked++;return Response.json({error:'TEAM_MEMBERSHIP_REVOKED'},{status:403});}
+    return Response.json(active);
+  }) as typeof fetch);
+  try {
+    await f.login('alice');
+    const prepare=await f.prepare('switch');
+    const selected=await f.request('/api/personal/space?kind=team&teamId='+teamId+prepare,'POST');
+    assert.equal(selected.status,200,await selected.clone().text());
+    assert.ok(room&&owner);
+    const personal=personalStorageSpace(f.authOrigin,'work','alice'), team=teamStorageSpace(f.authOrigin,'work',teamId);
+    const directory=join(f.home,'teams',personal.spaceId,team.spaceId);
+    const proof={'x-molis-work-control-token':readFileSync(join(directory,'config','web-control-token'),'utf8').trim()};
+    const opened=once(upstream,'connection',{signal:AbortSignal.timeout(3000)});
+    const response=new ServerResponse(new IncomingMessage(new Socket()));
+    const serving=room.open({origin_page:'page',project_id:'project',plugin_id:'plugin',signal:owner.signal,
+      assertCurrent:owner.assertCurrent,beforeEffect:async()=>owner!.assertCurrent()},'stream','doc',0,response);
+    const [socket]=await opened;
+    next='previous read';
+    const pending=f.request('/api/personal/status?page=account-refresh-page','GET',proof);
+    await started.promise;
+    next='revoked';
+    const retired=once(owner.signal,'abort',{signal:AbortSignal.timeout(3000)});
+    socket.send('{"type":"error","code":"TEAM_MEMBERSHIP_REVOKED"}');
+    socket.close(4403);
+    await serving;
+    assert.equal(rechecked,0,'the older in-flight authority read is still pending');
+    stale.resolve(Response.json(active));
+    await pending;
+    await retired;
+    assert.equal(rechecked,1,'the room triggered one fresh current-status request');
+    for(let retries=0;existsSync(directory)&&retries<50;retries++)await delay(20);
+    assert.equal(existsSync(directory),false,'the existing team revocation chain removed the replica');
+    assert.equal((await(await f.request('/api/personal/status')).json()).identity?.userId,'alice');
+  } finally {
+    stale.resolve(Response.json(active));
+    for(const socket of upstream.clients)socket.terminate();
+    upstream.close();
+    await f.close();
+    if(previousOrigin===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previousOrigin;
+    if(previousLocal===undefined)delete process.env.MOLIS_WORK_SYNC_LOCAL;else process.env.MOLIS_WORK_SYNC_LOCAL=previousLocal;
   }
 });
 

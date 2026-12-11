@@ -228,10 +228,16 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     try { await settleAccount(true); }
     catch (error) { teamChoice=undefined;await settleAccount(true);throw error; }
   }
-  async function refreshTeam(lease: PersonalAccountLease): Promise<void> {
+  async function refreshTeam(lease: PersonalAccountLease, afterPending = false): Promise<void> {
     const choice = teamChoice;
     if (!choice || choice.owner !== lease.signal) return;
-    if (choice.check) return choice.check;
+    if (choice.check) {
+      if (!afterPending) return choice.check;
+      // A response requested before a room reported withdrawal may still show the old grants.
+      await choice.check.catch(()=>undefined);
+      if (teamChoice !== choice || lease.signal.aborted) return;
+      return refreshTeam(lease);
+    }
     const refresh = async () => {
       try {
         const status = await readTeamStatus(lease, choice.id);
@@ -393,12 +399,15 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     };
     const surfaceLease=initialLease?{...initialLease,assertCurrent:assertAccountCurrent,signal:AbortSignal.any([initialLease.signal,retired.signal])}:undefined;
     const auth=selected.session?.auth, teamId=space.kind==='team'?space.teamId:null;
-    const teamRealtime=teamId&&surfaceLease&&auth?new PluginRealtimeRooms(()=>{
+    const teamRealtime=teamId&&initialLease&&surfaceLease&&auth?new PluginRealtimeRooms(()=>{
       const endpoint=cloudServiceEndpoint()?.endpoint;
       assertAccountCurrent();
       if(!endpoint||auth.expired()||!isAccountReady(space.spaceId))throw new Error('SPACE_CHANGED');
       return {endpoint,teamId,lease:{...surfaceLease,signal:AbortSignal.any([surfaceLease.signal,auth.cloudSignal()])}};
-    },readOnly):undefined;
+    },readOnly,undefined,()=>{
+      try { assertAccountCurrent(); } catch { return; }
+      void refreshTeam(initialLease,true).catch(()=>undefined);
+    }):undefined;
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
     const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,teamReadOnly:readOnly,teamRealtime,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease?{cloudImLease:surfaceLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));

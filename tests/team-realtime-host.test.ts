@@ -141,15 +141,46 @@ test('the iframe receives a typed denial before disconnect if its room admission
   const { TeamRealtimeRefusal } = await import('../apps/local-host/dist/team-realtime-socket.js');
   const signal = new AbortController().signal;
   const lease = { signal, assertCurrent() {}, accessToken: async () => 'fixture' };
+  const noticed: string[] = [];
   const rooms = new PluginRealtimeRooms(() => ({ endpoint: 'https://fixture.test', lease, teamId: 'tenant' }),
-    () => false, async () => { throw new TeamRealtimeRefusal('TEAM_SEAT_REVOKED'); });
+    () => false, async () => { throw new TeamRealtimeRefusal('TEAM_SEAT_REVOKED'); }, code => noticed.push(code));
   const output = new ServerResponse(new IncomingMessage(new Socket()));
   const frames: string[] = [];
   t.mock.method(output, 'write', (data: string) => { frames.push(data); return true; });
   await rooms.open({ origin_page: 'page', project_id: 'project', plugin_id: 'plugin', signal, assertCurrent() {},
     beforeEffect: async () => {} }, 'stream', 'room', 0, output);
   assert.deepEqual(frames, ['data: {"type":"error","code":"TEAM_SEAT_REVOKED"}\n\n']);
+  assert.deepEqual(noticed, ['TEAM_SEAT_REVOKED']);
   assert.equal(output.writableEnded, true);
+});
+
+test('T7 an open room reports a definitive revocation and fences its writes without waiting for the socket to close', async t => {
+  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-realtime.js');
+  const signal = new AbortController().signal;
+  const lease = { signal, assertCurrent() {}, accessToken: async () => 'fixture' };
+  const notices: string[] = [], sent: unknown[] = [];
+  const socket = roomSocket(data => sent.push(JSON.parse(data)));
+  const rooms = new PluginRealtimeRooms(() => ({ endpoint: 'https://fixture.test', lease, teamId: 'tenant' }),
+    () => false, async () => socket, code => notices.push(code));
+  const output = new ServerResponse(new IncomingMessage(new Socket()));
+  const frames: string[] = [];
+  t.mock.method(output, 'write', (data: string) => { frames.push(data); return true; });
+  const page = { origin_page: 'page', project_id: 'project', plugin_id: 'plugin', signal, assertCurrent() {}, beforeEffect: async () => {} };
+  const serving = rooms.open(page, 'stream', 'room', 0, output);
+  try {
+    await setImmediate();
+    socket.emit('message', Buffer.from('{"type":"error","code":"TEAM_SYNC_READ_ONLY"}'), false);
+    await setImmediate();
+    assert.deepEqual(notices, [], 'a retained seat in read-only mode does not signal revocation');
+    socket.emit('message', Buffer.from('{"type":"error","code":"TEAM_MEMBERSHIP_REVOKED"}'), false);
+    socket.emit('message', Buffer.from('{"type":"op","seq":1,"value":"never delivered"}'), false);
+    await serving;
+    assert.deepEqual(notices, ['TEAM_MEMBERSHIP_REVOKED']);
+    assert.deepEqual(frames, ['data: {"type":"error","code":"TEAM_SYNC_READ_ONLY"}\n\n',
+      'data: {"type":"error","code":"TEAM_MEMBERSHIP_REVOKED"}\n\n']);
+    await assert.rejects(rooms.send(page, 'stream', { type: 'op', id: 'late', value: 'late' }), { code: 'actions.forbidden' });
+    assert.deepEqual(sent, []);
+  } finally { socket.terminate(); }
 });
 
 for (const exit of ['project close', 'page revocation']) test(`TCO-RT-01: an idle room survives renewal until ${exit}`, async t => {

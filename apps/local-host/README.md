@@ -41,6 +41,7 @@
 - **模型设置与密钥边界（`C-02` / A2 `U-03`）**：[src/model-provider-setup.ts](src/model-provider-setup.ts) 管理模型供应商配置与连通探测（`probeModel`）。仅当本人在设置页亲手改某条独占模型配置的地址时，原密钥随地址迁移（共享密钥拒绝迁移）；运行时切换备选模型仅严格同源才沿用起跑密钥；**AI 与非人类插件严禁修改模型地址或新建付费生图端点（A2 `U-03`）**。本机模型（Ollama / LM Studio）支持无密钥模式（`auth_mode: "none"`）。
 - **单一复用 SSE 刷新总线**：`GET /api/events` 推送 `platform`（`appearance`、`sync`、`connections`）与分区精准作用域 `invalidate(target)` 帧；每次直播与回放均复核会话、账号、分区与激活状态；`search` 主题在变更提交时同步通知搜索索引刷新。首页「后台任务」「定时运行」只读各分区 `molis_overview_rows`，不唤醒休眠分区。
 - **协作项目活性**：通过页面授权的实时房间在握手和连接期间保持项目运行。页面或项目关闭时立即取消房间。连接结束后从当时开始计算既有空闲期限，留出自动重连时间。
+- 实时房间收到明确的成员或席位撤销后停止收发，并立即请当前账号的团队作用域复查权限。复查确认撤权才启动已有的团队副本退役和草稿恢复。
 - **Home 热备份与离线恢复**：[src/home-backup.ts](src/home-backup.ts) 提供在线快照（`home.snapshot`）与离线恢复（`molis-work home restore`，要求单 Home 写锁并校验 `home_directory`、`space_id`、无链接路径与哈希，仅支持 `home {snapshot,restore,originals}`）；恢复即换回快照，被换下文件保留在 `<Home>/restore-originals-<op>/` 由 `home originals --remove` 清理。
 - **中央账号装配**：`src/account-host.ts`、`src/account-auth-http.ts`、`src/account-callback-http.ts` 装配 `horizontal/account`（契约以 Auth 上游为准），详见 [中央账号服务](../../docs/horizontal/account.md)。
 - The installation opens a team Home only after Work confirms the signed-in member's seat. The Home path includes both the member's personal-space ID and the tenant space ID. Leaving the Home retires its page proofs, network sessions, and storage connections. A confirmed membership or seat revocation fences the replica before retirement and recovers saved drafts to the same member's personal Shelf before removal.

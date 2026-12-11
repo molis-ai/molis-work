@@ -5,7 +5,8 @@ import { localMcpServer, oauthRefreshGuard, requiresMcpDeclaration } from "./con
 import { subscribeConnectorChanges, withConnectorConnections, withConnectorProtocols } from "./connectors/store.js";
 
 export function agentMcpEndpoint(config: StoredMcpConfiguration | null | undefined): string | null {
-  if (config?.protocol !== "mcp" || config.transport === "stdio" || !config.endpoint || config.transport === "sse" || localMcpServer(config.serviceId)?.stdio ||
+  // Installed declarations carry authorization pins enforced by the Host transport.
+  if (config?.protocol !== "mcp" || config.declarer || config.transport === "stdio" || !config.endpoint || config.transport === "sse" || localMcpServer(config.serviceId)?.stdio ||
     (config.mode === "bearer" && config.tokenScheme) || (requiresMcpDeclaration(config.serviceId, config.endpoint, config.transport) && !config.source)) return null;
   return config.endpoint;
 }

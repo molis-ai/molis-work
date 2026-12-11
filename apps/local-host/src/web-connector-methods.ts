@@ -45,7 +45,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       const origin = `http://${host}`;
       if (url.pathname === `${PREFIX}/callback` && request.method === "GET") {
         assertCurrent();
-        const result = await completeMcpAuthorization(home, { state: url.searchParams.get("state") ?? "", code: url.searchParams.get("code") ?? "", error: url.searchParams.get("error") ?? undefined, origin });
+        const result = await completeMcpAuthorization(home, { state: url.searchParams.get("state") ?? "", code: url.searchParams.get("code") ?? "", error: url.searchParams.get("error") ?? undefined, origin, callback: origin + url.pathname });
         remember(result.connectionId, result.tools, result.resources);
         connectorAuthorizationEnded(response, "connected", { service: result.serviceId, connection: result.connectionId });
         return true;

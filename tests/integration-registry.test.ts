@@ -117,12 +117,12 @@ test("RAC-2507 an attached presentation cannot return data after its original pr
 // same path as the built-in ones.
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-test("RAC2880 signed data-MCP is refused by the real preview and attach, including an existing attachment", async () => {
+test("G1 an installed MCP method with a private origin is refused at preview and attach", async () => {
   const home = mkdtempSync(join(tmpdir(), "t068-mcp-preview-")), registry = new IntegrationRegistry();
   const publisher = packageAuthor(), original = integrationPackage(publisher);
   const base = original.payload.manifest as PluginManifest;
   const manifest: PluginManifest = { ...base, connection_services: base.connection_services!.map(service => ({
-    ...service, auth: { methods: [...service.auth.methods, { kind: "mcp" as const, endpoint: "https://api.example-feed.com/mcp", auth: "oauth" as const }] },
+    ...service, auth: { methods: [...service.auth.methods, { kind: "mcp" as const, endpoint: "https://127.0.0.1/mcp", auth: "oauth" as const }] },
   })) };
   const payload: PluginPackagePayload = { ...original.payload, manifest, files: original.payload.files.map(file => file.path === "manifest.json"
     ? { ...file, content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") } : file) };
@@ -141,7 +141,7 @@ test("RAC2880 signed data-MCP is refused by the real preview and attach, includi
     assert.equal(await registry.attach(bare, "same-install", () => null, () => true), true, "kind-only MCP remains admissible");
     const before = registry.connectionServices();
     await assert.rejects(install.preview({ bundle }, { project_id: "t068-preview", actor_id: "person" }),
-      { code: "plugin.declaration_invalid", message: /MCP.*example-feed.*宿主构建/ });
+      { code: "plugin.declaration_invalid", message: /example-feed.*公开的 HTTPS/ });
     for (const live of [true, false]) await assert.rejects(registry.attach(manifest, "same-install", () => {
       contributions++; return null;
     }, () => live), { code: "plugin.declaration_invalid" });
@@ -512,10 +512,8 @@ test("BL-690 a document import reads only with ways its service declares", () =>
   assert.ok(parsePluginManifest(manifest(["token", "mcp"], [{ kind: "token", label: "methods token" }, { kind: "mcp" }])), "both ways are the service's own");
 });
 
-// W5-11 slice 3 §2.8 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md): until installs are trusted by
-// signature, an OAuth flow as data is the Host's build's alone. A signed sandbox package that carries one is refused before anything of
-// its install or its ids is held. Since slice 4 a bare kind is refused by the Manifest checks.
-test("RAC-1081 a package's data-bearing oauth method is refused at attach and at the install preview, and holds nothing", async () => {
+// The installed authorization-code method must use PKCE. The bundled fixture retains its existing method.
+test("G1 an installed OAuth code method without PKCE is refused and holds nothing", async () => {
   // A flow the SDK's own checks pass (asana's identity address matches its Manifest origins), so what refuses it is the registry.
   const flow = { kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize", token_url: "https://app.asana.com/-/oauth_token",
     scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] } } as const;
@@ -524,8 +522,8 @@ test("RAC-1081 a package's data-bearing oauth method is refused at attach and at
   assert.ok(parsePluginManifest(carrying), "the Manifest itself is well formed");
   const registry = new IntegrationRegistry();
   let asked = 0;
-  assert.throws(() => registry.assertFree(carrying), { code: "plugin.declaration_invalid", message: /asana.*宿主构建的插件/u });
-  await assert.rejects(registry.attach(carrying, "install-carrier", () => { asked += 1; return null; }, () => true), { code: "plugin.declaration_invalid", message: /asana.*宿主构建的插件/u });
+  assert.throws(() => registry.assertFree(carrying), { code: "plugin.declaration_invalid", message: /asana.*S256/u });
+  await assert.rejects(registry.attach(carrying, "install-carrier", () => { asked += 1; return null; }, () => true), { code: "plugin.declaration_invalid", message: /asana.*S256/u });
   assert.equal(asked, 0, "the package's instance is never asked for a contribution");
   assert.equal(registry.connectionServices().some(entry => entry.declaration.service_id === "asana"), false);
   assert.equal(registry.integration("oauth-carrier"), undefined);
@@ -651,7 +649,7 @@ test("RAC-2615-REG reattaching the same installation replaces declarations atomi
   assert.equal(registry.connectionDeclarer("new")?.install_id, "same-install");
   const oauth = manifestOf(id, [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [{ kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize", token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] } }] } })], []);
   assert.ok(parsePluginManifest(oauth));
-  await assert.rejects(registry.attach(oauth, "same-install", () => null, () => true), { code: "plugin.declaration_invalid", message: /宿主构建/ });
+  await assert.rejects(registry.attach(oauth, "same-install", () => null, () => true), { code: "plugin.declaration_invalid", message: /S256/u });
   assert.deepEqual(registry.connectionServices().filter(entry => entry.owner === id), snapshot);
   assert.equal(await registry.attach(first, "same-install", () => null, () => false), false);
   assert.equal(registry.integration("new-source")?.plugin_id, id, "a stopped queued attachment cannot restore old declarations");

@@ -44,6 +44,9 @@ export async function servePluginInstall(request: IncomingMessage, response: Ser
       sendJson(response, 200, { preview, installed: { plugin_id: preview.preview.plugin_id } });
       return;
     }
+    if (preview.auth_pins?.length && !preview.already_installed) {
+      throw new ActionError("plugin.consent_required", "请在工作台打开安装单，确认此连接器的授权源站和回调地址");
+    }
     const installed = await client.invoke(person("confirm"), ref(pluginInstallActions.confirm),
       { preview_id: preview.preview_id, consent: true });
     sendJson(response, 200, { preview, installed });

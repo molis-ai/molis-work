@@ -456,6 +456,7 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and portable project
     const platformSel={plugin_id:'io.molis.work.module.projects',publisher_id:'molis',publisher_signature:'official-projects-binding',collection_id:'projects',schema_version:1};
     const pluginSel={plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',publisher_id:'molis',publisher_signature:'official-pages-binding',collection_id:'documents',schema_version:1};
     window.copyExecCalls=[];
+    window.copyAvailable=true;
     window.fetch=async(url,init={})=>{
       const path=new URL(String(url),location.href).pathname;
       if(!path.startsWith('/api/sync'))return original(url,init);
@@ -463,7 +464,7 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and portable project
       if(path==='/api/sync/copy/preview')return Response.json({projects:[{project_id:'p1',display_name:'Local Alpha',content:[{title:'Design documents',objectCount:3,savedBytes:330,attachmentBytes:500}]},{project_id:'p2',display_name:'Local Beta',content:[]}],quota:{availableBytes:100,exceedsAvailable:true},estimatedBytes:830,missingOwners:[],unsupportedPlugins:['Offline Tool'],preview:{blockers:[],assetCount:2,savedBytes:330,fingerprint:'f'.repeat(64)}});
       if(path==='/api/sync/copy/execute'){window.copyExecCalls.push(JSON.parse(init.body));return Response.json({status:'local_ready_pending_sync',unsupportedPlugins:['Offline Tool']});}
       return Response.json({
-        available:true,device:{automatic:true},policy:{spaceId:'opt18-space',revision:1,selections:[platformSel,pluginSel]},
+        available:true,copyAvailable:window.copyAvailable,device:{automatic:true},policy:{spaceId:'opt18-space',revision:1,selections:[platformSel,pluginSel]},
         running:true,continuing:true,transfer:{done:2500000,total:10000000},error:null,lastSuccess:null,
         progress:{selected:2,pending:1,conflicts:0,waiting:0,failures:0,unavailable:0,complete:false},
         collections:[{selection:platformSel,title:'项目目录',group:'platform',pending:0,decisionCount:0,waitingCount:0,conflicts:[],failures:[]},{selection:pluginSel,title:'文档与文件夹',group:'plugin',pending:1,decisionCount:0,waitingCount:0,conflicts:[],failures:[]}],
@@ -499,6 +500,10 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and portable project
   assert.deepEqual(exec.projectIds,['p1','p2']);
   assert.equal(exec.fingerprint,'f'.repeat(64));
   assert.ok(exec.operationId.length>10);
+  await b.evaluate("document.querySelector('[data-sync-dialog][open]').close();window.copyAvailable=false");
+  await b.click('[data-sync-reload]');
+  await b.waitFor("document.querySelector('[data-sync-copy-local]').hidden");
+  assert.equal(await b.evaluate("document.querySelector('[data-sync-copy-local]').checkVisibility()"),false);
 });
 
 test('SYNC-T07 SYNC-UX-03 paged conflict resolution confirms exact versions, skips races and never chooses waiting items',{timeout:60000},async t=>{

@@ -107,6 +107,12 @@ test("D-13 Personal Space cross-space HTTP settings: default blind, permanent to
       assert.equal(allOn.status, 200);
       assert.equal(((await allOn.json()) as CrossSpaceResponse).all_projects, true);
       assert.equal(checkCross(PERSONAL_SPACE_PROJECT_ID, alpha.project_id), "allow");
+      assert.equal((await post({ project_id: alpha.project_id, project_enabled: true })).status, 200);
+      const unselected = await post({ project_id: alpha.project_id, project_enabled: false });
+      assert.equal(unselected.status, 200);
+      assert.equal((await unselected.json() as CrossSpaceResponse).projects.find(p => p.project_id === alpha.project_id)?.enabled, false);
+      assert.equal(checkCross(PERSONAL_SPACE_PROJECT_ID, alpha.project_id), "allow");
+      assert.equal(checkCross(alpha.project_id, PERSONAL_SPACE_PROJECT_ID), "allow");
 
       // Turn off master switch space:cross -> fires onRevoked immediately and blocks both alpha and beta, while keeping ticked list intact.
       const masterOff = await post({ enabled: false });

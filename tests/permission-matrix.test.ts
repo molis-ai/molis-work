@@ -210,7 +210,7 @@ test("matrix-08 C-09 immediate revocation emits onRevoked and aborts revocationS
   await service.revoke(HUMAN_A, perm.grantId);
   assert.equal(signal.aborted, true, "revocationSignal aborts synchronously on revoke");
   assert.deepEqual(seen, [perm.grantId], "later listener still receives revocation despite earlier throwing listener");
-  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: sendCap, effect: "external_send" }).verdict, "prompt");
+  assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: sendCap, effect: "external_send" }).verdict, "deny");
 });
 
 test("matrix-09 C-05 and C-11 caller guards: non-human cannot mutate or list grants; system subject cannot hold lasting allow", async () => {

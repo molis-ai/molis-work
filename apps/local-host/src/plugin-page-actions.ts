@@ -70,7 +70,11 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
     const person = own && request.person && declaresActionDelegation(manifest) && pluginHoldsNow(context, ACTIONS_DELEGATE_PERMISSION)
       ? await request.person() : undefined;
     if (person) { await request.beforeEffect(); check(undefined, view.action.permissions); }
-    const route = projectRouteControl(pluginRouteControl(request.signal, options.caller.assertActive, request.assertCurrent),
+    const pageControl = pluginRouteControl(request.signal, options.caller.assertActive, request.assertCurrent);
+    const route = projectRouteControl({ ...pageControl, beforeEffect: async () => {
+      await request.beforeEffect();
+      await pageControl.beforeEffect();
+    } },
       request.project_id, options.client, request.beforeBackgroundEffect, person, { id: randomUUID() }, { plugin_id: manifest.plugin_uuid, origin_page: request.origin_page });
     try {
       const result = await options.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id,

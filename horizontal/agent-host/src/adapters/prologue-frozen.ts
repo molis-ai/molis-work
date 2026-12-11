@@ -144,7 +144,7 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   const textMaterials = (request.text_materials ?? []).map(item => pin && item.source_artifact_id === pin.artifact_id
     && item.source_version === pin.version ? planTextMaterial(item) : item);
   let taskMaterialId: string | undefined;
-  if (request.workspace !== "none" && request.task.length > AGENT_TEXT_MATERIAL_CHARS) {
+  if (request.task.length > AGENT_TEXT_MATERIAL_CHARS) {
     taskMaterialId = "round-task-" + randomUUID();
     textMaterials.push({ material_id: taskMaterialId, title: "本轮请求", text: request.task, read_by_range: true,
       delivery: "on-demand", total_chars: request.task.length, delivered_chars: 0 });
@@ -154,7 +154,7 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   for (const item of textMaterials) {
     bytes = addMaterialBytes(bytes, agentTextMaterialContent(item));
     if (item.read_by_range) {
-      if (request.workspace === "none") throw new Error("无工具会话不能按需读取原文");
+      if (request.workspace === "none" && item.material_id !== taskMaterialId) throw new Error("无工具会话不能按需读取原文");
       bytes = addMaterialBytes(bytes, item.title + "\n\n" + item.text);
     }
     if (ids.has(item.material_id)) throw new Error("文本材料选择重复");

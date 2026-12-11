@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -20,9 +21,9 @@ const PLUGIN = "6cf4632e-98e7-4733-8503-c8effcdc63f2", KIND = "fixture_session",
 
 /** A directory of executor providers; every call that reaches a role is counted by the plugin it reached. */
 function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: string }>) {
-  const reached = new Map<string, string[]>();
+  const reached = new Map<string, string[]>(), tasks: string[] = [];
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => rows.flatMap(row => row.views),
-    invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, _input: Input) => {
+    invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
       // Resolved as the kernel does (W1-f): a named provider finds exactly its own registration; with none named, several are ambiguous.
       const named = (definition as { provider_id?: string }).provider_id;
       const matching = rows.filter(one => one.views.some(view => view.capability_id === definition.capability_id && (named === undefined || view.provider.provider_id === named)));
@@ -33,14 +34,14 @@ function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: s
       if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false } as Output;
       if (role === "session.open") return { session_id: "session-1" } as Output;
       if (role === "session.read") return { session_id: "session-1", title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null } as Output;
-      if (role === "run.start") return { run_id: "run-1" } as Output;
+      if (role === "run.start") { tasks.push((input as { task: string }).task); return { run_id: "run-1" } as Output; }
       return { accepted: true } as Output;
     } });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const host = { adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] } };
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
     personActions: async () => actions }, "web-user");
-  return { reached, store, service, caller: { project_ref: PROJECT } };
+  return { reached, tasks, store, service, caller: { project_ref: PROJECT } };
 }
 const choose = { kind: "plugin" as const, plugin_id: PLUGIN };
 const send = (text = "做点什么") => ({ executor: choose, scope: { kind: "project" as const, project_id: "project" }, text, request_id: randomUUID() });
@@ -126,4 +127,18 @@ test("B10-R3 RAC-444 RAC-2365 SLIM-05: the Assistant store applies its baseline 
       assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, expected);
     } finally { db.close(); }
   }
+});
+
+test("S-13 executor handover attributes each opening and the current instruction to its recorded author", async () => {
+  const { tasks, store, service } = directory([{ plugin: PLUGIN, views: roleViews(PLUGIN, "样例", KIND) }]);
+  const work = store.create({ actor_id: "web-user", title: "交接", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: PROJECT });
+  const entries = [[undefined, "（Molis 转告）本人原话\n保留第二行"], ["host", "等候已结束"], ["assistant", "核对委派结果"], ["page", "材料页说明"]] as const;
+  entries.forEach(([written_by, text], i) => store.addRound(work.work_id, {
+    run_id: `author-${i}`, written_by, text, materials: [], context: null, started_at: `2026-09-28T00:00:0${i}.000Z`,
+  }));
+  await service.dispatcher.handover(work.work_id, { to: choose });
+  await service.send({ work_id: work.work_id, text: "自动继续", request_id: randomUUID() }, { project_ref: PROJECT }, "host");
+  const task = tasks.at(-1)!;
+  assert.ok(task.includes("用户：（Molis 转告）本人原话\n保留第二行\n\n宿主：等候已结束\n\n助理：核对委派结果\n\n页面：材料页说明"));
+  assert.ok(task.endsWith("宿主现在的要求：自动继续"));
 });

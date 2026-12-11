@@ -2,7 +2,9 @@ import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
-import { connectorMethodsFor } from "../apps/local-host/dist/host-connector-methods.js";
+import { connectorMethodsOf } from "../apps/local-host/dist/host-connector-methods.js";
+import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
+import { installHostUiText } from "../apps/local-host/dist/ui-text-provider.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +15,16 @@ import { inspectApiConnection, resolveApiConnection } from "../apps/local-host/d
 import { connectorAccountControl, oauthRefreshGuard } from "../apps/local-host/dist/connectors/oauth.js";
 import { connectorProtocolSecrets, createPluginConnectionsPort, handleConnectorApiMethodsHttp, onPlatformChange, readConnectorAccount, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
-import { catalogOAuthMethod, createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
+import { createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
+
+/** The methods the connections directory offers for a built-in service, from that service's own registration. */
+function methodsOf(serviceId: string) {
+  installHostUiText();
+  const service = builtinIntegrationDeclarations().connectionServices().find(entry => entry.declaration.service_id === serviceId);
+  assert.ok(service, `${serviceId} is a built-in connection service`);
+  return connectorMethodsOf(service);
+}
 
 const origin = "http://localhost:19358";
 const home = () => mkdtempSync(join(tmpdir(), "molis-api-oauth-"));
@@ -37,7 +47,7 @@ test("product OAuth starts without browser credentials and never mixes a custom 
   const previous = [process.env[idKey], process.env[secretKey]];
   process.env[idKey] = "molis-product-app"; process.env[secretKey] = "product-secret";
   try {
-    const methods = connectorMethodsFor("asana", catalogOAuthMethod("asana"));
+    const methods = methodsOf("asana");
     assert.equal(methods.find(m => m.kind === "oauth")?.login_ready, true);
     assert.doesNotMatch(JSON.stringify(methods), /molis-product-app|product-secret/);
     const first = await startApiOAuth(directory, { serviceId: "asana", displayName: "Work", clientId: "", origin });
@@ -50,8 +60,8 @@ test("product OAuth starts without browser credentials and never mixes a custom 
     const resumed = await startApiOAuth(directory, { serviceId: "asana", displayName: "Work", clientId: "", connectionId: first.connection_id, origin });
     assert.equal(new URL(resumed.authorization_url).searchParams.get("client_id"), "molis-product-app");
     await assert.rejects(startApiOAuth(directory, { serviceId: "asana", displayName: "Custom", clientId: "custom-app", origin }), /Client Secret/);
-    assert.equal(connectorMethodsFor("slack", catalogOAuthMethod("slack")).find(m => m.kind === "oauth")?.login_ready, false);
-    assert.equal(connectorMethodsFor("asana", catalogOAuthMethod("asana")).find(m => m.kind === "mcp")?.login_ready, false);
+    assert.equal(methodsOf("slack").find(m => m.kind === "oauth")?.login_ready, false);
+    assert.equal(methodsOf("asana").find(m => m.kind === "mcp")?.login_ready, false);
   } finally {
     for (const [i, key] of [idKey, secretKey].entries()) { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; }
     rmSync(directory, { recursive: true, force: true });

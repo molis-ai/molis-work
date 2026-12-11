@@ -3,10 +3,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { MolisWorkLocalHost, homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DEMO_PROJECT_ID, IntegrationRegistry, MolisWorkLocalHost, homeConnectorDirectory, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
-import { drivers as catalogDrivers } from "@molis-ai/molis-work-integration-catalog/drivers";
+import { connectorControl } from "./fixtures/connector-control.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { createCatalogIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { PLUGIN_PACKAGE_FILES, type PluginIntegrationContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { payloadOf } from "./fixtures/code-package.js";
+import { fixture } from "./fixtures/home-sandbox.js";
 import { scriptAnysearchNetwork } from "./fixtures/source-network.js";
 
 /**
@@ -15,9 +21,10 @@ import { scriptAnysearchNetwork } from "./fixtures/source-network.js";
  */
 type Seen = { url: string; method: string; headers: Record<string, string>; body: unknown };
 
-function searchActions(host: MolisWorkLocalHost) {
-  const client = host.homeActionClient();
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["web_search:query", "web_search:manage", "connections:use"] };
+function searchActions(host: MolisWorkLocalHost, project?: Parameters<MolisWorkLocalHost["actionClient"]>[0]) {
+  const client = project ? host.actionClient(project) : host.homeActionClient();
+  const partitionId = project?.project_id ?? null;
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: partitionId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["web_search:query", "web_search:manage", "connections:use"] };
   return {
     settings: () => client.invoke(person, { capability_id: "connectors.web_search.sources" }, {}) as Promise<WebSearchSettingsView>,
     choose: (source_id: string) => client.invoke(person, { capability_id: "connectors.web_search.default.set" }, { source_id }) as Promise<WebSearchSettingsView>,
@@ -26,28 +33,22 @@ function searchActions(host: MolisWorkLocalHost) {
   };
 }
 
-async function withHome(run: (home: string, seen: Seen[], answer: (fn: (seen: Seen) => Response | Promise<Response>) => void, search: ReturnType<typeof searchActions>) => Promise<void>) {
+async function withHome(t: test.TestContext, run: (home: string, seen: Seen[], answer: (fn: (seen: Seen) => Response | Promise<Response>) => void, search: ReturnType<typeof searchActions>) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "molis-work-web-search-"));
-  const before = process.env.MOLIS_WORK_HOME, realFetch = globalThis.fetch;
+  const before = process.env.MOLIS_WORK_HOME;
   process.env.MOLIS_WORK_HOME = home;
   const seen: Seen[] = [];
   let reply: (seen: Seen) => Response | Promise<Response> = () => Response.json({ results: [] });
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const headers = Object.fromEntries(new Headers(init?.headers).entries());
-    const entry = { url: String(input), method: init?.method ?? "GET", headers, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined };
+  oauthNetwork(t, async (url, init) => {
+    const entry = { url, method: init.method, headers: Object.fromEntries(new Headers(init.headers).entries()), body: init.body ? JSON.parse(init.body) : undefined };
     seen.push(entry);
-    const signal = init?.signal;
-    if (!signal) return reply(entry);
-    signal.throwIfAborted();
-    return Promise.race([Promise.resolve().then(() => reply(entry)),
-      new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }))]);
-  }) as typeof fetch;
+    return reply(entry);
+  });
 
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try { await run(home, seen, fn => { reply = fn; }, searchActions(host)); }
   finally {
     await host.close();
-    globalThis.fetch = realFetch;
     if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;
     await rm(home, { recursive: true, force: true });
   }
@@ -71,8 +72,8 @@ async function withBuiltin(t: test.TestContext, network: Omit<Parameters<typeof 
 const connect = (home: string, serviceId: string, token: string) =>
   withConnectorConnections(home, store => store.createToken({ serviceId, displayName: serviceId, token }).connection_id);
 
-test("ASC-54: the search sources come from declarations, and the built-in source is the default until the person picks another", async () => {
-  await withHome(async (home, _seen, _answer, search) => {
+test("ASC-54: the search sources come from declarations, and the built-in source is the default until the person picks another", async t => {
+  await withHome(t, async (home, _seen, _answer, search) => {
     const directory = await homeConnectorDirectory(home);
     const searchServices = directory.filter(entry => entry.uses?.includes("web_search")).map(entry => entry.connector_id).sort();
     assert.deepEqual(searchServices, ["brave-search", "deepseek-search", "tavily"], "only services declaring a web_search integration are search sources");
@@ -112,6 +113,100 @@ test("ASC-54 D5-05: the built-in source answers with one AnySearch search and th
   }
 });
 
+test("one-character queries and the provider's complete formatted excerpt survive the public action", async t => {
+  const snippet = "# 標題\n\n短。\n\n" + "本來的換行與 [連結](https://example.org)。 ".repeat(24);
+  await withBuiltin(t, { snippet }, async (seen, search) => {
+    for (const query of ["水", "  two  words\nand a line  "]) {
+      const result = await search.query({ query });
+      assert.equal((seen.arguments.at(-1) as { query: string }).query, query);
+      assert.equal(result.results[0]?.snippet, snippet);
+    }
+  });
+});
+
+test("a selected registry contribution uses its own account and a detached provider cannot complete the search", async t => {
+  const h = await fixture(t);
+  const { home } = h, search = searchActions(h.host, h.reference);
+  const registry = await homeIntegrationRegistry(home);
+  const service = "archive", integration = "archive-search";
+  const manifest = { ...integrationPackage(undefined, { serviceId: service, connectionsUse: true }).payload.manifest,
+    integrations: [{ integration_id: integration, service_id: service, kind: "web_search" as const }] };
+  const contribution: PluginIntegrationContribution = {
+    kind: "integration", bind() { throw new Error("search does not bind a feed"); },
+    web_search: { [integration]: { async search({ query }, control) {
+      assert.ok(control.account);
+      const reply = await control.account.request({ url: "https://api.example-feed.com/search?q=" + encodeURIComponent(query) });
+      return { ok: true, results: JSON.parse(reply.body) };
+    } } },
+  };
+  const ambiguous = { ...manifest, integrations: [...manifest.integrations, { ...manifest.integrations[0]!, integration_id: "other-search" }] };
+  await assert.rejects(registry.attach(ambiguous, "installed-archive", () => contribution, () => true, null, DEMO_PROJECT_ID),
+    { code: "plugin.integration_declaration_conflict" });
+  const attach = (partition: string) => registry.attach(manifest, "installed-archive", () => contribution, () => true, null, partition, p => p === "connections:use");
+  await attach(DEMO_PROJECT_ID);
+  const id = withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: "Archive", token: "archive-fixture" },
+    registry.connectionDeclarer(service)).connection_id);
+  assert.equal((await search.settings()).sources.find(row => row.source_id === id)?.state, "ready");
+  await search.choose(id);
+  const results = [{ title: "Archive", url: "https://archive.example/", snippet: "水" }];
+  let detachOnSend = false;
+  const sent = oauthNetwork(t, async (_url, init) => {
+    assert.equal(init.headers.authorization, "Bearer archive-fixture");
+    if (detachOnSend) await registry.detach(manifest.plugin_uuid, DEMO_PROJECT_ID);
+    return Response.json(results);
+  });
+  assert.deepEqual((await search.query({ query: " 水 " })).results, results);
+  assert.equal(new URL(sent[0]!).searchParams.get("q"), " 水 ");
+  await assert.rejects(searchActions(h.host).query({ query: "水" }), { code: "connector.web_search.source_unusable" });
+  const previous = (await search.settings()).last_use;
+  detachOnSend = true;
+  await assert.rejects(search.query({ query: "again" }), { code: "connector.web_search.source_unusable" });
+  await assert.rejects(search.query({ query: "again" }), { code: "connector.web_search.source_unusable" });
+  assert.equal(sent.length, 2);
+  assert.deepEqual((await search.settings()).last_use, previous);
+  await attach(PERSONAL_SPACE_PROJECT_ID);
+  detachOnSend = false;
+  assert.deepEqual((await searchActions(h.host).query({ query: "水" })).results, results);
+  await assert.rejects(search.query({ query: "水" }), { code: "connector.web_search.source_unusable" });
+  assert.equal(sent.length, 3);
+});
+
+test("an installed search provider serves its partition through the same directory that listed it", async t => {
+  const h = await fixture(t);
+  const service = "research-search", id = "library-search";
+  const manifest = { ...integrationPackage(undefined, { serviceId: service, connectionsUse: true }).payload.manifest,
+    integrations: [{ integration_id: id, service_id: service, kind: "web_search" as const }] };
+  await h.install({ payload: payloadOf(manifest, { [PLUGIN_PACKAGE_FILES.entry]: `
+    export default { start() { return {
+      kind: "integration", bind() { throw new Error("no source pull"); },
+      web_search: { "library-search": { async search({ query, count }, control) {
+        const res = await control.account.request({ url: "https://api.example-feed.com/search?q=" + encodeURIComponent(query) + "&count=" + count });
+        return { ok: true, results: JSON.parse(res.body) };
+      } } },
+    }; } };
+  ` }) });
+  const registry = await homeIntegrationRegistry(h.home);
+  const account = withConnectorConnections(h.home, store => store.createToken({ serviceId: service, displayName: "Library", token: "research-fixture" },
+    registry.connectionDeclarer(service)).connection_id);
+  const expected = [{ title: "Research", url: "https://research.example/", snippet: "From the selected account" }];
+  const sent = oauthNetwork(t, (url, init) => {
+    assert.equal(new URL(url).searchParams.get("q"), "文");
+    assert.equal(new URL(url).searchParams.get("count"), "2");
+    assert.equal(init.headers.authorization, "Bearer research-fixture");
+    return Response.json(expected);
+  });
+  const search = searchActions(h.host, h.reference);
+  assert.equal((await search.settings()).sources.find(row => row.source_id === account)?.state, "ready");
+  await search.choose(account);
+  assert.deepEqual((await search.query({ query: "文", count: 2 })).results, expected);
+  const used = (await search.settings()).last_use;
+  await assert.rejects(searchActions(h.host).query({ query: "文" }), { code: "connector.web_search.source_unusable" });
+  await registry.detach(manifest.plugin_uuid, DEMO_PROJECT_ID);
+  await assert.rejects(search.query({ query: "文" }), { code: "connector.web_search.source_unusable" });
+  assert.equal(sent.length, 1);
+  assert.deepEqual((await search.settings()).last_use, used);
+});
+
 test("ASC-54 SUP-06: a search the caller cancels while AnySearch has not answered ends at once as cancelled, with no clock and no last use", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-web-search-"));
   const before = process.env.MOLIS_WORK_HOME;
@@ -138,8 +233,8 @@ test("ASC-54 SUP-06: a search the caller cancels while AnySearch has not answere
   }
 });
 
-test("ASC-54 SCAF-07: a chosen Tavily account answers the search and the result names that account", async () => {
-  await withHome(async (home, seen, answer, search) => {
+test("ASC-54 SCAF-07: a chosen Tavily account answers the search and the result names that account", async t => {
+  await withHome(t, async (home, seen, answer, search) => {
     const [id, other] = withConnectorConnections(home, store => ["Research", "Personal"].map(displayName =>
       store.createToken({ serviceId: "tavily", displayName, token: displayName === "Research" ? "tvly-test-key" : "tvly-other" }).connection_id));
     answer(() => Response.json({ results: [{ title: "Molis", url: "https://example.com/molis", content: "A local-first workbench", published_date: "2026-11-01" },
@@ -174,8 +269,8 @@ test("ASC-54 SCAF-07: a chosen Tavily account answers the search and the result 
   });
 });
 
-test("Brave and DeepSeek are asked the way their own APIs say", async () => {
-  await withHome(async (home, seen, answer, search) => {
+test("Brave and DeepSeek are asked the way their own APIs say", async t => {
+  await withHome(t, async (home, seen, answer, search) => {
     const brave = connect(home, "brave-search", "BSA-test-key");
     const deepseek = connect(home, "deepseek-search", "sk-test-key");
     answer(entry => entry.url.startsWith("https://api.search.brave.com")
@@ -203,8 +298,8 @@ test("Brave and DeepSeek are asked the way their own APIs say", async () => {
   });
 });
 
-test("ASC-55: a default that cannot be used stops the search with its reason; nothing is sent and the default is not swapped", async () => {
-  await withHome(async (home, seen, _answer, search) => {
+test("ASC-55: a default that cannot be used stops the search with its reason; nothing is sent and the default is not swapped", async t => {
+  await withHome(t, async (home, seen, _answer, search) => {
     const id = connect(home, "tavily", "tvly-test-key");
     await search.choose(id);
     withConnectorConnections(home, store => store.setEnabled(id, false));
@@ -221,8 +316,8 @@ test("ASC-55: a default that cannot be used stops the search with its reason; no
   });
 });
 
-test("ASC-55 SCAF-07: 401 marks a source as needing repair, and a search keeps the source it started with", async () => {
-  await withHome(async (home, seen, answer, search) => {
+test("ASC-55 SCAF-07: 401 marks a source as needing repair, and a search keeps the source it started with", async t => {
+  await withHome(t, async (home, seen, answer, search) => {
     const id = connect(home, "tavily", "tvly-test-key");
     await search.choose(id);
     answer(() => new Response("{}", { status: 401 }));
@@ -252,8 +347,8 @@ test("ASC-55 SCAF-07: 401 marks a source as needing repair, and a search keeps t
   });
 });
 
-test("SCAF-07: DeepSeek's query limit is checked in Unicode characters before dispatch", async () => {
-  await withHome(async (home, seen, _answer, search) => {
+test("SCAF-07: DeepSeek's query limit is checked in Unicode characters before dispatch", async t => {
+  await withHome(t, async (home, seen, _answer, search) => {
     const id = connect(home, "deepseek-search", "deepseek-fixture");
     await search.choose(id);
     await search.query({ query: "🧭".repeat(128) });
@@ -262,8 +357,8 @@ test("SCAF-07: DeepSeek's query limit is checked in Unicode characters before di
   });
 });
 
-test("ASC-55: an account changed while its search is out is not reported as the search's result", async () => {
-  await withHome(async (home, _seen, answer, search) => {
+test("ASC-55: an account changed while its search is out is not reported as the search's result", async t => {
+  await withHome(t, async (home, _seen, answer, search) => {
     const id = connect(home, "tavily", "tvly-test-key");
     await search.choose(id);
     answer(async () => {
@@ -274,8 +369,8 @@ test("ASC-55: an account changed while its search is out is not reported as the 
   });
 });
 
-test("P2: resolveApiConnection failure propagates actions.forbidden instead of masking it as needs_auth", async () => {
-  await withHome(async (home, seen, _answer, search) => {
+test("P2: resolveApiConnection failure propagates actions.forbidden instead of masking it as needs_auth", async t => {
+  await withHome(t, async (home, seen, _answer, search) => {
     const id = connect(home, "tavily", "tvly-test-key");
     await search.choose(id);
     let checks = 0;
@@ -292,32 +387,30 @@ test("P2: resolveApiConnection failure propagates actions.forbidden instead of m
   });
 });
 
-// SLIM-09 (113): every source is searched through a `WebSearchDriver`. A catalog service is reached only with the account's key, and
-// the call's own signal ends the request it sent.
-test("SLIM-09: a catalog search sends nothing without a key, and the call's signal ends the request it sent", async () => {
-  const tavily = catalogDrivers.web_search!.tavily!;
-  const sent: AbortSignal[] = [];
-  const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
-    sent.push(init!.signal!);
-    return new Promise<Response>((_resolve, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true }));
-  }) as typeof fetch;
-  const refused = await tavily.search({ query: "molis", count: 3, fetch: fetchImpl }).then(() => null, (error: unknown) => error);
-  assert.equal(tavily.failure(refused)?.kind, "needs_auth", "no key is said as needing the account, not as the service failing");
-  assert.equal(sent.length, 0, "nothing is sent without a key");
-  const stop = new AbortController();
-  const pending = tavily.search({ token: "tvly-test-key", query: "molis", count: 3, fetch: fetchImpl, signal: stop.signal }).then(() => null, (error: unknown) => error);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(sent.length, 1);
-  const reason = new Error("stopped");
-  stop.abort(reason);
-  assert.ok(sent[0]!.aborted, "the request ends when the call stops, not after the service's own 25 s");
-  assert.equal(sent[0]!.reason, reason, "it ends with the call's own reason");
-  // The driver cannot tell a stopped request from a dropped one; the Host's own check says it as stopped (next test).
-  assert.equal(tavily.failure(await pending)?.kind, "network");
+test("SLIM-09: the catalog search driver uses only the supplied account handle and preserves its provider's result", async () => {
+  const registry = new IntegrationRegistry();
+  const definition = createCatalogIntegrationPlugin({ connectorId: "tavily", providerFor() { throw new Error("search does not bind a feed"); } });
+  await registry.enable(definition);
+  try {
+    const driver = await registry.webSearchProviders().find(item => item.id === "tavily")!.resolve();
+    const input = { query: " 水 ", count: 3 }, snippet = "  provider excerpt\n\n ";
+    assert.deepEqual(await driver.search(input, connectorControl()), { ok: false, kind: "needs_auth" });
+    const control = connectorControl({ account: {
+      async describe() { return { bound: true }; },
+      async request(request) {
+        assert.equal(request.url, "https://api.tavily.com/search");
+        assert.equal(request.method, "POST");
+        assert.deepEqual(JSON.parse(request.body!), { query: input.query, max_results: 3, search_depth: "basic" });
+        assert.equal(new Headers(request.headers).has("authorization"), false);
+        return { status: 200, authenticated: true, headers: {}, body: JSON.stringify({ results: [{ title: "A", url: "https://a.example/", content: snippet }] }) };
+      },
+    } });
+    assert.deepEqual(await driver.search(input, control), { ok: true, results: [{ title: "A", url: "https://a.example/", snippet }] });
+  } finally { await registry.disable(definition.manifest.plugin_uuid); }
 });
 
-test("SLIM-09: a connected search the caller stops ends with the caller's reason, and records no last use", async () => {
-  await withHome(async (home, seen, answer, search) => {
+test("SLIM-09: a connected search the caller stops ends with the caller's reason, and records no last use", async t => {
+  await withHome(t, async (home, seen, answer, search) => {
     const id = connect(home, "tavily", "tvly-test-key");
     await search.choose(id);
     let markSent!: () => void;
@@ -325,7 +418,7 @@ test("SLIM-09: a connected search the caller stops ends with the caller's reason
     answer(() => { markSent(); return new Promise<Response>(() => undefined); });
     const stop = new AbortController(), reason = new Error("the person stopped the search");
     const outcome = search.query({ query: "molis" }, "agent", undefined, stop.signal).then(() => "answered", (error: unknown) => error);
-    await sent;
+    await Promise.race([sent, outcome.then(error => { throw error; })]);
     stop.abort(reason);
     assert.equal(await outcome, reason);
     assert.equal(seen.length, 1);

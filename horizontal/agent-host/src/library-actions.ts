@@ -3,6 +3,12 @@ import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/a
 import type { AgentCallPorts, Call, Register } from "./capability-ports.js";
 import { placeOf } from "./run-start.js";
 
+const mcpControl = ({ invocation }: Call) => ({
+  signal: invocation.signal,
+  beforeDispatch: () => invocation.beforeEffect(),
+  assertCurrent: () => invocation.assertAuthorityCurrent(),
+});
+
 /**
  * The caller's own MCP servers (`mcp_owner`): no input names another's. Saving or connecting a server checks its directory is one
  * the Host authorized for the caller, and what the servers offer is republished after.
@@ -24,7 +30,7 @@ export function registerLibraryActions<C extends Call>(register: Register<C>, po
       // Every check passed: a default location not made yet is made for the process (§3 「碰磁盘的调用方」).
       if (input.transport === "stdio" && input.directory) await authority.prepareFolder?.(input.directory.canonical_path);
       context.invocation.assertAuthorityCurrent();
-      const saved = await library.save(owner, input);
+      const saved = await library.save(owner, input, mcpControl(context));
       await ports.mcpChanged(context, runtimeId, library, owner);
       return saved;
     }),
@@ -41,7 +47,7 @@ export function registerLibraryActions<C extends Call>(register: Register<C>, po
       // Connecting starts the process in its folder: a default location not made yet is made once every check passed (§3 「碰磁盘的调用方」).
       if (starts) await authority.prepareFolder?.(starts);
       context.invocation.assertAuthorityCurrent();
-      await library.control(owner, id, action);
+      await library.control(owner, id, action, mcpControl(context));
       await ports.mcpChanged(context, runtimeId, library, owner);
     }),
   ];

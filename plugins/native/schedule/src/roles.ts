@@ -1,5 +1,6 @@
 import readNativeMarkdown from "./native-markdown.js";
-import type { AgentManifest, AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SUBMIT_RESULT_TOOL, type AgentManifest, type AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SCHEDULE_RESULT_SCHEMA } from "./reply.js";
 
 const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
 
@@ -16,7 +17,8 @@ export const scheduleAgentManifest: AgentManifest = {
       name: "只读执行",
       execution: "read-only",
       prompts: ["schedule-base", "schedule-reader"],
-      host_tools: ["read-file", "search"],
+      host_tools: [SUBMIT_RESULT_TOOL, "read-file", "search"],
+      result_schema: SCHEDULE_RESULT_SCHEMA,
     },
   ],
   prompts: [

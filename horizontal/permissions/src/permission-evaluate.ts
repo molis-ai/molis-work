@@ -5,7 +5,6 @@ import {
   type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
   type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 
 /**
  * What only the Host knows, asked through one port handed in when the service is built: never from the request or a caller's input (C-05).
@@ -18,7 +17,7 @@ export interface PermissionHost {
    * (`client:use`, read from the grants by the evaluator), so the Host answers false for one unless it is the Host's own Agent. A subject with
    * nothing to enable (the person, the assistant, a task, a site) is enabled.
    */
-  enabled(subject: PermissionSubject, scope: PermissionScope): boolean;
+  enabled(subject: PermissionSubject, scope: PermissionScope, capability?: string): boolean;
   /**
    * The Layer 0 floors that need the file system, held for every subject, the person included: a path out of its folder's root or through a
    * link (`isPathInsideRoot` on the resolved path) and the other C-02..C-07 refusals.
@@ -166,17 +165,13 @@ function crossFloor(request: PermissionCheckRequest, person: boolean, grants: Gr
  *   space has not ticked the caller's project (`D4`: upgrades `#2627` to a user ruling). Only plugin callers are gated.
  * - `"own_space_only"` (`action.space === "personal"`: Assistant rules, judgment rules, plugin drafts):
  *   not in the reverse direction of the personal-space switch; only a plugin running in the personal space itself
- *   (`normalizePersonalSpace(projectId) === PERSONAL_SPACE_PROJECT_ID`) may reach them (still subject to UPS enablement in
+ *   (`projectId === PERSONAL_SPACE_PROJECT_ID`) may reach them (still subject to UPS enablement in
  *   `partition:personal`, `C-09`). Plugins of any other space (ticked or not) or in no space are refused (`C-11`).
  * - `"tick_shared"` (reverse direction of the personal-space switch: Home-wide Skills and connected services):
  *   Home-scoped plugins (`projectId === null`) and personal-space plugins may reach them; a plugin in another space `own`
  *   reaches them only while enabled in `own` (`C-09`) AND ticked by the personal space (`C-11`, queried through UPS `crossFloor`).
  */
 export type PersonalSpaceAssetMode = "own_space_only" | "tick_shared";
-
-/** The Assistant's personal work is owned by `"home"`; as a space it is the personal space (`C-11`). */
-export const normalizePersonalSpace = (projectId: string): string =>
-  projectId === ASSISTANT_PERSONAL_OWNER ? PERSONAL_SPACE_PROJECT_ID : projectId;
 
 /**
  * Decision 88 D4 (user 2026-12-08): person and AI callers (assistant, workflow, external MCP) are exempt from personal-space
@@ -197,7 +192,7 @@ export function personalSpacePluginAllowed(
   capabilityId: string,
   mode: PersonalSpaceAssetMode,
 ): boolean {
-  const own = plugin.projectId ? normalizePersonalSpace(plugin.projectId) : null;
+  const own = plugin.projectId || null;
   if (mode === "own_space_only") {
     return own === PERSONAL_SPACE_PROJECT_ID;
   }
@@ -267,7 +262,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (own.deny || held.deny) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
   const homeClientExplicit = request.subject.kind === "mcp_client" && request.scope.kind === "home" && !request.caller.project_id && Boolean(own.allow && !own.deny);
-  if (!host.enabled(request.subject, request.scope) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) {
+  if (!host.enabled(request.subject, request.scope, capability) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) {
     return personalClientAsk(request, subjectKey, grants) ?? deny("C-09", "disabled");
   }
   // Required plugin permissions are a precondition of any action grant (Decision 87 A2 / U-01). A service switch can withdraw a

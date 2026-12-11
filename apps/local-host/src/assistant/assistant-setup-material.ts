@@ -11,7 +11,7 @@ export function assistantSetupMaterial(home: string, work: StoredWork, offered: 
     && view.provider.provider_id === "system.connectors" && view.availability.available)) return undefined;
   const requests = pendingConnectorAuthorizationsForSession(home, work.session_id, work.actor_id).flatMap(({ id }) => {
     const initiator = connectorAuthorizationInitiator(home, id);
-    if (initiator?.project_id !== (work.project_ref?.project_id ?? null)) return [];
+    if (initiator?.project_id !== work.scope.project_id) return [];
     const status = connectorAuthorizationStatus(home, id);
     if (!status || !["prepared", "pending"].includes(status.status)) return [];
     return [{ authorization_id: id, display_name: status.setup?.display_name, status: status.status }];

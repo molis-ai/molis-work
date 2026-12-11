@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataDeclaration } from "@molis-ai/molis-work-contracts/modules/projects";
-import { homeSqlitePath, openHomeBlockDatabase, rollbackPreservingError, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openHomeBlockDatabase, rollbackPreservingError, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 /** The Home store of external AI tool sessions in the unified `home` block (`<Home>/home/home.db`, SLIM-05). */
 export const EXTERNAL_SESSIONS_STORE = "home";
@@ -104,11 +104,6 @@ export const EXTERNAL_SESSIONS_HOME_TABLES: HomeTables = {
     label: { key: "workbench.project-deletion.external-sessions" },
     forget: (db, projectId) => clearExternalSessionsProjectRows(db, projectId),
   },
-};
-
-export const EXTERNAL_SESSIONS_HOME_STORE: HomeStoreDeclaration = {
-  path: EXTERNAL_SESSIONS_STORE,
-  library: { baseline: EXTERNAL_SESSIONS_BASELINE },
 };
 
 /**

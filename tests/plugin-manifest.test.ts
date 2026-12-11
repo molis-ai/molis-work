@@ -2,7 +2,7 @@ import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/plat
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { assertManifest, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -254,7 +254,8 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
   const taking = { ...command, action: { ...command.action, intake } };
   const refuses = (run: () => unknown) => assert.throws(run, (error: { code?: string }) => error.code === "plugin.declaration_invalid");
   assert.equal(parsePluginManifest({ ...base, actions: [taking] }).actions?.[0]?.action.intake?.accepts?.[0]?.kind, "code_root");
-  refuses(() => parsePluginManifest({ ...base, actions: [taking], onboarding: { takes: [{ kind: "code_root", capability_id: command.capability_id }] } }));
+  assert.throws(() => parsePluginManifest({ ...base, actions: [taking], onboarding: { takes: [{ kind: "code_root", capability_id: command.capability_id }] } }),
+    { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field: "onboarding" } });
   for (const action of [{ ...taking, action: { ...taking.action, scope: "home" } }, { ...taking, operation: "query", action: { ...taking.action, kind: "query" } },
     { ...taking, action: { ...taking.action, audiences: ["user", "agent"] } }, { ...taking, action: { ...taking.action, audiences: ["workflow"] } },
     { ...taking, action: { ...taking.action, input_schema: { type: "object", properties: {} } } },
@@ -299,7 +300,7 @@ test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and
   );
 });
 
-test("A1 DOC-10 S-105 parsePluginManifest rejects retired legacy fields and unknown keys in permissions while preserving Postel tolerance for forward-compatible extensions", () => {
+test("A1 DOC-10 S-105 parsePluginManifest rejects unknown top-level fields and unknown keys in permissions", () => {
   const manifest = {
     plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
     name: "Notes",
@@ -328,7 +329,11 @@ test("A1 DOC-10 S-105 parsePluginManifest rejects retired legacy fields and unkn
     }),
     (error: unknown) => (error as { code?: string }).code === "plugin.permission_invalid",
   );
-  // Forward-compatible non-retired top-level extension fields stay Postel-tolerant.
-  const extended = parsePluginManifest({ ...manifest, future_platform_hint: { enabled: true } });
-  assert.equal(extended.plugin_uuid, manifest.plugin_uuid);
+  const valid = parsePluginManifest(manifest);
+  for (const field of ["future_platform_hint", "constructor", "__proto__"]) {
+    const extra = { ...valid, [field]: true };
+    for (const validate of [parsePluginManifest, assertManifest]) {
+      assert.throws(() => validate(extra), { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field } });
+    }
+  }
 });

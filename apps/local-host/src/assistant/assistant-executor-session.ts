@@ -23,7 +23,7 @@ export async function setExecutorMode(store: SessionStore, actorId: string, work
 export type SessionWork = StoredWork & { executor: { kind: "plugin"; session_id: string } };
 
 /** The work (not archived) that already carries an executor's session, if any. */
-function sessionHolder(store: SessionStore, actorId: string, projectId: string | null, session: { kind: string; id: string }, except?: string): StoredWork | null {
+function sessionHolder(store: SessionStore, actorId: string, projectId: string, session: { kind: string; id: string }, except?: string): StoredWork | null {
   for (const row of store.relations.forObject(projectId, session)) {
     if (row.relation !== "session" || row.work_id === except) continue;
     const work = whenThere(() => store.get(actorId, row.work_id)); // Gone holds nothing; a store that cannot be read is not a free session.

@@ -89,18 +89,17 @@ test("FSS-46: empty or non-text words are refused and a long translation is pres
   assert.ok(parseLocalePack(file({}, { "notes.a": "x".repeat(2001) })).ok);
 });
 
-test("FSS-70: <, >, &, \" and ' in a word are refused and replacements are offered, by default for every pack", () => {
-  for (const mark of ["<", ">", "&", '"', "'"]) {
-    const problem = refused(parseLocalePack(file({}, { "notes.a": `a${mark}b` })), "ui.locale_markup", '$.messages["notes.a"]');
-    assert.match(problem?.fix ?? "", /’/);
-    assert.match(problem?.fix ?? "", /“ ”/);
-    assert.match(problem?.fix ?? "", /and/);
-    assert.match(problem?.fix ?? "", /›/);
-    refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: `{n} ${mark}` } } })), "ui.locale_markup");
+test("FSS-70 punctuation is text and raw tag openers are refused by default for every pack", () => {
+  for (const text of ["R&D", "don't", 'A "quote"', "1 < 2 > 0", "x<y"]) {
+    assert.ok(parseLocalePack(file({}, { "notes.a": text })).ok);
+  }
+  for (const tag of ["<b>", "</i>", "<!--", "<IMG src", "<?xml"]) {
+    refused(parseLocalePack(file({}, { "notes.a": tag })), "ui.locale_markup");
+    refused(parseLocalePack(file({}, { "notes.a": { plural_arg: "n", forms: { other: `{n} ${tag}` } } })), "ui.locale_markup");
   }
 });
 
-test("FSS-70: only a content pack may hold them: don't, <file> and R&D are ordinary in a Skill's frontmatter", () => {
+test("FSS-70: a content pack can include a literal <file> example among its ordinary words", () => {
   const source = file({}, { "notes.a": "don't", "notes.b": "<file>", "notes.c": "R&D", "notes.d": 'a "b"' });
   assert.ok(parseLocalePack(source, { contentPack: true }).ok);
   refused(parseLocalePack(source, { contentPack: false }), "ui.locale_markup");
@@ -152,8 +151,9 @@ test("FSS-51: a plural form that hides its number is hidden_number", () => {
   assert.ok(found[0]!.fix.length > 0);
 });
 
-test("FSS-51 and FSS-70: markup characters block, unless it is a content pack", () => {
-  const packs = [pack("en", { "notes.a": "R&D" })];
+test("FSS-51 and FSS-70: raw HTML tags block a code package; punctuation is accepted", () => {
+  assert.deepEqual(codes([pack("en", { "notes.a": "R&D" })]), []);
+  const packs = [pack("en", { "notes.a": "<b>" })];
   assert.deepEqual(codes(packs), [{ code: "ui.locale_markup", locale: "en", key: "notes.a", blocking: true }]);
   assert.deepEqual(inspectLocaleSet(packs, { default: "en", contentPack: true }), []);
 });

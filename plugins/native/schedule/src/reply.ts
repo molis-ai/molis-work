@@ -1,6 +1,6 @@
-import { MODEL_SUBMIT_ANSWER_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SUBMIT_RESULT_TOOL, type AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
-export const SCHEDULE_RESULT_SCHEMA = { type: "object", additionalProperties: false, required: ["text", "important"], properties: {
+export const SCHEDULE_RESULT_SCHEMA: NonNullable<AgentRoleDeclaration["result_schema"]> = { type: "object", additionalProperties: false, required: ["text", "important"], properties: {
   text: { type: "string", description: "The answer the person will read." },
   important: { type: "boolean", description: "Whether the person's alert condition was met or the person needs to see the result immediately." },
 } };
@@ -26,6 +26,6 @@ export function composeScheduledTaskPrompt(input: {
     "历史对话：",
     history,
     "",
-    `Finish by calling ${MODEL_SUBMIT_ANSWER_TOOL} with the answer and the importance decision.`,
+    `Finish by calling ${SUBMIT_RESULT_TOOL} with the answer and the importance decision.`,
   ].join("\n");
 }

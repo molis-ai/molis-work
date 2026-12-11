@@ -1,4 +1,4 @@
-import { ensureStorageSpace, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, openHomeBlockDatabase, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { replicaSchemaSql } from "@molis-ai/molis-work-sync-journal";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { DatabaseSync } from "node:sqlite";
@@ -53,8 +53,6 @@ export const CHARACTERS_HOME_TABLES: HomeTables = {
     },
   },
 };
-
-export const CHARACTERS_HOME_STORE = { path: "home", library: { baseline: CHARACTERS_STORE_BASELINE }, replication: createCharactersReplicationBinding } as const satisfies HomeStoreDeclaration;
 
 /** Trusted sync composition; ordinary Character actions do not get this adapter. */
 export function createCharactersReplicationBinding(homeDirectory: string, userId: string) {

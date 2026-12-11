@@ -9,19 +9,10 @@ import {
 } from "../platform/blueprints.js";
 import { objectSchema } from "../platform/object-schema.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { JsonValue } from "../platform/json.js";
 import type { PluginDeclarationProblem } from "../platform/plugin-errors.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingConsequence, type SettingLayer, type SettingSource } from "../platform/settings.js";
 import { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, type TextRef } from "../platform/ui-text.js";
-
-/** Public drafts and adoption records. Scene packages and three-way upgrades belong to batch 45. */
-export const servicesBlueprintsContract = {
-  contractId: "io.molis.work.service.blueprints.v1",
-  kind: "service",
-  maturity: "partial",
-  ssot: "specs/scene-and-page-contract/spec.md",
-} as const satisfies ContractDescriptor;
 
 /** Shared provider of public scene actions. */
 export const BLUEPRINTS_PROVIDER_ID = "system.blueprints";

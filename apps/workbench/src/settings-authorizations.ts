@@ -1,5 +1,5 @@
+import { AUTHORIZATION_SCOPE_LISTS, exactParameterView } from "./authorization-scope-view.js";
 import { escapeHtml, icon, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import { PERSONAL_CROSS_SPACE_STYLES } from "./settings-personal-cross-space.js";
@@ -18,12 +18,10 @@ export function renderAuthorizationSettings(
   current: string | null,
   rules = false,
 ) {
-  const userProjects = projects.filter(project => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
   const text = (key: string) => uiText.text("workbench.authorization." + key);
-  const currentProject = current && current !== PERSONAL_SPACE_PROJECT_ID ? current : null;
-  const activeProject = currentProject || (rules ? userProjects[0]?.project_id ?? null : null);
-  const initialScope: "all" | "device" | "home" | "space" = activeProject ? "space" : current === PERSONAL_SPACE_PROJECT_ID ? "home" : "all";
-  const activeProjectName = userProjects.find(p => p.project_id === activeProject)?.display_name ?? userProjects[0]?.display_name ?? "";
+  const activeProject = current || (rules ? projects[0]?.project_id ?? null : null);
+  const initialScope = activeProject ? "space" : "all";
+  const activeProjectName = projects.find(p => p.project_id === activeProject)?.display_name ?? projects[0]?.display_name ?? "";
   const option = (id: string, title: string, selected?: boolean) =>
     `<option value="${escapeHtml(id)}"${selected ? " selected" : ""}>${escapeHtml(title)}</option>`;
 
@@ -36,14 +34,14 @@ export function renderAuthorizationSettings(
       <div class="mw-toggle-group settings-segmented up-scope" role="group" aria-label="${escapeHtml(text("scope-label"))}" data-authorization-scope-bar>
         <button class="mw-toggle" type="button" data-authorization-scope="all" aria-pressed="${String(initialScope === "all")}">${escapeHtml(text("scope-all"))}</button>
         <button class="mw-toggle" type="button" data-authorization-scope="device" aria-pressed="false">${escapeHtml(text("scope-device"))}</button>
-        <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="${String(initialScope === "home")}">${escapeHtml(text("scope-home"))}</button>
-        ${userProjects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}" data-authorization-space-pill>${escapeHtml(activeProjectName)}</button>` : ""}
+        <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="false">${escapeHtml(text("scope-home"))}</button>
+        ${projects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}" data-authorization-space-pill>${escapeHtml(activeProjectName)}</button>` : ""}
       </div>
       <select class="mw-select up-scope-select" data-authorization-project aria-label="${escapeHtml(text("project"))}">
         ${option("", text("all-projects"), initialScope === "all")}
         ${option("device", text("scope-device"), false)}
-        ${option("home", text("scope-home"), initialScope === "home")}
-        ${userProjects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}
+        ${option("home", text("scope-home"))}
+        ${projects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}
       </select>
     </div>
     <div class="up-sum" data-authorization-summary aria-live="polite"></div>
@@ -379,6 +377,8 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     } finally { saving = false; }
   }
 
+  ${AUTHORIZATION_SCOPE_LISTS}
+  const exactView = ${exactParameterView.toString()};
   function paintNarrowDetail(current, feedback) {
     detail.hidden = false;
     detail.replaceChildren();
@@ -398,30 +398,30 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
     if (current.candidates?.length) {
       const operationKey = (item, index) => item.scope_index + ":" + index;
       const valueKey = (key, target, value) => JSON.stringify([key, target.key, value.id]);
-      for (const item of current.candidates) {
+      scope.append(scopeList(current.candidates, item => {
         const group = el("section", "authorization-candidate"); group.append(el("h3", "", item.title));
-        if (item.operations) item.operations.forEach((operation, index) => {
+        if (item.exact_parameters) group.append(exactView(el, item.exact_parameters, text("exact-parameters")));
+        if (item.operations) group.append(scopeList(item.operations, (operation, index) => {
           const key = operationKey(item, index);
           const field = el("fieldset", "authorization-operation");
           const toggle = check(titleOf(operation), allowed(key), on => { setAllowed(key, on); targets.disabled = !on; });
           const targets = el("fieldset", "authorization-targets"); targets.disabled = !allowed(key);
           field.append(toggle, targets);
-          operation.targets.forEach(target => {
-            const label = titleOf(target);
-            if (target.values.length < 2) targets.append(muted(label + " · " + word(target.values[0].label)));
-            else {
-              const options = el("fieldset", "authorization-targets"); options.append(el("legend", "", label));
-              target.values.forEach(value => {
-                const id = valueKey(key, target, value);
-                options.append(check(word(value.label), allowed(id), on => setAllowed(id, on)));
-              });
-              targets.append(options);
-            }
-          });
-          group.append(field);
-        });
-        scope.append(group);
-      }
+          targets.append(scopeList(operation.targets, target => {
+            const options = el("fieldset", "authorization-targets");
+            options.append(el("legend", "", titleOf(target)), scopeList(target.values, value => {
+              const name = word(value.label);
+              if (target.values.length === 1) return value.id ? targetId(value.id, name) : muted(name);
+              const id = valueKey(key, target, value), row = el("div");
+              row.append(check(name, allowed(id), on => setAllowed(id, on)), targetId(value.id, text("object-id")));
+              return row;
+            }));
+            return options;
+          }));
+          return field;
+        }));
+        return group;
+      }));
       selection = () => current.candidates.flatMap(item => {
         if (!item.operations) return allowed(item.scope_index) ? [{ scope_index: item.scope_index }] : [];
         const operations = item.operations.flatMap((operation, index) => {

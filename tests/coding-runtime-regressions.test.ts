@@ -4,7 +4,7 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { codingSdkRuntime, codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { readyWithin } from "./fixtures/continuation-ready.js";
 import { HOST_AGENT_CONTINUATION_READY_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 
@@ -144,7 +144,7 @@ test("Coding activation resumes a persisted SDK wait without opening a page and 
 // W2-18-CODING-REPORT-01: current SDK inserted graph -> user verdict -> immutable report, including SDK reopening.
 test("a real inserted SDK step and its verdict are saved in a fixed report that later evaluation cannot rewrite", { timeout: 45_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A");
-  fixture.answerModel(async () => cogniaModelResponse(JSON.stringify({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: "", change_reason: "" })));
+  fixture.answerModel(planningResponse({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: [] }));
   const planning = await start(fixture, "A", "Plan this task.", "plan");
   body(await fixture.call("/sessions/A/plan", { run_id: planning.run_id, expected_revision: 0 }));
   const confirmed = body<{ plan: { revision: number } }>(await fixture.call("/sessions/A/plan/confirm", { expected_revision: 1 }));
@@ -159,8 +159,10 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
     const step = `${prefix}.${turn < 5 ? "step-1" : "user-1"}`;
     if (turn === 3 || turn === 5) return codingToolResponse("board-open", { node: step });
     if (turn === 4 || turn === 6) {
-      const current = (await fixture.adapter.read(execution)).step_board!;
-      return codingToolResponse("board-report", { board: project, node: step, state: "succeeded", note: "Actual SDK step evidence", version: current.version });
+      // The model reports against the SDK version returned by board-open. The page's version also counts Host amendments.
+      const opened = [...JSON.stringify(request.messages).matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1);
+      assert.ok(opened, "the SDK returned the version to the model");
+      return codingToolResponse("board-report", { board: project, node: step, state: "succeeded", note: "Actual SDK step evidence", version: Number(opened[1]) });
     }
     return cogniaModelResponse("Both steps are reported.");
   });
@@ -168,14 +170,18 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const finished = settle(fixture, execution);
   await Promise.race([entered.promise, finished.then(() => { throw new Error("SDK execution ended before the insertion barrier"); })]);
   const initial = (await fixture.adapter.read(execution)).step_board!;
-  await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance: "New evidence is recorded" }, initial.version, "user");
+  const acceptance = "New evidence: 完成条件：x < 10；由用户处理\n完成条件：x > 10";
+  await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance }, initial.version, "user");
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
   const evaluation = `/sessions/A/runs/${execution.run_id}/steps/user-1`;
   body(await fixture.call(evaluation, { action: "accepted", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
   const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board; verdicts: Record<string, { status: string }> } }; reference: ArtifactReference }>(await fixture.call(path, {}));
-  assert.deepEqual(saved.report.steps.board, board); assert.match(saved.report.body_markdown, /Inserted test/); assert.match(saved.report.body_markdown, /New evidence is recorded/);
+  assert.deepEqual(saved.report.steps.board, board); const criterionLines = saved.report.body_markdown.split("Inserted test\n")[1]!.split("\n");
+  assert.ok(criterionLines[0]!.endsWith(acceptance.split("\n")[0]!));
+  assert.equal(criterionLines[1], acceptance.split("\n")[1]);
+  assert.deepEqual(board.nodes[1]!.inserted, { acceptance, author: { kind: "person", actor_id: "user" } });
   // The report is worded in the reader's language; the verdict it fixes is read from its saved evidence.
   assert.equal(saved.report.steps.verdicts["user-1"]?.status, "accepted"); assert.equal(Object.hasOwn(saved.report.steps, "unavailable_reason"), false);
   body(await fixture.call(evaluation, { action: "needs-work", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 1, notes: "A later opinion." }));

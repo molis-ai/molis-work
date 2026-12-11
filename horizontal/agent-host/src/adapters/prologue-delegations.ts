@@ -11,7 +11,6 @@ import { agentErrors } from "../errors.js";
 import { AGENT_TOOLS } from "../tool-catalog.js";
 import { GATEWAY_TOOLS, MEMORY_TOOLS } from "./prologue-action-gateway.js";
 import { SUGGEST_TOOL_PREFIX } from "./prologue-action-tools.js";
-import type { PrologueEffects } from "./prologue-effects.js";
 import type { PrologueStartInput } from "./prologue-ports.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
@@ -61,7 +60,7 @@ function isAutomaticGrant(state: StoredDelegationState): boolean {
  * zero parallel `molis-work-delegation-*` ledger and zero in-memory fallback; every grant and revocation lives in `permission_grants`,
  * permanent by default, with immediate `onRevoked` / `revocationSignal` notification (`C-09`).
  */
-export function createPrologueDelegations(effects: PrologueEffects, permissions: UnifiedPermissionService): WorkDelegationStore {
+export function createPrologueDelegations(permissions: UnifiedPermissionService): WorkDelegationStore {
   if (!permissions) throw agentErrors.delegation_invalid("工作授权存储需要 UnifiedPermissionService，不能回退到私有内存副本");
 
   const storage: WorkDelegationStorage = {
@@ -78,23 +77,15 @@ export function createPrologueDelegations(effects: PrologueEffects, permissions:
       const scope = delegationScopeOf(next.subject);
       const subjectKey = subjectKeyOf(delegationPermissionSubject(next.subject));
       const caller = personCaller(next.subject.project_id);
-      await effects.call({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, async () => {
-        const rows = await listDelegationGrants(permissions, cap);
-        const exact = rows.filter(row => row.capability === cap);
-        const existing = exactGrantFor(exact, cap);
+      const automatic = isAutomaticGrant(next);
+      await control.beforeEffect();
+      await permissions.recordGrant(caller, {
+        scope, subjectKey, capability: cap, effect: automatic ? "allow" : "deny", origin: automatic ? "action_as_grant" : "explicit_grant",
+        source: "approval_card", coverage: { state: next },
+      }, existing => {
+        control.assertCurrent();
         const currentVersion = existing ? readStoredFromGrant(existing, id).storage_version : 0;
         if (currentVersion !== expectedVersion) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
-        if (isAutomaticGrant(next)) {
-          // Single-transaction atomic supersede + insert in `permission-service.ts` (`store()` replaces a changed `delegation:*` allow
-          // inside one SQLite tx and emits `onRevoked` strictly after COMMIT, guarding `C-09` & `C-12`).
-          await permissions.recordActionGrant(caller, { scope, subjectKey, capability: cap, source: "approval_card", coverage: { state: next } });
-        } else {
-          // Non-automatic state (`confirm`, `read-only`, `revoked`, `ending`, `ended`, or unset work epoch) stores an explicit deny row;
-          // transitioning from `allow` atomically removes the allow and fires `onRevoked` (`C-09`).
-          await permissions.recordGrant(caller, {
-            scope, subjectKey, capability: cap, effect: "deny", origin: "explicit_grant", source: "approval_card", coverage: { state: next },
-          });
-        }
       });
     },
     async list() {

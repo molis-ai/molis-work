@@ -15,7 +15,7 @@ import { installIdentity, pluginManifestDigest } from '@molis-ai/molis-work-plug
 import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import { hostLog } from './host-log.js';
-import { installationChanged, installationMarked } from './partition-plugin-host.js';
+import { existingPartitionPluginHost, installationChanged, installationMarked } from './partition-plugin-host.js';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
 export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'supervisor' | 'start' | 'consents' | 'upgrade'>;
@@ -61,7 +61,7 @@ export interface InstalledLifecycleContext {
 }
 
 type EnableControl = NonNullable<Parameters<InstalledPluginPlatform['supervisor']['enable']>[1]>;
-type Grants = InstalledPackageControl & { consent?: unknown; keepData?: unknown; enable?: EnableControl };
+type Grants = InstalledPackageControl & { consent?: unknown; keepData?: unknown; enable?: EnableControl; onEnabled?: () => Promise<void> };
 
 /** Refresh before publishing the settled installation and completing the dependent owner's write. */
 export async function finishInstalledPackage(control: InstalledPackageControl | undefined, assertCurrent: () => void, publish: () => void): Promise<void> {
@@ -292,7 +292,14 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       });
       c.registerPrompts(c.releaseFor(pluginId) ?? release, 'disabled'); return;
     }
-    if (action === 'enable') return enableInstalled(c, release, record, grants);
+    if (action === 'enable') {
+      const releaseHold = c.project_id ? existingPartitionPluginHost(c.home)?.holdInstall(pluginId, c.project_id) : undefined;
+      try {
+        await enableInstalled(c, release, record, grants);
+        await grants.onEnabled?.();
+      } finally { releaseHold?.(); }
+      return;
+    }
     if (action === 'uninstall') {
       await uninstall(release, record, record.state === 'uninstalled' ? undefined : grants.keepData === true);
       return;

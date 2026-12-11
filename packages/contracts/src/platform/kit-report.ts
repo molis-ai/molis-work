@@ -32,7 +32,7 @@ import { SKILL_CATALOG_ENTRY_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, type SkillCatalo
 export const KIT_KINDS = ["skill", "prompt", "role", "tool", "mcp"] as const;
 export type KitKind = (typeof KIT_KINDS)[number];
 /** Where an Agent tool comes from (the Agent Host's tool set uses this type; contracts never import the Agent Host). */
-export const KIT_TOOL_ORIGINS = ["runtime", "gateway", "business", "subagent", "plan-step", "builder"] as const;
+export const KIT_TOOL_ORIGINS = ["runtime", "gateway", "business", "subagent", "plan-step", "builder", "role-result"] as const;
 export type KitToolOrigin = (typeof KIT_TOOL_ORIGINS)[number];
 
 /** `plugin:<install_id>`, `system:builtin` or `system:characters` (§4.1). Never stored. */

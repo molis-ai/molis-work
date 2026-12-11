@@ -1,6 +1,7 @@
-import type { HomeStoreDeclaration, HomeTables, SqliteBaseline } from "@molis-ai/molis-work-storage";
+import type { HomeTables, SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { judgmentConfigJournal } from './replication.js';
 
+/** judgments.project_id: '' = 不属于任何分区 (made outside every partition); the personal space is "personal", like any partition. */
 const FUNCTIONS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS functions (
     id TEXT PRIMARY KEY,
@@ -67,4 +68,3 @@ export const FUNCTIONS_HOME_TABLES: HomeTables = {
   },
 };
 
-export const FUNCTIONS_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: FUNCTIONS_STORE_BASELINE } };

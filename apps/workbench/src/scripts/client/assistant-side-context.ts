@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
  * The Assistant's 上下文 group (specs/visual-ui-experience §assistant-information, VUX-08/09): what the next Send carries
  * (待发送), what the latest round used (本次使用) and what earlier rounds used (历史引用), kept apart so a draft, this
@@ -104,8 +105,9 @@ export const ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT = String.raw`({ readText
     if (!work || !read) { paintBlock(env, "", "", null); paintBlock(tools, "", "", null); return; }
     const { environment, connections, tools: can } = read, carried = environment.executor;
     keepFocus(env, () => {
-      const rows = [card({ icon: environment.scope.kind === "project" ? "folder" : "user", title: environment.scope.kind === "project" ? environment.scope.title || globalThis.t.text("workbench.assistant-side-context.project") : globalThis.t.text("workbench.assistant-side-context.personal"),
-        sub: environment.scope.kind === "project" ? globalThis.t.text("workbench.assistant-side-context.project-scope-only-project-s-capabilities-files") : globalThis.t.text("workbench.assistant-side-context.personal-scope-not-part-any-project") })];
+      const personal = environment.scope.project_id === ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)};
+      const rows = [card({ icon: !personal ? "folder" : "user", title: !personal ? environment.scope.title || globalThis.t.text("workbench.assistant-side-context.project") : globalThis.t.text("workbench.assistant-side-context.personal"),
+        sub: !personal ? globalThis.t.text("workbench.assistant-side-context.project-scope-only-project-s-capabilities-files") : globalThis.t.text("workbench.assistant-side-context.personal-space-capabilities") })];
       if (carried && carried.workspace) rows.push(card({ icon: "folder", title: carried.workspace.name, sub: globalThis.t.text("workbench.assistant-side-context.directory") + " · " + carried.workspace.path, detail: carried.workspace.path }));
       else if (carried) rows.push(card({ icon: "folder", tone: carried.problem ? "attention" : "", title: globalThis.t.text("workbench.assistant-side-context.no-working-directory-yet"), sub: carried.problem || "", subTone: carried.problem ? "attention" : "" }));
       paintBlock(env, globalThis.t.text("workbench.assistant-side-context.where-runs"), "folder", stack(rows), "", false);

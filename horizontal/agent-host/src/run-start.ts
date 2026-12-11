@@ -13,7 +13,7 @@ import type {
   AgentRoleDeclaration,
   AgentRoleExecution,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentActionClient,
   AgentActionOffer,
@@ -76,6 +76,9 @@ function declaredSidePrompt(authority: PromptAuthority, promptId: string | undef
  *
  * The reply language, when the Host gives one, comes after all of them: it is the
  * Host's word about this round, in no layer a package or a project can reorder.
+ * It is marked `round_tail`, so the runtime sends it at the end of the round's
+ * dynamic system part and the cached instructions stay the same whatever the
+ * language (decision 92 ⑤).
  *
  * The task is not here. It travels as its own argument, because it is what the
  * user typed this time and nothing in a package may stand in for it.
@@ -105,7 +108,7 @@ export function composeRolePrompts(
   const prompts: AgentFrozenRole["prompts"] = orderPromptsByLayer([...own, ...project]).map(prompt => ({
     ...prompt, position: prompt.layer === "project" || prompt.layer === "task" ? "after_character" : undefined,
   }));
-  if (authority.reply_language) prompts.push({ ...authority.reply_language.prompt, position: "after_character" });
+  if (authority.reply_language) prompts.push({ ...authority.reply_language.prompt, position: "round_tail" });
   return prompts;
 }
 
@@ -116,6 +119,10 @@ export function composeRolePrompts(
 export function assertKnownRoleTools(role: AgentRoleDeclaration, manifest: AgentManifest): void {
   const children = manifest.subagents?.parent_role_ids.includes(role.role_id)
     ? manifest.subagents.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role.role_id)) : [];
+  if (Boolean(role.host_tools?.includes(SUBMIT_RESULT_TOOL)) !== (role.result_schema?.type === "object")
+    || children.some(child => child.host_tools?.includes(SUBMIT_RESULT_TOOL))) {
+    throw agentErrors.role_tool_unknown(`角色 ${role.role_id} 的结果工具须与本角色的提交契约一起声明`);
+  }
   const unknown = [role, ...children].flatMap(item => item.host_tools ?? []).find(tool => !isAgentTool(tool));
   if (unknown !== undefined) throw agentErrors.role_tool_unknown(`角色 ${role.role_id} 声明的工具 ${unknown} 不在 Agent 工具全集里`);
 }

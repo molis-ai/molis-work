@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { request as httpRequest } from "node:http";
 import test from "node:test";
 import { assistantConnectionCheckers, MolisWorkLocalHost, connectorSetupAction, connectorManagementActions, connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome, serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
@@ -22,7 +23,7 @@ const saveToken = (server: IntentServer, id: string) => server.web.post<{ status
 test("S-37 Decision 70 / SLIM-04: protected token submission activates immediately, clears presentation secrets, and cannot be replayed across restart", async t => {
   const home = await openTestHome(t), prepared = await prepare(home);
   const checker = assistantConnectionCheckers(home.home, home.host).find(value => value.id === "molis.connector-setup")!;
-  const checking = () => checker.read({ actor_id: caller.actor_id, plugin_id: ASSISTANT_PLUGIN_ID, project_id: ASSISTANT_PERSONAL_OWNER,
+  const checking = () => checker.read({ actor_id: caller.actor_id, plugin_id: ASSISTANT_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID,
     install_id: "assistant", session_id: caller.runtime_session_id! }, prepared, new AbortController().signal);
   assert.match((await checking()).note!, /仍在等待本人完成接入/);
   assert.equal((await prepare(home)).authorization_id, prepared.authorization_id, "reopening returns the same prepared request");

@@ -1,5 +1,5 @@
-import type { AgentRunRef, AgentSessionRef } from "../services/agent-host.js";
-import type { PluginModelSchemaOutput } from "./plugin-model.js";
+import type { AgentRunRef, AgentRunView, AgentSessionRef } from "../services/agent-host.js";
+import type { AgentPendingQuestion } from "../services/agent-interaction.js";
 
 /** One awaited run of a role declared by this plugin. Identity and workspace paths come from the Host. */
 export interface PluginAgentRunInput {
@@ -7,8 +7,6 @@ export interface PluginAgentRunInput {
   title: string;
   task: string;
   workspace_id?: string;
-  /** Adds a result tool to this run. Its arguments supply value, independently of any reply text. */
-  output?: Pick<PluginModelSchemaOutput, "schema">;
   /**
    * How long the plugin waits for the answer, used as given (D-30); absent, the run has no clock of its own. It ends only the wait: a run
    * that has answered is the plugin's. Cancelling the enclosing action, stopping the plugin or revoking `agent:run` cancels the run and
@@ -17,15 +15,16 @@ export interface PluginAgentRunInput {
   timeout_ms?: number;
 }
 
-export interface PluginAgentRunResult {
+/** The same references address the owner's read, answer and review entries while a run is waiting. */
+export type PluginAgentRunResult = {
   session: AgentSessionRef;
   run: AgentRunRef;
-  text: string;
-  value?: unknown;
-}
+} & ({ phase: "completed"; text: string; submitted_result?: AgentRunView["submitted_result"] }
+  | { phase: "awaiting-input"; questions: readonly AgentPendingQuestion[] }
+  | { phase: "awaiting-review" });
 
 /** Requires agent:run, a declared role and an active concurrent command or retained background job. */
 export interface PluginAgentClient {
-  /** Resolves only on completion. A run needing interaction is cancelled and reported to its plugin. */
+  /** Resolves when the round has an answer or reaches a point where it needs input or review. */
   run(input: PluginAgentRunInput): Promise<PluginAgentRunResult>;
 }

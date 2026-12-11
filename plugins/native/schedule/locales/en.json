@@ -225,6 +225,8 @@
     "schedule.actions.runs-decide.description": "Runs a missed scheduled task once now, or skips it.",
     "schedule.project-deletion.data": "Scheduled tasks and reminders",
     "schedule.wakeup.ok": "Ran",
+    "schedule.wakeup.awaiting-input": "Waiting for an answer",
+    "schedule.wakeup.awaiting-review": "Waiting for review",
     "schedule.wakeup.already-handled": "This run was already handled",
     "schedule.wakeup.operation-cancelled": "The scheduled run was cancelled",
     "schedule.wakeup.operation-inactive": "The scheduled run is paused or finished",

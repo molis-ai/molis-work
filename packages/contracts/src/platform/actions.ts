@@ -465,6 +465,8 @@ export interface ActionDefinition<Input = unknown, Output = unknown> extends Omi
 }
 
 export interface ActionProvider {
+  /** A Host registration kept only to refuse calls by reference. It contributes no offers to the directory. */
+  readonly call_refusal?: Extract<ActionAvailability, { available: false }>;
   /** On the accepting action's directory entry, the content types this system provider accepts there. */
   readonly adopts?: readonly import("./blueprints.js").AdoptsDeclaration[];
   readonly provider_id: string;
@@ -807,21 +809,6 @@ function id(v: unknown): v is string { return text(v) && /^[a-zA-Z0-9][a-zA-Z0-9
  */
 const PROVIDER_ID_LIMIT = 512;
 function providerId(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0 && v.length <= PROVIDER_ID_LIMIT && !/\p{Cc}/u.test(v); }
-
-/**
- * Closed whitelist for optimistic-version CAS conflict rejection (`expected_version` / `expected_revision` / `expected_content_hash`)
- * across action contracts (Decision 88 / Ruling 28 D6 / P1-06):
- *
- * Conflict rejection on a stale `expected_*` field is ONLY permitted for:
- * 1. **Permission grants** (`grant`, e.g. `agent.delegations.grant`), never permission narrowing/revoking/mode-tightening/settling;
- * 2. **Protected person acceptance decisions** (`S-acceptance-person-decides` in `modules/acceptance`);
- * 3. **C-12 cloud multi-device sync** true concurrency conflicts (`compareAndSet` / sync replica conflict resolution).
- *
- * Every other single-user local write MUST accept omitted or stale `expected_*` (treating it strictly as optional observation or
- * 3-way merge baseline, returning previous values or keeping versioned copies for undo) and rely on `beforeEffect()` for C-09
- * cancellation/revocation zero-write.
- */
-export const EXPECTED_VERSION_CAS_WHITELIST = ["permission_grant", "acceptance_decision", "cloud_multi_device_sync"] as const;
 
 /** Exact selections do not grant permission; the action service checks live authority, so a wider provider id reaches no new provider. */
 export type ExactActionReference = ActionReference & { readonly provider_id: string };

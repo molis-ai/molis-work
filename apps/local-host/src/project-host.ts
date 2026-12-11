@@ -18,7 +18,7 @@ import { pluginStudioActionProvider } from "@molis-ai/molis-work-plugin-studio";
 import { ownerFilesRoot } from "./plugin-sandbox-owner-files.js";
 import { pluginStudioAgentFor } from "./plugin-studio-agent.js";
 import { closePluginStudioSandbox, pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { accountSessionForHost } from "./account-host.js";
 import { projectSyncAccess } from './project-sync-access.js';
 import { assertPassiveProjectAvailable } from './passive-sync-execution.js';
@@ -106,7 +106,7 @@ import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
 import { existingPartitionPluginHost, partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
-import { isPersonalSpace, spaceOf } from "./personal-space.js";
+import { isPersonalSpace } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
 import { installedPluginEntries, installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -398,6 +398,7 @@ export class MolisWorkLocalHost {
     if (home) {
       const ownerContext = (ref: LocalHostProjectReference) => localWebActionContext(this, ref, LOCAL_OWNER_PERMISSIONS); bindHomeSide(this, home, options);
       this.search = createSearchHost({ homeDirectory: home, registry: this.host.actionRegistry(),
+        refusedActions: (caller, project, select) => this.host.refusedActionViews(caller, project, select),
         sessionLifecycle: runtimeId => this.agents?.service.agentHost.adapter(runtimeId).sessionLifecycle,
         project: projectId => this.host.projects().find(row => row.project_id === projectId && row.state !== "closing"),
         backgroundProject: projectId => this.dueWokenPartitions.has(projectId)
@@ -661,6 +662,18 @@ export class MolisWorkLocalHost {
     return this.host.inspectActionMetadata(caller, reference);
   }
 
+  /** Settle a named call to a withdrawn offer after the transport has matched its name and checked its caller. */
+  async refuseUnlistedAction(caller: ActionCallContext, project: LocalHostProjectReference | undefined,
+    match: ActionSelection): Promise<void> {
+    await this.prepareInspection(caller, project);
+    const rows = this.host.refusedActionViews(caller, project, match);
+    const target = rows.length === 1 ? rows[0] : undefined;
+    if (target) {
+      const reference = { capability_id: target.capability_id, provider_id: target.provider.provider_id };
+      await refuseCall(this.callReports, caller, reference, actionErrorFromAvailability(target.availability));
+    }
+  }
+
   /** O(1) metadata lookup for one action after preparing providers, without evaluating availability. */
   async inspectPreparedOneActionMetadata(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) {
     await this.prepareInspection(caller, reference);
@@ -769,8 +782,7 @@ export class MolisWorkLocalHost {
    * supervisors. Once that entry is assembled through them, this method and `HostPluginSources.beside` are deleted.
    */
   runsPluginsBeside(projectId: string, plugins: EnabledPlugins): () => void {
-    // Kept under the space the permission service asks about (`spaceOf`), so a run registered for the Assistant's personal work counts there.
-    const partitionId = spaceOf(projectId);
+    const partitionId = projectId;
     const sets = this.besidePartitions.get(partitionId) ?? new Set();
     sets.add(plugins);
     this.besidePartitions.set(partitionId, sets);

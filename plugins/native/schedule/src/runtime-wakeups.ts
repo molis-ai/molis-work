@@ -10,7 +10,7 @@ import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import { SCHEDULE_READER_ROLE } from "./roles.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { handleScheduleTaskWakeup, type ScheduledTaskRunner } from "./wakeup.js";
-import { composeScheduledTaskPrompt, SCHEDULE_RESULT_SCHEMA } from "./reply.js";
+import { composeScheduledTaskPrompt } from "./reply.js";
 import { deliverScheduleReminder } from "./reminders.js";
 import { prepareScheduledOperation, runScheduledOperation } from "./operations.js";
 import { noteMissedWakeup } from "./missed-runs.js";
@@ -44,10 +44,10 @@ export function tellOpenPages(ui: Pick<PluginHostServices["ui"], "invalidate">, 
 export function scheduledTaskRunner(agents: PluginAgentClient | undefined): ScheduledTaskRunner {
   return { run: async task => {
     if (!agents) throw new ActionError("actions.connection_required", "当前 Home 的后台 Agent 尚未接通");
-    const result = await agents.run({ role_id: SCHEDULE_READER_ROLE, title: task.title, task: composeScheduledTaskPrompt(task), output: { schema: SCHEDULE_RESULT_SCHEMA } });
-    const reply = result.value as { text: string; important: boolean } | undefined;
-    // Keep any reply a run produced without submitting the tool. It supplies no notification decision.
-    return reply ?? { text: result.text, important: false };
+    const result = await agents.run({ role_id: SCHEDULE_READER_ROLE, title: task.title, task: composeScheduledTaskPrompt(task) });
+    if (result.phase !== "completed") return result;
+    const { text, important } = result.submitted_result ?? {};
+    return typeof text === "string" && typeof important === "boolean" ? { text, important } : { text: result.text, important: false };
   } };
 }
 
@@ -68,6 +68,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
   if (missed) return missed;
   if (input.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY) {
     return handleScheduleTaskWakeup(runtime.db, input.object_ref, scheduledTaskRunner(services.agents), undefined, control, write, async turn => {
+      if (turn.kind === "awaiting-input" || turn.kind === "awaiting-review") return;
       const delivered = turn.kind === "assistant";
       // The round's answer, or the sentence that it did not run and why, is written; the open pages are told once this wakeup
       // ends, after the round is reported (by the Host on success, createSchedulePlugin on failure, 96-2).

@@ -144,7 +144,7 @@ export const COMPUTER_ACTION_RISK = defineInstructionPrompt({
  * person's request cut short. The person can rename the work; their name is never replaced.
  */
 export const ASSISTANT_WORK_TITLE = defineInstructionPrompt({
-  owner_id: "system:assistant", prompt_id: "assistant.work-title", version: 1, title: "给新工作起标题",
+  owner_id: "system:assistant", prompt_id: "assistant.work-title", version: 2, title: "给新工作起标题",
   purpose: "用户在助理里发出一件新工作后，在后台按这段话起一个简短的标题；用户改过的标题不会被它替换", used_by: [{ key: "workbench.agent-assistant-prompt.assistant-work-title.used-by-1", fallback: "助理的工作列表" }],
   ...promptBody("assistant.work-title"),
 });

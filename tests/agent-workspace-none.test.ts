@@ -48,18 +48,20 @@ test("an explicitly declared inference role runs and restores its original sessi
   await restarted.host.start("prologue", request, authority); assert.equal(f.starts.length, 2);
 });
 
-test("A2-ROLE Character instructions use the marked slot when reply and role prompts move", async () => {
+test("A2-ROLE Character instructions use the marked slot when role prompts move; the reply language goes to the round's tail", async () => {
   const f = fixture();
   const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
   const prompt = (body: string) => ({ prompt_id: body, version: 1, body });
   const role: NonNullable<AgentStartRequest["role"]> = { role_id: "analyst", workspace: "none", execution: "read-only",
-    host_tools: [], reply_locale: "en", prompts: [{ ...prompt("Reply"), position: "after_character" }, prompt("Base"),
+    host_tools: [], reply_locale: "en", prompts: [{ ...prompt("Reply"), position: "round_tail" }, prompt("Base"),
       { ...prompt("Project"), position: "after_character" }, prompt("Role")] };
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };
   await f.adapter.start({ ...request, role: { ...role, character_instructions: "Character" } });
-  assert.equal(f.starts[0]!.character.instructions.map(part => part.body).join("\n\n"), ["Base", "Role", "Character", "Reply", "Project"].join("\n\n"));
+  assert.equal(f.starts[0]!.character.instructions.map(part => part.body).join("\n\n"), ["Base", "Role", "Character", "Project"].join("\n\n"));
+  assert.deepEqual(f.starts[0]!.round_tail, ["Reply"]);
   await f.adapter.start({ ...request, role });
-  assert.equal(f.starts[1]!.character.instructions.map(part => part.body).join("\n\n"), ["Reply", "Base", "Project", "Role"].join("\n\n"));
+  assert.equal(f.starts[1]!.character.instructions.map(part => part.body).join("\n\n"), ["Base", "Project", "Role"].join("\n\n"));
+  assert.deepEqual(f.starts[1]!.round_tail, ["Reply"]);
 });
 
 function deferred() { let resolve = () => {}; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }

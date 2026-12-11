@@ -5,7 +5,6 @@ import type { MemoryPrefs, MemoryPrefsView, MemoryPrefsWriteRequest } from "./me
 export { memoryPreferenceMarkerPrefix, type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-preferences.js";
 export { memoryLearningActions } from "./memory-learning.js";
 export type { MemoryLearningRequest, MemoryLearningTaskRequest, MemoryLearningResult, MemoryLearningEnqueued, MemoryLearningOwnedSource } from "./memory-learning.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import { memoryPageAction } from "./memory-queries.js";
 import { isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas } from "./memory-session.js";
@@ -16,13 +15,6 @@ export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessi
 export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-queries.js";
 
 /** Platform memory (`specs/prologue-memory-strategy/spec.md`): Prologue Memory owns encrypted text, versions, deletion and isolation; Host Memory Service owns policy, write gate, recall orchestration and settings pages. */
-export const servicesMemoryContract = {
-  contractId: "io.molis.work.service.memory.v1",
-  kind: "service",
-  maturity: "partial",
-  ssot: "specs/prologue-memory-strategy/spec.md",
-} as const satisfies ContractDescriptor;
-
 export const MEMORY_PROVIDER_ID = "system.memory";
 export const MEMORY_READ_PERMISSION = "memory:read";
 export const MEMORY_RECALL_PERMISSION = "memory:recall";
@@ -31,7 +23,10 @@ export const MEMORY_CONFIGURE_PERMISSION = "memory:configure";
 export const MEMORY_EXPORT_PERMISSION = "memory:export";
 export const MEMORY_PERMISSIONS = [MEMORY_READ_PERMISSION, MEMORY_RECALL_PERMISSION, MEMORY_WRITE_PERMISSION, MEMORY_CONFIGURE_PERMISSION, MEMORY_EXPORT_PERMISSION] as const;
 
-/** Whose it is: personal (every project), project (only there), or Character (only in work that Character carries). */
+/**
+ * Whose it is: personal = 本人级 (the person's own layer, used in every partition), project (only in that partition, the personal
+ * space included), or Character (only in work that Character carries).
+ */
 export type MemoryScope = "personal" | "project" | "character";
 /** What it is. Decides whether it may be written automatically, how it weighs in recall and who may read it. */
 export type MemoryKind = "preference" | "convention" | "fact" | "experience";
@@ -794,6 +789,8 @@ export interface MemoryLedgerPort {
   revisions(memoryId: string): MemoryRevision[];
   addRevision(memoryId: string, revision: MemoryRevision): void;
   pruneRevisions?(memoryId: string, throughVersion: number): void;
+  /** Run a proposal's duplicate check and SDK write in sequence with other proposals for this destination. */
+  withProposalIntake<T>(scope: MemoryScope, owner: string, submit: () => Promise<T>): Promise<T>;
   /** The Host's notes about candidates (why, from which work, why held back); the candidates themselves are Prologue's. */
   candidates(actorId: string): MemoryCandidateRecord[];
   saveCandidate(record: MemoryCandidateRecord): void;

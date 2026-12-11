@@ -26,8 +26,8 @@ export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts
  * agent-built plugins of a project and the packages installed in the Home are drawn with this one markup; `prefix` is the
  * route the page is served under. `installation` binds the page to the exact installation this section shows.
  */
-export function installedStageSection(input: { pluginId: string; surface: string; label: string; prefix: string; installation: SurfaceInstallationRef }): string {
-  return renderPluginFrameSurface(renderInstalledPluginBody(input.pluginId), input.surface, input.label, true, false, INSTALLED_PLUGIN_BUNDLE, undefined, undefined, undefined, false, {
+export function installedStageSection(input: { pluginId: string; surface: string; label: string; prefix: string; installation: SurfaceInstallationRef; html?: string }): string {
+  return renderPluginFrameSurface(renderInstalledPluginBody(input.pluginId, input.html), input.surface, input.label, true, false, INSTALLED_PLUGIN_BUNDLE, undefined, undefined, undefined, false, {
     owner: input.pluginId, page: installedStagePath(input.prefix, input.pluginId, input.installation),
   });
 }

@@ -9,7 +9,8 @@ import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/m
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
-import { withFunctionsServiceAsync, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
+import type { FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 

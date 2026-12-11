@@ -1,3 +1,5 @@
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { plannerResultSchema } from "./plan-content.js";
 import readNativeMarkdown from "./native-markdown.js";
 import type {
   AgentManifest,
@@ -59,7 +61,8 @@ export const codingAgentManifest: AgentManifest = {
     {
       role_id: CODING_PLANNER_ROLE, name: "规划者", execution: "read-only",
       prompts: ["coding-base", "coding-planner"],
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
+      result_schema: plannerResultSchema,
+      host_tools: [SUBMIT_RESULT_TOOL, "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
     {
       role_id: CODING_READER_ROLE,
@@ -124,7 +127,7 @@ export const codingAgentManifest: AgentManifest = {
     },
   ],
   prompts: [
-    { prompt_id: "coding-planner", version: 5 },
+    { prompt_id: "coding-planner", version: 6 },
     { prompt_id: "coding-compaction", version: 2 },
     { prompt_id: "coding-ending-review", version: 3 },
     // The product's own constraints, shared by every role. Its own layer so a
@@ -143,7 +146,7 @@ export const codingAgentManifest: AgentManifest = {
 /** The prompt bodies this package ships. The Host composes a role from these. */
 export const codingPrompts: readonly AgentPromptText[] = [
   {
-    prompt_id: "coding-planner", version: 5,
+    prompt_id: "coding-planner", version: 6,
     ...promptBody("coding-planner"),
   },
   {

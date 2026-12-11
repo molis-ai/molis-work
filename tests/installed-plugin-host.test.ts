@@ -191,7 +191,7 @@ test('Host discovery and invocation keep the installed identity across an upgrad
     assert.equal(installed.records()[0]!.install_id, fixture.install.install_id);
     assert.notEqual(installed.records()[0]!.manifest_digest, fixture.install.manifest_digest);
     await installed.lifecycle('disable', next);
-    assert.equal((await client.discover(caller)).some(view => view.capability_id.startsWith('installedfixture.')), false);
+    await assert.rejects(client.invoke(caller, action('read'), null), { code: 'actions.plugin_disabled' });
     await installed.lifecycle('enable', next);
     dispose();
     await assert.rejects(client.invoke(caller, action('lookup'), null), { code: "actions.dependency_missing" });
@@ -269,7 +269,7 @@ test('explicitly disabled installations stay disabled after Host restart and onl
     assert.deepEqual(await rig.switchedOff(), [fixture.release.pluginId], "the person's 停用 is kept in the partition's member row");
     assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.state), 'installed', "the Home's install row is not touched");
     await rig.host.close(); rig.reopen();
-    assert.equal((await rig.host.actionClient(fixture.ref).discover(here)).some(view => view.capability_id.startsWith('installedfixture.')), false);
+    await assert.rejects(rig.host.actionClient(fixture.ref).invoke(here, fixtureAction(fixture.release, 'read'), null), { code: 'actions.plugin_disabled' });
     const restored = await rig.control(); assert.equal(restored.installations()[0]?.state, 'disabled');
     await rig.switchOn();
     assert.deepEqual(await rig.switchedOff(), []);
@@ -367,7 +367,7 @@ test('a disabled installation switches versions and stays disabled, before and a
     assert.equal(await rig.generated(), 0, 'nothing of it is offered while it is off');
     // A code package declares no route of its own: its actions are the only way in, and while it is off they run nothing.
     const off = await rig.host.actionClient(fixture.ref).invoke({ ...caller, project_id: fixture.projectId }, action(fixture.release, 'read'), null).then(() => undefined, (error: unknown) => error);
-    assert.equal((off as { code?: string } | undefined)?.code, 'actions.missing', 'and it runs nothing');
+    assert.equal((off as { code?: string } | undefined)?.code, 'actions.plugin_disabled', 'the disabled installation refuses the call');
     await rig.host.close();
     assert.deepEqual(await stateOnDisk(), { state: 'installed', package_digest: v2.digest, off: true }, 'the record on disk moved and the plugin is still off here');
 
@@ -1059,12 +1059,11 @@ test('RAC-1150 RAC-1195 disabling a crashed installation withdraws it, records i
 test('RAC-1150 disabling a quarantined installation withdraws it and keeps the quarantine on the record', sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-quarantined-'));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const fixture = await publishedFixture(home, 'project'), rig = await hostWithProject(home, fixture);
+  const fixture = await publishedFixture(home, 'project');
+  withInstalls(home, rows => rows.save({ ...fixture.install, state: 'quarantined' }));
+  const rig = await hostWithProject(home, fixture);
   try {
-    const installed = await rig.control(), runtime = installed.platformFor(fixture.release.pluginId).runtime;
-    for (let attempt = 0; attempt < 3; attempt++) { await runtime.reportCrash(fixture.install.install_id); await runtime.recover(fixture.install.install_id); }
-    await runtime.reportCrash(fixture.install.install_id);
-    await assert.rejects(runtime.recover(fixture.install.install_id), { code: 'plugin.quarantined' });
+    const installed = await rig.control(), runtime = (await installed.platformOf(fixture.release.pluginId, fixture.install.install_id)).runtime;
     assert.equal(runtime.get(fixture.install.install_id)?.state, 'quarantined');
     await installed.lifecycle('disable', fixture.release);
     assert.equal(await rig.generated(), 0);

@@ -88,7 +88,7 @@ const EN_CJK_TYPOGRAPHY_PROOF_PHRASES = /中\u2060?文\s+mixed\s+with\s+English|
 const JA_SC_LEAK = /[请这吗吧们还给让个无页读删设击错误败经过时间话说关闭开结获验证权记录检查确认编辑创执发连账码钥夹项题链试图网络务应统环输异态进详筛销导评论历级启继续您哪么什为从对你咱呢啊哦啦呗]|(?<![日水埋沈隠])没(?!収|頭|後|落|年|入|交渉|個性)|(?:我|你|您|他|她|它|这|那|谁|什|么|哪|们|所有|全部|更多|其他|新|旧|大|小|好|坏|里|上|下|前|后|已|未|不|很|最|都|还|被|把|跟|和|或|与|之|每|各|某|另|该|此)的/u;
 
 const JA_RULES = [
-  { id: "ja.raw-markup", label: "Japanese copy contains raw HTML/quote markup (<>&\"')", pattern: /[<>&"']/u },
+  { id: "ja.raw-markup", label: "Japanese copy contains an HTML tag opener", pattern: /<(?:\/?[a-z][\w:.-]*(?=[\s/>])|[!?])/i }, // C-05
   { id: "ja.simplified-chinese-leak", label: "Japanese copy contains Simplified-Chinese character or phrasing leak", pattern: JA_SC_LEAK },
   { id: "ja.bent-quotes", label: "Japanese copy uses curly quotes instead of 「…」", pattern: /(?<!\\|\[)[“”](?!\])/u },
   { id: "ja.chinese-semicolon", label: "Japanese copy uses Chinese fullwidth semicolon ； (use 、 or ／)", pattern: /；/u },

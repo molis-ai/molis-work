@@ -70,7 +70,7 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
 
     current = await adapter.collaboration!.revise(started.ref, { kind: "insert", after: "step-1", title: "补一条回归测试", acceptance: "新测试通过" }, current.version, "user");
     assert.deepEqual(current.nodes.map(node => node.id), ["step-1", "user-1", "step-2", "step-3"]);
-    assert.equal(current.nodes[1]!.inserted, true); assert.deepEqual(current.nodes[2]!.depends_on, ["user-1"], "the step after the insertion now waits for it");
+    assert.deepEqual(current.nodes[1]!.inserted, { acceptance: "新测试通过", author: { kind: "person", actor_id: "user" } }); assert.deepEqual(current.nodes[2]!.depends_on, ["user-1"], "the step after the insertion now waits for it");
     current = await adapter.collaboration!.revise(started.ref, { kind: "skip", node: "step-3", reason: "这次不需要总结" }, current.version, "user");
     current = await adapter.collaboration!.revise(started.ref, { kind: "move", node: "step-2", direction: "up" }, current.version, "user");
     assert.deepEqual(current.nodes.map(node => node.id), ["step-1", "step-2", "user-1", "step-3"]);
@@ -86,7 +86,7 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     assert.deepEqual(final.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["step-2", "succeeded"], ["user-1", "succeeded"], ["step-3", "cancelled"]]);
     assert.equal(final.terminal, true);
     const notes = (id: string) => final.nodes.find(node => node.id === id)!.reports.map(report => report.note).join(" | ");
-    assert.match(notes("user-1"), /用户插入：补一条回归测试；完成条件：新测试通过/);
+    assert.deepEqual(final.nodes.find(node => node.id === "user-1")!.inserted, { acceptance: "新测试通过", author: { kind: "person", actor_id: "user" } });
     assert.match(notes("step-3"), /用户跳过：这次不需要总结/);
     assert.equal(final.nodes.find(node => node.id === "step-3")!.skipped, true, "the person's skip is on the record");
     assert.equal(final.nodes.find(node => node.id === "step-2")!.skipped, undefined, "a note that reads like a skip is not one");

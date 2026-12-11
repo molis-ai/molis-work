@@ -1,4 +1,4 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTerminalAgentPhase, type AgentRunHandle, type AgentRunView, type AgentRuntimeAdapter, type AgentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -11,7 +11,6 @@ import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
 import { hostLog } from "./host-log.js";
 import { onPluginAuthorityChanged } from "./permission-host.js";
 import { AGENT_RUN_PERMISSION } from "./plugin-service-permissions.js";
-import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 
 const permission = AGENT_RUN_PERMISSION;
 
@@ -36,6 +35,8 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
         throw new ActionError("actions.input_invalid", "Agent 任务、标题、工作区或时限无效");
       }
       const reads = readsProject(role);
+      let continuation: RetainedActionAuthority | undefined;
+      let authorityScope = scope;
       const check = () => {
         caller.assertActive();
         if (!pluginActivationOpen(context)) throw new ActionError("actions.forbidden", "Agent 所属的插件安装已经停止或撤权");
@@ -44,7 +45,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
         if (!active || !generation || !current || current.installation_generation !== generation || current.state !== "running") {
           throw new ActionError("actions.forbidden", "Agent 所属的插件安装已经停止或撤权");
         }
-        assertCapturedPluginActionCurrent(scope, context);
+        assertCapturedPluginActionCurrent(authorityScope, context);
       };
       check();
       const controller = new AbortController(); controllers.add(controller);
@@ -59,8 +60,17 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       const assertCurrent = () => { lifetime.assertActive(); check(); };
       const beforeEffect = async () => {
         assertCurrent();
-        if ("definition" in scope) await scope.caller.beforeEffect(); else await scope.caller.validate_permissions?.([permission]);
+        if (continuation) await continuation();
+        else if ("definition" in scope) await scope.caller.beforeEffect();
+        else await scope.caller.validate_permissions?.([permission]);
         assertCurrent(); markPluginActionChecked(scope);
+      };
+      let retained = false;
+      const cancelContinuation = () => controller.abort(continuation?.signal?.reason);
+      const release = () => {
+        continuation?.signal?.removeEventListener("abort", cancelContinuation);
+        continuation?.dispose?.();
+        controllers.delete(controller); lifetime.dispose();
       };
       try {
         const runtime = pluginAgentRuntime(home);
@@ -77,8 +87,20 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
           if (!chosen?.realpath_verified) throw new ActionError("actions.forbidden", "这个项目没有授权的工作区");
           workspace = { directory: { canonical_path: chosen.canonical_path, realpath_verified: true } };
         }
-        return await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent, revocationSignal: lifetime.signal }, { signal: lifetime.signal, deadline: clock?.signal }, assertCurrent, reads);
-      } finally { controllers.delete(controller); lifetime.dispose(); clock?.dispose(); }
+        return await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent, revocationSignal: lifetime.signal }, { signal: lifetime.signal, deadline: clock?.signal }, assertCurrent, reads,
+          (adapter, handle) => {
+            if ("definition" in scope && scope.caller.retainAuthority && scope.caller.current_action) {
+              const source = scope.caller;
+              continuation = scope.caller.retainAuthority([scope.caller.current_action]);
+              // Keep the original signal and provider results. Only the handler's closing check gets its retained registration.
+              authorityScope = { ...scope, caller: { ...source, assert_authority_current: continuation.assertCurrent } };
+              continuation.signal?.addEventListener("abort", cancelContinuation, { once: true });
+              continuation.signal?.throwIfAborted();
+            }
+            retainWaitingAuthority(adapter, handle, lifetime.signal, release);
+            retained = true;
+          });
+      } finally { if (!retained) release(); clock?.dispose(); }
     },
   });
   return { client, dispose() { active = false; for (const controller of controllers) controller.abort(new ActionError("actions.forbidden", "插件已停止")); controllers.clear(); } };
@@ -94,46 +116,67 @@ function readsProject(role: AgentRoleDeclaration): boolean {
 }
 
 async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPluginCaller, input: PluginAgentRunInput, workspace: AgentWorkspace,
-  authority: Awaited<ReturnType<AgentHostComposition["preparePlugin"]>>["authority"], wait: { signal: AbortSignal; deadline?: AbortSignal },
-  check: () => void, gateway: boolean): Promise<PluginAgentRunResult> {
+  authority: Awaited<ReturnType<AgentHostComposition["preparePlugin"]>>["authority"], { signal, deadline }: { signal: AbortSignal; deadline?: AbortSignal }, check: () => void, gateway: boolean,
+  retain: (adapter: AgentRuntimeAdapter, handle: AgentRunHandle) => void): Promise<PluginAgentRunResult> {
   const adapter = runtime.agentHost.adapter(PROLOGUE_RUNTIME_ID);
   const owner = { project_id: caller.project_id!, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id, role_id: input.role_id, ...workspace };
   const effect = <T>(operation: () => Promise<T>) => adapter.withEffect ? adapter.withEffect({ beforeEffect: async () => { await authority.beforeStart?.(); }, assert_current: check }, operation) : operation();
-  let handle: AgentRunHandle | undefined, completed = false;
-  let value: unknown;
-  if (input.output) {
-    const { schema } = input.output;
-    if (schema?.type !== "object") throw new ActionError("actions.input_invalid", "Agent 输出需要对象 schema");
-    const validate = compileActionSchema(schema);
-    authority = { ...authority, output: { schema, submit(result) {
-      check();
-      wait.deadline?.throwIfAborted();
-      if (!validate(result)) throw new ActionError("actions.output_invalid", "Agent 提交的结果不符合 schema");
-      if (value !== undefined) throw new ActionError("actions.output_invalid", "Agent 已提交本轮结果");
-      value = result;
-    } } };
-  }
+  let handle: AgentRunHandle | undefined, cancelOnExit = true;
   try {
     const session = await effect(() => runtime.agentHost.createSession(PROLOGUE_RUNTIME_ID, { ...owner, title: input.title }, authority));
     check();
-    // Prologue keeps the original task and supplies its round-scoped text reader when the task exceeds the inline budget.
+    // Prologue keeps the full task and supplies a round-scoped reader when it exceeds the inline budget.
     handle = await effect(() => runtime.agentHost.start(PROLOGUE_RUNTIME_ID, { ...owner, session, task: input.task, ...(gateway ? { action_gateway: true } : {}) }, authority));
     check();
-    const view = await awaitAgentResult(adapter, handle, wait, check, () => value !== undefined);
+    let view: AgentRunView;
+    do {
+      view = await awaitAgentResult(adapter, handle, { signal, deadline }, check);
+      if (view.submitted_result) deadline = undefined;
+      // Published views only identify the pending request. Its owner supplies the actual choices and revision.
+      if (view.phase === "awaiting-input") view = await adapter.read(handle.ref);
+    } while (view.phase !== "awaiting-input" && view.phase !== "awaiting-review" && !isTerminalAgentPhase(view.phase));
     check();
-    completed = isTerminalAgentPhase(view.phase);
-    if (value === undefined && view.phase !== "completed") throw new ActionError("actions.execution_failed", view.stop_reason || `Agent 以 ${view.phase} 结束`);
+    signal.throwIfAborted();
+    deadline?.throwIfAborted();
+    if (view.phase === "awaiting-input" || view.phase === "awaiting-review") {
+      retain(adapter, handle);
+      cancelOnExit = false;
+      return view.phase === "awaiting-input" ? { session, run: handle.ref, phase: view.phase, questions: view.awaiting_input } : { session, run: handle.ref, phase: view.phase };
+    }
+    cancelOnExit = !isTerminalAgentPhase(view.phase);
+    const submitted = view.submitted_result;
+    // A validated answer survives a failed follow-up turn. An explicit stop still ends delivery.
+    if (view.phase !== "completed" && !(view.phase === "failed" && submitted)) throw new ActionError("actions.execution_failed", view.stop_reason || `Agent 以 ${view.phase} 结束`);
     const text = [...view.turns].reverse().find(turn => turn.kind === "assistant")?.text;
-    if (value === undefined && !text?.trim()) throw new ActionError("actions.output_invalid", "Agent 没有写出正文");
-    return { session, run: handle.ref, text: text ?? "", ...(value === undefined ? {} : { value }) };
+    if (!submitted && !text?.trim()) throw new ActionError("actions.output_invalid", "Agent 没有写出正文");
+    return { session, run: handle.ref, phase: "completed", text: text ?? "", ...(submitted ? { submitted_result: submitted } : {}) };
   } finally {
     // Cleanup controls only the handle created above. Revocation cannot prevent stopping that run.
-    if (handle && !completed) await adapter.control(handle.ref, { kind: "cancel" }).catch(error => { hostLog.warn("plugin", "agent_cancel_failed", error); });
+    if (handle && cancelOnExit) await adapter.control(handle.ref, { kind: "cancel" }).catch(error => { hostLog.warn("plugin", "agent_cancel_failed", error); });
   }
 }
 
-function awaitAgentResult(adapter: AgentRuntimeAdapter, handle: AgentRunHandle, { signal, deadline }: { signal: AbortSignal; deadline?: AbortSignal },
-  check: () => void, answered: () => boolean): Promise<AgentRunView> {
+/** The runtime already follows this signal. Keep its original authority live after the plugin receives the waiting receipt. */
+function retainWaitingAuthority(adapter: AgentRuntimeAdapter, handle: AgentRunHandle, signal: AbortSignal, release: () => void): void {
+  let stop: (() => void) | undefined;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    signal.removeEventListener("abort", finish);
+    stop?.();
+    release();
+  };
+  signal.throwIfAborted();
+  signal.addEventListener("abort", finish, { once: true });
+  try {
+    stop = adapter.observe(handle.ref, view => { if (isTerminalAgentPhase(view.phase)) finish(); });
+    if (finished) stop(); // A terminal view may be delivered during subscription.
+  }
+  catch (error) { finish(); throw error; }
+}
+
+function awaitAgentResult(adapter: AgentRuntimeAdapter, handle: AgentRunHandle, { signal, deadline }: { signal: AbortSignal; deadline?: AbortSignal }, check: () => void): Promise<AgentRunView> {
   return new Promise((resolve, reject) => {
     let settled = false, stop = () => {};
     const finish = (outcome: () => void) => {
@@ -145,19 +188,17 @@ function awaitAgentResult(adapter: AgentRuntimeAdapter, handle: AgentRunHandle, 
       outcome();
     };
     const abort = () => finish(() => reject(signal.reason));
-    const expire = () => { if (!answered()) finish(() => reject(deadline!.reason)); };
+    const expire = () => finish(() => reject(deadline?.reason));
     signal.addEventListener("abort", abort, { once: true });
     deadline?.addEventListener("abort", expire, { once: true });
     try {
-      check();
-      if (deadline?.aborted) expire();
-      if (settled) return;
+      signal.throwIfAborted(); deadline?.throwIfAborted(); check();
       stop = adapter.observe(handle.ref, view => {
         if (settled) return;
         try {
           check();
-          if (view.phase === "awaiting-input" || view.phase === "awaiting-review") throw new ActionError("actions.execution_failed", "后台 Agent 需要人工处理，已取消本次执行");
-          if (isTerminalAgentPhase(view.phase)) finish(() => resolve(view));
+          if (view.submitted_result) deadline?.removeEventListener("abort", expire);
+          if (view.phase === "awaiting-input" || view.phase === "awaiting-review" || isTerminalAgentPhase(view.phase)) finish(() => resolve(view));
         } catch (error) { finish(() => reject(error)); }
       });
       if (settled) stop();

@@ -368,6 +368,55 @@ test("APR-11: a failed ending cannot attach its stop to a different unknown gran
   await assert.rejects(f.store.permission(subject), /结束/);
 });
 
+test("C-09: the production delegation transaction rechecks the caller, the work ending, and the persisted revision", async t => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "delegation-commit-"));
+  const memory = memoryPermissionDatabase();
+  const options = { database: memory.database, host: { enabled: () => true, holdsPermission: () => true, pathFloor: () => undefined } };
+  const permissions = createPermissionService(options);
+  const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "molis.delegation.test", appVersion: "1.0.0" }, storageRoot, modelConfiguration: async () => null });
+  t.after(async () => { await adapter.close(); memory.close(); await rm(storageRoot, { recursive: true, force: true }); });
+  const store = adapter.delegations, human = { principal: { kind: "human", entry: "workbench" }, project_id: "project" } as const;
+  const rows = () => permissions.listGrantsSync({ capabilityPrefix: "delegation:" });
+  const write = permissions.recordGrant;
+  let pause: (() => Promise<void>) | undefined;
+  t.mock.method(permissions, "recordGrant", async (...args: Parameters<typeof write>) => {
+    const wait = pause; pause = undefined;
+    await wait?.();
+    return write(...args);
+  });
+  const hold = () => {
+    const entered = deferred(), release = deferred();
+    pause = () => { entered.resolve(); return release.promise; };
+    return { entered: entered.promise, release: release.resolve };
+  };
+  const cancelled = new AbortController(), first = hold();
+  const initial = store.grant(subject, grant(), { beforeEffect: control.beforeEffect, assertCurrent: () => cancelled.signal.throwIfAborted() });
+  await Promise.race([first.entered, initial.then(() => assert.fail("grant bypassed the commit guard"))]);
+  cancelled.abort(new Error("caller stopped")); first.release();
+  await assert.rejects(initial, /caller stopped/);
+  assert.deepEqual(rows(), []);
+
+  const accepted = await store.grant(subject, grant(), control), second = hold();
+  const replacing = store.grant(subject, grant(accepted.storage_version), control);
+  await Promise.race([second.entered, replacing.then(() => assert.fail("replacement bypassed the commit guard"))]);
+  const independent = createPermissionService(options);
+  await independent.revoke(human, rows()[0]!.grantId);
+  const tombstone = independent.listGrantsSync({ capabilityPrefix: "delegation:" });
+  second.release();
+  await assert.rejects(replacing, { code: "agent.delegation_changed" });
+  assert.equal(tombstone[0]!.effect, "deny");
+  assert.deepEqual(rows(), tombstone);
+
+  const fresh = { ...subject, work: { owner_id: "work-owner", id: "ending" } } as const;
+  const third = hold(), starting = store.grant(fresh, grant(), control);
+  await Promise.race([third.entered, starting.then(() => assert.fail("grant bypassed the commit guard"))]);
+  const ending = store.beginEnd(fresh, null, "stopped", control);
+  third.release();
+  await assert.rejects(starting, { code: "agent.delegation_ended" });
+  assert.deepEqual((await ending).selections, []);
+  assert.ok(rows().every(row => row.effect === "deny"));
+});
+
 test("APR-11/ASC-51/P3b: work delegations converge onto UnifiedPermissionService with zero parallel NodeStorage ledger and immediate C-09 revocation", async t => {
   const storageRoot = await mkdtemp(join(tmpdir(), "delegation-node-"));
   const memory = memoryPermissionDatabase();
@@ -569,4 +618,23 @@ test("APR-11/S-work-delegations/C-09: direct permissions.revoke keeps work confi
   assert.equal((await adapter.delegations.read(workSub))?.lifecycle, "ended", "ended tombstone survives direct permissions.revoke");
   await assert.rejects(adapter.delegations.ensureWork(workSub, control), /结束/);
   await assert.rejects(adapter.delegations.permission(workSub), /结束/);
+});
+
+test("C-09 a withdrawn subtask caller records no stop and never wakes its parent", async t => {
+  const { handbackFixture } = await import("./fixtures/assistant-handback.js");
+  const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
+  installHostUiText();
+  let withdrawn = false, refusals = 0;
+  const f = await handbackFixture(t, "withdrawn-stop", ["开头"], { assertChildCurrent() {
+    if (withdrawn) { refusals++; throw new Error("caller withdrawn"); }
+  } });
+  const before = await f.nodes(), childId = f.children[0]!.work_id;
+  assert.equal(before.find(node => node.parent === "work")?.state, "running");
+  withdrawn = true;
+  assert.equal((await f.service.control(childId, { kind: "stop" })).work.state, "stopped");
+  await f.service.subtaskReports.idle();
+  assert.ok(refusals > 0);
+  assert.deepEqual(await f.nodes(), before);
+  assert.equal(f.rounds().length, 1);
+  assert.deepEqual(f.later, []);
 });

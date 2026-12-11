@@ -9,7 +9,7 @@ import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { runtimeStageOwner } from "./project-plugin-stages.js";
+import { runtimeSideView, runtimeStageOwner } from "./project-plugin-stages.js";
 import { pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageConnectionNeed } from "./plugin-connection-need-http.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
@@ -106,7 +106,10 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
   const entry = pluginId === undefined ? undefined : builtinPluginByManifestId(pluginId);
   const manifest = pluginId === undefined ? undefined : platform?.supervisor.manifest(pluginId);
   const stage = entry ?? (manifest ? { project_plugin_id: manifest.plugin_uuid, manifest } : undefined);
-  const owner = stage && runtimeStageOwner(state ?? {}, stage).owner;
+  const side = stage && target_slot_id === "workbench.side" && typeof body.view_id === "string"
+    ? runtimeSideView(platform, stage, body.view_id) : undefined;
+  const owner = target_slot_id === "workbench.side" ? side?.owner : stage && runtimeStageOwner(state ?? {}, stage).owner;
+  if (side && side.mount.surface !== surface) throw new ActionError("actions.forbidden", "原舞台实例不可用");
   if (!owner || owner.view.descriptor.contribution_id !== contribution_id
     || !owner.view.descriptor.surfaces?.some(item => item.surface_id === surface && item.target_slot_id === target_slot_id))
     throw new ActionError("actions.forbidden", "原舞台实例不可用");

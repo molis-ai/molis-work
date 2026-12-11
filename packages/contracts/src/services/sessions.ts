@@ -2,7 +2,6 @@ import { defineErrorCodes } from "../platform/action-errors.js";
 import { defineSubjectContextAction, type ActionSubjectContext, type SubjectContextRequest } from "../platform/action-subjects.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { ExternalSessionCapability, ExternalToolEntry, ExternalToolId, ExternalToolRegion, ExternalToolSurface } from "../platform/external-tools.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import { defineSearchEntriesAction, searchRevisionOf, searchText, type SearchEntry } from "../platform/search-sources.js";
 import type { ProjectSelection } from "../modules/projects.js";
 import { defineConnectorUsagesAction, type ConnectorUsage, type ConnectorUsagesInput } from "./connector-usages.js";
@@ -18,12 +17,6 @@ import { defineConnectorUsagesAction, type ConnectorUsage, type ConnectorUsagesI
  * of its ids would change every action's schema hash whenever a row is added. So `entry_id` is a word in the schemas and the service
  * answers an id it has no row for.
  */
-export const servicesSessionsContract = {
-  contractId: "io.molis.work.service.sessions.v1",
-  kind: "service",
-  maturity: "partial",
-  ssot: "specs/sessions-rebuild/contract-design.md",
-} as const satisfies ContractDescriptor;
 
 export const SESSIONS_PROVIDER_ID = "system.sessions";
 /** The list and the read scope. */

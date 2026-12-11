@@ -31,6 +31,7 @@ const sourcePullErrors = defineErrorCodes("host.source_pull", { evidence_key_mis
 export const SOURCE_PULL_PERMISSIONS: readonly string[] = [PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION];
 
 export interface SourcePullPortOptions {
+  readonly partitionId?: string;
   /** The project's library: where the platform keeps the search records of a pull. */
   db: SqliteDatabase;
   /** The plugin's Manifest `limits.public_feed_pull`: the budget of a public-feed pull whose request leaves one out. */
@@ -78,7 +79,7 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
       // A web query goes through the person's default web search source and the public link reader, not the search layer (113-5 ⑥).
       if (request.kind === "web_query") {
         try {
-          return await pullWebQuery(home, request, run, { content });
+          return await pullWebQuery(home, request, run, { content, partitionId: options.partitionId });
         } catch (error) {
           run.current();
           if (isEvidenceKeyUnavailable(error)) throw sourcePullErrors.evidence_key_missing(EVIDENCE_KEY_MISSING_MESSAGE);
@@ -225,7 +226,7 @@ export function pluginSourcePullFor(definition: PluginDefinition, context: Plugi
   if (!db || !isSqliteDatabase(db) || !manifest.permissions.some(item => SOURCE_PULL_PERMISSIONS.includes(item.permission))) return undefined;
   // The Manifest's own defaults, read the same way for every plugin: built in, made in the studio or installed.
   const limits = manifest.limits?.public_feed_pull;
-  return createPluginSourcePullClient(manifest, createSourcePullPort({ db, ...(limits ? { limits } : {}), ...seams }), {
+  return createPluginSourcePullClient(manifest, createSourcePullPort({ db, partitionId: context.project_id ?? undefined, ...(limits ? { limits } : {}), ...seams }), {
     install_id: context.install_id, installation_generation: context.installation_generation, ...(context.project_id ? { project_id: context.project_id } : {}), assertActive, requireGrant: permission => context.requireGrant(permission),
     requireRead: permission => requirePluginReadGrant(context, permission),
   });

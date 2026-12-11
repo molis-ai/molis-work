@@ -1,3 +1,4 @@
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
@@ -81,10 +82,13 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     ...role.prompts.filter(prompt => !prompt.position).map(promptInstruction),
     { body: role.character_instructions, on_demand_id: `Character ${role.character?.character_id ?? role.role_id}` },
     ...role.prompts.filter(prompt => prompt.position === "after_character").map(promptInstruction),
-  ] : role.prompts.map(promptInstruction);
+  ] : role.prompts.filter(prompt => prompt.position !== "round_tail").map(promptInstruction);
+  // Pictures for a model not marked either way go with a line telling it not to guess (decision 51 ③); one marked as not seeing
+  // them never starts. Like the reply language, which comes last, it is about this round only.
+  const roundTail = [...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES_NOTE] : []),
+    ...role.prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.body)];
   return {
     beforeStart: execution?.beforeStart,
-    output: execution?.output,
     assertBeforeStart: execution?.assertBeforeStart,
     beforeDispatch: execution?.beforeDispatch,
     subagentGateway: execution?.subagentGateway,
@@ -100,10 +104,11 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     character: {
       id: role.role_id,
       name: role.role_id,
-      // Pictures for a model not marked either way go with a line telling it not to guess (decision 51 ③); one marked as not seeing them never starts.
-      instructions: [...instructionBodies, ...(materials.image_materials?.length && model.vision === undefined ? [{ body: UNMARKED_IMAGES_NOTE }] : [])],
+      instructions: instructionBodies,
       tools: [...role.host_tools],
+      ...(role.host_tools.includes(SUBMIT_RESULT_TOOL) && role.result_schema ? { result_schema: role.result_schema } : {}),
     },
+    ...(roundTail.length ? { round_tail: roundTail } : {}),
     ...(role.compaction ? { compaction: { prompt: role.compaction.prompt.body, above_tokens: provenance.frozen.compaction?.above_tokens ?? role.compaction.above_tokens } } : {}), ...(role.ending_review ? { ending_review: { prompt: role.ending_review.prompt.body } } : {}),
     task: request.task,
     ...(role.memory ? { memory: structuredClone(role.memory) } : {}),

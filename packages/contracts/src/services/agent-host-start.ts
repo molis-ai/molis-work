@@ -7,7 +7,7 @@ import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/characters.js";
 import type { RunDirectories } from "../modules/projects.js";
-import type { AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
+import type { AgentRoleDeclaration, AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
 import type { SkillSelection } from "./agent-definitions.js";
 import type { AgentActionOffer } from "./agent-host-offers.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
@@ -16,8 +16,6 @@ import type { AgentDelegationSubject, AgentDelegationTargetOwner, AgentExactDele
 
 /** Host-owned, in-memory: authority checks, and the call number the Host gave the round (never from a Plugin payload). */
 export interface AgentStartExecution extends ActionCallOrigin {
-  /** Host-bound result of an awaited plugin run, passed only through its scoped submission tool. */
-  output?: { readonly schema: Readonly<Record<string, unknown>>; submit(value: unknown): void };
   beforeStart?(): void | Promise<void>;
   /** Original invocation's synchronous fence; only the start/accept phase uses it, never background dispatch. */
   assertBeforeStart?(): void;
@@ -562,6 +560,7 @@ export interface AgentActionClient {
 }
 
 export interface AgentFrozenRole {
+  result_schema?: AgentRoleDeclaration["result_schema"];
   /** Trusted Host composition only: the memories this run is given (from the platform memory's recall for its consumer). */
   memory?: AgentRecalledMemory;
   workspace?: "required" | "none" | "business";
@@ -583,8 +582,11 @@ export interface AgentFrozenRole {
   compaction?: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number };
   /** Separate review prompt, the same: never composed into the executing role. */
   ending_review?: { prompt: AgentPromptText };
-  /** The Host assigns project, task and reply-language prompts to the slot after the selected Character. */
-  prompts: Array<AgentPromptText & { position?: "after_character" }>;
+  /**
+   * The Host assigns project and task prompts to the slot after the selected Character. The reply language is `round_tail`: the
+   * round's own word, sent at the tail of the round's dynamic system part, never inside the cached instructions (decision 92 ⑤).
+   */
+  prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>;
   /** Exact Skill bodies resolved by the Host, never accepted from the request. */
   skills?: AgentRoundSkill[];
   /** The language the Host told the round to reply in; its words are among `prompts`. */

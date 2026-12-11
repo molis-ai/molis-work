@@ -47,7 +47,7 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
 
 - **事件流**：类型校验、命名空间归属、按 (订阅者, 来源) 串行、generation 门控、懒激活、撤权。
   事件落项目库，游标绑定订阅安装和世代；同一安装重启可续接未派出的事件，重装从当前日志尾建立新订阅。先持久记录 delivering，再执行处理器；崩溃、撤权等留下的未知结果隔离，不自动重放，不能承诺任意外部副作用 exactly-once。旧无身份游标原样保留为不参与当前投递的历史。发布方声明事件内容，订阅方从有权访问的游标位置读取完整事件。
-  一个分区的各个实例（主库组实例与各插件自己的分区库实例）共用分区主库里的同一份事件日志：一个实例接受（落库）的事件，由宿主递给同一分区的其他实例（分区插件宿主 `apps/local-host/src/partition-plugin-host.ts` 给每个分区一份 `PartitionPeers`，起实例时注入，实例跑着就加入 → `PluginEventBus.offer`），每个实例只唤醒自己里面在 Manifest 声明了订阅的插件、用各自的游标，顺序与「派出后至多一次、派出前失败可续接」的语义和同一实例内一样。不跨分区、不跨项目（C-11）；停用、卸载、没在跑的实例不收（C-09），重新启用后从自己的游标接着读；递给别的实例失败不影响发布者的结果，也不回滚。
+  一个分区的各个实例（每个插件在这个分区各一个实例）共用分区主库里的同一份事件日志：一个实例接受（落库）的事件，由宿主递给同一分区的其他实例（分区插件宿主 `apps/local-host/src/partition-plugin-host.ts` 给每个分区一份 `PartitionPeers`，起实例时注入，实例跑着就加入 → `PluginEventBus.offer`），每个实例只唤醒自己里面在 Manifest 声明了订阅的插件、用各自的游标，顺序与「派出后至多一次、派出前失败可续接」的语义和同一实例内一样。不跨分区、不跨项目（C-11）；停用、卸载、没在跑的实例不收（C-09），重新启用后从自己的游标接着读；递给别的实例失败不影响发布者的结果，也不回滚。
   处理器使用自己的安装身份和 `delivery.signal/beforeEffect()`，不得保存原发布者的临时调用授权；每次异步等待后、产生副作用前重新检查。Git 的刷新端口接收该控制，Host 适配也须检查。停止后的发布 client 不能复用，关闭数据库前 `await events.close()`。
   未知处理在当前项目「插件 → 待核对的插件通知」查看，先核对实际副作用，再填写依据并明确重试或跳过当前一条。重试可能重复副作用，不作为默认选择；关闭弹窗不改变进度。Host 的 `/api/plugins/runtime/events` 与 `/events/recover` 是受控本地用户管理协议，沿用 Runtime 升级/重启的项目及 control-token 边界，不交给插件 clients 或自动 Agent。确认绑定所见 revision、事件、安装世代和版本；过期确认拒绝，决定与历史同事务落库。仅重新启用插件不能解除事件隔离。
 - **宿主事件**（X-6，S-54）：宿主自己发、插件按声明订阅的事件。投递方式由合同的类型表（`HOST_EVENT_TYPES`）固定，定向的只能 `notify`，广播的只能 `broadcast`。现在有两条，都在人批准的插件工作区操作执行完、结果定下（成功、失败、不明）时发：
@@ -58,7 +58,7 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
   不落库是有意的（10-22 ① 定）：错过一次不丢事实，插件拿 `operation_id` 能读到操作的现状。以后哪条宿主事件真要保证送达，单独设计并先问用户（要升项目库版本、动真实 Home 的维护流程）。X-6 的另一种来源，构建期插件与 Module 写进项目库事件流的领域事件，还没有订阅口。
 - **输入图**：端口连线、输入组、固定 Artifact 版本投递、失效先撤权再通知、跨作用域一致性检查。
   连线和端口当前版本都落库，重启后恢复。
-  同一分区的各个实例（主库组实例与各插件自己的分区库实例）共用分区主库里的连线与端口当前版本：一个实例里的插件的输出端口，是同分区另一个实例里插件输入端口的来源（含 Manifest 声明的默认来源），和同一实例内一样（输入图 `PluginInputGraph.joinPeers`，由同一份 `PartitionPeers` 注入）。一个实例发布或撤下输出后，同分区其他实例在事务提交后重读各自的输入；一个实例加入后，其他实例按声明重新绑定默认来源。不跨分区（C-11）。
+  同一分区的各个实例（每个插件在这个分区各一个实例）共用分区主库里的连线与端口当前版本：一个实例里的插件的输出端口，是同分区另一个实例里插件输入端口的来源（含 Manifest 声明的默认来源），和同一实例内一样（输入图 `PluginInputGraph.joinPeers`，由同一份 `PartitionPeers` 注入）。一个实例发布或撤下输出后，同分区其他实例在事务提交后重读各自的输入；一个实例加入后，其他实例按声明重新绑定默认来源。不跨分区（C-11）。
 - **声明式装配**：导航位置、命令、HTTP 路由全部由 Manifest 推导；路由统一挂在
   `/api/plugins/<plugin_id>/` 下，未声明的路径到不了插件。对外 MCP 就是插件声明的
   `actions`，Host 按客户端授权列入唯一 `molis-work-mcp` 目录；插件不自己开 MCP 进程。`agent.mcp` 是插件内 Agent 调外部 MCP，不是对外贡献。作者步骤见 [Plugin 开发 · 对外 MCP](PLUGIN-DEVELOPMENT.md#对外-mcp)。
@@ -96,7 +96,7 @@ v2 已在全部 20 个内置插件的正式宿主装配中运行（名单见 `ap
 
 Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有数据。安装与替换只按插件 UUID 加内容摘要认：装好的包看整包摘要 `package_digest`，没有包的定义看 Manifest 摘要 `manifest_digest`；内容相同就是同一份安装（重复安装原样返回），内容不同就是替换，只能经本人确认的替换进行，启动和重复安装都不会静默换上别的内容。插件没有版本号（Manifest 没有 `version`），也没有版本号顺序：替换不分升级、降级，没有升级兼容声明，也没有升级预检或回滚引擎。替换时执行边界不能变（S-75 ⑥），已有授权必须被目标 Manifest 保留；同 UUID 换包平台不校验 `databases.partition` 表结构变化（决定 88 / 口径二十八 D11），由插件在打开时自行补字段；确需另起新库时作为新插件（新 UUID）装，并在 Manifest 声明 `supersedes` 经本人同意通过只读 `services.predecessor` 迁移（见第 9 节台账）。卸载时保留的数据属于插件 UUID，**卸载与重装绝不清理统一权限服务中的长期授权**；重装同一 UUID（不论内容）平滑续用既有长期授权与保留数据；想从头开始，卸载时选删除数据。内置插件随 Host 构建同步更新清单，保留 `install_id` 与私有数据，也不进市场候选（[发布策略](../releases/POLICY.md)第 7 节）。
 
-官方内置插件、本机自造插件、插件创作台（`horizontal/plugin-studio`）生成的标准代码包以及外部第三方代码包，全部通过同一条 `PartitionPluginHost` + 单一 `ExtensionHost` 扩展进程（`execution: "sandbox"`，每个插件一个 worker）与按需 `srcdoc` iframe 运行，不再保留历史 `plugin_runtime_release_artifacts` 表、原地版本回滚引擎或旧封闭 JSON-DSL 创作台。带代码的外部包同样支持装入个人空间（`projects/personal/`，首次安装确认单明确提示「会在你所有项目里运行」）。
+官方内置插件、本机自造插件、插件创作台（`horizontal/plugin-studio`）生成的标准代码包以及外部第三方代码包，全部通过同一条 `PartitionPluginHost` + 按 `local_access` 分档的 `ExtensionHost` 扩展进程（至多 4 个，A9）（`execution: "sandbox"`，每个插件一个 worker）与按需 `srcdoc` iframe 运行，不再保留历史 `plugin_runtime_release_artifacts` 表、原地版本回滚引擎或旧封闭 JSON-DSL 创作台。带代码的外部包同样支持装入个人空间（`projects/personal/`，首次安装确认单明确提示「会在你所有项目里运行」）。
 
 ## 8. 历史实现边界（FD3 与扩展进程演进）
 
@@ -106,7 +106,7 @@ Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有
 - 按 UUID 加内容摘要认安装：同一 UUID 内容不同由本人确认替换，不会静默变化。
 - Runtime 不理解 GitHub/Gmail payload，也不拥有 Source、Signal、Feed 或 Attention 数据。
 - Plugin crash 会撤销当前 contribution，可在上限内恢复；uninstall 撤销代码 contribution，但不删除已经形成的 Signal，也不清除长期授权。
-- 所有插件（含官方内置、创作台生成与外部安装包）均统一在单一 `ExtensionHost` 进程里以 `execution: "sandbox"` 运行（每个插件一个 worker，`apps/local-host/src/extension-host/`，macOS 叠 Seatbelt、Linux 走 Node `--permission`，S-extension-host-isolation）；仅 `molis-work plugin dev` 临时开发加载与测试夹具经宿主显式放行例外。Server entrypoint 仍是后续实现。
+- 所有插件（含官方内置、创作台生成与外部安装包）均在按 `local_access` 分档的 `ExtensionHost` 扩展进程（至多 4 个，A9）里以 `execution: "sandbox"` 运行（每个插件一个 worker，`apps/local-host/src/extension-host/`，macOS 叠 Seatbelt、Linux 走 Node `--permission`，S-extension-host-isolation）；仅 `molis-work plugin dev` 临时开发加载与测试夹具经宿主显式放行例外。Server entrypoint 仍是后续实现。
 
 当前项目目录通过按项声明的 [项目设置能力](PROJECT-SETTINGS.md) 读取；Workspace 已退出产品导航和运行图。设置槽、项目说明和私有存储保持各自边界。
 
@@ -116,7 +116,7 @@ Runtime 以稳定 `install_id`（就是插件 UUID）关联安装记录和私有
 
 项目页上插件的占位（`apps/workbench/src/unavailable-plugin-stage.ts` 的项目分支）带这两个操作的入口，由宿主在 `project-plugin-stages.ts` 的 `restartOffer` 算出，不新增页面：监督器说启动失败、或安装是崩溃、且原因不是 `plugin.revoked`、安装没卸载，给「重启」；安装被隔离，给「解除隔离并重启」；只是被停用、被撤回同意（`plugin.revoked`）、`blocked` 或已卸载的，只写状态、不画按钮，因为重启不能把关掉的插件重新打开（路由本身也拒：撤销启用的得 409 `plugin.revoked`，已卸载的落到 404）。按钮（`data-project-plugin-restart` 与 `data-restart-plugin`）由工作台外壳的脚本发请求，带控制令牌，成功后重读页面，失败在占位里写原因；点击只认项目占位直属内容里的按钮、占位直接处在宿主的 surface pool、分栏或独占区而不嵌在别的插件舞台里，所以插件内容伪造同名按钮发不出请求，操作名只接受 `restart` 与 `release-quarantine`。占位是宿主画的静态内容，不执行插件的客户端，也不申请页面授权。Home 级插件的占位保持「查看插件状态」链接。
 
-按分区装配的插件（各插件自己的分区库实例）同样如此（109-3，第 113 批 B1）：Runtime 已持有安装、启动却失败（崩溃、已隔离、旧版本）时，分区插件宿主留下这个实例并记住失败，不在下一次请求里自动重试，只经上面的「重启」「解除隔离并重启」与升级路由恢复（`apps/local-host/src/project-plugins.ts` 的 `startPartitionPluginInstance`）。只有插件自己的代码崩溃才留实例（Runtime 记成 crashed 或 quarantined，原因只是入口失败）；平台因插件自己的声明、表或库拒绝了启动（声明不合法、结构对不上、库的基线编号与声明不符）的不留实例：没有可重启的东西，占位写原因或画卡片，人处理好后，下一次请求（卡片的「重新打开」）会再起一次。
+分区插件启动时，如果插件入口崩溃，宿主保留这个分区的失败实例。下次打开项目页面时，若仍启用同一代安装，宿主用它已有的恢复额度再试一次；连续恢复失败达到上限后进入隔离。此规则适用于自带和外装插件。再次打开页面会保留该实例的隔离状态，恢复它须由本人解除隔离。卸载后不再自动启动。在项目里停用插件后，更换安装包会保留停用状态。动作目录、设置页和模型工具列表都不再提供它的动作。按引用调用当前安装包声明的动作会收到 `actions.plugin_disabled`，已经从清单移除的动作返回 `actions.missing`。如果平台因声明或数据库结构不符而拒绝启动，占位会说明原因，修正后可重新打开。
 
 ## 9. 合同台账
 

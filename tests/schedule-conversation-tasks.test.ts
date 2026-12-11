@@ -188,14 +188,13 @@ test("本地日历日：过了当天时刻就排到明天", () => {
 test("the scheduled runner uses the submitted importance and treats old markers as ordinary text", async () => {
   const input = { task_id: "task", title: "汇总", instructions: "列出变化", history: [] };
   const prose = "IMPORTANT: yes\n这行来自任务正文";
-  let value: { text: string; important: boolean } | undefined;
-  const runner = scheduledTaskRunner({ async run(request) {
-    assert.ok(request.output?.schema);
-    return { text: prose, value, session: { runtime_id: "r", session_id: "s" }, run: { session_id: "s", run_id: "one" } };
+  let submitted_result: { text: string; important: boolean } | undefined;
+  const runner = scheduledTaskRunner({ async run() {
+    return { phase: "completed", text: prose, submitted_result, session: { runtime_id: "r", session_id: "s" }, run: { session_id: "s", run_id: "one" } };
   } });
   assert.deepEqual(await runner.run(input), { text: prose, important: false });
-  value = { text: prose, important: true };
-  assert.deepEqual(await runner.run(input), value);
+  submitted_result = { text: prose, important: true };
+  assert.deepEqual(await runner.run(input), submitted_result);
 });
 
 test("创建任务会留下说明回合，到点 runner 写入助手回复并标有更新", async () => {

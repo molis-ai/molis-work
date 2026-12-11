@@ -17,12 +17,9 @@ export function keywordScore(keywords: readonly string[], text: string): number 
   return keywords.filter(word => haystack.includes(word)).length / keywords.length;
 }
 
-/**
- * Two suggestions are the same suggestion when they are equal apart from spacing, punctuation and case. This is bookkeeping among suggestions (one is made once),
- * not a claim about what is kept: punctuation and symbols can turn a request round (“不，要” / “不要”, “>” / “<”), so whether a memory already says something is `sameWords`.
- */
+/** Proposal identity preserves case, symbols and interior spacing. */
 export function sameText(left: string, right: string): boolean {
-  return normalized(left) === normalized(right);
+  return left.trim() === right.trim();
 }
 
 export function normalized(text: string): string {

@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -10,8 +11,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
-import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundActions, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-questions.js";
@@ -63,7 +63,7 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "帮我写一条笔记", request_id: "req-answers-1" }, { project_ref: project });
     const asking = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "waiting-input" ? view : undefined; }, "question");
@@ -292,9 +292,9 @@ test("S-partition-isolation AP-02 AssistantService rejects personal objects for 
     actor_id: "web-user", title: "Project", scope: { kind: "project", project_id: "proj-a" },
     project_ref: { project_id: "proj-a", storage_key: "memory:proj-a" }, origin: null,
   });
-  const personalWork = store.create({ actor_id: "web-user", title: "Personal", scope: { kind: "personal" }, origin: null });
+  const personalWork = store.create({ actor_id: "web-user", title: "Personal", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   store.relations.link({ work_id: projectWork.work_id, project_id: "proj-a" }, "origin", { kind: "todo_item", id: "t1", revision: "1" }, "test");
-  store.relations.link({ work_id: personalWork.work_id, project_id: null }, "origin", { kind: "todo_item", id: "t1", revision: "1" }, "test");
+  store.relations.link({ work_id: personalWork.work_id, project_id: PERSONAL_SPACE_PROJECT_ID }, "origin", { kind: "todo_item", id: "t1", revision: "1" }, "test");
 
   let returnedProjectId: string | null | undefined = "personal";
   const readerView = {
@@ -309,6 +309,7 @@ test("S-partition-isolation AP-02 AssistantService rejects personal objects for 
     },
   };
   const service = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home"],
     host: async () => { throw new Error("unused"); },
     authority: async () => { throw new Error("unused"); },
@@ -343,17 +344,17 @@ test("S-partition-isolation AP-02 AssistantService rejects personal objects for 
 test("CORE-02 AssistantService.control deferred stop settles remaining child delegations even when parent assertCurrent fails", async () => {
   const now = new Date().toISOString();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const createdParent = store.create({ actor_id: "web-user", title: "Parent", scope: { kind: "personal" }, origin: null });
+  const createdParent = store.create({ actor_id: "web-user", title: "Parent", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const parent = store.update("web-user", createdParent.work_id, null, { taskboard_id: "g-core02", session_id: "s-parent" }, false);
   store.addRound(parent.work_id, { run_id: "r-parent", text: "go", materials: [], context: null, started_at: now });
   const createdChild1 = store.create({
-    actor_id: "web-user", title: "Child 1", scope: { kind: "personal" }, origin: null,
+    actor_id: "web-user", title: "Child 1", scope: { kind: "personal" }, project_ref: personalPartition, origin: null,
     delegated_by: { taskboard_id: "g-core02", node_id: "n-1", title: "Parent", acceptance: "done" },
   });
   const child1 = store.update("web-user", createdChild1.work_id, null, { session_id: "s-child1" }, false);
   store.addRound(child1.work_id, { run_id: "r-child1", text: "sub1", materials: [], context: null, started_at: now });
   const createdChild2 = store.create({
-    actor_id: "web-user", title: "Child 2", scope: { kind: "personal" }, origin: null,
+    actor_id: "web-user", title: "Child 2", scope: { kind: "personal" }, project_ref: personalPartition, origin: null,
     delegated_by: { taskboard_id: "g-core02", node_id: "n-2", title: "Parent", acceptance: "done" },
   });
   const child2 = store.update("web-user", createdChild2.work_id, null, { session_id: "s-child2" }, false);
@@ -427,6 +428,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
   } as never);
 
   const service = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("unused"); }, projectTitle: async () => null,
   }, "web-user");
@@ -463,13 +465,13 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
     close: async () => {},
   } as never);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const created = store.create({ actor_id: "web-user", title: "Deliv", scope: { kind: "personal" }, origin: null });
+  const created = store.create({ actor_id: "web-user", title: "Deliv", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const work = store.update("web-user", created.work_id, null, { session_id: run.session_id }, false);
   store.addRound(work.work_id, { run_id: run.run_id, text: "do", materials: [], context: null, started_at: new Date().toISOString() });
   const review = queue.request({
     review_id: "rev-deliv",
-    reference: { owner: { kind: "agent-review", project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: "assistant", install_id: "assistant" }, id: "rev-deliv", version: "v1" },
-    project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: "assistant", kind: "text-edit", run,
+    reference: { owner: { kind: "agent-review", project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: "assistant", install_id: "assistant" }, id: "rev-deliv", version: "v1" },
+    project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: "assistant", kind: "text-edit", run,
     requested_at: new Date().toISOString(),
     document: { kind: "text-edit", target_path: "a.md", exists: true, before_text: "a", after_text: "b" },
   });
@@ -478,6 +480,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
     return queue.deliveryFailed(review.review_id, "执行方连接中断");
   });
   const service = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home"], host: async () => host,
     authority: async () => { throw new Error("unused"); }, projectTitle: async () => null,
   }, "web-user");

@@ -1,5 +1,6 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { reply } from "./fixtures/fixture-replies.js";
 import { roundParts } from "./fixtures/round-parts.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { handbackFixture as fixture } from "./fixtures/assistant-handback.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -21,6 +22,7 @@ async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<Non
   for (let i = 0; i < 600; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error(`Expected ${what} not reached`);
 }
+
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 /**
  * The Host attaches again (as after a restart) and has decided about this work: attaching hands each work's continuation to
@@ -37,58 +39,6 @@ async function attachedAgain(service: AssistantService, workId: string): Promise
     await service.subtaskReports.idle();
   } finally { continuations.takeUp = takeUp; }
 }
-/**
- * One Home: a parent that delegates the given sub-tasks and ends its round, children held until released, and every
- * model request the parent's later rounds make. `authority` may refuse a start (a revoked scope, a Host gone away).
- */
-async function fixture(t: TestContext, name: string, children: string[], options: { refuse?: () => string | undefined } = {}) {
-  const home = await mkdtemp(join(tmpdir(), `molis-handback-${name}-`));
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const project = { project_id: "board", storage_key: "memory:project" };
-  const releases = new Map(children.map(title => [title, Promise.withResolvers<void>()]));
-  const later: string[] = [];
-  let parentStep = 0;
-  const parentScript = [...children.map(title => () => reply({ name: "delegate-work", input: { title, brief: `起草「${title}」。`, acceptance: "一段话" } })),
-    () => reply(undefined, "已交给子任务，它们还在做，做完我再汇总。")];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
-    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    const body = JSON.parse(raw), said = JSON.stringify(body.messages);
-    if (said.includes("委托的子任务")) {
-      const title = children.find(item => said.includes(`起草「${item}」`))!;
-      await Promise.race([releases.get(title)!.promise, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
-      return reply(undefined, `「${title}」的草稿：三句话。`);
-    }
-    if (parentStep < parentScript.length) return parentScript[parentStep++]!();
-    later.push(raw);
-    return reply(undefined, "已核对子任务的结果，汇总好了。");
-  }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: `be1771d4-198c-4b0a-ac9f-c3ce5688b8a1${name}`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  host.register(adapter);
-  const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const services: AssistantService[] = [];
-  /** Runs before the parent's start is authorised (a sub-task's start is not held): a test holds a start here. */
-  const hooks: { beforeAuthority?: () => Promise<void> } = {};
-  // The work's root on its graph: what it waits for and what goes on after (specs/prologue-adoption §6.0n).
-  const nodes = () => adapter.collaboration!.boards!.read(store.get("web-user", sent.work.work_id).taskboard_id!);
-  const root = async () => (await nodes()).find(node => node.node_id === "work")!;
-  const open = (): AssistantService => {
-    const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-      authority: async work => {
-        if (!work.delegated_by) await hooks.beforeAuthority?.();
-        const refused = options.refuse?.(); if (refused) throw new Error(refused); return assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)); },
-      projectTitle: async () => "项目" }, "web-user");
-    services.push(service);
-    return service;
-  };
-  const service = open();
-  t.after(async () => { for (const opened of services) opened.continuations.close(); for (const release of releases.values()) release.resolve(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
-  const sent = await service.send({ text: "把这两段分给子任务起草，做完汇总", request_id: `req-${name}` }, { project_ref: project });
-  const started = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.length === children.length && view.delegated.every(child => child.state === "running") ? view : undefined; }, "parent ended, sub-tasks running");
-  return { service, store, adapter, hooks, open, root, nodes, parentId: sent.work.work_id, children: started.delegated!, release: (title: string) => releases.get(title)!.resolve(), later, rounds: () => store.rounds(sent.work.work_id) };
-}
-
 // specs/prologue-adoption §4.6 (item 14), specs/work-line/contract-design.md §9 (PWA-156): each sub-task that finishes
 // after its delegating work's round ended hands its result back once, and the work goes on by itself in one round the
 // Host writes — with that result as material, started like any other round — while the others are still under way.
@@ -283,7 +233,7 @@ test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = new DatabaseSync(database), store = new AssistantStore(db);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); });
   const parent = store.get("web-user", said.parent!), graph = () => adapter.collaboration!.boards!.read(parent.taskboard_id!);

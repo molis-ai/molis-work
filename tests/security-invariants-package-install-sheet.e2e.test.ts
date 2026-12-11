@@ -3,20 +3,24 @@
 // on the person's own, deliberate press. What the page can do to it (send made-up messages, press for the person, go away) installs
 // nothing; what it hears is a height, that the sheet shows, and in the end only which plugin and version is installed, that the person put
 // it off, or a refusal's code: never a permission the person chose, or a key. Every refusal asserts that no confirmation went to the Host.
-// The Host route's own refusals are tests/security-invariants-package-install-sheet.test.ts.
+// The Host route's own refusals are tests/security-invariants-package-install-sheet.test.ts. S-94 also covers the project repair button and the settings rows.
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import path from "node:path";
-import { molisWorkHostProjectReference, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { unlinkSync } from "node:fs";
+import { molisWorkHostProjectReference, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
 import { sandboxTimeout, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { SHEET_PLUGIN_ID, sheetPackage } from "./fixtures/install-sheet.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
+import { packageAuthor, codeBundle, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { createPackageProject, openTestHome, serveTestHost } from "./fixtures/test-home.js";
 
 const SHEET = "[data-install-sheet]";
 
@@ -295,4 +299,69 @@ test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved no
     assert.ok(await p.installed());
     assert.deepEqual(await notes("notes.list"), [{ id: "1", text: "Kept across reinstall" }], "reinstalled UUID package reuses its kept note");
   }
+});
+
+test("B47-F3 S-94 the project repair button reopens the repaired package surface", sandboxTimeout, async t => {
+  const root = await openTestHome(t);
+  const project = await createPackageProject(root, "Package recovery");
+  await project.install(codeBundle(packageAuthor(), withStage));
+  const entry = path.join(new PluginPackageStore(root.home).load(PACKAGE_PLUGIN_ID).directory, PLUGIN_PACKAGE_FILES.entry);
+  await root.close();
+  await root.host.close();
+  unlinkSync(entry);
+
+  const served = await serveTestHost(null, { home: root.home });
+  try {
+    const browser = await ChromeHarness.start(root.home, { executable: requiredHeadlessTestBrowser() });
+    try {
+      const page = await browser.page();
+      const url = served.origin + "/projects/" + project.project_id + "/?openSurface=" + PACKAGE_PLUGIN_ID;
+      const form = '[data-package-repair="project"]';
+      await page.viewport(1280, 850);
+      await page.command("Page.enable");
+      const navigate = (action: () => Promise<unknown>) => Promise.all([browser.event("Page.domContentEventFired"), action()]);
+      await navigate(() => page.command("Page.navigate", { url }));
+      await page.wait(`document.querySelector('${form}')?.getClientRects().length > 0`);
+      await navigate(() => page.click(form + ' button[type="submit"]'));
+      const restoredStage = `[data-work-surface="${PACKAGE_PLUGIN_ID}"][data-installed-plugin="${PACKAGE_PLUGIN_ID}"]`;
+      await page.wait(`!document.querySelector('${form}') && document.querySelector('${restoredStage}')?.getClientRects().length > 0`);
+    } finally { await browser.close(); }
+  } finally { await served.close(); }
+});
+
+test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sandboxTimeout, async t => {
+  const browser = await openGoalBrowser(t, "user");
+  if (!browser) return;
+  const prefix = "/projects/" + browser.projectId;
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/settings/plugins" }, browser.sessionId));
+  await browser.waitFor("Boolean(document.querySelector('[data-plugin-trust-settings]'))");
+  const result = await browser.evaluate(`(async () => {
+    const root = document.querySelector('[data-plugin-trust-settings]').cloneNode(true);
+    delete root.dataset.pluginTrustBound;
+    const project = root.querySelector('[data-plugin-trust-list]'), home = root.querySelector('[data-plugin-trust-home]');
+    project.replaceChildren(); home.replaceChildren();
+    const name = 'R&D <em>sample</em>';
+    const row = { name, plugin_id: 'fixture', install_id: 'fixture', state: 'running', uninstall_target: {},
+      manifest_available: true, permissions: [{ permission: 'storage:private', reason: name }], jobs: [], consents: [] };
+    const loaded = new Promise(resolve => new MutationObserver((_, observer) => {
+      if (home.querySelector('details')) { observer.disconnect(); resolve(); }
+    }).observe(home, { childList: true }));
+    let dispatched;
+    const request = new Promise(resolve => { dispatched = resolve; });
+    globalThis.molisWorkRequest = async (path, options) => {
+      if (path.endsWith('/bundled/list')) return { plugins: [], refused: [] };
+      if (path.endsWith('/overview') || path.endsWith('/list')) return { plugins: [row] };
+      dispatched({ path, body: options.body }); return {};
+    };
+    globalThis.molisWorkBindPluginTrustSettings(root);
+    await loaded;
+    const projectButtons = project.querySelectorAll('.plugin-trust-actions button');
+    const view = { homeControls: home.querySelectorAll('button,input,select').length,
+      homeName: home.querySelector('strong').textContent, markup: home.querySelectorAll('em').length,
+      permissionSwitches: project.querySelectorAll('.plugin-trust-group input,.plugin-trust-group button').length };
+    projectButtons[0].click();
+    return { ...view, request: await request };
+  })()`);
+  assert.deepEqual(result, { homeControls: 0, homeName: "R&D <em>sample</em>", markup: 0, permissionSwitches: 0,
+    request: { path: prefix + "/api/plugin-trust/installed/disable", body: { plugin_id: "fixture" } } });
 });

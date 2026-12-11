@@ -144,6 +144,15 @@ export interface MemoryServicePorts {
   sourceSession?: MemorySourceSession;
 }
 
+interface ProposalInput {
+  scope: MemoryScope; text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string;
+  from: MemoryCandidate["from"]; hold_reason?: string | null; supersedes?: string | null; evidence?: MemoryEvidenceInput[];
+}
+interface ProposalOptions {
+  gate?: boolean; classificationMeta?: Pick<AgentMemoryMeta, "classification" | "session_ref" | "namespace">;
+  formal_expires_at?: string | null; sources?: readonly AgentMemorySourceRef[]; combines?: string;
+}
+
 /** Validated product write intent, shared by admission and the one approved commit path. */
 interface MemoryCommitInput {
   scope: MemoryScope; text: string; kind: MemoryFormalKind; applies: MemoryApplies; expires_at: string | null; source: MemorySource; basis: MemoryBasis | null;
@@ -774,11 +783,16 @@ export class MemoryService {
    * Suggest keeping something the person did not ask for (spec §6.1): a candidate only, until they accept it. The
    * first version's rules hold: one suggestion of the same text ever, at most three waiting per work, never what is kept.
    */
-  async propose(caller: MemoryCaller, input: { scope: MemoryScope; text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string;
-    from: MemoryCandidate["from"]; hold_reason?: string | null; supersedes?: string | null; evidence?: MemoryEvidenceInput[] }, options: { gate?: boolean; classificationMeta?: Pick<AgentMemoryMeta, "classification" | "session_ref" | "namespace">; formal_expires_at?: string | null; sources?: readonly AgentMemorySourceRef[]; combines?: string } = {}): Promise<MemoryCandidate> {
+  async propose(caller: MemoryCaller, input: ProposalInput, options: ProposalOptions = {}): Promise<MemoryCandidate> {
     assertFormationFacts(input.basis, input.evidence);
-    caller = this.operations.caller(caller);
-    const where = placeOf(caller, input.scope);
+    const who = this.operations.caller({ ...caller });
+    const where = placeOf(who, input.scope);
+    const request = structuredClone(input), conditions = structuredClone(options);
+    return this.ports.ledger.withProposalIntake(where.scope, where.owner, () => this.admitProposal(who, where, request, conditions));
+  }
+
+  private async admitProposal(caller: MemoryCaller, where: ReturnType<typeof placeOf>, input: ProposalInput, options: ProposalOptions): Promise<MemoryCandidate> {
+    caller.signal?.throwIfAborted();
     this.preferences.assertFormation(caller.actor_id, where, input.from, options.gate === true);
     const text = input.text.trim();
     if (!text) throw memoryErrors.invalid("记忆内容不能为空");
@@ -793,12 +807,13 @@ export class MemoryService {
     });
     const work = caller.work ?? null;
     if (options.sources && !this.sourceAllowed(caller.actor_id, input.scope, where.owner, options.sources)) throw memoryErrors.forbidden("这份来源已遗忘，不能重新形成候选");
+    const replay = this.operations.find(caller, "propose");
     const prior = options.combines ? (await this.ports.backend.withCaller(candidateCaller).candidates.list(input.scope, where.owner)).find(item => item.candidate_id === options.combines) : undefined;
     const combines = prior?.sources?.length && options.sources
       && prior.sources.every(old => options.sources!.some(ref => ref.event_id === old.event_id && ref.version === old.version))
       && options.sources.some(ref => !prior.sources!.some(old => old.event_id === ref.event_id))
       && earlier.some(note => note.candidate_id === prior.candidate_id && sameText(note.text, text) && note.kind === input.kind && isDeepStrictEqual(note.applies, input.applies ?? {}));
-    if (options.combines && !combines && !this.operations.find(caller, "propose")) throw memoryErrors.conflict("合并来源需要当前候选与另一份独立原件");
+    if (options.combines && !combines && !replay) throw memoryErrors.conflict("合并来源需要当前候选与另一份独立原件");
     // Checking against what is kept: a caller that may read none of this space has nothing kept there to repeat.
     const kept = this.scopeCommands.located(caller, input.scope, where.owner);
     const formal = caller.person ? await kept : await refusedAsNothing(kept);
@@ -811,13 +826,13 @@ export class MemoryService {
     const alreadySuggested = (item: MemoryCandidateRecord) => {
       if (item.state === "expired" || (combines && item.candidate_id === options.combines)) return false;
       // A correction names an asset and its exact new words. A comma or a comparison sign can reverse the decision.
-      if (input.supersedes) return item.supersedes === input.supersedes && sameWords(item.text, text);
-      return sameText(item.text, text) || (item.state === "pending" && work !== null && item.work?.work_id === work.work_id && similarity(item.text, text) >= 0.6);
+      if (input.supersedes) return item.supersedes === input.supersedes && sameText(item.text, text);
+      return sameText(item.text, text);
     };
-    if (!this.operations.find(caller, "propose") && earlier.some(alreadySuggested))
+    if (!replay && earlier.some(alreadySuggested))
       throw memoryErrors.invalid("这条已经建议过了（用户认可、拒绝或还在等），不要再提");
-    if (!this.operations.find(caller, "propose") && formal.some(located => sameWords(located.entry.text, text))) throw memoryErrors.invalid("已经记着这一条了");
-    if (!this.operations.find(caller, "propose") && work && earlier.filter(item => item.work?.work_id === work.work_id && item.state === "pending").length >= PENDING_PER_WORK)
+    if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("已经记着这一条了");
+    if (!replay && work && earlier.filter(item => item.work?.work_id === work.work_id && item.state === "pending").length >= PENDING_PER_WORK)
       throw memoryErrors.limit(`这项工作已有 ${PENDING_PER_WORK} 条建议在等用户，先不要再提`);
     const target = input.supersedes ? formal.find(item => item.entry.memory_id === input.supersedes) : undefined;
     const formalExpiry = options.formal_expires_at === undefined ? target?.meta.expires_at ?? null : options.formal_expires_at;
@@ -843,7 +858,12 @@ export class MemoryService {
       project_id: where.project, formal_expires_at: formalExpiry, kind: input.kind, text, applies: input.applies ?? {}, basis: input.basis, why: input.why.trim().slice(0, 300),
       // Instruction-like text says so however it came in, so the person sees why before accepting.
       from: input.from, work, hold_reason: input.hold_reason ?? looksLikeInstruction(text), supersedes: input.supersedes ?? null, state: "pending", created_at: at, memory_id: null };
-    this.ports.ledger.transaction(() => { this.ports.ledger.saveCandidate(record); this.operations.committed(caller, mark, { candidate_id: held.candidate_id, version: held.version }); });
+    this.ports.ledger.transaction(() => {
+      // A replay returns the SDK receipt. The person may already have decided this candidate since the original proposal.
+      if (this.operations.find(caller, "propose")?.phase === "committed") return;
+      this.ports.ledger.saveCandidate(record);
+      this.operations.committed(caller, mark, { candidate_id: held.candidate_id, version: held.version });
+    });
     return candidateView(record);
   }
 

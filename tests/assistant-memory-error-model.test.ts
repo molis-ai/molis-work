@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -8,7 +9,7 @@ import { AssistantService, AssistantStore, assistantRoundActions, assistantServi
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, memoryErrors } from "@molis-ai/molis-work-service-memory";
 import { openMemoryLedger, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { openTestHome, type TestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
 const memoryToolControl = () => ({ operation_id: crypto.randomUUID(), signal: new AbortController().signal });
@@ -112,7 +113,7 @@ test("Send keeps uncoded and owner failures correctly, overrides a forged work, 
   try {
     const store = new AssistantStore(db);
     let fault: unknown = new Error("decoder lost its resource");
-    service = new AssistantService(store, { pages: async () => ["home"], host: async () => { if (fault) throw fault; return agent.agentHost; },
+    service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { if (fault) throw fault; return agent.agentHost; },
       authority: async work => assistantRoundActions(home.host, work, () => new Set()) }, LOCAL_PERSON_ACTOR_ID);
     const input = { text: "保留我发送的原话", request_id: "g3-send-recovery-001" };
     await assert.rejects(service.send(input, {}), error => {
@@ -152,7 +153,7 @@ test("Assistant memory tools keep Memory's forbidden and pending-limit kinds wit
   const ledger = openMemoryLedger({ homeDirectory: home.home });
   try {
     const memory = new MemoryService({ backend: prologueMemoryBackend(async () => agent.agentHost.adapter("prologue").memory!), ledger });
-    const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: agent.agentHost,
+    const { service, store } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: agent.agentHost,
       agentReady: () => agent.ready, projectTitle: async () => null, pages: async () => ["home"] });
     const project = await home.createProject("记忆错误分类");
     const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "写周报", scope: { kind: "project", project_id: project.project_id }, origin: null, project_ref: project.reference });

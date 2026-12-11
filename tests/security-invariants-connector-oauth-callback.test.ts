@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { describe } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
 import {
   completeApiOAuth,
   connectorAuthorizationStatus,
   connectorProtocolSecrets,
+  homeIntegrationRegistry,
+  PLUGIN_INSTALL_PERMISSIONS,
+  PluginInstallService,
+  PluginPackageStore,
+  pluginInstallActions,
+  resolveApiOAuthToken,
   startApiOAuth,
   withConnectorConnections,
   withConnectorProtocols,
@@ -16,6 +23,21 @@ import {
   type OAuthOwners,
   type OAuthServiceOwner,
 } from "@molis-ai/molis-work-app-local-host";
+import type { PluginInstanceRecord, PluginIntegrationContribution, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
+import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
+import { createConnectorMcpHost } from "../apps/local-host/dist/connectors/mcp-transport.js";
+import { controlConnectorConnection } from "../apps/local-host/dist/connectors/actions.js";
+import { pinnedToAnother } from "../apps/local-host/dist/connectors/access.js";
+import type { PluginInstallPreviewInput, PluginInstallPreviewResult, PluginInstallConfirmInput } from "../apps/local-host/dist/plugin-install-service.js";
+import { forgetInstallationRecords } from "../apps/local-host/dist/plugin-installation-cleanup.js";
+import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { connectorControl } from "./fixtures/connector-control.js";
 
 // S-101 (docs/system/SECURITY-INVARIANTS.md), W5-11 slice 3 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md
 // §3.3, §3.4): the generic OAuth callback, judged in order. The Host is checked before the store; once the record is taken by its state,
@@ -188,31 +210,32 @@ test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, r
   } finally { h.close(); }
 });
 
-test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the connection's queue: one queued behind another sends nothing once its plugin changed", async () => {
+test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the connection's queue: one queued behind a refresh sends nothing once its plugin changed", async () => {
   const h = harness();
   try {
     const owner = h.declared.owner!;
     const tokens = () => h.sent.filter(entry => entry.url.includes("oauth_token")).length;
-    for (const [why, changed] of [["disabled", undefined], ["another install", { ...owner, install_id: "install-2" }], ["method changed", { ...owner, method: flow({ scopes: ["default"] }) }]] as const) {
+    for (const [why, changed] of [["disabled", undefined], ["another install", { ...owner, install_id: "install-2" }], ["method changed", { ...owner, method: flow({ token_url: "https://app.asana.com/-/changed" }) }]] as const) {
       h.declared.owner = owner;
       const seed = await h.start();
       await h.complete({ origin, state: h.stateOf(seed), code: "code" });
       const revision = withConnectorConnections(h.directory, store => store.require(seed.connection_id)).updated_at;
       const protocol = JSON.stringify(withConnectorProtocols(h.directory, store => store.get(seed.connection_id)));
-      const ahead = await h.start({ connectionId: seed.connection_id, clientId: "" }), queued = await h.start({ connectionId: seed.connection_id, clientId: "" });
+      const queued = await h.start({ connectionId: seed.connection_id, clientId: "" });
       const queuedStage = h.stageOf(h.stateOf(queued));
       let release!: () => void;
       let entered!: () => void;
       const out = new Promise<void>(resolve => { entered = resolve; });
-      const first = h.complete({ origin, state: h.stateOf(ahead), code: "code" }, h.transport("work", async () => { entered(); await new Promise<void>(resolve => { release = resolve; }); }));
+      const first = resolveApiOAuthToken(h.directory, seed.connection_id, connectorControl(), true,
+        h.transport("work", async () => { entered(); await new Promise<void>(resolve => { release = resolve; }); }), async () => h.declared.owner);
       await out;
       const second = h.complete({ origin, state: h.stateOf(queued), code: "code" }, h.transport("work"));
-      // The queued callback has passed its first check and waits behind the one whose token request is out.
+      // The queued callback has passed its first check and waits behind the refresh that already sent its token request.
       await nextTurn();
       const sent = tokens();
       h.declared.owner = changed;
       release();
-      await assert.rejects(first, /停用或变更|授权方式/u, why);
+      await assert.rejects(first, /停用|重装|变更/u, why);
       await assert.rejects(second, /停用或变更|授权方式/u, why);
       assert.equal(tokens(), sent, `${why}: the queued callback sends no token request`);
       assert.equal(connectorAuthorizationStatus(h.directory, queued.authorization_id)?.status, "failed", why);
@@ -221,6 +244,57 @@ test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the c
       assert.equal(JSON.stringify(withConnectorProtocols(h.directory, store => store.get(seed.connection_id))), protocol, why);
       assert.equal(connectorProtocolSecrets(h.directory, seed.connection_id).get("access"), "access-work", `${why}: the committed access token stays`);
     }
+  } finally { h.close(); }
+});
+
+test("S-101 a new reauthorization fails only the previous attempt for that connection and clears its staged credentials", async () => {
+  const h = harness();
+  try {
+    const first = await h.start(), other = await h.start();
+    await h.complete({ origin, state: h.stateOf(first), code: "code" });
+    await h.complete({ origin, state: h.stateOf(other), code: "code" });
+    const stale = await h.start({ connectionId: first.connection_id });
+    const stage = h.stageOf(h.stateOf(stale));
+    const independent = await h.start({ connectionId: other.connection_id });
+    const newer = await h.start({ connectionId: first.connection_id });
+    assert.equal(connectorAuthorizationStatus(h.directory, stale.authorization_id)?.status, "failed");
+    assert.equal(connectorProtocolSecrets(h.directory, stage).get("client"), null);
+    assert.equal(connectorProtocolSecrets(h.directory, stage).get("verifier"), null);
+    await h.ended(h.stateOf(stale));
+    for (const live of [independent, newer]) {
+      assert.equal(connectorAuthorizationStatus(h.directory, live.authorization_id)?.status, "pending");
+      await h.complete({ origin, state: h.stateOf(live), code: "code" });
+      assert.equal(connectorAuthorizationStatus(h.directory, live.authorization_id)?.status, "connected");
+    }
+  } finally { h.close(); }
+});
+
+test("S-101 a refused protocol write rolls back the reauthorization and preserves the current credentials", async () => {
+  const h = harness();
+  try {
+    const first = await h.start();
+    const complete = (state: string) => h.complete({ origin, state, code: "code" });
+    await complete(h.stateOf(first));
+    const id = first.connection_id;
+    const read = () => ({
+      connection: withConnectorConnections(h.directory, store => store.require(id)),
+      protocol: withConnectorProtocols(h.directory, store => store.get(id)),
+      client: connectorProtocolSecrets(h.directory, id).get("client"),
+    });
+    const before = read();
+    const replace = () => h.start({ connectionId: id, displayName: "Renamed", clientSecret: "replacement-app-secret" });
+    const attempt = await replace();
+    withConnectorsStore(h.directory, db => db.exec("CREATE TRIGGER refuse_protocol BEFORE UPDATE ON connector_protocols BEGIN SELECT RAISE(ABORT, 'protocol write refused'); END"));
+    await assert.rejects(complete(h.stateOf(attempt)), /授权未完成/u);
+    assert.equal(connectorAuthorizationStatus(h.directory, attempt.authorization_id)?.status, "failed");
+    assert.deepEqual(read(), before);
+    withConnectorsStore(h.directory, db => db.exec("DROP TRIGGER refuse_protocol"));
+    const retry = await replace();
+    await complete(h.stateOf(retry));
+    assert.equal(connectorAuthorizationStatus(h.directory, retry.authorization_id)?.status, "connected");
+    const after = read();
+    assert.equal(after.connection.display_name, "Renamed");
+    assert.equal(JSON.parse(after.client!).clientSecret, "replacement-app-secret");
   } finally { h.close(); }
 });
 
@@ -249,9 +323,7 @@ test("S-101 RAC-1084 rule 8: a reauthorization whose connection changed meanwhil
     const access = () => connectorProtocolSecrets(h.directory, first.connection_id).get("access");
     const protocol = () => JSON.stringify(withConnectorProtocols(h.directory, store => store.get(first.connection_id)));
     const stale = await h.start({ connectionId: first.connection_id, clientId: "" });
-    const fresh = await h.start({ connectionId: first.connection_id, clientId: "" });
-    await new Promise(resolve => setTimeout(resolve, 5));
-    await h.complete({ origin, state: h.stateOf(fresh), code: "code" }, h.transport("work"));
+    withConnectorConnections(h.directory, store => store.rename(first.connection_id, "Renamed during consent"));
     const [revision, kept, config] = [withConnectorConnections(h.directory, store => store.require(first.connection_id)).updated_at, access(), protocol()];
     const before = h.sent.length;
     await assert.rejects(h.complete({ origin, state: h.stateOf(stale), code: "code" }, h.transport("work")), /已变更/u);
@@ -284,4 +356,253 @@ test("S-101 RAC-1083 every request of the generic flow refuses to follow a redir
     assert.equal(configuration.binding!.plugin_id, "bbf17499-9103-410e-a91d-7f34b49bffb7");
     assert.match(configuration.binding!.endpoint!, /^[0-9a-f]{64}$/u);
   } finally { h.close(); }
+});
+
+describe("Decision 92 installed connector authorization", () => {
+  const origin = "http://127.0.0.1:19358";
+  const apiCallback = origin + "/api/settings/connectors/methods/oauth/callback";
+  const mcpCallback = origin + "/api/settings/connectors/methods/mcp/callback";
+  const provider = "https://api.example-feed.com";
+  const issuer = "https://auth.example-feed.com";
+  const replacement = "https://next.example-feed.com";
+  const serviceId = "example-feed";
+  const access = "fixture-connector-access-value";
+  const refresh = "fixture-connector-refresh-value";
+  const clientSecret = "fixture-connector-client-value";
+
+  function bundle(method: PluginAuthMethodDeclaration, publisher = packageAuthor()): PluginPackageBundle {
+    const original = integrationPackage(publisher), base = original.payload.manifest;
+    const [service] = base.connection_services!;
+    const manifest = { ...base, connection_services: [{ ...service!, auth_kind: "oauth" as const, auth: { methods: [method] } }] };
+    return { payload: { ...original.payload, manifest, files: original.payload.files.map(file => file.path === "manifest.json"
+      ? { ...file, content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") } : file) } };
+  }
+
+  async function installation(t: Parameters<typeof oauthNetwork>[0]) {
+    const home = mkdtempSync(join(tmpdir(), "installed-auth-"));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const registry = await homeIntegrationRegistry(home), project_id = "installed-auth-test";
+    let row: { record: PluginInstanceRecord; manifest: PluginManifest } | undefined;
+    const installService = new PluginInstallService({ packages: new PluginPackageStore(home), ledger: new MemoryPluginConsentLedger(),
+      async recordInstallConsent() {}, async installed() { return row ? [row] : []; }, async control() { return { state: "disabled" }; },
+      async assertIntegrationsFree(manifest) { registry.assertFree(manifest); },
+      // The package-runtime port. The production registry still confines the binding before handing it to this plugin contribution.
+      async installInProject(project, release) {
+        const manifest = release.packaged.manifest, install_id = row?.record.install_id ?? randomUUID(), now = new Date().toISOString();
+        const next: { manifest: PluginManifest; record: PluginInstanceRecord } = { manifest, record: { install_id, installation_generation: randomUUID(), package_digest: release.digest,
+          plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher!.publisher_id, manifest_digest: release.digest,
+          deployment: "local", selected_entrypoint: "./index.mjs", grants: [], execution: "sandbox", state: "running",
+          recovery_count: 0, last_error_code: null, installed_at: now, updated_at: now, uninstalled_at: null, retain_private_data: false } };
+        row = next;
+        const contribution: PluginIntegrationContribution = { kind: "integration", bind(binding) {
+          return {
+            connector_driver: { driver_id: "fixture", async health() { return { ok: true, status: "connected", message: JSON.stringify(binding) }; },
+              async poll() { return { ok: true, mode: "live", events: [], cursor_after: null }; } },
+            signal_adapter: { adapter: { plugin_id: manifest.plugin_uuid }, toSignalDraft() { throw new Error("no events"); } },
+          };
+        } };
+        await registry.attach(manifest, install_id, () => contribution, () => row === next, null, project);
+      },
+    });
+    const installed = { provider_id: "plugin-install", title: "Install", kind: "system" as const };
+    const h = createIsolatedPluginHarness({ defaultCaller: { actor_id: "person", principal: { kind: "human", entry: "workbench" },
+      project_id, audience: "user", permissions: PLUGIN_INSTALL_PERMISSIONS },
+    plugins: [{ id: installed.provider_id, actions: [pluginInstallActions.preview, pluginInstallActions.confirm].map(action => ({
+      ...action, provider_id: installed.provider_id, provider: installed, availability: { available: true } })),
+    invoke: (action, input, caller) => {
+      const who = { actor_id: caller.actor_id, project_id: caller.project_id! };
+      return action.capability_id === pluginInstallActions.preview.capability_id
+        ? installService.preview(input as PluginInstallPreviewInput, who) : installService.confirm(input as PluginInstallConfirmInput, who);
+    } }] });
+    const preview = (bundle: PluginPackageBundle) => h.boundActions.invoke(pluginInstallActions.preview, { bundle }) as Promise<PluginInstallPreviewResult>;
+    const confirm = (shown: PluginInstallPreviewResult, consent: boolean) =>
+      h.boundActions.invoke(pluginInstallActions.confirm, { preview_id: shown.preview_id, consent });
+    return { home, project_id, registry, preview, confirm, async install(bundle: PluginPackageBundle) {
+      const shown = await preview(bundle);
+      await confirm(shown, true);
+      return shown;
+    }, async uninstall() {
+      assert.ok(row);
+      const record = { ...row.record, state: "uninstalled" as const, retain_private_data: true };
+      row = undefined;
+      await registry.detach(record.plugin_id, project_id);
+      forgetInstallationRecords({ home: { directory: home }, project_id }, record, [], false);
+    } };
+  }
+
+  const oauth = (host = provider): PluginAuthMethodDeclaration => ({
+    kind: "oauth", grant: "authorization_code", authorize_url: host + "/authorize", token_url: host + "/token", pkce: "S256",
+    scopes: ["read"], identity: { account_id: [["literal:work"]], label: ["literal:Work account"] },
+  });
+
+  const stateOf = (authorizationUrl: string) => new URL(authorizationUrl).searchParams.get("state")!;
+  const challengeOf = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
+  const stageOf = (home: string, state: string) =>
+    withConnectorProtocols(home, store => store.read<ConnectorProtocolConfiguration & { sessionId: string }>(state, origin)).configuration.sessionId;
+  const expectEmptyVault = (home: string, ref: string) => {
+    for (const name of ["client", "access", "oauth", "expires", "verifier"]) assert.equal(connectorProtocolSecrets(home, ref).get(name), null, name);
+  };
+
+  test("S-101 G1 installed OAuth requires consent for changed sources, confines credentials, and withdraws them on disconnect or uninstall", async t => {
+    const host = await installation(t), { home, preview, confirm, registry } = host, pkg = bundle(oauth());
+    const first = await preview(pkg);
+    assert.deepEqual(first.auth_pins?.[0]?.addresses, [provider + "/authorize", provider + "/token", provider,
+      "http://<local-host>:<port>/api/settings/connectors/methods/oauth/callback"]);
+    await confirm(first, true);
+    const owner = registry.oauthOwner(serviceId)!;
+    assert.equal(owner.plugin_id, pkg.payload.manifest.plugin_uuid);
+    assert.ok(owner.declarer);
+    const start = (extra = {}) => startApiOAuth(home, { serviceId, displayName: "Work", clientId: "fixture-app", clientSecret, origin, ...extra });
+    const complete = (state: string, extra = {}) => completeApiOAuth(home, { origin, state, code: "fixture-code", callback: apiCallback, ...extra });
+    let challenge = "", pauseExchange: (() => Promise<void>) | undefined;
+    const destinations = oauthNetwork(t, async (url, request) => {
+      assert.equal(new URL(url).pathname, "/token");
+      const params = new URLSearchParams(request.body);
+      assert.equal(params.get("redirect_uri"), apiCallback);
+      assert.equal(challengeOf(params.get("code_verifier")!), challenge);
+      assert.equal(params.get("client_secret"), clientSecret);
+      await pauseExchange?.();
+      return Response.json({ access_token: access, refresh_token: refresh, expires_in: 3600 });
+    });
+    await assert.rejects(start({ redirectUri: "https://other.example-feed.com/callback" }), /本机回调/u);
+    for (const extra of [{ origin: "http://127.0.0.1:19359" }, { callback: origin + "/other-callback" }]) {
+      const attempt = await start(), state = stateOf(attempt.authorization_url), stage = stageOf(home, state);
+      await assert.rejects(complete(state, extra), /回调|返回地址/u);
+      expectEmptyVault(home, stage);
+    }
+    assert.deepEqual(destinations, []);
+
+    const attempt = await start();
+    const address = new URL(attempt.authorization_url);
+    assert.equal(address.href.startsWith(provider + "/authorize?"), true);
+    assert.equal(address.searchParams.get("redirect_uri"), apiCallback);
+    assert.equal(address.searchParams.get("code_challenge_method"), "S256");
+    challenge = address.searchParams.get("code_challenge")!;
+    const id = (await complete(stateOf(address.href))).connection.connection_id;
+    const stored = connectorProtocolSecrets(home, id);
+    assert.equal(stored.get("access"), access);
+    assert.equal(stored.get("oauth"), refresh);
+    assert.equal(JSON.parse(stored.get("client")!).clientSecret, clientSecret);
+    const serialized = JSON.stringify(withConnectorProtocols(home, store => store.get(id)));
+    const vault = readFileSync(join(home, "security", "secrets.json"), "utf8");
+    for (const secret of [access, refresh, clientSecret]) {
+      assert.equal(serialized.includes(secret), false);
+      assert.equal(vault.includes(secret), false);
+    }
+    withConnectorConnections(home, store => {
+      assert.equal(pinnedToAnother(store, id, owner.install_id), false);
+      assert.equal(pinnedToAnother(store, id, "another-installation"), true);
+    });
+    const bound = await registry.bind(serviceId, "source", { source_id: "probe", connection_id: id,
+      credential_ref: stored.reference("access"), config: {} }, undefined, host.project_id);
+    const handed = await bound.connector_driver.health(connectorControl());
+    assert.deepEqual(JSON.parse(handed.message!), { source_id: "probe", connection_id: null, credential_ref: null, has_account: true, config: {} });
+
+    controlConnectorConnection(home, id, "disconnect");
+    expectEmptyVault(home, id);
+
+    const old = await start();
+    const upgrade = await preview(bundle(oauth(replacement)));
+    assert.equal(upgrade.replacing, true);
+    assert.deepEqual(upgrade.auth_pins?.[0]?.added, [replacement + "/authorize", replacement + "/token"]);
+    await assert.rejects(confirm(upgrade, false), { code: "plugin.consent_required" });
+    assert.equal(new URL((await start()).authorization_url).origin, provider);
+    await confirm(upgrade, true);
+    const exchanged = destinations.length;
+    await assert.rejects(complete(stateOf(old.authorization_url)), /变更/u);
+    assert.equal(destinations.length, exchanged);
+
+    const replacementAttempt = await start(), replacementUrl = new URL(replacementAttempt.authorization_url);
+    assert.equal(replacementUrl.origin, replacement);
+    challenge = replacementUrl.searchParams.get("code_challenge")!;
+    const replacementId = (await complete(stateOf(replacementUrl.href))).connection.connection_id;
+    assert.equal(destinations.at(-1), replacement + "/token");
+    const pending = await start(), pendingState = stateOf(pending.authorization_url), pendingStage = stageOf(home, pendingState);
+    const inFlight = await start(), inFlightUrl = new URL(inFlight.authorization_url);
+    const inFlightState = stateOf(inFlightUrl.href), inFlightStage = stageOf(home, inFlightState);
+    const entering = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    challenge = inFlightUrl.searchParams.get("code_challenge")!;
+    pauseExchange = () => { entering.resolve(); return release.promise; };
+    const refused = assert.rejects(complete(inFlightState), /停用|变更|取消/u);
+    await entering.promise;
+    try {
+      await host.uninstall();
+      expectEmptyVault(home, replacementId);
+      expectEmptyVault(home, pendingStage);
+      expectEmptyVault(home, inFlightStage);
+    } finally { release.resolve(); }
+    await refused;
+    expectEmptyVault(home, inFlight.connection_id);
+    await host.install(pkg);
+    assert.notEqual(registry.oauthOwner(serviceId)?.install_id, owner.install_id);
+    await assert.rejects(complete(pendingState), /不存在|已使用/u);
+  });
+
+  test("S-101 G1 installed remote MCP authorizes only through confirmed origins and its own callback", async t => {
+    const host = await installation(t), { home } = host;
+    const mcp = createConnectorMcpHost();
+    t.after(() => mcp.closeMcpConnections(home));
+    const preview = await host.install(bundle({ kind: "mcp", endpoint: provider + "/mcp", auth: "oauth", registration: "manual",
+      oauth_origins: [issuer], endpoint_pattern: { source: "^https://[^/]+/mcp$", flags: "u" } }));
+    assert.deepEqual(preview.auth_pins?.[0]?.addresses, [provider + "/mcp", issuer,
+      "http://<local-host>:<port>/api/settings/connectors/methods/mcp/callback"]);
+    const start = (extra = {}) => mcp.startMcpConnection(home, { serviceId, displayName: "Tools", clientId: "fixture-app", clientSecret, origin, ...extra });
+    let authEndpoint = replacement + "/authorize", tokenEndpoint = issuer + "/token", challenge = "";
+    const sent = oauthNetwork(t, (raw, request) => {
+      const url = new URL(raw);
+      if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) return Response.json({ resource: provider + "/mcp", authorization_servers: [issuer] });
+      if (url.pathname.startsWith("/.well-known/oauth-authorization-server")) {
+        return Response.json({ issuer, authorization_endpoint: authEndpoint, token_endpoint: tokenEndpoint,
+          response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none", "client_secret_post"] });
+      }
+      if (url.pathname === "/token") {
+        const params = new URLSearchParams(request.body);
+        assert.equal(raw, issuer + "/token");
+        assert.equal(params.get("redirect_uri"), mcpCallback);
+        assert.equal(params.get("client_secret"), clientSecret);
+        assert.equal(challengeOf(params.get("code_verifier")!), challenge);
+        return Response.json({ access_token: access, refresh_token: refresh, token_type: "Bearer", expires_in: 3600 });
+      }
+      assert.equal(raw, provider + "/mcp");
+      assert.equal(request.headers.authorization, "Bearer " + access);
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const message = JSON.parse(request.body);
+      if (message.id === undefined) return new Response(null, { status: 202 });
+      const result = message.method === "initialize" ? { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } }
+        : message.method === "tools/call" ? { content: [{ type: "text", text: "tool result" }] }
+          : { tools: [{ name: "fixture_tool", inputSchema: { type: "object" } }] };
+      return Response.json({ jsonrpc: "2.0", id: message.id, result });
+    });
+    await assert.rejects(start({ endpoint: replacement + "/mcp" }), /源站/u);
+    await assert.rejects(start({ redirectUri: replacement + "/callback" }), /本机回调/u);
+    assert.equal(sent.length, 0);
+    await assert.rejects(start(), /安装时确认的源站/u);
+    assert.ok(sent.every(url => !url.startsWith(replacement)));
+
+    authEndpoint = issuer + "/authorize";
+    const wrongCallback = await start(), wrongState = stateOf(wrongCallback.authorizationUrl!);
+    await assert.rejects(mcp.completeMcpAuthorization(home, { origin, state: wrongState, code: "fixture", callback: apiCallback }), /返回地址/u);
+    tokenEndpoint = replacement + "/token";
+    await assert.rejects(start(), /安装时确认的源站/u);
+    assert.ok(sent.every(url => !url.startsWith(replacement)));
+
+    tokenEndpoint = issuer + "/token";
+    const started = await start(), url = new URL(started.authorizationUrl!);
+    assert.equal(url.origin, issuer);
+    assert.equal(url.searchParams.get("redirect_uri"), mcpCallback);
+    assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+    challenge = url.searchParams.get("code_challenge")!;
+    await assert.rejects(completeApiOAuth(home, { origin, state: stateOf(url.href), code: "fixture" }), /不存在|已使用/u);
+    const result = await mcp.completeMcpAuthorization(home, { origin, state: stateOf(url.href), code: "fixture" });
+    assert.deepEqual(result.tools.map(tool => tool.name), ["fixture_tool"]);
+    assert.equal(connectorProtocolSecrets(home, result.connectionId).get("access"), access);
+    assert.equal(JSON.parse(connectorProtocolSecrets(home, result.connectionId).get("oauth")!).refresh_token, refresh);
+    assert.equal(JSON.stringify(result).includes(access), false);
+    await assert.rejects(createAgentConnectorPorts(home).resolveMcpCredential("connector-mcp:" + result.connectionId), /原生传输/u);
+    assert.deepEqual((await mcp.callMcpConnectionTool(home, result.connectionId, "fixture_tool", {})).content,
+      [{ type: "text", text: "tool result" }]);
+    await host.uninstall();
+    expectEmptyVault(home, result.connectionId);
+  });
 });

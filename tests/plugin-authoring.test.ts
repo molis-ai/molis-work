@@ -136,6 +136,17 @@ test("SMP-12 real Plugin CLI packs and validates in a clean directory without ex
     assert.equal(JSON.parse(valid.stdout).plugin_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
     assert.equal(readFileSync(manifestPath, "utf8"), bytes);
     assert.equal(existsSync(join(directory, "executed")), false);
+    writeFileSync(manifestPath, JSON.stringify({ ...validManifest, extra_field: 1 }));
+    const refusedOut = join(directory, "refused.json");
+    const unknown = invoke("pack", directory, refusedOut);
+    assert.notEqual(unknown.status, 0);
+    assert.equal(existsSync(refusedOut), false);
+    const refusal = JSON.parse(unknown.stderr);
+    assert.equal(refusal.code, "plugin.manifest_invalid");
+    assert.deepEqual(refusal.details, { reason: "unknown_field", field: "extra_field" });
+    assert.match(refusal.message, /extra_field/u);
+    assert.equal(refusal.text_key, "common.plugin-manifest.unknown-top-level-field");
+    assert.deepEqual(refusal.text_args, { field: '"extra_field"' });
     writeFileSync(manifestPath, JSON.stringify({ ...manifest(), name: " " }));
     const incompatible = invoke("pack", directory, outFile);
     assert.equal(incompatible.status, 1);
@@ -195,7 +206,7 @@ test("create --kind app escapes --name markup, packs bundled index.mjs + prompts
   const titleText = enLocale.messages[`${pluginId}.main.title`] ?? "";
   assert.equal(titleText.includes("<"), false, `unescaped '<' in locale: ${titleText}`);
   assert.equal(titleText.includes(">"), false, `unescaped '>' in locale: ${titleText}`);
-  assert.ok(titleText.includes("Field") && titleText.includes("Tracker"), titleText);
+  assert.equal(titleText, 'Field (Tracker)  & "App"');
 
   const bundlePath = join(work, "field-tracker.bundle.json");
   const bundle = await packPluginProject(projectDir, bundlePath);

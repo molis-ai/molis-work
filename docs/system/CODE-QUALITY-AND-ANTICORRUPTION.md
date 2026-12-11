@@ -57,6 +57,7 @@
 | **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | `mutationKeys <= 4096` 幂等环表 + `O_NOFOLLOW`/令牌长/DNS 64 KiB | 宿主有界环表与安全解析护栏 |
 | **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts` | 64 MiB 磁盘容量 + 90 天滚动清理（无每日条数顶） | 共享观测库磁盘防爆 |
 | **`L5-16`** | `apps/local-host/src/web-http.ts`、`native-plugin-http.ts`、`plugin-route-operations.ts`、`packages/plugin-sdk/src/chunked-json.ts`（`CHUNKED_JSON_POST_BYTES`） | Web 同步 JSON 默认 256,000 字节，原生同步 JSON 默认 1,000,000 字节，未声明容量的插件路由默认 12 MiB，分段协议的单次 POST 256 KiB | 宿主派发前整包缓冲。插件路由可声明其解析所需的容量，Web 派发超过时返回 413 并告知字节上限。 |
+| **`L5-16`** | `apps/local-host/src/native-plugin-http.ts`（`LOCAL_JSON_CONTROL_BYTES`）及同步 JSON 控制路由 | 本地控制请求 JSON 缓冲 256 KiB | 宿主派发前整包缓冲内存护栏 |
 | **`L5-16`（同类：分段 JSON 重组缓冲）** | `packages/plugin-sdk/src/chunked-json-route.ts`、`packages/plugin-runtime/src/routes.ts` | 宿主内每位操作者的分段路由共用 32 MiB UTF-8 JSON 缓冲，同时重组一份，空闲 60 秒回收未完成的缓冲 | 派发给插件前须在内存中解析整份 JSON。超出缓冲容量时返回 `actions.input_too_large` 和字节上限。并发传输明确返回冲突，原传输可继续。 |
 | **`L5-16`（同类：文档导入 JSON 缓冲）** | `apps/local-host/src/artifact-document-import.ts`（`ARTIFACT_IMPORT_BODY_BYTES`） | 文档导入 JSON 请求体 12 MiB + 16 KiB | 导入路由在内存中拼接、解码并解析完整请求。超出以 `artifacts.document.too_large` 告知容量，较大的原文件可走流式文件上传。 |
 | **`L5-16`（同类：本地协作 JSON 缓冲）** | `modules/local-collab/src/im/http.ts`（`MAX_BODY_BYTES`） | 本地协作 IM 单次 JSON 请求体 64,000 字节 | 本地协作服务在派发前解析整份请求。超出以 `im.body_too_large` 告知请求缓冲容量。 |
@@ -67,7 +68,8 @@
 | **[`S-prompt-commands`](security-invariants/S-prompt-commands.md)** | `packages/contracts/src/services/prompt-commands.ts`（`PROMPT_COMMAND_LIMITS.bytes`）、`packages/plugin-sdk/src/prompt-commands.ts` | 单个命令文件正文 65,536 字节（64 KiB） | 命令文件整份读取为提示数据，保护读取和缓冲边界。超出的文件列为 `unreadable: "too-large"`，不读正文。 |
 | **`L5-16`（同类：外部会话文件缓冲）** | `packages/contracts/src/services/sessions.ts`（`EXTERNAL_SESSION_FILE_MAX_BYTES`）、`horizontal/sessions/src/adapters/shared.ts`、`gemini-cli.ts` | 外部会话单个文件 64 MiB | 外部会话历史按文件缓冲后解析，限制单次读取的内存占用。超出以 `sessions.file_too_large` 说明原因；JSONL 只返回上限内读到的完整条目，整文件 JSON 无法部分解析。 |
 | **`L5-16`（同类：角色导入文件缓冲）** | `packages/contracts/src/modules/character-import.ts`（`CHARACTER_IMPORT_LIMITS`）、`apps/local-host/src/character-import-scan.ts` | 单个文件 8 MiB，每份扫描快照的规则正文和资源合计 64 MiB（Base64 按原始字节计） | 宿主同步读取文件并在内存中保留完整快照。超过缓冲上限时，发现阶段说明原因并跳过整份超限文件，标记受影响的 Skill；快照校验拒绝保存超限内容。 |
-| **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/plugin-vcs-service.ts`（`VCS_OUTPUT_LIMIT`） | 插件发起的 `git`/`gh` 一次运行的标准输出与错误合计缓冲 8 MiB | 超出即停进程并以 `vcs.output_too_large` 告知容量。`cat-file blob` 和 `merge-file -p` 的标准输出可直接流入本次调用的临时文件，标准错误仍受缓冲上限约束。无平台墙钟，只随调用方取消停止。 |
+| **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/plugin-vcs-service.ts`（`VCS_OUTPUT_LIMIT`） | 插件发起的 `git`/`gh` 一次运行的标准输出与错误合计缓冲默认 8 MiB | 调用方可按次给 `output_limit`。超出即停进程并以 `vcs.output_too_large` 告知容量。`cat-file blob` 和 `merge-file -p` 的标准输出可直接流入本次调用的临时文件，标准错误仍受缓冲上限约束。运行时限由调用方决定。 |
+| **`L5-16`（同类：宿主整块缓冲）** | `apps/local-host/src/public-https.ts`（`sendPublicHttps`） | 公网 HTTPS 回答的传输正文与解压后正文各 1 MiB | 连接槽与 OAuth 的文本接口在宿主内存整块缓冲；超出拒绝，防止内存耗尽和解压炸弹。随调用取消 |
 | **`L5-16`（同类：宿主整块缓冲）+ `C-04`** | `apps/local-host/src/material-web.ts`（`MATERIAL_PAGE_LIMITS`） | 读一页网页：正文（传输与解压后）4 MiB、重定向 5 跳 | 正文整块缓冲在宿主内存里再交给提取，传输与解压字节都有界（同防压缩炸弹）；超出抛 `material.too_large`，从不截断。跳数挡重定向环，每一跳仍按 `C-04`/`S-44` 重查地址。无墙钟，只随调用方取消停止 |
 
 下列常量不属于 `C-*` / `L5-*`，依据是外部预算或主人自有的有界缓冲，照实登记；它们都以结构化错误明确拒绝，从不静默截断：

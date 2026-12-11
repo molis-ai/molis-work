@@ -3,7 +3,7 @@ import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { ReleasePackages } from "@molis-ai/molis-work-plugin-runtime";
 import { bundledPackagesDirectory, releasePackageIds, releasePackages } from "./bundled-packages.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
-import { shippedIntegrationManifests } from "./integration-registry.js";
+import { shippedIntegrationManifests } from "./shipped-integrations.js";
 import { systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
 
 /**

@@ -305,7 +305,7 @@ function methodProblems(
 /** The remote MCP declaration is data; the Host keeps admission and the connection's live source checks. */
 function mcpMethodProblems(id: string, method: Record<string, unknown>): string[] {
   const problems: string[] = [];
-  const fields = new Set(["kind", "endpoint", "auth", "registration", "endpoint_pattern", "token_scheme"]);
+  const fields = new Set(["kind", "endpoint", "auth", "registration", "endpoint_pattern", "token_scheme", "oauth_origins"]);
   const unknown = Object.keys(method).filter(field => !fields.has(field));
   if (unknown.length) problems.push(`连接服务 ${id} 的 mcp 接入方式不认这些字段：${unknown.join("、")}`);
   let endpoint: URL | undefined;
@@ -316,6 +316,10 @@ function mcpMethodProblems(id: string, method: Record<string, unknown>): string[
     problems.push(`连接服务 ${id} 的 mcp.endpoint 必须是无凭据的 HTTPS 地址`);
   }
   if (typeof method.auth !== "string" || !["oauth", "bearer", "either", "none"].includes(method.auth)) problems.push(`连接服务 ${id} 的 mcp.auth 必须是 oauth、bearer、either 或 none`);
+  if (method.oauth_origins !== undefined && (!Array.isArray(method.oauth_origins) || method.oauth_origins.some(value => {
+    const origin = typeof value === "string" ? URL.parse(value) : null;
+    return !origin || origin.protocol !== "https:" || origin.origin !== value;
+  }))) problems.push(`连接服务 ${id} 的 mcp.oauth_origins 必须是 HTTPS 源站列表（无路径及凭据）`);
   if (method.registration !== undefined && method.registration !== "manual") problems.push(`连接服务 ${id} 的 mcp.registration 只可写 manual；省略表示 dynamic`);
   if (method.token_scheme !== undefined && method.token_scheme !== "Sentry-Bearer") problems.push(`连接服务 ${id} 的 mcp.token_scheme 只可写 Sentry-Bearer`);
   if (method.endpoint_pattern !== undefined) {
@@ -370,7 +374,7 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
     if (value.title !== undefined) problems.push(`集成 ${id} 只有文档导入才写 title`);
   }
   if (value.read_methods !== undefined) {
-    if (value.kind !== "source") problems.push(`集成 ${id} 只有来源（source）才写 read_methods`);
+    if (value.kind !== "source" && value.kind !== "web_search") problems.push(`集成 ${id} 只有来源和网页搜索才写 read_methods`);
     else if (!Array.isArray(value.read_methods) || value.read_methods.length === 0
       || value.read_methods.some(method => typeof method !== "string" || !SOURCE_READ_METHODS.has(method))
       || new Set(value.read_methods).size !== value.read_methods.length) {

@@ -12,7 +12,7 @@ import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
-import { MODEL_SUBMIT_ANSWER_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -49,7 +49,7 @@ async function scheduledAgent(t: TestContext, options: { hold?: boolean; failedF
       return;
     }
     response.writeHead(200, { "content-type": "text/event-stream" });
-    const tool = payload.tools?.find(tool => tool.name === MODEL_SUBMIT_ANSWER_TOOL);
+    const tool = payload.tools?.find(tool => tool.name === SUBMIT_RESULT_TOOL);
     const reply = aside ? cogniaModelResponse(aside) : answered ? cogniaModelResponse("Done.") : tool
       ? cogniaScriptedResponse({ name: tool.name, input: { text: "有三项工作需要处理。", important: true } })
       : cogniaModelResponse("IMPORTANT: yes\n工具缺失");

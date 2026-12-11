@@ -836,8 +836,38 @@ async function librarySetup(t: TestContext, home = false) {
   const ownerOf = (plugin: typeof consumer) => ({ project_id: PROJECT, plugin_id: plugin.id, install_id: plugin.context(PROJECT).install_id, actor_id: "web-user" });
   sessions.set("mine", ownerOf(consumer)); sessions.set("theirs", ownerOf(other));
   t.after(async () => { if (!home) composition.dispose(); store.close(); await localHost.closeProject(reference); await localHost.close(); await rm(directory, { recursive: true, force: true }); });
-  return { localHost, reference, seen, controlled, gate, listing, tooling, toolVersion, mcpRegistrations, observers, consumer, other, bystander, coder, consumerRuntime: started[0]!, methodOwner: (plugin: typeof consumer) => ({ project_id: PROJECT, plugin_id: plugin.id }) };
+  return { localHost, reference, library: composition.agentHost.adapter(LIBRARY).mcpLibrary!, seen, controlled, gate, listing, tooling, toolVersion, mcpRegistrations, observers, consumer, other, bystander, coder, consumerRuntime: started[0]!, methodOwner: (plugin: typeof consumer) => ({ project_id: PROJECT, plugin_id: plugin.id }) };
 }
+
+test("C-09: the registered MCP save and control give their owner the original action lifetime", async t => {
+  const { library, coder } = await librarySetup(t);
+  const actions = coder.actions(PROJECT);
+  for (const method of ["save", "control"] as const) {
+    const entered = Promise.withResolvers<Parameters<typeof library.save>[2]>(), release = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>(), controller = new AbortController();
+    let writes = 0;
+    const commit = async (lifetime: Parameters<typeof library.save>[2]) => {
+      entered.resolve(lifetime);
+      try { await release.promise; await lifetime?.beforeDispatch?.(); lifetime?.assertCurrent?.(); writes++; }
+      finally { finished.resolve(); }
+    };
+    t.mock.method(library, "save", async (_owner, _input, lifetime) => { await commit(lifetime); return server("s1"); });
+    t.mock.method(library, "control", async (_owner, _id, _action, lifetime) => commit(lifetime));
+    const options = { signal: controller.signal, beforeEffect: async () => {} };
+    const pending = method === "control" ? actions.invoke(agent.controlMcp, [LIBRARY, "s1", "remove"], options)
+      : actions.invoke(agent.saveMcp, [LIBRARY, { expected_version: 0, label: "notes", enabled: true, timeout_ms: 1000, transport: "http", endpoint: "https://example.test/", auth: { kind: "none" } }], options);
+    const lifetime = await Promise.race([entered.promise, pending.then(() => assert.fail("action bypassed its owner"))]);
+    const refused = assert.rejects(pending, { code: "actions.cancelled" });
+    controller.abort(new ActionError("actions.cancelled", "page closed"));
+    try {
+      assert.ok(lifetime?.signal?.aborted, "the owner hears the caller");
+      assert.throws(() => lifetime.assertCurrent!(), { code: "actions.cancelled" });
+      await assert.rejects(async () => lifetime.beforeDispatch!(), { code: "actions.cancelled" });
+    } finally { release.resolve(); }
+    await Promise.all([refused, finished.promise]);
+    assert.equal(writes, 0);
+  }
+});
 
 test("113 P 0a PW-6 S-15 running a local program needs the caller's own declaration: agent.mcp.save and agent.mcp.control refuse a same-space plugin that does not declare `agent.mcp`, writing nothing, and Coding's declaration reaches them", async t => {
   const { seen, bystander, coder, methodOwner } = await librarySetup(t);

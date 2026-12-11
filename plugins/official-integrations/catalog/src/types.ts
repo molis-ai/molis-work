@@ -69,6 +69,7 @@ export interface CatalogWebSearch {
   readonly max_query_characters?: number;
   /** The most results the service's own API returns for one request, as its documentation says; a larger request is asked at this. */
   readonly max_results?: number;
-  request(ctx: CatalogAuthContext, query: { readonly q: string; readonly count: number }): CatalogHttpRequest;
+  readonly read_method: "GET" | "POST";
+  request(query: { readonly q: string; readonly count: number }): CatalogHttpRequest;
   read(json: unknown): CatalogWebResult[];
 }

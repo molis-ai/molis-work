@@ -37,6 +37,46 @@ test("read-off formation still suppresses a second operation with the same pendi
   assert.deepEqual(await env.raw({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-a"), []);
 });
 
+test("proposal intake preserves symbols and internal whitespace and replays the same operation across restart", async t => {
+  const env = await memoryServiceHome(t, { projects: ["project-a"] });
+  let memory = await env.open();
+  const caller = { ...person, work: { work_id: "threshold", title: "Alerts" } };
+  const propose = (operation_id: string, text: string) => memory.propose({ ...caller, operation_id }, {
+    scope: "project", text, kind: "convention", basis: "inferred", why: "Review the alert", from: "gate",
+  });
+  await memory.write(person, { scope: "project", text: "Alert when x < 10." });
+  await assert.rejects(propose("exactly-kept", "  Alert when x < 10.  "), { code: "memory.invalid" });
+  const [first, replay] = await Promise.all([
+    propose("lower", "  Alert when x < 10  "), propose("lower", "Alert when x < 10"),
+  ]);
+  assert.deepEqual(replay, first, "concurrent delivery of one operation returns the same candidate");
+  const upper = await propose("upper", "Alert when x > 10");
+  const spaced = await propose("spaced", "Alert when x  < 10");
+  assert.equal(new Set([first, upper, spaced].map(one => one.candidate_id)).size, 3);
+  await env.close();
+  memory = await env.open();
+  assert.deepEqual(await propose("lower", "Alert when x < 10"), first);
+  await assert.rejects(propose("other-operation", "\tAlert when x < 10\n"), { code: "memory.invalid" });
+  await memory.discard(person, first.candidate_id, first.version);
+  await assert.rejects(propose("lower", "Alert when x < 10"), { code: "MEMORY_NOT_ACCEPTED" });
+  assert.equal(env.ledger().candidates(person.actor_id).find(one => one.candidate_id === first.candidate_id)?.state, "discarded");
+  assert.deepEqual(env.ledger().candidates(person.actor_id).map(one => one.text).sort(), ["Alert when x  < 10", "Alert when x < 10", "Alert when x > 10"].sort());
+});
+
+test("concurrent proposals with distinct operation IDs admit an exact text once", async t => {
+  const env = await memoryServiceHome(t, { projects: ["project-a"] });
+  const memory = await env.open();
+  const other = new MemoryService({ ledger: env.ledger(), backend: prologueMemoryBackend(async () => env.memory()) });
+  const propose = (service: MemoryService, operation_id: string, text: string) => service.propose({ ...person, operation_id }, {
+    scope: "project", text, kind: "convention", basis: "inferred", why: "Check threshold", from: "gate",
+  });
+  const outcomes = await Promise.allSettled([propose(memory, "source-a", " Allow x < 10"), propose(other, "source-b", "Allow x < 10\n")]);
+  assert.equal(outcomes.filter(result => result.status === "fulfilled").length, 1);
+  const refused = outcomes.find(result => result.status === "rejected");
+  assert.equal(refused?.reason.code, "memory.invalid");
+  assert.deepEqual((await memory.candidates(person)).map(candidate => candidate.text), ["Allow x < 10"]);
+});
+
 test("proposal deduplication and the three-candidate limit use only authorized canonical classes across restart", async t => {
   const env = await memoryServiceHome(t, { projects: ["project-a", "project-b"] });
   let memory = await env.open();
@@ -54,8 +94,8 @@ test("proposal deduplication and the three-candidate limit use only authorized c
   const allowed = await memory.propose(caller, input(hidden[0]!.text));
   assert.notEqual(allowed.candidate_id, hidden[0]!.candidate_id, "invisible text and three invisible notes cannot veto an authorized proposal");
   await assert.rejects(memory.propose({ ...caller, operation_id: "same" }, input(allowed.text)), /已经建议过/);
-  await assert.rejects(memory.propose({ ...caller, operation_id: "similar" }, input(allowed.text + "结果")), /已经建议过/);
-  await memory.propose({ ...caller, operation_id: "allowed-two" }, input("输出代码需包含注释"));
+  const similar = await memory.propose({ ...caller, operation_id: "similar" }, input(allowed.text + "结果"));
+  assert.notEqual(similar.candidate_id, allowed.candidate_id);
   await memory.propose({ ...caller, operation_id: "allowed-three" }, input("账单采用季度汇总"));
   await assert.rejects(memory.propose({ ...caller, operation_id: "fourth" }, input("测试报告附性能数据")), /3 条建议/);
   const before = env.ledger().candidates(person.actor_id);

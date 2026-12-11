@@ -1,4 +1,5 @@
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupControl } from "@molis-ai/molis-work-contracts/services/scheduler";
+import type { PluginAgentRunResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import { nextDailyLocalDue } from "./calendar.js";
 import { isScheduleJobNotFound } from "./error.js";
@@ -22,7 +23,7 @@ export interface ScheduledTaskRunner {
     history: readonly { kind: string; text: string }[];
     /** The object the task is about, named in the round's words. */
     subject?: { kind: string; id: string } | null;
-  }, control?: ScheduleWakeupControl): Promise<{ text: string; important: boolean }>;
+  }, control?: ScheduleWakeupControl): Promise<{ text: string; important: boolean } | Exclude<PluginAgentRunResult, { phase: "completed" }>>;
 }
 
 export interface ScheduleJobPort {
@@ -73,19 +74,21 @@ export async function handleScheduleTaskWakeup(
   };
   try {
     assertCurrent();
-    const { text, important } = await runner.run({
+    const result = await runner.run({
       task_id: task.task_id,
       title: task.title,
       instructions: task.instructions,
       history,
       subject: task.subject,
     }, control);
+    const waiting = "phase" in result;
+    const important = !waiting && result.important;
     await writeTurn(() => {
       const current = assertCurrent();
       const turn = appendScheduleConversationTurn(db, {
         task_id: task.task_id,
-        kind: "assistant",
-        text,
+        ...(waiting ? { kind: result.phase, session: result.session, run: result.run } : { kind: "assistant" }),
+        text: waiting ? (result.phase === "awaiting-input" ? result.questions.map(item => item.prompt).join("\n") : "") : result.text,
         important,
         mark_unread: important && current.notify_important,
       }, now);
@@ -95,7 +98,7 @@ export async function handleScheduleTaskWakeup(
       }
       return turn;
     });
-    return { detail: important ? "important" : "ok" };
+    return { detail: waiting ? result.phase : important ? "important" : "ok" };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // A lost lease writes nothing; it is asked inside the write, so it cannot be lost between the check and the write. A pause

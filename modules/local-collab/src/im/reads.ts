@@ -20,7 +20,6 @@ export class ImReads {
   /** Newest first, `size` at a time; the cursor is the last returned sequence. */
   searchMessages(roomId: string, query: string, before: number | null, size: number): ImSearchPage {
     if (!query.trim()) return { items: [], next_cursor: null };
-    if (query.length > 200) throw new ImError('im.search_too_long','搜索词最多 200 字');
     const rows = this.db.prepare(`SELECT m.id,m.sequence FROM im_messages m LEFT JOIN im_threads t ON t.id=m.thread_id
       WHERE m.room_id=? AND (? IS NULL OR m.sequence<?) AND (instr(lower(m.body),lower(?))>0 OR instr(lower(t.title),lower(?))>0)
       ORDER BY m.sequence DESC LIMIT ?`).all(roomId,before,before,query,query,size + 1) as {id:string;sequence:number}[];

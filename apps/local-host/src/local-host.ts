@@ -169,6 +169,12 @@ export class LocalHost<Runtime> {
     return registeredActionMetadata(this.capabilities, this.metadataCaller(caller, reference), select);
   }
 
+  /** Host-only refusal records for named dispatch and source status. The normal directory contains only offers. */
+  refusedActionViews(caller: ActionCallContext, project: LocalHostProjectReference | undefined, select: ActionSelection) {
+    return registeredActionMetadata(this.capabilities, this.metadataCaller(caller, project), select, "refused")
+      .map(row => ({ ...row, availability: row.provider.call_refusal! }));
+  }
+
   /** O(1) metadata lookup for one registered action; never grants execution or opens a Runtime. */
   inspectOneActionMetadata(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) {
     return registeredOneActionMetadata(this.capabilities, this.metadataCaller(caller, reference), action);
@@ -243,7 +249,8 @@ export class LocalHost<Runtime> {
     return {
       discover: async caller => this.availability.discover(contextFor(caller)),
       discoverMatching: async (caller, select) => this.availability.discover(contextFor(caller), select),
-      discoverOne: async (caller, reference) => this.availability.discoverOne(contextFor(caller), reference),
+      discoverOne: async (caller, reference) => this.availability.lookupOne(contextFor(caller), reference, "offered"),
+      resolveForCall: async (caller, reference) => this.availability.lookupOne(contextFor(caller), reference, "call"),
       invoke: async (caller, capability, input) => {
         let context: ActionCallContext;
         try { context = contextFor(caller); }
@@ -285,7 +292,8 @@ export class LocalHost<Runtime> {
     return {
       discover: caller => discover(caller),
       discoverMatching: discover,
-      discoverOne: async (caller, ref) => this.availability.discoverOne(await ready(caller), ref),
+      discoverOne: async (caller, ref) => this.availability.lookupOne(await ready(caller), ref, "offered"),
+      resolveForCall: async (caller, ref) => this.availability.lookupOne(await ready(caller), ref, "call"),
       discoverRetained: async caller => {
         if (!caller.retainAuthority) throw new ActionError("actions.host_context_missing", "组合需要原调用的授权");
         return this.availability.discoverRetained(await ready(caller, false), caller.retainAuthority);

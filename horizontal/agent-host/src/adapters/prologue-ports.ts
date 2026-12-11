@@ -93,7 +93,6 @@ export interface PrologueControlPort extends RoundInputs {
 export interface PrologueStartInput {
   /** Recheck original activation immediately before dispatch; never persisted. */
   beforeStart?: AgentStartExecution["beforeStart"];
-  output?: AgentStartExecution["output"];
   assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
@@ -123,7 +122,13 @@ export interface PrologueStartInput {
     /** Composed prompt bodies. The composition stages them as a resource. */
     instructions: readonly import("./prologue-role-materials.js").InstructionPart[];
     tools: string[];
+    result_schema?: NonNullable<AgentStartRequest["role"]>["result_schema"];
   };
+  /**
+   * The round's own words to the model, in order: they go to the tail of the round's dynamic system part, never into the
+   * character's instructions, so those stay byte for byte the same from round to round (KV-cache prefix, decision 92 ⑤).
+   */
+  round_tail?: readonly string[];
   compaction?: { prompt: string; above_tokens: number }; ending_review?: { prompt: string };
   task: string;
   task_material_id?: string;

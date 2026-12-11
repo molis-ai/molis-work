@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { homeAgentDefinitions, homeConnectorDirectory, homeIntegrationRegistry, offerProjectAutomation, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -27,8 +27,8 @@ import { homeSqlitePath, readVersionedFile } from "@molis-ai/molis-work-storage"
  * connection suggestions come from the services' declared `project_hints`, not a list of names; the Assistant's card is placed once per
  * new find, runs as the person only, turns on exactly what was ticked and is undone without leaving anything behind.
  */
-const base = (project: TestProject) => `/projects/${project.project_id}`;
-const recommendations = (project: TestProject) => `${base(project)}/api/automation/recommendations`;
+const base = (project: Pick<TestProject, "project_id">) => `/projects/${project.project_id}`;
+const recommendations = (project: Pick<TestProject, "project_id">) => `${base(project)}/api/automation/recommendations`;
 const offersFile = (home: string) => join(home, "config", "automation-offers.json");
 
 async function scan(fixture: TestHome, project: TestProject): Promise<AutomationReport> {
@@ -36,7 +36,7 @@ async function scan(fixture: TestHome, project: TestProject): Promise<Automation
   assert.equal(response.status, 200, await response.clone().text());
   return await response.json() as AutomationReport;
 }
-const offer = (fixture: TestHome, project: TestProject) => fixture.web.post<AutomationOfferResult>(recommendations(project) + "/offer", {});
+const offer = (fixture: TestHome, project: Pick<TestProject, "project_id">) => fixture.web.post<AutomationOfferResult>(recommendations(project) + "/offer", {});
 /** A look not repeated within minutes: the test moves the last look back instead of waiting. */
 async function forgetLastLook(home: string) {
   const state = JSON.parse(await readFile(offersFile(home), "utf8")) as { rows: Array<{ looked_at: string | null }> };
@@ -257,9 +257,10 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   assert.deepEqual(await setting.json(), { enabled: false });
 });
 
-test("§7 AUT-06: a connection ticked in the card is prepared, never connected, and finished in the card's own connection card", { timeout: 90_000 }, async t => {
+for (const fromHome of [true, false]) test(`§7 AUT-06: ${fromHome ? "Home confirms a personal card" : "only its project confirms a project card"} and prepares the selected connection`, { timeout: 90_000 }, async t => {
   const fixture = await openTestHome(t);
-  const project = await fixture.createProject("Connection card");
+  const other = await fixture.createProject("Other project");
+  const project = fromHome ? { project_id: PERSONAL_SPACE_PROJECT_ID } : await fixture.createProject("Connection card");
   const folder = join(fixture.home, "linear-folder");
   await mkdir(folder);
   await writeFile(join(folder, "package.json"), JSON.stringify({ dependencies: { "@linear/sdk": "*" } }));
@@ -273,8 +274,11 @@ test("§7 AUT-06: a connection ticked in the card is prepared, never connected, 
   const linear = card.fields.find(field => field.key === "adopt")!.options!.find(option => option.label === "Linear");
   assert.ok(linear, "the declared hint made Linear an option");
   assert.match(linear.description ?? "", /package\.json · @linear\/sdk/u, "the option says what in the project points at it");
-  const ran = await fixture.web.post<{ status: string; presentation?: { pending_connection?: { authorization_id: string } } }>(
-    `${base(project)}/api/assistant/works/${first.work_id}/cards/${card.card_id}/run`, { revision: card.revision, values: { adopt: [linear.value], never: [], skill_state: "auto" } });
+  const run = (from: string) => fixture.web.post<{ status: string; presentation?: { pending_connection?: { authorization_id: string } } }>(
+    `${from}/api/assistant/works/${first.work_id}/cards/${card.card_id}/run`, { revision: card.revision, values: { adopt: [linear.value], never: [], skill_state: "auto" } });
+  await assert.rejects(run(base(other)), { code: "assistant.scope" });
+  if (!fromHome) await assert.rejects(run(""), { code: "assistant.scope" });
+  const ran = await run(fromHome ? "" : base(project));
   assert.equal(ran.status, "done", JSON.stringify(ran));
   assert.ok(ran.presentation?.pending_connection?.authorization_id, "the result carries the connection to finish in the card");
   const accounts = withConnectorConnections(fixture.home, store => store.list().filter(row => row.service_id === "linear"), true) ?? [];

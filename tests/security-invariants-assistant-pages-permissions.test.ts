@@ -21,6 +21,7 @@ import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-respons
 import { asideReply } from "./fixtures/ending-review.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { watchSettlements } from "./fixtures/settlements.js";
+import { largeDelegation } from "./fixtures/large-delegation.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import m_assistant_related_assert from "node:assert/strict";
 import m_assistant_related_test from "node:test";
@@ -57,8 +58,12 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    const review = asideReply(Buffer.concat(chunks).toString("utf8"));
-    const answer = review ? reply(undefined, review) : await (steps.shift()?.() ?? reply());
+    const raw = Buffer.concat(chunks).toString("utf8");
+    const review = asideReply(raw);
+    // Long tool arguments can trigger a tool-free history compaction between scripted action calls.
+    const modelRequest = JSON.parse(raw) as { tools?: unknown[] };
+    const answer = modelRequest.tools?.length && !review ? await (steps.shift()?.() ?? reply())
+      : reply(undefined, review ?? JSON.stringify({ selections: [] }));
     response.writeHead(answer.status, Object.fromEntries(answer.headers));
     response.end(Buffer.from(await answer.arrayBuffer()));
   });
@@ -313,6 +318,29 @@ test("APR-08/11 H1: a revoked grant with an unacknowledged stop can only be sett
   } finally { unbind(); }
 }));
 
+test("H4: a person can keep a later scope and operation with every target, and cannot add an undisplayed ID", async t => {
+  const { client, proposal, grant, original, ids } = await largeDelegation(t);
+  const first = proposal.choices[0]!;
+  assert.ok(first.kind === "exact");
+  const changed = { ...first, input: { ...original, notes: original.notes + "!" } };
+  await assert.rejects(client.invoke(agentDelegationActions.grant, { ...grant, choices: [changed, ...proposal.choices.slice(1)] }), { code: "actions.conflict" });
+  const secret = await client.invoke(agentDelegationActions.prepare, { ...proposal, choices: [{ ...first, input: { ...original, notes: original.notes + " password=demo-only" } }] });
+  assert.equal(secret.candidates[0]?.state, "unavailable");
+  assert.equal(secret.candidates[0]?.exact_parameters, undefined);
+  const saved = await client.invoke(agentDelegationActions.grant, grant);
+  const last = proposal.choices.at(-1)!;
+  assert.ok(last.kind === "objects" && saved.selection);
+  const keep = (idsToKeep: string[]) => [{ scope_index: 24, operations: [{ row_index: 24,
+    targets: last.operations[24]!.targets.map((target, i) => i === 16 ? { ...target, ids: idsToKeep } : target),
+  }] }];
+  const narrow = { work_id: proposal.work_id, lifetime: proposal.lifetime, mode: "automatic" as const, expires_at: null, id: saved.selection.id };
+  await assert.rejects(client.invoke(agentDelegationActions.narrow, { ...narrow, keep: keep([...ids, "unreviewed"]) }),
+    { code: "agent.delegation_invalid" });
+  const result = await client.invoke(agentDelegationActions.narrow, { ...narrow, keep: keep(ids) });
+  assert.equal(result.selection?.mode, "automatic");
+  assert.ok(result.storage_version > saved.storage_version);
+});
+
 test("APR-07/12/13: exact parameters are previewed, and an original reversible change records policy before a real Todo write", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
   const f = await fixture(t), work = createWork(f, "Follow-up for minutes");
   const action = { capability_id: todoActions.create.capability_id, provider_id: TODO_PLUGIN_ID };
@@ -323,7 +351,7 @@ test("APR-07/12/13: exact parameters are previewed, and an original reversible c
   const prepared = await preview(input);
   assert.equal(prepared.candidates[0]?.state, "ready", JSON.stringify(prepared.candidates));
   assert.equal(prepared.candidates[0]?.exact_parameters, JSON.stringify(input));
-  const sensitive = await preview({ title: "Example password=demo-only" });
+  const sensitive = await preview({ title: "Public text ".repeat(1100) + "password=demo-only" });
   assert.equal(sensitive.candidates[0]?.state, "unavailable");
   assert.equal(sensitive.candidates[0]?.exact_parameters, undefined);
 
@@ -413,8 +441,8 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
   const review = await until("original Pages decision with scoped choices", async () => (await f.service.read(work.work_id)).reviews.find(row => row.permission_available));
   const ref = { review_id: review.review_id, version: review.version, lifetime: "work" };
   const path = `/projects/${f.projectId}/api/assistant/works/${work.work_id}/permission`;
-  const preview = await browser.web.get<{ preview: { candidate_digest: string; storage_version: number; candidates: Array<{ operations: Array<{ key: string; targets: Array<{ values: Array<{ label: string }> }> }> }> } }>(
-    path + "?" + new URLSearchParams({ ...ref, selected: "edit" }));
+  const preview = await browser.web.post<{ preview: { candidate_digest: string; storage_version: number; candidates: Array<{ operations: Array<{ key: string; targets: Array<{ values: Array<{ label: string }> }> }> }> } }>(
+    path, { ...ref, kind: "preview", selected: ["edit"] });
   assert.deepEqual(preview.preview.candidates[0]?.operations.map(operation => [operation.key, operation.targets[0]?.values[0]?.label]), [["edit", "Choose by real title"]]);
   const picked = { ...ref, mode: "automatic", selected: ["edit"], expected_version: preview.preview.storage_version, candidate_digest: preview.preview.candidate_digest };
   await assert.rejects(browser.web.post(path, { ...picked, choices: [objectChoice(document.id)] }), { code: "assistant.invalid" });
@@ -540,7 +568,8 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
     return { id, action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } };
   };
   const first = await connect("personal"), other = await connect("team"), work = createWork(f, "Record notes in my service");
-  const send = async (current: Pick<typeof f, "service">, target = first.action, note = "Original note") => {
+  const originalNote = "Exact content 世界\n".repeat(800) + "<final>";
+  const send = async (current: Pick<typeof f, "service">, target = first.action, note = originalNote) => {
     f.steps.push(() => reply({ name: "change-capability", input: { ...target, input: { note } } }));
     await current.service.send({ work_id: work.work_id, request_id: crypto.randomUUID(), text: "Record the requested note" }, { project_ref: f.reference });
   };
@@ -554,7 +583,7 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
   const { automatic } = await web.web.get<{ automatic: { storage_version: number; candidate_digest: string; candidates: Array<{ state: string; exact_parameters?: string }> } }>(
     path + "?" + new URLSearchParams(reference));
   assert.equal(automatic.candidates[0]?.state, "ready");
-  assert.deepEqual(JSON.parse(automatic.candidates[0]!.exact_parameters!), { note: "Original note" });
+  assert.equal(automatic.candidates[0]!.exact_parameters, JSON.stringify({ note: originalNote }));
   const saved = await web.web.post<{ selection: { id: string; mode: string } }>(path, {
     ...reference, mode: "automatic", expected_version: automatic.storage_version, candidate_digest: automatic.candidate_digest,
   });
@@ -569,9 +598,9 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
   await web.close();
   const next = await f.reopen();
   await send(next); await complete(next);
-  const allowed = [{ account: "/personal", note: "Original note" }, { account: "/personal", note: "Original note" }];
+  const allowed = [{ account: "/personal", note: originalNote }, { account: "/personal", note: originalNote }];
   assert.deepEqual(writes, allowed);
-  for (const [target, note] of [[other.action, "Original note"], [first.action, "Different note"]] as const) {
+  for (const [target, note] of [[other.action, originalNote], [first.action, originalNote + "!"]] as const) {
     await send(next, target, note);
     const review = await pending(next);
     assert.deepEqual(writes, allowed, "new account or arguments still require a decision");
@@ -684,8 +713,8 @@ m_assistant_related_test("RAC-912: a page and the person both read in the call's
   const { asked, invoke } = harness();
   const reader = readerOf(cogniaManifest, "cognia_material");
   await invoke(plugin(cogniaManifest, reader.action.permissions), { kind: "cognia_material", id: "m1" });
-  await invoke({ ...plugin(cogniaManifest, reader.action.permissions), project_id: null }, { kind: "cognia_material", id: "m2" });
+  await m_assistant_related_assert.rejects(() => invoke({ ...plugin(cogniaManifest, reader.action.permissions), project_id: null }, { kind: "cognia_material", id: "m2" }), { code: "actions.project_required" });
   await invoke(person, { kind: "cognia_material", id: "m3" });
-  m_assistant_related_assert.deepEqual(asked.map(item => [item.id, item.project_id]), [["m1", "p1"], ["m2", null], ["m3", "p1"]]);
+  m_assistant_related_assert.deepEqual(asked.map(item => [item.id, item.project_id]), [["m1", "p1"], ["m3", "p1"]]);
 });
 }

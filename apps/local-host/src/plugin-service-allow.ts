@@ -4,7 +4,6 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { spaceOf } from "./personal-space.js";
 
 /**
  * The platform services a plugin uses only on the person's stored allow (`service:<permission>`, recorded by the install sheet's agreement,
@@ -29,7 +28,7 @@ export interface StoredServiceAllows {
 }
 
 // The space the call works in, as the Host's service answers ask it (`servicePermission`): the personal owner is the personal space.
-const callScope = (projectId: string | null | undefined): PermissionScope => projectId ? { kind: "partition", partitionId: spaceOf(projectId) } : { kind: "home" };
+const callScope = (projectId: string | null | undefined): PermissionScope => projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
 const allowKey = (scopeKey: PermissionScopeKey, subjectKey: string, capabilityName: string) => JSON.stringify([scopeKey, subjectKey, capabilityName]);
 
 export function createStoredServiceAllows(service: UnifiedPermissionService): StoredServiceAllows {
@@ -41,7 +40,7 @@ export function createStoredServiceAllows(service: UnifiedPermissionService): St
     if (!closed) {
       // The permission service's one answer for a platform service (`holdsService`), the same every other Host path asks.
       try {
-        allowed = service.holdsService({ plugin_uuid: pluginUuid, space: projectId ? spaceOf(projectId) : null, permission, effect });
+        allowed = service.holdsService({ plugin_uuid: pluginUuid, space: projectId || null, permission, effect });
       } catch {
         allowed = false;
       }

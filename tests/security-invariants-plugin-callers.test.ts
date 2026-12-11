@@ -7,7 +7,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import { PLUGIN_SCENES_PERMISSION, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule, createPluginArtifactClient } from "@molis-ai/molis-work-module-artifacts";
-import { assertPluginActionCurrent } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginActionCurrent, registerPluginOffHere } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { CALLERS_READ as READ, CALLERS_WRITE as WRITE, callAs, callerPlugin, issuedCaller, probeActions, registerProbe, startProjectPlugins, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -113,6 +113,19 @@ async function projectSetup(t: TestContext, consumers: readonly CallerPlugin[]) 
   return { host: home.host, open };
 }
 
+test("G3 S-15 a plugin calling a disabled dependency through its SDK gets the disabled refusal", async t => {
+  const reader = consumer("callerreader", "undeclared"), target = callerPlugin("offtarget");
+  const { host, open } = await projectSetup(t, [reader]);
+  const project = await open("Disabled dependency");
+  const action = { ...project.probe.peek, capability_id: "offtarget.read" };
+  const withdraw = registerPluginOffHere(host.actionRegistry(project.reference), { ...target.definition.manifest, actions: [action] },
+    { provider_id: target.id, plugin_install_id: target.id, project_id: project.project_id });
+  t.after(withdraw);
+  const caller = await issuedCaller(project.probe, reader, project.project_id);
+  assert.equal(await host.actionClient(project.reference).discoverOne(callAs(caller, [READ]), action), undefined);
+  await assert.rejects(reader.actions(project.project_id).invoke(action, {}), { code: "actions.plugin_disabled" });
+});
+
 test("PG110-01 S-15 the gateway refuses a plugin call without a caller the Host issued: none, a copy, a forged one, or one a person's call carries", async t => {
   const reader = consumer("callerreader", "required");
   const { probe, space, client } = await homeSetup(t, [reader]);
@@ -158,6 +171,20 @@ test("PG110-02 S-15 a project session's caller is refused in another project, ev
     { code: "host.plugin_caller_mismatch" }, "project one's caller naming project two's installation");
   assert.equal(two.probe.state.callers.length, reached, "no refused call reached the provider");
   assert.equal(await client.invoke(callAs(second, [READ]), two.probe.peek, {}), null, "project two's own caller passes");
+});
+
+test("D5 S-15 Schedule's permissions require the installation's own grants", async t => {
+  const permissions = ["schedule:read", "schedule:write"];
+  const declared = consumer("declaredschedule", "undeclared", permissions);
+  const other = consumer("undeclaredschedule", "undeclared");
+  const { host, space, installation } = await homeSetup(t, [declared, other]);
+  const permits = servicePermission(() => host.permissions?.service, space.project_id);
+  for (const permission of permissions) {
+    assert.equal(permits(installation(other.id), permission), false);
+    assert.equal(permits(installation(declared.id), permission), true);
+    await setServiceSwitch(host.permissions!.service, declared.id, space.project_id, permission, false);
+    assert.equal(permits(installation(declared.id), permission), false);
+  }
 });
 
 test("PW-6 PW-4 PG110-05 S-15 an enabled plugin reaches another provider's action in its own space by the permission service's default, whatever it declares or holds; the person's explicit deny refuses it", async t => {

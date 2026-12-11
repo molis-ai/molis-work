@@ -328,7 +328,12 @@ test("PWA-148 the reminders query returns this project's reminders only, never a
 });
 
 test("PWA-149 every round runs the one read-only reader role: project files and the project's reads, no writes; its prompts name no action id or version", () => {
-  assert.deepEqual(scheduleAgentManifest.roles, [{ role_id: SCHEDULE_READER_ROLE, name: "只读执行", execution: "read-only", prompts: ["schedule-base", "schedule-reader"], host_tools: ["read-file", "search"] }]);
+  const [role] = scheduleAgentManifest.roles;
+  assert.equal(scheduleAgentManifest.roles.length, 1);
+  assert.equal(role?.role_id, SCHEDULE_READER_ROLE);
+  assert.equal(role?.execution, "read-only");
+  assert.deepEqual(role?.host_tools, ["submit-result", "read-file", "search"]);
+  assert.deepEqual(role?.result_schema?.required, ["text", "important"]);
   assert.deepEqual(schedulePrompts.map(prompt => prompt.prompt_id), ["schedule-base", "schedule-reader"]);
   const reader = schedulePrompts.find(prompt => prompt.prompt_id === "schedule-reader")!.body;
   assert.match(reader.split("\n")[0]!, /只读/u, "the round is told it only reads");
@@ -348,12 +353,11 @@ test("PWA-149 a due round starts the reader role with the task's title, and a fa
     const agents = { run: async (input: unknown) => {
       if (fails) throw new Error("后台 Agent 暂时不可用");
       runs.push(input as Record<string, unknown>);
-      return { value: { text: "今天没有到期的待办。", important: true }, text: "其他正文", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1" } } as never;
+      return { phase: "completed", submitted_result: { text: "今天没有到期的待办。", important: true }, text: "IMPORTANT: no\n其他正文", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1", session_id: "s" } } as const;
     } };
     const brief = createScheduleConversationTask(db, { title: "晨报", instructions: "列出到期待办", hour: 8, minute: 0, notify_important: true });
     await handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents));
     assert.deepEqual(runs.map(({ role_id, title, grant_subject }) => ({ role_id, title, grant_subject })), [{ role_id: "reader", title: "晨报", grant_subject: undefined }]);
-    assert.ok(runs[0]?.output);
     const turnsOf = (kind: string) => getScheduleConversationTask(db, brief.task_id)!.turns.filter(turn => turn.kind === kind).map(turn => turn.text);
     assert.deepEqual(turnsOf("assistant"), ["今天没有到期的待办。"]);
     assert.equal(getScheduleConversationTask(db, brief.task_id)!.unread, true);

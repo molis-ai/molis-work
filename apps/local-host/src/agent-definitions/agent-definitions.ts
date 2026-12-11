@@ -1,7 +1,7 @@
 import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, openHomeBlockDatabase, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentDeclarations, notRunning } from "./agent-declarations.js";
 import { SkillSettingsStore } from "./skill-settings.js";
@@ -577,6 +577,3 @@ export function assertInstructionRoles(registration: AgentDefinitionRegistration
   if (stray) throw agentDefinitionErrors.instruction_role_unknown(`指令 ${stray.prompt_id} 说它为角色 ${stray.role_id} 做事，但 ${registration.owner_id} 没有声明这个角色`,
     { owner_id: registration.owner_id, prompt_id: stray.prompt_id, role_id: stray.role_id! });
 }
-
-/** This store in the Home's store registry (W4-11). */
-export const AGENT_DEFINITIONS_HOME_STORE: HomeStoreDeclaration = { path: AGENT_DEFINITIONS_STORE, library: { baseline: AGENT_DEFINITIONS_BASELINE } };

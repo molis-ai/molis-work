@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { CHARACTER_TASK_SELECTION_SCHEMA, type CharacterRoleRef } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { AgentFrozenCharacter, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { suggestRound } from "./fixtures/agent-suggest-round.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
 
@@ -94,4 +96,25 @@ test("S-character-role-scope ROLE-08: a turned-off role is refused as a new choi
   owner.setState(kept.character_id, "tombstoned");
   assert.throws(() => owner.roles.snapshot(PROJECT_B, elsewhere.current), refused("characters.not_found"));
   assert.throws(() => owner.roles.snapshot(null, elsewhere.current.original), refused("characters.not_found"));
+});
+
+test("S-character-role-scope a Character can withhold the planner result tool", async t => {
+  const f = await suggestRound(t);
+  t.after(() => f.close());
+  const authority = f.authority("read-only", ["read-file", "submit-result"]);
+  authority.manifest.roles[0]!.result_schema = { type: "object", properties: { title: { type: "string" } }, required: ["title"] };
+  authority.manifest.characters = { selection: "optional-role", scope: "owner", role_ids: ["writer"] };
+  const character: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "reader" }, character_id: "reader", title: "Reader",
+    owner_actor_id: f.owner.actor_id, project_id: null, instructions: "Read the project.", saved_at: "2026-12-10T00:00:00Z", host_tools: ["read-file"] };
+  authority.resolveCharacter = () => character;
+  authority.readCharacter = () => character;
+  const run = await f.host.start("prologue", { ...f.owner, session: f.session, directory: f.directory, task: "Read.", role_id: "writer", character: character.ref }, authority);
+  const ended = Promise.withResolvers<AgentRunView>();
+  const unsubscribe = f.adapter.observe(run.ref, view => { if (["completed", "failed", "cancelled"].includes(view.phase)) ended.resolve(view); });
+  const view = await ended.promise.finally(unsubscribe);
+  assert.equal(view.phase, "completed", view.stop_reason);
+  assert.deepEqual(view.frozen.host_tools, ["read-file"]);
+  assert.ok(f.requests.length > 0);
+  assert.ok(f.requests.every(request => !request.tools?.some(tool => tool.name === "submit-result")));
+  assert.equal(view.submitted_result, undefined);
 });

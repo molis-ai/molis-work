@@ -406,7 +406,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
     tool(MEMORY_TOOLS.remember, "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). What they ask to keep is kept, a password included; erase-from-memory takes a passage out again. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report what was actually saved, its scope, or that it stayed a pending suggestion.",
       { type: "object", required: ["text", "scope", "said"], properties: {
         text: { type: "string", description: "What to keep. When it appears verbatim (case, width, whitespace, quote style and one trailing period may differ) inside exactly one message the person sent in this work, that whole message is recorded directly as their own words, never a cut piece; a rewrite, or text found in none or in several of their messages, becomes a suggestion awaiting approval." },
-        scope: { type: "string", enum: ["personal", "project", "character"], description: "personal: all their work; project: this project only; character: work carried by the current Character only." },
+        scope: { type: "string", enum: ["personal", "project", "character"], description: "personal: the person’s memory across all partitions. project: only this partition (the current project or the personal space). character: only work carried by the current Character." },
         said: { type: "string", description: "The person's exact message this rests on (pointer only; verified against the Host's saved copy)." },
         kind: { type: "string", enum: ["preference", "convention", "fact", "experience"], description: "preference | convention (reference practice, not a project rule) | fact | experience. Default: preference (personal) or convention (project)." },
         replaces: { type: "string", description: "Existing memory id to supersede, from list-memories or memory Context (Context scope user maps to personal)." },
@@ -422,7 +422,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
     tool(MEMORY_TOOLS.propose, "Suggest keeping reference data the person did not ask to store (recurring preference, project background, or experience). Never for one-off choices, secrets, standing rules, procedures, or items already kept, pending, or declined. At most one per round; report it as a suggestion awaiting approval, not saved.",
       { type: "object", required: ["text", "scope", "why", "applies"], properties: {
         text: { type: "string", description: "What would be kept, one short self-contained sentence in the person's language." },
-        scope: { type: "string", enum: ["personal", "project"], description: "personal: all their work; project: this project only." },
+        scope: { type: "string", enum: ["personal", "project"], description: "personal: the person’s memory across all partitions. project: only this partition (the current project or the personal space)." },
         why: { type: "string", description: "What in this work it rests on (e.g. they corrected the same thing twice)." },
         applies: { type: "string", description: "When it applies (situation, kind of work), so it is not used outside that." },
       } }, "external_send"),

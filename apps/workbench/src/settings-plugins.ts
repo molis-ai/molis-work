@@ -294,9 +294,11 @@ const CHANGE = { added: "workbench.settings-plugins.origin-new", body_changed: "
 panel.append(group(readText("workbench.settings-plugins.role-instructions"), "", shown.agent_prompts.map(prompt => { const item = row(prompt.title, prompt.excerpt, prompt.change ? readText(CHANGE[prompt.change]) : ""); item.dataset.agentPrompt = prompt.prompt_id; if (prompt.change) item.dataset.agentPromptChange = prompt.change; return item; })));
 }
 if (shown.requires?.length) panel.append(group(readText("workbench.settings-plugins.required-capabilities"), "", shown.requires.map(item => row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")))));
-if (shown.origins?.length) {
+const accountAddresses = [...(shown.origins || []), ...(shown.auth_pins || []).map(pin =>
+  ({ title: pin.title + " · " + pin.method, origins: pin.addresses, added: pin.added }))];
+if (accountAddresses.length) {
 const services = el("ul", "plugin-trust-services");
-for (const service of shown.origins) {
+for (const service of accountAddresses) {
 const item = el("li"), addresses = el("ul", "plugin-trust-origins"); item.append(el("span", "plugin-trust-service-name", service.title), addresses);
 for (const origin of service.origins) { const line = el("li"); line.append(el("code", "", origin)); if (service.added?.includes(origin)) { const mark = el("span", "plugin-trust-origin-new", readText("workbench.settings-plugins.origin-new")); mark.dataset.originAdded = ""; line.append(mark); } addresses.append(line); }
 services.append(item);

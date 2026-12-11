@@ -226,7 +226,7 @@ export class AssistantWorkReads {
     const refused = results.flatMap(result => result.ok ? [] : [{ name: names.get(skillSelectionKey(result.ref)) ?? result.ref.skill_id, reason: result.reason, ...(result.detail ? { detail: result.detail } : {}) }]);
     if (refused.length) throw assistantErrors.invalid(namedSkillsRefused(refused));
     const skills = results.flatMap(result => result.ok ? [{ ref: result.ref, name: result.name, body: result.body }] : []);
-    const scope_ref = work.project_ref?.project_id ?? "home";
+    const scope_ref = workPartition(work);
     return { skills, handoff: { assertCurrent: () => {}, accepted: () => {
       const at = this.now().toISOString();
       for (const skill of skills) port.recordSkillUse({ ref: skill.ref, name: skill.name, scope_ref, caller: "assistant", at });
@@ -352,15 +352,12 @@ export class AssistantWorkReads {
     const adapter = host.adapter(RUNTIME);
     const since = new Date(this.now().getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
     const recent = this.store.roundsSince(this.actorId, since).filter(({ round }) => round.executor !== "plugin").slice(0, limit);
-    const works = new Map<string, StoredWork | null>();
-    const workOf = (workId: string) => {
-      if (!works.has(workId)) works.set(workId, whenThere(() => this.store.get(this.actorId, workId)));
-      return works.get(workId) ?? null;
-    };
+    const works = new Map<string, StoredWork>();
     const rounds = await Promise.all(recent.map(async ({ work_id, round }): Promise<AssistantRoundDiagnostics> => {
-      const work = workOf(work_id);
-      const view = work?.session_id ? await adapter.read({ session_id: work.session_id, run_id: round.run_id }).catch(() => null) : null;
-      return roundDiagnostics(work_id, work, round, view);
+      const work = works.get(work_id) ?? this.store.get(this.actorId, work_id);
+      works.set(work_id, work);
+      const view = work.session_id ? await adapter.read({ session_id: work.session_id, run_id: round.run_id }).catch(() => null) : null;
+      return roundDiagnostics(work, round, view);
     }));
     return { runtime: adapter.diagnostics?.() ?? null, rounds };
   }

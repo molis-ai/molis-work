@@ -33,7 +33,12 @@ test("an Assistant without a personal-space resolver cannot create unbound work"
   try {
     assert.throws(() => new AssistantService(store, {} as ConstructorParameters<typeof AssistantService>[1], "web-user"), /personalSpace/u);
     assert.throws(() => store.create({ actor_id: "web-user", title: "个人草稿", scope: { kind: "personal" }, project_ref: board, origin: null }), { code: "assistant.scope" });
+    // @ts-expect-error A caller without the required partition is refused before any work is persisted.
+    assert.throws(() => store.create({ actor_id: "web-user", title: "无归属", scope: { kind: "personal" }, origin: null }), { code: "assistant.scope" });
     assert.deepEqual(store.list("web-user"), []);
+    const work = store.create({ actor_id: "web-user", title: "个人草稿", scope: { kind: "personal" }, project_ref: personal, origin: null });
+    db.prepare("UPDATE assistant_works SET body=json_remove(body, '$.project_ref') WHERE work_id=?").run(work.work_id);
+    assert.throws(() => store.get("web-user", work.work_id), { code: "assistant.scope" });
   } finally { db.close(); }
 });
 

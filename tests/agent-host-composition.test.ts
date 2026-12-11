@@ -14,7 +14,7 @@ import {
   molisWorkHostProjectReference,
 } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities, agentWriteCheckerActions, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentRunInput, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { JELLY_PLUGIN_ID, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
@@ -27,7 +27,7 @@ import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { managementGoals } from "./goal-management-caller.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
-import { serveTestHost } from "./fixtures/test-home.js";
+import { serveTestHost, openTestHome, testProjectReference } from "./fixtures/test-home.js";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -642,18 +642,15 @@ test("S-17 a plugin's round that writes is given no action gateway and no tools:
   assert.deepEqual(w.rounds.map(round => [round.gateway === undefined, round.tools]), [[true, false]]);
 });
 
-test("P1-05 ai-01: composeAgentHost and assistantRoundActions fail closed when UnifiedPermissionService is unavailable", async () => {
-  const localHost = new MolisWorkLocalHost();
+test("P1-05 ai-01: composeAgentHost and assistantRoundActions fail closed when UnifiedPermissionService is unavailable", async t => {
+  const { host: localHost, home } = await openTestHome(t);
+  const project_ref = await testProjectReference(localHost, home)(PERSONAL_SPACE_PROJECT_ID);
   const hostWithoutPermissions = Object.create(localHost, { permissions: { value: undefined } }) as MolisWorkLocalHost;
-  try {
-    assert.throws(() => composeAgentHost({ localHost: hostWithoutPermissions, workspaceFor: () => null }), { code: "actions.unavailable" });
-    const actions = await assistantRoundActions(
-      hostWithoutPermissions,
-      { work_id: "work-no-ups", session_id: null, project_ref: null } as never,
-      () => new Set(),
-    ).actions!("prologue", () => {});
-    await assert.rejects(() => actions.discover(), { code: "assistant.authority" });
-  } finally {
-    await localHost.close();
-  }
+  assert.throws(() => composeAgentHost({ localHost: hostWithoutPermissions, workspaceFor: () => null }), { code: "actions.unavailable" });
+  const actions = await assistantRoundActions(
+    hostWithoutPermissions,
+    { work_id: "work-no-ups", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never,
+    () => new Set(),
+  ).actions!("prologue", () => {});
+  await assert.rejects(() => actions.discover(), { code: "assistant.authority" });
 });

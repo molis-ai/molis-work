@@ -1,10 +1,11 @@
 import { AgentHost, createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
+import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
@@ -235,7 +236,8 @@ test("memory is one system.memory provider in the shared directory: the person m
     "the copy's first version is the Assistant's, as its change is");
   assert.ok((await asPerson.invoke(memoryActions.list, {})).items.every(item => !item.text.includes("8812-0365")));
   // The Assistant keeps and reads memories only through its own tools, under its own switches: its gateway never offers these.
-  const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, project_ref: null } as never, () => new Set());
+  const project_ref = await testProjectReference(host, home)(PERSONAL_SPACE_PROJECT_ID);
+  const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never, () => new Set());
   const gateway = await (await assistant.actions!("prologue")).discover();
   assert.ok(gateway.length > 0);
   assert.equal(gateway.some(view => view.provider.provider_id === MEMORY_PROVIDER_ID), false);

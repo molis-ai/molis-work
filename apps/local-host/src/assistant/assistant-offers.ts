@@ -1,3 +1,4 @@
+import { workPartition } from "./assistant-service-shared.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { exactBoundActionView, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -224,7 +225,7 @@ export class AssistantOffers {
       let checked: ActionView | undefined;
       if (card.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID) {
         const assertCurrent = () => {
-          assertPersonDecisionProject(work.project_ref?.project_id ?? null, decision);
+          assertPersonDecisionProject(workPartition(work), decision);
           const live = this.ports.store.get(this.ports.actorId, workId);
           if (live.archived || live.executor.kind !== "assistant") throw this.ports.fail("assistant.scope", "建议所在的工作已经关闭");
           if (this.ports.store.cards(workId, AUTOMATION_ADOPTION_PROVIDER_ID)[0]?.card_id !== cardId) {
@@ -338,7 +339,7 @@ export class AssistantOffers {
   /** What the shared card rules read for a work's cards: its objects, the person's clock and zone, and the Assistant's own refusals. */
   private rules(work: StoredWork): Omit<ActionCardPorts<StoredCard>, "authority"> {
     return { store: this.store, readSubject: subject => this.ports.readSubject(work, subject), now: () => this.ports.now(),
-      ...(work.project_ref ? { projectId: work.project_ref.project_id } : {}),
+      projectId: workPartition(work),
       ...(this.ports.timeZone ? { timeZone: this.ports.timeZone } : {}), refuse: (reason, message) => this.ports.fail(REFUSALS[reason], message) };
   }
 }

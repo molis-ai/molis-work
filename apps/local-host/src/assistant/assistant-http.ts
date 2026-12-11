@@ -342,14 +342,15 @@ const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: 
 const scoped = (entry: AssistantPageEntry) => entry.ports.projectRef ? { project_ref: entry.ports.projectRef } : {};
 const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext): AssistantPersonDecision => {
   const control = assistantPermissionCaller(caller, entry.page);
-  return { project_id: entry.ports.projectRef?.project_id ?? null, signal: caller.signal,
+  // The click speaks for its own page. The adoption checks this partition against the stored work before any effect.
+  return { project_id: entry.ports.projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID, signal: caller.signal,
     entry: entry.page ? undefined : caller.user_action, assertCurrent: control.assertCurrent,
     beforeEffect: async () => { await control.beforeEffect(); } };
 };
 const panel = <const S extends ActionSchema, Output>(name: string, effect: EffectClass, title: string, input_schema: S,
   handle: (entry: AssistantPageEntry, input: InferActionInput<S>, caller: ActionExecutionContext) => Output | Promise<Output>, metered = false, draft?: true) =>
   door.define({ capability_id: `assistant.panel.${name}`, title, description: `助理面板：${title}。`, scope: "home", effect, input_schema, ...(metered ? { metered } : {}), ...(draft ? { draft } : {}) },
-    async (entry, input, caller) => { const output = await handle(entry, input, caller); recordAssistantWorkStep(entry.ports.homeDirectory, entry.ports.projectRef?.project_id ?? null, name, input, output); return output; });
+    async (entry, input, caller) => { const output = await handle(entry, input, caller); recordAssistantWorkStep(entry.ports.homeDirectory, of(entry).store, name, input, output); return output; });
 const of = (entry: AssistantPageEntry) => assistantServiceFor(entry.ports);
 
 /** The Assistant panel's writes (CALL-CHAINS §10.1.1): each the same call of its owner the route made before, now an action only this panel's door reaches. */

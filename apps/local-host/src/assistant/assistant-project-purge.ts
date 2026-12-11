@@ -9,7 +9,7 @@ import { forgetOwnedAttachments } from "../material-attachments.js";
 import { ASSISTANT_ATTACHMENT_OWNER } from "./assistant-attachments.js";
 import { assistantReceiptPrefix } from "./assistant-setting-records.js";
 import { AssistantRelations, identity } from "./assistant-relations.js";
-import { ASSISTANT_HOME_TABLES, type StoredWork } from "./assistant-store.js";
+import { ASSISTANT_HOME_TABLES, readStoredWork } from "./assistant-store.js";
 import { workConnectionsKey } from "./assistant-work-connections.js";
 
 /** What only a running Assistant can do for a work that is going away. */
@@ -45,7 +45,7 @@ export async function purgeAssistantProject(home: string, projectId: string, liv
   try {
     db.exec("PRAGMA busy_timeout = 5000;");
     const works = (db.prepare("SELECT body FROM assistant_works WHERE json_extract(body, '$.project_ref.project_id') = ? OR json_extract(body, '$.scope.project_id') = ?")
-      .all(projectId, projectId) as Array<{ body: string }>).map(row => JSON.parse(row.body) as StoredWork);
+      .all(projectId, projectId) as Array<{ body: string }>).map(row => readStoredWork(row.body));
     if (works.length && !live) throw new ProjectDeletedDeferred("助理需要结束原工作及其权限，运行中的 Molis Work 会接着清理", true);
     for (const work of works) {
       await live!.stop(work.work_id);

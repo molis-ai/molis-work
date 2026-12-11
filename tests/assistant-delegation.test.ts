@@ -51,7 +51,7 @@ test("P1FX3-02 stopping the parent as the child settles still withdraws that chi
   const service = new AssistantService(store, { personalSpace, host: async () => host, pages: async () => [],
     authority: async () => assert.fail("unexpected dispatch"), projectTitle: async () => "" }, "person");
   t.after(() => { service.continuations.close(); db.close(); });
-  const base = { actor_id: "person", scope: { kind: "personal" as const }, origin: null };
+  const base = { actor_id: "person", scope: { kind: "personal" as const }, project_ref: personalPartition, origin: null };
   const work = store.create({ ...base, title: "Parent" });
   const parent = store.update("person", work.work_id, null, { session_id: "parent-session", taskboard_id: "board" });
   const child = store.create({ ...base, title: "Child", delegated_by: { taskboard_id: "board", node_id: "child", title: "Parent", acceptance: "Draft" } });
@@ -870,7 +870,7 @@ test("SAI-05/08: an admitted stop fences new input; its replay cannot stop a new
     assert.equal((await f.adapter.read(now.run)).phase, "running");
     assert.equal(f.store.get("web-user", child.work_id).continuation_hold, undefined);
     assert.equal((await f.service.checkSubtaskRequest(child.work_id, "sai-stale-stop")).state, "applied");
-    for (let i = 0; i < 501; i++) f.store.create({ actor_id: "web-user", title: `Later ${i}`, scope: { kind: "personal" }, origin: null });
+    for (let i = 0; i < 501; i++) f.store.create({ actor_id: "web-user", title: `Later ${i}`, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
     assert.equal((await f.service.readSubtask(child.work_id)).binding!.parent_work_id, parent.work.work_id, "original parent lookup is not a recent-Work window");
     await f.service.control(child.work_id, { kind: "stop", request_id: "sai-current-stop", subtask: now });
   } finally { first.resolve(); second.resolve(); release.resolve(); await f.close(); }

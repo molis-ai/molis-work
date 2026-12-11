@@ -7,7 +7,7 @@ import type { NativePluginJsonResult } from "../native-plugin-http.js";
 import type { AssistantHttpPorts } from "./assistant-http.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { ownerOf } from "./assistant-round-start.js";
-import { workPartition } from "./assistant-service-shared.js";
+import { workReference, workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore } from "./assistant-store.js";
 
 /** This settings entry uses the original work and live review. The browser never sends business parameters back as authority. */
@@ -39,11 +39,11 @@ export async function workPermissionHttp(workId: string, method: "GET" | "POST",
   const assertCurrent = () => {
     control.assertCurrent(); original?.assertPending();
   };
-  const project = work.project_ref;
-  const request: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project?.project_id ?? null,
-    user_action: entryUserAction("web", project?.project_id ?? "home", { id: randomUUID() }),
+  const project = workReference(work);
+  const request: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id,
+    user_action: entryUserAction("web", project.project_id, { id: randomUUID() }),
     permissions: [], validate_authority: control.beforeEffect, assert_authority_current: assertCurrent };
-  const client = bindActionClient(project ? ports.localHost.actionClient(project, false) : ports.localHost.homeActionClient(), () => request);
+  const client = bindActionClient(ports.localHost.actionClient(project, false), () => request);
   const proposal = { work_id: work.work_id, lifetime } satisfies Omit<AgentDelegationProposal, "choices">;
   if (method === "GET") {
     if (typeof selected === "string") {

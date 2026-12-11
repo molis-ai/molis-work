@@ -1,3 +1,4 @@
+import { workReference, workPartition } from "./assistant-service-shared.js";
 import { actionCancelledBeforeDispatch, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -73,7 +74,7 @@ export function assistantActionRows<View extends Omit<ActionView, "availability"
 
 export const assistantActionContext = (work: StoredWork, options: { call_id?: string; locale?: WebLocale; signal?: AbortSignal } = {}): ActionCallContext => ({
   actor_id: ASSISTANT_ACTOR, audit_actor_id: "assistant:" + work.work_id, call_id: options.call_id ?? newCallId(),
-  ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: work.project_ref?.project_id ?? null,
+  ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: workPartition(work),
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
   // The work speaks for itself in the platform's requirements and acceptance (S-acceptance-subject-owner, S-assistant-delivery-own-object).
   acting_for: (({ provider_id, subject }) => ({ provider_id, kind: subject.kind, id: subject.id }))(acceptanceSubjectOf(work)),
@@ -104,7 +105,7 @@ const invokeDirectly: ReturnType<typeof assistantWorkConnections> = (_action, _i
  * in the work's scope, minus actions explicitly denied in UPS or switched off for the Assistant (`P1-06`).
  */
 export function assistantRoundActions(
-  localHost: Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "homeActionClient" | "prepareActionReview">
+  localHost: Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "prepareActionReview">
     & { readonly permissions: { readonly service: Pick<UnifiedPermissionService, "check"> } | undefined }
     & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "connectorMcp">>,
   work: StoredWork,
@@ -134,7 +135,7 @@ export function assistantRoundActions(
   holdActionPolicy?: (key: string, automatic?: boolean) => () => void,
   accountChoice = invokeDirectly,
 ): AgentStartAuthority {
-  const reference = work.project_ref;
+  const reference = workReference(work);
   // This round's number: the request that sent the message when there is one, else a new one. The tools run later, in the Runtime's loop,
   // outside any scope, so the number goes into every call's context.
   const callId = currentCallId() ?? newCallId();
@@ -194,7 +195,7 @@ export function assistantRoundActions(
     }
     return { caller: { ...assistantActionScope(caller, allowed), validate_authority: validateAuthority(caller, validate) }, metadata: found };
   };
-  const service = () => reference ? localHost.actionClient(reference) : localHost.homeActionClient();
+  const service = () => localHost.actionClient(reference);
   // What this round was last shown, with availability: a change runs directly only if its undo is available now.
   let discovered: readonly ActionView[] = [];
   const knownViews = new Map<string, ActionView>();
@@ -348,8 +349,7 @@ export function assistantRoundActions(
 
 /** Read the confirmed guidance of the work's partition, including the personal space. */
 export async function assistantProjectPrompts(localHost: Pick<MolisWorkLocalHost, "actionClient">, work: StoredWork): Promise<AgentPromptText[]> {
-  const reference = work.project_ref;
-  if (!reference) return [];
+  const reference = workReference(work);
   let view: ProjectGuidanceView;
   try { view = await readProjectGuidance(localHost.actionClient(reference), reference); }
   catch { return []; }

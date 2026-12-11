@@ -46,10 +46,10 @@ test("usage counts finished Assistant receipts by local end date and by delegati
   t.after(() => { service.continuations.close(); store.close(); });
   const parent = store.create({ actor_id: actor, title: "总稿", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const root = store.update(actor, parent.work_id, null, { taskboard_id: "graph", session_id: "parent" });
-  const part = store.create({ actor_id: actor, title: "核对", scope: root.scope, origin: null,
+  const part = store.create({ actor_id: actor, title: "核对", scope: root.scope, project_ref: root.project_ref, origin: null,
     delegated_by: { taskboard_id: "graph", node_id: "fact-check", title: root.title, acceptance: "核对出处" } });
   const child = store.update(actor, part.work_id, null, { session_id: "child", archived: true });
-  const other = store.create({ actor_id: actor, title: "另件", scope: root.scope, origin: null });
+  const other = store.create({ actor_id: actor, title: "另件", scope: root.scope, project_ref: root.project_ref, origin: null });
   store.update(actor, other.work_id, null, { session_id: "other" });
   const coverage = { input: "reported", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" } as const;
   const reported = { tokens: { input: 120, output: 0 }, coverage };

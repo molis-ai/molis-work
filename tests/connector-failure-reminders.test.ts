@@ -15,7 +15,7 @@ import { ASSISTANT_STORE_NAME, AssistantStore, assistantConnectionCheckers, conn
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { connectorControl } from "./fixtures/connector-control.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 
 // ASC-58 (specs/assistant-service-connections/spec.md §13.2 「反复失败合并提醒」): a connection's run of failures is kept on its last call,
 // and the person is told once per problem through the Assistant's notices, with the way to its settings; a short break, a rate limit, a
@@ -220,7 +220,7 @@ test("ASC-58 a record read the service refuses or cannot answer is counted, and 
   // its notice, and a piece of work waiting for the connection (`molis.connection-ready`) goes on.
   const assistant = openHomeSqliteDatabase(home.home, ASSISTANT_STORE_NAME), store = new AssistantStore(assistant);
   t.after(() => assistant.close());
-  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等连接修好", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等连接修好", scope: { kind: "personal" }, project_ref: await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID), origin: null });
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "asc58-wait" });
   const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID, install_id: "assistant", session_id: "asc58-wait" };
   const ready = assistantConnectionCheckers(home.home, home.host).find(checker => checker.id === "molis.connection-ready")!;

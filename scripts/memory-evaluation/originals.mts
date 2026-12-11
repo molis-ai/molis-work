@@ -59,8 +59,8 @@ export async function evaluationOriginals(home: string, ownerFor: () => MemorySo
         const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Evaluation source" });
         let workId: string | undefined;
         if (scene === "assistant") {
-          const work = store.create({ actor_id: owner.actor_id, title: "Evaluation source", scope: project ? { kind: "project", project_id: project } : { kind: "personal" },
-            ...(project ? { project_ref: { project_id: project, storage_key: `evaluation:${project}` } } : {}), origin: null });
+          const work = store.create({ actor_id: owner.actor_id, title: "Evaluation source", scope: { kind: "project", project_id: owner.project_id },
+            project_ref: { project_id: owner.project_id, storage_key: `evaluation:${owner.project_id}` }, origin: null });
           store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id }); workId = work.work_id;
         }
         const input_id = randomUUID(), occurred_at = now();

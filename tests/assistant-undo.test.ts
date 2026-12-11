@@ -291,7 +291,7 @@ test("F-host-subsystems-02 undo still persists undone after external commit even
     assert.ok(record);
     disconnectAfterCommit = true;
     await service.outcomes.undo(work.work_id, record.undo_id, {
-      project_id: null,
+      project_id: personalPartition.project_id,
       entry: undefined,
       signal: controller.signal,
       beforeEffect: async () => controller.signal.throwIfAborted(),

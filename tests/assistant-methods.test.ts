@@ -214,7 +214,7 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
     const setState = (state: "auto" | "manual") => h.client.invoke(person, ref(skillCatalogActions.setState),
       { install_id: offer.ref.install_id, skill_id: offer.ref.skill_id, scope: "project", state });
     await setState("auto");
-    const work = { work_id: "work-b1", session_id: null, project_ref: h.reference } as never;
+    const work = { work_id: "work-b1", scope: { kind: "project", project_id: h.reference.project_id }, session_id: null, project_ref: h.reference } as never;
     const readBody = async (named: readonly typeof offer.ref[], budgeted = true) => {
       const ports = await assistantRoundActions(h.host, work, () => new Set(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, named).actions?.("prologue");
       assert.ok(ports);

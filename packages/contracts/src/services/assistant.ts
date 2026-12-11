@@ -773,7 +773,7 @@ export interface AssistantDiagnostics {
 export interface AssistantRoundDiagnostics {
   work_id: string;
   work_title: string;
-  project_id: string | null;
+  project_id: string;
   session_id: string | null;
   run_id: string;
   started_at: string;

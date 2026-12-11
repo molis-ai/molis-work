@@ -57,7 +57,7 @@ function owners() {
 
 test("VUX-08 VUX-09 a plugin-carried work's 工作环境 is its session's directory, never a credential, and its tools are the session's MCP tools", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports, calls } = owners();
-  const work = store.create({ actor_id: "web-user", title: "改发布脚本", scope: { kind: "project", project_id: "p1" }, scope_title: "发布计划", origin: null,
+  const work = store.create({ actor_id: "web-user", title: "改发布脚本", scope: { kind: "project", project_id: "p1" }, scope_title: "发布计划", project_ref: { project_id: "p1", storage_key: ":memory:" }, origin: null,
     executor: { kind: "plugin", plugin_id: EXECUTOR, title: "样例 Agent", session_id: "s-1" } });
   const read = await assistantSurroundings(store, ports, "web-user")(work.work_id);
   // Since batch 109-2 the 工作环境 carries no repository summary: the Git facts are the Git plugin's, not the Assistant's to read.

@@ -22,11 +22,14 @@ test("OCL-03 OCL-11: an Assistant turn, its round and the person's later writes 
   const work = sent.work.work_id;
   await untilSetup(async () => (await home.web.get<AssistantWorkView>(`/api/assistant/works/${work}`)).work.state === "completed" || undefined, "Assistant completed");
   await home.web.post(`/api/assistant/works/${work}/draft`, { draft: "还没发出去的半句话" });
+  const other = await home.createProject("Another page");
+  await home.web.post(`/projects/${other.project_id}/api/assistant/works/${work}/rename`, { title: "新的工作名" });
   const layer = home.host.observation!.layer; layer.flush();
   const all = observed(layer, db => readRecords(db, { limit: 5000 }))!.value;
   const steps = all.filter(record => record.fact === "assistant.work");
   assert.deepEqual(steps.map(record => [record.stage, record.work.work_ref, record.actor.actor_id, record.project_id]),
-    [["send", work, steps[0]!.actor.actor_id, null], ["works.draft", work, steps[0]!.actor.actor_id, null]]);
+    [["send", work, steps[0]!.actor.actor_id, PERSONAL_SPACE_PROJECT_ID], ["works.draft", work, steps[0]!.actor.actor_id, PERSONAL_SPACE_PROJECT_ID],
+      ["works.rename", work, steps[0]!.actor.actor_id, PERSONAL_SPACE_PROJECT_ID]]);
   const send = steps[0]!, round = all.filter(record => record.fact.startsWith("agent.") && record.work.call_id === send.work.call_id);
   assert.ok(send.work.call_id && round.some(record => record.fact === "agent.run" && record.stage === "started"), "the round the turn started is in the same operation");
   assert.ok(round.every(record => record.project_id === PERSONAL_SPACE_PROJECT_ID), "all execution records belong to the personal partition");

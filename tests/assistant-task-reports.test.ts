@@ -159,7 +159,7 @@ test("PWA-156 the Assistant opens each report's conversation and starts its roun
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t2" }, title: "导出名单" }), end: "done" }] }, P), "reported");
     assert.deepEqual(intents, [{ byHost: true, report_only: true }, { byHost: true, report_only: true }], "as the Host, a round that only reports");
-    assert.deepEqual(store.list("user").map(work => [work.title, work.project_ref?.project_id]).sort(), [["导出名单", "p"], ["整理周报", "p"]], "each report its own conversation, kept in the project");
+    assert.deepEqual(store.list("user").map(work => [work.title, work.project_ref.project_id]).sort(), [["导出名单", "p"], ["整理周报", "p"]], "each report its own conversation, kept in the project");
   } finally { service.continuations.close(); db.close(); }
 });
 
@@ -314,7 +314,7 @@ test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot sta
     assert.equal(await rounds(new AssistantStore(db)).report(both, P), "none", "after a restart, the same ends are not told again");
     // Another project's end is told in a conversation of that project only.
     assert.equal(await reportRounds.report({ project_id: "q", tasks: [{ row: ended("c"), end: "done" }] }, Q), "reported");
-    assert.deepEqual(opened.map(work => work.project_ref?.project_id), ["p", "p", "q"]);
+    assert.deepEqual(opened.map(work => work.project_ref.project_id), ["p", "p", "q"]);
     assert.deepEqual(started.map(one => one.work), opened.map(work => work.work_id));
     assert.deepEqual(notices().map(([work]) => work), [opened[0]!.work_id, opened[0]!.work_id, opened[1]!.work_id, opened[2]!.work_id]);
   } finally { db.close(); }

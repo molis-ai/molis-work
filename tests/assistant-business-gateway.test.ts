@@ -1,4 +1,4 @@
-import { personalSpace } from "./fixtures/assistant-partition.js";
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
@@ -986,7 +986,7 @@ test("W2-18-JOB-04: a work that 500 newer works have passed still answers for th
     const ran = await f.service.offers.runCard(sent.work.work_id, withCard.cards[0]!.card_id, { revision: withCard.cards[0]!.revision });
     assert.equal(ran.status, "running");
     await until(() => jobs.looks() > 0, "the owner is asked");
-    for (let i = 0; i < 500; i++) f.store.create({ actor_id: "web-user", title: `后来的工作 ${i}`, scope: { kind: "personal" }, origin: null });
+    for (let i = 0; i < 500; i++) f.store.create({ actor_id: "web-user", title: `后来的工作 ${i}`, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
     assert.equal(f.store.list("web-user", { archived: "any", limit: 500 }).some(work => work.work_id === sent.work.work_id), false, "the work is not among the latest 500");
     state.value = "completed";
     const after = await until(async () => { const card = (await f.service.read(sent.work.work_id)).cards.find(one => one.card_id === ran.card_id)!; return card.status !== "running" ? card : undefined; }, "the card settles");
@@ -2049,7 +2049,7 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
     removed && action.capability_id.startsWith("goals.") ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已从这个项目移除" } : { available: true } });
   const project_ref = molisWorkHostProjectReference({ databasePath: join(home, "project.db"), projectId: "assistant-guided" });
   type StoredWork = ReturnType<AssistantStore["get"]>;
-  const work = { work_id: "work", project_ref } as StoredWork;
+  const work = { work_id: "work", scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as StoredWork;
   try {
     await ensureProjectRoot(host, project_ref);
     await startProjectPlugins(host, project_ref);
@@ -2068,7 +2068,7 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
     assert.deepEqual(settled.map(row => [row.capability_id, row.ok]), [["projects.guidance.read", true]]);
     const personal = molisWorkHostProjectReference({ databasePath: join(home, "personal.db"), projectId: PERSONAL_SPACE_PROJECT_ID });
     await ensureProjectRoot(host, personal);
-    const own = { ...work, project_ref: personal };
+    const own = { ...work, scope: { kind: "project" as const, project_id: personal.project_id }, project_ref: personal };
     assert.deepEqual(await assistantProjectPrompts(host, own), [], "personal space starts without the other partition's guidance");
     const personalGuidance = managementGoals(host.actionClient(personal, false), PERSONAL_SPACE_PROJECT_ID);
     await personalGuidance.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留个人草稿。", reason: "个人空间", confirmation_summary: "本人确认", idempotency_key: "personal-add" });

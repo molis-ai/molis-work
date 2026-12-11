@@ -1,4 +1,4 @@
-import { personalSpace } from "./fixtures/assistant-partition.js";
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -27,7 +27,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   const parent = store.create({ actor_id: "web-user", title: "Original parent", scope: { kind: "project", project_id: "p" }, origin: null,
     project_ref: { project_id: "p", storage_key: "memory:p" } });
   store.update("web-user", parent.work_id, null, { session_id: session.session_id });
-  for (let i = 0; i < 51; i++) store.create({ actor_id: "web-user", title: `Newer ${i}`, scope: { kind: "personal" }, origin: null });
+  for (let i = 0; i < 51; i++) store.create({ actor_id: "web-user", title: `Newer ${i}`, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   assert.equal(store.list("web-user").some(work => work.work_id === parent.work_id), false);
   const child: AgentSubagentView = { subagent_id: "child", parent_run: { session_id: session.session_id, run_id: "parent-run" },
     child_run: { session_id: "child-session", run_id: "child-run-2" }, role_id: "reader", execution: "read-only",

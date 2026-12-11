@@ -12,13 +12,14 @@ import { partitionDatabasePath, projectGuidanceReplica } from "@molis-ai/molis-w
 import { openShelfStore, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
 import { createAtomicFileDocument, ensureStorageSpace, openBaselineHomeSqlite, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
 import { openTestShelfFiles, testShelfRoot } from "./shelf-direct-actions.js";
 
 test("T2 revocation preserves only this member's pending words, resumes after interrupted Shelf transfer and removes the replica", async t => {
   const installation = realpathSync(mkdtempSync(join(tmpdir(), "team-revocation-")));
   t.after(() => rmSync(installation, {recursive: true, force: true}));
-  const issuer = "https://auth.example.test", userId = "alice", app = "work";
-  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, "team-7");
+  const issuer = "https://auth.example.test", userId = "alice", app = "work", teamId = "team-7";
+  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, teamId);
   const personalHome = join(installation, "spaces", personal.spaceId);
   const memberRoot = join(installation, "teams", personal.spaceId), teamHome = join(memberRoot, team.spaceId);
   ensureStorageSpace(personalHome, personal);
@@ -26,6 +27,15 @@ test("T2 revocation preserves only this member's pending words, resumes after in
   ensureStorageSpace(teamHome, team);
   const other = teamStorageSpace(issuer, app, "untouched");
   ensureStorageSpace(join(memberRoot, other.spaceId), other);
+  const unbindCatalogAuthority = bindTeamCatalogAuthority(teamHome, {
+    assertCurrent() {},
+    async readStatus() {
+      return { teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+        limitBytes: 0, usedBytes: 0, planCode: null, creditBalance: null,
+        abilities: { deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
+    },
+  });
+  t.after(unbindCatalogAuthority);
   const projects = await openMolisWorkProjectCatalog({homeDirectory: teamHome});
   let projectId: string;
   try {
@@ -36,7 +46,10 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     const createdElsewhere = await projects.createProject({display_name: "XYZ", actor_id: "other-member"});
     projectId = createdElsewhere.project_id;
     await projects.commit(() => projects.renameProject(projectId, "+X!YZ?", LOCAL_PERSON_ACTOR_ID, "XYZ", {...author, project_id: projectId}));
-  } finally { projects.close(); }
+  } finally {
+    projects.close();
+    unbindCatalogAuthority();
+  }
   const db = openBaselineHomeSqlite(teamHome, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
   try {
     const assistant = new AssistantStore(db);

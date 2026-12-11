@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -151,14 +152,14 @@ test("PWA-155 PWA-157 the Assistant tells the person once and starts one round t
 test("PWA-156 the Assistant opens each report's conversation and starts its round as the Host, with a round that only reports", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }) }) };
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
   const intents: unknown[] = [];
   service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => { intents.push(args[9]); roundIn(store, args[0], args[1]); return {} as never; };
   try {
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row({ subject: { kind: "demo_task", id: "t2" }, title: "导出名单" }), end: "done" }] }, P), "reported");
     assert.deepEqual(intents, [{ byHost: true, report_only: true }, { byHost: true, report_only: true }], "as the Host, a round that only reports");
-    assert.deepEqual(store.list("user").map(work => [work.title, work.project_ref?.project_id]).sort(), [["导出名单", "p"], ["整理周报", "p"]], "each report its own conversation, kept in the project");
+    assert.deepEqual(store.list("user").map(work => [work.title, work.project_ref.project_id]).sort(), [["导出名单", "p"], ["整理周报", "p"]], "each report its own conversation, kept in the project");
   } finally { service.continuations.close(); db.close(); }
 });
 
@@ -180,7 +181,7 @@ test("RRC-01 the report's round, started the real way (the service's own report,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "user");
   try {
     assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: row(), end: "done" }] }, P), "reported");
@@ -208,7 +209,7 @@ test("RRC-01 RRC-02 rounds that only report neither use up nor start again what 
   assert.equal(stored("report-2")?.report_only, true);
   let view: unknown;
   const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }), collaboration: { read: async () => [view] } }) };
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
   let runs = 0;
   service.dispatcher.dispatch = async (...args: Parameters<typeof service.dispatcher.dispatch>) => {
     const [on, text, , , , writtenBy] = args, runId = `run-${++runs}`;
@@ -313,7 +314,7 @@ test("WRB-01 WRB-03 WRB-04 one round lists every result, a round that cannot sta
     assert.equal(await rounds(new AssistantStore(db)).report(both, P), "none", "after a restart, the same ends are not told again");
     // Another project's end is told in a conversation of that project only.
     assert.equal(await reportRounds.report({ project_id: "q", tasks: [{ row: ended("c"), end: "done" }] }, Q), "reported");
-    assert.deepEqual(opened.map(work => work.project_ref?.project_id), ["p", "p", "q"]);
+    assert.deepEqual(opened.map(work => work.project_ref.project_id), ["p", "p", "q"]);
     assert.deepEqual(started.map(one => one.work), opened.map(work => work.work_id));
     assert.deepEqual(notices().map(([work]) => work), [opened[0]!.work_id, opened[0]!.work_id, opened[1]!.work_id, opened[2]!.work_id]);
   } finally { db.close(); }
@@ -374,6 +375,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
     }),
   };
   const service = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home"],
     host: async () => host as never,
     authority: async () => { throw new Error("not reached"); },
@@ -510,6 +512,7 @@ test("WRB-06 transient failures retry via pending, batches stay bounded, permane
     // 3. executorDispatch explicitly rejects report_only rounds.
     const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }) }) };
     const service = new AssistantService(store, {
+      personalSpace,
       pages: async () => ["home"],
       host: async () => host as never,
       authority: async () => { throw new Error("not reached"); },
@@ -655,7 +658,7 @@ test("WRB-08 a report that cannot start leaves its conversation as it was and th
 
 test("WRB-08 a report's round starts only in a conversation opened for it with no round yet: one someone has spoken in since is refused before anything is asked", async () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("asked the Host"); }, authority: async () => { throw new Error("asked the Host"); } }, "user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("asked the Host"); }, authority: async () => { throw new Error("asked the Host"); } }, "user");
   const report = (work: StoredWork) => service.dispatcher.dispatch(work, "report", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true });
   try {
     const spoken = store.update("user", (await opener(store)(P, "整理周报")).work_id, null, { session_id: "s-person" });

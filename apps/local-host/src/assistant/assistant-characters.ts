@@ -64,7 +64,7 @@ export function catalogChoice(catalog: CharacterRoleCatalog, ref: AssistantChara
     ...entry.availability } : null;
 }
 
-/** The roles a round may hand a part to: those the person can choose here now (members in a project, originals in personal work). */
+/** The roles a round may hand a part to: those the person can choose here now (members available in the work's partition). */
 export function choosableRoles(catalog: CharacterRoleCatalog): AssistantCharacter[] {
   return catalog.in_project
     ? catalog.members.filter(item => item.availability.available).map(item => ({ ref: { kind: "project", member_id: item.role.current.member_id }, title: item.title, character_id: item.role.current.original.character_id }))

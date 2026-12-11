@@ -3,7 +3,6 @@ import { shippedParts } from "./plugin-registry.js";
 import { AGENT_AUTHORIZATIONS_PROVIDER_ID, AUTHORIZATION_OWNERS, agentAuthorizationActions, type AuthorizationChange, type AuthorizationDetail,
   type AuthorizationEntry, type AuthorizationFilter, type AuthorizationKey, type AuthorizationList, type AuthorizationOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -128,7 +127,7 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
   const agents = () => agentHost ??= ports.agents();
   let recentUses: Promise<ReadonlyMap<string, string>> | undefined;
   const uses = () => recentUses ??= agents().then(async host => {
-    if (filter.project_id !== undefined) await host.reviews.refresh(filter.project_id ?? ASSISTANT_PERSONAL_OWNER).catch(() => undefined);
+    if (filter.project_id) await host.reviews.refresh(filter.project_id).catch(() => undefined);
     return host.reviews.recentAuthorizationUses();
   });
   let resolvedNames: ReturnType<typeof resolveAuthorizationNames> | undefined;
@@ -196,7 +195,7 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       if (!store) throw new ActionError("actions.service_unavailable", "工作权限暂时无法读取");
       return readWorkAuthorization(store, ports.host, ports.assistant(), key.id, caller, id => canManage(ports, id),
         async id => {
-          await host.reviews.refresh(id ?? ASSISTANT_PERSONAL_OWNER).catch(() => undefined);
+          if (id) await host.reviews.refresh(id).catch(() => undefined);
           return host.reviews.recentAuthorizationUses();
         }, change?.owner === key.owner ? change : undefined, id => resolveAuthorizationNames(ports, id));
     }

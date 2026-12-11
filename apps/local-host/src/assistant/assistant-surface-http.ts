@@ -17,7 +17,7 @@ const changed = () => new ActionError("actions.provider_changed", "对话引用�
 function conversationSource(store: AssistantStore, workId: string, projectId: string) {
   const workHere = () => {
     const work = store.get(LOCAL_PERSON_ACTOR_ID, workId);
-    if (work.scope.kind !== "project" || work.scope.project_id !== projectId)
+    if (work.scope.project_id !== projectId)
       throw new ActionError("actions.scope_mismatch", "在工作所属项目打开它的对象");
     return work;
   };

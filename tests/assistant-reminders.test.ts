@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -21,7 +22,7 @@ const reminder = (over: Partial<PartitionReminder>): PartitionReminder => ({ par
 test("a rule holds notices by its kind: one with no words is named by kind, and words that read like a kind are only words", () => {
   const clock = new Date("2026-09-29T09:04:00Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
   assert.equal(service.followUps.tellReminder(reminder({})), true);
   const held = (surface: string) => { const one = service.notices.notices(surface)[0]!.held; return one && { kind: one.kind, label: one.label }; };
@@ -41,7 +42,7 @@ test("a rule holds notices by its kind: one with no words is named by kind, and 
 test("a reminder that fell due in a partition is told once, where to open it, under the person's rules; one reached late says so", async () => {
   const clock = new Date("2026-09-29T09:04:00Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
   assert.equal(service.followUps.tellReminder(reminder({})), true);
   let notices = service.notices.notices("pages");
@@ -89,7 +90,7 @@ test("a reminder that fell due in a partition is told once, where to open it, un
 test("a reminder title is kept whole in the notice text and the open target, however long", () => {
   const clock = new Date("2026-09-29T09:04:00Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
   const title = `${"给王总回电话😀".repeat(200)}结束`;
   assert.equal(service.followUps.tellReminder(reminder({ entry_key: "task:long", title, open: { surface: "todo", id: "long" } })), true);

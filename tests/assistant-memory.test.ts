@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -8,13 +9,13 @@ import { LocalHost, MolisWorkLocalHost, AssistantService, installHostUiText } fr
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_STORE_NAME, homeAgentDefinitions, memoryRuntimePolicy, memorySources } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import type { AgentMemoryExecutionControl, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MemoryService, recallKeywords, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
 import { answeringEndingReviews, endingReviewAnswer } from "./fixtures/ending-review.js";
@@ -112,14 +113,14 @@ function platformMemory(host: AgentHost, home: string, t: { after(fn: () => void
   const store = new AssistantStore(db);
   const localHost = new MolisWorkLocalHost({ completeText: null });
   const registered = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost: host, ready: async () => {}, executes: () => true,
-    projectExists: async projectId => projectId === "project-a" || projectId === "project-b",
+    projectExists: async projectId => projectId === "personal" || projectId === "project-a" || projectId === "project-b",
     projectTitle: async id => id === "project-a" ? "项目甲" : "项目乙" });
   t.after(async () => { registered.close(); db.close(); await localHost.close(); storageOwner.release(); });
   const memory = registered.service, policy = registered.policy;
   const memoryPolicy = { ...memoryRuntimePolicy(() => policy), sources: memorySources(home, () => ({
     adapter: host.adapter("prologue"), policy, sourceAllowed: (actor, scope, owner, refs) => memory.sourceAllowed(actor, scope, owner, refs),
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID
-      && ["project-a", "project-b", ASSISTANT_PERSONAL_OWNER].includes(owner.project_id)
+      && ["project-a", "project-b", PERSONAL_SPACE_PROJECT_ID].includes(owner.project_id)
       && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
   })), promotion: memory.promotion };
   const memoryForCall = (...execution: [] | [AgentMemoryExecutionControl, NonNullable<MemoryServicePorts["bindChangeTarget"]>, ActionCallContext?]) => execution.length ? registered.withExecution(...execution) : memory;
@@ -164,7 +165,7 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async id => id === "project-a" ? "项目甲" : "项目乙", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
@@ -253,11 +254,12 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     await memory.undo({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true }, forgot.change_id);
     assert.deepEqual((await service.memory.memories("project-a")).map(item => item.disabled), [false, false]);
 
-    // A personal work has no project to keep things for.
-    script.push(() => reply({ name: "remember", input: { text: "x", scope: "project", said: "记住 x" } }), () => reply(undefined, "这是个人工作，只能记为个人偏好。"));
+    // The personal space keeps its own layer, as a project does (110-1e, user 12-10): kept there, not as the person's own.
+    script.push(() => reply({ name: "remember", input: { text: "记住 x", scope: "project", said: "记住 x" } }), () => reply(undefined, "记下了，只在个人空间里用。"));
     const personal = await round("记住 x", null, "req-memory-007");
-    const refused = (await service.read(personal.work.work_id)).rounds[0]!.activity.find(item => item.verb === "memory-keep");
-    assert.equal(refused?.state, "failed");
+    const keptHere = (await service.read(personal.work.work_id)).rounds[0]!.activity.find(item => item.verb === "memory-keep");
+    assert.equal(keptHere?.state, "completed");
+    assert.deepEqual((await service.memory.memories(PERSONAL_SPACE_PROJECT_ID)).filter(item => item.scope === "project").map(item => [item.text, item.project_id]), [["记住 x", PERSONAL_SPACE_PROJECT_ID]]);
     assert.equal((await service.memory.memories(null)).length, 1);
 
     // D-61 / D18: a structured write-claim signal (written tool-call syntax with no real remember call) triggers ending review once; the round then really keeps it.
@@ -310,7 +312,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
@@ -386,7 +388,7 @@ test("memory switches hold the same when a Character carries the round; turning 
     project_id: "project-a", owner_actor_id: LOCAL_PERSON_ACTOR_ID, saved_at: "2026-09-28T00:00:00.000Z" };
   const catalog = { in_project: true, originals: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" },
     members: [{ title: editor.title, availability: { available: true }, role: { current: editor.ref } }] };
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task), resolveCharacter: () => structuredClone(editor) as never, readCharacter: () => structuredClone(editor) as never }),
     characters: async () => structuredClone(catalog) as never,
@@ -444,7 +446,7 @@ test("a claim of keeping made before the call that then failed is held at the en
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-memory-said-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const requests: any[] = [];
-  // One model message that says it kept something, then asks to keep it where this work cannot (a personal work has no project).
+  // One model message that says it kept something, then asks to keep it where this work cannot (no Character took this round).
   const saidThenCalled = (): Response => {
     const events: string[] = [];
     const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -453,7 +455,7 @@ test("a claim of keeping made before the call that then failed is held at the en
     emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: "记下了：以后周报都用表格。" } });
     emit("content_block_stop", { index: 0 });
     emit("content_block_start", { index: 1, content_block: { type: "tool_use", id: "call-said", name: "remember", input: {} } });
-    emit("content_block_delta", { index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify({ text: "周报用表格", scope: "project", said: "以后周报都用表格" }) } });
+    emit("content_block_delta", { index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify({ text: "周报用表格", scope: "character", said: "以后周报都用表格" }) } });
     emit("content_block_stop", { index: 1 });
     emit("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } });
     emit("message_stop", {});
@@ -463,7 +465,7 @@ test("a claim of keeping made before the call that then failed is held at the en
     saidThenCalled,
     // The failure comes back; the model moves on without taking the claim back.
     () => reply(undefined, "好的。"),
-    body => { assert.match(JSON.stringify(body.messages), /no remember call succeeded/); return reply(undefined, "刚才没有记下：这是个人工作，只能记为个人偏好。"); },
+    body => { assert.match(JSON.stringify(body.messages), /no remember call succeeded/); return reply(undefined, "刚才没有记下：这一轮不是由角色承担的，不能记为角色记忆。"); },
   ];
   let reviewed = "";
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -480,7 +482,7 @@ test("a claim of keeping made before the call that then failed is held at the en
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   // Memory is the platform memory service, as in the tests above: the remember tool goes through its write gate.
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
@@ -515,7 +517,7 @@ test("a round with no configured model never prepares memory or sends a model re
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
@@ -556,7 +558,7 @@ test("remember takes 'you said' only from the person's own messages in this work
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: originalModel.base + "/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   try {
     const work = await originalWork(memory, adapter, store, "整理周报", "以后周报都先写风险，别放最后");
@@ -612,7 +614,7 @@ test("remember records 'you said' only for the whole of a message: a fragment, a
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: originalModel.base + "/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   const start = (title: string, said: string) => originalWork(memory, adapter, store, title, said);
   try {
@@ -644,7 +646,7 @@ test("remember checks all of the text against the person's message, however long
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: originalModel.base + "/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   const start = (title: string, said: string) => originalWork(memory, adapter, store, title, said);
   try {
@@ -692,7 +694,7 @@ test("remember judges the text against the messages the Host saved, not against 
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: originalModel.base + "/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   const start = (title: string, said: string) => originalWork(memory, adapter, store, title, said);
   try {
@@ -739,7 +741,7 @@ test("remember cannot turn a memory the gate kept itself into the person's words
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: originalModel.base + "/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   const start = (title: string, said: string) => originalWork(memory, adapter, store, title, said);
   try {
@@ -789,7 +791,7 @@ test("a delegated sub-task is given neither remember, forget nor erase, and a ro
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     // As the Host composes it (assistant-http): a round the Host started itself is given no erase.
     authority: async (work, origin) => { origins.push(origin);
       return { ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, service.memory.memoryTools(work, origin?.source === "host")),
@@ -830,7 +832,7 @@ test("a timed round is written by the Host: it is marked, it is not among the pe
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
@@ -885,7 +887,7 @@ test("G13: a supplement the person types while a round runs is theirs: remember 
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
@@ -923,7 +925,7 @@ test("MEM-WITHDRAWN-01/02: a withdrawn supplement is neither remembered as said 
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
@@ -959,7 +961,7 @@ test("remember keeps what the person wrote and nothing the model changed: a supe
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: originalModel.base + "/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   const start = (title: string, said: string) => originalWork(memory, adapter, store, title, said);
   const entries = async () => (await memory.list(person)).items;
@@ -1019,7 +1021,7 @@ test("a full round: the model asks to remember a text with a superscript where t
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
@@ -1062,7 +1064,7 @@ test("words the page writes itself (a canned note, a request a plugin sends for 
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
@@ -1127,7 +1129,7 @@ test("MEM-20 remember keeps an end the person named and turning formation off st
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: originalModel.base + "/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => ({}) as never, projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   try {
     const work = await originalWork(memory, adapter, store, "本周安排", "这周的周报都抄送老王");
@@ -1171,7 +1173,7 @@ test("a weekly report the person asked to have drafted is the reply's content: i
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async () => "项目", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources }, LOCAL_PERSON_ACTOR_ID);

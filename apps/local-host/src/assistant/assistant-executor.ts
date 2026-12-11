@@ -17,7 +17,7 @@ export interface PersonActions {
 
 /** An authenticated click in the workbench, held only while that request still counts. */
 export interface AssistantPersonDecision {
-  readonly project_id: string | null;
+  readonly project_id: string;
   readonly entry: ActionUserAction | undefined;
   readonly signal: AbortSignal | undefined;
   readonly receipt?: { record(adoptionId: string): void; clear(adoptionId: string): void };

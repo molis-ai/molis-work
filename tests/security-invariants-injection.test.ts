@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 // Security invariant S-13 (docs/system/SECURITY-INVARIANTS.md): text that comes from outside the person's own words (a remembered
 // memory, the page the person is on, an object's title or selection, a Feed, Jelly or Cognia material, a material imported in project
 // onboarding or handed to Todo's organizer, a file the platform's materials service reads for a Runtime plugin) reaches the model as DATA. It is never placed in the system prompt or the tool definitions, never mistaken for the person's message, and is
@@ -113,7 +114,7 @@ test("S-13 memory, page context and Feed, Jelly and Cognia materials reach the m
     forgettingPhase: () => memory.forgettingPhase(),
     prefsFor: (scope, id) => memory.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, id),
     owners: id => ledger.owners(id), candidateOwners: id => ledger.candidateOwners(id),
-    projectExists: async () => false, deletingProject: () => undefined };
+    projectExists: async id => id === personalPartition.project_id, deletingProject: () => undefined };
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     memory: { ...memoryRuntimePolicy(() => owner), promotion: { policy: "memory.write-gate", version: 1,
       decide: (caller, request) => memory.promotion.decide(caller, request) } },
@@ -124,7 +125,7 @@ test("S-13 memory, page context and Feed, Jelly and Cognia materials reach the m
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   t.after(() => local.close());
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)), memory: (task: string) => service.memory.memoryForRound(work, task) }),
     projectTitle: async id => id, timeZone: "Asia/Shanghai", memory: () => memory, learnFromRound: () => undefined }, LOCAL_PERSON_ACTOR_ID);
 

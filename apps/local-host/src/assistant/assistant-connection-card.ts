@@ -7,6 +7,7 @@ import { listConnectorSettingsCards } from "../connectors/directory.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import { assistantErrors } from "./assistant-errors.js";
+import { workReference } from "./assistant-service-shared.js";
 import type { StoredWork } from "./assistant-store.js";
 
 type Say = (text: string, values?: Record<string, string | number>) => string;
@@ -25,9 +26,9 @@ export type AssistantConnectionCardView = { state: "link" }
 export async function assistantConnectionCard(host: MolisWorkLocalHost, home: string, work: StoredWork, card: AssistantCard, step: "read" | "cancel", say: Say): Promise<AssistantConnectionCardView> {
   const id = card.status === "done" ? card.presentation?.pending_connection?.authorization_id : undefined;
   if (!id) throw assistantErrors.not_found("这张卡没有待完成的接入");
-  const reference = work.project_ref;
+  const reference = workReference(work);
   const caller = { ...await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS), ...(work.session_id ? { runtime_session_id: work.session_id } : {}) };
-  const client = reference ? host.actionClient(reference) : host.homeActionClient();
+  const client = host.actionClient(reference);
   const call = async (definition: ActionDefinition) => await client.invoke(caller, { capability_id: definition.capability_id, provider_id: "system.connectors" }, { authorization_id: id }) as { status: string; setup?: Setup };
   let status: Awaited<ReturnType<typeof call>>;
   // Cancelling someone else's request is refused as it is (the caller hears why); reading one only falls back to the link.

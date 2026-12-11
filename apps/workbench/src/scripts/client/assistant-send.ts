@@ -105,13 +105,14 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
       const target = receipts.target();
       if (target) body.target = target;
       if (target !== "answer" && extra.delivery && extra.delivery !== "next-boundary") body.delivery = extra.delivery;
-    } else if (nextExec !== "assistant") {
-      body.executor = { kind: "plugin", plugin_id: nextExec };
-      const session = executorSession(nextExec);
-      if (session) body.executor_session_id = session; else if (nextMode) body.mode = nextMode;
     } else {
-      body.scope = nextScope === "project" && project ? { kind: "project", project_id: project.id } : { kind: "personal" };
-      if (body.scope.kind === "project" && activeWorkItem()) body.work_item_id = activeWorkItem().id;
+      body.scope = { kind: "project", project_id: selectedPartition() };
+      if (body.scope.project_id === project?.id && activeWorkItem()) body.work_item_id = activeWorkItem().id;
+      if (nextExec !== "assistant") {
+        body.executor = { kind: "plugin", plugin_id: nextExec };
+        const session = executorSession(nextExec);
+        if (session) body.executor_session_id = session; else if (nextMode) body.mode = nextMode;
+      }
     }
     const delegated = !body.work_id && body.materials.find(material => delegatedMaterials.has(material));
     if (delegated) body.origin_material_id = delegated.material_id;

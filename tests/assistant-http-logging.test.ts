@@ -1,3 +1,5 @@
+import { personalPartition } from "./fixtures/assistant-partition.js";
+import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -6,8 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import {
   assistantServiceFor, captureHostLog, closeAssistantService, ensureSystemAgentService, QUESTION_CARD_TYPES, MolisWorkLocalHost,
@@ -46,7 +48,7 @@ async function fixture(t: TestContext) {
     await local.close();
     await rm(home, { recursive: true, force: true });
   });
-  const ports: AssistantHttpPorts = { localHost: local, homeDirectory: home, agentHost: agents.agentHost,
+  const ports: AssistantHttpPorts = { localHost: local, homeDirectory: home, projectReference: testProjectReference(local, home), agentHost: agents.agentHost,
     agentReady: async () => {}, projectTitle: async () => null, pages: async () => [] };
   return { home, local, agents, ports, entries, warnings };
 }
@@ -100,9 +102,9 @@ test("RAC-116: learning enqueue refusal stays observable and private while the c
     const { service, store } = assistantServiceFor(f.ports);
     const round = async (text: string) => {
       modelGate = new Promise<void>(resolve => { finishModel = resolve; });
-      const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
+      const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
       const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: text });
-      const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: text, scope: { kind: "personal" }, origin: null });
+      const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: text, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
       store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
       // MEM-35: a prepared task is not evidence of authorship; the real Runtime owns the person's original.
       const original = { input_id: randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
@@ -206,9 +208,9 @@ async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFi
   adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "system.assistant-catch-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "question-sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), questionTypes: QUESTION_CARD_TYPES,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   f.agents.agentHost.register(adapter);
-  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
+  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "assistant", title: PRIVATE_TEXT });
-  const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: { kind: "personal" }, origin: null });
+  const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   f.store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
   const run = await adapter.start({ ...owner, session, task: PRIVATE_TEXT, workspace: "business", role_id: "assistant",
     role: { role_id: "assistant", workspace: "business", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
@@ -225,7 +227,7 @@ test("RAC-116-01: a settlement storage failure keeps the real HTTP notice and lo
   const f = await httpFixture(t);
   try {
     const empty = await f.request("/api/assistant/notices"); assert.equal(empty.status, 200); assert.deepEqual((await empty.json()).notices, []);
-    const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: { kind: "personal" }, origin: null });
+    const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
     await f.service.list();
     const notice = f.store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { work_id: work.work_id, work_title: PRIVATE_TEXT, kind: "completed", text: { original: PRIVATE_TEXT } }, "catch-notice");
     assert.ok(notice);

@@ -5,8 +5,8 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, characterOwner, defaultPrefs } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
@@ -27,7 +27,7 @@ async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller,
   initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
-  const projects = new Set(["a", "b"]);
+  const projects = new Set(["personal", "a", "b"]);
   let alive = true, registered = true, projectCheck: ((id: string) => Promise<boolean>) | undefined;
   let service!: MemoryService;
   const owner: MemoryRuntimePolicyOwner = { alive: () => alive,
@@ -320,14 +320,14 @@ test("an app or session scope cannot reuse a recorded character owner", async t 
 
 test("Assistant session owners restore their actual personal/project scope without a private plugin namespace", async t => {
   const f = await fixture(t);
-  for (const project_id of [ASSISTANT_PERSONAL_OWNER, "a"]) {
+  for (const project_id of [PERSONAL_SPACE_PROJECT_ID, "a"]) {
     const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, workspace: "none", role_id: "assistant", title: "Assist" });
     const view = await f.adapter.readSession(session), caller = await f.options.callerForSession(view.owner, session.session_id);
     assert.equal(caller?.consumer, "assistant"); assert.equal(caller?.current_scene, "assistant"); assert.equal(caller?.plugin_id, undefined);
-    assert.equal(caller?.project_id, project_id === ASSISTANT_PERSONAL_OWNER ? null : "a");
+    assert.equal(caller?.project_id, project_id);
     assert.equal(await f.options.callerForSession({ ...view.owner, install_id: "other-install" }, session.session_id), undefined);
   }
-  f.closeOwner(); assert.equal(await f.options.callerForSession({ actor_id: person.actor_id, project_id: ASSISTANT_PERSONAL_OWNER,
+  f.closeOwner(); assert.equal(await f.options.callerForSession({ actor_id: person.actor_id, project_id: PERSONAL_SPACE_PROJECT_ID,
     plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, "session"), undefined);
 });
 

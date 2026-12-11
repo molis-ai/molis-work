@@ -22,13 +22,8 @@ import type { MemoryChange } from "./memory.js";
 /** The identity the Assistant's sessions are owned by. It is a system module, not an installed Plugin. */
 export const ASSISTANT_PLUGIN_ID = "system.assistant";
 export const ASSISTANT_INSTALL_ID = "system";
-/**
- * Session owner for personal work. The Home is the person's own scope — the one the action service already calls
- * `home` — not a project made up to satisfy a project-shaped check.
- */
-export const ASSISTANT_PERSONAL_OWNER = "home";
 
-/** Where a work belongs. Switching pages never changes it; a new scope is a new work or an explicit handover. */
+/** Where to start a work. The personal choice selects the personal-space partition from any page. */
 export type AssistantScope =
   | { kind: "personal" }
   | { kind: "project"; project_id: string };
@@ -296,8 +291,8 @@ export interface AssistantWork {
   executor: AssistantExecutor;
   revision: number;
   title: string;
-  scope: AssistantScope;
-  /** How the person names the scope: their project's name, or absent for personal work. */
+  scope: Extract<AssistantScope, { kind: "project" }>;
+  /** Display name of the selected partition, when available. */
   scope_title?: string;
   /** Where the person started it. */
   origin: AssistantSurfaceRef | null;
@@ -421,7 +416,7 @@ export interface AssistantWorkObject {
  */
 export interface AssistantWorkSurroundings {
   environment: {
-    scope: { kind: "personal" } | { kind: "project"; project_id: string; title: string | null };
+    scope: { kind: "project"; project_id: string; title: string | null };
     /** For a work a plugin carries: its session's directory. */
     executor?: { workspace: { name: string; path: string } | null; problem?: string };
   };
@@ -778,7 +773,7 @@ export interface AssistantDiagnostics {
 export interface AssistantRoundDiagnostics {
   work_id: string;
   work_title: string;
-  project_id: string | null;
+  project_id: string;
   session_id: string | null;
   run_id: string;
   started_at: string;

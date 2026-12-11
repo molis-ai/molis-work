@@ -62,6 +62,7 @@ export interface RecordRow {
   readonly audience: string;
   readonly delegated_by: string | null;
   readonly entry: ObservationEntry;
+  /** The partition the record happened in (the personal space included); null = 不属于任何分区 (a Home-level event). */
   readonly project_id: string | null;
   readonly install_id: string | null;
   readonly occurred_at: string;

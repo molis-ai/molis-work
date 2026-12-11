@@ -1,3 +1,4 @@
+import { personalPartition } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -17,8 +18,8 @@ test("BL-assistant-usage-dst-midnight local midnight keeps the right offset on b
 test("rounds since a time are all the person's rounds started since then, however many, and only those", () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const since = "2026-11-13T00:00:00.000Z";
-  const mine = store.create({ actor_id: "web-user", title: "today", scope: { kind: "personal" }, origin: null });
-  const theirs = store.create({ actor_id: "someone-else", title: "theirs", scope: { kind: "personal" }, origin: null });
+  const mine = store.create({ actor_id: "web-user", title: "today", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const theirs = store.create({ actor_id: "someone-else", title: "theirs", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const today = Array.from({ length: 1200 }, (_, index) => `today-${index}`);
   today.forEach((run_id, index) => store.addRound(mine.work_id, { run_id, text: "go", materials: [], context: null,
     started_at: new Date(Date.parse(since) + index * 1000).toISOString() }));

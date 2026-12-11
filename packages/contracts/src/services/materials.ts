@@ -1,3 +1,4 @@
+import { defineErrorCodes, type ActionError } from "../platform/action-errors.js";
 import type { PluginManifest } from "../platform/plugin-manifest.js";
 import catalog from "./material-catalog.json" with { type: "json" };
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus } from "./conversation-attachments.js";
@@ -44,6 +45,35 @@ export type MaterialExtractor = (source: MaterialSource, options?: MaterialExtra
 
 /** Header naming the URL field of an authenticated workbench paste. It carries no caller identity. */
 export const MATERIAL_PASTED_FIELD_HEADER = "x-molis-work-pasted-field";
+
+
+/**
+ * The source reader's error codes, every one `material.source.<reason>`. The kind is the sort of failure; the Host's edges turn it into the
+ * status (plugin SDK `actionHttpStatus`). A source that cannot be read answered 422 before, which has no kind, so it is a request that
+ * cannot be done (400) unless the code says too large (413) or cancelled (499).
+ */
+export const materialSourceErrors = defineErrorCodes("material.source", {
+  cancelled: "cancelled",
+  dns_unavailable: "invalid",
+  domain_not_allowed: "forbidden",
+  interrupted: "invalid",
+  invalid_encoding: "invalid",
+  invalid_limit: "invalid",
+  invalid_url: "invalid",
+  private_address: "invalid",
+  redirect_invalid: "invalid",
+  redirect_limit: "invalid",
+  restricted: "invalid",
+  too_large: "too_large",
+  unavailable: "invalid",
+  unsupported: "invalid",
+  unsupported_encoding: "invalid",
+});
+/** Whether a failure is one of the source reader's (read by its code, not its class). */
+export function isMaterialSourceFailure(error: unknown): error is ActionError {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return typeof code === "string" && code.startsWith("material.source.");
+}
 
 /** A local proxy setting prevented dispatch. Readers can present the Host's remedy even across plugin boundaries. */
 export function isMaterialProxyConfigurationError(error: unknown): boolean {

@@ -201,7 +201,8 @@ export function createPrologueInference(runtime: Runtime,
     completeTextResult,
     async completeText(input) { return (await completeTextResult(input)).value; },
     generateImages: input => bounded(input, wait => execute(input, wait, async credentialRef => {
-      const receipt = await runtime.images.generate({ protocol: input.protocol, endpoint: input.endpoint, model: input.model,
+      // R8: Prologue names the Gemini image wire protocol "gemini". Only this SDK boundary uses its spelling.
+      const receipt = await runtime.images.generate({ protocol: input.protocol === "gemini-images" ? "gemini" : input.protocol, endpoint: input.endpoint, model: input.model,
         credentialRef, prompt: input.prompt,
         ...(input.size ? { size: input.size as `${number}x${number}` } : {}),
         ...(input.aspect_ratio ? { aspectRatio: input.aspect_ratio as `${number}:${number}` } : {}), timeoutMs: wait.timeoutMs, signal: wait.signal });

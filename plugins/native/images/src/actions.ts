@@ -1,3 +1,4 @@
+import { IMAGE_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -11,7 +12,7 @@ import { IMAGES_FILES_WRITE } from "./owner-files.js";
 import { imagesBackgroundTasks, imagesBackgroundTasksOf } from "./background.js";
 import { IMAGE_JOB_TOPICS } from "./refresh.js";
 const text = {type:"string"}, id = {...text,minLength:1,pattern:"\\S"};
-const format={enum:["openai-images","gemini"]},mime={enum:["image/png","image/jpeg","image/webp"]};
+const format={enum:[...IMAGE_MODEL_API_FORMATS]},mime={enum:["image/png","image/jpeg","image/webp"]};
 const connectionFields={id,name:text,api_format:format,base_url:text,model:text,has_key:{type:"boolean"},created_at:text,updated_at:text};
 const connection=object({...connectionFields,auth_connection_id:id,available:{type:"boolean"},unavailable_reason:text},Object.keys(connectionFields));
 const image=object({id,mime_type:mime,byte_length:{type:"integer",minimum:0},filename:text});

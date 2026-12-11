@@ -480,6 +480,10 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   const words = "Text supplied by the signed package and read by the Host's document service.";
   assert.match(JSON.stringify(await r.query({ op: "material.read", bytes: Buffer.from(words).toString("base64") })), /Text supplied by the signed package/u);
   assert.match(JSON.stringify(await r.call({ op: "material.fetch", url: "https://docs.t397.example/article" })), /real article served through TLS/u);
+  // A non-bundled installation uses the site's declared reader over the same guarded transport.
+  const note = await r.call({ op: "material.fetch", url: "https://www.xiaohongshu.com/explore/sample" });
+  assert.equal(note.provider, "xiaohongshu");
+  assert.equal(note.text, tls.note.desc);
   // A source is read from any public address (decision 70: no list of domains); one that does not answer, or a redirect to one, fails and hands back nothing.
   for (const url of ["https://outside.t397.example/", "https://docs.t397.example/redirect"]) {
     const failed = await r.call({ op: "material.fetch", url });

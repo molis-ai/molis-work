@@ -10,6 +10,7 @@ import { shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { IMAGE_PNG, imageReply, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
+import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { builtinMarketDirectory, installHostUiText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -35,6 +36,16 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   const server = await httpsImageProvider(t, async (request, response) => { for await (const _chunk of request) { /* drain input */ } imageReply(response); });
   const root = "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94", first = `/projects/${one.project_id}${root}`, second = `/projects/${two.project_id}${root}`;
   const post = (path: string, body: object) => f.request(path, { method: "POST", body });
+  const choices: { templates: ImageModelTemplate[] } = await (await f.request(first + "/connections")).json();
+  assert.ok(choices.templates.length);
+  for (const choice of choices.templates) {
+    const reply = await post(first + "/connections", { name: choice.display_name, model: choice.model, base_url: choice.base_url, api_format: choice.api_format });
+    assert.equal(reply.status, 200);
+    const { connection } = await reply.json();
+    assert.equal(connection.model, choice.model);
+    assert.equal(connection.api_format, choice.api_format);
+    assert.ok(choice.sizes.length);
+  }
   // The services follow the person (batch 108): saved from either project, both see them.
   const saved = await post(first + "/connections", { name: "Runtime HTTP", api_format: "openai-images", base_url: `${server.origin}/v1`, model: "fixture" });
   assert.equal(saved.status, 200, await saved.clone().text());

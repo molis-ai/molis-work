@@ -34,7 +34,7 @@ test("images: Host receives the original model, prompt, opaque connection revisi
 
 test("images: Gemini selection and aspect ratio pass through without text emulation", async t => {
   const { size: _size, ...target } = request;
-  const input = { ...target, protocol: "gemini" as const, model: "gemini-image", aspect_ratio: "16:9" };
+  const input = { ...target, protocol: "gemini-images" as const, model: "gemini-image", aspect_ratio: "16:9" };
   const send = t.mock.fn<ImageGeneration>(async () => [{ bytes: PNG }]);
   const f = await providerFixture(t, send);
   assert.equal((await f.finish((await f.start(input)).id)).status, "succeeded");
@@ -131,6 +131,7 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
     const { background, database, ownerFiles } = services;
     return { ...context, services: { ...services,
       imageGeneration: {
+        templates: () => [],
         connections: () => [], inspect: () => ({ ...binding }), bind: unexpected, unbind: unexpected,
         async generate(input, options) { return { revision: input.expected_revision, images: await generate(input, options!.signal!) }; },
       },

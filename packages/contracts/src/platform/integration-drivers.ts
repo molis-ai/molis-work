@@ -1,3 +1,5 @@
+import type { MaterialExtraction, MaterialSource, MaterialSourceContent } from "../services/materials.js";
+import type { TextArg } from "./ui-text.js";
 import type { ConnectorMethodOption } from "../services/connector-host.js";
 import type { WebSearchResult } from "../services/web-search.js";
 import type { ImportedDocumentWarning } from "../modules/artifacts.js";
@@ -18,6 +20,8 @@ export interface IntegrationDrivers {
   readonly accounts?: Readonly<Record<string, AccountDriver>>;
   /** Importing one document from a connected service. */
   readonly documents?: DocumentDriver;
+  /** Public site readers supplied by a trusted host-driver bundle (C-10). */
+  readonly material_sites?: Readonly<Record<string, MaterialSiteDriver>>;
   /** The brand mark of a service, an SVG file's text: shown as an isolated image, on a light surface in either theme. */
   readonly marks?: Readonly<Record<string, string>>;
   /** A web search through a connected service, by service. */
@@ -76,6 +80,32 @@ export interface AccountDriver {
   source?(access: AccountAccess): IntegrationProviderPort;
   /** The parts of a saved token (`site|email|token`): the token and what was saved with it. Absent: the secret is the token. */
   token?(secret: string): { readonly accessToken: string; readonly extra: Record<string, string> };
+}
+
+export interface MaterialSiteResponse {
+  readonly final_url: string;
+  readonly status: number;
+  readonly type: string;
+  readonly data: Uint8Array;
+}
+
+/** The caller's transport and extractor. A follow-up can neither expand allowed domains nor inherit a private paste. */
+export interface MaterialSitePorts {
+  readonly locale: string;
+  fetch(url: string, options: { headers?: Record<string, string>; maxBytes?: number }): Promise<MaterialSiteResponse>;
+  extract(material: MaterialSource): Promise<MaterialExtraction>;
+  publicHttps(value: unknown): string | null;
+  decodeEntities(html: string): string;
+  text(key: string, args?: readonly TextArg[]): string;
+  errorMessage(error: Error): string;
+  checkAborted(): void;
+  rethrowControlFailure(error: unknown): void;
+}
+
+export interface MaterialSiteDriver {
+  matches(url: URL): boolean;
+  readonly headers?: Readonly<Record<string, string>>;
+  read(source: string, response: MaterialSiteResponse, ports: MaterialSitePorts): Promise<MaterialSourceContent>;
 }
 
 /** One document read once from a connected service, as a copy. */

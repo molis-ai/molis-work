@@ -17,8 +17,6 @@ interface ArtifactProjectCopyInput {
   readonly spaceId:string;
   readonly sourceHome:string;
   readonly direction:'source'|'target';
-  /** The trusted fork destination supplies its team asset filter before digests are computed. */
-  readonly teamFilter?:(value:unknown)=>unknown;
   withDatabase<T>(projectId:string,run:(db:ArtifactsSqliteDatabase,options:ArtifactsServiceOptions)=>T):T;
   authorize():void;
   authorizeSource(projectId:string):void;
@@ -41,7 +39,7 @@ function originals(bundle:PortableArtifact){
 /** Fixed versions and original files copy through the Artifact owner's own portable envelope. */
 export function createArtifactProjectCopyOwner(scope:ArtifactProjectCopyInput):ProjectCopyOwner {
   const check=()=>scope.authorize();
-  const context=(projectId:string)=>({projectId,spaceId:scope.spaceId,teamCopyTarget:!!scope.teamFilter && scope.direction==='target',authorize:check});
+  const context=(projectId:string)=>({projectId,spaceId:scope.spaceId,authorize:check});
   const read=(projectId:string,id:string)=>scope.withDatabase(projectId,(db,options)=>{
     const bundle=createArtifactReplication(db,context(projectId),options).read(id);
     return bundle?{key:key(projectId,id),value:{bundle,sourceProjectId:projectId}}:null;
@@ -82,17 +80,15 @@ export function createArtifactProjectCopyOwner(scope:ArtifactProjectCopyInput):P
       const versions=bundle.versions.map(version=>{
         const projection=scope.producerVersions?.(version,bundle.projectId)?.fork(version,identity);
         check();
-        if(!projection && !scope.teamFilter)return {...version,artifact_id:id};
-        const filter=scope.teamFilter ?? ((value:unknown)=>value);
-        const payload=normalizeArtifactPayload(filter(projection ? projection.payload : version.payload));
+        if(!projection)return {...version,artifact_id:id};
+        const payload=normalizeArtifactPayload(projection.payload);
         const serialized=canonicalArtifactJson(payload);
-        return {...version,artifact_id:id,payload,origin:projection?.origin ?? version.origin,
-          metadata:normalizeArtifactMetadata(filter(projection ? projection.metadata : version.metadata)),
-          ...(scope.teamFilter ? {scope:'team_project' as const,trace:[]} : {}),
+        return {...version,artifact_id:id,payload,origin:projection.origin ?? version.origin,
+          metadata:normalizeArtifactMetadata(projection.metadata),
           content_digest:artifactContentDigest(serialized),size_bytes:artifactContentSize(serialized)};
       });
       const relocated={...bundle,spaceId:identity.targetSpaceId,projectId,identity:{...bundle.identity,artifact_id:id},versions};
-      validateArtifactReplication(relocated,{spaceId:identity.targetSpaceId,projectId,teamCopyTarget:!!scope.teamFilter,authorize:check});
+      validateArtifactReplication(relocated,{spaceId:identity.targetSpaceId,projectId,authorize:check});
       return {key:key(projectId,id),value:{sourceProjectId:bundle.projectId,bundle:relocated}};
     },
     async prepare(asset){

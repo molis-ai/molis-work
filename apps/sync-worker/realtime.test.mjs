@@ -9,7 +9,7 @@ const origin = 'https://sync.example.test';
 const open = (t, cloud, user, params = {channel:'room', room:'meeting'}) =>
   openTeamSocket(t, cloud, 'Bearer ' + user, 't', params);
 
-test('room admission, concurrent operations, replay, actor attribution and live withdrawal', async t => {
+test('TCO-RT-02 and TCO-RT-03: room admission, concurrent operations, replay, actor attribution and live withdrawal', async t => {
   const {state,teamAuth} = realtimeUpstream();
   const cloud = await cloudFixture(t, {teamAuth});
   assert.equal((await open(t, cloud, 'unauthenticated')).response.status, 401);
@@ -21,12 +21,13 @@ test('room admission, concurrent operations, replay, actor attribution and live 
   await bob.take('ready');
   alice.send({type:'presence',value:{cursor:5,selection:[1,5]}});
   assert.deepEqual((await bob.take('presence')).value, {cursor:5,selection:[1,5]});
-  const first = {type:'op',id:'left',value:'a'};
+  const first = {type:'op',id:'left',value:'compressible edit '.repeat(256)};
   alice.send(first);
   bob.send({type:'op',id:'right',value:'b',ai:true,participant:{initiator:'eve'}});
   const log = [await alice.take('op'), await alice.take('op')];
   assert.deepEqual([await bob.take('op'), await bob.take('op')], log);
   assert.deepEqual(log.map(op => op.seq), [1,2]);
+  assert.equal(log.find(op => op.id === 'left').value, first.value);
   const ai = log.find(op => op.id === 'right').participant;
   assert.deepEqual([ai.kind,ai.userId,ai.initiator], ['ai','bob','bob']);
   alice.send(first);
@@ -46,12 +47,13 @@ test('room admission, concurrent operations, replay, actor attribution and live 
   assert.equal((await bob.take('close')).code, 4403);
   assert.ok(!bob.events.some(frame => frame.type === 'op' && frame.seq === 3));
   state.members.delete('alice');
+  alice.send({type:'op',id:'withdrawn',value:'blocked immediately'});
   assert.equal((await alice.take('error')).code, 'TEAM_MEMBERSHIP_REVOKED');
   assert.equal((await alice.take('close')).code, 4403);
 });
 
 test('a successful authorized team write wakes an online reader with a payload-free hint', async t => {
-  const {teamAuth} = realtimeUpstream();
+  const {teamAuth} = realtimeUpstream({alice:'ADMIN'});
   const cloud = await cloudFixture(t, {teamAuth});
   const headers = {Authorization:'Bearer alice','X-Molis-Team-Id':'t','Content-Type':'application/json'};
   const spaceId = 'space_' + createHash('sha256').update(JSON.stringify(['https://auth.example.test','work','TENANT','t'])).digest('hex');

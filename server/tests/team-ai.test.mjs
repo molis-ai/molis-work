@@ -7,15 +7,16 @@ const actor = {teamId:'t',userId:'alice',displayName:'Alice Chen'};
 const ok = value => Response.json(value);
 function fixture() {
   const kv = new Map(), requests = [], receipts = new Map();
-  let wake;
+  let wake, alarmTime;
   const entered = new Promise(resolve => { wake = resolve; });
   const state = {runs:0, accesses:0, reserve:8, actual:3, denied:false};
   const storage = {get:async key => structuredClone(kv.get(key)),put:async (key,value) => kv.set(key,structuredClone(value)),
-    delete:async key => kv.delete(key),setAlarm:async () => {},deleteAlarm:async () => {}};
+    delete:async key => kv.delete(key),setAlarm:async time => { alarmTime = time; }};
   const authority = async request => {
     state.accesses++;
     assert.equal(request.headers.get('Authorization'),'Bearer alice');
     assert.equal(new URL(request.url).pathname,'/internal/team/ai/access');
+    if (state.accesses === state.unauthorizedAt) return Response.json({error:'UNAUTHORIZED'}, {status:401});
     return state.denied ? Response.json({error:'TEAM_POLICY_DENIED'}, {status:403}) : ok(actor);
   };
   const ctx = {storage,waitUntil() {},exports:{RealtimeAuthority:{fetch:authority}}};
@@ -68,7 +69,7 @@ function fixture() {
         throw Error('aborted');
       }
       if (state.modelFailure) return new Response(null,{status:503});
-      return ok({text:'answer',configuredModel:'test-model',segments:[{occurredAt:Date.now(),amount:state.actual}]});
+      return ok({text:state.text ?? 'answer',configuredModel:'test-model',segments:[{occurredAt:Date.now(),amount:state.actual}]});
     }},
   };
   let object = new TeamAIInvocation(ctx,env);
@@ -76,7 +77,9 @@ function fixture() {
   const send = (body = {requestId:'one',prompt:'p'}, path = 'invoke') => teamAI(
     new Request('https://example.test/v1/team/ai/' + path,{method:'POST',
       headers:{Authorization:'Bearer alice','X-Molis-Team-Id':'t'},body:JSON.stringify(body)}),env,authority);
-  return {send,state,requests,entered,billing:env.BillingInternal,alarm:() => object.alarm(),restart:() => { object = new TeamAIInvocation(ctx,env); }};
+  return {send,state,requests,entered,billing:env.BillingInternal,kv,
+    alarm:() => { alarmTime = undefined; return object.alarm(); }, alarmTime:() => alarmTime,
+    restart:() => { object = new TeamAIInvocation(ctx,env); }};
 }
 
 test('T6 Billing holds reject the historical slash key and enforce the 1–128 ASCII boundary', async () => {
@@ -165,4 +168,43 @@ test('T6 failure, cancellation, insufficient credit and untrusted fields cannot 
   for (const key of ['actorUserId','displayName','apiKey','tools','remoteDeviceId','amount','segments']) {
     assert.equal((await cancel.send({requestId:'two',prompt:'safe',[key]:'x'})).status,400);
   }
+});
+
+test('T6 renewed admission reuses the original hold and runs or charges once', async () => {
+  for (const unauthorizedAt of [2, 3]) {
+    const f = fixture();
+    f.state.unauthorizedAt = unauthorizedAt;
+    assert.equal((await f.send()).status,401);
+    assert.equal(f.state.runs,unauthorizedAt === 2 ? 0 : 1);
+    assert.equal((await f.send()).status,200);
+    assert.equal(f.state.runs,1);
+    assert.deepEqual(f.requests.map(r => r.action),['holds','settle','release']);
+  }
+});
+
+test('T6 completed responses expire after 24 hours without permitting the same request to bill again', async t => {
+  const start = Date.now();
+  const ttl = 24 * 60 * 60 * 1000;
+  t.mock.timers.enable({apis:['Date'],now:start});
+  const f = fixture();
+  f.state.text = 'x'.repeat(20_000);
+  assert.equal((await f.send()).status,200);
+  assert.equal(f.alarmTime(),start + ttl);
+  t.mock.timers.tick(ttl - 1);
+  f.restart();
+  await f.alarm();
+  assert.equal(f.alarmTime(),start + ttl);
+  assert.equal((await (await f.send()).json()).text,f.state.text);
+  assert.deepEqual([...f.kv.keys()],['op','text:0','text:1']);
+  t.mock.timers.tick(1);
+  await f.alarm();
+  await f.alarm();
+  assert.deepEqual([...f.kv], [['op',{phase:'expired'}]]);
+  f.restart();
+  assert.equal((await f.send({requestId:'one'},'cancel')).status,200);
+  const expired = await f.send();
+  assert.equal(expired.status,410);
+  assert.deepEqual(await expired.json(),{error:'TEAM_AI_RESULT_EXPIRED'});
+  assert.equal(f.state.runs,1);
+  assert.deepEqual(f.requests.map(r => r.action),['holds','settle','release']);
 });

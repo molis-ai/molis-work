@@ -63,10 +63,9 @@ export class PersonalProjectProvisioner {
   async stageHiddenProject(
     input: CreateMolisWorkProjectInput & { plugins: readonly string[] },
     beforeEffect: () => void,
-    teamSpaceId?: string,
   ): Promise<ProjectRecord> {
     beforeEffect();
-    if (!this.acceptsReplica(teamSpaceId)) {
+    if (!this.acceptsReplica()) {
       throw new Error('SYNC_PERSONAL_SPACE_REQUIRED');
     }
     const projectId = input.project_id?.trim();

@@ -22,7 +22,6 @@ pub(crate) use team::Team;
 pub(crate) use team_assets::CATALOG;
 mod team;
 mod team_assets;
-mod team_copy;
 
 /// D1 may put the trigger message on either the exception or its cause. A binding
 /// in another JS realm can also return an exception without a local Error prototype.

@@ -98,4 +98,4 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 
 ### Realtime collaboration
 
-The editor and initial shared-page reader both use `@molis-ai/molis-work-plugin-sdk/realtime-room`. Pages owns edit and cursor payloads. The SDK handles connection recovery and ordered delivery.
+The editor and initial shared-page reader both use `@molis-ai/molis-work-plugin-sdk/realtime-room`. Pages owns edit and cursor payloads. The SDK handles connection recovery and ordered delivery. During access-token renewal, Pages retains pending edits and temporarily suspends AI editing until the room revalidates its permissions. The editor coalesces human selection changes in 150 ms windows and skips unchanged cursor positions.

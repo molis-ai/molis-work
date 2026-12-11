@@ -6,7 +6,7 @@ import { readSharedPage } from "../plugins/native/pages/src/realtime-join.js";
 import { PagesStore, PAGES_DATABASE } from "../plugins/native/pages/src/store.js";
 import { readTeamPage } from "../plugins/native/pages/src/browser/shared.js";
 import type { PlacementPutInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { EditorState, type Transaction } from "prosemirror-state";
+import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import type { RealtimeBridge, RealtimeEvent, RealtimeMessage, RealtimeParticipant } from "@molis-ai/molis-work-contracts/platform/realtime";
 import { pagesSchema as schema } from "../plugins/native/pages/src/schema.js";
 import { applyPageEdits, pageEdits } from "../plugins/native/pages/src/realtime-blocks.js";
@@ -114,7 +114,7 @@ test("a teammate with an empty library joins by ID, materializes the accepted lo
   } finally { db.close(); }
 });
 
-test("a disconnected editor queues human typing, merges missed server operations, and disables stale AI authorization", async () => {
+test("TCO-RT-01: a disconnected editor queues human typing, merges missed server operations, and disables stale AI authorization", async () => {
   const base = page(["b", "ab"]);
   let receive!: (event: RealtimeEvent) => void, wake!: () => void;
   const reconnected = new Promise<void>(resolve => { wake = resolve; });
@@ -139,8 +139,9 @@ test("a disconnected editor queues human typing, merges missed server operations
     await tick();
     const room = editorRoom(editor)!;
     assert.ok(room.canUseAi);
-    receive({ type: "disconnected" });
+    receive({ type: "error", code: "UNAUTHORIZED" });
     await tick();
+    assert.equal(room.writable, true);
     assert.equal(room.canUseAi, false);
     view.dispatch(view.state.tr.insertText("L", 2));
     assert.equal(await room.confirm(), false);
@@ -229,4 +230,46 @@ test("the editor consumes room replay, shows/removes peer cursors, and sends acc
   assert.equal(sent.length, prior);
   close();
   assert.equal(closed, true);
+});
+
+test("Pages coalesces cursor updates, sends the latest selection, and skips duplicate selections", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const doc = page(["a", "abcd"]);
+  const sent: RealtimeMessage[] = [];
+  let receive!: (event: RealtimeEvent) => void;
+  const bridge: RealtimeBridge = { open(_id, _after, handler) {
+    receive = handler;
+    return { send: frame => sent.push(frame), close() {} };
+  } };
+  const view = {
+    isDestroyed: false, state: EditorState.create({ doc }),
+    dispatch(tr: Transaction) { view.state = view.state.apply(tr); },
+  };
+  const close = connectPageEditor(view, { realtime: bridge }, "shared", () => {});
+  t.after(close);
+  await tick();
+  receive({ type: "op", id: "seed", seq: 1, participant: alice, value: { seed: doc.toJSON() } });
+  receive({ type: "ready", readOnly: false, participant: alice });
+  await tick();
+  const room = editorRoom(view)!;
+  const presence = () => sent.filter(event => event.type === "presence");
+  assert.equal(presence().length, 1);
+  room.updated(doc, doc, true);
+  t.mock.timers.tick(150);
+  assert.equal(presence().length, 1);
+  const move = (pos: number) => {
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, pos)));
+    room.updated(doc, doc, true);
+  };
+  move(2);
+  move(3);
+  t.mock.timers.tick(149);
+  assert.equal(presence().length, 1);
+  t.mock.timers.tick(1);
+  assert.deepEqual(presence().at(-1)?.value, { anchor: cursorAt(doc, 3), head: cursorAt(doc, 3) });
+  assert.equal(presence().length, 2);
+  move(4);
+  close();
+  t.mock.timers.tick(150);
+  assert.equal(presence().length, 2);
 });

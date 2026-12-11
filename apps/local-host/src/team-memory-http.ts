@@ -3,6 +3,7 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import { cloudServiceEndpoint } from './cloud-service-endpoint.js';
 import type { PersonalAccountLease } from './personal-auth.js';
+import { requestTeamJson } from './team-cloud-request.js';
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from './web-http.js';
 
 interface MemoryAuthority {
@@ -69,16 +70,14 @@ export async function handleTeamMemoryHttp(req: IncomingMessage, res: ServerResp
       dest.searchParams.set('after', after);
     }
     const signal = AbortSignal.any([lease.signal, control.signal, AbortSignal.timeout(15000)]);
-    const token = await lease.accessToken();
-    assertCurrent();
-    signal.throwIfAborted();
-    const response = await fetch(dest, {method: req.method, signal, redirect: 'error',
+    const payload = body && JSON.stringify(body);
+    const response = await requestTeamJson(lease, signal, token => fetch(dest, {
+      method: req.method, signal, redirect: 'error',
       headers: {Authorization:'Bearer ' + token, [TEAM_ID_HEADER]:teamId, 'Content-Type':'application/json'},
-      ...(body && {body:JSON.stringify(body)})});
-    const value: unknown = await response.json();
-    assertCurrent();
-    signal.throwIfAborted();
-    sendLocalWebJson(res, response.status, value);
+      ...(payload && {body:payload}),
+    }), assertCurrent);
+    if (!response.data) throw new Error('TEAM_MEMORY_UNAVAILABLE');
+    sendLocalWebJson(res, response.status, response.data);
   } catch (error) {
     if (error instanceof ActionError) sendLocalWebRefusal(res, error);
     else sendLocalWebJson(res, 503, {error:'TEAM_MEMORY_UNAVAILABLE'});

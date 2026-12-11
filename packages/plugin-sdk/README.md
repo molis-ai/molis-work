@@ -420,4 +420,4 @@ FI-C-02：轮询集成的 `health(control)` 与 `sync(input, control)` 必须透
 
 ### Realtime collaboration
 
-Import `connectRealtimeRoom` and its bridge types from `@molis-ai/molis-work-plugin-sdk/realtime-room` in a page bundle. Pass the page host and an opaque room ID. Close the returned room when the editor unmounts. The separate `/browser` entry stays dependency-free.
+Import `connectRealtimeRoom` and its bridge types from `@molis-ai/molis-work-plugin-sdk/realtime-room` in a page bundle. Pass the page host and an opaque room ID. Close the returned room when the editor unmounts. The separate `/browser` entry stays dependency-free. The host refreshes a rejected access token and the SDK reconnects from the last applied operation with pending operation IDs intact. An ended session produces `SESSION_EXPIRED` and stops the room.

@@ -1,5 +1,3 @@
-import { artifactCopyEntry } from './team-copy-stage.js';
-import { cleanTeamCopyValue } from './team-project-copy.js';
 import { databaseStamp } from './sync-status-revision.js';
 import { join } from 'node:path';
 import { realpathSync } from 'node:fs';
@@ -49,7 +47,7 @@ function combineSourcePorts(ports:ReadonlyMap<string,CopyPort>):ProjectCopyOwner
 }
 
 /** Production copy composition. A request can see only selected local roots and its freshly reserved personal targets. */
-export function projectCopyContent(input:{sourceHome:string;targetHome:string;targetSpaceId:string;personalSourceSpaceId?:string;restoreTeamCopy?:boolean;sourceWithCatalog:LocalWebCatalogRunner;targetCatalog:SyncCatalogReader}):Pick<LocalProjectsCopyContext,'extraSources'|'extraTarget'|'missingOwners'>{
+export function projectCopyContent(input:{sourceHome:string;targetHome:string;targetSpaceId:string;sourceWithCatalog:LocalWebCatalogRunner;targetCatalog:SyncCatalogReader}):Pick<LocalProjectsCopyContext,'extraSources'|'extraTarget'|'missingOwners'>{
   const {targetSpaceId,sourceWithCatalog,targetCatalog}=input;
   const sourceHome=realpathSync(input.sourceHome),targetHome=realpathSync(input.targetHome);
   let sourceTitles=new Map<string,string>();
@@ -82,7 +80,8 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
     assertSqliteLibraryReady(path);
     const file=new LocalSqliteStorage(path,{fileMustExist:true,readonly:direction==='source',journalMode:'preserve'});
     try{
-      if(readDatabaseSpace(file.db)?.spaceId!==spaceId)throw denied();
+      const binding=readDatabaseSpace(file.db);
+      if(binding?.spaceId!==spaceId||direction==='target'&&binding.kind!=='personal')throw denied();
       check();return file;
     }catch(error){file.close();throw error;}
   };
@@ -142,8 +141,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
   };
   const artifactScope=(home:string,spaceId:string,direction:'source'|'target',check:()=>void,onlyProject?:string)=>({
     home,spaceId,sourceHome,direction,authorize:check,
-    ...(input.personalSourceSpaceId || input.restoreTeamCopy ? {teamFilter:cleanTeamCopyValue} : {}),
-    authorizeSource(id:string){check();if(input.restoreTeamCopy){if(id!==onlyProject)throw denied();targetProject(id);}else sourceProject(id);},
+    authorizeSource(id:string){check();sourceProject(id);},
     withDatabase<T>(id:string,run:(db:LocalSqliteStorage['db'],options:ReturnType<typeof artifactStoreOptions>)=>T):T{
       if(onlyProject!==undefined&&id!==onlyProject)throw denied();
       (direction==='source'?sourceProject:targetProject)(id);
@@ -165,7 +163,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
     const hasArtifact=(projectId:string,asset:string,version:number)=>{
       project(projectId);
       const file=database(home,spaceId,'source',projectId,member);
-      try{return createArtifactReplication(file.db,{projectId,spaceId,authorize:member,teamCopyTarget:!!(input.personalSourceSpaceId || input.restoreTeamCopy) && direction==='target'},artifactStoreOptions(file)).read(asset)?.versions.some(row=>row.version===version)??false;}
+      try{return createArtifactReplication(file.db,{projectId,spaceId,authorize:member},artifactStoreOptions(file)).read(asset)?.versions.some(row=>row.version===version)??false;}
       finally{file.close();}
     };
     return {spaceId,direction,authorize:member,project,canUploadProject:projectId=>{project(projectId);return true;},hasArtifact,
@@ -188,7 +186,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
     async extraSources(projectIds,check){
       check();
       const space=readStorageSpace(sourceHome);
-      if(!space || (input.personalSourceSpaceId ? space.kind!=='personal' || space.spaceId!==input.personalSourceSpaceId : space.kind!=='local'))throw denied();
+      if(space?.kind!=='local')throw denied();
       sourceTitles=await sourceWithCatalog({homeDirectory:sourceHome},catalog=>new Map(catalog.listPartitions().filter(row=>projectIds.includes(row.project_id)&&!catalog.recycle.isRecycled(row.project_id)).map(row=>[row.project_id,row.display_name])));
       check();
       if(sourceTitles.size!==projectIds.length)throw denied();
@@ -205,7 +203,6 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
       })}];
       try{
         for (const binding of platformOwners) {
-          if (input.personalSourceSpaceId && binding.id===PROJECT_APPROVAL_RULE_COPY_OWNER) continue;
           const ports = new Map<string, CopyPort>();
           for (const projectId of sourceTitles.keys()) {
             const port = platformPort(binding, sourceHome, space.spaceId, projectId, 'source', check);
@@ -239,10 +236,11 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
       }catch(error){for(const port of opened.reverse())port.close();throw error;}
     },
     extraTarget(ownerId,check,projectId){
-      check();if(!projectId)throw denied();
+      check();
+      const space=readStorageSpace(targetHome);
+      if(!projectId||space?.kind!=='personal'||space.spaceId!==targetSpaceId)throw denied();
       targetProject(projectId);
-      if(ownerId===artifactProjectCopyOwnerId)return {owner:createArtifactProjectCopyOwner(artifactScope(targetHome,targetSpaceId,'target',check,projectId)),
-        teamEntry:asset=>artifactCopyEntry(projectId,asset),close(){}};
+      if(ownerId===artifactProjectCopyOwnerId)return {owner:createArtifactProjectCopyOwner(artifactScope(targetHome,targetSpaceId,'target',check,projectId)),close(){}};
       const platformOwner = platformOwners.find(binding => binding.id === ownerId);
       if (platformOwner) return platformPort(platformOwner, targetHome, targetSpaceId, projectId, 'target', check);
       const registration=existingPartitionPluginHost(targetHome)?.copyOwner(ownerId);
@@ -250,15 +248,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
       if(!port)return null;
       const key=targetKey(projectId,ownerId);
       targetReferences.set(key,port);
-      return {owner:port.owner,authorize:()=>port.authorize(),close(){targetReferences.delete(key);port.close();},
-        teamEntry(asset){
-          port.authorize();
-          const plugin=reachEntry(ownerId);
-          if(!plugin || !asset.kind || !port.owner.kinds.includes(asset.kind))throw denied();
-          const {publisher_id,signature}=plugin.manifest.publisher;
-          return {owner:ownerId,plugin:plugin.project_plugin_id,publisher:publisher_id,signature,asset};
-        },
-      };
+      return {owner:port.owner,authorize:()=>port.authorize(),close(){targetReferences.delete(key);port.close();}};
     },
   };
 }

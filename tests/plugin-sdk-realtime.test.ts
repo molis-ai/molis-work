@@ -107,3 +107,34 @@ test("an AI-only denial settles the rejected chunk while an interrupted human co
   await setImmediate();
   assert.deepEqual(host.links[1]!.send, [{ type: "op", id: human, ai: false, value: "user" }]);
 });
+
+test("TCO-RT-01: an expired access token reconnects at the applied cursor and retries outstanding edits until the session ends", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const host = channel();
+  const seen: RealtimeEvent[] = [];
+  const room = connectRealtimeRoom(host, "shared", event => seen.push(event));
+  t.after(() => room.close());
+  await setImmediate();
+  const first = host.links[0]!;
+  first.receive({ type: "ready", readOnly: false });
+  first.receive({ type: "op", seq: 1, id: "from-peer", value: "earlier edit", participant: actor });
+  await setImmediate();
+  const id = room.submit("pending edit");
+  first.receive({ type: "error", code: "UNAUTHORIZED", id });
+  await setImmediate();
+  assert.equal(first.closed, true);
+  assert.deepEqual(seen.map(event => event.type), ["ready", "op", "disconnected"]);
+  t.mock.timers.tick(250);
+  const renewed = host.links[1]!;
+  assert.equal(renewed.after, 1);
+  renewed.receive({ type: "ready", readOnly: false });
+  await setImmediate();
+  assert.deepEqual(renewed.send, [{ type: "op", id, value: "pending edit", ai: false }]);
+  renewed.receive({ type: "op", seq: 2, id, value: "pending edit", participant: actor });
+  renewed.receive({ type: "error", code: "SESSION_EXPIRED" });
+  await setImmediate();
+  assert.equal(seen.at(-1)?.type, "error");
+  assert.throws(() => room.submit("new"), /REALTIME_CLOSED/);
+  t.mock.timers.tick(10_000);
+  assert.equal(host.links.length, 2);
+});

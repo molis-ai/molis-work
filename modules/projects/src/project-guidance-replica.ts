@@ -4,7 +4,7 @@ import { PROJECT_GUIDANCE_KINDS } from "@molis-ai/molis-work-contracts/modules/p
 import type { ProjectCopyIdentity } from "@molis-ai/molis-work-contracts/services/placement";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, replicaTransaction, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
+import { createSqliteReplica, namespacedReplicaDatabase, readDatabaseSpace, replicaMarkSql, replicaSchemaSql, replicaTransaction, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
 
 /*
  * A project's guidance between one person's devices (specs/plugin-equal-standing/contract-design.md §9): the platform's own collection,
@@ -161,6 +161,11 @@ export function projectGuidanceCopy(db: ReplicaDatabase, projectId: string, spac
       };
     },
     apply(input: unknown) {
+      authorize();
+      const space = readDatabaseSpace(db);
+      if (space?.kind !== "personal" || space.spaceId !== spaceId) {
+        throw new ActionError("actions.forbidden", "复制只能写入当前个人空间");
+      }
       replicaTransaction(db, () => {
         const incoming = parse(key, input), current = read();
         const ordered = (rows: readonly Record<string, unknown>[]) => rows.map(canonical).sort();

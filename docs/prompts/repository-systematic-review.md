@@ -297,4 +297,4 @@ Verify a trusted local grant, one denied sibling, cancellation during an outstan
 
 ### Realtime collaboration
 
-Check that page bundles import `connectRealtimeRoom` from the SDK’s `/realtime-room` entry and release it when the editor closes. Verify that `/browser` still bundles alone without runtime imports.
+Check that page bundles import `connectRealtimeRoom` from the SDK’s `/realtime-room` entry and release it when the editor closes. Verify that `/browser` still bundles alone without runtime imports. Exercise access-token rotation with pending edits and ensure that recipient access is checked again after withdrawal. Check that history loading starts after Upgrade and compression preserves operation IDs and sequence positions.

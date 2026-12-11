@@ -39,6 +39,8 @@ C-01 and C-10 require loopback, same-origin access and the Home credential for `
 
 D-13 binds forwarded topics to the granted view, installation and partition. Embedded sources require the actual selected mount. The shell rechecks the page grant before and after reading its document. A restart UUID mismatch or an expired replay cursor returns a content-free reset. The owner tests are `tests/attention-route.test.ts`, `tests/security-invariants-plugin-pages.test.ts`, `tests/plugin-ui-invalidate.test.ts` and `tests/plugin-frame-browser-diagnostics.test.ts`.
 
+Team editing rooms seal the connection bearer in the hibernation attachment with per-connection authenticated encryption. A current tenant identity, membership, seat and policy check is required before operation append and before private payload delivery. A cold replay batch has the same checks. An undecryptable attachment fails closed. Refusal coverage is in `server/tests/realtime.test.mjs` and `apps/sync-worker/realtime.test.mjs`.
+
 ### S-15 插件权限
 
 详细规则、调用者、权限交集、内置信任与代码包说明随该边界的独立记录维护：[S-15](security-invariants/S-15.md)。

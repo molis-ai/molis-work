@@ -7,7 +7,7 @@ import {RealtimeRoom} from '../src/realtime/room.mjs';
 
 // Exercise the DO event handlers with the compiled Rust authority and SQLite even
 // in executors without loopback. The Worker integration suite supplies workerd.
-test('room rechecks live Rust authority for admission, writes, delivery and idle readers', async t => {
+test('TCO-RT-02 and TCO-RT-03: room rechecks live Rust authority for admission, writes, delivery and idle readers', async t => {
   const {state,teamAuth} = realtimeUpstream();
   const origin = 'https://auth.example.test';
   const worker = await openWorker((input,init) => {
@@ -27,9 +27,17 @@ test('room rechecks live Rust authority for admission, writes, delivery and idle
   }
   class Socket extends EventTarget {
     constructor() { super(); this.frames = []; }
-    accept() {}
-    send(value) { this.partner.dispatchEvent(new MessageEvent('message', {data:value})); }
-    close(code) { this.partner.code = code; this.dispatchEvent(new Event('close')); }
+    send(value) {
+      if (sockets.has(this.partner)) ctx.waitUntil(room.webSocketMessage(this.partner, value));
+      else this.partner.dispatchEvent(new MessageEvent('message', {data:value}));
+    }
+    close(code) {
+      this.partner.code = code;
+      sockets.delete(this);
+      room.webSocketClose(this);
+    }
+    serializeAttachment(value) { this.attachment = structuredClone(value); }
+    deserializeAttachment() { return structuredClone(this.attachment); }
   }
   class Pair {
     constructor() {
@@ -42,15 +50,33 @@ test('room rechecks live Rust authority for admission, writes, delivery and idle
   globalThis.Response = UpgradeResponse;
   globalThis.WebSocketPair = Pair;
   t.after(() => {globalThis.Response = OriginalResponse; delete globalThis.WebSocketPair;});
-  const tasks = new Set();
-  const room = new RealtimeRoom({
-    exports:{RealtimeAuthority:{fetch:req => worker.request(req.url, {headers:req.headers,method:req.method})}},
-    storage:{setAlarm:async () => {}, sql:{exec(sql,...params) {
-      const rows = db.prepare(sql).all(...params);
-      return {toArray:() => rows};
+  const tasks = new Set(), sockets = new Set(), values = new Map();
+  let alarms = 0, authorityCalls = 0;
+  let holdReplay;
+  let checkingReplay = false;
+  const ctx = {
+    id:'test-room',
+    exports:{RealtimeAuthority:{async fetch(req) {
+      authorityCalls++;
+      if (checkingReplay && holdReplay) await holdReplay.promise;
+      return worker.request(req.url, {headers:req.headers,method:req.method});
     }}},
+    storage:{
+      setAlarm:async () => { alarms++; },
+      get:async key => values.get(key),
+      put:async (key, value) => values.set(key, value),
+      delete:async key => values.delete(key),
+      sql:{exec(sql,...params) {
+        const rows = db.prepare(sql).all(...params.map(value => value instanceof ArrayBuffer ? new Uint8Array(value) : value));
+        return {toArray:() => rows};
+      }},
+    },
+    getWebSockets:() => [...sockets],
+    acceptWebSocket:socket => sockets.add(socket),
     waitUntil(work) {tasks.add(work); work.finally(() => tasks.delete(work));},
-  });
+  };
+  const env = {AUTH_INTERNAL_SECRET:'fixture-secret'};
+  let room = new RealtimeRoom(ctx, env);
   async function settle() {while (tasks.size) await Promise.all(tasks);}
   const connect = (user,after = 0) => room.fetch(new Request('https://sync.example.test/v1/realtime?channel=room&room=doc&after=' + after, {
     headers:{Authorization:'Bearer ' + user, 'X-Molis-Team-Id':'t', Upgrade:'websocket'},
@@ -60,21 +86,43 @@ test('room rechecks live Rust authority for admission, writes, delivery and idle
   assert.equal((await connect('bob')).status, 403);
   state.seats.add('bob');
   const alice = (await connect('alice')).webSocket, bob = (await connect('bob')).webSocket;
+  await settle();
+  assert.equal('request' in alice.partner.attachment, false);
+  const encrypted = new TextDecoder().decode(alice.partner.attachment.credential.data);
+  assert.ok(!encrypted.includes('Bearer alice'));
+  const beforeOperations = authorityCalls;
   alice.send(JSON.stringify({type:'presence',value:{cursor:2,selection:[2,4]}}));
-  const left = {type:'op',id:'a',value:'left'};
+  const left = {type:'op',id:'a',value:'compress me '.repeat(512)};
   alice.send(JSON.stringify(left));
   bob.send(JSON.stringify({type:'op',id:'b',ai:true,value:'right'}));
   await settle();
+  assert.equal(authorityCalls - beforeOperations, 6, 'three input frames check both active identities once each');
   assert.deepEqual(ops(alice), ops(bob));
   assert.deepEqual(ops(alice).map(frame => frame.seq), [1,2]);
   assert.equal(ops(alice)[1].participant.initiator, 'bob');
+  assert.equal(db.prepare('SELECT typeof(frame) AS type FROM ops WHERE seq=1').get().type, 'blob');
+  holdReplay = Promise.withResolvers();
+  const fetch = ctx.exports.RealtimeAuthority.fetch;
+  ctx.exports.RealtimeAuthority.fetch = async req => {
+    const response = await fetch(req);
+    checkingReplay = true;
+    return response;
+  };
   const replay = (await connect('alice',1)).webSocket;
+  assert.deepEqual(replay.frames, [], 'the upgrade returns without awaiting authorization of replay');
+  holdReplay.resolve();
+  await settle();
+  holdReplay = undefined;
   assert.deepEqual(replay.frames.map(frame => frame.type), ['op','presence','ready']);
   assert.deepEqual(ops(replay), [ops(bob)[1]]);
   alice.send(JSON.stringify(left));
   await settle();
   assert.equal(ops(alice).at(-1).seq, 1);
+  assert.equal(ops(alice).at(-1).value, left.value);
   assert.equal(ops(bob).length, 2);
+  room = new RealtimeRoom(ctx, env); // A fresh isolate restores only the sealed attachments.
+  const [leftRow] = db.prepare('SELECT seq,frame FROM ops WHERE seq=1').all();
+  assert.ok(leftRow.frame.byteLength < left.value.length / 2);
   state.active = false;
   alice.send(JSON.stringify({type:'op',id:'c',value:'blocked'}));
   await settle();
@@ -104,4 +152,30 @@ test('room rechecks live Rust authority for admission, writes, delivery and idle
   await settle();
   assert.equal(alice.frames.at(-1).code, 'TEAM_POLICY_DENIED');
   assert.equal(alice.code, 4403);
+
+  state.sync = true;
+  state.seats.add('bob');
+  const alarmCount = alarms;
+  const hints = await Promise.all(Array.from({length:10}, async () => (await room.fetch(new Request(
+    'https://sync.example.test/v1/realtime?channel=hints', {
+      headers:{Authorization:'Bearer bob', 'X-Molis-Team-Id':'t', Upgrade:'websocket'},
+    }))).webSocket));
+  assert.ok(hints.every(socket => socket.frames[0]?.type === 'ready'));
+  const afterJoin = authorityCalls;
+  assert.equal(alarms, alarmCount);
+  await room.alarm();
+  assert.equal(authorityCalls, afterJoin, 'ten idle hint subscribers generate no authority requests');
+  await Promise.all(Array.from({length:5}, () => room.fetch(new Request('https://realtime.internal/notify', {method:'POST'}))));
+  assert.equal(alarms - alarmCount, 1);
+  assert.equal(authorityCalls, afterJoin);
+  await room.alarm();
+  assert.equal(authorityCalls - afterJoin, 10, 'five notifications make one live check per reader');
+  assert.ok(hints.every(socket => socket.frames.length === 2 && socket.frames[1].type === 'change-hint'));
+  hints[0].partner.attachment.credential = hints[1].partner.attachment.credential;
+  room = new RealtimeRoom(ctx, env);
+  await room.fetch(new Request('https://realtime.internal/notify', {method:'POST'}));
+  await room.alarm();
+  assert.equal(authorityCalls - afterJoin, 19, 'a swapped attachment never reaches upstream');
+  assert.deepEqual(hints[0].frames.at(-1), {type:'error',code:'TEAM_AUTH_UNAVAILABLE'});
+  assert.equal(hints[0].code, 4503);
 });

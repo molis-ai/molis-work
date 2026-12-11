@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { WebSocket } from 'ws';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PersonalAccountLease } from './personal-auth.js';
 
 export interface TeamRealtimeAccess {
@@ -10,6 +11,8 @@ export interface TeamRealtimeAccess {
 }
 type Channel = { channel: 'room'; room: string; after: number } | { channel: 'hints' };
 
+const teamChanges = new Set(['TEAM_MEMBERSHIP_REVOKED', 'TEAM_SEAT_REVOKED', 'TEAM_SYNC_READ_ONLY', 'SYNC_READ_ONLY']);
+const credentials = new WeakMap<WebSocket, string>();
 const refusals = new Set(['TEAM_MEMBERSHIP_REVOKED', 'TEAM_SEAT_REVOKED', 'TEAM_ACCESS_DENIED',
   'TEAM_POLICY_DENIED', 'TENANT_DISABLED', 'TEAM_SEAT_UNCONFIRMED', 'TEAM_SYNC_READ_ONLY', 'SYNC_READ_ONLY', 'UNAUTHORIZED']);
 export class TeamRealtimeRefusal extends Error {
@@ -32,6 +35,29 @@ async function rejectionCode(response: IncomingMessage) {
   } catch { return fallback; }
 }
 
+async function accessToken(lease: TeamRealtimeAccess['lease'], signal: AbortSignal, rejected?: string) {
+  signal.throwIfAborted();
+  lease.assertCurrent();
+  try {
+    const token = await lease.accessToken(rejected);
+    signal.throwIfAborted();
+    lease.assertCurrent();
+    return token;
+  } catch (error) {
+    signal.throwIfAborted();
+    lease.assertCurrent();
+    if (error instanceof ActionError && error.code === 'account.login_required')
+      throw new TeamRealtimeRefusal('SESSION_EXPIRED');
+    throw error;
+  }
+}
+
+/** A live 401 must reject the bearer used by that socket, even if another socket already rotated it. */
+export async function refreshTeamRealtimeSocket(access: TeamRealtimeAccess, socket: WebSocket, signal: AbortSignal) {
+  const rejected = credentials.get(socket);
+  if (rejected !== undefined) await accessToken(access.lease, signal, rejected);
+}
+
 /** Only the installation chooses the origin and tenant. The token stays in the Upgrade headers. */
 export async function teamRealtimeSocket(access: TeamRealtimeAccess, channel: Channel, signal: AbortSignal) {
   const { endpoint, teamId, lease } = access;
@@ -44,11 +70,7 @@ export async function teamRealtimeSocket(access: TeamRealtimeAccess, channel: Ch
   }
   let rejected: string | undefined;
   for (;;) {
-    signal.throwIfAborted();
-    lease.assertCurrent();
-    const token = await lease.accessToken(rejected);
-    lease.assertCurrent();
-    signal.throwIfAborted();
+    const token = await accessToken(lease, signal, rejected);
     const socket = new WebSocket(url, {
       headers: { Authorization: 'Bearer ' + token, [TEAM_ID_HEADER]: teamId },
       followRedirects: false, handshakeTimeout: 15_000,
@@ -67,7 +89,10 @@ export async function teamRealtimeSocket(access: TeamRealtimeAccess, channel: Ch
       socket.once('error', () => resolve(503));
       socket.once('close', () => resolve(503));
     });
-    if (status === 101) return socket;
+    if (status === 101) {
+      credentials.set(socket, token);
+      return socket;
+    }
     const code = await refusal;
     signal.throwIfAborted();
     if (status !== 401 || rejected !== undefined) {
@@ -89,6 +114,7 @@ export function watchTeamHints(access: TeamRealtimeAccess, lifetime: AbortSignal
     if (signal.aborted) return;
     try {
       const socket = await connect(access, { channel: 'hints' }, signal);
+      let refresh = false;
       try {
         signal.throwIfAborted();
         access.lease.assertCurrent();
@@ -100,13 +126,19 @@ export function watchTeamHints(access: TeamRealtimeAccess, lifetime: AbortSignal
               access.lease.assertCurrent();
               const event = JSON.parse(bytes.toString());
               if (event.type === 'change-hint' || event.type === 'ready') { delay = 500; notify(); }
+              else if (event.type === 'error' && teamChanges.has(event.code)) notify();
+              else if (event.type === 'error' && event.code === 'UNAUTHORIZED') refresh = true;
             } catch { socket.terminate(); }
           });
           if (socket.readyState !== WebSocket.OPEN) resolve();
           else socket.resume();
         });
+        if (refresh) await refreshTeamRealtimeSocket(access, socket, signal);
       } finally { socket.terminate(); }
-    } catch { /* Polling still runs through the normal scheduler while a hint connection recovers. */ }
+    } catch (error) {
+      // A rejected upgrade has no error frame. Wake the same authorization check in either case.
+      if (!signal.aborted && error instanceof TeamRealtimeRefusal && teamChanges.has(error.code)) notify();
+    }
     if (!signal.aborted) {
       retry = setTimeout(() => { void subscribe(); }, delay).unref();
       delay = Math.min(delay * 2, 15_000);

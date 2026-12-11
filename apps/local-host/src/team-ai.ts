@@ -5,6 +5,7 @@ import type { PersonalAccountLease } from "./personal-auth.js";
 import type { HostTextGeneration } from "./host-complete-text.js";
 import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
 import { liveObservation } from "./observation-live.js";
+import { requestTeamJson } from "./team-cloud-request.js";
 
 export function recordTeamInference(home: string, user: string, label: string, requestId: string, track: "byok" | "managed") {
   liveObservation(home)?.sink("agent").bind({kind:"background", entry:"agent", actor_id:user, project_id:null, call_id:requestId})
@@ -17,28 +18,41 @@ export interface TeamAiAuthority {
   assertCurrent(): void;
 }
 
-export async function teamAiRequest(authority: TeamAiAuthority, operation: "access" | "invoke" | "cancel",
-  body: Record<string, unknown>, signal: AbortSignal) {
-  const {lease, teamId} = authority;
+function teamAiEndpoint(operation: "access" | "invoke") {
   const endpoint = cloudServiceEndpoint();
   if (!endpoint) throw new ActionError("actions.unavailable", "团队 AI 服务未配置");
-  authority.assertCurrent();
-  const token = await lease.accessToken();
-  authority.assertCurrent();
-  const reply = await fetch(new URL("/v1/team/ai/" + operation, endpoint), {
-    method: "POST", redirect: "error", signal: AbortSignal.any([lease.signal, signal]),
+  return new URL("/v1/team/ai/" + operation, endpoint);
+}
+
+function postTeamAi(endpoint: URL, token: string, teamId: string, body: string, signal: AbortSignal) {
+  return fetch(endpoint, {
+    method: "POST", redirect: "error", signal,
     headers: {Authorization: "Bearer " + token, [TEAM_ID_HEADER]: teamId, "Content-Type": "application/json"},
-    body: JSON.stringify(body),
+    body,
   });
-  const data = await reply.json() as Record<string, unknown>;
-  authority.assertCurrent();
-  if (!reply.ok) throw new ActionError(reply.status === 403 ? "actions.forbidden" : "actions.unavailable",
-    typeof data.error === "string" ? data.error : "团队 AI 调用失败");
-  const actor = operation === "access" ? data.userId : data.actorUserId;
-  if (actor !== lease.userId || data.teamId !== teamId || (operation !== "access" && data.requestId !== body.requestId)) {
+}
+
+async function teamAiRequest(authority: TeamAiAuthority, endpoint: URL, body: Record<string, unknown>,
+  signal: AbortSignal, onDispatch?: () => void) {
+  const {lease, teamId} = authority;
+  const requestId = body.requestId;
+  const payload = JSON.stringify(body);
+  const reply = await requestTeamJson(lease, signal, token => {
+    onDispatch?.();
+    return postTeamAi(endpoint, token, teamId, payload, signal);
+  }, authority.assertCurrent);
+  const data = reply.data;
+  if (!reply.ok || !data) throw new ActionError(reply.status === 403 ? "actions.forbidden" : "actions.unavailable",
+    typeof data?.error === "string" ? data.error : "团队 AI 调用失败");
+  const actor = requestId === undefined ? data.userId : data.actorUserId;
+  if (actor !== lease.userId || data.teamId !== teamId || (requestId !== undefined && data.requestId !== requestId)) {
     throw new ActionError("actions.forbidden", "团队 AI 回执与发起人不匹配");
   }
   return data;
+}
+
+export function readTeamAiAccess(authority: TeamAiAuthority, signal: AbortSignal) {
+  return teamAiRequest(authority, teamAiEndpoint("access"), {}, AbortSignal.any([authority.lease.signal, signal]));
 }
 
 // The selected account owns the binding. A retained team directory alone cannot start a call.
@@ -71,12 +85,26 @@ export function managedTeamText(home: string): HostTextGeneration | undefined {
 }
 
 export async function invokeManaged(authority: TeamAiAuthority, input: {prompt: string; requestId: string; system?: string; maxOutputTokens?: number}, signal: AbortSignal) {
-  signal.throwIfAborted();
-  const cancel = () => { void teamAiRequest(authority, "cancel", {requestId: input.requestId}, AbortSignal.timeout(15000)).catch(() => {}); };
-  signal.addEventListener("abort", cancel, {once:true});
+  const {lease, teamId} = authority;
+  const invokeSignal = AbortSignal.any([lease.signal, signal]);
+  invokeSignal.throwIfAborted();
+  const endpoint = teamAiEndpoint("invoke");
+  const requestId = input.requestId;
+  let dispatched = false;
+  const cancel = () => {
+    if (!dispatched) return;
+    // The page can go away while the same account is still active. Only the
+    // cancellation for this dispatched request survives the page's authority.
+    const cancelSignal = AbortSignal.any([lease.signal, AbortSignal.timeout(15_000)]);
+    const payload = JSON.stringify({requestId});
+    void requestTeamJson(lease, cancelSignal, token =>
+      postTeamAi(new URL("cancel", endpoint), token, teamId, payload, cancelSignal),
+    ).catch(() => {});
+  };
+  invokeSignal.addEventListener("abort", cancel, {once:true});
   try {
-    const reply = await teamAiRequest(authority, "invoke", input, signal);
+    const reply = await teamAiRequest(authority, endpoint, input, invokeSignal, () => { dispatched = true; });
     if (typeof reply.text !== "string" || typeof reply.label !== "string") throw new ActionError("actions.unavailable", "团队 AI 回执无效");
     return {...reply, configuredModel: reply.configuredModel, text: reply.text, label: reply.label};
-  } finally { signal.removeEventListener("abort", cancel); }
+  } finally { invokeSignal.removeEventListener("abort", cancel); }
 }

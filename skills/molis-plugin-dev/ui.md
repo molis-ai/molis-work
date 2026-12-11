@@ -239,4 +239,4 @@ The shell imports `createRefreshHandlers` from `@molis-ai/molis-work-plugin-sdk/
 
 ### Realtime collaboration
 
-Use `@molis-ai/molis-work-plugin-sdk/realtime-room` for `connectRealtimeRoom(host, roomId, listener)`. Check that the page host offers the bridge and close the room on unmount. Keep the standalone `/browser` helpers free of runtime imports.
+Use `@molis-ai/molis-work-plugin-sdk/realtime-room` for `connectRealtimeRoom(host, roomId, listener)`. Check that the page host offers the bridge and close the room on unmount. Keep the standalone `/browser` helpers free of runtime imports. Let the SDK resume the last applied sequence and retry unacknowledged operations with their original IDs when transport reconnects. Treat `SESSION_EXPIRED` as an ended interactive session.

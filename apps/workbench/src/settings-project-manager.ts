@@ -9,7 +9,6 @@ type ProjectManagerPrimitives = Pick<SettingsRenderPrimitives, "readText" | "esc
 type ProjectFolds = ReturnType<typeof createProjectSettingsFolds>;
 
 function projectKindShort(project: WebSettingsProject, _L: ProjectManagerPrimitives["readText"]): string {
-  if (project.copy_pending) return uiText.text("workbench.project-settings.copy-pending");
   if (project.data_class === "regenerable_demo") return uiText.text("workbench.settings-project-manager.demo-data");
   return uiText.text("workbench.settings-project-manager.local-project");
 }

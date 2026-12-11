@@ -142,7 +142,7 @@ export function readProject(home, project, digest) {
   } finally { store.close(); todos.close(); pages.close(); }
 }
 
-export function verifyProjectContent(copied, original, bytes, {team = false} = {}) {
+export function verifyProjectContent(copied, original, bytes) {
   assert.notEqual(copied.page.id, original.page.id);
   assert.notEqual(copied.folderId, original.folderId);
   assert.notEqual(copied.page.artifact_id, original.page.artifact_id);
@@ -181,13 +181,9 @@ export function verifyProjectContent(copied, original, bytes, {team = false} = {
     [[1, guidanceBodies[0]], [2, guidanceBodies[1]]]);
   assert.equal(copied.guidance.entries[0].content, guidanceBodies[1]);
   assert.notEqual(copied.guidance.entries[0].guidance_id, original.guidance.entries[0].guidance_id);
-  if (team) {
-    assert.deepEqual(copied.rules, []);
-  } else {
-    assert.equal(copied.rules.length, 1);
-    assert.deepEqual([copied.rules[0].scope, copied.rules[0].requires_person, copied.rules[0].reason],
-      [{ kind: 'project_default' }, true, approvalReason]);
-    assert.notEqual(copied.rules[0].id, original.rules[0].id);
-  }
+  assert.equal(copied.rules.length, 1);
+  assert.deepEqual([copied.rules[0].scope, copied.rules[0].requires_person, copied.rules[0].reason],
+    [{ kind: 'project_default' }, true, approvalReason]);
+  assert.notEqual(copied.rules[0].id, original.rules[0].id);
   assert.deepEqual(copied.decisions, [], 'the original decision cannot authorize the copied project');
 }

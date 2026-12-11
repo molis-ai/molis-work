@@ -48,6 +48,9 @@ pub(crate) async fn restore(
         string(&value, "operationId", 150)?,
         integer(&value, "revision")?,
     );
+    if team.is_some() {
+        super::team_assets::collection(namespace)?;
+    }
     if let Some(receipt) =
         super::change_store::restore_receipt(db, space, namespace, key, operation, revision, None)
             .await?

@@ -60,13 +60,28 @@ export async function teamSyncContract(t, cloudFixture) {
   async function ok(request){const res=await request;const data=await res.json();assert.equal(res.status,200,JSON.stringify(data));return data;}
   async function error(request,status,code){const res=await request;assert.equal(res.status,status);assert.deepEqual(await res.json(),{error:code});}
   const policy={spaceId:space('t'),revision:0,selections:[selection]};
+  await error(call('/v1/policy',policy,'PUT'),403,'TEAM_POLICY_DENIED');
+  role='ADMIN';
   await error(call('/v1/policy',{...policy,selections:[{...selection,collection_id:'appearance'}]},'PUT'),403,'TEAM_PERSONAL_ASSET');
   await ok(call('/v1/policy',policy,'PUT'));
   const value={format:1,spaceId:space('t'),project:{id:'p',title:'P',created_at:new Date(0).toISOString(),updated_at:new Date(0).toISOString()},plugins:[]};
   const write={namespace,policyRevision:1,mutation:{key:'p',base:0,value,operationId:'create'},attachments:[]};
   await error(call('/v1/changes',{changes:[write,{...write,namespace:'system.shelf'}]}),403,'TEAM_PERSONAL_ASSET');
+  await t.test('TEAM-COPY-02 the retired team copy endpoint and collections are refused', async () => {
+    await error(call('/v1/team/copy-access',{bytes:0,plugins:false}),404,'NOT_FOUND');
+    for (const collection_id of ['team_copy','team_copy_parts']) {
+      const copySelection = {plugin_id:'system.team-project-copy', publisher_id:'molis',
+        publisher_signature:'official-team-project-copy-binding', collection_id, schema_version:1};
+      const retired = JSON.stringify(Object.values(copySelection));
+      await error(call('/v1/policy',{...policy,revision:1,selections:[selection,copySelection]},'PUT'),403,'TEAM_PERSONAL_ASSET');
+      await error(call('/v1/changes',{...write,namespace:retired}),403,'TEAM_PERSONAL_ASSET');
+      await error(call('/v1/changes',{changes:[write,{...write,namespace:retired}]}),403,'TEAM_PERSONAL_ASSET');
+      await error(call('/v1/changes?'+new URLSearchParams({namespace:retired,after:'0'})),403,'TEAM_PERSONAL_ASSET');
+    }
+  });
   assert.equal((await ok(call('/v1/quota'))).usedBytes,0);
   await error(call('/v1/blobs/reserve',{namespace}),403,'TEAM_PERSONAL_ASSET');
+  role='MEMBER';
   const {revision}=await ok(call('/v1/changes',write));
   const read='/v1/changes?'+new URLSearchParams({namespace,after:'0'});
   assert.equal((await ok(call(read,undefined,'GET','t','bob'))).events[0].key,'p');

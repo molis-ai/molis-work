@@ -13,6 +13,10 @@
   // AUTH_ORIGIN, APPLICATION_ID, DEPLOYMENT_MODE and SYNC_WRITE_MODE are managed
   // in the Worker's runtime Variables and Secrets, not in Builds variables.
   "keep_vars": true,
+  "services": [
+    {"binding": "AuthInternal", "service": "molis-auth-production", "entrypoint": "AuthInternal"},
+    {"binding": "BillingInternal", "service": "molis-billing-production", "entrypoint": "BillingInternal"}
+  ],
   // Enable hourly maintenance only after cloud Auth and attachment acceptance.
   "triggers": {"crons": []},
   "build": {"command": "node build.mjs", "watch_dir": ["src", "../../server/src"]},

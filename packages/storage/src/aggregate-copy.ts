@@ -15,7 +15,7 @@ export function scopeAggregateCopyContext(context:AggregateCopyContext):Aggregat
 /** Reuses declared owner projections, without opening sync journals for local-space reads. */
 export function createAggregateCopy(db:ReplicaDatabase,definitions:readonly AggregateDefinition[],context:AggregateCopyContext):ProjectCopyOwner {
  context=scopeAggregateCopyContext(context);
- const binding=readDatabaseSpace(db);if(!binding||binding.spaceId!==context.spaceId||context.direction==='target'&&binding.kind==='local')throw syncError('scope','复制内容不属于当前空间');
+ const binding=readDatabaseSpace(db);if(!binding||binding.spaceId!==context.spaceId||context.direction==='target'&&binding.kind!=='personal')throw syncError('scope','复制内容不属于当前空间');
  const owner=createAggregatePortableOwner(db,definitions,context);
  const parse=(asset:ProjectCopyAsset)=>{
   context.authorize();const key:unknown=JSON.parse(asset.key);
@@ -44,7 +44,7 @@ export function createAggregateCopy(db:ReplicaDatabase,definitions:readonly Aggr
    return {key:JSON.stringify([identity.targetProjectId,definition.kind,targetId]),value:{format:1,spaceId:identity.targetSpaceId,project:{id:identity.targetProjectId,title:identity.targetTitle},...next}};
   },
   apply(asset){context.authorize();replicaTransaction(db,()=>{
-   context.authorize();if(context.direction!=='target'||binding.kind==='local')throw syncError('scope','复制只能写入当前账号已授权的目标空间');
+   context.authorize();if(context.direction!=='target')throw syncError('scope','复制只能写入当前账号已授权的目标空间');
    const {definition,records,projectId}=parse(asset);context.project(projectId);const current=owner.read(asset.key);
    if(current!==null){const old=parse({key:asset.key,value:current}).records;if(comparable(old,definition)!==comparable(records,definition))throw syncError('conflict','目标副本已经变化，未覆盖原内容');context.authorize();return;}
    if(hasReplicaHistory(db,asset.key))throw syncError('conflict','目标副本已有删除或替换历史，未重新创建原内容');

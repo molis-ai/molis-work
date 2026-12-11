@@ -8,6 +8,8 @@
 
 共享单位是明确选定的项目。加入团队不意味着获得团队里全部项目的访问权，分享一个项目也不公开用户的整个 Home。项目内容仍由各业务插件拥有，团队访问、发布与同步复用平台公共能力，不为每个插件另造成员表或权限规则。
 
+团队版 v1 在团队空间直接创建项目，通过团队同步接收项目目录和指引。团队空间可按文档编辑或上传入口添加所需内容。整项目复制入口仅在个人空间的同步设置中提供，来源是该设备的本地空间。
+
 本轮确定首版权限三档及后续细化方向，邀请流程和具体操作边界继续细化；不引入公开链接、匿名访问、市场或团队管理后台，也不把项目共享解释为远程控制成员电脑或运行其 AI 会话的许可。
 
 ## 2. 已定共享边界（2026-10-28 用户决定）
@@ -117,6 +119,12 @@ Sessions 的项目归属只帮助组织工作。查看项目、看到一份已�
 | TCO-13 | 断线、重连和重启后编辑不丢、不重复，参与端最终一致；待同步、已接收、冲突与在线状态真实 | 在持续编辑中断网并重启客户端，恢复后核对各端和原主人持久化内容，制造无法自动合并的变化并走恢复入口 |
 | TCO-14 | 查看／编辑／管理权限约束实时编辑、在途写入、来源读取和协作广播，撤权后的旧客户端不能继续读写 | 在同时输入、AI 生成和重连时变更权限，断言生产接口及广播的实际拒绝、无越权持久化／输出，未共享私人内容不进入协作会话 |
 | TCO-15 | [人工] 从共享项目资料与任务进入实时协作、邀请 AI 处理局部内容、返回任务和结果的路径完整，工作位置与上下文不混乱 | 至少两名成员在最终产物完成真实项目，包含 Pages 文档共同编辑、任务切换与失败恢复；按首版覆盖清单逐对象核对，局部原型或单页演示不等于团队协作完成 |
+| TEAM-COPY-01 | 团队空间的项目复制入口不显示，复制列表、预览和执行返回 409。进入个人空间仍可从本地复制项目 | `tests/personal-project-copy.test.ts` 覆盖接口拒绝及本地复制，`apps/sync-worker/team-homes.test.mjs` 核对团队设置状态 |
+| TEAM-COPY-02 | Worker 拒绝个人到团队的旧复制集合及复制资格端点。目录和指引仍是团队同步集合 | `apps/sync-worker/team-sync-contract.mjs` 验证 API 拒绝，`tests/team-sync.test.ts` 核对客户端同步集合 |
+| TCO-RT-01 | When an access token expires, resume at the last applied operation and retry outstanding edits with their original IDs. An ended login closes the room. | SDK, Pages and Host tests exercise token renewal, replay and terminal session refusal. |
+| TCO-RT-02 | Hibernating sockets recover sealed credentials. Withdrawal blocks the next edit or private delivery. Idle hint sockets issue no authority requests and a revocation frame wakes the host check. | The room test restores a fresh instance, withdraws a seat and counts coalesced hints. The Host test verifies the scheduler wakes on the refusal. |
+| TCO-RT-03 | Upgrade returns before ordered replay. Compression preserves payloads, IDs and sequence positions. | Hold replay authority across Upgrade, then compare delivered and stored operations. Retention and plugin-owned checkpoints remain separate. |
+| TEAM-COPY-03 | 插件集合、项目指引和审批规则的复制写入只接受属于当前个人空间的目标库 | `tests/personal-project-copy.test.ts` 验证团队库在写入前收到拒绝 |
 
 本轮文档验证：`git diff --check`、仓库文档与索引检查。后续实现按实际修改模块选择生产路径测试与真实设备操作，并补入可复现命令；当前不存在可声称证明团队协作已可用的执行证据。
 

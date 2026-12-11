@@ -1,4 +1,3 @@
-import { pendingTeamCopyProjects } from "./team-copy-stage.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
@@ -55,17 +54,11 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
   const handleProjectDeletion = createProjectDeletionHttp(withMolisWorkProjectCatalog);
   /** Every partition, the personal space first: what a settings or 能力 page resolves a `?project=` it was given against. */
   async function settingsProjects(homeDirectory: string | undefined): Promise<WebSettingsProject[]> {
-    return withMolisWorkProjectCatalog({ homeDirectory }, (catalog) => {
-      const pending=pendingTeamCopyProjects(catalog.homeDirectory);
-      return catalog.listPartitions().map(row=>({...settingsProject(row),...(pending.has(row.project_id)?{copy_pending:true}:{})}));
-    });
+    return withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listPartitions().map(settingsProject));
   }
   /** The person's projects, the list settings shows: the personal space cannot be renamed or deleted and is not among them. */
   async function personProjects(homeDirectory: string | undefined): Promise<WebSettingsProject[]> {
-    return withMolisWorkProjectCatalog({ homeDirectory }, (catalog) => {
-      const pending=pendingTeamCopyProjects(catalog.homeDirectory);
-      return catalog.listProjects().map(row=>({...settingsProject(row),...(pending.has(row.project_id)?{copy_pending:true}:{})}));
-    });
+    return withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.listProjects().map(settingsProject));
   }
 
   /** `demoSamples` puts the demo's samples in Home plugins back through their own actions once the demo is made or rebuilt. */

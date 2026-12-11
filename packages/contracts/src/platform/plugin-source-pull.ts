@@ -264,7 +264,7 @@ export interface PluginConnectorSourceClient {
   /** The integration's adapter on one raw event. Pure: it reads no account. */
   adapt(request: { readonly slot_id: string; readonly integration_id: string; readonly record_key: string; readonly event: ConnectorRawEvent }): Promise<ConnectorSignalDraft>;
   /**
-   * For the requested declared services (all concrete Manifest slots when omitted): whether the Home has a connected account of each, whether it can be pulled, and its name;
+   * For the requested services covered by the Manifest (all when omitted, including current sources for a catalog slot): whether the Home has a connected account of each, whether it can be pulled, and its name;
    * never a credential or token. A pure read: any call of this installation may ask, asked of the permission service as a read.
    */
   accounts(service_ids?: readonly string[]): Promise<Readonly<Record<string, PluginConnectorAccountState>>>;

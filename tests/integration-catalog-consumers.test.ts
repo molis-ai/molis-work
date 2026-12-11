@@ -32,11 +32,13 @@ test("installing a new service updates Feed, Inbox, document import and the decl
   const preview = await client.invoke(owner, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
   await client.invoke(owner, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
 
+  await home.web.post("/api/settings/connectors/connections", { service_id: service, display_name: "記録用", token: "fixture-catalog-source" });
   const installed = await services();
   const installedIds = new Set(installed.map(row => row.service_id));
   for (const id of otherServiceIds) assert.ok(installedIds.has(id), id);
   const offer = installed.find(row => row.service_id === service);
   assert.equal(offer?.plugin_id, manifest.plugin_uuid);
+  assert.equal(offer?.bound, true, "the account for the service after the first page is offered");
   assert.deepEqual(offer?.label_ref, { literal: base.connection_services![0]!.title });
 
   const { source } = await client.invoke(who, feedSourceActions.add_account, { service, name: "My personal Gmail notes" });

@@ -61,16 +61,7 @@ export interface UpdateFeedSourceInput {
   feed_url?: string;
 }
 
-/**
- * C-02 / S-97: these concrete per-record Manifest slots authorize account reads. Public source discovery uses the Home catalog.
- */
-export const FEED_ACCOUNT_SERVICES: readonly string[] = [
-  "github", "gmail", "google-calendar", "google-drive", "outlook", "onedrive", "sharepoint", "teams",
-  "dropbox", "box", "notion", "slack", "zoom", "vercel", "cloudflare", "huggingface", "sentry", "supabase",
-  "asana", "airtable", "canva", "hubspot", "intercom", "stripe", "x", "linkedin", "salesforce", "jira",
-  "confluence", "discord", "gitlab", "figma", "linear", "clickup", "monday",
-];
-export interface AddFeedAccountSourceInput { service: string; name: string }
+export interface AddFeedAccountSourceInput { service: string; integration_id?: string; name: string }
 
 export type ConfigureFeedSourceScheduleInput =
   | { mode: "manual" }

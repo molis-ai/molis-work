@@ -53,7 +53,7 @@ const snapshotSchema = { type: "object", properties: { sources: rows(["source_id
 const connectionsSchema = { type: "object", properties: {
   github: { type: "object", properties: { bound: { type: "boolean" } }, required: ["bound"] },
   gmail: { type: "object", properties: { bound: { type: "boolean" } }, required: ["bound"] },
-  others: { type: "array", items: { type: "object", properties: { plugin_id: { type: "string" }, label_ref: OWNED_TEXT_REF_SCHEMA, service_id: { type: "string" }, bound: { type: "boolean" } }, required: ["plugin_id", "label_ref", "service_id"] } } },
+  others: { type: "array", items: { type: "object", properties: { plugin_id: { type: "string" }, label_ref: OWNED_TEXT_REF_SCHEMA, service_id: { type: "string" }, integration_id: { type: "string" }, bound: { type: "boolean" } }, required: ["plugin_id", "label_ref", "service_id", "integration_id"] } } },
   required: ["github", "gmail"] };
 
 const linkedContext = define<{ goal_id: string; item_id?: string }, { source_context: string } | null>("feed.goals.context", "读取 Goal 关联材料",

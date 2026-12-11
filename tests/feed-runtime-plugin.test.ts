@@ -1192,9 +1192,7 @@ test("RAC-1038 Feed's Manifest declares what its actions, jobs and services use,
   assert.deepEqual(feedManifest.actions!.filter(action => action.action.permissions.includes("evidence:collect")).map(action => action.capability_id), [feedSourceActions.delete.capability_id]);
 });
 
-test("RAC-1025 the Runtime Feed's Manifest asks for one slot per service the platform can pull for, per source, and each action that uses an account declares what it needs", () => {
-  const slots = feedManifest.connections!.slots;
-  assert.ok(slots.every(slot => slot.binding === "per_record" && slot.slot_id === slot.service_id), "an account is bound to a source, never to the installation");
+test("RAC-1025 each Runtime Feed action that uses an account declares what it needs", () => {
   for (const permission of ["connections:use", "sources:pull_connector"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), `${permission} is declared`);
   const declared = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;
   for (const permission of ["connections:use", "sources:pull_connector", "attention:write"]) assert.ok(declared(feedSourceActions.sync).includes(permission), `a sync declares ${permission}`);
@@ -1934,7 +1932,6 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
   const f = await openTestHome(t), project = await f.createProject(`T396 ${service} ${fault}`, ["feed", "inbox"]), client = f.host.actionClient(project.reference);
   const person = () => f.host.localPersonContext(project.reference);
   await client.discover(await person());
-  const runtime = await f.host.withProject(project.reference, (projectRuntime: { store: LocalProjectDatabase }) => projectRuntime);
   const platform = existingPartitionPluginHost(f.home)?.platform(FEED_PLUGIN_ID, project.project_id);
   assert.ok(platform);
   const install = platform.runtime.list().find(record => record.plugin_id === FEED_PLUGIN_ID)!;
@@ -1945,15 +1942,7 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
   const bind = async (sourceId: string, connectionId: string | null, expectedConnectionId?: string) => client.invoke(await person(), connectorPluginSlotActions.bindRecord,
     { install_id: install.install_id, plugin_id: FEED_PLUGIN_ID, slot_id: service, record_key: sourceId, service_id: service, connection_id: connectionId, ...(expectedConnectionId ? { expected_connection_id: expectedConnectionId } : {}) });
   const source = async (name: string) => {
-    let sourceId: string;
-    if (service === "google-drive") {
-      // The current add-account action offers GitHub/Gmail only. Seed an existing Catalog source through its owner API; binding and sync remain real public actions.
-      const at = new Date().toISOString();
-      sourceId = createLocalFeedApplication(runtime.store.db).sources.upsert({ project_id: project.project_id, source_id: `t396-${name.replaceAll(" ", "-")}`,
-        kind: service, definition_id: service, sync_kind: "connector", name, description: "", status: "active", enabled: true, item_count: 0,
-        origin: "molis_work", config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
-        last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: at, updated_at: at }).source_id;
-    } else sourceId = (await client.invoke(await person(), feedSourceActions.add_account, { service, name }) as { source: { source_id: string } }).source.source_id;
+    const sourceId = (await client.invoke(await person(), feedSourceActions.add_account, { service, name }) as { source: { source_id: string } }).source.source_id;
     await bind(sourceId, account.connection_id);
     return sourceId;
   };

@@ -153,9 +153,10 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
   await t.test("size and compression limits reject entries before unsafe inflation", async () => {
     const oversized = zip({ "a.md": "tiny" });
     const directory = centralOffset(oversized);
-    oversized.writeUInt32LE(5 * 1024 * 1024 + 1, 22);
-    oversized.writeUInt32LE(5 * 1024 * 1024 + 1, directory + 24);
-    await assert.rejects(preparePagesImport([upload("超限.zip", oversized)]), /5 MiB/);
+    // One entry may expand to the Office archive limit (64 MiB, shared with .docx), checked before its compression ratio.
+    oversized.writeUInt32LE(64 * 1024 * 1024 + 1, 22);
+    oversized.writeUInt32LE(64 * 1024 * 1024 + 1, directory + 24);
+    await assert.rejects(preparePagesImport([upload("超限.zip", oversized)]), /Office 解压安全上限/);
 
     const compressedBomb = zip({ "a.md": "A".repeat(200_000) }, 9);
     await assert.rejects(preparePagesImport([upload("高压缩比.zip", compressedBomb)]), /压缩比/);
@@ -175,8 +176,8 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
     const imported = await preparePagesImport([upload("文档.zip", zip(documents))]);
     assert.deepEqual(imported.documents.map(document => document.name).sort(), Object.keys(documents).map(name => "文档.zip / " + name).sort());
     assert.ok(JSON.stringify(imported.documents.find(document => document.name === "文档.zip / 100.md")?.body).includes("body-100"));
-    const entries = Object.fromEntries(Array.from({ length: 1001 }, (_, index) => [`${index}.png`, ""]));
-    await assert.rejects(preparePagesImport([upload("太多文件.zip", zip(entries))]), /1000/);
+    const entries = Object.fromEntries(Array.from({ length: 5001 }, (_, index) => [`${index}.png`, ""]));
+    await assert.rejects(preparePagesImport([upload("太多文件.zip", zip(entries))]), /5000/);
 
     const block = Buffer.alloc(16 * 1024);
     let seed = 42;

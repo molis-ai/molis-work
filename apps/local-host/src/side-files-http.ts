@@ -42,7 +42,8 @@ async function ownerPreview(subjectId: string, views: readonly ActionView[], inv
   });
   // Only the declared owner previews its type, and only versions it produced.
   if (!artifact || artifact.availability !== "available" || !declaration?.preview || artifact.producer_plugin_id !== declaration.plugin_id) return null;
-  const view = views.find(item => item.provider.plugin_id === declaration.plugin_id && item.capability_id === declaration.preview!.capability_id && (!declaration.provider_id || item.provider.provider_id === declaration.provider_id) && item.availability.available);
+  // The owner is a plugin by its UUID, or one of the platform's own providers (the 成果库's documents), which carry no plugin id.
+  const view = views.find(item => (item.provider.plugin_id ?? item.provider.provider_id) === declaration.plugin_id && item.capability_id === declaration.preview!.capability_id && (!declaration.provider_id || item.provider.provider_id === declaration.provider_id) && item.availability.available);
   if (!view) return null;
   try { return await invoke(view, { artifact }) as FileContent; } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
 }

@@ -84,8 +84,9 @@ test("unknown timestamps have no fresh boost and cannot establish ninety days of
     origin: "Known current record", meta: { kind: "convention", source: "auto", classification, basis: "repeated", approved_by: { by: "person" } } });
   const listed = await service.list(caller("list"), { scope: "project" });
   assert.equal(listed.items[0]!.memory_id, known.memory_id);
+  // Recall ranks by the shared full-text index alone (#3013): no time enters it, so an unknown one cannot lift a memory either.
   const recall = await service.recall(caller("recall"), { query: "publication convention", scopes: ["project"] }, { readMode: "explicit" });
-  assert.equal(recall.items[0]!.memory_id, known.memory_id);
+  assert.deepEqual(recall.items.map(item => item.memory_id).sort(), [known.memory_id, "historical"].sort());
   const report = await service.upkeep(caller("upkeep"), { projects: ["project-a"] });
   assert.equal(report.unused, 0); assert.equal(report.merged, 0, "unknown creation order is not invented for automatic merge");
   assert.equal((await service.list(caller("after"))).items.find(item => item.memory_id !== known.memory_id)!.state, "active");
@@ -105,7 +106,10 @@ test("undo recreates the saved unknown basis, approval and evidence rather than 
     assert.equal(current.version, confirmed.memory!.version);
     assert.deepEqual(current.meta, entry.meta); assert.equal(current.origin, entry.origin);
   }
-  const report = await service.upkeep(caller("merge"), { projects: ["project-a"] }); assert.equal(report.merged, 1);
+  // A merge starts only from a pair the model names as one (#3013); here it names these two.
+  const report = await service.upkeep(caller("merge"), { projects: ["project-a"],
+    tidy: async () => ({ duplicates: [[first.memory_id, second.memory_id]], conflicts: [] }) });
+  assert.equal(report.merged, 1);
   const change = (await service.changes(caller("changes"))).find(item => item.kind === "merged")!; assert.ok(change);
   const keep = (await f.raw().list("project", "project-a"))[0]!;
   const removed = keep.memory_id === first.memory_id ? second : first;

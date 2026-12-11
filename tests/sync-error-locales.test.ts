@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { builtinPluginUuid } from './fixtures/builtin-plugin-uuids.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -106,7 +107,7 @@ test('the sync Host translates a saved round and a live refusal in each request 
 
 test('Pages names a refused sync item in the status, indicator and retry response in the request language', async t => {
   const request = globalThis.fetch;
-  const { target, space } = await syncOwnerPair(t, ['pages']);
+  const { target, space } = await syncOwnerPair(t, [builtinPluginUuid('pages')]);
   const service = target.sync, project = target.project().project_id;
   const namespace = syncNamespace(pagesSyncSelection);
   await service.save({spaceId:space.spaceId, revision:0, selections:[pagesSyncSelection]});

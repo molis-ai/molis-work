@@ -45,7 +45,7 @@ import {
 
 export { AgentReviewQueue, assertPluginReviewHeld, isPluginOperationReview, pluginOperationOf, type RecoveryObserver, type ReviewAuthority } from "./reviews.js";
 export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
-export { isValidStoryPoints } from "./execution-plan.js";
+export { isValidStoryPoints, STEP_PROGRESS_TOOL } from "./execution-plan.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
 export { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";

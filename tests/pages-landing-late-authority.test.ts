@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PROJECT_PLUGIN_ID, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -95,7 +96,7 @@ for (const withdrawn of ["revoked", "cancelled", null] as const) test(withdrawn 
   recording = false;
   if (withdrawn === "revoked") {
     await home.revoke(CLIENT, project.project_id, [view]);
-    const grant = (await clientGrants(home.host, CLIENT)).find(row => row.capability === `action:${TARGET}`);
+    const grant = (await clientGrants(home.host, CLIENT)).find(row => row.capability === capability.mcpAction(view.provider.provider_id, TARGET));
     assert.equal(grant?.effect, "deny", "turned off in the access settings");
   }
   if (withdrawn === "cancelled") {

@@ -7,7 +7,7 @@
 | 要做的事 | 从这里开始 | 按需继续 |
 | --- | --- | --- |
 | 使用产品、连接 Runtime | [产品介绍](../README.zh.md)（[English](../README.md)）→ [安装与维护](installation.md)（[English](installation.en.md)） | [Runtime 协议](runtime.md)（[English](runtime.en.md)）、[MCP 接入](mcp.md)（[English](mcp.en.md)） |
-| 在仓库外写插件 | [安装版作者入门](../skills/molis-plugin-dev/authoring.md#installed-cli-workflow) · [制作技能内容包](platform/PLUGIN-DEVELOPMENT.md#给-agent-用的技能methods) | [开发 Skill](../skills/molis-plugin-dev/SKILL.md) · [开发手册](platform/PLUGIN-DEVELOPMENT.md) |
+| 在仓库外写插件 | [安装版作者入门](../skills/molis-plugin-dev/authoring.md) · [制作技能内容包](platform/PLUGIN-DEVELOPMENT.md#给-agent-用的技能methods) | [开发 Skill](../skills/molis-plugin-dev/SKILL.md) · [开发手册](platform/PLUGIN-DEVELOPMENT.md) |
 | 维护随产品构建的内置插件 | [宿主装配](../skills/molis-plugin-dev/host.md) | [动作合同](../specs/action-architecture/spec.md) · 对应包 README |
 | 定义公开状态或插件对象的状态机 | [平台词表](../packages/contracts/src/platform/state-vocabulary.ts) · [Manifest 声明 Skill](../skills/molis-plugin-dev/elements.md) | [状态机合同](../specs/state-machine-platform/spec.md)与[插件手册](platform/PLUGIN-DEVELOPMENT.md#状态与状态机) |
 | 设计或修改任何界面、组件、皮肤、字体、设置页与动效 | [DESIGN](../DESIGN.md) → [插件界面 Skill](../skills/molis-plugin-dev/ui.md) | 覆盖 4 套皮肤令牌、F1 Sans+中文排版、`mw-*` 原语与共用机制、设置页 P5、一变一动动效、反馈闭环、组件板 `/__ui/catalog` 与防回归门禁；文案与多语言写法见 [文字与外观](../skills/molis-plugin-dev/text-and-appearance.md) |
@@ -19,7 +19,7 @@
 
 ## 规范文档总览（现行标准）
 
-各规范文档的详细职责分工与同步更新时机，见 [规范类文档总地图](system/CODE-QUALITY-AND-ANTICORRUPTION.md#6-规范类文档总地图单一事实源分工)。
+各规范文档的职责分工，见 [SSOT「文档各管什么」](SSOT-MATRIX.md#1-文档各管什么)。
 
 | 类别 | 现行规范文档 |
 | --- | --- |
@@ -32,7 +32,7 @@
 
 | 材料 | 怎样使用 |
 | --- | --- |
-| 现行规范 | 从上方「规范文档总览」、[SSOT](SSOT-MATRIX.md#1-文档各管什么)和[规格书索引的「现行规范」](../specs/README.md#现行规范)进入。长期编码、架构防腐与测试卫生规则统一收口在 [`AGENTS.md`](../AGENTS.md) 与 [代码质量与防腐开发规范](system/CODE-QUALITY-AND-ANTICORRUPTION.md)；规范里的目标和约束不等于每项能力均已实现或发布。 |
+| 现行规范 | 从上方「规范文档总览」、[SSOT](SSOT-MATRIX.md#1-文档各管什么)和[规格书索引的「现行规范」](../specs/README.md#现行规范)进入。仓库红线与验证档位在 [`AGENTS.md`](../AGENTS.md)，长期编码与架构防腐规则在 [代码质量与防腐开发规范](system/CODE-QUALITY-AND-ANTICORRUPTION.md)；规范里的目标和约束不等于每项能力均已实现或发布。 |
 | 巡检与评审提示词（非隐藏编码规范） | [评审与巡检提示词](prompts/README.md)（含[全仓防腐巡检](prompts/repository-anti-corruption.md)与[系统复查 / PR 单轮聚焦评审](prompts/repository-systematic-review.md)）只定义阶段性巡检与评审工作流，不再承载独立编码规则；日常开发规则一律以现行规范为准。 |
 | 执行中或待验收的需求 | [规格书索引的「在做的」](../specs/README.md#在做的)也包含尚未实现的需求。读对应 spec 的状态、验收与证据；分支实现、合入 main、工程验证、产品实操与用户验收分别判断。 |
 | 历史记录与已归档台账 | [文档归档索引](archive/README.md)、[规格书归档](../specs/archive/README.md)、[0.1.x Bug 台账](molis-work-bug-cards.md)与[已删除/已并入的 BL 编号](backlog-removed.md)保留当时的事实与决定，不作为当前操作步骤。归档不等于全部实现或验收通过，剩余事项见归档说明指向的待办。 |

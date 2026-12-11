@@ -8,7 +8,7 @@
 import type { TextRef } from "./ui-text.js";
 import { pluginSubjectKey, type PluginUuid } from "./plugin-identity.js";
 import type { Page, PageRequest } from "./refresh.js";
-import type { ActionCallContext } from "./actions.js";
+import type { ActionCallContext, ExactActionReference } from "./actions.js";
 import type { EffectClass } from "./effect-class.js";
 
 /** A stable logical scope. Never a session or round id. */
@@ -269,7 +269,7 @@ export interface UnifiedPermissionService {
   ): Promise<void>;
   /**
    * Only the person's own revocation removes a lasting grant; it notifies `onRevoked` at once (C-09). Revoking or turning off what an install
-   * agreed to (`local:*`, `service:*`) stores an explicit deny on the same key instead, so a reinstall never turns it back on.
+   * agreed to (`local:*`, `service:*`), or a stored `action:*` allow, records an explicit deny so the default cannot turn it back on.
    */
   revoke(caller: PermissionCaller, grantId: string): Promise<void>;
   /** The one subscription for long or later work: it stops on revocation instead of keeping its own grant snapshot. */
@@ -327,6 +327,8 @@ export const capability = {
   exec: (commandPrefix: string) => `exec:${commandPrefix}` as const,
   tool: (toolName: string) => `tool:${toolName}` as const,
   action: (capabilityId: string) => `action:${capabilityId}` as const,
+  /** An MCP client's decision names the exact provider and action, independent of labels, installations and versions. */
+  mcpAction: (providerId: string, capabilityId: string) => `action:${JSON.stringify([providerId, capabilityId])}` as const,
   /**
    * A platform service a plugin uses (`services.*`), named by the Manifest permission string the service has always been asked for (batch 113
    * P3: no new names). Its effect is the Host's, set once in its service table, never the plugin's.
@@ -355,6 +357,18 @@ export const capability = {
   /** Lasting consent for a successor plugin (`supersedes`) to read a predecessor plugin's partition library and owner files read-only (S14, C-10). */
   readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;
+
+/** Reads only the provider-qualified form of an MCP action grant. */
+export function mcpActionReference(key: string): ExactActionReference | undefined {
+  const prefix = capability.action("");
+  if (!key.startsWith(prefix + "[")) return undefined;
+  try {
+    const value: unknown = JSON.parse(key.slice(prefix.length));
+    if (!Array.isArray(value) || value.length !== 2) return undefined;
+    const [provider_id, capability_id] = value;
+    if (typeof provider_id === "string" && provider_id && typeof capability_id === "string" && capability_id) return { provider_id, capability_id };
+  } catch { /* A malformed grant names no action. */ }
+}
 
 /** Who is calling, as the Host signs it into the call context (C-05). Never read from input. A subagent calls as its parent. */
 export type CallPrincipal =

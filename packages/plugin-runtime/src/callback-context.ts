@@ -11,6 +11,7 @@ export function pluginCallbackContext<C extends ActionCallContext>(caller: C, fi
     ...(caller.assistant_reply ? { assistant_reply: structuredClone(caller.assistant_reply) } : {}),
     ...(caller.original_input ? { original_input: structuredClone(caller.original_input) } : {}),
   });
+  Reflect.deleteProperty(view, "delegated_from_person");
   const references = view.allowed_actions ?? caller.allowed_actions;
   if (caller.signal) followSignal(view, caller.signal);
   // Action and scene assembly may spread the view. Install the lazy property only on the object the plugin will see.

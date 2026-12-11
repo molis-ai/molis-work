@@ -15,6 +15,7 @@ export * from "./action-errors.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
 import type { ActionDelegationSource, ActionPersonEntry } from "./action-source.js";
+export { delegationPersonEntry } from "./action-source.js";
 import type { OwnedTextRef, TextRef, UiLanguageTag } from "./ui-text.js";
 import type { ActionResultView } from "./action-result.js";
 import type { SubjectOfferChoice } from "./action-offers.js";
@@ -166,7 +167,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /**
    * The plugin (its Manifest `plugin_id`) whose running action made this call through its action directory (`actions:delegate`), on its
    * original caller's behalf. Set only by the Host while it builds that nested caller; the call log keeps it beside the actor. It grants
-   * nothing; it narrows only by what the person turned off for that plugin (the call is the person's, the plugin spends nothing of its own).
+   * nothing; the permission service checks that plugin's authority on the target. A proven person entry uses the person's own authority
+   * subject to explicit plugin refusals and permissions the target requires every plugin to hold.
    * Never business input.
    */
   readonly delegated_by?: string;

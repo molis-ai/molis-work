@@ -1,3 +1,4 @@
+import { catalogWebSearchDrivers } from "./web-search-read.js";
 import type {
   IntegrationProviderPort,
   PluginDefinition,
@@ -95,7 +96,8 @@ function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[
     const readMethods = CATALOG_SOURCE_READ_METHODS[connectorId];
     integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId, ...(readMethods ? { read_methods: readMethods } : {}) });
   }
-  if (getCatalogSpec(connectorId).web_search) integrations.push({ integration_id: `${connectorId}-web`, kind: "web_search", service_id: connectorId });
+  const search = getCatalogSpec(connectorId).web_search;
+  if (search) integrations.push({ integration_id: `${connectorId}-web`, kind: "web_search", service_id: connectorId, read_methods: [search.read_method] });
   for (const [source, { service, methods, title }] of Object.entries(DOCUMENT_SOURCES)) {
     if (service === connectorId) integrations.push({ integration_id: source === connectorId ? `${source}-documents` : source, kind: "document_import",
       service_id: connectorId, document_source: source, ...(title ? { title } : {}), connection_methods: methods });
@@ -124,7 +126,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
         reason: `使用已安全保存的 ${spec.title} 连接凭据`,
         reason_text: { key: `${connectorId}.permission.secret.reason` },
       },
-      ...(spec.source_available !== false ? [{
+      ...(spec.source_available !== false || spec.web_search ? [{
         permission: "connections:use",
         reason: `通过本人选好的 ${spec.title} 账号读取来源动态`,
       }] : []),
@@ -148,6 +150,7 @@ export function createCatalogIntegrationPlugin(input: {
   const spec = getCatalogSpec(input.connectorId);
   const definition: PluginDefinition = definePollingIntegrationPlugin({
     manifest: catalogIntegrationManifest(input.connectorId),
+    web_search: catalogWebSearchDrivers(input.connectorId),
     createProvider(context, binding) {
       for (const host of [spec.permission_host, ...(spec.additional_permission_hosts ?? [])]) context.requireGrant(`network:${host}`);
       context.requireGrant(`secret:${input.connectorId}`);
@@ -168,7 +171,6 @@ export { catalogWhoami, createCatalogProvider, type CatalogWhoamiResult } from "
 export { CatalogLiveError } from "./http.js";
 export type { CatalogFetch } from "./types.js";
 export { readExternalDocument, externalDocumentErrors } from "./document-import.js";
-export { searchCatalogWeb } from "./web-search-read.js";
 export type { CatalogWebResult } from "./types.js";
 export type { ExternalDocument, ExternalDocumentSource, ExternalDocumentImportErrorCode } from "./document-import.js";
 export { CATALOG_LOCAL_MCP_SERVERS } from "./mcp-methods.js";

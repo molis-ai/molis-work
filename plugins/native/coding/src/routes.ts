@@ -10,7 +10,6 @@ import { cardsRoutes } from "./routes-cards.js";
 import { changesetsRoutes } from "./routes-changesets.js";
 import { delegationsRoutes } from "./routes-delegations.js";
 import { codingExecutor } from "./executor.js";
-import { bindPlanProposal } from "./plan-proposal.js";
 import { codingOnboarding } from "./onboarding-take.js";
 import { goalsRoutes } from "./routes-goals.js";
 import { commandRoutes } from "./routes-commands.js";
@@ -80,7 +79,6 @@ export function codingSurface(context: PluginStartContext, sessions: CodingSessi
   // The work-executor roles have no route: they answer through the handlers just made.
   codingExecutor(activation);
   codingOnboarding(activation);
-  actions.push(bindPlanProposal(context, sessions));
   codingMemoryLearning(activation);
   startCodingObservation(activation);
   return { routes, actions, continuationReady: payload => activation.waits.continuationReady(execution, payload.runtime_id, payload.request_key) };

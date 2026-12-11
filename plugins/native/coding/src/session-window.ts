@@ -1,6 +1,7 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createHash } from "node:crypto";
 import { isTerminalAgentPhase, type AgentRunUsage, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { submittedPlan } from "./plan-content.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -18,7 +19,7 @@ export { SESSION_PAGE, SESSION_WINDOW } from "./session-window-sizes.js";
 /** One earlier round as the session's navigation, totals and results list need it; never its transcript. */
 export interface CodingRunSummary {
   light: true;
-  has_proposed_plan?: true;
+  has_plan_proposal?: true;
   ref: AgentRunView["ref"];
   phase: AgentRunView["phase"];
   started_at: string;
@@ -33,7 +34,8 @@ export interface CodingRunSummary {
 export function codingRunSummary(run: CodingRunView): CodingRunSummary {
   const task = roundTask(run).trim();
   return {
-    light: true, ...(run.proposed_plan ? { has_proposed_plan: true as const } : {}), ref: run.ref, phase: run.phase, started_at: run.started_at, ended_at: run.ended_at ?? null,
+    ...(submittedPlan(run) ? { has_plan_proposal: true as const } : {}),
+    light: true, ref: run.ref, phase: run.phase, started_at: run.started_at, ended_at: run.ended_at ?? null,
     task: task.length > 300 ? cutHead(task, 300) + "…" : task,
     frozen: { role_id: run.frozen.role_id, model_id: run.frozen.model_id, ...(run.frozen.character ? { character: { title: run.frozen.character.title } } : {}),
       ...(run.frozen.directory ? { directory: { canonical_path: run.frozen.directory.canonical_path } } : {}),

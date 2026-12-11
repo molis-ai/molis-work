@@ -10,22 +10,14 @@ import { createSingleHomeTestWebServer } from "./local-web-core.js";
 import { LOCALE_COOKIE, MolisWorkLocalHost, ModelProviderStore, recordProjectEnabledConsentAtHome, withConnectorConnections, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
+import { cogniaModelResponse } from "./cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCard } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./coding-session-title.js";
-import { isWorkTitle, WORK_TITLE } from "./work-title.js";
+import { isWorkTitle, WORK_TITLE_ANSWER } from "./work-title.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 export type CodingProviderRequest = { tools?: Array<{ name: string; description: string }>; system?: string | Array<{ type: string; text?: string }>; messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
-
-/** The controlled planner calls the proposal tool it was actually offered, then finishes with an ordinary message. */
-export function codingPlanReply(request: CodingProviderRequest, proposal: unknown): Response {
-  const tool = request.tools?.find(tool => tool.name.startsWith("molis-action-") && tool.description.includes(" / coding.plan.propose]"));
-  const last = request.messages.at(-1)?.content;
-  if (!tool || Array.isArray(last) && last.some(part => part.type === "tool_result")) return cogniaModelResponse("已说明完成条件。");
-  return cogniaScriptedResponse({ name: tool.name, input: proposal });
-}
 
 /** Real HTTP, catalog, workspace authorization, Agent Host and the installed SDK; only the provider response is controlled. */
 export async function codingProductHost(t: TestContext, respond: (request: CodingProviderRequest, turn: number) => Response | Promise<Response>, options: {
@@ -67,7 +59,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       const payload = JSON.parse(body) as CodingProviderRequest;
       // Naming a new Coding session is a separate draft. Keep that response out of the scripted turns of its running task.
       const result = isCodingSessionTitle(JSON.stringify(payload.system ?? "")) ? cogniaModelResponse(CODING_SESSION_TITLE_ANSWER)
-        : isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE)
+        : isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE_ANSWER)
         : options.memoryExtractAside && isMemoryExtract(body) ? cogniaModelResponse(MEMORY_EXTRACT_EMPTY) : await respond(payload, requests.push(payload));
       response.writeHead(result.status, Object.fromEntries(result.headers)); response.end(await result.text());
     } catch (error) { response.writeHead(500).end(error instanceof Error ? error.message : String(error)); }

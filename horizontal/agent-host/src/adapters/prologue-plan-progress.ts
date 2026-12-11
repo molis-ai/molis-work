@@ -13,6 +13,7 @@ import { isValidStoryPoints } from "../execution-plan.js";
  * `reported`: a board report at `at_ms` records a reconcile decision (otherwise the projection shows one for it).
  */
 export type StepFact =
+  | { kind: "insert"; at_ms: number; insertion: NonNullable<AgentStepBoard["nodes"][number]["inserted"]> }
   | { kind: "confirm-done" | "rerun"; at_ms: number; note: string; reported: boolean }
   | { kind: "unblock"; at_ms: number; note: string; reported: true }
   | { kind: "skip" | "remove-scope"; at_ms: number }

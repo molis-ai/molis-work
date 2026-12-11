@@ -2,6 +2,7 @@ import { languageRow } from "./code-intelligence-parts.js";
 import type {
   AgentMaterialChecklistItem,
   AgentMaterialDeliveryMode,
+  AgentStepBoard,
   AgentStepProgressSummary,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
@@ -12,7 +13,6 @@ import {
   type MwEnvCheckRowOptions,
   t as uiText,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { insertedAcceptance } from "./inserted-step.js";
 import type { CodingEnvironmentFacts, CodingEnvironmentReadiness } from "./environment-state.js";
 
 export type CodingBoardProgressSummary = AgentStepProgressSummary;
@@ -21,7 +21,7 @@ export interface CodingStepNode {
   readonly id: string;
   readonly title?: string;
   readonly state: string;
-  readonly inserted?: boolean;
+  readonly inserted?: AgentStepBoard["nodes"][number]["inserted"];
   readonly parent_id?: string;
   readonly story_points?: number | null;
   readonly estimate_source?: "agent" | "human";
@@ -31,7 +31,6 @@ export interface CodingStepNode {
   readonly skipped?: boolean;
   readonly scope_removed?: boolean;
   readonly unknown_outcome?: boolean;
-  readonly reports: readonly { readonly note: string }[];
 }
 
 export interface CodingPlanLookup {
@@ -110,7 +109,7 @@ export function planStepOf(plan: CodingPlanLookup | undefined, node: CodingStepN
   if (node.inserted) {
     return {
       title: node.title || node.id,
-      acceptance: insertedAcceptance(node.reports) || "",
+      acceptance: node.inserted.acceptance,
       ...(typeof node.story_points === "number" ? { story_points: node.story_points } : {}),
       ...(node.estimate_source ? { estimate_source: node.estimate_source } : {}),
       ...(node.estimate_reason ? { estimate_reason: node.estimate_reason } : {}),

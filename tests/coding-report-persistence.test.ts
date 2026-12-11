@@ -136,7 +136,7 @@ const steerRun = (): AgentRunView => ({
   step_board: { taskboard_id: "plan", plan: 1, version: 3, terminal: true, nodes: [
     { id: "step-1", state: "succeeded", reports: [{ note: "建好 fixture", at_ms: 1 }] },
     { id: "step-2", state: "succeeded", reports: [{ note: "已改用新 fixture", at_ms: 2, inputs: [{ session_id: "sdk", input_id: "s1" }] }] },
-    { id: "added", state: "failed", inserted: true, reports: [{ note: inject, at_ms: 3, inputs: [{ session_id: "sdk", input_id: "s1" }, { session_id: "sdk", input_id: "s2" }] }] },
+    { id: "added", state: "failed", inserted: { acceptance: "补充验收", author: { kind: "person", actor_id: "user" } }, reports: [{ note: inject, at_ms: 3, inputs: [{ session_id: "sdk", input_id: "s1" }, { session_id: "sdk", input_id: "s2" }] }] },
   ] },
 });
 /** Lines the report says in its own voice: everything outside its fenced quotes. */

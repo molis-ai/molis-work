@@ -49,7 +49,8 @@ const port = (f: ReturnType<typeof fixture>) => createSourcePullPort({ db: f.sto
 test("Feed web search reaches AnySearch on an ordinary network and never asks public DNS", { timeout: 15_000 }, async t => {
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
-  const result = await port(f).pull(webQuery(), run());
+  const result = await port(f).pull({ ...webQuery(), query: "水" }, run());
+  assert.equal((seen.arguments[0] as { query: string }).query, "水");
   assert.equal(result.materials[0]?.canonical_url, "https://research.example/interviews");
   assert.match(f.content.read(result.materials[0]!.content_ref), /linking each conclusion/u, "the page is read by the public reader");
   assert.deepEqual(seen.calls, ["search", "page"]);

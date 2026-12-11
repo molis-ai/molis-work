@@ -246,7 +246,7 @@ export interface ConnectorRequestService {
   readonly refresh: "host" | "none";
 }
 
-/** Allowed HTTP methods a `source` integration may declare for read-only pulls (default `["GET", "HEAD"]`). */
+/** Allowed HTTP methods a source or web search integration may declare for read-only pulls (default `["GET", "HEAD"]`). */
 export type IntegrationSourceReadMethod = "GET" | "HEAD" | "POST";
 
 /** R8 catalog data. A service files incoming work under the same categories as a work event. */
@@ -367,7 +367,7 @@ export interface PluginIntegrationDeclaration {
    * connection only when the connection's way is one of these.
    */
   readonly connection_methods?: readonly ConnectorMethodKind[];
-  /** Only `source`: optional read-only HTTP methods allowed on `control.account.request` (defaults to `["GET", "HEAD"]`). */
+  /** For a source or web search: optional read-only HTTP methods allowed on `control.account.request` (defaults to `["GET", "HEAD"]`). */
   readonly read_methods?: readonly IntegrationSourceReadMethod[];
 }
 

@@ -166,10 +166,16 @@ test("a person takes a step on, records its result, adds a step for themselves a
     assert.equal(one.state, "succeeded");
     assert.deepEqual(one.reports.slice(-2).map(entry => [entry.by, entry.note]), [[{ kind: "person", label: "用户" }, "用户开始处理"], [{ kind: "person", label: "用户" }, "用户完成：手动改了 a 并跑过测试"]]);
     // A step the person adds for themselves is theirs from the start.
-    await amend({ kind: "insert", after: "step-2", title: "手工核对页面", acceptance: "页面正常", mine: true });
+    const acceptance = "检查完成条件：x < 10；由用户处理\n以及完成条件：x > 10";
+    await amend({ kind: "insert", after: "step-2", title: "手工核对页面", acceptance, mine: true });
     const added = view.nodes.find(node => node.inserted)!;
     assert.equal(added.owner?.kind, "person");
-    assert.match(added.reports[0]!.note, /由用户处理/);
+    assert.deepEqual(added.inserted, { acceptance, author: { kind: "person", actor_id: "user" } });
+    await amend({ kind: "assign", node: added.id, to: "session" });
+    const handedBack = view.nodes.find(node => node.id === added.id)!;
+    assert.equal(handedBack.owner?.kind, "session");
+    assert.deepEqual(handedBack.inserted, added.inserted);
+    await amend({ kind: "assign", node: added.id, to: "me" });
     // Taking one on and handing it back leaves both handovers on the record.
     await amend({ kind: "assign", node: "step-2", to: "me" });
     await amend({ kind: "assign", node: "step-2", to: "session" });

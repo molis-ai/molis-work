@@ -549,6 +549,8 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
       connections: { slots: [{ slot_id: "github", service_id: "github", reason: "按来源取", binding: "per_record" }] } },
     async start(value) { contexts.push({ services: value.services }); return { kind: "app", actions: [{ ...run, handle: (caller: ActionExecutionContext) => work(value.services!, caller) }] }; } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
+    await test_.withCatalog({ homeDirectory: test_.home }, catalog =>
+      catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "owner" }));
     const install = platform.runtime.list().find(record => record.plugin_id === id)!;
     const user = (held: string[]): ActionCallContext => ({ actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: held });
     return { install, services: () => contexts.at(-1)!.services!, in: (body: typeof work) => { work = body; return client.invoke(user(permissions), run, {}); } };

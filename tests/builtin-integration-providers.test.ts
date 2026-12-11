@@ -4,7 +4,7 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinition, IntegrationDrivers, MailboxDriver, WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinition, IntegrationDrivers, MailboxDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
@@ -388,14 +388,12 @@ test("RAC-2862 Gmail's 401 without refresh material is not retried, and a refuse
 test("44C-2 PSD-08 the Host does not start on two integrations that declare the same service's driver, the same return address, or two of a single driver", () => {
   const cli: CliDriver = { binary: "one", login: ["login"], identity: ["whoami"], install: "https://example.com/install" };
   const account: AccountDriver = { check: "identity" };
-  const search: WebSearchDriver = { search: async () => [], failure: () => null };
   const documents: DocumentDriver = { read: async () => { throw new Error("not read"); }, refused: () => false };
   const mailbox: MailboxDriver = { service: "mail-a", title: "Mail", account_title: "Mail account", origin: "https://mail.example.com/", readRecent: async () => [] };
   const feed = () => { throw new Error("made at start"); };
   const declared: ReadonlyArray<readonly [IntegrationDrivers, RegExp]> = [
     [{ cli: { "service-a": cli } }, /two integrations declare the CLI of service-a/u],
     [{ accounts: { "service-a": account } }, /two integrations declare the account of service-a/u],
-    [{ web_search: { "service-a": search } }, /two integrations declare the web search of service-a/u],
     [{ marks: { "service-a": "<svg/>" } }, /two integrations declare the mark of service-a/u],
     [{ local_mcp_servers: { "service-a": { endpoint: "http://127.0.0.1:1/mcp", loopback: true } } }, /two integrations declare the local MCP server of service-a/u],
     [{ oauth_callback_aliases: [{ service: "service-a", path: "/oauth/a", project: false }] }, /two integrations declare the OAuth return address \/oauth\/a/u],

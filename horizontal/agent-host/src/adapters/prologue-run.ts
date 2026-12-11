@@ -2,6 +2,7 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { resultSubmissionTool } from "./prologue-result-submission.js";
 import { ROUND_TEXT_READER, roundTextReader } from "./prologue-text-reader.js";
 import { addMaterialBytes, windowOutputCeiling } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
@@ -13,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { isTerminalEventType, type DynamicTool, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isTerminalAgentPhase, agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -119,8 +120,8 @@ function assertWorkspace(input: PrologueStartInput, index: SessionIndex | undefi
   if (!none && !business && !input.root_path) throw new Error("执行缺少已授权工作区");
 }
 
-/** The role's system tools. The action pack supplies suggesting, and confirmed-plan rounds supply step progress. */
-const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL && tool !== STEP_PROGRESS_TOOL);
+/** The action pack and round-local tools register their own implementations. */
+const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL && tool !== STEP_PROGRESS_TOOL && tool !== SUBMIT_RESULT_TOOL);
 const systemTools = (input: PrologueStartInput, overrides?: ReadonlyMap<string, string>, excluded?: ReadonlySet<string>) =>
   hostSystemTools(input)
     // A round whose pack does not hold an extension-provided tool must not show a name the pack cannot resolve.
@@ -262,6 +263,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   }
   mcpTools.sort(compareCodeUnits);
   const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
+    ...(input.character.result_schema ? [SUBMIT_RESULT_TOOL] : []),
     ...((input.text_materials ?? []).some(item => item.read_by_range) ? [ROUND_TEXT_READER] : []),
     ...(stepBoard ? [STEP_PROGRESS_TOOL] : []), ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
   const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
@@ -453,6 +455,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
 /** What the SDK is asked to start: the session, workspace, history, children, context, compaction, model and agent. */
 function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
   readonly reader?: ReturnType<typeof roundTextReader>;
+  readonly submitResult?: ReturnType<typeof resultSubmissionTool>;
   readonly work?: PrologueWorkDelegation; readonly attemptIndex: number; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly business: boolean; readonly credentialRef: ExactRef<"credential"> | undefined;
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: Awaited<ReturnType<typeof childSetup>>["childMaterials"]; readonly childRoots: PrologueSubagentRoot[]; readonly runTools: string[];
   readonly character: { ref: ExactRef<"character"> }; readonly textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>;
@@ -465,7 +468,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   const { session, root, business, credentialRef, childRoles, childRoots } = parts;
   const params = runModelParams(input.model, input.provenance.frozen.budget, input.provenance.frozen.reasoning_effort);
   const cache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
-  const tools = [...(parts.reader ? [parts.reader] : []), ...parts.tools];
+  const tools = [parts.reader, parts.submitResult, ...parts.tools].filter(tool => tool !== undefined);
   return {
     session: deps.effects.session(session),
     ...(tools.length ? { tools } : {}),
@@ -894,6 +897,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch,
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, item.title + "\n\n" + item.text]));
+    const submitResult = input.character.result_schema
+      ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect) : undefined;
     const reader = originals.size ? roundTextReader(async (id, offset, length) => {
       const fence = await prepareDispatch();
       runDone.signal.throwIfAborted();
@@ -974,7 +979,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       model: input.model.model, credentialRef, ...reviewCache, dispatch: operation => deps.dispatchGuards.run(dispatchGuard, operation) } : undefined, actionController.signal);
     // A new Run owns its dispatch scope. A callback from a completed Run may have asked for this start.
     const start = () => runtime.startAgentRun(sdkStart(deps, input, index, {
-      attemptIndex, session, root, business: mode.business, credentialRef, childRoles, childMaterials, childRoots, ...prepared, work, reader, textResources: materials.textResources, binding, referenceKinds,
+      attemptIndex, session, root, business: mode.business, credentialRef, childRoles, childMaterials, childRoots, ...prepared, work, reader, submitResult, textResources: materials.textResources, binding, referenceKinds,
     }));
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
       deps.dispatchGuards.run({ ...dispatchGuard, modelIdleMs: idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE }, async () => {

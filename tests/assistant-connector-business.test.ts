@@ -45,8 +45,9 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     const steps = [[3, { name: "board-open", input: { id: "setup", title: "接入库存来源", onFailure: "block-for-human" } }]] as Array<readonly [number, ScriptedCall]>;
     if (scenario === "read-only") steps.push([6, { name: "board-open", input: { node: "setup" } }]);
     const firstReadTurn = scenario === "read-only" ? 8 : 5;
+    const catalogCursors = new Set<string>();
     const reply = (body: Record<string, unknown>, turn: number) => {
-      if (turn === 1) return { name: "find-capabilities", input: { query: "准备本地 MCP" } };
+      if (turn === 1) return { name: "find-capabilities", input: { page_size: 1 } };
       if (turn === 2) return call("change-capability", "connectors.local.prepare", "system.connectors", setup);
       if (turn === 3) { authorization = String(toolField(body.messages, "authorization_id") ?? ""); return wait(); }
       if (turn === 4) return "等待本人填写来源凭据。";
@@ -63,21 +64,26 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       }
       // ASC-34: the continuation reads under the person's latest wording. A plain reply that only promises a read carries no
       // structured write-claim signal and is not reviewed or held (D-61 / D18), so the round reads straight away here.
-      const stage = turn - firstReadTurn;
+      const stage = turn - firstReadTurn - catalogCursors.size;
       if (stage === 0) {
         if (scenario === "read-only") assert.match(JSON.stringify(body.messages), new RegExp(latest));
-        return { name: "find-capabilities", input: { query: "读取 MCP 资源" } };
+        return { name: "find-capabilities", input: { page_size: 12 } };
       }
       if (stage === 1) {
         const offered = toolField(body.messages, "capabilities");
         assert.ok(Array.isArray(offered));
         const resource = offered.find(value => value && typeof value === "object" && typeof value.capability_id === "string" && value.capability_id.endsWith(".resources.read"));
-        assert.ok(resource, "the resumed model discovers the actual resource reference");
+        if (!resource) {
+          const cursor = toolField(body.messages, "next_cursor");
+          assert.ok(typeof cursor === "string" && !catalogCursors.has(cursor), "the resumed model can reach the actual resource in the catalog");
+          catalogCursors.add(cursor);
+          return { name: "find-capabilities", input: { page_size: 12, cursor } };
+        }
         return call("read-capability", resource.capability_id, resource.provider_id, { uri: "inventory://quarter" });
       }
       if (stage === 2) {
         assert.ok(JSON.stringify(body.messages).includes(SOURCE), "the model receives the actual resource result");
-        return scenario === "read-only" ? SOURCE : { name: "find-capabilities", input: { query: "Pages 新建文档" } };
+        return scenario === "read-only" ? SOURCE : { name: "find-capabilities", input: { page_size: 1 } };
       }
       if (stage === 3) return scenario === "recover"
         ? call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, body: { type: "doc", content: [{ type: "not_a_pages_node" }] } }) : page();
@@ -88,7 +94,8 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       }
       return "已用原来读到的库存完成保存。";
     };
-    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), undefined,
+      home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog), { retainToolText: SOURCE });
     const sent = await home.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "接入库存来源，读取 inventory://quarter 并保存到 Pages", request_id: crypto.randomUUID() });
     const read = () => server.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`);
     const approved = new Set<string>();

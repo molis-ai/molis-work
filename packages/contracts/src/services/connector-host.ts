@@ -62,9 +62,8 @@ export interface ConnectorCallControl {
   /** Synchronous check after the last wait and immediately before dispatch or persistence. */
   current(): void;
   /**
-   * The account the person chose for this source, for this call only. Present on a source's pull (its check gets it with N9); absent elsewhere.
-   * Requests go out with the account's credential (never handed to the integration) and only GET/HEAD, only to the service's own
-   * origins, only public addresses. The functions stop working when the call ends.
+   * The account selected for this source or web search, for this call only. The Host attaches its credential after checking the
+   * current grant, declared read method and public destination. The functions stop working when the call ends.
    */
   readonly account?: SourceAccountClient;
 }

@@ -13,12 +13,10 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
 import { createCodingPlugin, codingAgentManifest, codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
-import { savePlanProposal } from "../plugins/native/coding/dist/rounds.js";
-import type { PluginPrivateStorage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { planningResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
@@ -60,14 +58,13 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
       if (captured) unregisterProduction ??= unregister;
       return unregister;
     });
-    let roundStorage: PluginPrivateStorage;
     const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: testPluginPlatformHome(home, () => undefined),
-      actions: { registry, client, project_id: DEMO_PROJECT_ID }, dependencyCheck: hostDependencyCheck(local.client(reference)), privateStorageFor: (context, manifest) => roundStorage = privateStorage.forPlugin(context, manifest),
+      actions: { registry, client, project_id: DEMO_PROJECT_ID }, dependencyCheck: hostDependencyCheck(local.client(reference)), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
       installDatabase: installs.db, partitionScope });
     await platform.start([{ definition: registerHostCode(createCodingPlugin()), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }]);
     t.after(async () => { releaseRead(); await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
       await local.close(); permits.close(); await adapter.close(); store.close(); installs.db.close(); await rm(home, { recursive: true, force: true }); });
-    const modelEndpoint = await loopbackModel(t, async () => cogniaModelResponse("Read the fixture and keep the source."));
+    const modelEndpoint = await loopbackModel(t, planningResponse({ title: "Fixture plan", steps: [{ title: "Read fixture", acceptance: "Keep source" }], blockers: [] }));
     const router = platform.router(), path = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app";
     await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "Fixture", runtime_id: "prologue", at: new Date().toISOString() });
     const started = await router.dispatch({ method: "POST", pathname: path + "/runs", actor_id: "web-user", body: { task: "Plan the fixture", intent: "plan", workspace_id: "work", provider_id: "fixture", model_id: "fixture" } });
@@ -77,8 +74,6 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     for (const deadline = Date.now() + 5_000; sessions.get(DEMO_PROJECT_ID, "app").state !== "done";) {
       if (Date.now() >= deadline) throw new Error("the accepted planning follow did not finish"); await new Promise(resolve => setTimeout(resolve, 20));
     }
-    // The save under test reads a submitted proposal from its original round.
-    if (output === "plan") savePlanProposal(roundStorage!, run, { title: "Fixture plan", steps: [{ title: "Read fixture", acceptance: "Keep source" }], blockers: "", change_reason: "" });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), read = adapter.read.bind(adapter); let holding = true, valid = true;
     releaseRead = () => { holding = false; release.resolve(); };
     t.mock.method(adapter, "read", async (...args: Parameters<typeof read>) => { const result = await read(...args); if (holding) { entered.resolve(); await release.promise; } return result; });

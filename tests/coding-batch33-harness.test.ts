@@ -45,9 +45,8 @@ import {
   SUBAGENT_DEFAULT_MAX_ATTEMPTS,
   withPinnedKnowledgeRevision,
 } from "@molis-ai/molis-work-service-agent-host";
-import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { until } from "./fixtures/prologue-reviewed-tool.js";
-import { codingPlanReply, codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse, cogniaScriptedResponse, planningResponse } from "./fixtures/cognia-model-response.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { withPageText } from "./fixtures/page-text.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -528,7 +527,7 @@ test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation 
 
 test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and last-write-wins plan edits", { timeout: 90_000 }, async t => {
   let mode: "plan" | "exec" = "plan";
-  const proposal = {
+  const submitPlan = planningResponse({
     title: "导出重构计划",
     steps: [
       { title: "拆解 CSV 解析器", acceptance: "单测通过", story_points: 2, estimate_reason: "单文件纯函数" },
@@ -537,9 +536,9 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
     ],
     blockers: [],
     change_reason: "",
-  };
-  const { host, home, project, workspaceId, call, ended } = await codingProductHost(t, req =>
-    mode === "plan" ? codingPlanReply(req, proposal) : cogniaModelResponse("已准备就绪，等待下一步确认。", 12));
+  });
+  const { host, home, project, workspaceId, call, ended } = await codingProductHost(t, () =>
+    mode === "plan" ? submitPlan() : cogniaModelResponse("已准备就绪，等待下一步确认。", 12));
 
   const created = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
   const sid = created.body.session.session_id;
@@ -547,10 +546,6 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
     task: "制定导出重构计划", intent: "plan", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   assert.equal(planRun.status, 200, JSON.stringify(planRun.body));
-  const reviews = ensureSystemAgentService(host, home).agentHost.reviews;
-  const proposalReview = () => reviews.list(project.project_id, "pending").find(item => item.run?.run_id === planRun.body.run.ref.run_id);
-  const review = await until(proposalReview);
-  await reviews.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "web-user" });
   const planned = await ended(planRun.body.run.ref);
   assert.equal(planned.phase, "completed");
   for (const write of ["edit-file", "write", "run-command"] as const) assert.ok(!planned.frozen.host_tools.includes(write));

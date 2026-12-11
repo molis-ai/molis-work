@@ -7,8 +7,8 @@ import { ensureSystemAgentService, ModelProviderStore, withConnectorConnections 
 import { applyRunEvent, applyUnknownCommandOutcomes, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
-import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { codingPlanReply, codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse, cogniaScriptedResponse, planningResponse } from "./fixtures/cognia-model-response.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
 
 const CODING_PREFIX = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
@@ -26,7 +26,8 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
   let boardId = "";
   let planPrefix = "";
   let probeText = "";
-  const proposal = {
+  // Each scenario plans in a new session, so each gets its own planner turn that submits the plan once.
+  const plannerTurn = () => planningResponse({
     title: "后台命令对账计划",
     steps: [
       { title: "启动后台构建并核对产物", acceptance: "拿到退出码 0 且产物齐备", story_points: 3, estimate_reason: "涉及构建命令" },
@@ -34,10 +35,11 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     ],
     blockers: [],
     change_reason: "",
-  };
+  });
+  let submitPlan = plannerTurn();
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
-    if (phase === "plan") return codingPlanReply(req, proposal);
+    if (phase === "plan") return submitPlan();
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
@@ -95,6 +97,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
   const runScenario = async (reconcileAction: "rerun" | "confirm-done") => {
     phase = "plan";
     execTurn = 0;
+    submitPlan = plannerTurn();
     const created = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
     const sid = created.body.session.session_id;
     const planRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
@@ -299,17 +302,17 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   let turn = 0;
   let boardId = "";
   let planPrefix = "";
-  const proposal = {
+  const submitPlan = planningResponse({
     title: "原节点就地重跑结项计划",
     steps: [
       { title: "执行回归脚本", acceptance: "拿到退出码 0", story_points: 5, estimate_reason: "单步验证" },
     ],
     blockers: [],
     change_reason: "",
-  };
+  });
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
-    if (phase === "plan") return codingPlanReply(req, proposal);
+    if (phase === "plan") return submitPlan();
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;

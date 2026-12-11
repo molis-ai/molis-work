@@ -1,29 +1,27 @@
 import { catalogLabel } from "../integration-declarations.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
-import { SearchError, type SearchProviderExecutionRequest } from "@adeptify/search-evidence-layer";
-import { createAnySearchProvider } from "@adeptify/search-evidence-layer/providers/anysearch";
 import { ActionError, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import type { WebSearchDriverResult } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { IntegrationSourceBinding, IntegrationSourceReadMethod } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { type ConnectorCallControl, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorRequestService, type SourceAccountClient, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
-import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchQueryResponse, type WebSearchResult, type WebSearchSettingsView, type WebSearchSourceView } from "@molis-ai/molis-work-contracts/services/web-search";
+import { type WebSearchQueryResponse, type WebSearchSettingsView, type WebSearchSourceView } from "@molis-ai/molis-work-contracts/services/web-search";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { type PluginConnectionDispatch, type PluginConnectionTarget, type PluginConnectionsPort, type PluginConnectorPort, type SourceAccountPort, assertSourceAccountMethod, createSourceAccountClient, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
+import { controlledConnectorFetch, createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createFileSecretStore, rankTextCandidates, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { agentMcpEndpoint } from "../agent-connector-ports.js";
-import { ANYSEARCH_TRANSPORT_PROFILE_ID, createAnySearchTransport } from "../anysearch-transport.js";
-import { accountDriver, webSearchDriver } from "../builtin-drivers.js";
+import { onHomePermissionRevoked } from "../permission-host.js";
+import { accountDriver } from "../builtin-drivers.js";
 import { hostLog } from "../host-log.js";
-import { type IntegrationRegistry, declaredRequestService, homeIntegrationRegistry } from "../integration-registry.js";
+import { type IntegrationRegistry, type RegisteredWebSearch, declaredRequestService, homeIntegrationRegistry } from "../integration-registry.js";
 import { liveObservation } from "../observation-live.js";
 import { type PublicHttpsFailure, type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
 import { readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "../web-search-store.js";
@@ -414,6 +412,11 @@ export interface SourceAccountCall {
   granted(permission: string): boolean;
 }
 
+function requireAccountGrant(scope: Pick<SourceAccountCall, "granted">): void {
+  if (!scope.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw new ActionError("actions.forbidden", "这个集成插件通过账号发请求的权限没有开启，可以在插件设置里打开",
+    { details: { permissions: [PLUGIN_CONNECTIONS_PERMISSION] } });
+}
+
 /**
  * The Host's side of a source call's account (S-95, C7): the connection the person chose for the source, which the pull read when it
  * began; nothing is looked up by slot and nothing is bound. The service's allowed origins, tenant domain, credential format and refresh
@@ -428,10 +431,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
     : call.requestService
       ?? (call.origins?.length ? { origins: [...call.origins], credential: { token: "bearer" }, refresh: "none" } : undefined);
   const allowedMethods = call.readMethods?.length ? new Set<string>(call.readMethods) : null;
-  const granted = () => {
-    if (!call.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw new ActionError("actions.forbidden", "这个集成插件通过账号发请求的权限没有开启，可以在插件设置里打开",
-      { details: { permissions: [PLUGIN_CONNECTIONS_PERMISSION] } });
-  };
+  const granted = () => requireAccountGrant(call);
   const install_id = call.install_id ?? "";
   return {
     async request(dispatch) {
@@ -450,7 +450,14 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       // check the request makes after this, so a refresh still out when it stops keeps nothing of the answer (RAC-2463).
       const checked: PluginConnectionDispatch = { ...dispatch, current: () => { dispatch.current(); granted(); },
         beforeEffect: async () => { await dispatch.beforeEffect(); granted(); } };
-      return sendThrough(home, call.service_id, service, connection, checked, what, options);
+      const lifetime = createExecutionLifetime({ signal: checked.signal,
+        watch: { check: granted, subscribe: changed => onHomePermissionRevoked(home, changed) } });
+      try {
+        const response = await lifetime.wait(sendThrough(home, call.service_id, service, connection, { ...checked, signal: lifetime.signal }, what, options));
+        lifetime.assertActive();
+        checked.current();
+        return response;
+      } finally { lifetime.dispose(); }
     },
     describe() {
       granted();
@@ -749,6 +756,9 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       const marker = markerOf(account);
       // Register synchronously after reading the binding, before the first wait. A slot's ABA cannot revive this controller.
       return withConnectorRequest(home, account.connection_id, run.signal, async signal => {
+        // Pin the account rights to the same installation we are about to bind, across every subsequent await.
+        const scope = registry.sourceAccount(request.integration_id, target.project_id ?? undefined);
+        if (!scope) throw connectorSourcePullErrors.integration_unavailable(`集成 ${request.integration_id} 不可用`);
         const current = () => {
           signal.throwIfAborted(); run.current();
           requireSource(registry, request.integration_id, target.service_id);
@@ -781,9 +791,6 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
             }
             owned(current);
           } };
-        // The account's scope is the registry's, read now for the instance this pull goes through; nothing of it comes from the integration.
-        const scope = registry.sourceAccount(request.integration_id, target.project_id ?? undefined);
-        if (!scope) throw connectorSourcePullErrors.integration_unavailable(`集成 ${request.integration_id} 不可用`);
         const accountClient = sourceAccountClientForScope(home, scope, account.connection_id, call, options.requests);
         // The Host refusing the declared origin because it resolves to this computer or a private network is the source's setup, not a
         // passing fault: noted here, on the Host's own side of the account, however the driver then fails (BL-1008).
@@ -959,11 +966,13 @@ function sourceAccountClientForScope(
     install_id: scope.install_id,
     granted: permission => scope.granted(permission),
   }, requests);
+  // A detached installation's account handle loses its grant even if the catalog now names a replacement for the same source.
+  const accountCall = { ...call, current() { requireAccountGrant(scope); call.current(); } };
   const allowPost = scope.readMethods?.includes("POST") === true;
   const includeOrigin = Boolean(scope.requestService?.tenant);
   return allowPost || includeOrigin
-    ? createDeclaredSourceAccountClient(sending, call, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
-    : createSourceAccountClient(sending, call);
+    ? createDeclaredSourceAccountClient(sending, accountCall, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
+    : createSourceAccountClient(sending, accountCall);
 }
 
 /** Source account client for integrations whose Manifest declares `read_methods` (e.g. GraphQL/RPC `POST`) or `tenant` origin. */
@@ -1067,201 +1076,144 @@ export const webSearchErrors = defineErrorCodes("connector.web_search", {
   query_invalid: "invalid",
 });
 
-const builtin: WebSearchSourceView = { source_id: WEB_SEARCH_BUILTIN_SOURCE, kind: "builtin", title: "AnySearch", state: "ready", is_default: false };
-const ANYSEARCH_PROVIDER = createAnySearchProvider();
-
-/** The services that declare a web search, with their titles as the directory gives them in the reader's language. */
-async function searchServices(home: string): Promise<Map<string, string>> {
-  const registry = await homeIntegrationRegistry(home);
-  const declared = new Set(registry.listIntegrations("web_search").map(entry => entry.declaration.service_id));
-  return new Map(registry.connectionServices().flatMap(({ declaration, word }) => declared.has(declaration.service_id)
-    ? [[declaration.service_id, word(declaration.title)] as const] : []));
+interface SearchSource {
+  readonly view: WebSearchSourceView;
+  readonly provider: RegisteredWebSearch;
 }
 
-type AccountView = ReturnType<typeof listConnectorConnectionViews>[number];
-const hasSearchMethod = (row: AccountView) => row.auth_method === "token" || row.auth_method === "oauth";
-function accountSource(row: AccountView, title: string, chosen: string): WebSearchSourceView {
-  const name = row.display_name !== row.service_id && row.display_name !== title ? row.display_name : row.account_label;
-  return { source_id: row.connection_id, kind: "connection", service_id: row.service_id, title, account_label: name ?? null,
-    state: row.enabled && row.state === "connected" ? "ready" : "needs_attention", is_default: chosen === row.connection_id };
-}
-
-function findSource(home: string, chosen: string, services: Map<string, string>): WebSearchSourceView | undefined {
-  if (chosen === WEB_SEARCH_BUILTIN_SOURCE) return { ...builtin, is_default: true };
-  const row = readConnectorConnectionView(home, chosen);
-  const title = row && services.get(row.service_id);
-  return row && title && hasSearchMethod(row) ? accountSource(row, title, chosen) : undefined;
-}
-
-/** Every source in the order a person reads them: the built-in one, then each service's accounts, then services with none. */
-export async function webSearchSettings(home: string): Promise<WebSearchSettingsView> {
-  const services = await searchServices(home);
-  const chosen = readWebSearchDefault(home);
-  const connections = listConnectorConnectionViews(home).filter(hasSearchMethod);
-  const sources: WebSearchSourceView[] = [{ ...builtin, is_default: chosen === WEB_SEARCH_BUILTIN_SOURCE }];
-  for (const [serviceId, title] of services) {
-    const accounts = connections.filter(row => row.service_id === serviceId);
-    for (const row of accounts) sources.push(accountSource(row, title, chosen));
-    if (!accounts.length) sources.push({ source_id: `service:${serviceId}`, kind: "service", service_id: serviceId, title, state: "not_connected", is_default: false });
+function searchSources(home: string, registry: IntegrationRegistry, chosen: string, partitionId?: string): SearchSource[] {
+  const sources: SearchSource[] = [];
+  const accounts = listConnectorConnectionViews(home).filter(row => row.auth_method === "token" || row.auth_method === "oauth");
+  for (const provider of registry.webSearchProviders(partitionId)) {
+    const { id, title } = provider;
+    if (!provider.account) {
+      sources.push({ provider, view: { source_id: id, kind: "builtin", title, state: "ready", is_default: chosen === id } });
+      continue;
+    }
+    const rows = accounts.filter(row => row.service_id === id);
+    for (const row of rows) {
+      const label = row.display_name !== id && row.display_name !== title ? row.display_name : row.account_label;
+      sources.push({ provider, view: { source_id: row.connection_id, kind: "connection", service_id: id, title, account_label: label ?? null,
+        state: row.enabled && row.state === "connected" ? "ready" : "needs_attention", is_default: chosen === row.connection_id } });
+    }
+    if (!rows.length) sources.push({ provider, view: { source_id: `service:${id}`, kind: "service", service_id: id, title, state: "not_connected", is_default: false } });
   }
-  const current = sources.find(source => source.source_id === chosen);
-  return { default_source: chosen, default_unusable: !current || current.state !== "ready", sources, last_use: readWebSearchLastUse(home) };
+  return sources;
 }
 
-/** Makes a source the default for later searches: the built-in one or a usable account of a declared search service. */
-export async function setWebSearchDefault(home: string, sourceId: string, beforeEffect: () => Promise<void>): Promise<WebSearchSettingsView> {
-  const services = await searchServices(home);
+export async function webSearchSettings(home: string, partitionId?: string): Promise<WebSearchSettingsView> {
+  const registry = await homeIntegrationRegistry(home);
+  const chosen = readWebSearchDefault(home);
+  const sources = searchSources(home, registry, chosen, partitionId).map(entry => entry.view);
+  return { default_source: chosen, default_unusable: !sources.some(view => view.is_default && view.state === "ready"), sources, last_use: readWebSearchLastUse(home) };
+}
+
+export async function setWebSearchDefault(home: string, sourceId: string, beforeEffect: () => Promise<void>, partitionId?: string): Promise<WebSearchSettingsView> {
+  const registry = await homeIntegrationRegistry(home);
   await beforeEffect();
-  const source = findSource(home, sourceId, services);
+  const source = searchSources(home, registry, sourceId, partitionId).find(({ view }) => view.is_default)?.view;
   if (!source) throw webSearchErrors.source_unknown("这个来源不能设为默认：先连上它的账号");
   if (source.state !== "ready") throw webSearchErrors.source_unusable("这个账号现在用不了，先在服务连接里修好再设为默认");
   writeWebSearchDefault(home, sourceId);
-  return webSearchSettings(home);
+  return webSearchSettings(home, partitionId);
 }
 
 interface SearchCall {
-  readonly signal: AbortSignal; readonly audience: string; beforeEffect(): Promise<void>;
+  readonly signal: AbortSignal; readonly audience: string; readonly partitionId?: string; beforeEffect(): Promise<void>;
 }
 
-/**
- * A search through the default source as it is when the search starts. Every source is searched by a `WebSearchDriver` with the same
- * ports and its refusal said the same way: the built-in AnySearch driver needs no account; a connected account's driver is first given
- * its key, and the account must stay as it was for the whole search.
- */
+/** Resolve the advertised provider once. Its account, instance and caller must still be current when the result is recorded. */
 export async function runWebSearch(home: string, input: { query: string; count?: number }, call: SearchCall): Promise<WebSearchQueryResponse> {
-  const query = input.query.trim();
-  if (query.length < 2) throw webSearchErrors.query_invalid("搜索词至少两个字");
-  // How many results is the caller's to say; the platform cuts nothing. A service whose own API returns fewer is answered with what it returned.
-  const count = Math.max(1, Math.trunc(input.count ?? 5));
+  const query = input.query;
+  if (!query.trim()) throw webSearchErrors.query_invalid("请输入搜索词");
   const chosen = readWebSearchDefault(home);
-  const source = chosen === WEB_SEARCH_BUILTIN_SOURCE ? builtin : findSource(home, chosen, await searchServices(home));
-  if (!source) throw webSearchErrors.source_unusable("默认的网页搜索来源已经不在了：去设置的「网页搜索」换一个，不会自动改用别的来源");
-  if (source.state !== "ready") throw webSearchErrors.source_unusable(`默认的网页搜索来源 ${source.title} 现在用不了：去服务连接修好，或在「网页搜索」换一个；不会自动改用别的来源`);
-  const driver = source.kind === "builtin" ? anySearchDriver(() => call.beforeEffect()) : webSearchDriver(source.service_id!);
-  if (!driver) throw webSearchErrors.source_unusable(`${source.title} 的搜索还不能由平台调用`);
-  const maximum = driver.max_query_characters;
-  if (maximum && [...query].length > maximum) throw webSearchErrors.query_invalid(`${source.title} 每次最多搜索 ${maximum} 个字符，请缩短搜索词`);
-  if (source.kind === "builtin") {
-    const current = () => call.signal.throwIfAborted();
-    return searchThrough(home, source, driver, { query, count, fetch: noFetch }, call, current);
+  const registry = await homeIntegrationRegistry(home);
+  const selected = searchSources(home, registry, chosen, call.partitionId).find(({ view }) => view.is_default);
+  if (!selected || selected.view.state !== "ready") throw webSearchErrors.source_unusable("默认的网页搜索来源不可用，请在设置里修好账号或选择来源");
+  const { view: source, provider } = selected;
+  const revision = provider.account ? withConnectorConnections(home, store => store.require(source.source_id, provider.id).updated_at, "required") : undefined;
+  await call.beforeEffect();
+  call.signal.throwIfAborted();
+  const driver = await provider.resolve();
+  if (driver.max_query_characters && [...query].length > driver.max_query_characters) {
+    throw webSearchErrors.query_invalid(`${source.title} 每次最多搜索 ${driver.max_query_characters} 个字符，请缩短搜索词`);
   }
-  return connectedSearch(home, source, driver, { query, count }, call);
-}
 
-async function finishSearch(home: string, source: WebSearchSourceView, results: WebSearchResult[], call: SearchCall, current: () => void): Promise<WebSearchQueryResponse> {
-  const searchedAt = new Date().toISOString();
-  await call.beforeEffect(); call.signal.throwIfAborted();
-  current();
-  const used = { source_id: source.source_id, ...(source.service_id ? { service_id: source.service_id } : {}), title: source.title, ...(source.kind === "connection" ? { account_label: source.account_label ?? null } : {}) };
-  writeWebSearchLastUse(home, { source_id: source.source_id, title: source.title, account_label: source.account_label ?? null, used_at: searchedAt, audience: call.audience });
-  return { source: used, results, searched_at: searchedAt };
-}
-
-/** One search through a driver, and its failure in the person's words. `revision` is the account's, when the source is one. */
-async function searchThrough(home: string, source: WebSearchSourceView, driver: WebSearchDriver,
-  ports: { readonly query: string; readonly count: number; readonly token?: string; readonly fetch: typeof fetch }, call: SearchCall, current: () => void, revision?: string): Promise<WebSearchQueryResponse> {
-  let results: WebSearchResult[];
-  try {
-    results = await driver.search({ ...ports, signal: call.signal });
-  } catch (error) {
-    // A call stopped or no longer allowed fails inside the service's request too, which reads it as a network failure: say it as it is.
-    current(); await call.beforeEffect(); call.signal.throwIfAborted(); current();
-    if (isMaterialProxyConfigurationError(error)) throw error;
-    const failure = driver.failure(error);
-    if (!failure) throw webSearchErrors.network(`没连上 ${source.title}，稍后再试`);
-    if (failure.kind === "needs_auth") {
-      if (failure.status === 401 && revision !== undefined) rememberConnectorCheck(home, source.source_id, { at: new Date().toISOString(), revision, outcome: "failed",
-        authorization: "required", code: SEARCH_AUTH_REFUSED });
-      throw webSearchErrors.needs_auth(`${source.title} 拒绝了这把密钥（${failure.status ?? ""}），请在服务连接里换一把`);
-    }
-    if (failure.kind === "rate_limited") throw webSearchErrors.rate_limited(`${source.title} 说查得太快了${failure.retryAfterAt ? `，${failure.retryAfterAt} 之后再试` : "，稍后再试"}`);
-    if (failure.status === 402) throw webSearchErrors.provider(`${source.title} 账户余额不足，充值后再搜`);
-    if (failure.kind === "network") throw webSearchErrors.network(`没连上 ${source.title}${failure.status ? `（${failure.status}）` : ""}，稍后再试`);
-    throw webSearchErrors.provider(`${source.title} 没能完成这次搜索${failure.status ? `（${failure.status}）` : ""}，稍后再试`);
-  }
-  return finishSearch(home, source, results, call, current);
-}
-
-/** A connected account's search: its key, its guarded fetch, and the account unchanged from the start of the search to its last use. */
-async function connectedSearch(home: string, source: WebSearchSourceView, driver: WebSearchDriver, request: { query: string; count: number }, call: SearchCall): Promise<WebSearchQueryResponse> {
-  const id = source.source_id, serviceId = source.service_id!;
-  const revision = withConnectorConnections(home, store => store.require(id, serviceId).updated_at, "required");
-  const current = () => {
-    call.signal.throwIfAborted();
-    const row = withConnectorConnections(home, store => store.get(id), true);
-    if (!row || !row.enabled || row.disconnected_at || row.updated_at !== revision) throw webSearchErrors.changed("搜索期间这个账号变了，请重新搜索");
-  };
-  const control = { signal: call.signal, beforeEffect: () => call.beforeEffect(), current };
-  return withConnectorRequest(home, id, call.signal, async signal => {
-    const access = await resolveApiConnection(home, id, { ...control, signal }, serviceId).catch(async error => {
-      await call.beforeEffect();
+  async function search(signal: AbortSignal): Promise<WebSearchQueryResponse> {
+    const scope = provider.account;
+    // The account is read before the stop signal: a change to it aborts the request too (connector.request.changed), and the search
+    // says that change as its own (connector.web_search.changed), not as the request's generic stop.
+    const current = () => {
+      if (scope) {
+        if (!scope.live()) throw webSearchErrors.source_unusable("搜索提供方已停用或改变，请重新选择来源");
+        requireAccountGrant(scope);
+        const row = withConnectorConnections(home, store => store.get(source.source_id), true);
+        if (!row || !row.enabled || row.disconnected_at || row.updated_at !== revision) throw webSearchErrors.changed("搜索期间这个账号变了，请重新搜索");
+      }
       signal.throwIfAborted();
-      current();
-      if (
-        (error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.cancelled"))
-        || (error instanceof Error && error.name === "AbortError")
-      ) {
-        throw error;
-      }
-      throw webSearchErrors.needs_auth(`${source.title} 的密钥用不了，请在服务连接里换一把`);
-    });
-    if (!access) throw webSearchErrors.needs_auth(`${source.title} 的密钥用不了，请在服务连接里换一把`);
-    return searchThrough(home, source, driver, { ...request, token: access.token, fetch: controlledConnectorFetch(access.fetchImpl ?? globalThis.fetch, { ...control, signal }) },
-      { ...call, signal }, current, revision);
-  });
-}
-
-/** The built-in source's `fetch` port: AnySearch is reached only through its one transport, so a request through this port is refused. */
-const noFetch: typeof fetch = () => Promise.reject(new Error("AnySearch is reached only through anysearch-transport.ts"));
-
-/**
- * The built-in source's driver: one AnySearch `search` call through the one AnySearch transport (`anysearch-transport.ts`, S-10), read
- * with the search layer's own AnySearch adapter. It needs no key, and it is given a `fetch` that refuses (`noFetch`): AnySearch is reached
- * only through that transport, which pins the public address it resolved. A caller with no signal gets a search it cannot stop. `beforeDispatch` is the call's own check, run before anything is
- * sent. Nothing is stored and no result page is fetched: the snippet is the one AnySearch returns.
- */
-function anySearchDriver(beforeDispatch: () => Promise<void>): WebSearchDriver {
-  return {
-    async search({ query, count, signal = new AbortController().signal }) {
-      let proxyError: ActionError | undefined;
-      const transport = createAnySearchTransport({
-        beforeDispatch: async () => { await beforeDispatch(); signal.throwIfAborted(); }, assertCurrent: () => signal.throwIfAborted(),
-        onProxyError: error => { proxyError = error; },
-      });
-      const execute = (request: SearchProviderExecutionRequest) => transport.execute({ appId: "molis-work", signal,
-        binding: { providerId: "anysearch", providerVersion: ANYSEARCH_PROVIDER.descriptor.version, bindingRevision: 1, transportProfileFingerprint: ANYSEARCH_TRANSPORT_PROFILE_ID,
-          transportProfileId: ANYSEARCH_TRANSPORT_PROFILE_ID },
-        request: { providerId: request.providerId, operation: request.operation, body: request.body } });
+    };
+    const lifetime = createExecutionLifetime({ signal, ...(scope ? { watch: { check: current, subscribe: changed => onHomePermissionRevoked(home, changed) } } : {}) });
+    const check = () => { current(); lifetime.assertActive(); };
+    const control = { signal: lifetime.signal, current: check, beforeEffect: async () => { check(); await call.beforeEffect(); check(); } };
+    try {
+      await control.beforeEffect();
+      const client = scope ? sourceAccountClientForScope(home, scope, source.source_id, control) : undefined;
+      let accountUnauthorized = false, accountUnavailable = false;
+      const account: SourceAccountClient | undefined = client && { ...client, async request(request) {
+        try {
+          const response = await client.request(request);
+          if (response.status === 401) accountUnauthorized = true;
+          return response;
+        } catch (error) {
+          if (error instanceof ActionError && error.code === "connector.plugin_requests.connection_unavailable") accountUnavailable = true;
+          throw error;
+        }
+      } };
+      let outcome: WebSearchDriverResult;
       try {
-        const { candidates } = await ANYSEARCH_PROVIDER.search!({ lane: { id: "web", query }, limit: count, signal }, { execute });
-        return candidates.filter(item => /^https?:\/\//iu.test(item.url)).slice(0, count)
-          .map(item => ({ title: item.title, url: item.url, snippet: snippetOf(item.snippet, query) }));
+        outcome = await lifetime.wait(driver.search({ query, count: input.count ?? 5 }, { ...control, ...(account ? { account } : {}) }));
       } catch (error) {
-        throw proxyError ?? error;
-      } finally {
-        await transport.shutdown?.().catch(() => undefined);
+        await control.beforeEffect();
+        if (!scope && isMaterialProxyConfigurationError(error)) throw error;
+        throw webSearchErrors.network(`没连上 ${source.title}，稍后再试`);
       }
-    },
-    // The adapter turns whatever the transport throws into its own error; a refusal of the call is found again by the caller's own check.
-    // Not reaching AnySearch (no connection, a timeout, an error status) is said as such, with the status when there was one.
-    failure: error => {
-      if (!(error instanceof SearchError)) return null;
-      const status = error.safeContext?.status;
-      if (error.code === "rate_limited") return { kind: "rate_limited" };
-      if (error.code === "provider_unavailable" || error.code === "deadline_exceeded") return { kind: "network", ...(status ? { status } : {}) };
-      return { kind: "provider", ...(status ? { status } : {}) };
-    },
-  };
+      await control.beforeEffect();
+      if (accountUnavailable) throw webSearchErrors.needs_auth(`${source.title} 的账号用不了，请在服务连接里重新连接`);
+      if (outcome?.ok === false) {
+        // Only the Host's own HTTP exchange can change the account's authorization state (C-02).
+        if (accountUnauthorized && outcome.kind === "needs_auth" && revision !== undefined) {
+          rememberConnectorCheck(home, source.source_id, { at: new Date().toISOString(), revision, outcome: "failed", authorization: "required", code: SEARCH_AUTH_REFUSED });
+        }
+        throw searchFailure(source, outcome);
+      }
+      if (outcome?.ok !== true || !Array.isArray(outcome.results)) throw webSearchErrors.provider(`${source.title} 返回了无效的搜索结果`);
+      const results = outcome.results.map(row => {
+        if (typeof row?.title !== "string" || typeof row.url !== "string" || !/^https?:\/\//iu.test(row.url) || typeof row.snippet !== "string") {
+          throw webSearchErrors.provider(`${source.title} 返回了无效的搜索结果`);
+        }
+        return { title: row.title, url: row.url, snippet: row.snippet, ...(typeof row.site === "string" ? { site: row.site } : {}),
+          ...(typeof row.published === "string" ? { published: row.published } : {}) };
+      });
+      const used = { source_id: source.source_id, title: source.title, ...(scope ? { service_id: provider.id, account_label: source.account_label ?? null } : {}) };
+      const searched_at = new Date().toISOString();
+      writeWebSearchLastUse(home, { ...used, account_label: used.account_label ?? null, used_at: searched_at, audience: call.audience });
+      return { source: used, results, searched_at };
+    } finally { lifetime.dispose(); }
+  }
+  return provider.account ? withConnectorRequest(home, source.source_id, call.signal, search) : search(call.signal);
 }
 
-/** Select a complete paragraph from the provider’s Markdown snippet. */
-function snippetOf(markdown: string, query: string): string {
-  // R8 third-party format: Markdown images, link targets and ATX heading markers are presentation.
-  const text = markdown.replace(/!\[[^\]]*\]\([^)]*\)/gu, "").replace(/\[([^\]]*)\]\([^)]*\)/gu, "$1").replace(/^[ \t]*#{1,6}[ \t]*/gmu, "");
-  const paragraphs = text.split(/\n\s*\n/gu).map(body => body.replace(/\s+/gu, " ").trim()).filter(Boolean);
-  if (paragraphs.length < 2) return paragraphs[0] ?? "";
-  const [match] = rankTextCandidates(query, paragraphs);
-  return paragraphs[match ?? 0]!;
+function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchDriverResult, { ok: false }>) {
+  if (failure.kind === "needs_auth") {
+    return webSearchErrors.needs_auth(`${source.title} 拒绝了这把密钥，请在服务连接里换一把`);
+  }
+  if (failure.kind === "rate_limited") {
+    const retry = Date.parse(failure.retryAfterAt ?? "");
+    return webSearchErrors.rate_limited(`${source.title} 说查得太快了${Number.isFinite(retry) ? `，${new Date(retry).toISOString()} 之后再试` : "，稍后再试"}`);
+  }
+  if (failure.status === 402) return webSearchErrors.provider(`${source.title} 账户余额不足，充值后再搜`);
+  if (failure.kind === "network") return webSearchErrors.network(`没连上 ${source.title}，稍后再试`);
+  return webSearchErrors.provider(`${source.title} 没能完成这次搜索，稍后再试`);
 }
 
 // ---------------------------------------------------------------------------

@@ -115,7 +115,7 @@ const stepBoardOutput = shape(["taskboard_id", "plan", "version", "terminal", "n
     id: string, state: { enum: ["not-started", "ready", "running", "waiting", "succeeded", "failed", "cancelled", "blocked", "needs-reconciliation"] },
     reports: list(shape(["note", "at_ms"], { note: string, at_ms: number, by: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "handover", "other"] }, label: string, title: string }), handover: { const: true }, inputs: objects, decision: { enum: ["confirm-done", "rerun", "unblock"] } })),
     owner: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "none", "other"] }, label: string, title: string, subagent_id: string, actor_id: string, expired: { const: true } }),
-    title: string, depends_on: strings, parent_id: string, inserted: { type: "boolean" }, origins: objects,
+    title: string, depends_on: strings, parent_id: string, inserted: shape(["acceptance", "author"], { acceptance: string, author: shape(["kind", "actor_id"], { kind: { const: "person" }, actor_id: string }) }), origins: objects,
     story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string,
     progress: number, progress_basis: string, skipped: { const: true }, scope_removed: { const: true }, unknown_outcome: { const: true } })) });
 const memoryRef = shape(["memory_id", "version"], { memory_id: string, version: number });
@@ -169,7 +169,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
   turn_changes: list(shape(["turn", "sequence", "at", "files"], { turn: number, sequence: number, at: { type: ["string", "null"] },
     files: list(shape(["path", "byte_length", "digest", "checkpoint_id"], { path: string, byte_length: number, digest: string, checkpoint_id: string })) })),
   sleeping_until: { type: "string" }, retry_wait: shape(["until", "reason"], { until: string, reason: { enum: ["rate-limited", "unavailable", "not-sent"] } }),
-  model_switch: shape([], { now: string, requested: string }), offers: list(offerOutput),
+  submitted_result: object, model_switch: shape([], { now: string, requested: string }), offers: list(offerOutput),
   skill_reads: list(shape(["ref", "name"], { ref: skillSelectionSchema, name: string })), started_at: { type: "string" }, ended_at: { type: ["string", "null"] } } } as const;
 const sessionViewOutput = { type: "object", required: ["owner", "session", "title", "runs", "latest_run"], properties: {
   workspace: { enum: ["required", "none", "business"] }, checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } },

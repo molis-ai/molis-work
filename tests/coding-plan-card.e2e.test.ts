@@ -4,20 +4,20 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { openCoding } from "./fixtures/coding-browser.js";
-import { codingPlanReply } from "./fixtures/coding-product-host.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 
 test("Coding draws the plan the round submitted and keeps an identical JSON example in the conversation", { timeout: 180_000 }, async t => {
   const proposal = { title: "Review the parser", steps: [{ title: "Read the grammar", acceptance: "Identify the token boundaries" }], blockers: [] };
   const example = "Example only:\n```json\n" + JSON.stringify(proposal, null, 2) + "\n```\nEnd of example.";
+  const submitPlan = planningResponse(proposal);
   let submit = true;
   const endpoint = await loopbackModel(t, (_url, request) => {
     const aside = asideReply(request.body);
     if (aside) return cogniaModelResponse(aside);
-    return submit ? codingPlanReply(JSON.parse(request.body), proposal) : cogniaModelResponse(example);
+    return submit ? submitPlan() : cogniaModelResponse(example);
   });
   const page = await openCoding(t, "", home => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "planner" }], endpoint));
   if (!page) return;
@@ -31,10 +31,6 @@ test("Coding draws the plan the round submitted and keeps an identical JSON exam
   const completed = (runId: string) => until(async () => (await page.web.get<{ runs: AgentRunView[] }>(session + "?window=2")).runs.find(run => run.ref.run_id === runId && run.phase === "completed"));
 
   const first = await plan("Propose a plan for reviewing the parser.");
-  const reviews = project + "/api/agent/reviews";
-  type Review = { review_id: string; reference: { version: string }; run?: AgentRunRef };
-  const review = await until(async () => (await page.web.get<{ reviews: { request: Review }[] }>(reviews)).reviews.find(row => row.request.run?.run_id === first)?.request);
-  await page.web.post(reviews + "/decide", { review_id: review.review_id, version: review.reference.version, decision: "approve" });
   await completed(first);
   submit = false;
   const second = await plan("Show the JSON as an example only.");

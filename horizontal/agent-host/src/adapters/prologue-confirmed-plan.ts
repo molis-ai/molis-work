@@ -322,7 +322,9 @@ export function shape(
     const chain = stepChain(board, place, id);
     const origNode = chain[0] ?? activeNode;
     const metrics = parseNodeMetrics(chain, place, stepFacts, unknownStepIds);
-    const facts = (stepFacts?.[id] ?? []).filter(isDecided);
+    const stepLog = stepFacts?.[id] ?? [];
+    const inserted = stepLog.find(fact => fact.kind === "insert")?.insertion;
+    const facts = stepLog.filter(isDecided);
     const chainReports = chain.flatMap(entry => entry.reports);
     // A decision that wrote a report marks the last report the person made at that moment (any first steps come before it).
     const decided = new Map<number, Decided["kind"]>();
@@ -356,7 +358,7 @@ export function shape(
       owner: claimOf(runtime, activeNode, session, alive),
       title: title(activeNode, place),
       depends_on: [...new Set(activeNode.dependsOn.flatMap(dep => { const c = canonicalLocalId(place, dep); return c && c !== id ? [c] : []; }))],
-      ...(id.startsWith("user-") ? { inserted: true } : {}),
+      ...(inserted ? { inserted } : {}),
       ...(origNode.origins?.length ? { origins: inputRefs(origNode.origins) } : {}),
       ...metrics,
     };
@@ -548,13 +550,13 @@ async function amendPlan(
       if (amendment.origin !== undefined && !roundSession) throw new Error("这一轮没有会话记录，新步骤不能指向补充");
       const origins = amendment.origin === undefined ? {} : { origins: [{ session: roundSession!.id, input: amendment.origin }] };
       if (amendment.origin !== undefined) checkOrigin(amendment.origin, ledger());
+      const reason = amendment.estimate_reason?.trim() ? text(amendment.estimate_reason, "估算依据") : undefined;
       board = await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id, title: heading, ...(parentNode ? { parent: parentNode } : {}), dependsOn: [anchor.id], onFailure: "block-for-human", ...(holder ? { assignee: holder } : {}), ...origins }] });
-      const estReason = amendment.estimate_reason?.trim() ? `，理由：${text(amendment.estimate_reason, "估算依据")}` : "";
-      const pointsSuffix = amendment.story_points !== undefined ? `（估算 ${amendment.story_points} 点${estReason}）` : "";
       const at = Date.now();
-      await report(id, `用户插入：${heading}${pointsSuffix}；完成条件：${acceptance}${amendment.mine ? "；由用户处理" : ""}`, undefined, at);
+      await record(id, { kind: "insert", at_ms: at, insertion: { acceptance, author: { kind: "person", actor_id: person.id } } });
+      await report(id, `完成条件：${acceptance}`, undefined, at);
       if (amendment.story_points !== undefined) {
-        await record(id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(estReason ? { reason: amendment.estimate_reason!.trim() } : {}) });
+        await record(id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(reason ? { reason } : {}) });
       }
       for (const next of after) await rewire(next, replaced(node(next).dependsOn, anchor.id, [id]));
       break;

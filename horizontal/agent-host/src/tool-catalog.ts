@@ -1,4 +1,4 @@
-import { BUSINESS_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUSINESS_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./adapters/prologue-action-gateway.js";
 import { STEP_PROGRESS_TOOL, STEP_TOOLS } from "./execution-plan.js";
@@ -73,6 +73,7 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   ...STEP_TOOLS.filter(name => !(name in BUSINESS)).map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
     { origin: "plan-step", board: true, ...(name === "board-read" ? {} : { unasked: true as const }) })),
   host(STEP_PROGRESS_TOOL, "plan-step", true, "Record intermediate progress on the confirmed plan step this round holds.", { board: true }),
+  host(SUBMIT_RESULT_TOOL, "role-result", false, "Submit this round's result using its role's schema."),
   host(GATEWAY_TOOLS.find, "gateway", false, "Search the business capabilities in this work's scope."),
   host(GATEWAY_TOOLS.read, "gateway", false, "Run a capability that only reads."),
   host(GATEWAY_TOOLS.change, "gateway", true, "Run a capability that changes data; the person reviews it first."),

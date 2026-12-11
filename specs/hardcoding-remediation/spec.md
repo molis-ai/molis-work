@@ -276,7 +276,7 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 - B16 桌面操作风险判定（Mode C，守 `C-07` / `C-08`）：改结构化后保留「判不出按不可逆处理」。
 
 (c) Agent 运行改为主人注册真工具，状态只从工具调用里取：
-- B3 编码规划：工具 `coding.plan.propose {title, steps[], blockers[], change_reason}`，排在 #2810 之后；
+- B3 编码规划：规划角色声明 `result_schema`，经 Agent Host 的 `submit-result` 提交 `{title, steps[], blockers[], change_reason}`；Coding 从本轮 `submitted_result` 校验和展示提案；
 - B17 Schedule 每轮用 `schedule.round.report {important, why?}` 交重要性。2026-12-10 用户决定：插件用 `services.agents.run({ report_action, … })` 启动的只读轮可绑定本安装的一项项目内报告命令。宿主核对声明、实际安装、`local_write` 效果与权限，给本轮一个按动作 schema 收参的工具。读目录、其他角色与子轮的权限照旧；报告处理器只可写本插件的私有存储，转调动作仍限只读。调用仍经过权限服务、原调用的写前检查和撤权边界。成功回执随本轮正文返回，Schedule 把最后一次成功报告与完整正文一起写入该回合，未报告按不重要处理。验收入真实调度回合及 S-task-grant-subjects 测试，覆盖报告、无报告、正文首行像旧标记、跨安装和越权命令的拒绝。
 - B18 步骤进度：宿主另加 `step-progress {step_id, percent, basis}` 工具，删 `PROGRESS_UPDATE_RE`（不改 vendor 的 `board-report`）；排在 #2800 之后。
 

@@ -92,7 +92,7 @@ function memoryExecutionControl(context: ActionExecutionContext, alive: () => bo
   return { beforeEffect: async () => { await context.beforeEffect(); await context.memory_session?.beforeEffect(); assert_current(); }, assert_current };
 }
 
-/** The ledger's methods are synchronous: their actual SQL starts under this call's final synchronous assertion. */
+/** Each ledger operation checks this invocation. Queued proposals use the same checked methods when they reach the SDK and SQL. */
 function controlledMemoryLedger(ledger: MemoryLedgerPort, control: AgentMemoryExecutionControl): MemoryLedgerPort {
   return new Proxy(ledger, { get(target, key) {
     if (key === "forgetting") return {

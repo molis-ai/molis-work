@@ -23,8 +23,6 @@ export interface IntegrationDrivers {
   readonly material_sites?: Readonly<Record<string, MaterialSiteDriver>>;
   /** The brand mark of a service, an SVG file's text: shown as an isolated image, on a light surface in either theme. */
   readonly marks?: Readonly<Record<string, string>>;
-  /** A web search through a connected service, by service. */
-  readonly web_search?: Readonly<Record<string, WebSearchDriver>>;
   /** Official command-line clients, by service: the Host runs only their fixed commands. */
   readonly cli?: Readonly<Record<string, CliDriver>>;
   /** The OAuth return addresses the services were registered under in their providers' consoles, kept byte for byte. */
@@ -108,15 +106,14 @@ export interface DocumentDriver {
   refused(error: unknown): boolean;
 }
 
-/**
- * A web search through one search service: the built-in one or a connected account's. `token` is the account's key and is absent for a
- * service that needs none; `fetch` is the Host's guarded fetch and `signal` the call's own, which ends the request when the call stops.
- */
+/** A provider returns a structured refusal across the ExtensionHost boundary. */
+export type WebSearchDriverResult =
+  | { readonly ok: true; readonly results: WebSearchResult[] }
+  | { readonly ok: false; readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration"; readonly status?: number; readonly retryAfterAt?: string };
+
 export interface WebSearchDriver {
   readonly max_query_characters?: number;
-  search(input: { readonly token?: string; readonly query: string; readonly count: number; readonly fetch: typeof fetch; readonly signal?: AbortSignal }): Promise<WebSearchResult[]>;
-  /** What the service answered a failed search with; `null` when the failure is not the service's answer. */
-  failure(error: unknown): { readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration"; readonly status?: number; readonly retryAfterAt?: string } | null;
+  search(input: { readonly query: string; readonly count: number }, control: import("../services/connector-host.js").ConnectorCallControl): Promise<WebSearchDriverResult>;
 }
 
 export interface CliEnvironmentField { name: string; label: string; secret: boolean }

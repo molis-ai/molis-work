@@ -8,6 +8,7 @@ import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/moli
 import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { catalogWebSearchDrivers } from "./web-search-read.js";
 import { catalogConnectorIds } from "./catalog.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
 import { catalogAccountPresentation, createCatalogProvider } from "./provider.js";
@@ -96,8 +97,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
   if (pluginUuid === GITHUB_PLUGIN_UUID) {
     return definePollingIntegrationPlugin({
       manifest,
-      createProvider(context, binding) {
-        context.requireGrant("connections:use");
+      createProvider(_context, binding) {
         return createGithubProvider({
           allowFixture: false,
           resolveToken: async control => (binding.has_account && control.account ? "host-account" : null),
@@ -111,8 +111,7 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
   if (pluginUuid === GMAIL_PLUGIN_UUID) {
     return definePollingIntegrationPlugin({
       manifest,
-      createProvider(context, binding) {
-        context.requireGrant("connections:use");
+      createProvider(_context, binding) {
         return createGmailProvider({
           allowFixture: false,
           scope: typeof binding.config.scope === "string" ? binding.config.scope : undefined,
@@ -133,8 +132,8 @@ export function createOfficialIntegration(pluginUuid: string, manifest: PluginMa
   const profile = CATALOG_SERVICE_REQUEST_PROFILES[connectorId];
   return definePollingIntegrationPlugin({
     manifest,
-    createProvider(context, binding) {
-      context.requireGrant("connections:use");
+    web_search: catalogWebSearchDrivers(connectorId),
+    createProvider(_context, binding) {
       return createCatalogProvider({
         connectorId,
         resolveToken: (_forceRefresh, control) => (binding.has_account && control.account ? "host-account" : null),

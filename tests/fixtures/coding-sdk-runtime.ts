@@ -69,7 +69,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
     actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID },
     privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     installDatabase: installs.db, partitionScope });
-  await platform.start([{ definition: registerHostCode((options.wrapCoding ?? (definition => definition))(createCodingPlugin())), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"], localePacks: definition => registeredBuiltinText(definition.manifest) }, ...(options.extraPlugins ?? [])]);
+  await platform.start([{ definition: registerHostCode((options.wrapCoding ?? (definition => definition))(createCodingPlugin())), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"], localePacks: () => registeredBuiltinText(codingManifest) }, ...(options.extraPlugins ?? [])]);
   t.after(async () => { await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
     await local.close(); permits.close(); await adapter.close(); store.close(); installs.db.close(); await rm(home, { recursive: true, force: true }); });
   const router = platform.router(), prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";

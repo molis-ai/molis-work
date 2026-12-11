@@ -383,7 +383,7 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
     if (value.title !== undefined) problems.push(`集成 ${id} 只有文档导入才写 title`);
   }
   if (value.read_methods !== undefined) {
-    if (value.kind !== "source") problems.push(`集成 ${id} 只有来源（source）才写 read_methods`);
+    if (value.kind !== "source" && value.kind !== "web_search") problems.push(`集成 ${id} 只有来源和网页搜索才写 read_methods`);
     else if (!Array.isArray(value.read_methods) || value.read_methods.length === 0
       || value.read_methods.some(method => typeof method !== "string" || !SOURCE_READ_METHODS.has(method))
       || new Set(value.read_methods).size !== value.read_methods.length) {

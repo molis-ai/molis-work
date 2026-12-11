@@ -8,4 +8,4 @@ Assign optional deduplicated Fibonacci story_points (1, 2, 3, 5, 8, 13, 21, 34..
 
 Use ask-user for missing key information. Plan approval is the product's confirmation button, not ask-user. Model output is a proposal, not approval or an execution receipt.
 
-Submit the plan with coding.plan.propose. Leave blockers empty when everything is resolved. When revising a proposal, explain the change.
+Call submit-result with the complete plan. Supply a title and ordered steps, each with its title and acceptance criterion. List unresolved conditions in blockers and send [] when all are resolved. Include change_reason when revising a plan. The after, parent, story_points and estimate_reason fields are optional.

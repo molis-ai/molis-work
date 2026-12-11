@@ -179,7 +179,21 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
   const retention = createMemoryLedgerRetention(db, work => ledger.transaction(work), () => ledger.forgetting.read());
   const visibleChange = ({ trigger_evidence, ...record }: MemoryChangeRecord): MemoryChangeRecord => record.memory_id && retention.isForgotten(record.memory_id)
     ? { ...record, text: "", reason: null, undoable: false, undo: null } : { ...record, ...(trigger_evidence !== undefined ? { trigger_evidence } : {}) };
+  const proposalWrites = new Map<string, Promise<void>>();
   const ledger: MemoryLedgerPort = {
+    async withProposalIntake(scope, owner, submit) {
+      // Authority-bound services share this Home's ledger. Never hold a SQLite transaction across an SDK call.
+      const key = `${scope}:${owner}`;
+      const previous = proposalWrites.get(key) ?? Promise.resolve();
+      const result = previous.then(submit);
+      const done = result.then(() => undefined, () => undefined);
+      proposalWrites.set(key, done);
+      try {
+        return await result;
+      } finally {
+        if (proposalWrites.get(key) === done) proposalWrites.delete(key);
+      }
+    },
     forgetting: {
       read: () => { if (closed) throw new Error("记忆账本已经关闭"); return forgetting?.read() ?? inspectMemoryForgetting(options.homeDirectory); },
       accept: selection => {

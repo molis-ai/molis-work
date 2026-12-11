@@ -67,7 +67,8 @@ test("服务中断后继续时，说明是中断而不是模型出错（按停�
 test("规划轮次继续时仍用规划工具提交提案", () => {
   const next = codingContinuation({ number: 1, run: run({ frozen: { role_id: "planner" } as never, phase: "failed", stop_reason: "本轮因中断结束。" }), reviews: [], commands: [] });
   assert.equal(next.intent, "plan");
-  assert.ok(next.task.includes("coding.plan.propose"));
+  assert.match(next.task, /submit-result/);
+  assert.doesNotMatch(next.task, /完成后说明这一轮实际做了什么/);
 });
 
 test("RC-07: 计划的原任务是开始规划的那句话；续上的规划轮不算，后来的规划要求作为补充、不说已体现（G14）", () => {

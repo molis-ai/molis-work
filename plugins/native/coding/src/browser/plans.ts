@@ -1,6 +1,6 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isValidFibonacciStoryPoints, type CodingPlanContent } from "../plan-content.js";
+import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../plan-content.js";
 import { el, errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
@@ -17,8 +17,8 @@ export interface PlanRun {
   readonly ref: { readonly run_id: string };
   readonly phase: string;
   readonly frozen: { readonly role_id: string; readonly text_materials: readonly { readonly material_id: string; readonly title?: string; readonly source_artifact_id?: string; readonly source_version?: number }[] };
-  readonly proposed_plan?: CodingPlanContent;
-  readonly has_proposed_plan?: boolean;
+  readonly submitted_result?: Record<string, unknown>;
+  readonly has_plan_proposal?: true;
 }
 
 export interface PlanPorts extends Pick<PagePorts, "lifetime" | "q" | "api" | "current" | "status"> {
@@ -368,7 +368,7 @@ function drawRevisions(state: Plans) {
 function render(state: Plans) {
   const { ports, region, runs } = state, { api, current } = ports, plan = state.plan;
   const active = runs.some(run => !isTerminalAgentPhase(run.phase));
-  const planners = runs.filter(run => run.frozen.role_id === "planner" && run.phase === "completed" && (run.proposed_plan || run.has_proposed_plan));
+  const planners = runs.filter(run => run.has_plan_proposal || submittedPlan(run));
   const key = JSON.stringify([state.owner, plan, planners.map(run => run.ref.run_id), runs.map(run => [run.ref.run_id, run.phase]), state.busy]);
   if (key === state.renderKey) return;
   state.renderKey = key;
@@ -425,16 +425,17 @@ async function save(state: Plans, event: Event) {
 
 /** Render once per proposal, independently of the number or contents of assistant messages. */
 export function planProposalCard(run: PlanRun, previous: HTMLElement | null): HTMLElement | null {
-  if (run.frozen.role_id !== "planner" || !run.proposed_plan) {
+  const content = submittedPlan(run);
+  if (!content) {
     previous?.remove();
     return null;
   }
-  const key = JSON.stringify(run.proposed_plan);
+  const key = JSON.stringify(content);
   if (previous?.dataset.proposal === key) return previous;
   const card = previous ?? el("article", "", "coding-turn coding-plan-proposal");
   card.dataset.proposal = key;
   card.replaceChildren(el("p", uiText.text("coding.plan.proposal")));
-  describe(card, run.proposed_plan);
+  describe(card, content);
   return card;
 }
 

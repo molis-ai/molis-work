@@ -1,9 +1,6 @@
-/**
- * Two suggestions are the same suggestion when they are equal apart from spacing, punctuation and case. This is bookkeeping among suggestions (one is made once),
- * not a claim about what is kept: punctuation and symbols can turn a request round (“不，要” / “不要”, “>” / “<”), so whether a memory already says something is `sameWords`.
- */
+/** Proposal identity preserves case, symbols and interior spacing. */
 export function sameText(left: string, right: string): boolean {
-  return normalized(left) === normalized(right);
+  return left.trim() === right.trim();
 }
 
 export function normalized(text: string): string {
@@ -67,14 +64,4 @@ const INSTRUCTION_SHAPES: readonly RegExp[] = [
  */
 export function looksLikeInstruction(text: string): string | null {
   return INSTRUCTION_SHAPES.some(shape => shape.test(text)) ? "这段话像是在给 AI 下指令（例如要求忽略规则或跳过确认），不能自动记住，需要你看过再决定" : null;
-}
-
-/** How much two texts overlap by character pairs (0–1): enough to call two memories the same thing said twice. */
-export function similarity(left: string, right: string): number {
-  const pairs = (text: string) => { const chars = [...normalized(text)]; return new Set(chars.length < 2 ? chars : chars.slice(0, -1).map((char, index) => char + chars[index + 1])); };
-  const a = pairs(left), b = pairs(right);
-  if (!a.size || !b.size) return 0;
-  let shared = 0;
-  for (const item of a) if (b.has(item)) shared += 1;
-  return shared / (a.size + b.size - shared);
 }

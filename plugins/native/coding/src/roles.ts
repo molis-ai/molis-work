@@ -1,3 +1,5 @@
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { plannerResultSchema } from "./plan-content.js";
 import readNativeMarkdown from "./native-markdown.js";
 import type {
   AgentManifest,
@@ -57,10 +59,10 @@ export const codingAgentManifest: AgentManifest = {
   skills: codingSkills.map(({ body: _body, body_by_locale: _localizedBodies, ...declaration }) => declaration),
   roles: [
     {
-      // Its only write is the proposal action. The workspace tool list has no edits or commands.
-      role_id: CODING_PLANNER_ROLE, name: "规划者", execution: "workspace-write",
+      role_id: CODING_PLANNER_ROLE, name: "规划者", execution: "read-only",
       prompts: ["coding-base", "coding-planner"],
-      host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
+      result_schema: plannerResultSchema,
+      host_tools: [SUBMIT_RESULT_TOOL, "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol"],
     },
     {
       role_id: CODING_READER_ROLE,

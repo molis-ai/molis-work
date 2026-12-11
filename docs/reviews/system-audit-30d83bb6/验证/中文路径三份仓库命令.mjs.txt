@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {copyFileSync,symlinkSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync} from 'node:fs';
+import {basename,dirname,join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const real=process.cwd();
+const {formatHeader}=await import(pathToFileURL(resolve('scripts/gates/package-inventory.mjs')));
+test('三份仓库命令读取相同的本地测试树，检出目录可以有空格和汉字',()=>{
+ for(const label of ['work','项目 A']){
+   const tmp=join(mkdtempSync(join(process.env.MOLIS_WORK_HOME,'root-')),label);
+   mkdirSync(join(tmp,'scripts/gates'),{recursive:true});
+   symlinkSync(join(real,'node_modules'),join(tmp,'node_modules'));
+   for(const path of ['scripts/check-health-gates.mjs','scripts/test-imports.mjs','scripts/gates/package-inventory.mjs']){
+     copyFileSync(join(real,path),join(tmp,path));
+   }
+   for(const path of ['scripts/script-paths.mjs','scripts/test-imports','scripts/machine-slot.mjs','scripts/generate-plugin-registry.mjs']){
+     symlinkSync(join(real,path),join(tmp,path));
+   }
+   for(const ent of readdirSync(join(real,'scripts/gates'))) if(ent!=='package-inventory.mjs'){
+     symlinkSync(join(real,'scripts/gates',ent),join(tmp,'scripts/gates',ent));
+   }
+   writeFileSync(join(tmp,'scripts/workspace-packages.mjs'),'export const WORKSPACE_PACKAGES=[];\n');
+   mkdirSync(join(tmp,'docs/system'),{recursive:true});
+   writeFileSync(join(tmp,'docs/system/PACKAGE-BOUNDARIES.md'),formatHeader()+'\n');
+   assert.equal(spawnSync('git',['init','-q'],{cwd:tmp}).status,0);
+   assert.equal(spawnSync('git',['add','docs'],{cwd:tmp}).status,0);
+   for(const [tool,args] of [['scripts/check-health-gates.mjs',[]],['scripts/test-imports.mjs',['--check']],['scripts/gates/package-inventory.mjs',['--check']]]){
+    const r=spawnSync(process.execPath,[join(tmp,tool),...args],{cwd:tmp,encoding:'utf8'});
+    console.log(JSON.stringify({label,tool,status:r.status,out:r.stdout.trim().slice(0,180),error:r.stderr.split('\n').filter(l=>l.includes('%')||l.includes('Error')||l.includes('missing')).slice(0,3)}));
+    assert.equal(r.status===0,label==='work');
+   }
+ }
+});

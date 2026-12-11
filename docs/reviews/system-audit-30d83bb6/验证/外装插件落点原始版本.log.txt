@@ -1,0 +1,22 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"version":3,"declaredType":"integer","prepared":{"id":"d","expected_version":3,"anchor":1,"head":1,"text":"读书笔记"},"contextDeclarationProblems":[],"schemaResult":"accepted"}
+{"version":"edit-B","declaredType":"string","prepared":{"id":"d","anchor":1,"head":1,"text":"读书笔记"},"contextDeclarationProblems":[],"schemaResult":"actions.input_invalid"}
+{"version":"0003","declaredType":"string","prepared":{"id":"d","expected_version":3,"anchor":1,"head":1,"text":"读书笔记"},"contextDeclarationProblems":[],"schemaResult":"actions.input_invalid"}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: 预备输入应保留目标对象主人给出的版本
+
+2 !== 0
+
+    at <anonymous> (<TMPDIR>/mwa-landing64.mjs:24:8) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 2,
+  expected: 0,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+import {createHash,randomUUID} from 'node:crypto';
+import fsPromises from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
+const src=p=>import(pathToFileURL(join(process.cwd(),p)));
+const home=process.env.MOLIS_WORK_HOME;
+const stage=await src('apps/local-host/dist/context-onboarding-staging.js');
+const digest=value=>createHash('sha256').update(value).digest('hex');
+const plain='First line\nLong project material\nImportant conclusion at end.';
+const id=randomUUID();
+const originalWrite=fsPromises.writeFile;
+let faulted=false;
+fsPromises.writeFile=async function(path,data,...rest){
+ if(!faulted&&String(path).includes('/'+id+'/texts/')) {
+  faulted=true;await originalWrite.call(this,path,Buffer.from(data).subarray(0,10),...rest);
+  throw Object.assign(new Error('simulated write exhausted after 10 bytes'),{code:'ENOSPC'});
+ }
+ return originalWrite.call(this,path,data,...rest);
+};
+syncBuiltinESMExports();
+try {await assert.rejects(stage.stageContextText(home,id,plain),e=>e.code==='ENOSPC');}
+finally {fsPromises.writeFile=originalWrite;syncBuiltinESMExports();}
+const held=await stage.stageContextText(home,id,plain), reread=await stage.readStagedText(home,id,held);
+const goodid=randomUUID(),good=await stage.stageContextText(home,goodid,plain);
+assert.equal(await stage.readStagedText(home,goodid,good),plain);
+assert.equal(await stage.hasStagedText(home,id,held),true);assert.equal(reread.length,10);
+console.log(JSON.stringify({case:'stage-text-after-partial-write',heldBytes:held.bytes,actualBytes:Buffer.byteLength(reread),expectedTailPresent:reread.includes('conclusion'),digestMatchesContent:held.sha256===digest(reread),freshMatches:true}));
+const {readOnboardingSessions}=await src('apps/local-host/dist/context-onboarding-sessions.js');
+const makeClient=(n)=>{
+ const calls=[]; const all=Array.from({length:n},(_,i)=>({session_key:'session-'+i,title:'Title '+i,tool:{display_name:'Fixture'},last_activity_at:'2026-07-15T10:00:00Z'}));
+ const client={invoke:async(action,input)=>{
+  if(!input.session_key){const start=input.cursor?Number(input.cursor):0;calls.push(['list',start,input.limit]);return{sessions:all.slice(start,start+input.limit),next_cursor:start+input.limit<n?String(start+input.limit):null};}
+  return{entries:[{role:'you',text:'Project note',position:'0'}],older_cursor:null,read_state:'complete'};
+ }};
+ return {client,calls};
+};
+for(const n of [40,41]){const {client,calls}=makeClient(n);const read=await readOnboardingSessions(client);
+ assert.equal(read.files.length,40);console.log(JSON.stringify({case:'onboarding-session-list',available:n,files:read.files.length,notice:read.notice??null,listCalls:calls,unreadKeyPresent:JSON.stringify(read.titles).includes('session-40')}));
+}
+const {DatabaseSync}=await import('node:sqlite');
+const {AgentDefinitions}=await src('apps/local-host/dist/agent-definitions/agent-definitions.js');
+const {promptOverrideHandlers}=await src('apps/local-host/dist/agent-definitions/prompt-overrides.js');
+const {readNativePluginJsonBody}=await src('apps/local-host/dist/native-plugin-http.js');
+const {Readable}=await import('node:stream');
+const store=new AgentDefinitions(new DatabaseSync(join(home,'ordinary-prompt-library.sqlite')));
+const owner='system:examples',rows=Array.from({length:290},(_,i)=>({prompt_id:'p'+i,kind:'instruction',version:1,body:'base',title:'Example '+i,purpose:'fixture',used_by:[]}));
+store.register({owner_id:owner,source:{kind:'system',title:'Examples',module:'examples'},roles:[],prompts:rows});
+const key=i=>owner+'/p'+i;
+const body='文'.repeat(19500);
+for(let i=0;i<rows.length;i++)store.save(key(i),body,'user');
+const [exp]=promptOverrideHandlers(()=>store), actor={actor_id:'user',project_id:'project',user_action:true,beforeEffect:async()=>{}};
+const exported=await exp.handle(actor,{}), small=await exp.handle(actor,{keys:[key(0)]});
+const raw=Buffer.from(JSON.stringify({file:exported})), cap=16*1024*1024;
+const control=await readNativePluginJsonBody(Readable.from([Buffer.from(JSON.stringify({file:small}))]),cap);
+let code='';try{await readNativePluginJsonBody(Readable.from([raw]),cap);}catch(e){code=e.code;}
+assert.equal(control.file.overrides[0].body,body);assert.equal(exported.overrides.length,290);assert.equal(code,'actions.input_too_large');store.close();
+console.log(JSON.stringify({case:'kit-round-trip',rows:rows.length,charactersPerRow:body.length,bytes:raw.length,cap,code,singleControlRows:control.file.overrides.length}));
+const {readContextMaterials}=await src('apps/local-host/dist/context-onboarding-read.js');
+const {withContextJourneys}=await src('apps/local-host/dist/context-onboarding-store.js');
+await src('apps/local-host/dist/home-stores.js');
+const resumeId=randomUUID();
+const apply=op=>withContextJourneys(home,op);
+apply(db=>db.create(resumeId));
+let round=apply(db=>db.get(resumeId));
+round.sources=[{kind:'mail',selected:true,service_id:'fixture-mail'}];
+const save=()=>apply(db=>db.save(round)), noteFile=name=>({path:name+'.md',bytes:Buffer.from('Letter '+name+'\nBody '+name)});
+const sourcePass=files=>({readSource:async()=>({name:'Mailbox',locator:'upload',files})});
+const signal=new AbortController().signal;
+const stopFile={path:'B.md',get bytes(){throw Object.assign(new Error('out of space while reading fixture'),{code:'ENOSPC'});}};
+await assert.rejects(readContextMaterials(home,round,undefined,signal,sourcePass([noteFile('A'),stopFile,noteFile('C')]),save,()=>{}),/磁盘/);
+save();round=apply(db=>db.get(resumeId));const stop=round.sources[0].reading.done;
+await readContextMaterials(home,round,undefined,signal,sourcePass(['X','A','B'].map(noteFile)),save,()=>{});
+const persisted=apply(db=>db.get(resumeId)), used=persisted.sources[0].references.map(r=>r.path);
+console.log(JSON.stringify({case:'onboarding-reordered-after-retry',stop,first:['A.md','B.md','C.md'],next:['X.md','A.md','B.md'],used,issues:persisted.sources[0].issues}));
+assert.deepEqual(used,['A.md','A.md','B.md']);
+const {default:fs}=await import('node:fs');
+const {createHomeSnapshot,restoreHomeSnapshot,listRestoredOriginals}=await src('apps/local-host/dist/home-backup.js');
+const fixture=join(home,'restore-fixture'), backupHome=join(fixture,'old-home'), snapshot=join(fixture,'snapshot');
+await fsPromises.mkdir(backupHome,{recursive:true});
+for(const p of ['a.txt','z.txt'])await fsPromises.writeFile(join(backupHome,p),'snapshot-'+p);
+await createHomeSnapshot({homeDirectory:backupHome,destination:snapshot});
+for(const p of ['a.txt','z.txt'])await fsPromises.writeFile(join(backupHome,p),'last-edit-'+p);
+const origRename=fs.renameSync;let renameFault=false;
+fs.renameSync=function(a,b){if(!renameFault&&String(b)===join(backupHome,'z.txt')&&String(a).includes('restore-stage-')){renameFault=true;throw Object.assign(new Error('simulated media I/O error while publishing second file'),{code:'EIO'});}return origRename.call(this,a,b);};
+syncBuiltinESMExports();
+try{await assert.rejects(restoreHomeSnapshot({homeDirectory:backupHome,source:snapshot}),error=>error.code==='EIO');}finally{fs.renameSync=origRename;syncBuiltinESMExports();}
+const fileValue=async(dir,path)=>{try{return await fsPromises.readFile(join(dir,path),'utf8');}catch(e){if(e.code==='ENOENT')return null;throw e;}};
+const allOriginals=listRestoredOriginals({homeDirectory:backupHome});
+const after=await Promise.all(['a.txt','z.txt'].map(p=>fileValue(backupHome,p)));
+const kept=await Promise.all(['a.txt','z.txt'].map(p=>fileValue(allOriginals[0].path,p)));
+assert.deepEqual(after,['snapshot-a.txt',null]);assert.deepEqual(kept,['last-edit-a.txt','last-edit-z.txt']);
+const again=await restoreHomeSnapshot({homeDirectory:backupHome,source:snapshot});
+const retried=await Promise.all(['a.txt','z.txt'].map(p=>fileValue(backupHome,p)));assert.deepEqual(retried,['snapshot-a.txt','snapshot-z.txt']);
+console.log(JSON.stringify({case:'restore-after-publish-failure',after,kept,ordinaryRetry:again.status,retried}));
+const {createRequire}=await import('node:module'),{runInNewContext}=await import('node:vm');
+const ts=createRequire(join(process.cwd(),'package.json'))('typescript');
+const p='apps/local-host/src/authorization-management-http.ts',source=ts.createSourceFile(p,await fsPromises.readFile(join(process.cwd(),p),'utf8'),ts.ScriptTarget.Latest,true);
+const collected={};function pick(node){if(ts.isVariableDeclaration(node)&&node.name.getText(source)==='candidates'&&node.initializer.getText(source).startsWith('scopes.flatMap'))collected.candidates=node.initializer.getText(source);if(ts.isVariableDeclaration(node)&&node.name.getText(source)==='rows'&&node.initializer?.getText(source).startsWith('[...candidates.slice'))collected.rows=node.initializer.getText(source);ts.forEachChild(node,pick);}pick(source);
+assert(collected.candidates&&collected.rows);
+const recent={review_id:'fresh-early-scope',requested_at:'2026-12-10T10:00:00Z'}, older=Array.from({length:100},(_,i)=>({review_id:'old-'+i,requested_at:'2026-10-10T10:00:00Z'}));
+const ctx={scopes:['first','second'],queue:{list:scope=>scope==='first'?[recent]:older,receipt:()=>null},seenReviews:new Set,reviewSourceSummary:({request})=>({id:request.review_id,at:request.requested_at}),platformRows:[],historyLimit:100};
+ctx.candidates=runInNewContext(collected.candidates,ctx);const subset=runInNewContext(collected.rows,ctx);
+assert.equal(subset.length,100);assert(!subset.some(x=>x.id===recent.review_id));
+console.log(JSON.stringify({case:'history-across-projects-pure-source-expression',latestAvailable:recent.review_id,returned:subset.length,latestPresent:subset.some(x=>x.id===recent.review_id),firstReturned:subset[0]}));

@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync,writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+const ts=createRequire(path.resolve('package.json'))('typescript');
+const run=(cmd,args)=>execFileSync(cmd,args,{encoding:'utf8',maxBuffer:100*1024*1024});
+const sha=run('git',['rev-parse','HEAD']).trim();
+assert.equal(sha,'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const archives=JSON.parse(run('python3',['-c',`import json,tarfile,pathlib
+out={}
+for p in pathlib.Path('vendor').glob('*/*.tgz'):
+ with tarfile.open(p) as t:
+  pkg=json.load(t.extractfile('package/package.json'))
+  out[pkg['name']]={'exports':pkg['exports'],'files':{x.name.removeprefix('package/'):t.extractfile(x).read().decode() for x in t if x.isfile() and x.name.endswith(('.js','.mjs','.cjs'))}}
+print(json.dumps(out))`]));
+const packages=Object.keys(archives);
+function target(s){
+ const pkg=packages.find(v=>s===v||s.startsWith(v+'/'));
+ if(!pkg)return;
+ const exp=archives[pkg].exports['.'+s.slice(pkg.length)];
+ return exp && [pkg,(exp.import||exp.default).replace(/^\.\//,'')];
+}
+function deps(file,code){
+ const sf=ts.createSourceFile(file,code,ts.ScriptTarget.Latest,true,file.endsWith('x')?ts.ScriptKind.TSX:ts.ScriptKind.TS);
+ const edges=[];
+ function scan(n){
+  let s,kind;
+  if(ts.isImportDeclaration(n)){
+   s=n.moduleSpecifier;const c=n.importClause,b=c?.namedBindings;
+   kind=c?.isTypeOnly||(!c?.name && b && ts.isNamedImports(b) && b.elements.length && b.elements.every(e=>e.isTypeOnly))?'type':'import';
+  }else if(ts.isExportDeclaration(n)&&n.moduleSpecifier){s=n.moduleSpecifier;const list=n.exportClause;kind=n.isTypeOnly||(list && ts.isNamedExports(list) && list.elements.length && list.elements.every(e=>e.isTypeOnly))?'type':'export';}
+  else if(ts.isImportTypeNode(n)&&ts.isLiteralTypeNode(n.argument)){s=n.argument.literal;kind='type';}
+  else if(ts.isCallExpression(n) && (n.expression.kind===ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression)&&n.expression.text==='require'))){
+   s=n.arguments[0]; kind='dynamic';
+  }
+  if(s)edges.push([ts.isStringLiteralLike(s)?s.text:'<nonliteral>',kind,sf.getLineAndCharacterOfPosition(n.getStart(sf)).line+1]);
+  ts.forEachChild(n,scan);
+ }
+ scan(sf);return edges;
+}
+const roots=new Map(),lines=['种类\t引用方\t行\t语法\t目标'];
+function remember(pkg,file){const seen=roots.get(pkg)||new Set();seen.add(file);roots.set(pkg,seen);}
+for(const p of run('git',['ls-tree','-rz','--name-only',sha]).split('\0')){
+ if(!/\.(?:ts|tsx|mjs|mts|js|cjs)$/.test(p))continue;
+ const src=readFileSync(p,'utf8');
+ if(!packages.some(pkg=>src.includes(pkg)))continue;
+ for(const [s,kind,n] of deps(p,src)){
+  const resolved=target(s);
+  if(!resolved)continue;
+  lines.push(['Work',p,n,kind,s].join('\t'));
+  if(kind!=='type')remember(...resolved);
+ }
+}
+const visited=new Set();
+function walk(pkg,p){
+ const key=pkg+'|'+p;if(visited.has(key))return;visited.add(key);
+ const body=archives[pkg].files[p];assert.ok(typeof body==='string',key);
+ for(const [s,kind,n] of deps(p,body)){
+  if(s==='<nonliteral>'){lines.push(['上游动态目标待运行取证',key,n,kind,s].join('\t'));continue;}
+  const hit=s.startsWith('.')?[pkg,path.posix.normalize(path.posix.join(path.posix.dirname(p),s))]:target(s);
+  if(hit){lines.push(['上游JS',key,n,kind,hit.join('|')].join('\t'));walk(...hit);}
+ }
+}
+for(const [pkg,fs] of roots)for(const p of fs)walk(pkg,p);
+for(const pkg of packages){
+ const src=archives[pkg];const all=Object.keys(src.files);
+ console.log(pkg,'公开子路径',Object.keys(src.exports).length,'Work 字面运行导入入口',[...(roots.get(pkg)||[])].sort().join(','),'可达JS',all.filter(p=>visited.has(pkg+'|'+p)).length,'封包JS',all.length);
+}
+const extra='@adeptify/search-evidence-layer|dist/host/node/search-storage-foundation.js';
+assert.equal(visited.has(extra),false);
+console.log('冻结公开入口及字面依赖没有边指到',extra,'非字面调用点',lines.filter(s=>s.startsWith('上游动态')).length);
+writeFileSync(process.argv[2],lines.join('\n')+'\n');
+

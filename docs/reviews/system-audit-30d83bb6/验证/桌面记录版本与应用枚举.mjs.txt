@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import {mkdtempSync,mkdirSync,writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";import {join} from "node:path";
+import {ComputerRecords,computerRecordFileSource,installHostUiText,listVerifiableComputerApps} from "<AUDIT_TREE>/apps/local-host/dist/index.js";
+installHostUiText();
+const home=mkdtempSync(join(tmpdir(),"desktop-record-file-"));
+const store=new ComputerRecords(home);const val=store.start({session_id:"s",run_id:null,project_id:"project",goal:"对照桌面记录"});
+const src=computerRecordFileSource(home), caller={actor_id:"user",project_id:"project",audience:"user",principal:{kind:"human",entry:"workbench"},permissions:[],beforeEffect:async()=>{}};
+async function read(){const lookup=name=>src.handlers.find(h=>h.capability_id==="computer.records."+name);
+ const page=await lookup("entries").handle(caller,{cursor:null,limit:20});
+ const content=await lookup("content").handle(caller,{subject:{kind:"computer_record",id:val.id}});
+ return {entry:page.entries[0],content};
+}
+const a=await read();store.step(val.id,{kind:"act",summary:"新增一个步骤",app:null});const b=await read();
+console.log(JSON.stringify({entryRevisionChanged:a.entry.revision!==b.entry.revision,contentRevisionChanged:a.content.revision!==b.content.revision,contentChanged:a.content.data!==b.content.data,listedBytes:b.entry.size,actualUtf8Bytes:Buffer.byteLength(b.content.data),newStepVisible:b.content.data.includes("新增一个步骤")}));
+assert.notEqual(a.content.data,b.content.data);assert.equal(a.entry.revision,b.entry.revision);assert.equal(a.content.revision,b.content.revision);
+const apps=join(home,"synthetic-apps");mkdirSync(apps);
+for(let i=0;i<201;i++){const dir=join(apps,String(i).padStart(3,"0")+".app","Contents");mkdirSync(dir,{recursive:true});writeFileSync(join(dir,"Info.plist"),"<plist><dict><key>CFBundleIdentifier</key><string>test.record.app"+i+"</string></dict></plist>");}
+const defaultScan=await listVerifiableComputerApps([],{directories:[apps]});const wide=await listVerifiableComputerApps([],{directories:[apps],maxApps:201});
+console.log(JSON.stringify({validBundles:201,defaultScan:defaultScan.length,explicitScan:wide.length,omitted:wide.filter(r=>!defaultScan.some(a=>a.bundle_id===r.bundle_id)).map(r=>r.bundle_id)}));
+assert.equal(defaultScan.length,200);assert.equal(wide.length,201);
+

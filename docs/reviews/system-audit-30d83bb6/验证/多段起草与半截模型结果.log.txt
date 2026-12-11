@@ -1,0 +1,61 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"name":"single","expected":"一行","kept":"一行","body":"一行","sent":"一行"}
+{"name":"indented and empty blocks","expected":"原样起草\n    属于前一条的备注\n\n    下一段\n完整结束","kept":"原样起草\n属于前一条的备注\n下一段\n完整结束","body":"原样起草\n属于前一条的备注\n下一段\n完整结束","sent":"原样起草\n属于前一条的备注\n下一段\n完整结束"}
+{"name":"structured","created":true,"basis":"model","fields":{"body":"南区复核","title":"完整标题"},"missing":[],"calls":["note.add"]}
+{"name":"cut retained output","created":true,"basis":"model","fields":{"body":"南区复核","title":"尚未完整"},"missing":[],"calls":["note.add"]}
+✔ single (7.156375ms)
+✖ indented and empty blocks (1.331541ms)
+✔ structured (0.453667ms)
+✖ cut retained output (0.3605ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1520.584709
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-draft64.mjs:24:2
+✖ indented and empty blocks (1.331541ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   '原样起草\n属于前一条的备注\n下一段\n完整结束',
+  +   '原样起草\n属于前一条的备注\n下一段\n完整结束',
+  +   '原样起草\n属于前一条的备注\n下一段\n完整结束'
+  -   '原样起草\n    属于前一条的备注\n\n    下一段\n完整结束',
+  -   '原样起草\n    属于前一条的备注\n\n    下一段\n完整结束',
+  -   '原样起草\n    属于前一条的备注\n\n    下一段\n完整结束'
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-draft64.mjs:29:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '原样起草\n属于前一条的备注\n下一段\n完整结束', '原样起草\n属于前一条的备注\n下一段\n完整结束', '原样起草\n属于前一条的备注\n下一段\n完整结束' ],
+    expected: [ '原样起草\n    属于前一条的备注\n\n    下一段\n完整结束', '原样起草\n    属于前一条的备注\n\n    下一段\n完整结束', '原样起草\n    属于前一条的备注\n\n    下一段\n完整结束' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-draft64.mjs:33:2
+✖ cut retained output (0.3605ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-draft64.mjs:37:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {pathToFileURL} from 'node:url';
+import {resolve,join} from 'node:path';
+const take = p=>import(pathToFileURL(resolve(p)));
+const {ASSISTANT_FOLLOW_UP_ACTIONS,ASSISTANT_RULE_ACTIONS}=await take('apps/local-host/dist/assistant/assistant-rule-actions.js');
+const {assertActionInput}=await take('packages/kernel/dist/action-schema.js');
+const {AssistantStore}=await take('apps/local-host/dist/assistant/assistant-store.js');
+const {AssistantFollowUps}=await take('apps/local-host/dist/assistant/assistant-followups.js');
+const {MAX_TEXT}=await take('apps/local-host/dist/assistant/assistant-service-shared.js');
+const now=new Date(),at=new Date(+now+3600000).toISOString();
+const file=join(process.env.MOLIS_WORK_HOME,'follow.sqlite');
+let db=new DatabaseSync(file), store=new AssistantStore(db,()=>now);let enqueued=0;
+const ports={actorId:'p',now:()=>now,work:()=>({work_id:'w',session_id:'s',archived:false}),records:store.followUps,textLimit:MAX_TEXT,timeZone:'Asia/Tokyo',pages:async()=>['home'],rules:()=>store.rules('p'),setRules:r=>store.setRules('p',r),schedule:async()=>({handle:()=>()=>{},enqueue:async(t,c)=>{const check=await c.beforeCommit();check();enqueued++;return t;}})};
+const follow=new AssistantFollowUps(ports);
+const rule={kind:'quiet',label:'規'.repeat(201)}, req={text:'文'.repeat(4001),label:'名'.repeat(121),at};
+for(const [key,def,v] of [['rule label',ASSISTANT_RULE_ACTIONS.add,rule],['followup label',ASSISTANT_FOLLOW_UP_ACTIONS.add,{...req,text:'文'}],['followup text',ASSISTANT_FOLLOW_UP_ACTIONS.add,{...req,label:'名'}]]){
+ assert.throws(()=>assertActionInput(def.action.input_schema,v),{code:'actions.input_invalid'});console.log(key,'→ actions.input_invalid');
+}
+assert.doesNotThrow(()=>assertActionInput(ASSISTANT_RULE_ACTIONS.add.action.input_schema,{...rule,label:rule.label.slice(0,200)}));
+assert.doesNotThrow(()=>assertActionInput(ASSISTANT_FOLLOW_UP_ACTIONS.add.action.input_schema,{...req,label:req.label.slice(0,120),text:req.text.slice(0,4000)}));
+await follow.addRule(rule);await follow.save({...req,work_id:'w'});assert.equal(enqueued,1);db.close();
+db=new DatabaseSync(file);store=new AssistantStore(db,()=>now);const saved=store.followUps.list('p')[0];
+assert.equal(store.rules('p')[0].label,rule.label);assert.equal(saved.label,req.label);assert.equal(saved.text,req.text);
+console.log(JSON.stringify({node:process.version,registeredLimits:[200,120,4000],serviceTextLimit:MAX_TEXT,retainedAfterReopen:[store.rules('p')[0].label.length,saved.label.length,saved.text.length],queued:enqueued}));
+db.close();
+

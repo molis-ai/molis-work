@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const mod=p=>import(pathToFileURL(resolve(p)));
+const {draftText}=await mod('apps/local-host/src/model-draft.ts');
+const {commitMessageFrom}=await mod('plugins/native/coding/dist/index.js');
+for (const n of [60_000,60_001]){
+ const args={purpose:'draft',prompt:'coding.commit-draft',material:'記'.repeat(n)};
+ const error=await draftText({},args).then(()=>null,e=>e.code);
+ assert.equal(error,n===60000?'actions.host_context_missing':'actions.input_invalid');
+ console.log(JSON.stringify({utf16Units:n,enteredIdentityCheck:error==='actions.host_context_missing',error,dispatches:0}));
+}
+const intended="保留说明\n\n第二段";
+for(const [label,input,expected] of [['plain',intended,intended],['fenced','```md\n'+intended+'\n```',intended],['extra','已收到。\n```md\n'+intended+'\n```','已收到。\n```md\n'+intended+'\n```']]){
+ const actual=commitMessageFrom(input);assert.equal(actual,expected);
+ console.log(JSON.stringify({label,extraRetained:actual.startsWith('已收到'),fenceRetained:actual.includes('```')}));
+}

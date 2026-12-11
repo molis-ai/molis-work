@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {execFileSync} from 'node:child_process';
+import vm from 'node:vm';
+const root='<AUDIT_TREE>';
+assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const wb=path.join(root,'apps/workbench');
+const {renderLanguageHead,workbenchLanguageResource}=await import(pathToFileURL(path.join(wb,'dist/language-resource.js')));
+const {workbenchPlatformText,readWorkbenchSubPacks,WORKBENCH_LANGUAGES,sceneOwnerStatusPacks}=await import(pathToFileURL(path.join(wb,'dist/platform-languages.js')));
+const browserEntry=fs.readFileSync(path.join(wb,'dist/language-client.js'),'utf8');
+const allCatalog=readWorkbenchSubPacks('catalog');
+for(const lang of WORKBENCH_LANGUAGES.languages){
+ const tag=lang.tag;
+ const read=(dir)=>JSON.parse(fs.readFileSync(path.join(wb,'resources/locales',dir,tag+'.json'),'utf8')).messages;
+ const base=read(''),catalog=read('catalog'),scene=read('scene');
+ const href=renderLanguageHead(lang.html_lang).match(/src="([^"]+)"/)[1];
+ const asset=workbenchLanguageResource(href);assert(asset);
+ assert(asset.body.startsWith(browserEntry));
+ let fromAsset;
+ vm.runInNewContext(asset.body.slice(browserEntry.length),{molisWorkLanguageAsset:value=>{fromAsset=JSON.parse(JSON.stringify(value));}});
+ assert.deepEqual(fromAsset.pack.messages,base);
+ assert.deepEqual(workbenchPlatformText.pack(tag).messages,base);
+ assert.deepEqual(allCatalog.find(x=>x.locale===tag).messages,catalog);
+ assert.deepEqual(sceneOwnerStatusPacks.find(x=>x.locale===tag).messages,scene);
+ assert(!Object.keys(catalog).some(k=>Object.hasOwn(base,k)));
+ const boardOnly=Object.keys(fromAsset.pack.messages).filter(k=>k.startsWith('workbench.assistant-board-'));
+ assert.equal(boardOnly.length,21);assert.equal(fromAsset.pack.messages['workbench.context-onboarding.take-partial.body'],base['workbench.context-onboarding.take-partial.body']);
+ console.log(JSON.stringify({assistantBoardOnlyKeys:boardOnly.length,assetBytes:Buffer.byteLength(asset.body),language:tag,html:lang.html_lang,asset:href,base:Object.keys(base).length,catalog:Object.keys(catalog).length,scene:Object.keys(scene).length}));
+}

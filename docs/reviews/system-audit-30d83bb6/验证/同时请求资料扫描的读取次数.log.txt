@@ -1,0 +1,23 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 53324, <AUDIT_TREE>, since 9:41:08 AM, 0 min); 2 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 2 ahead in the queue; 2 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 53321, <AUDIT_TREE>, since 9:41:10 AM, 0 min); 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 53322, <AUDIT_TREE>, since 9:41:12 AM, 0 min); 0 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"mode":"normal","actualOpenedScans":1,"ownerReads":1,"first":0,"second":0}
+✔ new material that shares a Goal with a live work raises one merged notice; unrelated, repeated, its own and old items raise nothing (22.695125ms)
+✔ F-host-subsystems-07 multi-plugin same-kind subject readers disambiguate unique owners and treat genuine ambiguity as unavailable rather than missing (2.7745ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1613.414208

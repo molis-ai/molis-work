@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"mode":"empty","override":null,"registeredKinds":20,"effectiveKinds":20,"firstThree":["feed_item","source","cognia_material"]}
+{"mode":"unavailable","override":null,"registeredKinds":20,"effectiveKinds":20,"firstThree":["feed_item","source","cognia_material"]}
+{"mode":"single","override":[{"kind":"external_book","title":"Book"}],"registeredKinds":20,"effectiveKinds":1,"firstThree":["external_book"]}

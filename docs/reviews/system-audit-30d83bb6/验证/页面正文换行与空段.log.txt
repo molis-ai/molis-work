@@ -1,0 +1,25 @@
+{
+  "node": "v24.15.0",
+  "capability": "pages.create",
+  "hardBreak": [
+    "明天\n暂停",
+    "明天暂停"
+  ],
+  "shown": [
+    "明天暂停",
+    "明天暂停"
+  ],
+  "emptyParagraph": [
+    3,
+    2
+  ],
+  "shownParagraphs": [
+    "明天\n暂停",
+    "明天\n暂停"
+  ],
+  "bothPairsRenderSameHtml": true
+}
+{"sample":1,"storedBlocks":1,"storedHardBreak":true,"wholePageSummaryInput":"明天暂停","subject":"明天暂停","hasMore":null,"truncated":false}
+{"sample":2,"storedBlocks":1,"storedHardBreak":false,"wholePageSummaryInput":"明天暂停","subject":"明天暂停","hasMore":null,"truncated":false}
+{"sample":3,"storedBlocks":3,"storedHardBreak":false,"wholePageSummaryInput":"明天\n暂停","subject":"明天\n暂停","hasMore":null,"truncated":false}
+{"sample":4,"storedBlocks":2,"storedHardBreak":false,"wholePageSummaryInput":"明天\n暂停","subject":"明天\n暂停","hasMore":null,"truncated":false}

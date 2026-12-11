@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {DatabaseSync} from 'node:sqlite';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync} from 'node:fs';
+const root=process.cwd(), use=createRequire(join(root,'package.json'));
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const at=p=>pathToFileURL(join(root,p)).href;
+const {DatasetStore,DATASET_DATABASE,parseCsv,toCsv}=await import(at('plugins/native/dataset/dist/store.js'));
+const {datasetCsv}=await import(at('plugins/native/dataset/dist/search.js'));
+const dir=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'tables-'));
+function open(name){
+ const db=new DatabaseSync(join(dir,name+'.sqlite'));
+ if(!db.prepare("select 1 from sqlite_master where name='datasets'").get())db.exec(DATASET_DATABASE.schema);
+ return {db, store:new DatasetStore({run:(s,p=[])=>db.prepare(s).run(...p),get:(s,p=[])=>db.prepare(s).get(...p),all:(s,p=[])=>db.prepare(s).all(...p)},name,fn=>{db.exec('BEGIN');try{const out=fn();db.exec('COMMIT');return out;}catch(e){db.exec('ROLLBACK');throw e;}})};
+}
+const src=open('src'),dest=open('dest');
+const table=src.store.create({title:'資料表'});
+const first=src.store.saveVersion(table.id,'先存的版本');
+const carried=src.store.exportRecord(table.id);dest.store.putRecord(carried.record,'move-table',table.id);
+const late=src.store.saveVersion(table.id,'移動時剛存的版本');
+assert.equal(src.store.versionPage(table.id,{}).items.length,2);
+const after=src.store.exportRecord(table.id);assert.equal(after.revision,carried.revision);
+assert.equal(src.store.removeCarried(table.id,carried.revision),true);
+src.db.close();dest.db.close();
+const reopened=open('src'),target=open('dest');
+const versions=(s,id)=>s.db.prepare('SELECT id FROM dataset_versions WHERE dataset_id=?').all(id).map(r=>r.id);
+assert.deepEqual(versions(reopened,table.id),[]);assert.deepEqual(versions(target,table.id),[first.id]);
+console.log('移动中新增快照：修订号',carried.revision,after.revision,'；重开后源端 0 份、目标端 1 份，已给回执的新快照在两端均不存在。',late.note);
+const record=target.store.update(table.id,{columns:[{id:'c',name:'見出し'}],rows:['甲','','乙','',''].map(v=>({cells:{c:v}}))});
+for(const render of [toCsv,datasetCsv]){
+ const csv=render(record),got=parseCsv(csv).rows.map(row=>Object.values(row.cells)[0]);
+ assert.deepEqual(got,['甲','乙']);console.log(render.name,'单列中间及末尾空行：5 行导出后重新导入为',got.length,'行');
+}
+const received=target.store.importCsv(table.id,'列名\n左,这里是本人填写的内容');
+assert.deepEqual(received.rows.map(row=>Object.values(row.cells)),[['左']]);
+console.log('宽于表头的 CSV 行：返回成功，第二格未保存。');
+const scalar=target.store.create({title:'A早'}),other=target.store.create({title:'Z晚'});
+const time=target.db.prepare('UPDATE datasets SET updated_at=? WHERE id=?');
+time.run('2030-01-01T12:00:00.020Z',scalar.id);time.run('2030-01-01T12:00:00.980Z',other.id);
+const one=target.store.listPage({page_size:1});const two=target.store.listPage({page_size:1,cursor:one.next_cursor});
+assert.deepEqual([one.items[0].id,two.items[0].id],[scalar.id,other.id]);console.log('目录分页：同秒不同毫秒记录为',one.items[0].updated_at,'先于',two.items[0].updated_at);
+const control=target.store.create({title:'保持正文'}), saved=target.store.update(control.id,{description:'一\r\n二',columns:[{name:'名\n称',id:'c'}],rows:[{cells:{c:'原\r\n文'}}]});
+assert.equal(saved.rows[0].cells.c,'原\r\n文');assert.equal(saved.columns[0].name,'名\n称');
+console.log('存储正对照：描述、列名、单元格的原换行能正常保存。');
+reopened.db.close();target.db.close();

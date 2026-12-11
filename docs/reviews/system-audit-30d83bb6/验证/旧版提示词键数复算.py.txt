@@ -1,0 +1,14 @@
+from pathlib import Path
+import json,subprocess,re
+def git(*args):return subprocess.check_output(['git',*args],text=True)
+assert git('rev-parse','HEAD').strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+base='f85f3c47ac'
+p='tooling/versions.json'
+js=json.loads(git('show',base+':'+p))
+for key,v in js.items():
+ if not isinstance(v,dict):continue
+ print(key,'prompt.*键=',sum(k.startswith('prompt.') for k in v))
+rows=Path('specs/prompt-governance/inventory.md').read_text().splitlines()
+for n in (260,389,430,521):
+ print(n, re.findall(r'(?:86|88)',rows[n-1]))
+print('现基线本文件存在',Path(p).is_file())

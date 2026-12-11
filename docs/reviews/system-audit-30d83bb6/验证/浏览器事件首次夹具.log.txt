@@ -1,0 +1,26 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by memory-object-reference (pid 48257, <AUDIT_TREE>, since 3:37:02 AM, 0 min); 0 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✖ 浏览器广播事件与目标页的专有到达证据分别观察 (8.348125ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 56.528834
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-browser-sessions.mjs:7:1
+✖ 浏览器广播事件与目标页的专有到达证据分别观察 (8.348125ms)
+  TypeError: Cannot read private member #handler from an object whose class did not declare it
+      at WebSocket.send (node:internal/deps/undici/undici:15242:31)
+      at file://<AUDIT_TREE>/packages/test-kit/dist/browser/cdp.js:289:25
+      at new Promise (<anonymous>)
+      at ChromeHarness.command (file://<AUDIT_TREE>/packages/test-kit/dist/browser/cdp.js:227:16)
+      at ChromeHarness.page (file://<AUDIT_TREE>/packages/test-kit/dist/browser/cdp.js:325:42)
+      at TestContext.<anonymous> (file://<TMPDIR>/mwa-browser-sessions.mjs:18:29)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)

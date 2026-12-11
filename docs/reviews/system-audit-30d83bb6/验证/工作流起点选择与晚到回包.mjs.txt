@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {resolve,join} from "node:path";
+import {mkdtempSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+const root=process.cwd(),require=createRequire(resolve("package.json"));
+const {ChromeHarness}=await import(pathToFileURL(resolve("packages/test-kit/dist/browser/index.js")));
+const packed=await require("esbuild").build({stdin:{resolveDir:root,contents:'export {startRun,filterPicks} from "./plugins/native/workflows/src/browser/dialog.ts"; export {wireRoot} from "./plugins/native/workflows/src/browser/root-events.ts";'},banner:{js:'globalThis.t=Object.assign(k=>k,{text:(k,a)=>a?.plugin??k});'},write:false,bundle:true,format:"iife",globalName:"lab",platform:"browser"});
+const chrome=await ChromeHarness.start(mkdtempSync(join(process.env.HOME,"dialog-")));
+if(!chrome) throw Error("Missing Chromium");
+try{
+ const tab=await chrome.page();await tab.evaluate(packed.outputFiles[0].text);
+ const result=await tab.evaluate(`(async()=>{
+ const root=document.createElement("div");document.body.append(root);root.innerHTML='<section></section><div popover></div><dialog><form><h2 data-wf-dialog-title></h2><div data-wf-dialog-body></div><p data-wf-dialog-error></p><button data-wf-dialog-submit></button></form></dialog>';
+ const dlg=root.querySelector("dialog"),formEl=root.querySelector("form"),requests=[],wait=Promise.withResolvers();
+ const flow=id=>({workflow_id:id,stations:[{plugin:id},{plugin:"dest"}]});
+ const data=k=>({items:Array.from({length:7},(_,i)=>({item_id:k+i,title:k+i,caption:"",at:null})),next_cursor:null,can_start_blank:false});
+ const page={root,dlg,formEl,pop:root.querySelector("[popover]"),view:root.querySelector("section"),ui:{workflow:flow("first"),stations:[]},queue:Promise.resolve(),pendingEdits:new Map(),edits:new Map(),api:async(path,body)=>{if(body){requests.push({path,body});throw new Error("本次仅记录出参");}return path.includes("/first/")?wait.promise:data("second");}};
+ lab.wireRoot(page);
+ const a=lab.startRun(page);await Promise.resolve();await Promise.resolve();if(!dlg.open)throw Error("first wait");
+ dlg.close();page.ui.workflow=flow("second");await lab.startRun(page);
+ const read=()=>dlg.querySelector("input[name=start]:checked")?.value;
+ const before=read();
+ lab.filterPicks(page,"完全没有这个起点");const empty={visible:[...dlg.querySelectorAll("[data-wf-pick-text]")].filter(n=>!n.hidden).length,disabled:dlg.querySelector("[data-wf-dialog-submit]").disabled,selected:read()};
+ formEl.requestSubmit();await Promise.resolve();await Promise.resolve();
+ wait.resolve(data("first"));await a;const late=read();formEl.requestSubmit();await Promise.resolve();await Promise.resolve();
+ return {before,empty,late,requests};
+ })()`);
+ console.log(JSON.stringify(result));assert.equal(result.before,"second0");assert.equal(result.late,"first0");assert.equal(result.empty.visible,0);assert.equal(result.empty.disabled,false);assert.deepEqual(result.requests.map(x=>[x.path,x.body.item_id]),[["/second/instances","second0"],["/first/instances","first0"]]);
+}finally{await chrome.close();}
+

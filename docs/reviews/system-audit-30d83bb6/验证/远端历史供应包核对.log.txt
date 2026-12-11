@@ -1,0 +1,2 @@
+prologue-sdk-0.0.0-rc.1-window31.tgz a1a3eda65c30cfe1723254ac0e69ee5cc4ae45fb 1422521 5927154e8c37d580467927cc0866b75941c0830ce76ec516d9085bcd5b0eadd0 matches historical record
+prologue-sdk-0.0.0-rc.1-main-46d8920b.tgz 48864d26111c8062f83f5e57bdc01e70ff9250e0 HTTP 404

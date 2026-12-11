@@ -1,0 +1,31 @@
+import json, re, sys, unittest
+from pathlib import Path
+from collections import Counter
+g=Path.cwd()/'tooling/roadmap-panorama'
+sys.path.insert(0,str(g))
+import test_tracks
+from tracks import apply_tracks
+from roadmap import catalog
+from data import N, STAGE
+sha='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+road=Path.cwd()/'specs/post-anticorruption-roadmap'
+rows=catalog(road/'reference',{row[0] for row in N}, STAGE, sha)
+sup=json.loads((g/'work-kinds.json').read_text())
+items={i['anchor']:i for b in rows.values() for i in b['items']}
+missing=sorted(k for k in sup if k not in items)
+changed=sorted(k for k,r in sup.items() if k in items and items[k]['t']!=r['title'])
+print('补充条目',len(sup),'无锚',missing,'标题不合，运行时忽略',changed)
+# Fresh local build, empty PR lists, no deployment.
+import tempfile, subprocess
+with tempfile.TemporaryDirectory() as t:
+ root=Path(t); opens=root/'opens'; merges=root/'merges'
+ opens.write_text(''); merges.write_text('')
+ subprocess.run(['sh',str(g/'render.sh'),str(opens),str(root/'site'),str(merges)],check=True)
+ html=(root/'site/index.html').read_text()
+out=json.loads(re.search(r'const D=(.*);\nconst STAGES=',html)[1]);assert out['revision']==sha
+issue=[i for b in out['batches'] for i in b['items'] if i['anchor']=='batch-56-item-3'][0]
+print(json.dumps({k:issue.get(k) for k in ('anchor','t','track','mainTracks','occ','also','kind','s')},ensure_ascii=False))
+print('登记',sup['batch-56-item-3'])
+source=(road/'reference/batches/56.md').read_text()
+assert '按模块分片' in source and 'InferActionInput' in source
+if not unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromModule(test_tracks)).wasSuccessful():sys.exit(1)

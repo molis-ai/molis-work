@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"requested":"V1","listAssertions":[true,true],"actualDocument":["V1"]}
+{"requested":"DECIDE","listAssertions":[true,true],"actualDocument":["DECIDE"]}
+{"requested":null,"listAssertions":[true,true],"actualDocument":["V1"]}

@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+assert.equal(process.env.NODE_ENV,'production');
+const home=mkdtempSync('<TMPDIR>/mwa-model-availability-');
+process.env.MOLIS_WORK_HOME=home;
+const {hostHasTextModel}=await import(pathToFileURL(path.join(process.cwd(),'apps/local-host/dist/host-complete-text.js')));
+const has=()=>hostHasTextModel({homeDirectory:home});
+const check=(name,value)=>{assert.equal(has(),value);console.log(name,value);};
+check('空模型配置',false);
+process.env.MOLIS_WORK_TEXT_API_KEY='synthetic';
+check('仅通用占位密钥',false);
+process.env.MOLIS_WORK_TEXT_BASE_URL='https://fixture.invalid/v1';
+process.env.MOLIS_WORK_TEXT_MODEL='synthetic-model';
+check('通用占位密钥加显式模型和地址',true);
+for(const k of ['MOLIS_WORK_TEXT_API_KEY','MOLIS_WORK_TEXT_BASE_URL','MOLIS_WORK_TEXT_MODEL'])delete process.env[k];
+process.env.MINIMAX_API_KEY='synthetic';
+check('仅服务商占位密钥',true);console.log('可用性查询完成，从未调用生成函数。',process.version);
+

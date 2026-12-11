@@ -1,0 +1,4 @@
+AC-24 original rows, edges 75 264
+reviewed HEAD rows, edges 72 255
+removed rows ['plugins/official-integrations/github', 'plugins/official-integrations/gmail', 'plugins/official-integrations/rss']
+removed edges [('apps/local-host', 'plugins/official-integrations/github'), ('apps/local-host', 'plugins/official-integrations/gmail'), ('apps/local-host', 'plugins/official-integrations/rss'), ('plugins/official-integrations/github', 'packages/contracts'), ('plugins/official-integrations/github', 'packages/plugin-sdk'), ('plugins/official-integrations/gmail', 'packages/contracts'), ('plugins/official-integrations/gmail', 'packages/plugin-sdk'), ('plugins/official-integrations/rss', 'packages/contracts'), ('plugins/official-integrations/rss', 'packages/plugin-sdk')]

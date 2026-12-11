@@ -1,0 +1,1 @@
+文档首部与 AEG-08 均废除打分，但当前规格索引导出 {"id": "CQA-03", "prefix": "CQA", "line": 94, "retired": false, "manual": false, "text": "| CQA-03 | 每个问题有独立置信分；低于 80 的被过滤；没有高置信问题时如实说没有，不凑数 |", "tests": []}

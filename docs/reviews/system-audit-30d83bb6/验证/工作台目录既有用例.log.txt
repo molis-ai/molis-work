@@ -1,0 +1,28 @@
+run-tests: 2 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+[1/2] ok    tests/plugin-declarative-mounting.test.ts  0.2s  1/1 tests
+✔ the shell's regions are derived from Manifests, in declared order (0.638958ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 187.985166
+
+[2/2] ok    tests/plugin-catalog-registry.test.ts  0.8s  3/3 tests
+✔ BRC-03 · one registry preserves the source of tied view ids and the old read shape (0.556541ms)
+✔ BRC-03 · navigation keeps shell owners, titles and enabled views (0.359875ms)
+✔ BRC-03 U1 the tab directory carries platform icons and uses the plugin's opening view in Manifest order (0.707375ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 803.167292
+
+
+run-tests: 2 of 2 files passed in 0.0 min (1 at a time)
+slowest: tests/plugin-catalog-registry.test.ts 0.8s, tests/plugin-declarative-mounting.test.ts 0.2s

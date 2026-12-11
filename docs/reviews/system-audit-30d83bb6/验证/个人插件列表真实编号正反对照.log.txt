@@ -1,0 +1,11 @@
+{"stage":"Todo personal, Coding other","rows":2,"legacyFilterMatches":0,"rawKeys":["schedule","todo"],"todoMember":true,"todoListed":true,"codingMember":false,"codingListed":false}
+{"stage":"Coding also personal","codingListed":true,"legacyFilterMatches":0}
+✔ personal list and membership using two actual shipped built-in UUIDs (1301.659458ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2844.4785

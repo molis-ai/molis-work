@@ -1,0 +1,11 @@
+{"size":120,"conflicts":0,"received":true,"sameText":true,"sourceTurnExact":true,"receivedTurnExact":true}
+{"size":121,"conflicts":1,"received":false,"sameText":false,"sourceTurnExact":true,"receivedTurnExact":false,"code":"schedule.sync_invalid"}
+✔ 两个同源任务在 120 与 121 字项目名下的复制结果 (1929.329458ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3476.244625

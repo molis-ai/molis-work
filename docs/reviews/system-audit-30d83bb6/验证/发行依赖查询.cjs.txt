@@ -1,0 +1,18 @@
+const ts=require(require.resolve('typescript',{paths:[process.cwd()]}));
+const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
+const files=cp.execFileSync('git',['ls-tree','-r','-z','--name-only','HEAD'],{maxBuffer:8*1024*1024}).toString().split('\0').filter(Boolean);
+const valid=['@adeptify/search-evidence-layer','@adeptify/intelligence-client','@prologue/sdk'];
+const exportMap=new Map();
+for(const entry of fs.readdirSync('node_modules/.pnpm')){for(const name of valid){const p=path.join('node_modules/.pnpm',entry,'node_modules',name,'package.json');if(fs.existsSync(p)){const pkg=JSON.parse(fs.readFileSync(p));for(const [sub,conds] of Object.entries(pkg.exports))exportMap.set(sub==='.'?name:name+sub.slice(1),conds);}}}
+const rows=[];
+for(const file of files.filter(x=>/\.(mjs|cjs|[cm]?tsx?|jsx?)$/.test(x))){const data=fs.readFileSync(file,'utf8');if(!valid.some(x=>data.includes(x)))continue;
+ const ast=ts.createSourceFile(file,data,ts.ScriptTarget.Latest,true);
+ function add(node,raw,bindings,role){if(!raw||!ts.isStringLiteralLike(raw))return;const id=raw.text;if(!valid.some(n=>id===n||id.startsWith(n+'/')))return;
+ const cond=exportMap.get(id);const loc=ast.getLineAndCharacterOfPosition(node.getStart(ast));rows.push([file,loc.line+1,role,id,bindings,cond?JSON.stringify(cond):'未在 exports 登记']);}
+ function visit(n){if(ts.isImportDeclaration(n)||ts.isExportDeclaration(n)){
+ const spec=n.moduleSpecifier;const clause=n.importClause||n.exportClause;const named=n.importClause?.namedBindings||n.exportClause;const typeAll=n.isTypeOnly||n.importClause?.isTypeOnly;
+ if(named&&Array.isArray(named.elements)){for(const elem of named.elements)add(elem,spec,(elem.propertyName||elem.name).text,typeAll||elem.isTypeOnly?'类型':'运行时');}else{add(n,spec,clause?.getText()?.replace(/\s+/g,' ')||'*',typeAll?'类型':'运行时');}}
+ if(ts.isImportTypeNode(n))add(n,n.argument.literal,n.qualifier?.getText()||'*','类型');
+ if(ts.isCallExpression(n)&&(n.expression.kind===ts.SyntaxKind.ImportKeyword||n.expression.getText()==='require'))add(n,n.arguments[0],'*','动态加载');
+ ts.forEachChild(n,visit);}visit(ast);}
+const output='<TMPDIR>/mwa-101-edges.tsv';fs.writeFileSync(output,[['仓内文件','行','依赖角色','包与公开子路径','符号','导出条件'],...rows].map(r=>r.join('\t')).join('\n')+'\n');const groups=new Map();for(const r of rows){const id=r[3]+' '+r[2];groups.set(id,(groups.get(id)||0)+1);}console.log('直接引用',rows.length,'仓内文件',new Set(rows.map(x=>x[0])).size,'未登记子路径',rows.filter(r=>r[5]==='未在 exports 登记').length);for(const p of [...groups].sort())console.log(...p);

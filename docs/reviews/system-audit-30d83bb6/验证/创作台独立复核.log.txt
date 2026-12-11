@@ -1,0 +1,29 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+starter {"buildOk":true,"packageOk":true,"refused":"插件包：清单：Plugin Manifest 身份、名称或类型不合法","ownerSame":true,"sourceLocales":["en"]}
+✔ 未经编辑的草稿骨架经 Studio 构建、打包、Host 读取 (42.300375ms)
+recent {"original":"2026-01-01T00:00:00.000Z","after":"2026-01-01T00:00:00.000Z","order":["新草稿","旧草稿"]}
+✔ 较早草稿经真实内容修改、构建后重新读取列表 (12.114ms)
+settings {"goodOriginal":true,"scalar":["先","核","对","。"],"savedDespiteFailure":true,"getFailed":true,"resetRecovered":true}
+✔ 宽松设置的本人全文、标量及可重试保存的持久化状态 (7.214375ms)
+delete {"responses":[true,false],"archiveAttempts":1,"portSessionActive":true,"rowGone":true}
+✔ 删除草稿时一次普通归档故障，随后重试 (8.486083ms)
+concurrentStart {"returned":["s1","s2"],"persisted":"s1"}
+✔ 两次同时首发，检查前批的会话重复场景 (5.3685ms)
+selectedDraft {"title":"B","previewUrl":"/preview/A","sandboxActionDraft":"B"}
+✔ 草稿 A 的预览回复迟到时选择 B (1.278625ms)
+listLoad {"lang":"zh","networkErrorPage":"还没有插件草稿，先新建一份试试。","emptyIdentical":true}
+listLoad {"lang":"en","networkErrorPage":"No drafts yet. Create one to start building.","emptyIdentical":true}
+listLoad {"lang":"ja","networkErrorPage":"下書きはまだありません。新しく作成して始めましょう。","emptyIdentical":true}
+✔ 列表暂不可读与真实空库的三语页面状态 (1.321417ms)
+builderTools {"taskIntact":true,"exampleMention":"sandbox_build","actualCapabilities":["plugin_builder.build","plugin_builder.sandbox.test","plugin_builder.sandbox.invoke","plugin_builder.sandbox.preview","plugin_builder.sandbox.reset"],"actualModelSample":"molis-action-sample-4ec1b104d619aa820f62909b"}
+localeFields {"languages":["zh","en","ja"],"keys":48,"placeholdersMatch":true}
+✔ Builder 的标准和真实可用动作名称及本人任务保真 (74.525875ms)
+✔ 三语词包 owner、字段及参数相符 (0.228ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 154.84175

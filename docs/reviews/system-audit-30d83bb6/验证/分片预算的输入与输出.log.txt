@@ -1,0 +1,6 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+Full suite (1/14): 1 stable files; actual test step unknown s
+{"normalMatrix":[1,2,3,4,5,6,7,8,9,10,11,12,13,14],"narrowMatrix":[1],"reportColumns":30}
+{"browser_files":[["tests/workbench-language.e2e.test.ts",371],["tests/security-invariants-plugin-pages.e2e.test.ts",142],["tests/runtime-plugin-http-discovery.test.ts",102],["tests/security-invariants-plugin-drafts.e2e.test.ts",75],["tests/security-invariants-plugin-terminal-launch.test.ts",55],["tests/security-invariants-connection-card.e2e.test.ts",51],["tests/security-invariants-package-install-sheet.e2e.test.ts",35],["tests/plugin-page-reviews.e2e.test.ts",31],["tests/plugin-page-workspaces.e2e.test.ts",30],["tests/security-invariants-plugin-terminals.e2e.test.ts",25],["tests/security-invariants-browser-focus.test.ts",4],["tests/security-invariants-content-html.e2e.test.ts",1],["tests/home-pages-security.e2e.test.ts",null],["tests/security-invariants-broken-package-uninstall.test.ts",null],["tests/security-invariants-package-install-sheet.test.ts",null],["tests/security-invariants-signed-surface-slots.e2e.test.ts",null]]}
+{"scenario":"committed","unmarked":1,"withMarks":4,"maxPredicted":1126}
+{"scenario":"calibration","unmarked":2,"withMarks":5,"maxPredicted":1200}

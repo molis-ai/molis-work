@@ -1,0 +1,14 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ Goal browser projection keeps supplied child order and display state while omitting unrelated facts (0.595542ms)
+✔ MEM-36: each layer discloses failed or unexecuted memory costs separately from observed zero injection (0.663542ms)
+✔ SSC-06 (words): with its plugin_uuid the declaration is clean, and without one the words are refused rather than skipped (1.194875ms)
+✔ SSC-06 (words): a Manifest without plugin_uuid but without any word still passes, so the new problem lands only on words (0.058791ms)
+✔ SQLD-04 the official build's compile options, recorded (0.615459ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 515.43875

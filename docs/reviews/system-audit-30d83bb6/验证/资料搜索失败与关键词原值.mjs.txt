@@ -1,0 +1,36 @@
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import { SIDE_FILES_FACTORY_SCRIPT } from '<AUDIT_TREE>/apps/workbench/dist/side-panel-files.js';
+const turns=()=>new Promise(resolve=>setImmediate(resolve));
+const observed=[];
+for(const mode of ['success','failure']) {
+ const handlers={},timers=[],asked=[],nodes=new Map();
+ function fake(key=''){const h={};return new Proxy({dataset:{},hidden:false,innerHTML:'',textContent:'',value:'',h,
+    addEventListener(n,fn){h[n]=fn;}, querySelector(k){return get(key+'/'+k);},setAttribute(){},replaceChildren(){},classList:{add(){},remove(){}},focus(){}},
+    {get:(o,k)=>k in o?o[k]:typeof k==='symbol'?undefined:()=>fake()});}
+ function get(k){if(!nodes.has(k))nodes.set(k,fake(k));return nodes.get(k);}
+ const root=get('root');root.querySelector=k=>get(k);const box=get('[data-side-files-card]'),list=get('[data-side-files-list]'),filter=get('[data-side-files-filter]');
+ const text=(k)=>k==='common.list.separator'?'、':k;
+ const req=async (path,opts={})=>{
+  asked.push({path,body:opts.body});
+  if(path.startsWith('/api/knowledge/search')) {if(mode==='failure')throw Error('search temporarily unavailable');return {cards:[]};}
+  if(path.startsWith('/api/knowledge/edit')) return {...box.cardRecord,...opts.body};
+  if(path==='dummy')return {};
+  throw Error('unexpected '+path);
+ };
+ const page=vm.createContext({document:{querySelector:k=>k==='[data-side-files-root]'?root:null,body:{hasAttribute:()=>false},addEventListener(k,fn){handlers[k]=fn;}},
+ t:{text},setTimeout(fn){timers.push(fn);return timers.length;},clearTimeout(){},ResizeObserver:class{observe(){}},molisWorkRequest:req});
+ vm.runInContext('('+SIDE_FILES_FACTORY_SCRIPT+')',page)({readText:text,route:x=>x,kit:{renderFilePreview:()=>'',materialsReader:()=>({close(){}})}});
+ filter.value='税'; filter.h.input(); await Promise.all(timers.splice(0).map(f=>f())); await turns();
+ const singleSearch=asked.length,shortDisplay=list.innerHTML;
+ filter.value='申告';filter.h.input();await Promise.all(timers.splice(0).map(f=>f()));await turns();
+ const after=list.innerHTML,searchCalls=asked.map(x=>x.path);
+ box.cardRecord={title:'四月',brief:'原说明',keywords:['ACME, Inc.','税'],subject:{kind:'page',id:'p'},state:'ready',excluded:false};
+ const elements={title:{value:'四月'},brief:{value:'新说明'},keywords:{value:'ACME, Inc.、税'}};
+ await box.h.submit({preventDefault(){},target:{elements}});
+ const sent=asked.find(a=>a.path==='/api/knowledge/edit')?.body;
+ observed.push({mode,singleSearch,shortDisplay,after,searchCalls,sent});
+ assert.equal(singleSearch,0);assert.equal(searchCalls.length,1);assert.equal(sent.brief,'新说明');assert.deepEqual(Array.from(sent.keywords),['ACME','Inc.','税']);
+}
+console.log(JSON.stringify(observed));assert.equal(observed[0].after,observed[1].after);
+

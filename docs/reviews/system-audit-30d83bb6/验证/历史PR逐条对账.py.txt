@@ -1,0 +1,35 @@
+from pathlib import Path
+from collections import Counter
+from datetime import datetime
+from zoneinfo import ZoneInfo
+import re,csv,subprocess
+path=Path('docs/reviews')
+base='pr-review-2026-10-17-to-20'
+data=list(csv.DictReader((path/(base+'.csv')).open()))
+assert len(data)==len({r['number'] for r in data})==227
+src={r['number']:r for r in data}
+for n,r in src.items():
+ assert r['title'] and r['summary'] and r['url']=='https://github.com/molis-ai/molis-work/pull/'+n
+ assert r['author'] and r['merged_at'].endswith('Z')
+seen=set();partial=0;dates=Counter()
+for line in (path/(base+'-checklist.md')).read_text().splitlines():
+ if line.startswith('## '): day=line[3:];continue
+ if not line.startswith('| [#'):continue
+ col=[x.strip() for x in line.strip().strip('|').split(' | ')]
+ assert len(col)==11
+ m=re.fullmatch(r'\[#(\d+)\]\(([^)]+)\)',col[0]);n=m[1];r=src[n];assert n not in seen and m[2]==r['url'];seen.add(n)
+ assert col[1:10]==[r[k] for k in ('verdict','type','missing','logic','standards','anti_corruption','comments','merge','status')]
+ if col[10]!=r['summary']:
+  assert col[10].endswith('…') and r['summary'].startswith(col[10][:-1]);partial+=1
+ dt=datetime.fromisoformat(r['merged_at'].replace('Z','+00:00'))
+ dates[day, str(dt.astimezone(ZoneInfo('America/Los_Angeles')).date())]+=1
+assert set(src)==seen
+print('逐 PR 与九项定类、URL、短评按行一一对应',len(seen),'行；其中摘要末尾省略',partial)
+print('日期分组（展示日、洛杉矶日）',dict(sorted(dates.items())))
+for k in ('verdict','merge','type','author','comments'):print(k,dict(Counter(r[k] for r in data)))
+absent=[r['number'] for r in data if '未进 main' in r['status']]
+folded=[r['number'] for r in data if '随 #789' in r['status']]
+assert absent==['854','856','860'] and folded==['791','803']
+print('历史资料明确未进入当时 main 的三个 PR',absent,'随父 PR 进入的两个',folded)
+print('冻结提交对象时间与 PR 元数据合入时间属于不同字段',subprocess.check_output(['git','show','-s','--format=%H %cI %s','3ba9185d7'],text=True).strip(),src['828']['merged_at'])
+

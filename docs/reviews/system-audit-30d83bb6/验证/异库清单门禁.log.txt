@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"state":"fresh","owner":[],"exit":0,"stdout":"Guardrails passed: security invariants, table owners, plugin names in the platform, test import splits, refusal assertions, plugin registry, vendored packages, interface words.","stderr":""}
+{"state":"stale","owner":["Plugin registry: apps/workbench/src/builtin-plugins.ts is out of date or edited by hand; run node scripts/generate-plugin-registry.mjs"],"exit":0,"stdout":"Guardrails passed: security invariants, table owners, plugin names in the platform, test import splits, refusal assertions, plugin registry, vendored packages, interface words.","stderr":""}
+✔ 在另一个含生成清单的仓库核对清单是否与正式生成器一致 (433.4235ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 559.840416

@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {emptyPrologueStreamState,applyRunEvent} from '<AUDIT_TREE>/horizontal/agent-host/dist/adapters/prologue-stream.js';
+import {roundDiagnostics} from '<AUDIT_TREE>/apps/local-host/dist/assistant/assistant-present.js';
+import {codingSessionUsage} from '<AUDIT_TREE>/plugins/native/coding/src/session-window.ts';
+import {codingUsageSummary} from '<AUDIT_TREE>/plugins/native/coding/src/usage.ts';
+import {usageMeter} from '<AUDIT_TREE>/plugins/native/coding/src/browser/usage-meter.ts';
+import {installTextForTest,t} from '<AUDIT_TREE>/packages/plugin-sdk/dist/ui.js';
+import {pagePack} from '<AUDIT_TREE>/tests/fixtures/page-text.ts';
+class Element {
+  tag:string; textContent=''; children:Element[]=[]; dataset:any={}; style:any={}; hidden=false; isConnected=true; events:any={};
+  constructor(tag:string){this.tag=tag;}
+  append(...items:Element[]){this.children.push(...items);}
+  replaceChildren(...items:Element[]){this.children=items;}
+  querySelector(){return null;} setAttribute(){} focus(){} contains(){return false;}
+  get childElementCount(){return this.children.length;}
+  rows():string[]{const r=this.tag==='dd'||this.tag==='dt'?[this.textContent]:[];return r.concat(this.children.flatMap(x=>x.rows()));}
+}
+const doc=new Element('document') as any;doc.createElement=(tag:string)=>{const e=new Element(tag);return e;};globalThis.document=doc;
+const restore=installTextForTest({locale:'ja',packs:[pagePack('coding','ja'),pagePack('workbench','ja')]});
+try {
+for(const reported of [false,true]){
+ const state=emptyPrologueStreamState();const unknown={source:'unknown'};
+ const input=reported?{source:'reported',tokens:0}:unknown;
+ const receipt={input,output:{source:'reported',tokens:7},cacheRead:unknown,cacheWrite:unknown,cost:{source:'unknown'}};
+ applyRunEvent(state,{type:'usage-recorded',callId:'one',receipt} as any,null);
+ const total=codingSessionUsage([state.usage]);
+ const diag=roundDiagnostics('work',null,{materials:[],run_id:'round',started_at:'2026-01-02T00:00:00Z'} as any,{usage:state.usage,activity:[]} as any).usage;
+ const ports=new Map<string,Element>();
+ for(const key of ['meter','meter-panel','meter-fill','meter-label','meter-toggle']) ports.set('[data-coding-'+key+']',new Element(key));
+ const panel=ports.get('[data-coding-meter-panel]')!,toggle=ports.get('[data-coding-meter-toggle]')!;
+ const root=new Element('root'); for (const e of ports.values())root.append(e);
+ const nodes:Element[]=[];doc.createElement=(tag:string)=>{const e=new Element(tag);nodes.push(e);return e;};
+ const meter=usageMeter({q:(key:string)=>ports.get(key),lifetime:{listen:(n:any,k:string,fn:any)=>{n.events[k]=fn;}},current:()=>'one',status:()=>{}} as any);
+ meter.render({run_count:1,usage_total:total},{usage:state.usage});
+ toggle.events.click();
+ const fields=nodes.filter(x=>x.tag==='dd').map(x=>x.textContent);
+ console.log(JSON.stringify({reported,hostCoverage:state.usage.coverage,roundText:codingUsageSummary(state.usage,t.text),sessionFields:fields,uncertain:total.uncertain_rounds,diagnostics:diag}));
+ assert.equal(fields[1],'0 tokens');assert.deepEqual(diag,{input:0,output:7,cached_input:0});assert.equal(state.usage.coverage?.input,reported?'reported':'unknown');
+}
+for(const [code,safeMessage] of [['MODEL_NETWORK_FAILED','fetch failed'],['MODEL_NETWORK_FAILED','The network connection timed out.'],['MODEL_AUTH','Unauthorized'],['MODEL_AUTH','Authentication request timed out.']]){
+ const state=emptyPrologueStreamState();applyRunEvent(state,{type:'failed',error:{code,safeMessage}} as any,null);
+ console.log(JSON.stringify({code,safeMessage,category:state.stop_category}));
+ assert.equal(state.stop_category,safeMessage.includes('timed out')?'time-limit':code==='MODEL_AUTH'?'auth':'network');
+}
+} finally {restore();}

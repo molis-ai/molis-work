@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { pageFilePicker } from '<AUDIT_TREE>/apps/workbench/src/browser/plugin-frame/file-picker.ts';
+let nativeInputs = [], checks = 0;
+globalThis.window = {frameElement:null, __TAURI__:{core:{invoke:async (name, input) => {nativeInputs.push({name,input}); throw Error('adapter reached');}}}};
+globalThis.molisWorkRequest = async () => {checks++;};
+for (const [query,expected] of [['山',false],['🌱',true],['ab',true],['a'.repeat(200),true],['a'.repeat(201),false]]) {
+  nativeInputs = []; checks=0; const replies=[];
+  const handler=pageFilePicker({postMessage:m=>replies.push(m)}, {own(){},whenVisible(){},assertCurrent(){},visible:true,alive:true}, {}, 'fixture', x=>x, undefined, ()=>true);
+  await handler({type:'native-file-pick',id:1,query});
+  assert.equal(nativeInputs.length, Number(expected)); assert.equal(replies.length,1);
+  if (expected) assert.equal(nativeInputs[0].input.query,query);
+  console.log(JSON.stringify({sample:query.length<=2?query:'ascii',units:query.length,codePoints:[...query].length,checks,nativeCalls:nativeInputs.length,reply:replies[0]}));
+}

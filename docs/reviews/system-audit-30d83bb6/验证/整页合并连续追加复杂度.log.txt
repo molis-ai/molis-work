@@ -1,0 +1,19 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+v24.15.0 darwin arm64
+{"n":500,"mode":"集中","medianMs":0.359}
+{"n":500,"mode":"分散","medianMs":0.194}
+{"n":1000,"mode":"集中","medianMs":0.759}
+{"n":1000,"mode":"分散","medianMs":0.251}
+{"n":2000,"mode":"集中","medianMs":2.57}
+{"n":2000,"mode":"分散","medianMs":0.54}
+{"n":4000,"mode":"集中","medianMs":7.173}
+{"n":4000,"mode":"分散","medianMs":1.062}
+✔ 并发新增的一批表行保持顺序，并区分同一锚与分散锚 (100.072042ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 133.51925

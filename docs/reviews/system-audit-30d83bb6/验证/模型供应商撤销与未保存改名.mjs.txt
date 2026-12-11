@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+const local = p => import(pathToFileURL(resolve(p)));
+const { openTestHome } = await local("tests/fixtures/test-home.ts");
+const { ChromeHarness } = await local("packages/test-kit/dist/browser/index.js");
+const { MODEL_SETTINGS_CLIENT_SCRIPT } = await local("apps/workbench/dist/scripts/settings-models.js");
+for (const edit of [false, true]) test("undo exactly the removed provider in the settings component; unsaved edit " + edit, {timeout:65000}, async t => {
+  const { home, origin, web } = await openTestHome(t,{host:{completeText:null}});
+  const id = "undo-audit", saved = "saved provider name", draft = "draft provider name";
+  const modelPath = "/api/settings/models/"+id;
+  const body = { display_name: saved, base_url: "http://127.0.0.1:9/v1", api_format: "anthropic-messages", enabled: true, auth_mode:"none", prompt_cache:"off", models:[{model_id:"synthetic",enabled:true}], check_connection:false };
+  await web.post(modelPath, body);
+  const listed = async () => (await web.get("/api/settings/models")).providers.find(row => row.provider_id===id)?.display_name;
+  const html = async path => {
+    const r = await fetch(origin+path); assert.equal(r.status,200);
+    const markup=await r.text(); assert.ok(markup.includes("data-model-settings")); return markup;
+  };
+  const initial = await html("/settings/models?provider="+id);
+  const browser = await ChromeHarness.start(home); assert.ok(browser);
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.command("Runtime.enable");
+  await page.command("Runtime.addBinding",{name:"deliverAuditRequest"});
+  browser.on("Runtime.bindingCalled",async (event, sessionId) => {
+    if(event.name!=="deliverAuditRequest" || sessionId!==page.sessionId)return;
+    const {n,path,options}=JSON.parse(event.payload);
+    let answer, ok=true;
+    try {
+      if (path.startsWith("/settings/models") && !options.method) answer=await html(path);
+      else if(path===modelPath && options.method==="DELETE") answer=await web.delete(path);
+      else if(path===modelPath && options.method==="POST") answer=await web.post(path,options.body);
+      else throw new Error("unexpected route");
+    } catch(error){ok=false;answer=String(error)}
+    await page.evaluate("window.finishAudit("+JSON.stringify([n,ok,answer])+")");
+  });
+  await page.evaluate(`(() => {
+    const parsed = new DOMParser().parseFromString(${JSON.stringify(initial)}, 'text/html');
+    document.body.append(document.importNode(parsed.querySelector('[data-model-settings]'), true));
+    const requests=new Map(); let serial=0;
+    window.molisWorkRequest=(path,options)=>new Promise((resolve,reject)=>{
+      const n=++serial;requests.set(n,{resolve,reject});deliverAuditRequest(JSON.stringify({n,path,options}));
+    });
+    window.molisWorkRequest.text = String;
+    window.finishAudit=([n,ok,value])=>{const pending=requests.get(n);requests.delete(n);pending[ok?'resolve':'reject'](value);};
+    window.t={text:key=>key};
+  })()`);
+  await page.evaluate(MODEL_SETTINGS_CLIENT_SCRIPT);
+  const get = expr => page.evaluate(expr);
+  const click = selector => get('document.querySelector('+JSON.stringify(selector)+').click()');
+  const field = "document.querySelector('[data-model-name]')";
+  assert.equal(await get(field+".value"),saved);
+  if (edit) await get(field+".value = "+JSON.stringify(draft)+";"+field+".dispatchEvent(new Event('input',{bubbles:true}))");
+  const status=await get("document.querySelector('[data-model-status]').textContent");
+  if (edit) assert.equal(status,"workbench.settings-models.unsaved-changes");
+  assert.equal(await listed(),saved);
+  await click("[data-model-provider-remove]"); await page.wait("!!document.querySelector('[data-model-undo-remove]')");
+  assert.equal(await listed(),undefined);
+  await click("[data-model-undo-remove]");
+  await page.wait("document.querySelector('[data-model-detail]')?.dataset.modelDetail === 'undo-audit'");
+  const restored=await listed();
+  console.log(JSON.stringify({edit,status,before:saved,afterRemoving:null,afterUndo:restored,expected:saved}));
+  assert.equal(restored,saved);
+});

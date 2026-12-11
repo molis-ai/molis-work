@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import { spawn,spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { gzipSync } from "node:zlib";
+import { withFirstScreenHost } from "<AUDIT_TREE>/scripts/first-screen/host.mjs";
+import { auditFirstScreen } from "<AUDIT_TREE>/scripts/first-screen/audit.mjs";
+import { requestKey, SSE_FIRST_EVENT } from "<AUDIT_TREE>/scripts/first-screen/manifest.mjs";
+
+const fixtureProof = "first-screen-artifact.test-scope";
+const fixtureCookie = "molis-work-web-report=first-screen-artifact-cookie";
+const fixtureDocument = `<meta name="molis-work-page-session" content="${fixtureProof}"><link href="/assets/linked.css"><script data-proof="${fixtureProof}">0</script>`;
+
+function fixture(t, mode) {
+  const root = mkdtempSync(join(tmpdir(), "molis-first-screen-fixture-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const put = (path, contents) => {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, contents);
+  };
+  put("dist/web/server.js", "");
+  put("tooling/gates/first-screen.json", JSON.stringify(mode === "authorized-sse" ? [
+    { page: "arrival-empty", locale: "both", entry: "/events", owner: "appearance", response: SSE_FIRST_EVENT },
+  ] : []));
+  put("apps/desktop/dist/index.js", `
+export async function openMolisWorkProjectCatalog() {
+  return {
+    createProject: input => ({ project_id: input.project_id ?? "molis-work-v1-demo", ...input }),
+    addProjectPlugin() {},
+    close() {},
+  };
+}
+`);
+  put("apps/local-host/dist/index.js", "export const BUILTIN_PLUGIN_IDS = [];");
+  put("scripts/visual/selected-home-server.mjs", `
+import { createServer } from "node:http";
+import { writeFileSync } from "node:fs";
+const [home, port] = process.argv.slice(2);
+const mode = ${JSON.stringify(mode)};
+writeFileSync("host.json", JSON.stringify({ home, pid: process.pid }));
+if (mode === "startup-signal") process.kill(process.pid, "SIGTERM");
+else {
+  const server = createServer((request, response) => {
+    if (request.url === "/health") { response.end("ok"); return; }
+    if (request.url === "/onboarding") {
+      if (mode === "authorized-sse") {
+        response.writeHead(200, { "content-type": "text/html", "set-cookie": ${JSON.stringify(`${fixtureCookie}; Path=/; HttpOnly`)} });
+        response.end(${JSON.stringify(fixtureDocument)});
+        return;
+      }
+      if (request.headers.cookie.endsWith("=en")) {
+        if (mode === "mid-run-signal") { process.kill(process.pid, "SIGTERM"); return; }
+        if (mode === "cancel") { writeFileSync("waiting", ""); return; }
+      }
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end('<link href="/assets/linked.css" rel="stylesheet">');
+    } else if (mode === "authorized-sse" && request.url === "/events") {
+      if (request.headers["x-molis-work-page-session"] !== ${JSON.stringify(fixtureProof)} || !request.headers.cookie.includes(${JSON.stringify(fixtureCookie)})) {
+        response.writeHead(403); response.end(); return;
+      }
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write("data: 0\\n\\n");
+    } else {
+      if (mode === "missing-link") response.writeHead(404);
+      response.end("asset body");
+    }
+  });
+  server.listen(Number(port), "127.0.0.1");
+}
+`);
+  cpSync("scripts/first-screen-report.mjs", join(root, "scripts/first-screen-report.mjs"));
+  cpSync("scripts/first-screen", join(root, "scripts/first-screen"), { recursive: true });
+  symlinkSync(join(process.cwd(), "node_modules"), join(root, "node_modules"), "dir");
+  const out = join(root, "result");
+  mkdirSync(out);
+  writeFileSync(join(out,"browser.json"),JSON.stringify({"workbench-demo/en":[10,40].map(n=>{const visit={requests:[{url:"/assets/a.js",wire:n,kind:"js"}],timing:{fcp:n,load:n,dcl:n},load_average:1};return {cold:visit,warm:visit}})}));
+  const child = spawn(process.execPath, ["scripts/first-screen-report.mjs", "--pages", "arrival-empty", "--http-only", "--out", out], {
+    cwd: root, stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+  });
+  let stdout = "", stderr = "";
+  child.stdout.on("data", chunk => { stdout += chunk; });
+  child.stderr.on("data", chunk => { stderr += chunk; });
+  const result = new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", code => resolve({ code, stdout, stderr }));
+  });
+  return {
+    child, result, out, root,
+    host: () => JSON.parse(readFileSync(join(root, "host.json"), "utf8")),
+    waiting: () => existsSync(join(root, "waiting")),
+  };
+}
+
+function assertClean(run) {
+  const { home, pid } = run.host();
+  assert.equal(existsSync(home), false, "isolated Home is removed");
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, "owned Host is gone");
+}
+
+test("a partial report with an older browser measurement retains and summarizes those older pages",async t=>{
+ const f=fixture(t,"complete");
+ const first=readFileSync(join(f.out,"browser.json"),"utf8");
+ const r=await f.result;
+ assert.equal(r.code,0,r.stderr);
+ assertClean(f);
+ const pages=Object.keys(JSON.parse(readFileSync(join(f.out,"http.json"),"utf8")));
+ assert.deepEqual(pages.sort(),["arrival-empty/en","arrival-empty/zh"]);
+ assert.equal(first,readFileSync(join(f.out,"browser.json"),"utf8"));
+ const summary=spawnSync(process.execPath,["scripts/first-screen-report.mjs","--summarize",f.out],{cwd:f.root,encoding:"utf8"});
+ assert.equal(summary.status,0);
+ assert.match(summary.stdout,/workbench-demo.en cold/);
+ assert.match(summary.stdout,/fcp 40/);
+ t.diagnostic(JSON.stringify({currentHttp:pages,priorBrowserByteIdentical:true,summary:summary.stdout.trim()}));
+});

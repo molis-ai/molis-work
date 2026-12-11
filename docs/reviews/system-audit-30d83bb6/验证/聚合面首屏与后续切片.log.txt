@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"mode":"bounded","wasActive":false,"workAborted":true,"entered":[0,1,2,3],"received":[]}
+✔ bounded (1.685416ms)
+{"mode":"home","wasActive":false,"workAborted":false,"entered":[0,1,2,3,4],"received":[]}
+✔ home (0.365459ms)
+{"mode":"slice","wasActive":true,"workAborted":false,"entered":[0,1,2,3,4],"received":[0,1,2,3,4]}
+✔ slice (0.317958ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5.59525

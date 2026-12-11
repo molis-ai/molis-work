@@ -1,0 +1,12 @@
+from pathlib import Path
+import re,subprocess
+root=Path('<AUDIT_TREE>'); directory=root/'specs/post-anticorruption-roadmap/reference/backlog-dispatch-2026-11-18/prompts'
+rem=(root/'docs/backlog-removed.md').read_text()
+for p in sorted(directory.glob('*.md')):
+ text=p.read_text()
+ command=next((str(i) for i,line in enumerate(text.splitlines(),1) if '在 goalboard 仓库完成' in line),'—')
+ rel='specs/backlog/'+p.name
+ missing=(not (root/rel).is_file() and ('读 '+rel) in text)
+ ref='已列入结清表' if p.stem in rem else '未命中精确名称'
+ print(f'{p.name}\tGoalboard 开工行 {command}\t缺失的直接读取目标 {missing}\t{ref}')
+

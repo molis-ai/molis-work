@@ -1,0 +1,21 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+{"mode":"sequential","outcomes":["ok","actions.input_invalid"],"sourceObjects":1,"linked":1}
+{"mode":"parallel_same_key","outcomes":["ok","actions.input_invalid"],"sourceObjects":1,"linked":1}
+{"mode":"parallel_ui_keys","outcomes":["ok","actions.input_invalid"],"sourceObjects":2,"linked":1}
+✔ two normal conversions of one lightweight work item (1391.54775ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3156.957792

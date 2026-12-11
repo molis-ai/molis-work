@@ -1,0 +1,4 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+const noBrowser = t => { t.skip('unavailable'); return null; };
+test('ordinary skip then required assertion', t => {assert.ok(noBrowser(t));});

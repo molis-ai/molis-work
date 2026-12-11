@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const get=p=>import(pathToFileURL(join(process.cwd(),p)));
+const {resolveCategoryPlaceholders}=await get('apps/local-host/dist/agent-definitions/skill-connector-categories.js');
+const {skillPlaceholders}=await get('packages/contracts/dist/services/skill-placeholders.js');
+const source='Use ~~chat to send updates.';
+const acct={service_id:'chat-fixture',service_title:'Slack',connection_id:'account-demo',account_label:null};
+const accounts=new Map([['chat',[acct]]]);
+const rows=['ja','en','zh'].map(locale=>{
+ const full=resolveCategoryPlaceholders(source,['chat'],accounts,locale);
+ return {locale,editorTokens:skillPlaceholders(source),modelBody:full.split('\n')[0],modelNote:full.slice(full.indexOf('---')+4)};
+});
+console.log(JSON.stringify(rows));assert.ok(rows.every(r=>r.modelBody==='Use Slack to send updates.'));
+assert.equal(new Set(rows.map(r=>r.modelNote)).size,3);
+assert.deepEqual(rows[0].editorTokens,['~~chat to']);

@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"at":"2026-12-11T06:07:45.555Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T06:07:45.556Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"offered":"sample-notes/pad","routeContainsTarget":true,"keysOnTab":false,"sideDocument":null}

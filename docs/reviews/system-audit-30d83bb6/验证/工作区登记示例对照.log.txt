@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"handbook":{"name":"@molis-ai/molis-work-service-knowledge","kind":"horizontal","contract":"@molis-ai/molis-work-service-knowledge","maturity":null,"validation":"horizontal/knowledge: package maturity must be one of production/experimental/slice, got undefined"},"registered":{"name":"@molis-ai/molis-work-service-knowledge","kind":"horizontal","contract":"@molis-ai/molis-work-contracts/services/knowledge","maturity":"production","validation":null},"sameOwner":true}

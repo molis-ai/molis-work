@@ -1,0 +1,19 @@
+✖ VUX-40: every section of Settings fits in English and in Chinese, at a desktop and a narrow width (78920.136291ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 80640.593458
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-settings-walk-browser.mts:1:717
+✖ VUX-40: every section of Settings fits in English and in Chinese, at a desktop and a narrow width (78920.136291ms)
+  Error: Navigation did not finish; page diagnostics unavailable: Error: CDP timeout: Runtime.evaluate · JSON.stringify({url:location.pathname,error:document.querySelector('[role=alert]:not([hidden])')?.textContent,invalid:Array.from(document.querySelectorAll(':invalid')).map(x=>x.name)}) (elapsed 15002ms; limit 15000ms)
+      at navigate (<AUDIT_TREE>/tests/fixtures/goal-browser.ts:416:26)
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-settings-walk-browser.mts:25:11)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)

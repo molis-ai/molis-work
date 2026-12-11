@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+启动器正文相同但无执行位 unchanged 执行结果 EACCES
+声明的运行依赖缺入口 unchanged 执行结果 ERR_MODULE_NOT_FOUND
+对照：缺顶层入口 repaired 启动成功

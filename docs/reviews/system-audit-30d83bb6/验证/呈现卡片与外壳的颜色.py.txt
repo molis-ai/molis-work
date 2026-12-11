@@ -1,0 +1,35 @@
+from pathlib import Path
+import os, subprocess, tempfile
+sha='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==sha
+assert '插件没有身份色' in Path('specs/ui-craft-floor/spec.md').read_text()
+assert '采纳：插件身份色只取五个冷色' in Path('specs/workbench-experience-upgrade/spec.md').read_text()
+root=Path.cwd()
+program="""
+import assert from 'node:assert/strict';
+import {presentationOwnerHue,renderPresentationForm} from './packages/plugin-sdk/dist/ui/presentation-form.js';
+import {renderPluginTintBindings} from './packages/design-system/dist/palette.js';
+import {PRESENTATION_FORM_STYLES} from './packages/design-system/dist/styles/presentation.js';
+import {readFileSync} from 'node:fs';
+import {installTextForTest,parseLocalePack,WORKBENCH_TEXT_OWNER} from './packages/plugin-sdk/dist/ui.js';
+const pack=parseLocalePack(readFileSync('apps/workbench/resources/locales/en.json','utf8'),{owner:WORKBENCH_TEXT_OWNER});
+assert.ok(pack.ok); installTextForTest({packs:[pack.value],locale:'en'});
+const ids=Array.from({length:10},(_,i)=>'00000000-0000-4000-8000-00000000000'+i);
+const seen=new Set();
+for(const id of ids){
+  const hue=presentationOwnerHue(id);
+  seen.add(hue);
+  const markup=renderPresentationForm({},'card',{locale:null,ownerDisplay:{name:'Fixture',hue},read:{state:'unreadable'}});
+  assert.ok(markup.includes('--presentation-hue:var(--hue-'+hue+')'));
+  assert.ok(markup.includes('mw-presentation__owner'));
+}
+assert.deepEqual([...seen].sort(),['blue','indigo','purple','slate','steel']);
+assert.ok(PRESENTATION_FORM_STYLES.includes('color: var(--presentation-hue)'));
+assert.ok(renderPluginTintBindings().includes('--plugin-tint: var(--ink-soft)'));
+console.log('Common presentation cards set a visible owner glyph using the five declared cool hues:',[...seen].sort().join(', '));
+console.log('Shell bindings independently use --plugin-tint: var(--ink-soft).');
+"""
+with tempfile.TemporaryDirectory(dir='/private/tmp') as t:
+ h=Path(t)/'home';m=Path(t)/'molis';h.mkdir();m.mkdir()
+ node='<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node'
+ subprocess.run([node,'--input-type=module','-e',program],env={**os.environ,'HOME':str(h),'MOLIS_WORK_HOME':str(m)},check=True)

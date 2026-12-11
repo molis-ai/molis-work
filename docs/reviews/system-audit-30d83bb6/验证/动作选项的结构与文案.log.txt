@@ -1,0 +1,42 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{
+  "node": "v24.15.0",
+  "capability": "assistant.followups.add",
+  "reader": "ja",
+  "shown": "每周",
+  "raw": "weekly",
+  "options": [
+    {
+      "value": "none",
+      "label": "一次"
+    },
+    {
+      "value": "daily",
+      "label": "每天"
+    },
+    {
+      "value": "weekly",
+      "label": "每周"
+    }
+  ],
+  "proseChoices": [
+    {
+      "value": "brief",
+      "label": "Review"
+    },
+    {
+      "value": "full",
+      "label": "Full report"
+    }
+  ],
+  "structuredChoices": [
+    {
+      "value": "brief",
+      "label": "Review, then sign"
+    },
+    {
+      "value": "full",
+      "label": "Full report"
+    }
+  ]
+}

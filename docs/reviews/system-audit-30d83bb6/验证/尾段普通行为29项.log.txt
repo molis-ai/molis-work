@@ -1,0 +1,38 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ SAI-03/07: public child source localizes empty notices without replacing original text (2.923708ms)
+✔ SAI-04/10/11: an accepted late A settles only A's submitted draft; remount queries its original request without sending again (2.93ms)
+✔ SAI-05: explicit continue only enables this stopped execution; opening or stale consent never starts a run (0.444791ms)
+✔ SAI-08: a permission refusal is explicit denial, not a transient failure that retains an accessible view (0.122917ms)
+✔ SAI-04/11: a late receipt loses its CAS to a newer draft in another page and preserves that draft (1.748875ms)
+✔ B59-FIX-02: closing before transport clears the original stop without a lookup or a POST (0.426375ms)
+✔ B59-FIX-03: first and changed wait snapshots answer the reader without an extra history request (0.314583ms)
+✔ B59-FIX-03: a delayed wait cannot replace a newer or denied owner read (0.314ms)
+✔ B59-FIX-02: closing during a stale input CAS preserves the other page's draft (0.252667ms)
+✔ B59-FIX-02: submitting a restored draft preserves another page's edit saved before registration (0.300958ms)
+✔ B59-FIX-02: reopening after a failed cleanup of an unsent action checks only the draft (0.353584ms)
+✔ SAI-04/06: an unknown accepted answer retains its original reference while a distinct queued resume proceeds once across pages (0.351167ms)
+✔ split drop edges prefer left/right over top/bottom and leave a center rest zone (0.293333ms)
+✔ split ratio clamp is shared by preview layout and sash resizing (0.047417ms)
+✔ split preview uses the same half-pane ratio as the real split (0.947167ms)
+✔ layout pane boxes follow nested split ratios (0.407083ms)
+✔ already-split later drags preview the pane that exists after drop (1.110625ms)
+✔ VUX-24 a divider stays inside the room both sides need, takes the narrow layout when they cannot fit, and snaps with hysteresis (0.172625ms)
+✔ D17 ui-03: prunePaneClones disposes closed tab clones while preserving all hidden open-tab frames with no eviction cap (1.097ms)
+✔ RAC-2687 generic view is owned by the active item or the default plugin head in the exact pane (0.267542ms)
+✔ RAC-2687 Goal Frame is the absent view and work survives grouped pinned nested-pane JSON round trips (0.483125ms)
+✔ RAC-2687 any retired field rejects the whole layout including inactive panes and mixed new views (0.251625ms)
+✔ RAC-2687 fixed-pane writes cannot follow a later focus or fall back after their pane disappears (0.088667ms)
+✔ RAC-2687 splitting a default plugin head by copy retains its view and independent tab identity (0.126167ms)
+✔ RAC-2687 splitting a default plugin head by move retains its view and independent tab identity (0.064333ms)
+✔ RAC-2687 copying moving and closing then reopening a plugin group preserve each tab's own view (0.268875ms)
+✔ D0037 the shipped divider clamps the snapped ratio to the live pane range (8.724375ms)
+✔ shipped global search dedupes hits by plugin and id before the cap (0.310291ms)
+✔ shipped layout menu placement stays inside a short viewport and scrolls when taller (0.21675ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1467.065792

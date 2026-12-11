@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ PMAT-06 a draft without keywords and with stray section notes still makes a card: only notes naming a given section with a summary are kept (36.561125ms)
+✔ PMAT-16 when the day's allowance is used up organizing stops for the person, and goes on only after they confirm (13.474709ms)
+✔ PMAT-16 a failed organizing is recorded on the card and tried again only when asked (9.558875ms)
+✔ decision 70: a card the model wrote out of shape or cut off is kept as far as it goes, and an answer in prose becomes its brief (8.14775ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1163.094042

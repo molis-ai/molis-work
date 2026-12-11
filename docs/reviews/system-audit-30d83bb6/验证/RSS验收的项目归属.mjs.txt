@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const work = f => import(pathToFileURL(resolve(f)));
+const {withMolisWorkProjectCatalog} = await work("apps/desktop/dist/project-catalog.js");
+const {DEMO_PROJECT_ID} = await work("apps/local-host/dist/index.js");
+const {openFixtureBoard} = await work("tests/fixtures/demo-seed.ts");
+const {createLocalFeedSourceService} = await work("tests/fixtures/feed-library.ts");
+const home=process.env.MOLIS_WORK_HOME;
+assert.match(home ?? "", /^\/private\/tmp\/mwa-rootcasesfinish-run\.[^/]+\/molis$/);
+const project=await withMolisWorkProjectCatalog({homeDirectory:home}, catalog => catalog.createProject({display_name:"本地 Feed 普通项目", actor_id:"owner"}));
+assert.notEqual(project.project_id,DEMO_PROJECT_ID);
+const board=openFixtureBoard(home,project.database_path);
+const url="https://rss.example.invalid/private-test.xml";
+try {
+  const correct=createLocalFeedSourceService(board.db,project.project_id);
+  const other=createLocalFeedSourceService(board.db,DEMO_PROJECT_ID);
+  const added=other.register({kind:"custom_rss", name:"来源只登记、不拉取", feed_url:url}).source;
+  const seen = id => correct.feed.snapshot(id).sources.some(source=>source.source_id===added.source_id);
+  const outcome={openedProjectIsDemo:project.project_id===DEMO_PROJECT_ID,actualSourceOwner:added.project_id,inOpenedProject:seen(project.project_id),inFixedDemoProject:seen(DEMO_PROJECT_ID)};
+  console.log(JSON.stringify(outcome));
+  assert.equal(added.project_id,DEMO_PROJECT_ID);
+  assert.notEqual(added.project_id,project.project_id);
+  assert.equal(outcome.inFixedDemoProject,true);
+} finally {board.close();}

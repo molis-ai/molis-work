@@ -1,0 +1,31 @@
+{"matched":null,"englishHeading":true,"rowTitle":"Fix contrast token in dark modeNov 12, 2026, 6:01 PMClaude Code<TMPDIR>/swb-e2e-oGdgUf/alpha-repo"}
+✔ SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sheet -> transcript, search highlight, Droid bar, mobile 390px, and English locale (4780.4255ms)
+{"matched":["预算复核"],"englishHeading":true,"rowTitle":"Fix contrast token in dark mode 预算复核Nov 12, 2026, 6:01 PMClaude Code<TMPDIR>/swb-e2e-JZKGUr/alpha-repo"}
+✖ SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sheet -> transcript, search highlight, Droid bar, mobile 390px, and English locale (4791.212375ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15137.701333
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-sessions-locale-mixed.test.mts:18:714
+✖ SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sheet -> transcript, search highlight, Droid bar, mobile 390px, and English locale (4791.212375ms)
+  AssertionError [ERR_ASSERTION]: zero Chinese characters in English Sessions UI
+  
+  '预算复核' !== ''
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-sessions-locale-mixed.test.mts:239:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '预算复核',
+    expected: '',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

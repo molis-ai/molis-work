@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {createAllowlistedRssTransport}=await import(pathToFileURL(resolve('plugins/official-integrations/catalog/dist/rss-transport.js')));
+const url='https://fixture.invalid/weekly', control=new AbortController();
+const xml=(detail,pad='')=>'<?xml version="1.0"?><rss version="2.0"><channel><title>Weekly</title><link>https://fixture.invalid/</link><description>Topics</description>'+pad+'<item><title>Markup class</title><description><![CDATA['+detail+']]></description></item></channel></rss>';
+test('RSS article teaching HTML has the same XML root and topic irrespective of snippet position',async()=>{
+  for(const [name,source,accepted] of [['plain',xml('A markup example.'),true],['early example',xml('Write <html> to begin a page.'),false],['later example',xml('Write <html> to begin a page.',' '.repeat(800)),true]]){
+    const driver=createAllowlistedRssTransport([url],async()=>new Response(source,{headers:{'content-type':'application/rss+xml'}}),{userAgent:'fixture'});
+    let status='ok';
+    try{const data=await driver.execute({signal:control.signal,binding:{providerId:'rss'},request:{providerId:'rss',operation:'ingest',body:{feedUrl:url}}});assert.equal(data.body.body,source);}
+    catch(err){status=err.code??err.message;}
+    assert.equal(status,accepted?'ok':'feed_parse_failed');console.log(JSON.stringify({name,status}));
+  }
+});

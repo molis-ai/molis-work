@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"archive":"b3de8282a4677680e4ad2e4f52d2fa12b46eacb9302b8697030a951dc19125cb","module_sha256":"dd3fbebdacb1e9804397ea0eaaae8332d63d88aaf0069ab86ddcb4ac9e84d10e","source_commit":"8c2d29367760b31708682413b6dcdaffba5e6541","registered_short":"8c2d293677","image_host":{"text":"image r (image/png, 14 bytes); the image is attached to this result.","imageRef":{"id":"r","revision":1}},"no_image_intake":"(image not attached: this Host cannot hold images for the model; only a reference is returned)\nimage r (image/png, 14 bytes)"}

@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import {mkdtemp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createMolisWorkLocalHost, molisWorkHostProjectReference, ProjectDeletionService, runWithLocale, installHostUiText} from '@molis-ai/molis-work-app-local-host';
+import {openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
+import {createProjectsSchema, ProjectsModule, projectReplicationOwner} from '@molis-ai/molis-work-module-projects';
+import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
+const home=await mkdtemp(join(tmpdir(),'mwa-project-cases-'));
+process.env.MOLIS_WORK_HOME=home;
+const host=createMolisWorkLocalHost({homeDirectory:home,completeText:null});
+installHostUiText();
+try{
+ const {withCatalog}=host.ensureWebCatalog(home,openMolisWorkProjectCatalog);
+ const projects=await runWithLocale('zh',()=>withCatalog({homeDirectory:home},async cat=>await cat.createProject({actor_id:'owner',display_name:'项目甲'})));
+ const ref=molisWorkHostProjectReference({databasePath:projects.database_path,projectId:projects.project_id});
+ await host.withProject(ref,()=>{});
+ const beforeOpen=host.projects().some(p=>p.project_id===projects.project_id);
+ assert(beforeOpen);
+ await host.closeProject(ref);
+ const openAfterClose=host.projects().some(p=>p.project_id===projects.project_id);
+ const listedAfterClose=await withCatalog({homeDirectory:home},cat=>cat.getProject(projects.project_id).display_name===projects.display_name);
+ await host.withProject(ref,()=>{});
+ assert(!openAfterClose&&listedAfterClose&&host.projects().some(p=>p.project_id===projects.project_id));
+ console.log('close',JSON.stringify({opened:beforeOpen,openAfterClose,listedAfterClose,reopenedSameId:true}));
+ let releases=0;
+ const svc=new ProjectDeletionService(withCatalog,{isPanelAlive:()=>false,isProjectBusy:path=>host.synchronization.isProjectBusy(path),releaseProject:async path=>{releases++;await host.closeProject(path);}});
+ const doChange=(key,recycled)=>svc.changeRecycled(home,{project_id:projects.project_id,actor_id:'owner',operation_id:key,recycled},()=>{});
+ const first=await doChange('move-A',true), existing=await doChange('move-B',true), back=await doChange('restore-C',false);
+ const wasListed=await withCatalog({homeDirectory:home},cat=>cat.listProjects().some(p=>p.project_id===projects.project_id));
+ const retried=await doChange('move-B',true);
+ const isListed=await withCatalog({homeDirectory:home},cat=>cat.listProjects().some(p=>p.project_id===projects.project_id));
+ assert.deepEqual([first.generation,existing.generation,back.generation,retried.generation],[1,1,2,3]);
+ assert(wasListed&&!isListed&&releases===2);
+ console.log('recycle',JSON.stringify({generations:[first.generation,existing.generation,back.generation,retried.generation],listedAfterRestore:wasListed,listedAfterRetry:isListed,releases}));
+}finally{await host.close();}
+const db=openTestSqlite(':memory:');
+try{
+ db.pragma('foreign_keys=ON');createProjectsSchema(db);
+ const mod=new ProjectsModule({db,projects_directory:join(home,'projects'),outputs_directory:join(home,'outputs'),spaceId:'test-space',plugins:{has:()=>true,companions:()=>[]}});
+ const p=mod.lifecycle.prepareRecord({display_name:'初名',data_class:'user'});mod.lifecycle.register(p,'project.created','owner');
+ const renamed=mod.commands.renameProject(p.project_id,'项目草稿 '.repeat(920),'owner');
+ const rep=projectReplicationOwner(db,{spaceId:'test-space',excludedProjectIds:[],authorize(){}});
+ let code;try{rep.read(p.project_id);}catch(e){code=e.code;}
+ assert.equal(code,'catalog.sync_project_invalid');
+ console.log('portable',JSON.stringify({storedTitleUnits:renamed.display_name.length,identicalOnRead:mod.query.getProject(p.project_id).display_name===renamed.display_name,exportCode:code}));
+}finally{db.close();}
+const dbClock=openTestSqlite(':memory:');
+try{
+ dbClock.pragma('foreign_keys=ON');createProjectsSchema(dbClock);
+ let at='2026-12-10T12:00:00.000Z';
+ const mod=new ProjectsModule({db:dbClock,projects_directory:join(home,'projects'),outputs_directory:join(home,'outputs'),now:()=>at,plugins:{has:()=>false,companions:()=>[]}});
+ const p=mod.lifecycle.prepareRecord({display_name:'目录',data_class:'user'});mod.lifecycle.register(p,'project.created','owner');
+ const id=mod.query.defaultOutputDirectoryId(p.project_id);
+ const other=await mkdtemp(join(tmpdir(),'mwa-project-chosen-'));
+ const change=target=>mod.commands.changeDirectories({project_id:p.project_id,actor_id:'owner',change:{kind:'set_default',target}});
+ at='2026-12-10T11:59:59.000Z';
+ change({workspace_path:other});
+ const switchedBack=change({default_output:true}).directories.find(d=>d.default);
+ assert.notEqual(id,switchedBack.workspace_id);
+ console.log('output',JSON.stringify({clockStepSeconds:-1,sameWorkspaceId:id===switchedBack.workspace_id,originalRowAvailable:mod.query.projectDirectories(p.project_id).directories.some(d=>d.workspace_id===id),pathMatches:switchedBack.canonical_path===join(home,'outputs',p.project_id)}));
+}finally{dbClock.close();}
+const limitsDb=openTestSqlite(':memory:');
+try{
+ limitsDb.pragma('foreign_keys=ON');createProjectsSchema(limitsDb);
+ const ids=Array.from({length:1001},(_,n)=>'tool-'+String(n).padStart(4,'0'));
+ const mod=new ProjectsModule({db:limitsDb,projects_directory:join(home,'projects'),outputs_directory:join(home,'outputs'),spaceId:'test-space',plugins:{has:id=>ids.includes(id),companions:()=>[],initial:()=>ids.slice(0,1000)}});
+ const p=mod.lifecycle.prepareRecord({display_name:'项'.repeat(4096),data_class:'user'});mod.lifecycle.register(p,'project.created','owner');
+ const rep=projectReplicationOwner(limitsDb,{spaceId:'test-space',excludedProjectIds:[],authorize(){}});
+ assert.equal(rep.read(p.project_id).plugins.length,1000);
+ mod.commands.renameProject(p.project_id,'项'.repeat(4097),'owner');
+ assert.throws(()=>rep.read(p.project_id),{code:'catalog.sync_project_invalid'});
+ mod.commands.renameProject(p.project_id,'实用插件','owner');
+ mod.commands.addProjectPlugin({project_id:p.project_id,plugin_id:ids.at(-1),actor_id:'owner'});
+ assert.equal(mod.query.listProjectPlugins(p.project_id).length,1001);
+ assert.throws(()=>rep.read(p.project_id),{code:'catalog.sync_project_invalid'});
+ console.log('boundaries',JSON.stringify({ok:[4096,1000],titleRejectsAt:4097,membershipStoredCount:1001,pluginListRejectsAt:1001}));
+}finally{limitsDb.close();}

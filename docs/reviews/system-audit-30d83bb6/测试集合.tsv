@@ -1,0 +1,1813 @@
+file	execution	collections	probe_hints	package_readmes
+tests/acceptance-requirements.test.ts	Linux Full	security		modules/acceptance
+tests/acceptance-same-for-every-subject.test.ts	Linux Full			
+tests/account-cache-isolation.e2e.test.ts	Linux Full		browser	
+tests/account-cache-storage.test.ts	Linux Full			
+tests/account-client.test.ts	Linux Full	product		apps/local-host,horizontal/account
+tests/account-inflight-effects.test.ts	Linux Full	product		
+tests/account-process-connection.test.ts	Linux Full	security		
+tests/account-refresh-pages.test.ts	Linux Full	security		
+tests/account-registration.e2e.test.ts	Linux Full		browser	
+tests/account-session.test.ts	Linux Full	security		apps/local-host,horizontal/account
+tests/account-transition-cache.test.ts	Linux Full			
+tests/action-artifact-references.test.ts	Linux Full	contracts		packages/plugin-runtime,tooling/plugin-cli
+tests/action-authority-tail.test.ts	Linux Full	security,contracts		packages/contracts,packages/kernel
+tests/action-authorship-dispatch.test.ts	Linux Full	contracts		packages/kernel
+tests/action-availability-kind.test.ts	Linux Full	contracts		packages/contracts,packages/kernel
+tests/action-background-authority.test.ts	Linux Full	contracts		
+tests/action-before-effect.test.ts	Linux Full	contracts		apps/local-host,packages/contracts,packages/kernel,plugins/native/pages
+tests/action-call-id.test.ts	Linux Full	contracts		packages/kernel
+tests/action-call-log.test.ts	Linux Full	contracts		packages/kernel
+tests/action-cards.test.ts	Linux Full	contracts		packages/plugin-sdk
+tests/action-catalog-wording.test.ts	Linux Full	contracts		
+tests/action-concurrency.test.ts	Linux Full	contracts		packages/kernel
+tests/action-cross-entry.test.ts	Linux Full	contracts		
+tests/action-cross-references.test.ts	Linux Full	contracts		packages/kernel
+tests/action-delegation.test.ts	Linux Full	contracts		
+tests/action-dependencies.test.ts	Linux Full	contracts		packages/kernel
+tests/action-directory-installation.test.ts	Linux Full	contracts		
+tests/action-directory-pass.test.ts	Linux Full	contracts		packages/kernel
+tests/action-effect-inventory.test.ts	Linux Full	contracts		
+tests/action-error-edges.test.ts	Linux Full	contracts		plugins/native/todo
+tests/action-error-model.test.ts	Linux Full	contracts		apps/local-host,packages/contracts,packages/plugin-sdk,plugins/native/todo
+tests/action-external-tools.test.ts	Linux Full	contracts		
+tests/action-field-options.test.ts	Linux Full	contracts		
+tests/action-gateway-session-authorship.test.ts	Linux Full	contracts		
+tests/action-gateway.test.ts	Linux Full	contracts		apps/local-host,packages/test-kit
+tests/action-input-types.test.ts	Linux Full	contracts		packages/contracts,packages/plugin-sdk
+tests/action-mcp-stdio.test.ts	Linux Full	contracts		apps/desktop
+tests/action-mcp.test.ts	Linux Full	contracts		apps/mcp
+tests/action-model-scheduling.test.ts	Linux Full	contracts		
+tests/action-plugin-audience.test.ts	Linux Full	contracts		packages/contracts
+tests/action-project-materials.test.ts	Linux Full	contracts		packages/contracts
+tests/action-query-only.test.ts	Linux Full	contracts		packages/kernel
+tests/action-query-result-current.test.ts	Linux Full	contracts		
+tests/action-read-history.test.ts	Linux Full	contracts		packages/contracts
+tests/action-result.test.ts	Linux Full	contracts		
+tests/action-retained-authority.test.ts	Linux Full	security,contracts		
+tests/action-schema-compiler.test.ts	Linux Full	contracts		packages/contracts,packages/kernel
+tests/action-service.test.ts	Linux Full	contracts		packages/kernel
+tests/action-sessions-contract.test.ts	Linux Full	contracts		horizontal/sessions
+tests/action-sync.test.ts	Linux Full	contracts		packages/kernel
+tests/action-usages.test.ts	Linux Full	contracts		
+tests/affected-tests.test.ts	Linux Full	gate		
+tests/agent-action-tools-prologue.test.ts	Linux Full			horizontal/agent-host
+tests/agent-approval-diagnostic.test.ts	Linux Full	security		
+tests/agent-budget-prologue.test.ts	Linux Full			horizontal/agent-host
+tests/agent-built-plugins-network.test.ts	Linux Full	security		
+tests/agent-built-plugins-reminders.test.ts	Linux Full			plugins/native/schedule
+tests/agent-built-plugins-workbench.test.ts	Linux Full			
+tests/agent-collaboration-revise.test.ts	Linux Full			
+tests/agent-continuation-start.test.ts	Linux Full	security		
+tests/agent-control-errors.test.ts	Linux Full			
+tests/agent-definitions.test.ts	Linux Full			
+tests/agent-host-actions.test.ts	Linux Full			
+tests/agent-host-composition.test.ts	Linux Full	security		horizontal/agent-host
+tests/agent-host-offers.test.ts	Linux Full			horizontal/agent-host
+tests/agent-host-skill-reads.test.ts	Linux Full	security		
+tests/agent-host-tool-catalog.test.ts	Linux Full			horizontal/agent-host
+tests/agent-host-wiring.test.ts	Linux Full			horizontal/agent-host
+tests/agent-host.test.ts	Linux Full	product		horizontal/agent-host
+tests/agent-input-delivery.test.ts	Linux Full	security		
+tests/agent-input-withdraw.test.ts	Linux Full			
+tests/agent-memory-class-control-http.test.ts	Linux Full			
+tests/agent-model-idle.test.ts	Linux Full			
+tests/agent-next-steps.test.ts	Linux Full			
+tests/agent-pending-questions.test.ts	Linux Full			
+tests/agent-plugin-identity.test.ts	Linux Full			
+tests/agent-prompt-layers.test.ts	Linux Full			
+tests/agent-question-types.test.ts	Linux Full			
+tests/agent-reference-questions.test.ts	Linux Full			
+tests/agent-review-decisions.test.ts	Linux Full			
+tests/agent-review-http.test.ts	Linux Full			
+tests/agent-review-lifecycle.test.ts	Linux Full			
+tests/agent-review-provenance-node.test.ts	Linux Full	security		
+tests/agent-review-provenance.test.ts	Linux Full	product		
+tests/agent-review-standing.test.ts	Linux Full	security		
+tests/agent-review-surface.test.ts	Linux Full			
+tests/agent-run-wait.test.ts	Linux Full			
+tests/agent-sdk-effects.test.ts	Linux Full	security		horizontal/agent-host
+tests/agent-start-authority.test.ts	Linux Full	security		horizontal/agent-host
+tests/agent-studio.e2e.test.ts	Linux Full		browser	
+tests/agent-typed-questions.test.ts	Linux Full			
+tests/agent-view-schema.test.ts	Linux Full	contracts		
+tests/agent-workspace-none.test.ts	Linux Full			
+tests/announce-guard.test.ts	Linux Full			
+tests/anysearch-single-owner.test.ts	Linux Full	security		apps/local-host
+tests/appearance-home-snapshot.test.ts	Linux Full			
+tests/appearance-owner.test.ts	Linux Full			horizontal/appearance
+tests/appearance-parts.test.ts	Linux Full			tooling/design-board
+tests/appearance-projection.test.ts	Linux Full			
+tests/appearance-settings.e2e.test.ts	Linux Full		browser	
+tests/arrival-components.test.ts	Linux Full			packages/design-system
+tests/artifact-browser.test.ts	Linux Full			
+tests/artifact-compare-moved.test.ts	Linux Full			plugins/native/dataset,plugins/native/form,plugins/native/pages,plugins/native/ppt
+tests/artifact-consumes-file.test.ts	Linux Full			
+tests/artifact-continue.test.ts	Linux Full			
+tests/artifact-declaration-gate.test.ts	Linux Full			
+tests/artifact-document-import.test.ts	Linux Full	security		
+tests/artifact-english.test.ts	Linux Full			
+tests/artifact-import-cancellation.test.ts	macOS		darwin	
+tests/artifact-link-kinds.test.ts	Linux Full			
+tests/artifact-links.test.ts	Linux Full	product		
+tests/artifact-plugin-inputs-http.test.ts	Linux Full			
+tests/artifact-project-reference.test.ts	Linux Full	security		
+tests/artifact-reference-ui.test.ts	Linux Full			
+tests/artifact-search-summary.test.ts	Linux Full			
+tests/artifact-source-and-links.test.ts	Linux Full			
+tests/artifact-subject-context.test.ts	Linux Full			
+tests/artifact-type-gate.test.ts	Linux Full			
+tests/artifact-walkthrough.e2e.test.ts	Linux Full	product	browser	
+tests/artifacts-actions-browser.test.ts	Linux Full		browser	
+tests/artifacts-actions.test.ts	Linux Full			modules/artifacts
+tests/artifacts-module.test.ts	Linux Full	product		modules/artifacts
+tests/artifacts-platform-provider.test.ts	Linux Full			
+tests/artifacts-replication.test.ts	Linux Full			
+tests/assistant-answers.test.ts	Linux Full			
+tests/assistant-attachments-ooxml.test.ts	Linux Full			
+tests/assistant-attachments.test.ts	Linux Full			
+tests/assistant-attention.test.ts	Linux Full			
+tests/assistant-business-gateway.test.ts	Linux Full	security		
+tests/assistant-card-outcomes.test.ts	Linux Full			
+tests/assistant-card-target.test.ts	Linux Full			
+tests/assistant-character.test.ts	Linux Full	security		
+tests/assistant-coding-subtask-question.test.ts	Linux Full			
+tests/assistant-connector-business.test.ts	Linux Full			
+tests/assistant-connector-continuation.test.ts	Linux Full			
+tests/assistant-continuation-control.test.ts	Linux Full	security		
+tests/assistant-contributions.test.ts	Linux Full	product		
+tests/assistant-conversations.test.ts	Linux Full	security		
+tests/assistant-cross-entry.test.ts	Linux Full			
+tests/assistant-delegation-acceptance.test.ts	Linux Full	security		
+tests/assistant-delegation-handback.test.ts	Linux Full			
+tests/assistant-delegation.test.ts	Linux Full	security		
+tests/assistant-delivery-note.test.ts	Linux Full			
+tests/assistant-delivery-page.test.ts	Linux Full			
+tests/assistant-diagnostics.test.ts	Linux Full	product		
+tests/assistant-executor-product.test.ts	Linux Full	security		
+tests/assistant-executor.test.ts	Linux Full	security		
+tests/assistant-followup-deletion.test.ts	Linux Full			
+tests/assistant-followups-collaborator.test.ts	Linux Full			
+tests/assistant-followups.test.ts	Linux Full			
+tests/assistant-http-logging.test.ts	Linux Full			
+tests/assistant-image-restart-http.test.ts	Linux Full			
+tests/assistant-input-correct.test.ts	Linux Full	security		apps/workbench
+tests/assistant-interaction-html.test.ts	Linux Full			
+tests/assistant-island-script.test.ts	Linux Full			apps/workbench
+tests/assistant-knowledge-switch.test.ts	Linux Full			
+tests/assistant-line.test.ts	Linux Full	security		
+tests/assistant-material.test.ts	Linux Full			
+tests/assistant-memory-error-model.test.ts	Linux Full			horizontal/memory
+tests/assistant-memory.test.ts	Linux Full			horizontal/memory
+tests/assistant-mentions.test.ts	Linux Full			
+tests/assistant-methods.test.ts	Linux Full			
+tests/assistant-model-idle-setting.test.ts	Linux Full			
+tests/assistant-not-found.test.ts	Linux Full			
+tests/assistant-original-inputs.test.ts	Linux Full	security		
+tests/assistant-pick.test.ts	Linux Full			
+tests/assistant-receipts-client.test.ts	Linux Full			
+tests/assistant-reminders.test.ts	Linux Full			plugins/native/todo
+tests/assistant-rule-pages.test.ts	Linux Full			
+tests/assistant-sdk-subtask-notices.test.ts	Linux Full			
+tests/assistant-send-delivery.test.ts	Linux Full			
+tests/assistant-send-intent.e2e.test.ts	Linux Full		browser	apps/workbench
+tests/assistant-step-gate.test.ts	Linux Full			
+tests/assistant-step-row.test.ts	Linux Full			
+tests/assistant-subtasks.e2e.test.ts	Linux Full		browser	
+tests/assistant-surroundings.test.ts	Linux Full			
+tests/assistant-task-reports.test.ts	Linux Full	security		
+tests/assistant-thread-reply.test.ts	Linux Full	security		
+tests/assistant-tool-words.test.ts	Linux Full			
+tests/assistant-turns.test.ts	Linux Full			
+tests/assistant-undo.test.ts	Linux Full			
+tests/assistant-usage-ledger-dst.test.ts	Linux Full			
+tests/assistant-usage.e2e.test.ts	Linux Full		browser,darwin	
+tests/assistant-work-budget.test.ts	Linux Full			
+tests/assistant-work-continuity.test.ts	Linux Full			
+tests/assistant-work-rename.test.ts	Linux Full			
+tests/assistant-work-view.test.ts	Linux Full			
+tests/assistant-work-wait.test.ts	Linux Full			
+tests/attention-atomic-effects.test.ts	Linux Full	product		modules/attention-resumption
+tests/attention-entries-last-write.test.ts	Linux Full			
+tests/attention-journey.e2e.test.ts	Linux Full	product	browser	
+tests/attention-route.test.ts	Linux Full			
+tests/authorization-settings.e2e.test.ts	Linux Full		browser	
+tests/automation-adoption.test.ts	Linux Full			
+tests/bl-product-followups.e2e.test.ts	Linux Full		browser	
+tests/blueprint-adoption-contract.test.ts	Linux Full			horizontal/blueprints
+tests/blueprint-adoption-service.test.ts	Linux Full			horizontal/blueprints
+tests/blueprint-content-package.test.ts	Linux Full			
+tests/blueprint-contract.test.ts	Linux Full			
+tests/blueprint-memory-preferences.test.ts	Linux Full			
+tests/browser-context-isolation.e2e.test.ts	Linux Full		browser	
+tests/browser-fixture-startup-cleanup.test.ts	Linux Full		browser,darwin	
+tests/browser-http-upload.test.ts	Linux Full			
+tests/browser-page-screencast.test.ts	Linux Full			
+tests/browser-socket-close-pending-bind.test.ts	Linux Full			
+tests/build-workspace.test.ts	Linux Full			
+tests/builtin-integration-providers.test.ts	Linux Full			
+tests/builtin-method-declarations.test.ts	Linux Full			
+tests/builtin-plugin-agent-texts.test.ts	Linux Full	contracts		apps/workbench,plugins/native/coding
+tests/builtin-plugin-assembly-gate.test.ts	Linux Full	contracts		plugins/native/workflows
+tests/builtin-plugin-composition.test.ts	Linux Full	product		apps/workbench
+tests/builtin-sync-bindings.test.ts	Linux Full			
+tests/bundled-plugin-grants.test.ts	Linux Full	security		packages/plugin-runtime
+tests/call-budget.test.ts	Linux Full	product		
+tests/canonical-json-consumers.test.ts	Linux Full			
+tests/canonical-json-value.test.ts	Linux Full			
+tests/capabilities-page.test.ts	Linux Full			apps/workbench
+tests/capability-pack-board.test.ts	Linux Full			tooling/design-board
+tests/capability-pack-contract.test.ts	Linux Full			horizontal/kit
+tests/catalog-connectors.test.ts	Linux Full	product		plugins/official-integrations/catalog
+tests/catalog-path-derivation.test.ts	Linux Full			
+tests/catalog-read-contention.test.ts	Linux Full			
+tests/catalog-trust-boundaries.test.ts	Linux Full			plugins/official-integrations/catalog
+tests/character-role-scope-contract.test.ts	Linux Full			
+tests/character-template-adoption-contract.test.ts	Linux Full			
+tests/characters-action-client.test.ts	Linux Full			
+tests/characters-action-handlers.test.ts	Linux Full			
+tests/characters-actions.test.ts	Linux Full			
+tests/characters-agent-host.test.ts	Linux Full			
+tests/characters-appearance.test.ts	Linux Full			
+tests/characters-import-http.test.ts	Linux Full			
+tests/characters-import.test.ts	Linux Full			
+tests/characters-module.test.ts	Linux Full	product		modules/characters
+tests/characters-native-execution.test.ts	Linux Full			
+tests/characters-project-deletion.test.ts	Linux Full			
+tests/characters-prologue.test.ts	Linux Full			
+tests/characters-publication-http.test.ts	Linux Full			
+tests/characters-replication.test.ts	Linux Full			modules/characters
+tests/characters-roles-service.test.ts	Linux Full			modules/characters
+tests/characters-schema.test.ts	Linux Full			
+tests/chrome-inner-scroll.test.ts	Linux Full			
+tests/ci-check-selection.test.ts	Linux Full	gate		
+tests/ci-font-install.test.ts	Linux Full	gate		
+tests/ci-full-retry.test.mjs	Linux Full	gate		
+tests/ci-install.test.ts	Linux Full	gate		
+tests/ci-lint-rules.test.mjs	Linux Full	gate		
+tests/ci-linux-probe.test.ts	Linux Full	gate		packages/test-kit
+tests/ci-product-subset-plan.test.ts	Linux Full	gate		
+tests/ci-product-subset.test.ts	Linux Full	gate		
+tests/ci-queue-verified.test.ts	Linux Full	gate		
+tests/ci-shard-weights.test.ts	Linux Full	gate		
+tests/ci-test-selection.test.ts	Linux Full	gate		
+tests/clean-home-connectors.test.ts	Linux Full			
+tests/clean-home-core-stores.test.ts	Linux Full			horizontal/mainline
+tests/clean-home-memory-baseline.test.ts	Linux Full			
+tests/clean-home-plugin-stores.test.ts	Linux Full			
+tests/cli-goals-actions.test.ts	Linux Full			
+tests/cli-home-owner-entry.test.ts	Linux Full			apps/cli
+tests/cli-protocol.test.ts	Linux Full	product		apps/cli
+tests/client-literals.test.mjs	Linux Full	product		apps/workbench
+tests/client-script-undeclared.test.ts	Linux Full	contracts		apps/workbench,packages/ui-host
+tests/cloud-im-search.test.ts	Linux Full			
+tests/code-incremental-colour.test.ts	Linux Full			
+tests/code-intelligence-download.test.ts	Linux Full	security		
+tests/code-intelligence-readiness.test.ts	Linux Full			
+tests/code-intelligence-write-check.test.ts	Linux Full			
+tests/code-intelligence.test.ts	Linux Full	security		
+tests/code-package.test.ts	Linux Full		darwin	
+tests/coding-action-cards.test.ts	Linux Full			plugins/native/coding
+tests/coding-actions.test.ts	Linux Full			plugins/native/coding
+tests/coding-artifacts.test.ts	Linux Full			plugins/native/coding
+tests/coding-auto-skills.test.ts	Linux Full			
+tests/coding-background-tasks.test.ts	Linux Full	security		horizontal/mainline,plugins/native/coding
+tests/coding-background-wait.test.ts	Linux Full			plugins/native/coding
+tests/coding-batch33-harness.test.ts	Linux Full			
+tests/coding-batch33-reconcile.test.ts	Linux Full			
+tests/coding-capabilities.test.ts	Linux Full			plugins/native/coding
+tests/coding-change-html.test.ts	Linux Full			plugins/native/coding
+tests/coding-changeset-http.test.ts	Linux Full			plugins/native/coding,plugins/native/diff
+tests/coding-characters-http.test.ts	Linux Full			plugins/native/coding
+tests/coding-checkers-settings.test.ts	Linux Full			
+tests/coding-client-scripts.test.ts	Linux Full			
+tests/coding-collab-handoff.test.ts	Linux Full			
+tests/coding-commands-http.test.ts	Linux Full			
+tests/coding-commands.e2e.test.ts	Linux Full		browser	
+tests/coding-commit-draft.test.ts	Linux Full			
+tests/coding-companion-http.test.ts	Linux Full			plugins/native/coding
+tests/coding-companion-inputs.test.ts	Linux Full			plugins/native/coding,plugins/native/diff
+tests/coding-companion-stages.test.ts	Linux Full			
+tests/coding-composer-materials.test.ts	Linux Full			
+tests/coding-continuation.test.ts	Linux Full	product		
+tests/coding-cooperation-http.test.ts	Linux Full			
+tests/coding-coordinator-board.test.ts	Linux Full			
+tests/coding-delegation-waits.test.ts	Linux Full			plugins/native/coding
+tests/coding-delegation.test.ts	Linux Full	product		
+tests/coding-diagnose-after-write.test.ts	Linux Full			
+tests/coding-effect-control.test.ts	Linux Full			plugins/native/coding
+tests/coding-environment-boundaries.test.ts	Linux Full			
+tests/coding-environment-failures.test.ts	Linux Full			
+tests/coding-events.test.ts	Linux Full			
+tests/coding-experience.test.ts	Linux Full			
+tests/coding-external-wait-live.test.ts	Linux Full		live	
+tests/coding-git-diff-product.test.ts	Linux Full			
+tests/coding-goal-context-http.test.ts	Linux Full			plugins/native/coding
+tests/coding-history-requirements.test.ts	Linux Full			
+tests/coding-history-summary-http.test.ts	Linux Full	security		plugins/native/coding
+tests/coding-images-http.test.ts	Linux Full			
+tests/coding-input-correct-http.test.ts	Linux Full			
+tests/coding-input-ports.test.ts	Linux Full	security		plugins/native/coding
+tests/coding-input-receipts-client.test.ts	Linux Full			
+tests/coding-interaction-html.test.ts	Linux Full			plugins/native/coding
+tests/coding-long-session.test.ts	Linux Full			
+tests/coding-material-consumption.test.ts	Linux Full	security		plugins/native/coding
+tests/coding-materials-http.test.ts	Linux Full			
+tests/coding-mcp-settings-client.test.ts	Linux Full			plugins/native/coding
+tests/coding-mcp.test.ts	Linux Full			
+tests/coding-memory-learning.test.ts	Linux Full			
+tests/coding-message-wait.test.ts	Linux Full			plugins/native/coding
+tests/coding-mode-switch-pack.test.ts	Linux Full			
+tests/coding-net-change.test.ts	Linux Full			
+tests/coding-next-steps.test.ts	Linux Full			plugins/native/coding
+tests/coding-onboarding-take.test.ts	Linux Full			
+tests/coding-original-inputs.test.ts	Linux Full	security		
+tests/coding-plan-amend-http.test.ts	Linux Full			
+tests/coding-plan-dependencies.test.ts	Linux Full			
+tests/coding-plans-http.test.ts	Linux Full	security		
+tests/coding-plugin-activation.test.ts	Linux Full			
+tests/coding-product-http.test.ts	Linux Full			plugins/native/coding
+tests/coding-project-work.test.ts	Linux Full	security		
+tests/coding-projection.test.ts	Linux Full			
+tests/coding-question-answered-client.test.ts	Linux Full			
+tests/coding-question-card.e2e.test.ts	Linux Full		browser,darwin	
+tests/coding-question-card.test.ts	Linux Full			
+tests/coding-queued-round.test.ts	Linux Full			
+tests/coding-recovery.test.ts	Linux Full			
+tests/coding-report-persistence.test.ts	Linux Full			
+tests/coding-report-usage.test.ts	Linux Full			
+tests/coding-results-document.test.ts	Linux Full			plugins/native/coding
+tests/coding-review-card.test.ts	Linux Full			
+tests/coding-rich-html.test.ts	Linux Full			plugins/native/coding
+tests/coding-route-locale.test.ts	Linux Full			
+tests/coding-run-control-contract.test.ts	Linux Full			
+tests/coding-runtime-declarations.test.ts	Linux Full			
+tests/coding-runtime-regressions.test.ts	Linux Full			plugins/native/coding
+tests/coding-screen-polish.test.ts	Linux Full			
+tests/coding-session-effect-control.test.ts	Linux Full			plugins/native/coding
+tests/coding-session-follow.test.ts	Linux Full	security		plugins/native/coding
+tests/coding-session-messages.test.ts	Linux Full			plugins/native/coding
+tests/coding-session-recovery.test.ts	Linux Full			
+tests/coding-session-title.test.ts	Linux Full			
+tests/coding-state-coalesce.test.ts	Linux Full			
+tests/coding-step-claims.test.ts	Linux Full			
+tests/coding-step-receipt-link.test.ts	Linux Full			
+tests/coding-store.test.ts	Linux Full			plugins/native/coding
+tests/coding-subagents-http.test.ts	Linux Full			plugins/native/coding
+tests/coding-subject-source.test.ts	Linux Full			
+tests/coding-surface.test.ts	Linux Full			plugins/native/coding
+tests/coding-timeline-symbol-words.test.ts	Linux Full			
+tests/coding-turn-changes.test.ts	Linux Full			
+tests/coding-ui.test.ts	Linux Full			
+tests/coding-work-events.test.ts	Linux Full			
+tests/coding-work-executor.test.ts	Linux Full			
+tests/coding-workbench.e2e.test.ts	Linux Full		browser	
+tests/coding-writer-assignments-http.test.ts	Linux Full			
+tests/coding-writer-directories-http.test.ts	Linux Full			
+tests/coding-writers.test.ts	Linux Full			
+tests/cognia-actions.test.ts	Linux Full			plugins/native/cognia
+tests/cognia-ai.test.ts	Linux Full	product		plugins/native/cognia
+tests/cognia-http.test.ts	Linux Full			plugins/native/cognia
+tests/cognia-mcp.test.ts	Linux Full			
+tests/cognia-prologue.test.ts	Linux Full			plugins/native/cognia
+tests/cognia-runtime.test.ts	Linux Full			plugins/native/cognia
+tests/cognia-store.test.ts	Linux Full			plugins/native/cognia
+tests/cognia-workbench.test.ts	Linux Full			plugins/native/cognia
+tests/command-entry-chain.test.ts	Linux Full			apps/cli
+tests/companion-actions.test.ts	Linux Full			plugins/native/diff
+tests/companion-state-html.test.ts	Linux Full			plugins/native/diff
+tests/composer-board.test.ts	Linux Full			
+tests/composer-render.test.ts	Linux Full			
+tests/composer-rules.test.ts	Linux Full			
+tests/composer.e2e.test.ts	Linux Full		browser,darwin	
+tests/computer-use-act-loop.test.ts	Linux Full			
+tests/computer-use-evaluation.test.ts	Linux Full			
+tests/computer-use-gaps.test.ts	Linux Full	security	darwin	
+tests/computer-use-reliability.test.ts	Linux Full			
+tests/computer-use-task-done.test.ts	Linux Full			
+tests/connections-page.e2e.test.ts	Linux Full		browser	
+tests/connector-account-actions.test.ts	Linux Full			
+tests/connector-api-oauth.test.ts	Linux Full	security		
+tests/connector-authorization-recovery.test.ts	Linux Full	security		
+tests/connector-call-control.test.ts	Linux Full			
+tests/connector-cli.test.ts	Linux Full	security		
+tests/connector-connection-declarers.test.ts	Linux Full			
+tests/connector-connections.test.ts	Linux Full	security		
+tests/connector-consumer-usages.test.ts	Linux Full			
+tests/connector-document-import.test.ts	Linux Full			plugins/official-integrations/catalog
+tests/connector-failure-reminders.test.ts	Linux Full			
+tests/connector-home-directory.test.ts	Linux Full			
+tests/connector-local-actions.test.ts	Linux Full	security		
+tests/connector-mcp.test.ts	Linux Full	security		apps/local-host
+tests/connector-method-directory.test.ts	Linux Full			plugins/official-integrations/catalog
+tests/connector-model-evidence.test.ts	Linux Full			
+tests/connector-oauth-broker.test.ts	Linux Full	security		
+tests/connector-oauth-choice.test.ts	Linux Full	product		plugins/official-integrations/catalog
+tests/connector-oauth-declarations.test.ts	Linux Full			plugins/official-integrations/catalog
+tests/connector-provider-contracts.test.ts	Linux Full			plugins/official-integrations/catalog
+tests/connector-record-actions.test.ts	Linux Full			
+tests/connector-replacement.test.ts	Linux Full			
+tests/connector-setup.test.ts	Linux Full	security		
+tests/connector-status.test.ts	Linux Full			
+tests/connectors-settings-behaviors.test.ts	Linux Full			
+tests/consumer-model-configuration.test.ts	Linux Full			
+tests/content-owner-regressions.test.ts	Linux Full			plugins/native/cognia,plugins/native/dataset,plugins/native/form,plugins/native/pages,plugins/native/ppt
+tests/content-station-request-id.test.ts	Linux Full			
+tests/context-ledger.test.ts	Linux Full			modules/context-ledger
+tests/context-materialization.test.ts	Linux Full	product		modules/context-ledger
+tests/context-onboarding-artifacts.test.ts	Linux Full			
+tests/context-onboarding-batch33.test.ts	Linux Full			
+tests/context-onboarding-documents.test.ts	Linux Full			
+tests/context-onboarding-sessions.test.ts	Linux Full			
+tests/context-onboarding-todo.test.ts	Linux Full			plugins/native/todo
+tests/context-onboarding.test.ts	Linux Full			
+tests/context-owner-isolation.test.ts	Linux Full			modules/attention-resumption,modules/context-ledger
+tests/context-toolbar.test.ts	Linux Full			packages/design-system
+tests/contextual-create.test.ts	Linux Full			plugins/native/lingguang,plugins/native/todo
+tests/contextual-destinations.test.ts	Linux Full			
+tests/contextual-directory-isolation.test.ts	Linux Full			
+tests/contextual-dock-parity.test.ts	Linux Full			packages/kernel
+tests/contextual-draft.test.ts	Linux Full	security		
+tests/contextual-fragment-offers.test.ts	Linux Full			packages/kernel
+tests/contextual-interaction.test.ts	Linux Full			packages/kernel,plugins/native/lingguang
+tests/contextual-landing.test.ts	Linux Full	security		
+tests/contract-descriptors.test.ts	Linux Full	contracts		
+tests/coss-control-language.test.ts	Linux Full			packages/design-system
+tests/creative-artifact-promote.test.ts	Linux Full			plugins/native/dataset,plugins/native/ppt
+tests/creative-promote-authority.test.ts	Linux Full	security		plugins/native/dataset,plugins/native/form
+tests/creative-tools-plugins.test.ts	Linux Full			plugins/native/form,plugins/native/ppt
+tests/cross-device-client.test.ts	Linux Full			
+tests/cross-device-continuity.test.ts	Linux Full			apps/server,modules/local-collab
+tests/cross-device-http.test.ts	Linux Full	security		modules/local-collab
+tests/cross-device-launcher.test.ts	Linux Full			apps/server,modules/local-collab
+tests/cross-plugin-recovery.e2e.test.ts	Linux Full		browser	plugins/native/schedule
+tests/current-project-settings.test.ts	Linux Full			modules/projects
+tests/dataset-actions.test.ts	Linux Full			plugins/native/dataset
+tests/dataset-mcp.test.ts	Linux Full			plugins/native/dataset
+tests/declared-stages.test.ts	Linux Full			
+tests/default-output-first-use.test.ts	Linux Full			modules/projects,plugins/native/git
+tests/default-project-plugins.test.ts	Linux Full			
+tests/design-accessibility-pack.test.ts	Linux Full			
+tests/design-language.test.ts	Linux Full			tooling/design-board
+tests/design-system-floating.test.ts	Linux Full			packages/design-system
+tests/design-system-giants.test.ts	Linux Full			packages/design-system,tooling/design-board
+tests/desktop-account-entry.test.ts	Linux Full			
+tests/desktop-entry-failures.test.ts	Linux Full			
+tests/desktop-entry-terminal-cleanup.test.ts	Linux Full			
+tests/desktop-shell-bootstrap.test.ts	Linux Full	product		apps/desktop
+tests/desktop-tui.test.ts	Linux Full			apps/desktop,horizontal/runtime-host
+tests/dev-efficiency-audit.test.mjs	Linux Full			
+tests/developer-mode.test.ts	Linux Full			
+tests/dialog-submit-rules.e2e.test.ts	Linux Full	visual	browser	
+tests/diff-git-english-sentences.test.ts	Linux Full			plugins/native/diff,plugins/native/git
+tests/diff-patch.test.ts	Linux Full			plugins/native/diff
+tests/diff-plugin.test.ts	Linux Full	product		plugins/native/diff
+tests/discussion-unified.test.ts	Linux Full			
+tests/document-import-providers.test.ts	Linux Full			plugins/official-integrations/catalog
+tests/document-pin-after-move.test.ts	Linux Full			plugins/native/dataset,plugins/native/form,plugins/native/pages,plugins/native/ppt
+tests/document-plugins-error-model.test.ts	Linux Full			plugins/native/dataset,plugins/native/form,plugins/native/lingguang,plugins/native/pages,plugins/native/ppt,plugins/native/workflows
+tests/document-plugins-limits.test.ts	Linux Full			
+tests/e2e.test.ts	Linux Full			
+tests/english-walkthrough.e2e.test.ts	Linux Full	visual	browser	
+tests/environment-properties.test.mjs	Linux Full	security		
+tests/evaluation-cli.test.ts	Linux Full			
+tests/evaluation-service.test.ts	Linux Full	product		horizontal/evaluation
+tests/exact-action-reference.test.ts	Linux Full			
+tests/execution-lifetime.test.ts	Linux Full	product		packages/kernel,packages/plugin-sdk
+tests/external-mcp-actions.test.ts	Linux Full	security		packages/test-kit
+tests/external-mcp-dispatch.test.ts	Linux Full	security		
+tests/feed-capture-scenes.test.ts	Linux Full			apps/workbench,plugins/native/feed
+tests/feed-connectors.test.ts	Linux Full		live	plugins/native/feed,plugins/official-integrations/catalog
+tests/feed-contract.test.ts	Linux Full			plugins/native/feed
+tests/feed-evidence-holds.test.ts	Linux Full			packages/storage
+tests/feed-goal-promotion-authority.test.ts	Linux Full	security		plugins/native/feed
+tests/feed-goal-promotion.test.ts	Linux Full			plugins/native/feed,plugins/native/goals
+tests/feed-goal-query.test.ts	Linux Full			
+tests/feed-inbox-actions.test.ts	Linux Full			
+tests/feed-inbox-lifecycle.test.ts	Linux Full			modules/attention-resumption,plugins/native/feed
+tests/feed-inbox-pages-loop.test.ts	Linux Full			plugins/native/feed
+tests/feed-inbox-scene-runtime.test.ts	Linux Full			plugins/native/feed,plugins/native/inbox
+tests/feed-inbox-schedule-error-model.test.ts	Linux Full			plugins/native/feed,plugins/native/inbox,plugins/native/schedule
+tests/feed-item-actions.test.ts	Linux Full			plugins/native/feed
+tests/feed-item-tags.test.ts	Linux Full			
+tests/feed-listener-wiring-boundaries.test.mjs	Linux Full			
+tests/feed-local-history-delete.test.ts	Linux Full			packages/storage,plugins/native/feed
+tests/feed-missed-pulls.test.ts	Linux Full			
+tests/feed-module-repositories.test.ts	Linux Full			
+tests/feed-native-plugin.test.ts	Linux Full			plugins/native/feed
+tests/feed-out-rules.test.ts	Linux Full			modules/attention-resumption
+tests/feed-promote-mcp.test.ts	Linux Full			plugins/native/feed
+tests/feed-promote-reader.test.ts	Linux Full			plugins/native/feed
+tests/feed-receive-chain.test.ts	Linux Full			
+tests/feed-research-authority.test.ts	Linux Full			
+tests/feed-rich-content.test.ts	Linux Full			
+tests/feed-rule-replication.test.ts	Linux Full			
+tests/feed-runtime-plugin.test.ts	Linux Full			
+tests/feed-runtime-ports.test.ts	Linux Full			
+tests/feed-security.test.ts	Linux Full		darwin	
+tests/feed-source-actions.test.ts	Linux Full			plugins/native/feed,plugins/official-integrations/catalog
+tests/feed-source-menu-refresh.e2e.test.ts	Linux Full		browser	
+tests/feed-source-sync-lease.test.ts	Linux Full			
+tests/feed-sources.test.ts	Linux Full			plugins/official-integrations/catalog
+tests/feed-store-declaration.test.ts	Linux Full			
+tests/feed-sync-authority.test.ts	Linux Full			
+tests/feed-sync-concurrency.test.ts	Linux Full			
+tests/feed-whole-units.test.ts	Linux Full			
+tests/feed.test.ts	Linux Full			
+tests/fill-message.test.ts	Linux Full			
+tests/first-screen-budget.test.mjs	Linux Full			
+tests/first-screen-report.test.mjs	Linux Full			
+tests/fixture-request-text.test.ts	Linux Full			
+tests/form-actions.e2e.test.ts	Linux Full		browser	plugins/native/form
+tests/form-actions.test.ts	Linux Full			plugins/native/form
+tests/form-draft-questions.test.ts	Linux Full			
+tests/form-draft-retry.test.ts	Linux Full	product		
+tests/form-export-filenames.test.ts	Linux Full			
+tests/form-fillpage-answer-length.test.ts	Linux Full			plugins/native/form
+tests/form-mcp.test.ts	Linux Full			plugins/native/form
+tests/form-placement-flush.test.ts	Linux Full			
+tests/form-runtime-routes.test.ts	Linux Full			plugins/native/form
+tests/functions-agent-references.test.ts	Linux Full			
+tests/functions-authoring-actions.test.ts	Linux Full			modules/judgment-rules
+tests/functions-choice-validation.test.ts	Linux Full			modules/judgment-rules
+tests/functions-draft-retention.test.ts	Linux Full		browser	modules/judgment-rules,packages/test-kit
+tests/functions-effect-boundaries.test.ts	Linux Full			packages/contracts,packages/kernel
+tests/functions-feed-module-exits.test.ts	Linux Full			
+tests/functions-plugin.test.ts	Linux Full			modules/judgment-rules
+tests/functions-scene-configuration.test.ts	Linux Full			packages/contracts,packages/kernel
+tests/functions-store-versions.test.ts	Linux Full			
+tests/functions-system-capability.test.ts	Linux Full			modules/judgment-rules
+tests/functions-version-contract.test.ts	Linux Full			modules/judgment-rules
+tests/generated-plugin-prompts.test.ts	Linux Full			
+tests/git-edit-staging-reviews.e2e.test.ts	Linux Full		browser	
+tests/git-host-actions.test.ts	Linux Full			plugins/native/git
+tests/git-operation-details.test.ts	Linux Full			
+tests/git-operation-review.test.ts	Linux Full			plugins/native/git
+tests/git-operations.test.ts	Linux Full	security		plugins/native/git
+tests/git-plugin.test.ts	Linux Full	product		plugins/native/git
+tests/git-porcelain.test.ts	Linux Full			plugins/native/git
+tests/git-product-http.test.ts	Linux Full			plugins/native/diff,plugins/native/git
+tests/git-worktrees.test.ts	Linux Full			plugins/native/git
+tests/git-writer-integration.test.ts	Linux Full			plugins/native/git
+tests/github-oauth.test.ts	Linux Full	security		plugins/official-integrations/catalog
+tests/gmail-factory-boundaries.test.ts	Linux Full			plugins/official-integrations/catalog
+tests/gmail-oauth.test.ts	Linux Full	security		
+tests/goal-artifact-inputs.test.ts	Linux Full			plugins/native/goals
+tests/goal-decision-attention.test.ts	Linux Full			modules/attention-resumption
+tests/goal-deliverable-proposals.test.ts	Linux Full			
+tests/goal-deliverables.test.ts	Linux Full			
+tests/goal-event-create-flow.test.ts	Linux Full			plugins/native/goals
+tests/goal-event-document-history.test.ts	Linux Full			
+tests/goal-event-history.test.ts	Linux Full			
+tests/goal-event-http.test.ts	Linux Full			
+tests/goal-event-imported-requirements.test.ts	Linux Full			
+tests/goal-event-write-rules.test.ts	Linux Full			
+tests/goal-events-state.test.ts	Linux Full			plugins/native/goals
+tests/goal-events.test.ts	Linux Full			plugins/native/goals
+tests/goal-input-bindings.test.ts	Linux Full			
+tests/goal-management-identity.test.ts	Linux Full			apps/cli,plugins/native/goals
+tests/goal-momentum-prototype.test.ts	Linux Full			
+tests/goal-momentum.test.ts	Linux Full			
+tests/goal-pin-authority.test.ts	Linux Full	security		
+tests/goal-progress-plugin-identity.test.ts	Linux Full			plugins/native/goals
+tests/goal-read-entry.test.ts	Linux Full			
+tests/goal-relation-http.test.ts	Linux Full		browser	
+tests/goal-tree-event-flow.test.ts	Linux Full			
+tests/goal-work-event-momentum.test.ts	Linux Full			
+tests/goals-absent-project.test.ts	Linux Full			
+tests/goals-actions.test.ts	Linux Full			plugins/native/goals
+tests/goals-application-factory.test.ts	Linux Full			
+tests/goals-client-request.test.ts	Linux Full			
+tests/goals-command-actions.test.ts	Linux Full			plugins/native/goals
+tests/goals-command-module.test.ts	Linux Full			plugins/native/goals
+tests/goals-configuration-actions.test.ts	Linux Full			
+tests/goals-context-ui.test.ts	Linux Full			plugins/native/goals
+tests/goals-contract-ownership.test.ts	Linux Full			
+tests/goals-decision-actions.test.ts	Linux Full	security		
+tests/goals-decision-attention-open.test.ts	Linux Full			
+tests/goals-declared-stage.test.ts	Linux Full			
+tests/goals-dialogs-ui.test.ts	Linux Full			plugins/native/goals
+tests/goals-document-routes.test.ts	Linux Full			plugins/native/goals
+tests/goals-document-ui.test.ts	Linux Full			plugins/native/goals
+tests/goals-event-acknowledge.test.ts	Linux Full	security		
+tests/goals-frame-blocks.test.ts	Linux Full			
+tests/goals-input-confirm.test.ts	Linux Full			plugins/native/goals
+tests/goals-kanban-ui.test.ts	Linux Full			plugins/native/goals
+tests/goals-library-actions.test.ts	Linux Full			plugins/native/goals
+tests/goals-lifecycle-actions.test.ts	Linux Full			
+tests/goals-mcp-actions.test.ts	Linux Full			
+tests/goals-mcp-grants-fixture.test.ts	Linux Full			packages/test-kit
+tests/goals-momentum-ui.test.ts	Linux Full			plugins/native/goals
+tests/goals-navigation-model.test.ts	Linux Full			
+tests/goals-page-golden.test.ts	Linux Full		browser	plugins/native/goals
+tests/goals-pages-through-registration.test.ts	Linux Full			
+tests/goals-plugin-prefix-routes.test.ts	Linux Full			
+tests/goals-plugin-sqlite.test.ts	Linux Full			
+tests/goals-policy-ui.test.ts	Linux Full			plugins/native/goals
+tests/goals-progress-source-characters.test.ts	Linux Full			
+tests/goals-project-database-refusal.test.ts	Linux Full	security		
+tests/goals-project-database.test.ts	Linux Full	product		
+tests/goals-query-actions.test.ts	Linux Full			
+tests/goals-query-facts.test.ts	Linux Full			plugins/native/goals
+tests/goals-query-module.test.ts	Linux Full			
+tests/goals-relation-ui.test.ts	Linux Full			plugins/native/goals
+tests/goals-routes.test.ts	Linux Full			
+tests/goals-s8b-library-identity.test.ts	Linux Full			
+tests/goals-status-ui.test.ts	Linux Full			plugins/native/goals
+tests/goals-storage-plugin-legal-sql.test.ts	Linux Full			
+tests/goals-stored-json.test.ts	Linux Full			plugins/native/goals
+tests/goals-tree-actions.test.ts	Linux Full	security		plugins/native/goals
+tests/goals-tree-ui.test.ts	Linux Full			plugins/native/goals
+tests/goals-web-actions.test.ts	Linux Full			
+tests/goals-workbench-registration.test.ts	Linux Full			plugins/native/goals
+tests/governance-collaboration-module.test.ts	Linux Full	product		plugins/native/goals
+tests/governance-provenance.test.ts	Linux Full			plugins/native/goals
+tests/health-gates-ci-conflict-records.test.ts	Linux Full	gate		
+tests/health-gates-platform-plugin-names.test.ts	Linux Full	gate		
+tests/health-gates-spec-coverage.test.ts	Linux Full	gate		
+tests/health-gates-table-owners.test.ts	Linux Full	gate		
+tests/health-gates-test-assert-matchers.test.ts	Linux Full	gate		
+tests/health-gates-test-imports-tool.test.ts	Linux Full	gate		
+tests/home-action-scenes.test.ts	Linux Full			packages/kernel
+tests/home-background-completeness.test.ts	Linux Full			
+tests/home-backup-recovery.test.ts	Linux Full			packages/storage
+tests/home-event-actions.test.ts	Linux Full			horizontal/mainline
+tests/home-judgment-plugin-caller.test.ts	Linux Full			
+tests/home-layout-browser.test.ts	Linux Full			
+tests/home-layout.test.ts	Linux Full			horizontal/surfaces
+tests/home-mcp-actions.test.ts	Linux Full			
+tests/home-offer-actions.test.ts	Linux Full			
+tests/home-pages-security.e2e.test.ts	Linux Full	security	browser	
+tests/home-plugin-close.test.ts	Linux Full			
+tests/home-plugin-locale.test.ts	Linux Full			
+tests/home-plugin-model-generate.test.ts	Linux Full	security		
+tests/home-plugin-model-lifecycle.test.ts	Linux Full	security		packages/plugin-runtime
+tests/home-plugin-platform.test.ts	Linux Full	security		packages/plugin-runtime
+tests/home-plugin-private-store.test.ts	Linux Full			packages/plugin-runtime
+tests/home-plugin-read-cost.test.ts	Linux Full			
+tests/home-plugin-settings.test.ts	Linux Full	security		
+tests/home-plugin-stage-navigation.test.ts	Linux Full		browser	
+tests/home-plugin-stage-pages.test.ts	Linux Full			
+tests/home-plugin-unavailable.test.ts	Linux Full			
+tests/home-recent-declarations.test.ts	Linux Full			
+tests/home-recent-passive.test.ts	Linux Full			
+tests/home-recent.e2e.test.ts	Linux Full		browser	
+tests/home-runtime-trust-records.test.ts	Linux Full			
+tests/home-store-baselines.test.ts	Linux Full			packages/plugin-runtime,packages/storage
+tests/host-action-registration.test.ts	Linux Full	security		
+tests/host-configured-text.test.ts	Linux Full			
+tests/host-endpoint.test.ts	Linux Full		darwin	
+tests/host-entry-consistency.test.ts	Linux Full			
+tests/host-inference-completion.test.ts	Linux Full			
+tests/host-log-catches.test.ts	Linux Full			plugins/native/coding
+tests/host-log-listeners.test.ts	Linux Full			
+tests/host-log.test.ts	Linux Full			
+tests/host-pages-error-model.test.ts	Linux Full			
+tests/host-periodic-tasks.test.ts	Linux Full			
+tests/host-presence.test.ts	Linux Full			
+tests/host-ui-text-job.test.ts	Linux Full			
+tests/host-ui-text.test.ts	Linux Full			
+tests/i18n.test.ts	Linux Full	product		apps/workbench
+tests/im-domain.test.ts	Linux Full	product		modules/local-collab
+tests/im-local-project.test.ts	Linux Full			modules/local-collab
+tests/images-actions.e2e.test.ts	Linux Full		browser	plugins/native/images
+tests/images-actions.test.ts	Linux Full			plugins/native/images
+tests/images-background-reports.test.ts	Linux Full			
+tests/images-concurrency.test.ts	Linux Full			plugins/native/images
+tests/images-mcp.test.ts	Linux Full			plugins/native/images
+tests/images-plugin.test.ts	Linux Full			
+tests/images-providers.test.ts	Linux Full	product		plugins/native/images
+tests/images-service.test.ts	Linux Full			plugins/native/images
+tests/immersive-workbench.e2e.test.ts	Linux Full		browser	
+tests/import-boundary-template.test.ts	Linux Full			packages/test-kit
+tests/inbox-action-scenes.test.ts	Linux Full	security		plugins/native/inbox
+tests/inbox-automatic-scenes.test.ts	Linux Full			plugins/native/inbox
+tests/inbox-native-plugin.test.ts	Linux Full	product		plugins/native/inbox
+tests/inbox-plugin.test.ts	Linux Full			plugins/native/inbox
+tests/inbox-prepared-pages.test.ts	Linux Full			plugins/native/inbox
+tests/inbox-scene-bindings.test.ts	Linux Full			
+tests/information-plan-capability-ids.test.ts	Linux Full			
+tests/input-receipts-client.test.ts	Linux Full			
+tests/install.test.ts	Linux Full			
+tests/installed-plugin-execution.test.ts	Linux Full	security	darwin	
+tests/installed-plugin-host.test.ts	Linux Full	security	darwin	
+tests/installer-symlink-dependencies.test.ts	Linux Full			
+tests/integration-pagination.test.ts	Linux Full			plugins/official-integrations/catalog
+tests/integration-registry.test.ts	Linux Full			plugins/official-integrations/catalog
+tests/interaction-components.test.ts	Linux Full			packages/design-system
+tests/interaction-examples.test.ts	Linux Full			
+tests/interaction-parked-answer.test.ts	Linux Full			
+tests/interaction-reask.test.ts	Linux Full			
+tests/interaction-recovery.test.ts	Linux Full			
+tests/interaction-repair-limit.test.ts	Linux Full			
+tests/interaction-sdk-mapping.test.ts	Linux Full			
+tests/issue-assistant.test.ts	Linux Full	security		plugins/native/issues
+tests/issue-capture.test.ts	Linux Full			plugins/native/issues
+tests/issue-home-runtime.test.ts	Linux Full	security		packages/plugin-runtime,plugins/native/issues
+tests/issue-home.test.ts	Linux Full	security		plugins/native/issues
+tests/issue-naming.test.ts	Linux Full			plugins/native/issues
+tests/issues-replication.test.ts	Linux Full	product		
+tests/jelly-actions.test.ts	Linux Full			plugins/native/jelly
+tests/jelly-calendar.test.ts	Linux Full	product		plugins/native/jelly
+tests/jelly-local-day.test.ts	Linux Full			
+tests/jelly-mcp.test.ts	Linux Full			plugins/native/jelly
+tests/jelly-native-material.test.ts	Linux Full		darwin	
+tests/jelly-replication.test.ts	Linux Full			plugins/native/jelly
+tests/jelly-source-providers.test.ts	Linux Full	security		
+tests/keep-edits-parts.test.ts	Linux Full			
+tests/kernel-contextual-boundary.test.mjs	Linux Full			
+tests/kit-catalog.test.ts	Linux Full			horizontal/kit
+tests/kit-export.test.ts	Linux Full			horizontal/kit
+tests/kit-system-reporters.test.ts	Linux Full			
+tests/knowledge-agentic-search.test.ts	Linux Full			
+tests/knowledge-assistant-dispatch.test.ts	Linux Full			
+tests/knowledge-cards.test.ts	Linux Full			horizontal/knowledge,packages/storage
+tests/knowledge-fresh-catalog.test.ts	Linux Full			horizontal/knowledge
+tests/knowledge-http.test.ts	Linux Full			
+tests/knowledge-import-queue.e2e.test.ts	Linux Full		browser	
+tests/knowledge-locate-budget.test.ts	Linux Full			horizontal/knowledge
+tests/knowledge-reads.test.ts	Linux Full			
+tests/knowledge-round-fact.test.ts	Linux Full			
+tests/knowledge-service.test.ts	Linux Full			horizontal/knowledge
+tests/knowledge-source-retention.test.ts	Linux Full			
+tests/knowledge-workspace.test.ts	Linux Full			
+tests/lark-mcp-launch.test.ts	Linux Full			
+tests/license-materials.test.ts	Linux Full			
+tests/lingguang-actions.test.ts	Linux Full			plugins/native/lingguang
+tests/lingguang-blank-discard.test.ts	Linux Full			plugins/native/lingguang
+tests/lingguang-material.test.ts	Linux Full			plugins/native/jelly,plugins/native/lingguang
+tests/lingguang-mcp.test.ts	Linux Full			plugins/native/lingguang
+tests/lingguang-plugin.test.ts	Linux Full			plugins/native/lingguang
+tests/lingguang-store.test.ts	Linux Full	product		plugins/native/lingguang
+tests/linux-repro.test.ts	Linux Full			
+tests/list-silent-refresh.test.ts	Linux Full			plugins/native/lingguang
+tests/live-product-integration.e2e.test.ts	Live (opt-in)	live	browser,live	
+tests/local-host-actions.test.ts	Linux Full			apps/local-host
+tests/local-host-checkpoint.test.ts	Linux Full	product		
+tests/local-host-close.test.ts	Linux Full			
+tests/local-host-queue-scope.test.ts	Linux Full			apps/local-host
+tests/local-host.test.ts	Linux Full			apps/local-host
+tests/local-web-actions.test.ts	Linux Full	product		packages/plugin-runtime,plugins/native/feed
+tests/local-web-route-authority.test.mjs	Linux Full			
+tests/machine-slot.test.ts	Linux Full			
+tests/mainline-background-tasks.test.ts	Linux Full	security		horizontal/mainline
+tests/mainline-items.test.ts	Linux Full			horizontal/mainline
+tests/mainline-line-read.test.ts	Linux Full	product		horizontal/mainline
+tests/mainline-missed-runs.test.ts	Linux Full			horizontal/mainline
+tests/mainline-place.test.ts	Linux Full	security		horizontal/mainline
+tests/mainline-workbench.test.ts	Linux Full	security		
+tests/management-door-identity.test.ts	Linux Full			apps/cli,apps/mcp,plugins/native/goals
+tests/manifest-extensions.test.ts	Linux Full			
+tests/manifest-presentation-fields.test.ts	Linux Full			
+tests/material-documents.test.ts	Linux Full			
+tests/material-extraction.test.ts	Linux Full		darwin	modules/shelf
+tests/material-recent-uses.test.ts	Linux Full			modules/projects
+tests/material-upload.test.ts	Linux Full			
+tests/material-web.test.ts	Linux Full			
+tests/mcp-access-browser.test.ts	Linux Full		browser	
+tests/mcp-action-catalog.test.ts	Linux Full			
+tests/mcp-action-grants.test.ts	Linux Full	contracts		
+tests/mcp-action-settings.test.ts	Linux Full	contracts		apps/mcp,packages/test-kit,plugins/native/feed
+tests/mcp-and-model-i18n.test.ts	Linux Full			
+tests/mcp-autostart-fixture.test.ts	Linux Full			
+tests/mcp-connection-change-refusal.test.ts	Linux Full			
+tests/mcp-connection-identity.test.ts	Linux Full			apps/mcp
+tests/mcp-context-actions.test.ts	Linux Full			
+tests/mcp-effect-authority.test.ts	Linux Full	security		packages/contracts,packages/kernel
+tests/mcp-error-kinds.test.ts	Linux Full			
+tests/mcp-goal-events-state.test.ts	Linux Full			apps/mcp
+tests/mcp-goal-events.test.ts	Linux Full			apps/mcp
+tests/mcp-management-actions.test.ts	Linux Full	security		apps/mcp
+tests/mcp-protocol.test.ts	Linux Full	product		apps/mcp
+tests/mcp-resident-autostart.test.ts	Linux Full			apps/mcp
+tests/mcp-resume-view.test.ts	Linux Full			
+tests/mcp-scene-effect-authority.test.ts	Linux Full	security		packages/contracts,packages/kernel
+tests/mcp-session-authorship-nested.test.ts	Linux Full			
+tests/mcp-stdio-lifetime.test.ts	Linux Full			apps/mcp
+tests/mcp-tools-list-refusal.test.ts	Linux Full			
+tests/mcp-web-startup-lifecycle.test.ts	Linux Full			
+tests/mcp.test.ts	Linux Full	product		apps/mcp
+tests/memory-actions.test.ts	Linux Full			horizontal/memory
+tests/memory-agent-runs.test.ts	Linux Full			
+tests/memory-authorize-per-operation.test.ts	Linux Full			
+tests/memory-class-commit-fence.test.ts	Linux Full			
+tests/memory-class-current-access.test.ts	Linux Full			
+tests/memory-class-formation.test.ts	Linux Full			
+tests/memory-class-list-authority.test.ts	Linux Full			
+tests/memory-class-restrictions.test.ts	Linux Full			
+tests/memory-class-runtime-policy.test.ts	Linux Full			
+tests/memory-classification-edit.test.ts	Linux Full			
+tests/memory-clear-restart.test.ts	Linux Full	product		
+tests/memory-command-context.test.ts	Linux Full			
+tests/memory-edit-retry.test.ts	Linux Full			
+tests/memory-evaluation-baseline.test.ts	Linux Full			
+tests/memory-evaluation-dispatch.test.ts	Linux Full			
+tests/memory-evaluation-report.test.ts	Linux Full			
+tests/memory-evaluation-scale.test.ts	Linux Full			
+tests/memory-evaluation-sequence.test.ts	Linux Full			
+tests/memory-evaluation.test.ts	Linux Full			
+tests/memory-forgetting-facts.test.ts	Linux Full			
+tests/memory-forgetting-service.test.ts	Linux Full			horizontal/memory
+tests/memory-formation.test.ts	Linux Full			
+tests/memory-initialization.test.ts	Linux Full			horizontal/memory
+tests/memory-learning.test.ts	Linux Full			horizontal/memory
+tests/memory-ledger-transaction.test.ts	Linux Full			
+tests/memory-list-revocation.test.ts	Linux Full			
+tests/memory-management-forgetting.test.ts	Linux Full			
+tests/memory-management-page-http.test.ts	Linux Full			
+tests/memory-management-pages.test.ts	Linux Full			
+tests/memory-mcp.test.ts	Linux Full			
+tests/memory-new-classification.test.ts	Linux Full			
+tests/memory-operations-discovery.test.ts	Linux Full			
+tests/memory-owner-routing.test.ts	Linux Full			
+tests/memory-plugin-save.test.ts	Linux Full			
+tests/memory-plugin-scene-installed.test.ts	Linux Full			
+tests/memory-presets.test.ts	Linux Full			horizontal/memory
+tests/memory-promotion.test.ts	Linux Full	security		
+tests/memory-renewal-http.test.ts	Linux Full			
+tests/memory-renewal.test.ts	Linux Full			
+tests/memory-retention-roundtrip.test.ts	Linux Full	security		
+tests/memory-review-forget-revocation.test.ts	Linux Full			
+tests/memory-review-remember-cancellation.test.ts	Linux Full			
+tests/memory-run-expansion-authority.test.ts	Linux Full			
+tests/memory-run-expansion-boundaries.test.ts	Linux Full			
+tests/memory-run-expansion-lifecycle.test.ts	Linux Full			
+tests/memory-run-expansion.test.ts	Linux Full			
+tests/memory-run-recipe.test.ts	Linux Full			
+tests/memory-runtime-policy-batch.test.ts	Linux Full			
+tests/memory-runtime-policy.test.ts	Linux Full	security		horizontal/memory
+tests/memory-scopes.test.ts	Linux Full			horizontal/memory
+tests/memory-service-cas.test.ts	Linux Full			
+tests/memory-service.test.ts	Linux Full	security		horizontal/memory
+tests/memory-session-binding.test.ts	Linux Full			
+tests/memory-session-clear.test.ts	Linux Full			
+tests/memory-session-settings.test.ts	Linux Full		browser,darwin	
+tests/memory-settings-renewal.e2e.test.ts	Linux Full		browser	
+tests/memory-source-owner.test.ts	Linux Full	security		
+tests/memory-source-snapshot-withdrawal.test.ts	Linux Full			
+tests/memory-spoken.test.ts	Linux Full	product		horizontal/memory
+tests/memory-text.test.ts	Linux Full			horizontal/memory
+tests/memory-unknown-facts.test.ts	Linux Full			
+tests/memory-upkeep.test.ts	Linux Full			horizontal/memory
+tests/memory-use-receipts.test.ts	Linux Full			horizontal/memory
+tests/mixed-input-originals.test.ts	Linux Full			
+tests/model-dns.test.ts	Linux Full			
+tests/model-first-setup-http.test.ts	Linux Full			apps/local-host
+tests/model-first-setup.e2e.test.ts	Linux Full	product	browser	apps/workbench,packages/storage
+tests/model-prompt-cache.test.ts	Linux Full			
+tests/model-protocol-mapping.test.ts	Linux Full	product		
+tests/model-provider-list.test.ts	Linux Full			
+tests/model-provider-store.test.ts	Linux Full		darwin	
+tests/model-providers.test.ts	Linux Full	product		
+tests/model-released-key.test.ts	Linux Full			
+tests/model-settings-http.test.ts	Linux Full			
+tests/model-settings-plan-a.e2e.test.ts	Linux Full		browser	
+tests/model-settings-plan-a.test.ts	Linux Full			
+tests/model-stand-in-http.test.ts	Linux Full			
+tests/model-stand-in.test.ts	Linux Full			
+tests/model-thinking.test.ts	Linux Full			
+tests/model-unavailable-declarations.test.ts	Linux Full			plugins/native/images
+tests/moved-on-error-kinds.test.ts	Linux Full			
+tests/native-checks.test.mjs	Linux Full	gate	darwin	
+tests/native-plugin-body.test.ts	Linux Full	security		
+tests/network-notices.test.ts	Linux Full			
+tests/notion-oauth.test.ts	Linux Full	security		
+tests/npm-package.test.ts	Linux Full		darwin	tooling/plugin-cli
+tests/object-link.test.ts	Linux Full			horizontal/mainline
+tests/observation-agent-events.test.ts	Linux Full			
+tests/observation-agent-runs.test.ts	Linux Full			horizontal/agent-host
+tests/observation-assistant-work.test.ts	Linux Full			
+tests/observation-coverage-plan.test.ts	Linux Full			horizontal/observation
+tests/observation-evaluation-holds.test.ts	Linux Full			horizontal/observation
+tests/observation-grant-changes.test.ts	Linux Full			
+tests/observation-layer.test.ts	Linux Full	product		horizontal/observation
+tests/observation-management.test.ts	Linux Full			horizontal/observation
+tests/observation-manual-work.test.ts	Linux Full			
+tests/observation-shell-stages.test.ts	Linux Full			horizontal/observation
+tests/observation-source-classes.test.ts	Linux Full			
+tests/observation-workflow-steps.test.ts	Linux Full			horizontal/observation,plugins/native/workflows
+tests/onboarding-goals-actions.test.ts	Linux Full			
+tests/onboarding-journey.e2e.test.ts	Linux Full		browser	apps/workbench
+tests/one-motion.test.ts	Linux Full			
+tests/one-toast.test.ts	Linux Full			
+tests/optional-areas-call-log.test.ts	Linux Full			
+tests/owner-files-declaration.test.ts	Linux Full			
+tests/owner-readers.test.ts	Linux Full			
+tests/owner-unavailable-isolation.test.ts	Linux Full			
+tests/owner-unavailable-v1-mismatch.test.ts	Linux Full			
+tests/package-boundary-must-contain.test.mjs	Linux Full			plugins/native/goals
+tests/package-dev-requirements.test.ts	Linux Full			
+tests/package-maturity-vocabulary.test.ts	Linux Full			
+tests/package-owners.test.mjs	Linux Full			
+tests/package-release-files.test.ts	Linux Full			
+tests/page-assets-budget.test.ts	Linux Full			
+tests/page-terminal.test.ts	Linux Full			
+tests/pages-actions.e2e.test.ts	Linux Full		browser	plugins/native/pages
+tests/pages-actions.test.ts	Linux Full			plugins/native/pages
+tests/pages-blank-documents.test.ts	Linux Full			plugins/native/pages
+tests/pages-body-from-markdown.test.ts	Linux Full			
+tests/pages-comments.test.ts	Linux Full	security		
+tests/pages-conversion.test.ts	Linux Full	product		plugins/native/pages
+tests/pages-cross-module.test.ts	Linux Full			plugins/native/pages
+tests/pages-draft-race.test.ts	Linux Full			plugins/native/pages
+tests/pages-drag-preview.test.ts	Linux Full			
+tests/pages-drag-target.test.ts	Linux Full			
+tests/pages-event-card-date.test.ts	Linux Full			
+tests/pages-generation-lease.test.ts	Linux Full	contracts		plugins/native/pages
+tests/pages-import-content.test.ts	Linux Full			
+tests/pages-import-files.test.ts	Linux Full			
+tests/pages-import.test.ts	Linux Full			
+tests/pages-input-rules.test.ts	Linux Full			
+tests/pages-landing-actions.test.ts	Linux Full			
+tests/pages-landing-late-authority.test.ts	Linux Full			
+tests/pages-materials-prompt-budget.test.ts	Linux Full			
+tests/pages-mcp.test.ts	Linux Full			
+tests/pages-onboarding-documents.test.ts	Linux Full			
+tests/pages-plugin.test.ts	Linux Full			
+tests/pages-project-binding.test.ts	Linux Full			
+tests/pages-project-deleted.test.ts	Linux Full			
+tests/pages-publication.test.ts	Linux Full			plugins/native/pages
+tests/pages-store.test.ts	Linux Full			
+tests/pages-surface-naming.test.ts	Linux Full			
+tests/pages-unicode-actions.test.ts	Linux Full			
+tests/partition-library-deletion.test.ts	Linux Full			
+tests/partition-platform-services.test.ts	Linux Full	security		horizontal/scheduler,packages/storage
+tests/permission-matrix.test.ts	Linux Full			horizontal/permissions
+tests/permissions-settings-ui.test.ts	Linux Full		darwin	
+tests/personal-artifact-owner.test.ts	Linux Full			modules/artifacts
+tests/personal-auth.test.ts	Linux Full	security		apps/local-host
+tests/personal-cross-space.test.ts	Linux Full			
+tests/personal-feed-sync.test.ts	Linux Full			
+tests/personal-goals-sync-refusal.test.ts	Linux Full			
+tests/personal-goals-sync.test.ts	Linux Full			
+tests/personal-http.test.ts	Linux Full	security		
+tests/personal-plugins-review-fixes.test.ts	Linux Full			plugins/native/form
+tests/personal-project-copy.test.ts	Linux Full			
+tests/personal-sync-creative.test.ts	Linux Full			
+tests/personal-sync-scheduler.test.ts	Linux Full			
+tests/personal-sync.test.ts	Linux Full			modules/projects,modules/sync-replication
+tests/personal-trial.test.ts	Linux Full			
+tests/placement-attach-goals.test.ts	Linux Full			
+tests/placement-provider-ambiguity.test.ts	Linux Full			horizontal/placement
+tests/placement-relation-declarations.test.ts	Linux Full			horizontal/placement
+tests/placement-relation.test.ts	Linux Full			horizontal/placement
+tests/planning-engine.test.ts	Linux Full			
+tests/platform-action-errors.test.ts	Linux Full			
+tests/platform-manifest-snapshot.test.ts	Linux Full			
+tests/plugin-action-query-home-http.test.ts	Linux Full	security		
+tests/plugin-action-query-http.test.ts	Linux Full	security		
+tests/plugin-action-query-mcp.test.ts	Linux Full	security		
+tests/plugin-action-query.test.ts	Linux Full	security		packages/kernel
+tests/plugin-action-route.test.ts	Linux Full			packages/plugin-sdk
+tests/plugin-aggregate-replication.test.ts	Linux Full			
+tests/plugin-artifact-client.test.ts	Linux Full			modules/artifacts
+tests/plugin-artifact-document-authority.test.ts	Linux Full			
+tests/plugin-artifact-operations.test.ts	Linux Full	security		
+tests/plugin-artifact-schemas.test.ts	Linux Full			
+tests/plugin-authoring.test.ts	Linux Full	security		tooling/plugin-cli
+tests/plugin-builtin-imports-boundary.test.mjs	Linux Full			
+tests/plugin-capability-availability.test.ts	Linux Full			packages/contracts
+tests/plugin-catalog-companions.test.ts	Linux Full			
+tests/plugin-catalog-registry.test.ts	Linux Full			
+tests/plugin-client-bundles.test.ts	Linux Full			plugins/native/coding,plugins/native/cognia,plugins/native/form,plugins/native/git,plugins/native/images,plugins/native/issues,plugins/native/jelly,plugins/native/lingguang,plugins/native/pages,plugins/native/ppt,plugins/native/workflows
+tests/plugin-client-request.test.ts	Linux Full			
+tests/plugin-compatible-recovery-http.test.ts	Linux Full			
+tests/plugin-context-declarations.test.ts	Linux Full			
+tests/plugin-contract-ownership.test.ts	Linux Full			
+tests/plugin-css-tokens.test.mjs	Linux Full			
+tests/plugin-data-export.test.ts	Linux Full	security		
+tests/plugin-declaration-rules.test.ts	Linux Full	contracts		apps/workbench,packages/contracts,packages/plugin-runtime,packages/plugin-sdk,tooling/plugin-cli
+tests/plugin-declarative-mounting.test.ts	Linux Full	contracts		apps/workbench,packages/plugin-runtime,packages/ui-host
+tests/plugin-default-bindings.test.ts	Linux Full			
+tests/plugin-dependency-resolution.test.ts	Linux Full	product		
+tests/plugin-development-artifacts.test.ts	Linux Full			
+tests/plugin-directory-marks.test.ts	Linux Full			
+tests/plugin-directory.test.ts	Linux Full			
+tests/plugin-durable-coordination.test.ts	Linux Full			
+tests/plugin-english-name-declaration.test.ts	Linux Full			
+tests/plugin-english-name-escaping.test.ts	Linux Full			
+tests/plugin-event-recovery.test.ts	Linux Full			packages/plugin-runtime
+tests/plugin-events.test.ts	Linux Full	security		packages/plugin-runtime
+tests/plugin-fixed-input-sdk.test.ts	Linux Full			
+tests/plugin-frame-browser-diagnostics.test.ts	Linux Full			
+tests/plugin-frame-interaction-credential.test.ts	Linux Full			
+tests/plugin-frame-toolbar-actions.test.ts	Linux Full			
+tests/plugin-global-settings.test.ts	Linux Full			
+tests/plugin-host-executor.test.ts	Linux Full			packages/plugin-runtime,packages/ui-host
+tests/plugin-host-services.test.ts	Linux Full			
+tests/plugin-hue-declaration.test.ts	Linux Full			
+tests/plugin-identity-permissions-contract.test.ts	Linux Full			
+tests/plugin-image-generation.test.ts	Linux Full	security		plugins/native/images
+tests/plugin-in-process-call-sites.test.ts	Linux Full	security		
+tests/plugin-input-graph.test.ts	Linux Full			
+tests/plugin-install-and-migration.e2e.test.ts	Linux Full		browser	
+tests/plugin-install-owners.test.ts	Linux Full			
+tests/plugin-interaction-answer.test.ts	Linux Full			
+tests/plugin-isolation-restart.test.ts	Linux Full	product		
+tests/plugin-lifecycle-states.test.ts	Linux Full	product		packages/plugin-runtime
+tests/plugin-local-tools-declaration.test.ts	Linux Full	security		
+tests/plugin-local-tools-service.test.ts	Linux Full	security		modules/shelf
+tests/plugin-manifest.test.ts	Linux Full	contracts		packages/contracts,packages/plugin-sdk
+tests/plugin-market-catalog.test.ts	Linux Full			
+tests/plugin-materials-allowed-domains.test.ts	Linux Full	security		
+tests/plugin-messages.test.ts	Linux Full			
+tests/plugin-methods-runtime.test.ts	Linux Full	security		
+tests/plugin-model-selection.test.ts	Linux Full			packages/plugin-runtime
+tests/plugin-model-service.test.ts	Linux Full	security		packages/contracts,packages/plugin-runtime,plugins/native/coding
+tests/plugin-notification-bell.test.ts	Linux Full			
+tests/plugin-owner-effect-fence.test.ts	Linux Full	security		packages/contracts,packages/kernel
+tests/plugin-package.test.ts	Linux Full			tooling/plugin-cli
+tests/plugin-page-reviews.e2e.test.ts	Linux Full	security	browser	
+tests/plugin-page-workspaces.e2e.test.ts	Linux Full	security	browser	
+tests/plugin-pages-isolation.e2e.test.ts	Linux Full		browser	
+tests/plugin-panel-seam.test.ts	Linux Full			
+tests/plugin-picker-pins.test.ts	Linux Full			apps/workbench
+tests/plugin-platform-composition.test.ts	Linux Full			modules/artifacts,packages/plugin-runtime
+tests/plugin-platform-home.test.ts	Linux Full			
+tests/plugin-private-storage.test.ts	Linux Full			packages/plugin-runtime,packages/storage
+tests/plugin-query-consumers.test.ts	Linux Full			
+tests/plugin-rail-selection.test.ts	Linux Full			
+tests/plugin-read-groups.test.ts	Linux Full			
+tests/plugin-refresh-contract.test.ts	Linux Full			
+tests/plugin-registry-generation.test.ts	Linux Full			horizontal/plugin-studio
+tests/plugin-remove-reach.test.ts	Linux Full			
+tests/plugin-route-calls.test.ts	Linux Full			
+tests/plugin-route-operations.test.ts	Linux Full			
+tests/plugin-route-stream-lifecycle.test.ts	Linux Full			
+tests/plugin-runtime-integration.test.ts	Linux Full			packages/plugin-runtime
+tests/plugin-runtime-scope.test.ts	Linux Full	security		
+tests/plugin-sample-equal-standing.test.ts	Linux Full		browser	
+tests/plugin-sample.e2e.test.ts	Linux Full		browser	packages/plugin-sdk,tooling/plugin-cli
+tests/plugin-sdk-exports.test.ts	Linux Full			packages/plugin-sdk
+tests/plugin-sdk-icon-names.test.ts	Linux Full			
+tests/plugin-sdk-item-merge.test.ts	Linux Full			
+tests/plugin-sdk-page-drafts.test.ts	Linux Full			packages/plugin-sdk
+tests/plugin-sdk-rich-text.test.ts	Linux Full			
+tests/plugin-sdk-set-html-if-changed.e2e.test.ts	Linux Full		browser	
+tests/plugin-sdk-subpaths.test.ts	Linux Full			packages/plugin-sdk,plugins/native/diff
+tests/plugin-sdk-whole-units.test.ts	Linux Full			
+tests/plugin-stop-timeout.test.ts	Linux Full			
+tests/plugin-stopped-services.test.ts	Linux Full	security		
+tests/plugin-storage-dependency.test.ts	Linux Full			
+tests/plugin-studio-agent.test.ts	Linux Full			horizontal/plugin-studio
+tests/plugin-studio-build.test.ts	Linux Full			horizontal/plugin-studio
+tests/plugin-studio-sandbox.test.ts	Linux Full		darwin	horizontal/plugin-studio
+tests/plugin-studio-settings.test.ts	Linux Full			horizontal/plugin-studio
+tests/plugin-styles.test.ts	Linux Full			
+tests/plugin-sync-authority-lifetime.test.ts	Linux Full	security		
+tests/plugin-sync-foundation.test.ts	Linux Full			modules/sync-replication,plugins/native/pages
+tests/plugin-sync-service.test.ts	Linux Full	security		
+tests/plugin-tab-groups-multiselect.test.ts	Linux Full			
+tests/plugin-trust-view.test.ts	Linux Full			
+tests/plugin-ui-invalidate.test.ts	Linux Full			packages/ui-host
+tests/plugin-words-owned.test.ts	Linux Full			
+tests/ppt-actions.test.ts	Linux Full			plugins/native/ppt
+tests/ppt-mcp.test.ts	Linux Full			plugins/native/ppt
+tests/ppt-store.test.ts	Linux Full			
+tests/ppt-subject-kind.test.ts	Linux Full			
+tests/presentation-declaration-plugin-id.test.ts	Linux Full			
+tests/presentation-forms.test.ts	Linux Full			
+tests/presentation-surface-contracts.test.ts	Linux Full			packages/contracts,packages/plugin-sdk
+tests/primitive-catalog-bar.test.ts	Linux Full			
+tests/primitives.test.ts	Linux Full			tooling/design-board
+tests/probe-plugin-installed.test.ts	Linux Full			
+tests/probe-plugin.test.ts	Linux Full		darwin	
+tests/production-action-mcp.test.ts	Linux Full			
+tests/project-approvals.test.ts	Linux Full	product		horizontal/permissions
+tests/project-arrival-chooser.test.ts	Linux Full			apps/workbench
+tests/project-arrival-http.test.ts	Linux Full			
+tests/project-arrival.e2e.test.ts	Linux Full		browser	apps/workbench
+tests/project-arrival.test.ts	Linux Full			
+tests/project-brief.test.ts	Linux Full			apps/workbench
+tests/project-catalog-preservation.test.ts	Linux Full			
+tests/project-catalog.test.ts	Linux Full	security		modules/projects
+tests/project-database-baseline.test.ts	Linux Full	security		horizontal/surfaces
+tests/project-deletion-assistant.test.ts	Linux Full	security		
+tests/project-deletion-declarations.test.ts	Linux Full			
+tests/project-deletion-hooks.test.ts	Linux Full			modules/projects
+tests/project-deletion-memory.test.ts	Linux Full			horizontal/memory
+tests/project-deletion-owners.test.ts	Linux Full			apps/local-host,modules/judgment-rules,modules/private-work-context,packages/storage,plugins/native/dataset,plugins/native/form,plugins/native/images,plugins/native/lingguang,plugins/native/pages,plugins/native/ppt,plugins/native/todo,plugins/native/workflows
+tests/project-deletion-processes.test.ts	Linux Full			
+tests/project-deletion-service.test.ts	Linux Full	security		apps/local-host
+tests/project-deletion-studios.test.ts	Linux Full			packages/storage
+tests/project-directories-read-only.test.ts	Linux Full			modules/projects
+tests/project-directories.test.ts	Linux Full			modules/projects
+tests/project-directory-page.test.ts	Linux Full			
+tests/project-guidance-actions.test.ts	Linux Full	security		modules/projects
+tests/project-guidance-characters.test.ts	Linux Full			modules/projects
+tests/project-guidance-store.test.ts	Linux Full			modules/projects
+tests/project-guidance-sync.test.ts	Linux Full			modules/projects
+tests/project-memory-forgetting-concurrency.test.ts	Linux Full			
+tests/project-opened-home-fixtures.test.ts	Linux Full			
+tests/project-page-links.test.ts	Linux Full			
+tests/project-page-shown-plugins.test.ts	Linux Full			
+tests/project-plugin-enablement-refresh.test.ts	Linux Full			
+tests/project-plugin-membership-http.test.ts	Linux Full			
+tests/project-plugin-membership-revision.test.ts	Linux Full			
+tests/project-plugin-registry.test.ts	Linux Full	product		modules/projects
+tests/project-plugin-startup.test.ts	Linux Full			plugins/native/coding
+tests/project-plugins-close-moved.test.ts	Linux Full			
+tests/project-plugins.test.ts	Linux Full			
+tests/project-policy-save.test.ts	Linux Full			
+tests/project-recycle.test.ts	Linux Full			modules/projects
+tests/project-scheduler-retry.test.ts	Linux Full			
+tests/project-settings-accordion.test.ts	Linux Full			
+tests/project-settings-deletion.test.ts	Linux Full			modules/projects
+tests/project-settings-stage.test.ts	Linux Full			
+tests/project-sqlite-driver-boundary.test.mjs	Linux Full			
+tests/project-version-stores.test.ts	Linux Full			
+tests/projects-module.test.ts	Linux Full	product		modules/projects
+tests/prologue-adoption-guard.test.ts	Linux Full	security		
+tests/prologue-approval-attachment.test.ts	Linux Full			
+tests/prologue-approval-bridge.test.ts	Linux Full	product		
+tests/prologue-board-origins.test.ts	Linux Full			
+tests/prologue-checkpoints.test.ts	Linux Full	product		
+tests/prologue-compaction.test.ts	Linux Full			
+tests/prologue-conversation-removal.test.ts	Linux Full			horizontal/agent-host
+tests/prologue-credential-bridge.test.ts	Linux Full	security		
+tests/prologue-dispatch-fence.test.ts	Linux Full			
+tests/prologue-external-checks.test.ts	Linux Full			
+tests/prologue-git.test.ts	Linux Full			
+tests/prologue-images.test.ts	Linux Full			horizontal/agent-host
+tests/prologue-inference-images.test.ts	Linux Full			horizontal/agent-host
+tests/prologue-inference-native.test.ts	Linux Full	security		
+tests/prologue-input-claims.test.ts	Linux Full			
+tests/prologue-input-receipts.test.ts	Linux Full			
+tests/prologue-materials.test.ts	Linux Full			
+tests/prologue-memory-boundary.test.ts	Linux Full	security		
+tests/prologue-memory-child-identity.test.ts	Linux Full			
+tests/prologue-memory-class-policy.test.ts	Linux Full			
+tests/prologue-memory-current-authority.test.ts	Linux Full			
+tests/prologue-memory-formation.test.ts	Linux Full			
+tests/prologue-memory-promotion.test.ts	Linux Full	security		
+tests/prologue-memory-receipts.test.ts	Linux Full			
+tests/prologue-memory-run-context.test.ts	Linux Full			horizontal/memory
+tests/prologue-memory-start-abandon.test.ts	Linux Full			
+tests/prologue-model-controls.test.ts	Linux Full			
+tests/prologue-model-retry.test.ts	Linux Full			
+tests/prologue-node-live.test.ts	Linux Full		live	
+tests/prologue-node-start-order.test.ts	Linux Full			
+tests/prologue-origin-withdraw-race.test.ts	Linux Full			
+tests/prologue-project-board.test.ts	Linux Full			
+tests/prologue-recovery.test.ts	Linux Full			
+tests/prologue-resource-return.test.ts	Linux Full			
+tests/prologue-review-child-command.test.ts	Linux Full			
+tests/prologue-review-feedback.test.ts	Linux Full			
+tests/prologue-run-timing.test.ts	Linux Full			
+tests/prologue-session-opening.test.ts	Linux Full		browser,darwin	
+tests/prologue-start-refusal.test.ts	Linux Full			
+tests/prologue-status-projection.test.ts	Linux Full	product		
+tests/prologue-step-amend.test.ts	Linux Full			
+tests/prologue-stop-review.test.ts	Linux Full			
+tests/prologue-storage-claims.test.ts	Linux Full			
+tests/prologue-stream.test.ts	Linux Full			
+tests/prologue-subagent-conversation.test.ts	Linux Full	security		
+tests/prologue-subagents.test.ts	Linux Full			horizontal/agent-host
+tests/prologue-taskboard.test.ts	Linux Full			
+tests/prologue-tool-declaration.test.ts	Linux Full			
+tests/prologue-work-jobs.test.ts	Linux Full			
+tests/prologue-work-waits.test.ts	Linux Full			
+tests/prologue-workspace-parent-tools.test.ts	Linux Full			
+tests/prologue-write-checkers.test.ts	Linux Full			
+tests/prologue-writer-authority.test.ts	Linux Full			
+tests/prompt-commands.test.ts	Linux Full			
+tests/prompt-registration.test.ts	Linux Full	product		
+tests/prompt-use-dispatch.test.ts	Linux Full			
+tests/proposal-entry-chain.test.ts	Linux Full			apps/cli,apps/mcp,plugins/native/goals
+tests/question-rules-consistency.test.ts	Linux Full			
+tests/registry-host-imports.test.ts	Linux Full			
+tests/release-assets.test.ts	Linux Full			
+tests/release-profile.test.mjs	Linux Full			
+tests/remaining-forms-viewport.e2e.test.ts	Linux Full	visual	browser	
+tests/repeat-no-accumulation.e2e.test.ts	Linux Full	visual	browser	
+tests/replica-dependencies.test.ts	Linux Full			
+tests/reply-language.test.ts	Linux Full	product		
+tests/resident-management-actions.test.ts	Linux Full			
+tests/risk-plugin.test.ts	Linux Full			plugins/native/risk
+tests/role-template-contract.test.ts	Linux Full			
+tests/role-template-sdk.test.ts	Linux Full			
+tests/rss-socket.test.ts	Linux Full	security		plugins/official-integrations/catalog
+tests/run-tests-pool.test.ts	Linux Full	gate	darwin	
+tests/run-tests-shard.test.ts	Linux Full	gate	darwin	
+tests/runtime-binding-error-codes.test.ts	Linux Full			modules/private-work-context
+tests/runtime-binding-ledger.test.ts	Linux Full			modules/private-work-context
+tests/runtime-context-entry.test.ts	Linux Full			modules/private-work-context
+tests/runtime-dependency-flatten.test.ts	Linux Full	product		
+tests/runtime-home-sync-scope.test.ts	Linux Full			
+tests/runtime-host.test.ts	Linux Full	product		horizontal/runtime-host
+tests/runtime-integration-ownership.test.ts	Linux Full	security		
+tests/runtime-integration.test.ts	Linux Full			apps/mcp
+tests/runtime-overview.test.ts	Linux Full			horizontal/mainline
+tests/runtime-payload.test.ts	Linux Full			
+tests/runtime-plugin-http-discovery.test.ts	Linux Full	security	browser	apps/local-host
+tests/runtime-provider-identity.test.ts	Linux Full	security		packages/contracts,packages/plugin-runtime
+tests/runtime-skill-flow.test.ts	Linux Full			apps/mcp
+tests/runtime-sync-coordinator.test.ts	Linux Full			
+tests/runtime-sync-reference.test.ts	Linux Full			
+tests/sandbox-integration.test.ts	Linux Full	security		
+tests/scene-default-rule-lifecycle.test.ts	Linux Full			
+tests/scene-default-rule-same-scope.test.ts	Linux Full			
+tests/scene-default-rules.test.ts	Linux Full			
+tests/scene-only-mcp.test.ts	Linux Full			
+tests/schedule-actions.test.ts	Linux Full			plugins/native/schedule
+tests/schedule-conversation-tasks.test.ts	Linux Full			horizontal/scheduler,plugins/native/schedule
+tests/schedule-isolated-page.e2e.test.ts	Linux Full		browser	plugins/native/schedule
+tests/schedule-missed-runs.test.ts	Linux Full			
+tests/schedule-one-off-tasks.test.ts	Linux Full			plugins/native/risk,plugins/native/schedule
+tests/schedule-operation-recovery.test.ts	Linux Full		browser	plugins/native/schedule
+tests/schedule-operations.test.ts	Linux Full			plugins/native/schedule
+tests/schedule-plugin.test.ts	Linux Full	product		plugins/native/schedule
+tests/schedule-readiness.test.ts	Linux Full			plugins/native/schedule
+tests/schedule-reminder-recovery.test.ts	Linux Full		browser	plugins/native/schedule
+tests/schedule-reminder-text.test.ts	Linux Full			
+tests/schedule-replication.test.ts	Linux Full			plugins/native/schedule
+tests/schedule-resident-runtime.test.ts	Linux Full			
+tests/schedule-runtime-delivery.test.ts	Linux Full			
+tests/schedule-runtime-lifecycle.test.ts	Linux Full			
+tests/schedule-task-runner.test.ts	Linux Full			plugins/native/schedule
+tests/scheduler.test.ts	Linux Full			horizontal/scheduler
+tests/scrollbars-hidden.test.ts	Linux Full			
+tests/sdk-ui-markup.test.ts	Linux Full			
+tests/search-effect-authority.test.ts	Linux Full	security		
+tests/search-evidence-runtime.test.ts	Linux Full			
+tests/search-references.test.ts	Linux Full			horizontal/search
+tests/search-text-cut.test.ts	Linux Full			
+tests/secret-scan.test.ts	Linux Full	gate		
+tests/secret-store-format.test.ts	Linux Full	product		packages/storage
+tests/secret-store-keychain-retry.test.ts	Linux Full		darwin	packages/storage
+tests/secret-store-missing-key.test.ts	Linux Full			packages/storage
+tests/security-invariants-acceptance-owner.test.ts	Linux Full	security		
+tests/security-invariants-acceptance-sync.test.ts	Linux Full	security		
+tests/security-invariants-acceptance.test.ts	Linux Full	security		modules/acceptance
+tests/security-invariants-account-borrowed-home.test.ts	Linux Full	security		
+tests/security-invariants-account-host.test.ts	Linux Full	security		apps/local-host,horizontal/account
+tests/security-invariants-activation-jobs.test.ts	Linux Full	security		packages/plugin-runtime
+tests/security-invariants-agent-evidence.test.ts	Linux Full	security		horizontal/agent-host
+tests/security-invariants-agent-initialization-cleanup.test.ts	Linux Full	security		
+tests/security-invariants-agent-offer-runs.test.ts	Linux Full	security		horizontal/agent-host
+tests/security-invariants-agent-refused-start.test.ts	Linux Full	security		
+tests/security-invariants-agent-run-session.test.ts	Linux Full	security		
+tests/security-invariants-agent-suggestions.test.ts	Linux Full	security		horizontal/agent-host
+tests/security-invariants-appearance.test.ts	Linux Full	security		
+tests/security-invariants-artifact-declarations.test.ts	Linux Full	security		
+tests/security-invariants-assistant-executor.test.ts	Linux Full	security		
+tests/security-invariants-assistant-html.test.ts	Linux Full	security		
+tests/security-invariants-assistant-memory-candidates.test.ts	Linux Full	security		
+tests/security-invariants-assistant-memory-management.test.ts	Linux Full	security		
+tests/security-invariants-assistant-pages-permissions.test.ts	Linux Full	security		
+tests/security-invariants-assistant-thread-offer.test.ts	Linux Full	security		
+tests/security-invariants-attention-inbox.test.ts	Linux Full	security		modules/attention-resumption
+tests/security-invariants-attention-sync.test.ts	Linux Full	security		modules/attention-resumption
+tests/security-invariants-authorization-settings.test.ts	Linux Full	security		
+tests/security-invariants-automation-adoption.test.ts	Linux Full	security		
+tests/security-invariants-automation-recommender.test.ts	Linux Full	security		
+tests/security-invariants-broken-package-uninstall.test.ts	Linux Full	security	browser,darwin	
+tests/security-invariants-browser-focus.test.ts	Linux Full	security	browser	
+tests/security-invariants-browser-request.test.ts	Linux Full	security		packages/ui-host
+tests/security-invariants-browser-round.test.ts	Linux Full	security	darwin	
+tests/security-invariants-bundled-packages.test.ts	Linux Full	security		
+tests/security-invariants-character-role-scope.test.ts	Linux Full	security		modules/characters
+tests/security-invariants-checkers.test.ts	Linux Full	security		
+tests/security-invariants-cli-login.test.ts	Linux Full	security		
+tests/security-invariants-code-intelligence.test.ts	Linux Full	security		
+tests/security-invariants-coding-inputs.test.ts	Linux Full	security		
+tests/security-invariants-coding-sync.test.ts	Linux Full	security		
+tests/security-invariants-command-path.test.ts	Linux Full	security		
+tests/security-invariants-composer.test.ts	Linux Full	security		
+tests/security-invariants-computer-driver.test.ts	Linux Full	security	darwin	
+tests/security-invariants-computer-gesture.test.ts	macOS	security	darwin	
+tests/security-invariants-computer-original-window.test.ts	macOS	security	darwin	
+tests/security-invariants-computer-round.test.ts	Linux Full	security	darwin	
+tests/security-invariants-connection-activation.test.ts	Linux Full	security		
+tests/security-invariants-connection-card.e2e.test.ts	Linux Full	security	browser	plugins/native/images
+tests/security-invariants-connection-card.test.ts	Linux Full	security		
+tests/security-invariants-connection-changed.test.ts	Linux Full	security		
+tests/security-invariants-connection-declarer.test.ts	Linux Full	security		
+tests/security-invariants-connection-records.test.ts	Linux Full	security		
+tests/security-invariants-connection-refresh.test.ts	Linux Full	security		
+tests/security-invariants-connection-services.test.ts	Linux Full	security		
+tests/security-invariants-connection-switch.test.ts	Linux Full	security		
+tests/security-invariants-connector-candidate-key.test.ts	Linux Full	security		
+tests/security-invariants-connector-intent.test.ts	Linux Full	security		
+tests/security-invariants-connector-oauth-callback.test.ts	Linux Full	security		
+tests/security-invariants-connector-scope.test.ts	Linux Full	security		
+tests/security-invariants-consent-revoke.test.ts	Linux Full	security		
+tests/security-invariants-consent-settings.test.ts	Linux Full	security		
+tests/security-invariants-content-html.e2e.test.ts	Linux Full	security	browser	
+tests/security-invariants-content-package.test.ts	Linux Full	security		
+tests/security-invariants-contextual-undo.test.ts	Linux Full	security		
+tests/security-invariants-conversation-attachments.test.ts	Linux Full	security		
+tests/security-invariants-default-consent.test.ts	Linux Full	security		
+tests/security-invariants-delegation-actions.test.ts	Linux Full	security		
+tests/security-invariants-desktop-ipc.test.ts	Linux Full	security		
+tests/security-invariants-desktop-sensitive-intake.test.ts	Linux Full	security		
+tests/security-invariants-directory-read-only.test.ts	Linux Full	security		
+tests/security-invariants-directory.test.ts	Linux Full	security		
+tests/security-invariants-doc.test.ts	Linux Full	security	darwin	
+tests/security-invariants-evaluation.test.ts	Linux Full	security		horizontal/evaluation
+tests/security-invariants-evidence-shared-key.test.ts	Linux Full	security		
+tests/security-invariants-evidence.test.ts	Linux Full	security		
+tests/security-invariants-extension-host.test.ts	Linux Full	security	darwin	
+tests/security-invariants-external-checks.test.ts	Linux Full	security		
+tests/security-invariants-external-sessions.test.ts	Linux Full	security	darwin	horizontal/sessions
+tests/security-invariants-feed-sync.test.ts	Linux Full	security		
+tests/security-invariants-file-document.test.ts	Linux Full	security		
+tests/security-invariants-gateway.test.ts	Linux Full	security		apps/local-host
+tests/security-invariants-git-plugin-command-scope.test.ts	Linux Full	security		
+tests/security-invariants-goal-content.test.ts	Linux Full	security		
+tests/security-invariants-goals-person.test.ts	Linux Full	security		
+tests/security-invariants-graph-cli.test.ts	Linux Full	security		
+tests/security-invariants-home-backup.test.ts	Linux Full	security		apps/local-host
+tests/security-invariants-home-context-lifecycle.test.ts	Linux Full	security		
+tests/security-invariants-home-context.test.ts	Linux Full	security		
+tests/security-invariants-home-entry.test.ts	Linux Full	security		
+tests/security-invariants-home-overview.test.ts	Linux Full	security		apps/local-host,horizontal/mainline
+tests/security-invariants-home-route-project.test.ts	Linux Full	security		
+tests/security-invariants-home-snapshot-entries.test.ts	Linux Full	security		
+tests/security-invariants-home-snapshot-lifecycle.test.ts	Linux Full	security		
+tests/security-invariants-home-storage-host.test.ts	Linux Full	security		apps/local-host
+tests/security-invariants-home-storage-owner.test.ts	Linux Full	security		
+tests/security-invariants-home-storage-sdk.test.ts	Linux Full	security		horizontal/agent-host
+tests/security-invariants-host-events.test.ts	Linux Full	security		
+tests/security-invariants-im-discussion-surfaces.test.ts	Linux Full	security		
+tests/security-invariants-im-invites.test.ts	Linux Full	security		modules/local-collab
+tests/security-invariants-images-sync.test.ts	Linux Full	security		
+tests/security-invariants-in-process.test.ts	Linux Full	security		
+tests/security-invariants-inflight-dedupe.test.ts	Linux Full	security		
+tests/security-invariants-injection.test.ts	Linux Full	security		packages/kernel
+tests/security-invariants-install-identity.test.ts	Linux Full	security		
+tests/security-invariants-installation-bindings.test.ts	Linux Full	security		
+tests/security-invariants-installation-records.test.ts	Linux Full	security		
+tests/security-invariants-jelly-discard.test.ts	Linux Full	security		
+tests/security-invariants-kit-catalog.test.ts	Linux Full	security		horizontal/kit
+tests/security-invariants-knowledge-lifecycle.test.ts	Linux Full	security		
+tests/security-invariants-knowledge.test.ts	Linux Full	security		horizontal/knowledge
+tests/security-invariants-local-entry.test.ts	Linux Full	security		
+tests/security-invariants-local-mcp.test.ts	Linux Full	security	darwin	
+tests/security-invariants-mainline-own-line.test.ts	Linux Full	security		horizontal/mainline
+tests/security-invariants-management.test.ts	Linux Full	security		
+tests/security-invariants-material-origins.test.ts	Linux Full	security		
+tests/security-invariants-mcp-autostart.test.ts	Linux Full	security		apps/mcp
+tests/security-invariants-mcp-client-switch.test.ts	Linux Full	security		
+tests/security-invariants-memory-candidate-expiry.test.ts	Linux Full	security		
+tests/security-invariants-memory-pair-queries.test.ts	Linux Full	security		
+tests/security-invariants-model-key-follows.test.ts	Linux Full	security		
+tests/security-invariants-oauth-non-protocol.test.ts	Linux Full	security		
+tests/security-invariants-oauth-shared-refresh.test.ts	Linux Full	security		
+tests/security-invariants-object-references.test.ts	Linux Full	security		horizontal/search
+tests/security-invariants-observation-records.test.ts	Linux Full	security		horizontal/observation
+tests/security-invariants-onboarding-secrets.test.ts	Linux Full	security		
+tests/security-invariants-owned-checks.test.ts	Linux Full	security		
+tests/security-invariants-package-install-sheet.e2e.test.ts	Linux Full	security	browser	
+tests/security-invariants-package-install-sheet.test.ts	Linux Full	security	browser	
+tests/security-invariants-page-entry-actions.test.ts	Linux Full	security		
+tests/security-invariants-page-files-handoff.test.ts	Linux Full	security		
+tests/security-invariants-pages-delegation.test.ts	Linux Full	security		
+tests/security-invariants-pane-messages.test.ts	Linux Full	security		plugins/native/issues
+tests/security-invariants-parked-answer.test.ts	Linux Full	security		
+tests/security-invariants-partition-isolation.test.ts	Linux Full	security	darwin	apps/local-host,horizontal/search
+tests/security-invariants-person-settings.test.ts	Linux Full	security		
+tests/security-invariants-personal-partition.test.ts	Linux Full	security		
+tests/security-invariants-personal-sync.test.ts	Linux Full	security		
+tests/security-invariants-personal-trial.test.ts	Linux Full	security		
+tests/security-invariants-placement-revert.test.ts	Linux Full	security		
+tests/security-invariants-platform-identities.test.ts	Linux Full	security		
+tests/security-invariants-plugin-action-delegation.test.ts	Linux Full	security		
+tests/security-invariants-plugin-agents.test.ts	Linux Full	security		
+tests/security-invariants-plugin-background.test.ts	Linux Full	security		packages/plugin-runtime
+tests/security-invariants-plugin-callback-context.test.ts	Linux Full	security		
+tests/security-invariants-plugin-callers.test.ts	Linux Full	security		
+tests/security-invariants-plugin-connections.test.ts	Linux Full	security		
+tests/security-invariants-plugin-dependencies.test.ts	Linux Full	security		
+tests/security-invariants-plugin-drafts.e2e.test.ts	Linux Full	security	browser	
+tests/security-invariants-plugin-install-cli.test.ts	Linux Full	security		
+tests/security-invariants-plugin-install.test.ts	Linux Full	security	darwin	
+tests/security-invariants-plugin-installations.test.ts	Linux Full	security		
+tests/security-invariants-plugin-interaction.test.ts	Linux Full	security	darwin	
+tests/security-invariants-plugin-judgments.test.ts	Linux Full	security		
+tests/security-invariants-plugin-lifecycle.test.ts	Linux Full	security		
+tests/security-invariants-plugin-local-page.test.ts	Linux Full	security		
+tests/security-invariants-plugin-materials.test.ts	Linux Full	security	darwin	packages/plugin-runtime
+tests/security-invariants-plugin-model-held-results.test.ts	Linux Full	security		
+tests/security-invariants-plugin-model-materials.test.ts	Linux Full	security		
+tests/security-invariants-plugin-model-progress.test.ts	Linux Full	security		
+tests/security-invariants-plugin-notification-delivery.test.ts	Linux Full	security		
+tests/security-invariants-plugin-notifications.test.ts	Linux Full	security		
+tests/security-invariants-plugin-original-caller.test.ts	Linux Full	security		
+tests/security-invariants-plugin-original-file.test.ts	Linux Full	security		
+tests/security-invariants-plugin-owner-files-lifecycle.test.ts	Linux Full	security		
+tests/security-invariants-plugin-owner-files-outside-action.test.ts	Linux Full	security		
+tests/security-invariants-plugin-owner-files.test.ts	Linux Full	security		apps/local-host
+tests/security-invariants-plugin-pages.e2e.test.ts	Linux Full	security	browser	
+tests/security-invariants-plugin-pages.test.ts	Linux Full	security		apps/local-host
+tests/security-invariants-plugin-permissions-http.test.ts	Linux Full	security		
+tests/security-invariants-plugin-permissions.test.ts	Linux Full	security		
+tests/security-invariants-plugin-project-database.test.ts	Linux Full	security	darwin	apps/local-host,packages/plugin-runtime
+tests/security-invariants-plugin-project-journal.test.ts	Linux Full	security		
+tests/security-invariants-plugin-project-services.test.ts	Linux Full	security		
+tests/security-invariants-plugin-projects.test.ts	Linux Full	security		
+tests/security-invariants-plugin-read-original-caller.test.ts	Linux Full	security		
+tests/security-invariants-plugin-record-slots.test.ts	Linux Full	security		
+tests/security-invariants-plugin-route-attachments.test.ts	Linux Full	security		
+tests/security-invariants-plugin-route-stream.test.ts	Linux Full	security		
+tests/security-invariants-plugin-savepoint.test.ts	Linux Full	security		
+tests/security-invariants-plugin-scene-client.test.ts	Linux Full	security		
+tests/security-invariants-plugin-scene-writes.test.ts	Linux Full	security		
+tests/security-invariants-plugin-scenes.test.ts	Linux Full	security		
+tests/security-invariants-plugin-self-call.test.ts	Linux Full	security		
+tests/security-invariants-plugin-source-connector.test.ts	Linux Full	security		
+tests/security-invariants-plugin-source-pull.test.ts	Linux Full	security		
+tests/security-invariants-plugin-studio-build.test.ts	Linux Full	security		horizontal/plugin-studio
+tests/security-invariants-plugin-studio-sandbox.test.ts	Linux Full	security	darwin	horizontal/plugin-studio
+tests/security-invariants-plugin-terminal-launch.test.ts	Linux Full	security	browser	
+tests/security-invariants-plugin-terminals.e2e.test.ts	Linux Full	security	browser	
+tests/security-invariants-plugin-terminals.test.ts	Linux Full	security		
+tests/security-invariants-plugin-trust-http.test.ts	Linux Full	security		
+tests/security-invariants-position-offers.test.ts	Linux Full	security		
+tests/security-invariants-predecessor-read.test.ts	Linux Full	security		
+tests/security-invariants-process-items-sync.test.ts	Linux Full	security		modules/artifacts
+tests/security-invariants-project-copy-journal.test.ts	Linux Full	security		
+tests/security-invariants-project-copy-preview.test.ts	Linux Full	security		horizontal/placement
+tests/security-invariants-project-copy.test.ts	Linux Full	security		horizontal/placement
+tests/security-invariants-project-instructions.test.ts	Linux Full	security		
+tests/security-invariants-project-metadata-sync.test.ts	Linux Full	security		modules/projects
+tests/security-invariants-project-package-enable.test.ts	Linux Full	security		
+tests/security-invariants-project-review-http.test.ts	Linux Full	security	darwin	
+tests/security-invariants-project-storage.test.ts	Linux Full	security		modules/projects
+tests/security-invariants-prompt-commands.test.ts	Linux Full	security		
+tests/security-invariants-protected-prompts.test.ts	Linux Full	security		
+tests/security-invariants-public-https.test.ts	Linux Full	security		
+tests/security-invariants-reference-kinds.test.ts	Linux Full	security		
+tests/security-invariants-return-trips.test.ts	Linux Full	security		
+tests/security-invariants-review-kinds.test.ts	Linux Full	security		plugins/native/git
+tests/security-invariants-run-dispatch.test.ts	Linux Full	security		horizontal/agent-host
+tests/security-invariants-run-mcp-cleanup.test.ts	Linux Full	security		
+tests/security-invariants-runtime-backups.test.ts	Linux Full	security		
+tests/security-invariants-runtime-host-sync.test.ts	Linux Full	security		
+tests/security-invariants-runtime-sync.test.ts	Linux Full	security		
+tests/security-invariants-sandbox-agent-bodies.test.ts	Linux Full	security		
+tests/security-invariants-sandbox-background.test.ts	Linux Full	security	darwin	
+tests/security-invariants-sandbox-connections.test.ts	Linux Full	security	darwin	
+tests/security-invariants-sandbox-home-image-port.test.ts	Linux Full	security		
+tests/security-invariants-sandbox-image-ranges.test.ts	Linux Full	security	darwin	
+tests/security-invariants-sandbox-local-original.test.ts	Linux Full	security	darwin	
+tests/security-invariants-sandbox-materials.test.ts	Linux Full	security	darwin	
+tests/security-invariants-sandbox-model.test.ts	Linux Full	security	darwin	
+tests/security-invariants-sandbox-owner-files.test.ts	Linux Full	security	darwin	
+tests/security-invariants-sandbox-presentation.test.ts	Linux Full	security		
+tests/security-invariants-sandbox-signed-background.test.ts	Linux Full	security		
+tests/security-invariants-sandbox-signed-resources.test.ts	Linux Full	security		
+tests/security-invariants-search-cross-project.test.ts	Linux Full	security		
+tests/security-invariants-secret-snapshot.test.ts	Linux Full	security		packages/storage
+tests/security-invariants-secrets.test.ts	Linux Full	security		
+tests/security-invariants-shared-process-types.test.ts	Linux Full	security		
+tests/security-invariants-shelf-sync.test.ts	Linux Full	security		
+tests/security-invariants-signed-form-gateway.test.ts	Linux Full	security		
+tests/security-invariants-signed-surface-slots.e2e.test.ts	Linux Full	security	browser	
+tests/security-invariants-skill-authoring-ownership.test.ts	Linux Full	security		
+tests/security-invariants-skill-authoring.test.ts	Linux Full	security		
+tests/security-invariants-skill-catalog.test.ts	Linux Full	security		
+tests/security-invariants-skill-delegation.test.ts	Linux Full	security		
+tests/security-invariants-skill-import.test.ts	Linux Full	security		
+tests/security-invariants-skill-selection.test.ts	Linux Full	security		
+tests/security-invariants-source-account.test.ts	Linux Full	security		
+tests/security-invariants-state-machine-declarations.test.ts	Linux Full	security		packages/contracts,packages/plugin-runtime,packages/plugin-sdk
+tests/security-invariants-state-machine-registry.test.ts	Linux Full	security		
+tests/security-invariants-subject-context.test.ts	Linux Full	security		
+tests/security-invariants-surface-composition.test.ts	Linux Full	security		horizontal/surfaces
+tests/security-invariants-surface-home-consumers.test.ts	Linux Full	security		
+tests/security-invariants-surface-home-http.test.ts	Linux Full	security		
+tests/security-invariants-surface-home-signed.test.ts	Linux Full	security		
+tests/security-invariants-surface-home-text.test.ts	Linux Full	security		
+tests/security-invariants-surface-installation.test.ts	Linux Full	security		
+tests/security-invariants-surface-original-target.test.ts	Linux Full	security	darwin	
+tests/security-invariants-surface-round.test.ts	Linux Full	security		
+tests/security-invariants-surface-slots.test.ts	Linux Full	security		
+tests/security-invariants-surface-transport.test.ts	Linux Full	security	darwin	
+tests/security-invariants-sync-attachments.test.ts	Linux Full	security		
+tests/security-invariants-sync-cache-protection.test.ts	Linux Full	security		
+tests/security-invariants-sync-cloud-history.test.ts	Linux Full	security		
+tests/security-invariants-sync-discovery.test.ts	Linux Full	security		
+tests/security-invariants-sync-document.test.ts	Linux Full	security		
+tests/security-invariants-sync-local-protection.test.ts	Linux Full	security		
+tests/security-invariants-sync-protection-keys.test.ts	Linux Full	security		
+tests/security-invariants-sync-recovery.test.ts	Linux Full	security		
+tests/security-invariants-taken-out-plugin.test.ts	Linux Full	security		
+tests/security-invariants-team-discussion.test.ts	Linux Full	security		
+tests/security-invariants-trusted-user-action.test.ts	Linux Full	security		
+tests/security-invariants-ui-locale-memory.test.ts	Linux Full	security		
+tests/security-invariants-ui-text-page.test.ts	Linux Full	security		
+tests/security-invariants-urls.test.ts	Linux Full	security		plugins/official-integrations/catalog
+tests/security-invariants-versioned-file.test.ts	Linux Full	security		packages/storage
+tests/security-invariants-web-sessions.test.ts	Linux Full	security		apps/local-host
+tests/security-invariants-work-delegations.test.ts	Linux Full	security		
+tests/security-invariants-work-executor.test.ts	Linux Full	security		
+tests/security-invariants-work-line-doors.test.ts	Linux Full	security		
+tests/security-invariants-workspace-git.test.ts	Linux Full	security		
+tests/security-invariants-workspace-settings-events.test.ts	Linux Full	security		
+tests/served-program.test.ts	Linux Full			
+tests/served-script-text.test.ts	Linux Full			
+tests/server-cli.test.ts	Linux Full	product		apps/server
+tests/server-database-baseline.test.ts	Linux Full	security		modules/local-collab
+tests/server-sync-layout.test.mjs	Linux Full			
+tests/service-declarations.test.ts	Linux Full			
+tests/service-matrix-doc.test.ts	Linux Full			
+tests/service.test.ts	Linux Full	security	darwin	
+tests/session-lifecycle.test.ts	Linux Full			
+tests/session-project-binding-router.test.ts	Linux Full			modules/private-work-context
+tests/sessions-adapters.test.ts	Linux Full			horizontal/sessions
+tests/sessions-file-lifecycle.test.ts	Linux Full			horizontal/sessions
+tests/sessions-offline.test.ts	Linux Full			
+tests/sessions-search-assistant.test.ts	Linux Full			horizontal/sessions
+tests/sessions-service.test.ts	Linux Full			horizontal/sessions
+tests/sessions-workbench.e2e.test.ts	Linux Full		browser	horizontal/sessions
+tests/sessions-workbench.test.ts	Linux Full			horizontal/sessions
+tests/settings-call-diagnostics.test.ts	Linux Full			apps/workbench
+tests/settings-contract.test.ts	Linux Full			
+tests/settings-declaration-admission.test.ts	Linux Full			
+tests/settings-direct-access.test.ts	Linux Full			
+tests/settings-document-rows.test.ts	Linux Full			
+tests/settings-handlers.test.ts	Linux Full			
+tests/settings-requests-through-helper.test.ts	Linux Full			apps/workbench
+tests/settings-return-trips.e2e.test.ts	Linux Full		browser	apps/workbench
+tests/settings-sync-client.test.ts	Linux Full			
+tests/shelf-actions.test.ts	Linux Full			modules/shelf
+tests/shelf-ai-host.test.ts	Linux Full			
+tests/shelf-client-boundaries.e2e.test.ts	Linux Full		browser	packages/test-kit
+tests/shelf-coding-results-platform.test.ts	Linux Full			plugins/native/coding
+tests/shelf-coding-results.test.ts	Linux Full			plugins/native/coding
+tests/shelf-current-format.test.ts	Linux Full			modules/shelf
+tests/shelf-item-names.test.ts	Linux Full			
+tests/shelf-jelly-cognia-images-error-model.test.ts	Linux Full			modules/shelf,plugins/native/cognia,plugins/native/images,plugins/native/jelly
+tests/shelf-material-extraction.test.ts	Linux Full		darwin	modules/shelf
+tests/shelf-origin-project-deleted.test.ts	Linux Full			
+tests/shelf-original-feedback-http.test.ts	Linux Full			
+tests/shelf-owner-files.test.ts	Linux Full			modules/shelf
+tests/shelf-plugin.test.ts	Linux Full			modules/shelf
+tests/shelf-project-knowledge-http.test.ts	Linux Full			
+tests/shelf-project-results-http.test.ts	Linux Full			modules/shelf
+tests/shelf-recipes.test.ts	Linux Full		darwin	modules/shelf
+tests/shelf-settings.test.ts	Linux Full	product		modules/shelf
+tests/shell-declared-lists.test.ts	Linux Full			
+tests/shell-declared-placement-rows.test.ts	Linux Full			
+tests/shell-page-gate.test.ts	Linux Full			
+tests/shipped-plugin-lifecycle-coding.test.ts	Linux Full			
+tests/shipped-plugin-lifecycle-content.test.ts	Linux Full			
+tests/shipped-plugin-lifecycle-feed.test.ts	Linux Full			
+tests/shipped-plugin-lifecycle-personal.test.ts	Linux Full			
+tests/shipped-plugin-lifecycle.test.ts	Linux Full			
+tests/side-files-artifacts.test.ts	Linux Full			
+tests/side-panel-assistant-surface.test.ts	Linux Full	security		
+tests/side-panel-browser.e2e.test.ts	Linux Full		browser	
+tests/side-panel-platform.test.ts	Linux Full	security		
+tests/skill-authoring.e2e.test.ts	Linux Full		browser,darwin	
+tests/skill-catalog-actions.test.ts	Linux Full			packages/contracts
+tests/skill-catalog-runtime.test.ts	Linux Full			
+tests/skill-connector-categories.test.ts	Linux Full			
+tests/skill-pack-declarations.test.ts	Linux Full			packages/plugin-sdk
+tests/skill-picks-consumers.test.ts	Linux Full			
+tests/skill-save-lifecycle.test.ts	Linux Full			
+tests/skill-workshop.test.ts	Linux Full			
+tests/soft-workbench-refinement.test.ts	Linux Full			
+tests/source-pull-limits.test.ts	Linux Full			
+tests/space-ownership.test.ts	Linux Full	security		apps/local-host,packages/storage
+tests/space-surface-account-race.test.ts	Linux Full	security		
+tests/sqlite-build-options.test.ts	Linux Full		darwin	packages/storage
+tests/sqlite-driver-conformance.test.ts	Linux Full	product		packages/storage
+tests/sqlite-owner-boundary.test.ts	Linux Full	security		
+tests/sqlite-version-notice.test.ts	Linux Full			
+tests/stage-data-declarations.test.ts	Linux Full			
+tests/stage-data-input.test.ts	Linux Full			
+tests/status-ring.test.ts	Linux Full			plugins/native/goals
+tests/storage-atomic-write-durable.test.ts	Linux Full			
+tests/storage-baseline.test.ts	Linux Full			packages/storage
+tests/storage-partition-library.test.ts	Linux Full			
+tests/store-project-id.test.ts	Linux Full			
+tests/stored-text-refs.test.ts	Linux Full			
+tests/style-custom-properties.test.ts	Linux Full			
+tests/style-has-scope.test.ts	Linux Full			apps/workbench,packages/design-system
+tests/subject-state-protocol.test.ts	Linux Full			
+tests/subtask-source.test.ts	Linux Full			
+tests/surface-composition.test.ts	Linux Full			horizontal/surfaces
+tests/surface-corrections.test.ts	Linux Full			horizontal/surfaces
+tests/surface-home-composition.test.ts	Linux Full			horizontal/surfaces
+tests/surface-home-contracts.test.ts	Linux Full			horizontal/surfaces
+tests/sync-baseline-triggers.test.ts	Linux Full			
+tests/sync-blob-window.test.ts	Linux Full			
+tests/sync-change-batches.test.ts	Linux Full			
+tests/sync-device.test.ts	Linux Full			
+tests/sync-item-isolation.test.ts	Linux Full	product		
+tests/sync-json-content.test.ts	Linux Full			
+tests/sync-selection-dependencies.test.ts	Linux Full			
+tests/sync-shipped-poll.test.mjs	Linux Full			
+tests/sync-status-selection.test.ts	Linux Full			
+tests/sync-tracking.test.ts	Linux Full	security		
+tests/sync-visibility-pages.test.ts	Linux Full			
+tests/system-agent-service.test.ts	Linux Full			
+tests/system-functions-actions.test.ts	Linux Full			
+tests/system-materials-actions.test.ts	Linux Full			
+tests/system-materials-source.test.ts	Linux Full			
+tests/system-search-artifact-open.test.ts	Linux Full			
+tests/system-search-assistant.test.ts	Linux Full			
+tests/system-search-authority.test.ts	Linux Full	security		
+tests/system-search-cancellation.test.ts	Linux Full			
+tests/system-search-host.test.ts	Linux Full			
+tests/system-search-lifecycle.test.ts	Linux Full			
+tests/system-search-refresh-budget.test.ts	Linux Full			
+tests/system-search.test.ts	Linux Full	product		horizontal/search,packages/storage
+tests/system-skill-packs.test.ts	Linux Full			
+tests/tab-reorder.test.ts	Linux Full			
+tests/tab-split-drop.test.ts	Linux Full			
+tests/tab-strip-share.test.ts	Linux Full			
+tests/tab-workspace-ops.test.ts	Linux Full	product		apps/workbench
+tests/tab-workspace-view.test.ts	Linux Full			
+tests/terminal-client-entry.test.ts	Linux Full			
+tests/test-runner-isolation.test.ts	Linux Full		darwin	
+tests/text-model-availability.test.ts	Linux Full			
+tests/todo-actions.test.ts	Linux Full	product		plugins/native/todo
+tests/todo-agent-declaration.test.ts	Linux Full			plugins/native/todo
+tests/todo-composer-pick.test.ts	Linux Full			
+tests/todo-from-inbox.test.ts	Linux Full			plugins/native/lingguang
+tests/todo-organize.test.ts	Linux Full			plugins/native/todo
+tests/todo-plugin.test.ts	Linux Full			plugins/native/todo
+tests/todo-replication.test.ts	Linux Full			plugins/native/todo
+tests/todo-work-events-text.test.ts	Linux Full			
+tests/todo.e2e.test.ts	Linux Full	product	browser	plugins/native/todo
+tests/touch-targets-dark.e2e.test.ts	Linux Full	visual	browser	
+tests/touch-targets.e2e.test.ts	Linux Full	visual	browser	packages/design-system
+tests/translation-check.test.ts	Linux Full	gate		plugins/native/todo
+tests/truncation-tip-desktop.e2e.test.ts	Linux Full	visual	browser	
+tests/truncation-tip-mobile.e2e.test.ts	Linux Full	visual	browser	
+tests/truncation-tip.e2e.test.ts	Linux Full	visual	browser	
+tests/typed-effect-authority.test.ts	Linux Full	security		
+tests/typed-registry-inventory.test.ts	Linux Full			
+tests/typesafe-inference-port.test.ts	Linux Full			
+tests/ui-baseline-release.test.ts	Linux Full			packages/design-system
+tests/ui-baseline.test.ts	Linux Full	product		packages/design-system
+tests/ui-call-id.test.ts	Linux Full			packages/ui-host
+tests/ui-client-lifecycle.test.ts	Linux Full			packages/ui-host
+tests/ui-request-client-pages.test.ts	Linux Full			apps/workbench,packages/ui-host
+tests/ui-request-client.test.ts	Linux Full	contracts		apps/workbench,packages/ui-host
+tests/ui-request-stream.test.ts	Linux Full			
+tests/ui-resources.test.ts	Linux Full			packages/design-system
+tests/ui-text-appearance-files.test.ts	Linux Full	contracts		
+tests/ui-text-bundle.test.ts	Linux Full	contracts		packages/plugin-sdk
+tests/ui-text-environment.test.ts	Linux Full	contracts		
+tests/ui-text-files-contract.test.ts	Linux Full	contracts		
+tests/ui-text-locale-files.test.ts	Linux Full	contracts		horizontal/plugin-studio,plugins/native/work-brief
+tests/ui-text-locale-pack.test.ts	Linux Full	contracts		
+tests/ui-text-manifest-locales.test.ts	Linux Full	contracts		packages/plugin-sdk
+tests/ui-text-message-format.test.ts	Linux Full	contracts		
+tests/ui-text-ref-contract.test.ts	Linux Full	contracts		
+tests/ui-text-ref.test.ts	Linux Full	contracts		
+tests/ui-text-tools.test.ts	Linux Full	contracts		
+tests/uninstall-catalog.test.ts	Linux Full	product		
+tests/uninstall-inspection.test.ts	Linux Full			
+tests/uninstall-receipt.test.ts	Linux Full			
+tests/uninstall.test.ts	Linux Full	security	darwin	
+tests/v1.test.ts	Linux Full			
+tests/vendor-provenance.test.ts	Linux Full	gate		
+tests/verify-release-versions.test.ts	Linux Full	gate		apps/local-host
+tests/versioned-file.test.ts	Linux Full			packages/storage
+tests/view-placement-declarations.test.ts	Linux Full			
+tests/visual-compare.test.ts	Linux Full			
+tests/visual-foundation.test.ts	Linux Full			packages/design-system
+tests/w5-14-option-skill-names.test.ts	Linux Full			
+tests/web-catalog-recovery.test.ts	Linux Full			
+tests/web-catalog-routes.test.ts	Linux Full			
+tests/web-home-isolation.test.ts	Linux Full			packages/storage
+tests/web-mutation-key-settle.test.ts	Linux Full	product		
+tests/web-resident-health.test.ts	Linux Full			
+tests/web-route-table.test.ts	Linux Full	product		plugins/native/todo
+tests/web-search-default-source.test.ts	Linux Full			
+tests/web-service-settings-client.test.ts	Linux Full			apps/workbench
+tests/web-view-goals-absent.test.ts	Linux Full			
+tests/web.test.ts	Linux Full		browser	
+tests/whole-units-gate.test.ts	Linux Full			
+tests/whole-units.test.ts	Linux Full			
+tests/work-brief-plugin.test.ts	Linux Full			plugins/native/work-brief
+tests/work-executor-protocol.test.ts	Linux Full			
+tests/work-item-sources.test.ts	Linux Full			horizontal/mainline
+tests/work-line-event-tab.e2e.test.ts	Linux Full		browser	
+tests/work-line-specimens.test.ts	Linux Full			
+tests/work-managed-sync.test.ts	Linux Full			
+tests/work-placement-restart.test.ts	Linux Full			horizontal/placement
+tests/work-placement.test.ts	Linux Full	security		horizontal/placement
+tests/work-records-board.test.ts	Linux Full			tooling/design-board
+tests/workbench-asset-cache.test.ts	Linux Full			
+tests/workbench-browser-targets.e2e.test.ts	Linux Full	product	browser	apps/workbench
+tests/workbench-context-whole-characters.test.ts	Linux Full			
+tests/workbench-download-file-name-large.test.ts	Linux Full			
+tests/workbench-download-file-name.test.ts	Linux Full			
+tests/workbench-entry-exports.test.ts	Linux Full			
+tests/workbench-goals-collection-i18n.test.ts	Linux Full			
+tests/workbench-goals-mentions.test.ts	Linux Full			
+tests/workbench-intake-whole-characters.test.ts	Linux Full			
+tests/workbench-language.e2e.test.ts	Linux Full	security	browser	
+tests/workbench-local-links.test.ts	Linux Full			
+tests/workbench-registration-boundaries.test.mjs	Linux Full			packages/test-kit,plugins/native/goals
+tests/workbench-ui-platform.test.ts	Linux Full	product		apps/workbench,packages/ui-host,plugins/native/goals
+tests/workflow-content-actions.test.ts	Linux Full			plugins/native/workflows
+tests/workflow-station-kinds.test.ts	Linux Full			plugins/native/workflows
+tests/workflows-action-steps.test.ts	Linux Full			plugins/native/workflows
+tests/workflows-bounded-cut.test.ts	Linux Full			
+tests/workflows-delegation.test.ts	Linux Full	product		plugins/native/workflows
+tests/workflows-handoff-idempotency.test.ts	Linux Full			plugins/native/workflows
+tests/workflows-handoff-ownership.e2e.test.ts	Linux Full		browser	plugins/native/workflows
+tests/workflows-judgment-link.test.ts	Linux Full			plugins/native/workflows
+tests/workflows-local-date.test.ts	Linux Full			
+tests/workflows-pagination.test.ts	Linux Full			
+tests/workflows-plugin.test.ts	Linux Full			plugins/native/workflows
+tests/workflows-project-deletion.test.ts	Linux Full			plugins/native/workflows
+tests/workflows-replication.test.ts	Linux Full			
+tests/workflows-step-directory.test.ts	Linux Full			plugins/native/workflows
+tests/workflows-stop-and-token.test.ts	Linux Full			plugins/native/workflows
+tests/workflows-stop-effects.test.ts	Linux Full			plugins/native/workflows
+tests/workflows-store.test.ts	Linux Full			plugins/native/workflows
+tests/workflows-whole-character-text.test.ts	Linux Full			
+tests/workflows-whole-character.test.ts	Linux Full			
+tests/workspace-directory-picker.test.ts	Linux Full		darwin	
+tests/workspace-directory.test.ts	Linux Full			
+tests/workspace-git-index.test.ts	Linux Full	security		plugins/native/git
+tests/workspace-git-read.test.ts	Linux Full	security		plugins/native/git
+tests/workspace-plugin-graph.test.ts	Linux Full			plugins/native/diff
+tests/workspace-production-events.test.ts	Linux Full			
+tests/workspace-project-actions.test.ts	Linux Full			
+tests/workspace-read-actions.test.ts	Linux Full			packages/test-kit
+tests/workspace-read-one-id.test.ts	Linux Full	security		
+tests/workspace-writer-schemas.test.ts	Linux Full			
+tests/worktree-new.test.mjs	Linux Full			
+tests/write-checkers-settings-http.test.ts	Linux Full			apps/workbench
+tests/writer-integration-conflict.test.ts	Linux Full			
+tests/writer-integration-host.test.ts	Linux Full			plugins/native/git
+apps/desktop/adapters/tauri/src/clipboard_watch_macos.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/context_directories.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/context_directories_macos.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/context_directory_files.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/desktop_config.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/drop_wheel.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/drop_wheel_macos.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/external_links.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/host_log.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/host_port.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/loopback_http.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/main.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/native_language.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/page_files.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/personal_session.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/runtime.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/runtime_env.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/selected_file.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/sensitive_path.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/shelf_clipboard_macos.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/shelf_drag_macos.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/shelf_hotkeys.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/shelf_hotkeys_macos.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/shelf_http.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/single_instance.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/traffic_lights.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/web_identity.rs	Rust	native-checks		
+apps/desktop/adapters/tauri/src/web_service.rs	Rust	native-checks		
+apps/sync-worker/attachments.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/attention.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/cloud.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/coding.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/cognia.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/feed.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/history.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/im.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/images.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/process-items.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/projects.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/retention.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/runtime.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/shelf.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/sources.test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+apps/sync-worker/test.mjs	Worker WASM + D1/R2	Full,personal-sync-tools		
+examples/personal-sync-tools/desktop-im.test.mjs	Worker WASM + browser	personal-sync-tools	browser	
+packages/test-kit/tests/boundaries.test.mjs	boundary:test			
+packages/test-kit/tests/browser.test.mjs	boundary:test			
+packages/test-kit/tests/isolated-plugin-host.test.mjs	boundary:test			
+packages/test-kit/tests/local-host-http.test.mjs	boundary:test			
+scripts/account-authentication.test.mjs	account-login			
+scripts/account-high.test.mjs	Auth integration (manual)			
+scripts/account-installation.test.mjs	account-login			
+scripts/account-management.test.mjs	Auth integration (manual)			
+scripts/account-medium.test.mjs	Auth integration (manual)			
+scripts/account-provider.test.mjs	account-login			
+scripts/account-rapid-cycle.test.mjs	Auth integration (manual)			
+scripts/account-tenants.test.mjs	Auth integration (manual)			
+scripts/central-account.test.mjs	account-login			
+server/src/auth.rs	Rust	native-checks		
+server/src/http.rs	Rust	native-checks		
+server/src/sync/changes.rs	Rust	native-checks		
+server/src/sync/mutation.rs	Rust	native-checks		
+server/src/sync/policy.rs	Rust	native-checks		
+server/src/sync/quota.rs	Rust	native-checks		
+server/src/sync/routes.rs	Rust	native-checks		
+server/src/validation.rs	Rust	native-checks		
+server/tests/sync.test.mjs	Worker WASM + D1/R2	server-sync		
+specs/archive/casebook-integration-v1/contracts.test.mjs	archived			
+tests/fixtures/visual-capture.mts	screenshot	visual	browser	
+tests/npm-distribution-smoke.mjs	npm install	release smoke		
+tooling/roadmap-panorama/status.test.cjs	unmapped			

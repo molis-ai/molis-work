@@ -1,0 +1,9 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+知识回执：45 天前的唯一回执重开后仍可列出；同一项目下一次读资料后才被删除。
+批量清理：第一篇已删，处理第二篇时模拟 EIO。SQLite 回滚恢复两条引用；两份正文可读性实际为 false / true。
+用相同请求重试后完成清理，两条引用均已解除。
+搜索：普通排印连字 ﬁle 可被前缀 f 命中，但 locator 与高亮长度均为 0；目标所在的 160 单位摘要遇 emoji 时生成未配对代理项，已存正文完整。
+项目分区同步：同一个 DEFAULT (hex(randomblob(16))) 每个本机新行分别取值；两个缺列远端新行共用同一默认值，碰到唯一约束，整个应用事务回滚。
+决定105：较早设备在持有未知 section 时增一行，正常上传带回未知内容；只删最后一个本机已知行，下一条操作却是整项删除，确认后本机保留的未知内容也被清掉。

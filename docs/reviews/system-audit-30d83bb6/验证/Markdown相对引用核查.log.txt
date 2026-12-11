@@ -1,0 +1,10 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{
+  "totalMarkdown": 2476,
+  "relativePaths": 18779,
+  "absentFromGit": 661,
+  "by": {
+    "docs": 365,
+    "specs": 296
+  }
+}

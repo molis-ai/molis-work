@@ -1,0 +1,25 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+import {posix,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {execFileSync} from 'node:child_process';
+const {marked}=await import(pathToFileURL(resolve('node_modules/.pnpm/marked@18.0.11/node_modules/marked/lib/marked.esm.js')));
+const rev='30d83bb6d8d9f54885dd7d20f3117787511968e1';
+const files=execFileSync('git',['ls-tree','-r','--name-only','-z',rev],{maxBuffer:32*1024*1024}).toString().split('\0').filter(Boolean),tree=new Set(files);
+for(const p of files){let d=posix.dirname(p);while(!tree.has(d)){tree.add(d);if(d==='.')break;d=posix.dirname(d)}}
+let count=0,links=0;const rows=[],by={};
+for(const f of files.filter(p=>p.endsWith('.md'))){
+ const source=readFileSync(f,'utf8'),tokens=marked.lexer(source);count++;
+ marked.walkTokens(tokens,t=>{
+  if(!['link','image'].includes(t.type)||!t.href)return;
+  const href=t.href.split(/[?#]/u)[0];
+  if(!href||/^[a-z]+:|^\/|^~|[{}<>]/i.test(href))return;
+  let decoded;try{decoded=decodeURIComponent(href)}catch{return}
+  const target=posix.normalize(posix.join(posix.dirname(f),decoded)).replace(/\/$/,'');links++;
+  if(tree.has(target))return;
+  const ix=source.indexOf(t.raw);const line=ix<0?'':source.slice(0,ix).split('\n').length;
+  rows.push([f,line,t.href,target,posix.basename(target)].map(x=>String(x).replace(/[\t\r\n]+/g,' ')).join('\t'));
+  by[f.split('/')[0]]=(by[f.split('/')[0]]??0)+1;
+ });
+}
+writeFileSync('<TMPDIR>/mwa-92-md-links.tsv',['引用文件\t首次可定位行\t原始地址\t规范化目标\t文件名',...rows].join('\n')+'\n');
+console.log(JSON.stringify({totalMarkdown:count,relativePaths:links,absentFromGit:rows.length,by},null,2));

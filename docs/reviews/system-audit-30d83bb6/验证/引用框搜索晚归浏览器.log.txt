@@ -1,0 +1,4 @@
+{"mode":"changed-before-next-search","query":"second","oldResultVisible":true,"picked":["old-id"],"finalLabel":null}
+{"mode":"changed-after-next-search","query":"second","oldResultVisible":false,"picked":[],"finalLabel":"Second result"}
+{"mode":"blurred","query":"first","oldResultVisible":true,"picked":[],"finalLabel":"First result"}
+{"mode":"destroyed","query":"first","oldResultVisible":true,"picked":[],"finalLabel":"First result"}

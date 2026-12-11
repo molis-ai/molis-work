@@ -1,0 +1,19 @@
+✔ RAC-1620: 灵光 keeps a spark's title and body exactly as given, however long (decision 91) (1633.733333ms)
+✔ RAC-1621: a spark without a title takes its body's whole first line as the title (decision 91) (992.531167ms)
+✔ RAC-1622: a brainstorm message is kept whole with the reply the model wrote for it, however long (988.412459ms)
+✔ RAC-1686: a conversation gets every chosen spark whole, however long (decision 91) (1015.746959ms)
+✔ a new spark with a body is kept, and so is one that only got a title (77.581958ms)
+✔ a spark that went into a brainstorm is in use: leaving it does not throw it away (5.766042ms)
+✔ RAC-1685 / B2 L1 a reading and its title are kept whole however long and are not said to be cut (2.777083ms)
+✔ a request id names one save: the same input repeats, another input under it is refused and nothing is lost (11.700958ms)
+✔ a delivery retried after the person moved its spark makes no second one; a copy retry returns the same copy (13.6725ms)
+✔ Lingguang restores completed conversation turns, ordering and workflow idempotency without generating replies (21.718958ms)
+✔ Lingguang waits for missing sparks before restoring a conversation (12.896833ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11413.458083

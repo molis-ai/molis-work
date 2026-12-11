@@ -1,0 +1,19 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+HOME_CORRECTION {"write":"1","read":"0","stillShown":["weekly"],"viaLayout":[]}
+LONG_REFERENCE {"length":201,"localRows":2,"replicaRead":"actions.input_invalid"}
+FIELD_BATCH {"declarationAccepted":true,"calls":[[1,33]],"displayed":1}
+PIN_POSITION {"asked":2,"actual":0,"ids":["四","一","二","三"]}
+TEXT_ROUNDTRIP {"codepoints":5010,"restored":true}
+✔ 公开的首页移走动作回成功，Home 仍显示该项，改写正式首页排法则消失 (18.798958ms)
+✔ 正常对象 ID 在工作台输入范围，公开更正后复制 owner 无法读取整份 (6.689834ms)
+✔ 一个合法声明的对象需要 33 个关系字段，values 一次实际收到 33 (6.509875ms)
+✔ 指定第四项固定在零基第 2 位：排序把它放在最前 (7.660209ms)
+✔ 文本、换行和 emoji 经过保存、复制和撤销仍按输入还原 (6.968708ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1095.405458

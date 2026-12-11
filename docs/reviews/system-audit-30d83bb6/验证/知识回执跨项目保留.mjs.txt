@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {openKnowledgeCards}=await import(pathToFileURL(join(process.cwd(),'packages/storage/dist/index.js')));
+await import(pathToFileURL(join(process.cwd(),'apps/local-host/dist/home-stores.js')));
+const opts={homeDirectory:process.env.MOLIS_WORK_HOME}, day=86400000, now=Date.now(), query={limit:10,offset:0};
+let store=openKnowledgeCards(opts);
+try{
+ const add=(project,id,ts)=>store.addReceipt({project_id:project,at:new Date(ts).toISOString(),subject:{kind:'test-note',id:'resource'},revision:'1',via:'read',chars:3,actor_id:'fixture',agent:null,audience:'user',call_id:id,runtime_session_id:null});
+ const list=project=>store.receipts(project,query).receipts.map(r=>r.call_id);
+ add('a','a-old',now-31*day);add('b','b-old',now-31*day);store.close();store=openKnowledgeCards(opts);
+ const reopen={a:list('a'),b:list('b')};
+ add('b','b-current',now);const otherWrite={a:list('a'),b:list('b')};
+ add('a','a-current',now);const sameWrite={a:list('a'),b:list('b')};
+ assert.deepEqual(reopen,{a:['a-old'],b:['b-old']});assert.deepEqual(otherWrite,{a:['a-old'],b:['b-current']});assert.deepEqual(sameWrite,{a:['a-current'],b:['b-current']});
+ console.log(JSON.stringify({relativeAgeDays:31,reopen,otherWrite,sameWrite}));
+}finally{store.close();}

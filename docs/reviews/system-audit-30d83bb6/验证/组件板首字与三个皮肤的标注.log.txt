@@ -1,0 +1,7 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"lang":"zh","signs":[{"initial":"M","name":"Molis Work 示例项目"},{"initial":"%u589E","name":"增长实验"},{"initial":"R","name":"Research"},{"initial":"%u54C1","name":"品牌手册"},{"initial":"O","name":"Onboarding"}]}
+{"id":"soft-workbench","declaration":"12px","caption":"12px"}
+{"id":"folio","declaration":"18px","caption":"12px"}
+{"id":"pure-studio","declaration":"11px","caption":"12px"}
+{"lang":"en","signs":[{"initial":"M","name":"Molis Work Demo Project"},{"initial":"G","name":"Growth Experiments"},{"initial":"R","name":"Research"},{"initial":"B","name":"Brand Guide"},{"initial":"O","name":"Onboarding"}]}
+{"lang":"ja","signs":[{"initial":"M","name":"Molis Work サンプルプロジェクト"},{"initial":"%u30B0","name":"グロース実験"},{"initial":"R","name":"Research"},{"initial":"%u30D6","name":"ブランドガイド"},{"initial":"O","name":"Onboarding"}]}

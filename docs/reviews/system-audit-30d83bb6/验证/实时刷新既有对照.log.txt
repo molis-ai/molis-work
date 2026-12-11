@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ X1-12 a change between server rendering and page subscription reaches the mounted owner (7.156375ms)
+✔ X1-12b a single-tab leader whose localStorage cursor moved during SSR replays from atRender without a spurious reset, while a follower still resets (9.800583ms)
+✔ X1-05 the SDK serializes each handler, merges hidden work and aborts on unsubscribe (0.536417ms)
+✔ T6 a count-only shell sync event keeps the inputs and history without polling; changing project discards a late conflict page (4.559209ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2148.115

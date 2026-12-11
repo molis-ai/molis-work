@@ -1,0 +1,32 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"stored":51,"shown":50,"firstMissing":true,"availableFields":["text","min_length","matches"]}
+✖ 同一完整操作编号关联多步时能得知全部步骤 (4.100167ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 240.903167
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-diag72.mts:1:398
+✖ 同一完整操作编号关联多步时能得知全部步骤 (4.100167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  50 !== 51
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-diag72.mts:12:37)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 50,
+    expected: 51,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

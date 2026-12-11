@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[{"iso":"0099-12-31","expected":"Dec 31, 99","date":"Dec 31, 1999","instant":"Dec 31, 99"},{"iso":"0100-01-01","expected":"Jan 1, 100","date":"Jan 1, 100","instant":"Jan 1, 100"},{"iso":"2024-02-29","expected":"Feb 29, 2024","date":"Feb 29, 2024","instant":"Feb 29, 2024"}]
+✔ 日期字符串和带 UTC 时间的同一天，在相同区域中展示年份 (7.262875ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 62.294208

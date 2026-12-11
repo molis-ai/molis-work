@@ -1,0 +1,7 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const {packageAuthor}=await import(pathToFileURL(resolve("tests/fixtures/package-author.ts")));
+const {packageManifest}=await import(pathToFileURL(resolve("tests/fixtures/code-package.ts")));
+const labels=[packageAuthor(),packageAuthor(),packageAuthor("Different author")].map(author=>packageManifest(author.label).publisher.publisher_id);
+console.log(JSON.stringify(labels)); assert.deepEqual(labels,["Example","Example","Different author"]);

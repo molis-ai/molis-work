@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"id":"invalid-pattern","hostReturnedValue":true,"invalid":false,"error":"cognia.model_invalid","draftCount":0,"retainedTitleInError":false}
+{"id":"wrong-type","hostReturnedValue":false,"invalid":true,"draftCount":1,"body":"{\"title\":\"完整待复核标题\",\"body\":42,\"cited\":[\"S1\"]}"}
+{"id":"ordinary","hostReturnedValue":true,"invalid":false,"draftCount":1,"body":"普通正文"}

@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ passages must really be in the material; small spacing and punctuation differences still match (0.661833ms)
+✔ B2 T3 (Q4): when one part's replies stay unusable or its model call fails, the organized parts are kept and that part's materials are marked to organize again (222.634833ms)
+✔ two candidates about the same existing todo become one: the one that says what changes, with both passages (28.102459ms)
+✔ the time a phrase was written comes from the material itself: the chat line's stamp, the mail header, the date at the top (0.275792ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2078.269875

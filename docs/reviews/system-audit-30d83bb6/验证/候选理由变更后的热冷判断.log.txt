@@ -1,0 +1,28 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"initial":["分析（Review）：做一份销售小结"],"candidateNow":{"frag.7a8db34b7a9cc0765682f3959674db6bfcba87c561ce8b740d3fc90759":"分析（Review）：只比较毛利"},"warm":{"frag.7a8db34b7a9cc0765682f3959674db6bfcba87c561ce8b740d3fc90759":0.22},"cold":{"frag.7a8db34b7a9cc0765682f3959674db6bfcba87c561ce8b740d3fc90759":0.88},"fresh":["分析（Review）：只比较毛利"]}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: 相同当前声明应得到相同结果
++ actual - expected
+
+  {
++   'frag.7a8db34b7a9cc0765682f3959674db6bfcba87c561ce8b740d3fc90759': 0.22
+-   'frag.7a8db34b7a9cc0765682f3959674db6bfcba87c561ce8b740d3fc90759': 0.88
+  }
+
+    at <anonymous> (<TMPDIR>/mwa-context64.mjs:33:8) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: {
+    'frag.7a8db34b7a9cc0765682f3959674db6bfcba87c561ce8b740d3fc90759': 0.22
+  },
+  expected: {
+    'frag.7a8db34b7a9cc0765682f3959674db6bfcba87c561ce8b740d3fc90759': 0.88
+  },
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

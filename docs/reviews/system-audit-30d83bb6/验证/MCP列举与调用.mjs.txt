@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const from = path => import(pathToFileURL(resolve(path)));
+const {createActionMcpPorts, platformMcpTools, RUNTIME_MCP_TOOLS} = await from('apps/mcp/dist/index.js');
+const {assembleMcpCatalog} = await from('apps/local-host/dist/mcp-catalog.js');
+const require = createRequire(resolve('packages/kernel/package.json'));
+const Ajv = require('ajv');
+const sample = i => ({capability_id:'example.text'+i,provider:{provider_id:'sample',title:'Sample'},action:{description:'Return the supplied text',scope:'project',input_schema:{type:'string'},output_schema:{type:'string'}},availability:{available:true}});
+const a=sample(0);
+let calls=0;
+const ports=createActionMcpPorts({service:{discover:async()=>[a],invoke:async(_,ref,input)=>{calls++;return input;}},context:()=>({}),serverInfo:{name:'demo',version:'1'}});
+const [tool]=await ports.tools;
+const validate=new Ajv({strict:false}).compile(tool.inputSchema);
+for(const input of [{input:'甲\n乙'},{input:'甲\n乙',display_language:'ja'}]){
+ const valid=validate(input);
+ assert.equal(valid,true);
+ try{const r=await ports.callTool(tool.name,input);assert.deepEqual(r.structuredContent,{result:input.input});console.log('目录接受',valid,'派发成功',true,'业务参数',JSON.stringify(r.structuredContent));}
+ catch(e){assert.ok('display_language' in input);assert.equal(e.code,'actions.input_invalid');console.log('目录接受',valid,'派发成功',false,'错误码',e.code);}
+}
+assert.equal(calls,1);
+for(const n of [16,32,64]){
+ const views=Array.from({length:n},(_,i)=>sample(i)); let counts=0;
+ const grants=views.map(v=>({get capability_id(){counts++;return v.capability_id;},provider_id:v.provider.provider_id}));
+ const result=assembleMcpCatalog({audience:'runtime',actions:views,authorized_actions:grants});
+ assert.equal(result.entries.filter(x=>x.source==='action').length,n);
+ assert.equal(counts,n*(n+1)/2);
+ console.log('目录与授权各',n,'比较引用',counts,'次');
+}
+console.log('连接工具',RUNTIME_MCP_TOOLS.length,'管理受众可见的平台工具',platformMcpTools().length);
+

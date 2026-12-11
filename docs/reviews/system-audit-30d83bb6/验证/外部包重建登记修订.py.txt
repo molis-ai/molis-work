@@ -1,0 +1,21 @@
+import csv, json, sys
+from pathlib import Path
+notes=json.loads("{\"@adeptify/intelligence-client\":\"固定提交干净编译。124 个 dist 文件逐字节一致，另 6 个原文件相同，package.json 的差异来自打包规范化。见 验证/上游源码离线重建.log、验证/上游源码重建成员.tsv。\",\"@prologue/sdk\":\"从固定 Git 提交干净编译再打包。876 个文件逐字节相同，整个 tgz 的 SHA-256 相同；工具、结构化输出与长度边界另见主报告。见 验证/Prologue固定提交独立重建.log。\",\"@adeptify/search-evidence-layer\":\"固定提交干净编译。296 个分发成员中 292 个重建相同，4 个 search-storage-foundation 成员未生成；另有 8 个原文件相同及 package.json 的打包规范化差异。见 验证/上游源码重建成员.tsv。\"}")
+o=Path(sys.argv[1])
+report=o/'外部包来源与校验.tsv'
+with report.open() as source:
+ rows=list(csv.DictReader(source,delimiter='\t'))
+assert len(rows)==len(notes) and {row['包'] for row in rows}==set(notes)
+for row in rows:
+ assert row['与 provenance 一致']=='True' and row['sha512 与 lock 和 provenance 一致']=='True'
+ row['核过接入']=notes[row['包']]
+with report.open('w') as output:
+ writer=csv.DictWriter(output,rows[0].keys(),delimiter='\t',lineterminator='\n')
+ writer.writeheader()
+ writer.writerows(rows)
+source=Path('<TMPDIR>/mwa-signals.py')
+s=source.read_text()
+if '未重建上游' in s:
+ s=s.replace("'见包入口与导入索引，未重建上游'",repr(notes)+"[mf['name']]")
+ source.write_text(s)
+print('3 份外部包：字节、锁和来源字段保留，接入核验按已归档的独立重建结果更新。')

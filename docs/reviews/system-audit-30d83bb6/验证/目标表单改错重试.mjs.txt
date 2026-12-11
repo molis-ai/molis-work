@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync,writeFileSync,readFileSync,rmSync } from 'node:fs';
+import { join,resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+const load=p=>import(pathToFileURL(resolve(p)));
+const {normalizePayload}=await load('plugins/native/goals/dist/module/event-facts-validation.js');
+const {actionErrorResponse}=await load('packages/plugin-sdk/dist/index.js');
+test('a corrected required report field remains invalid in the same form after a normal server refusal',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'mwa-goals-browser-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const text='Corrected report  🧭',field={field_id:'findings',name:'Findings',purpose:'What was seen',format:'text',required:true};
+  assert.equal(normalizePayload([field],{findings:text}).findings,text);
+  let refusal;
+  try{normalizePayload([field],{findings:'  '});}catch(e){refusal=actionErrorResponse(e);}
+  assert.equal(refusal.body.details.field_id,'findings');
+  const bundle=readFileSync('plugins/native/goals/dist/event-document-bundle.js','utf8');
+  const path=join(dir,'report.html');
+  writeFileSync(path,`<!doctype html><meta charset=utf-8><div id=pane><article data-goal-event-document data-goal-view="g"><form data-event-form="report" data-type-id="report" data-type-version="1"><div class="event-form-body"><input name=event_title value="Report" data-event-title required><input name=findings data-report-field required><span data-field-error="findings" hidden></span></div><p data-form-status></p><button type=submit>Save</button></form></article></div><pre id="result"></pre><script>
+  globalThis.t={text:key=>key};let calls=0;const result=document.getElementById('result');
+  globalThis.molisWorkRequest=async()=>{calls++;return new Response(JSON.stringify(${JSON.stringify(refusal.body)}),{status:${refusal.status},headers:{'Content-Type':'application/json'}})};
+  const factory=(${bundle});factory({documentPane:document.getElementById('pane'),route:x=>x,isAbortError:()=>false,reloadDocument:async()=>true});
+  const form=document.querySelector('form'),input=form.elements.findings;input.value='  ';
+  const before=form.checkValidity();form.requestSubmit();
+  setTimeout(()=>{const refused=input.validity.customError;input.value=${JSON.stringify(text)};input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));
+    const corrected=form.checkValidity();form.requestSubmit();
+    setTimeout(()=>{result.textContent=JSON.stringify({before,refused,corrected,calls,bodyPreserved:input.value===${JSON.stringify(text)}})},20);
+  },20);
+  </script>`);
+  const html=execFileSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',[
+    '--headless','--disable-gpu','--disable-background-networking','--disable-component-update','--disable-extensions','--disable-sync','--no-first-run','--no-default-browser-check','--host-resolver-rules=MAP * ~NOTFOUND','--disable-crash-reporter','--user-data-dir='+join(dir,'chrome'),'--virtual-time-budget=1000','--dump-dom',pathToFileURL(path).href
+  ],{encoding:'utf8',timeout:25000,stdio:['ignore','pipe','pipe']});
+  const result=JSON.parse(html.match(/<pre id="result">([^<]+)<\/pre>/)?.[1]??'null');
+  assert.deepEqual(result,{before:true,refused:true,corrected:false,calls:1,bodyPreserved:true});console.log(JSON.stringify(result));
+});

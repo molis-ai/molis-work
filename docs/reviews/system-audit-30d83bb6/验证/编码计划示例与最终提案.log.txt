@@ -1,0 +1,37 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+["复核两店合计","只核一店"]
+✖ 同一份明确提交的定稿之前有格式示例时仍读取定稿 (1.622209ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 185.941542
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-coding72-plan.mts:1:305
+✖ 同一份明确提交的定稿之前有格式示例时仍读取定稿 (1.622209ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      '复核两店合计',
+  +   '只核一店'
+  -   '复核两店合计'
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-coding72-plan.mts:8:154)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '复核两店合计', '只核一店' ],
+    expected: [ '复核两店合计', '复核两店合计' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

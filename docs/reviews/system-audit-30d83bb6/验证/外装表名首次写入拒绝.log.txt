@@ -1,0 +1,26 @@
+✖ 第三方插件本人的两张普通业务表能否一并导出 (971.630958ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2552.65225
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-probe46.mts:17:1373
+✖ 第三方插件本人的两张普通业务表能否一并导出 (971.630958ms)
+  Error [ActionError]: not authorized
+      at <anonymous> (<AUDIT_TREE>/apps/local-host/src/extension-host/extension-host.ts:46:25)
+      at receiveError (<AUDIT_TREE>/apps/local-host/src/extension-host/marshal.ts:311:39)
+      at decode (<AUDIT_TREE>/apps/local-host/src/extension-host/marshal.ts:254:34)
+      at Peer.receive (<AUDIT_TREE>/apps/local-host/src/extension-host/peer.ts:122:12)
+      at Peer.dispatch (<AUDIT_TREE>/apps/local-host/src/extension-host/peer.ts:196:63)
+      at ExtensionHost.#route (<AUDIT_TREE>/apps/local-host/src/extension-host/extension-host.ts:460:22)
+      at MessagePort.<anonymous> (<AUDIT_TREE>/apps/local-host/src/extension-host/extension-host.ts:402:60)
+      at [nodejs.internal.kHybridDispatch] (node:internal/event_target:843:20)
+      at MessagePort.<anonymous> (node:internal/per_context/messageport:23:28) {
+    code: 'ERR_SQLITE_ERROR'
+  }

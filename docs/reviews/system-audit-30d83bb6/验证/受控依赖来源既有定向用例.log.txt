@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+▶ the records of this repository
+  ✔ the current Prologue package is official main 8c2d293676 (Prologue PR #246) (2.990125ms)
+✔ the records of this repository (3.209833ms)
+ℹ tests 1
+ℹ suites 1
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 261.044125

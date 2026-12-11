@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"zone":"Africa/Cairo","localDay":"2026-04-24","cut":"2026-04-23T21:00:00.000Z","cutLocalDay":"2026-04-23","firstMinute":"2026-04-23T22:00:00.000Z","extraMinutes":60,"icu":"78.2","tz":"2026a"}
+{"zone":"America/Santiago","localDay":"2026-09-06","cut":"2026-09-06T04:00:00.000Z","cutLocalDay":"2026-09-06","firstMinute":"2026-09-06T04:00:00.000Z","extraMinutes":0,"icu":"78.2","tz":"2026a"}
+{"zone":"America/Los_Angeles","localDay":"2026-03-08","cut":"2026-03-08T08:00:00.000Z","cutLocalDay":"2026-03-08","firstMinute":"2026-03-08T08:00:00.000Z","extraMinutes":0,"icu":"78.2","tz":"2026a"}

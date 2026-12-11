@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+en ["A\\”B","{file}"] "Signed out; sign in again" "Original stays and keeps working; what uses it switches over, and work already running finishes with it." 
+zh ["A\\”B","{file}"] "登录失效了，要重新登录" "Original 留着、照常可用；用到它的地方切过去，正在跑的那件用原账号做完。" 
+ja ["A\\”B","{file}"] "サインインが切れたため、もう一度サインインしてください" "Originalはそのまま残り、利用先が新接続へ切替わります（実行中は旧アカウントで完了）。" 4 capabilities show Alpha、Beta、Gammaほか4件

@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ RAC-135 a whole object or a passage made into a todo lands in the partition the call comes from; the offer names no place (68.237125ms)
+✔ RAC-1668 a selection made into a todo loses nothing: the title is its whole first line, the notes and the excerpt are the whole selection, and todo.items.create takes it as offered (decision 91) (10.381667ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1887.414375

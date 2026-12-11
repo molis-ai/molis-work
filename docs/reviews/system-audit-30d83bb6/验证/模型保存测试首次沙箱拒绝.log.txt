@@ -1,0 +1,24 @@
+✖ 连不上、没填模型 ID、没要求检查：各自的结果 (3.3395ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2695.359959
+
+✖ failing tests:
+
+test at tests/model-first-setup-http.test.ts:1:16783
+✖ 连不上、没填模型 ID、没要求检查：各自的结果 (3.3395ms)
+  Error: listen EPERM: operation not permitted 127.0.0.1
+      at Server.setupListenHandle [as _listen2] (node:net:1986:21)
+      at listenInCluster (node:net:2065:12)
+      at node:net:2274:7
+      at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {
+    code: 'EPERM',
+    errno: -1,
+    syscall: 'listen',
+    address: '127.0.0.1'
+  }

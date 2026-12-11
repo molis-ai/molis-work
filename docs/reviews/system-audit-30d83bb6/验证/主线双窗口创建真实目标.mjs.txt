@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const load = file => import(pathToFileURL(resolve(file)));
+assert.equal(execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),"30d83bb6d8d9f54885dd7d20f3117787511968e1");
+const {mainlineRig,notesPlugin}=await load("tests/fixtures/mainline-items-plugin.ts");
+const {bindActionClient,LOCAL_PERSON_ACTOR_ID}=await load("packages/contracts/dist/platform/actions.js");
+const {mainlineItemActions,MAINLINE_READ_PERMISSION,MAINLINE_ARRANGE_PERMISSION,MAINLINE_PLACE_PERMISSION}=await load("packages/contracts/dist/services/mainline.js");
+const {goalsActions}=await load("plugins/native/goals/dist/index.js");
+test("同一事项从两个窗口转换为真实目标",async t=>{
+ const rig=await mainlineRig(t,{notes:notesPlugin()},["普通项目"]);
+ const project=rig.project("普通项目");
+ const me=bindActionClient(rig.host.actionClient(project),()=>({actor_id:LOCAL_PERSON_ACTOR_ID,audience:"user",principal:{kind:"human",entry:"workbench"},project_id:project.project_id,permissions:[MAINLINE_READ_PERMISSION,MAINLINE_ARRANGE_PERMISSION,MAINLINE_PLACE_PERMISSION,"goals:read","goals:write"]}));
+ for(const mode of ["串行","同键并发","不同键并发"]){
+  const title="整理本周工作 · "+mode;
+  const {item}=await me.invoke(mainlineItemActions.create,{name:title});
+  const before=(await me.invoke(goalsActions.list,{})).goals.filter(g=>g.title===title);
+  assert.equal(before.length,0);
+  const convert=n=>me.invoke(mainlineItemActions.convert,{item_id:item.item_id,kind:"goal",request_id:"window-"+(mode==="同键并发"?1:n)});
+  const settled=mode==="串行"?[...await Promise.allSettled([convert(1)]),...await Promise.allSettled([convert(2)])]:await Promise.allSettled([convert(1),convert(2)]);
+  const after=(await me.invoke(goalsActions.list,{})).goals.filter(g=>g.title===title);
+  const linked=(await me.invoke(mainlineItemActions.read,{})).mainline.items.find(i=>i.item_id===item.item_id).source;
+  const receipts=settled.map(r=>r.status==="fulfilled"?"ok":r.reason?.code??r.reason?.name);
+  console.log(JSON.stringify({mode,receipts,goals:after.length,linked:after.filter(g=>g.goal_id===linked?.id).length}));
+  assert.equal(receipts.filter(s=>s==="ok").length,1);
+  assert.equal(after.filter(g=>g.goal_id===linked?.id).length,1);
+  assert.equal(after.length,mode==="不同键并发"?2:1);
+ }
+});

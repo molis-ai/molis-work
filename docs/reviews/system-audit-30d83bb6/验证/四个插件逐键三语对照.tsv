@@ -1,0 +1,995 @@
+插件	键	中文	English	日本語
+diff	diff.board.files	一轮的文件行 · 增删行数与长路径	A turn’s file rows · lines added and removed, long paths	1 ターンのファイル行 · 増減行数と長いパス
+diff	diff.directory.summary	比较固定版本，逐项阅读差异。	Compare fixed versions and read each change.	固定版を比較して、変更点を 1 つずつ確認できます。
+diff	diff.error.unreadable	暂时读不到这个项目目录	Couldn’t read the project folder	プロジェクトフォルダーを読み込めませんでした
+diff	diff.fold.reveal	展开 {count} 行未改变	Show {count} unchanged lines	変更のない {count} 行を表示
+diff	diff.help.advanced	还没有选中文件时，点「打开资料」即可挑选要对比的文件版本。	When nothing is selected yet, open Materials to pick file versions to compare.	まだファイルを選んでいないときは、「資料を開く」から比較するファイル版を選べます。
+diff	diff.help.advanced-summary	与资料和 Git 配合	Working with Materials and Git	資料や Git との連携
+diff	diff.help.example-1	从侧栏「资料」或 Git 打开变动文件，逐块检查增删内容	Open a changed file from Materials or Git to inspect additions and removals	サイドバーの「資料」や Git から変更ファイルを開き、増減箇所をブロック単位で確認する
+diff	diff.help.example-2	对比两份已固定的文件版本，确认改动是否符合预期	Compare two pinned file versions to verify every change	固定した 2 つのファイル版を比較し、変更が期待どおりか確かめる
+diff	diff.help.scope	纯只读查看，不会修改任何源文件或提交记录。	Strictly read-only — never modifies source files or commits.	読み取り専用です。元のファイルやコミット履歴を変更することはありません。
+diff	diff.help.title	差异对比	Diff	Diff
+diff	diff.help.what	逐行比较两份已保存的文件版本或工作区改动，方便在确认修改、验收或提交前核对每一处变化。	Compare two saved file versions or workspace changes line by line before approving edits or committing.	保存した 2 つのファイル版やワークスペースの変更を行単位で比較できます。修正の承認やコミット前の確認に便利です。
+diff	diff.line.comment-after	评论修改后第 {number} 行	Comment on line {number} after the change	変更後の {number} 行目にコメント
+diff	diff.line.comment-before	评论修改前第 {number} 行	Comment on line {number} before the change	変更前の {number} 行目にコメント
+diff	diff.msg.change-unreadable	读不了这次变更	Couldn’t read this change	この変更を読み込めませんでした
+diff	diff.msg.mode-executable	文件权限：新增执行权限（100644 → 100755）	File mode: made executable (100644 → 100755)	ファイル権限：実行権限を追加（100644 → 100755）
+diff	diff.msg.mode-not-executable	文件权限：移除执行权限（100755 → 100644）	File mode: no longer executable (100755 → 100644)	ファイル権限：実行権限を削除（100755 → 100644）
+diff	diff.msg.no-change-at	这一轮没有第 {index} 个改动文件	This turn has no file #{index}	このターンには {index} 番目の変更ファイルがありません
+diff	diff.msg.no-change-in	这一轮没有改动 {path}	This turn didn’t change {path}	このターンでは {path} に変更はありませんでした
+diff	diff.msg.no-readable-review	这一轮没有可读取的文本改动审查；命令及外部操作请查看执行记录	This turn has no text diff to review. Check the activity record for commands and external operations.	このターンには確認できるテキスト差分がありません。コマンドや外部操作は実行記録をご確認ください
+diff	diff.msg.renamed	重命名：{from} → {to}	Renamed: {from} → {to}	名前変更：{from} → {to}
+diff	diff.msg.snapshots-different-workspaces	这两个文件版本来自不同的项目文件夹，不能直接对比	These two file versions come from different project folders and can’t be compared	2 つのファイル版は別のプロジェクトフォルダーにあるため、直接比較できません
+diff	diff.msg.snapshots-unreadable	暂时读不到这两个已保存的文件版本	Couldn’t read these two saved file versions	保存した 2 つのファイル版を読み込めませんでした
+diff	diff.msg.text-unchanged	正文未改变	The text is unchanged	本文に変更はありません
+diff	diff.notice.coarse	差异太大，只能整体列出删除和新增	Too different to line up: listed as removed and added in full	差分が大きいため、削除分と追加分をまとめて表示しています
+diff	diff.notice.created	这个文件是新建的	This file is new	新規作成されたファイルです
+diff	diff.notice.identical	两侧完全相同	Both sides are the same	両側の内容は完全に一致しています
+diff	diff.notice.mismatch	两侧来自不同的工作目录	The two sides come from different project folders	両側は別のプロジェクトフォルダーに属しています
+diff	diff.notice.partial	这里只有改动的片段，不是整份文件	Only the changed parts are here, not the whole file	変更部分のみを表示しています（ファイル全体ではありません）
+diff	diff.notice.removed	这个文件被删除了	This file was deleted	このファイルは削除されました
+diff	diff.recovery.change-set	让 Coding 再跑一轮	Have Coding run another turn	Coding で新しいターンを実行してください
+diff	diff.recovery.choose-input	在「资料」里选一组要对比的内容	Choose what to compare in Materials	「資料」から比較する対象を選んでください
+diff	diff.recovery.git-change-set	回到 Git 重新选一处改动	Go back to Git and choose a change again	Git に戻って変更を選び直してください
+diff	diff.recovery.snapshots	回到文件阅读区，重新固定对比前和对比后	Go back to the file reader and pin a before and an after again	ファイルリーダーに戻り、比較前と比較後をもう一度固定してください
+diff	diff.sides.after	对比后：{path} · v{version}	After: {path} · v{version}	変更後：{path} · v{version}
+diff	diff.sides.before	对比前：{path} · v{version}	Before: {path} · v{version}	変更前：{path} · v{version}
+diff	diff.sides.pinned	{workspace} · 固定内容	{workspace} · pinned	{workspace} · 固定内容
+diff	diff.sign.delete	删除	Removed	削除
+diff	diff.sign.insert	新增	Added	追加
+diff	diff.sign.same	未改变	Unchanged	変更なし
+diff	diff.stage.open-materials	打开资料	Open materials	資料を開く
+diff	diff.stage.reading	正在读取固定内容…	Reading the pinned versions…	固定内容を読み込んでいます…
+diff	diff.stage.refresh	刷新	Refresh	更新
+diff	diff.stage.retry	。点「刷新」再试一次。	. Select Refresh to try again.	。「更新」を選んでやり直してください。
+diff	diff.waiting.change-set	Coding 准备好一轮变更后，这里会显示	When Coding has prepared changes from a turn, they show here	Coding がターンの変更を準備すると、ここに表示されます
+diff	diff.waiting.choose-input	先选一组对比内容：两个已固定的文件版本、Coding 准备的改动，或 Git 未提交改动	Choose what to compare: two pinned file versions, a Coding change, or unstaged Git changes	比較する対象を選んでください：固定した 2 つのファイル版、Coding の変更、または Git の未コミット変更
+diff	diff.waiting.choose-snapshots	请先选择两个已固定的文件版本进行对比	Choose two pinned file versions to compare	比較する固定ファイル版を 2 つ選んでください
+diff	diff.waiting.git-change-set	在 Git 里选一处改动，这里就会显示	Choose a change in Git and it shows here	Git で変更を選ぶと、ここに表示されます
+diff	diff.waiting.snapshots	先在侧栏「资料」阅读器里分别固定「对比前」和「对比后」，这里就会显示两者的差异	Pin a “Before” and “After” version in the Materials reader first to view their differences here	先にサイドバーの「資料」リーダーで「比較前」と「比較後」をそれぞれ固定すると、差分がここに表示されます
+diff	diff.cap.compare.description	逐行比较你提供的两段文本并保留原有换行符；如果差异过大超出计算预算，会返回完整删除与新增结果。只读，不修改文件也不保存记录。	Compare two provided texts line by line while preserving original line endings. If the diff exceeds the calculation budget, returns full deletions and additions. Read-only — doesn’t edit files or save artifacts.	指定された 2 つのテキストを元の改行コードを保ったまま行単位で比較します。計算上限を超える場合は全削除と全追加として返します。読み取り専用で、ファイルの変更や記録の保存は行いません。
+diff	diff.cap.compare.title	比较两段文本	Compare two texts	2 つのテキストを比較
+diff	diff.cap.state.description	读取明确指定的固定文件版本或当前已选对比组，完整保留版本号、来源和失效状态；只读，不会读取磁盘上的当前文件。	Read explicitly specified pinned versions or the currently selected comparison inputs while preserving version numbers, provenance, and staleness status. Read-only — never reads current files from disk.	明示的に指定された固定版または現在選択中の比較対象を読み取り、バージョン・出典・失効状態をそのまま保持します。読み取り専用で、ディスク上の現在のファイルは読み取りません。
+diff	diff.cap.state.title	读取固定差异	Read pinned diff	固定差分を読み取る
+diff	diff.permission.artifact-read.reason	读取用于对比的固定文件版本与变更	Read pinned file versions and change sets for side-by-side comparison	比較対象となる固定ファイル版と変更セットを読み取り専用で取得します。
+diff	diff.dependency.git.reason	Git 的工作区改动在这里逐项比较；没有 Git 时仍可比较固定版本	Git’s working-tree changes are compared here item by item; without Git, fixed versions can still be compared	Git の作業ツリーの変更をここで項目ごとに比較します。Git がなくても固定版の比較はできます
+form	form.action.delete	删除	Delete	削除
+form	form.action.new	新建问卷	New form	新規フォーム
+form	form.action.reload	重新读取	Reload	再読み込み
+form	form.agent-prompt.form-draft-questions.purpose	按你的要求为问卷拟几道题；还不清楚给谁填、要多少题或用来做什么时，先问几个选择题	Draft form questions from your request; ask a few choice questions first when the audience, number of questions, or purpose isn’t clear	ご要望に合わせてフォームの質問案を作成します。対象者・質問数・目的がはっきりしない場合は、先にいくつか選択式の質問をします
+form	form.agent-prompt.form-draft-questions.title	生成题目	Draft questions	質問を作成
+form	form.agent-prompt.form-draft-questions.used-by-1	Form 生成题目	Form question drafting	Form の質問作成
+form	form.ai.add-this	按题目加题	Add this question	この内容で質問を追加
+form	form.ai.cannot-draw	这里画不出补充问题，请把要求写得更具体后重试	These follow-up questions cannot be shown here; make the request more specific and try again	補足質問をここで表示できませんでした。要望をもう少し具体的にして再度お試しください
+form	form.ai.draft	AI 生成题目	Draft questions with AI	AI で質問を作成
+form	form.ai.no-model	还没有可用的文字模型，到「设置 › 模型」或「设置 › 服务连接」检查一下就可以继续。	No text model is available yet. Check Settings › Models or Settings › Service connections to continue.	利用できるテキストモデルがまだありません。「設定 › モデル」または「設定 › サービス連携」を確認すると続行できます。
+form	form.ai.open-settings	打开模型设置	Open model settings	モデル設定を開く
+form	form.ai.prompt-label	题目或给 AI 的说明	Question or AI instruction	質問内容または AI への指示
+form	form.ai.prompt-placeholder	例如：你最常用的工具是什么	For example: What tool do you use most?	例：普段よく使っているツールは何ですか
+form	form.artifacts.type-title	问卷	Form	フォーム
+form	form.capability-library.form-create.title	新建问卷	New form	新規フォーム
+form	form.capability-library.form-placement-copy.title	问卷	Form	フォーム
+form	form.capability-library.form-placement-move.title	问卷	Form	フォーム
+form	form.capability-library.form-questions-add.title	按题目加题	Add this question	この内容で質問を追加
+form	form.capability-library.form-questions-draft.title	AI 生成题目	Draft questions with AI	AI で質問を作成
+form	form.collect.hint	开始在这台电脑上收集答卷；不会生成外网链接	Start collecting responses on this computer; no public link is created	このパソコン上で回答の収集を始めます。外部公開リンクは作られません
+form	form.collect.off	未开始收集	Not collecting yet	未収集
+form	form.collect.on	正在这台电脑上收集	Collecting on this computer	このパソコンで収集中
+form	form.collect.restart	重新开始收集	Start collecting again	収集を再開
+form	form.collect.start	开始收集	Start collecting	収集を開始
+form	form.collect.stop	停止收集	Stop collecting	収集を停止
+form	form.collect.stopped	已停止收集	Collection stopped	収集を停止済み
+form	form.create.kind-title	问卷	Form	フォーム
+form	form.csv.source	来源	Source	回答元
+form	form.csv.submitted-at	提交时间	Submitted at	送信日時
+form	form.dataset.hint	把现有答卷做成一张可以继续编辑的数据表；之后的新答卷不会自动加入	Turn the current responses into an editable table; new responses won’t be added automatically	現在の回答から編集可能なデータテーブルを作ります。以降に届く回答は自動追加されません
+form	form.dataset.save	存成数据表	Save as dataset	データテーブルとして保存
+form	form.dialog.cancel	取消	Cancel	キャンセル
+form	form.dialog.continue	继续	Continue	続行
+form	form.dialog.delete-confirm	删除这份问卷？答卷也会一起删掉。	Delete this form? Collected responses will be removed too.	このフォームを削除しますか？集まった回答も一緒に削除されます。
+form	form.dialog.leave-confirm	离开会丢弃还没提交的填写内容，要继续吗？	Leaving discards unsubmitted answers. Continue?	このまま移動すると未送信の入力内容が失われます。続けますか？
+form	form.dialog.reload-confirm	重新读取会丢弃还没保存的修改和填写内容，要继续吗？	Reloading discards unsaved edits and answers. Continue?	再読み込みすると未保存の編集や入力内容が失われます。続けますか？
+form	form.directory.summary	建问卷，收答卷，看逐题汇总。	Create forms, collect responses, and see a summary for each question.	フォームを作成して回答を集め、質問ごとに集計を確認できます。
+form	form.editor.back	返回问卷列表	Back to form list	フォーム一覧に戻る
+form	form.empty.hint	先建一份，再加题目。开始收集后，别人可以在这台电脑上填，或用导出的填写页在自己的浏览器里填。	Create a form, then add questions. Once collecting, people can fill it in on this computer or in their own browser using the exported fill-in page.	まずフォームを作成し、質問を追加してください。収集を始めると、このパソコン上で回答してもらったり、書き出した入力ページを相手のブラウザで開いて回答してもらったりできます。
+form	form.empty.title	还没有问卷	No forms yet	フォームがまだありません
+form	form.error.conflict	问卷已在别处修改，你刚写的内容都保留着。请先复制需要留下的部分，再重新读取。	This form changed elsewhere. Your input is safe — copy what you need, then reload the form.	このフォームは別の場所で更新されました。入力した内容はそのまま残っています。必要な部分をコピーしてから再読み込みしてください。
+form	form.error.no-project	缺少项目	Missing project	プロジェクトが指定されていません
+form	form.error.request	这次没能完成问卷操作，请稍后再试	Couldn’t complete that form action. Please try again.	フォームの処理を完了できませんでした。少し待ってからもう一度お試しください。
+form	form.export.csv	答卷表格（.csv）	Responses table (.csv)	回答テーブル（.csv）
+form	form.export.csv-button	导出 CSV	Export CSV	CSV をエクスポート
+form	form.export.csv-format	{count} 份答卷 · Excel、Numbers 可以打开	one = {count} response · opens in Excel or Numbers / other = {count} responses · opens in Excel or Numbers	other = 回答 {count} 件 · Excel や Numbers で開けます
+form	form.export.csv-suffix	 · 答卷.csv	 · responses.csv	 · 回答.csv
+form	form.export.fill-file	填写页文件（发给别人填）	Fill-in page file (to send to people)	入力ページファイル（回答者に送る）
+form	form.export.fill-file-format	填写页 · 发给对方在浏览器中填写，填完生成答卷文件发回，在「结果」中导入	Fill-in page · send for someone to complete in their browser, then import the returned response file under “Results”	入力ページ · 相手のブラウザで回答してもらい、返送された回答ファイルを「結果」からインポートします
+form	form.export.fill-suffix	 · 填写页.html	 · fill-page.html	 · 入力ページ.html
+form	form.export.menu	导出	Export	エクスポート
+form	form.field.description	说明	Description	説明
+form	form.field.optional	可选	Optional	任意
+form	form.field.title	标题	Title	タイトル
+form	form.fill.done-count	这是第 {count} 份答卷。可以把电脑交给下一位。	That’s response {count}. You can hand the computer to the next person.	{count} 件目の回答を受け付けました。次の方にお渡しいただけます。
+form	form.fill.done-title	已提交，谢谢	Submitted — thank you	送信しました。ありがとうございます
+form	form.fill.exit	退出填写页	Leave fill-in page	入力ページを終了
+form	form.fill.failed	提交没能完成，请稍后再试	Couldn’t submit right now. Please try again.	送信できませんでした。少し待ってからもう一度お試しください。
+form	form.fill.kicker	在这台电脑上填写 · 回答只保存在这台电脑	Filling in on this computer · answers are saved only on this computer	このパソコンで入力中 · 回答はこのパソコン内にのみ保存されます
+form	form.fill.missing-required	还有必填题没填	A required question is still empty	未入力の必須項目があります
+form	form.fill.missing-required-title	还有必填题没填：{title}	A required question is still empty: {title}	未入力の必須項目があります：{title}
+form	form.fill.next	下一位填写	Next person	次の回答を入力
+form	form.fill.open	打开填写页	Open fill-in page	入力ページを開く
+form	form.fill.open-hint	整屏填写页，适合把电脑交给别人填	Full-screen fill-in page, for handing the computer to someone	パソコンをそのまま渡して回答してもらえる全画面の入力ページです
+form	form.fill.submit	提交	Submit	送信
+form	form.fill.title	填写页	Fill-in page	入力ページ
+form	form.fixed.again	再存一个固定版本	Save another fixed version	もう一つ固定バージョンを保存
+form	form.fixed.done-note	第 {version} 版题目 · 放在这个位置的成果里；不含答卷	Question set version {version} · kept in this location’s Artifacts; responses not included	質問セット 第 {version} 版 · この場所の成果物に保存されています（回答は含まれません）
+form	form.fixed.hint	把题目存成不会再变的一版，放进这个位置的成果里；不含答卷	Save the questions as a version that won’t change, in this location’s Artifacts; responses not included	質問セットを変更されない版としてこの場所の成果物に保存します（回答は含まれません）
+form	form.fixed.label	固定版本	Fixed version	固定バージョン
+form	form.fixed.pending-note	上次固定版本还没存完。继续保存会沿用上次的固定内容，之后的编辑可以再存一版。	The last fixed version wasn’t finished saving. Resuming uses that saved content; you can save another version of later edits.	前回の固定バージョンの保存がまだ完了していません。再開すると前回の固定内容で保存され、その後の編集は新しい版として保存できます。
+form	form.fixed.resume	继续保存上次固定版本	Finish saving the last fixed version	前回の固定バージョンの保存を完了
+form	form.fixed.save	存为固定版本	Save as fixed version	固定バージョンとして保存
+form	form.fixed.unfinished	固定版本未存完	Fixed version not finished	固定バージョンの保存が未完了です
+form	form.help.advanced	不连文字模型也能手动建问卷、收答卷；导入答卷文件时会自动跳过重复项。	You can create forms and collect responses without a text model; importing response files skips duplicates automatically.	テキストモデルを接続していなくても、手動でフォームの作成と回答の収集ができます。回答ファイルをインポートするとき、重複データは自動でスキップされます。
+form	form.help.advanced-summary	拟题与导入答卷	Drafting and imports	質問の下書きと回答のインポート
+form	form.help.example-1	新建一份问卷，加上单选、多选或填空题，再开始收集答卷	Create a form with choice and text fields, then start collecting responses	新しいフォームを作り、単一選択・複数選択・自由記述の質問を追加して回答を集める
+form	form.help.example-2	把收到的答卷导出为表格，或把题目存为固定版本留档	Export collected responses or save a fixed version to Artifacts	集まった回答を表形式でエクスポートする、または質問を固定バージョンとして保存する
+form	form.help.scope	问卷和答卷都保存在当前项目的本机数据里；只有当你点「AI 生成题目」时才会调用已连接的文字模型，费用按服务商规则计算。	Forms and responses stay on this computer in your project; AI question drafting runs only when you choose it and is billed by your text model provider.	フォームと回答はこのプロジェクトのローカルデータに保存されます。「AI で質問を作成」を選んだときだけ接続済みのテキストモデルを呼び出し、提供元の料金体系に従って課金されます。
+form	form.help.title	问卷	Forms	フォーム
+form	form.help.what	设计问卷、收集答卷并看逐题汇总，也可以让 AI 帮忙拟题，或把题目存为固定版本。	Build forms, collect responses, view per-question summaries, and optionally draft questions with AI.	フォームを作成して回答を集め、質問ごとに集計を確認できます。必要に応じて AI に質問案を作ってもらったり、固定バージョンとして残したりもできます。
+form	form.import.action	导入答卷文件…	Import response files…	回答ファイルをインポート…
+form	form.import.done	已导入 {count} 份	Imported {count}	{count} 件インポートしました
+form	form.import.failed	导入没能完成，请检查文件后再试	Couldn’t import the file. Check it and try again.	インポートできませんでした。ファイルを確認してもう一度お試しください。
+form	form.import.rejected	{count} 份没有导入	{count} not imported	{count} 件はインポートされませんでした
+form	form.import.rejected-detail	{count} 份没有导入：{items}	{count} not imported: {items}	{count} 件はインポートされませんでした：{items}
+form	form.import.rejected-item	{name}（{reason}）	{name} ({reason})	{name}（{reason}）
+form	form.import.skipped	{count} 份已导入过，跳过	{count} already imported, skipped	取り込み済みの {count} 件をスキップしました
+form	form.import.too-large	这次选的答卷文件合起来太大，没能导入。可以分几次导入，每次少选几份。	The answer files you picked are too large to import together. Import them in a few rounds, a few files at a time.	選んだ回答ファイルは合わせると大きすぎて、インポートできませんでした。何回かに分けて、少しずつインポートしてください。
+form	form.list.collecting	正在收集	Collecting	収集中
+form	form.list.failed-hint	请稍后重试	Try again in a moment	少し待ってからもう一度お試しください
+form	form.list.failed-title	列表暂时读不到	Couldn’t load the list	一覧を読み込めませんでした
+form	form.list.question-count	{count} 题	one = {count} question / other = {count} questions	other = 質問 {count} 件
+form	form.list.invalid-cursor	分页位置无效，请从第一页重新读取。	The page cursor is invalid. Start again from the first page.	ページの読み取り位置が無効です。最初のページから読み直してください。
+form	form.list.invalid-size	每页条数须为正整数。	Choose a positive whole number for the page size.	1 ページの件数には正の整数を指定してください。
+form	form.list.more	显示更多	Show more	さらに表示
+form	form.list.retry	重试	Retry	再試行
+form	form.more.aria	更多操作	More	その他の操作
+form	form.more.label	更多	More	その他
+form	form.note.collecting	正在收集答卷：可以在这台电脑上打开填写页，或导出填写页文件发给别人。不会生成外网链接。	Collecting responses: open the fill-in page on this computer, or export the fill-in page file and send it to people. No public link is created.	回答を収集しています。このパソコンで入力ページを開くか、入力ページファイルを書き出して相手に送ってください。外部公開リンクは作られません。
+form	form.note.dataset-made	{count} 份答卷做成的表 · 之后的新答卷不会自动加入	one = A table of {count} response · new responses won’t be added automatically / other = A table of {count} responses · new responses won’t be added automatically	other = 回答 {count} 件から作成したテーブル · 以降に届く回答は自動追加されません
+form	form.note.no-questions-collect	还没有题目，先加题再开始收集	No questions yet. Add some before you start collecting.	質問がまだありません。先に質問を追加してから収集を始めてください
+form	form.note.no-responses-dataset	还没有答卷，收到答卷后再存成数据表	No responses yet. Save as a dataset once responses arrive.	回答がまだありません。回答が届いてからデータテーブルとして保存してください
+form	form.note.stopped	已停止收集。已有答卷都保留着；填写页不再接受提交，导入答卷文件仍然可以。	Collection stopped. Existing responses are kept; the fill-in page no longer accepts submissions, but you can still import response files.	収集を停止しました。これまでの回答はそのまま残っています。入力ページからの送信は受け付けませんが、回答ファイルのインポートは引き続き行えます。
+form	form.option.add	加选项	Add option	選択肢を追加
+form	form.option.remove	删选项	Remove option	選択肢を削除
+form	form.option.word	选项	Option	選択肢
+form	form.page.title	问卷	Form	フォーム
+form	form.preview.empty	还没有题目，先回到编辑页加一题。	No questions yet. Go back to Edit and add one.	質問がまだありません。編集画面に戻って質問を追加してください。
+form	form.preview.questions-changed	问卷的题目刚在别处改过，这份答案没有提交，你填的内容都还在。重新读取问卷，看过现在的题目再提交。	The questions changed elsewhere, so this answer wasn’t submitted. What you entered is still here — reload the form, check the current questions, then submit.	質問がほかの場所で変更されたため、この回答は送信されていません。入力した内容はそのまま残っています。フォームを再読み込みして、今の質問を確認してから送信してください。
+form	form.project-deletion.data	Forms 问卷及收到的全部回答	Forms and every answer they received	Forms のフォームと集まったすべての回答
+form	form.question.add	加一题	Add question	質問を追加
+form	form.question.add-type	加一题的类型	Type of question to add	追加する質問の種類
+form	form.question.copy-of	另一处的修改	Changed elsewhere	別の場所での変更
+form	form.question.down	下移	Move down	下へ移動
+form	form.question.remove	删题	Remove question	質問を削除
+form	form.question.required	必填	Required	必須
+form	form.question.title-placeholder	题目	Question	質問
+form	form.question.title-required	{title}（必填）	{title} (required)	{title}（必須）
+form	form.question.up	上移	Move up	上へ移動
+form	form.result.answered	{count} 人回答	{count} answered	{count} 件回答
+form	form.result.average	平均 {score} / 5	average {score} / 5	平均 {score} / 5
+form	form.result.count	{count} 份答卷	one = {count} response / other = {count} responses	other = 回答 {count} 件
+form	form.result.dated-response	答卷 {number} · {date}	Response {number} · {date}	回答 {number} · {date}
+form	form.result.each	逐份答卷	Individual responses	個別の回答
+form	form.result.loading	载入中…	Loading…	読み込み中…
+form	form.result.none	还没有答卷	No responses yet	回答がまだありません
+form	form.result.numbered-response	答卷 {number}	Response {number}	回答 {number}
+form	form.result.response-word	答卷	Response	回答
+form	form.result.score	{score} 分	one = {score} point / other = {score} points	other = {score} 点
+form	form.result.submitted	已提交	Submitted	送信済み
+form	form.result.untitled-question	未命名题目	Untitled question	無題の質問
+form	form.save.busy	处理中	In progress	処理中
+form	form.save.failed	保存失败	Save failed	保存できませんでした
+form	form.save.saved	已保存	Saved	保存済み
+form	form.save.saving	保存中	Saving	保存中
+form	form.save.unsaved	未保存	Unsaved	未保存
+form	form.source.agent	助理提交	Submitted by an assistant	アシスタントからの送信
+form	form.source.file	答卷文件	Response files	回答ファイル
+form	form.source.fill	本机填写页	Fill-in page on this computer	このパソコンの入力ページ
+form	form.source.mcp	外部工具提交	Submitted by an external tool	外部ツールからの送信
+form	form.source.plugin	插件提交	Submitted by a plugin	プラグインからの送信
+form	form.source.workflow	工作流提交	Submitted by a workflow	ワークフローからの送信
+form	form.tab.edit	编辑	Edit	編集
+form	form.tab.result	结果	Results	結果
+form	form.try.hint	自己先填一遍；提交的会计入结果并标为试填	Try it yourself first; your submission counts in the results, marked as a test	自分で試しに入力できます。送信した回答はテスト入力として結果に含まれます
+form	form.try.label	试填	Test fill	テスト入力
+form	form.type.date	日期	Date	日付
+form	form.type.dropdown	下拉	Dropdown	ドロップダウン
+form	form.type.multi	多选	Multiple choice	複数選択
+form	form.type.rating	评分	Rating	評価
+form	form.type.single	单选	Single choice	単一選択
+form	form.type.text	填空	Text	自由記述
+form	form.cap.answers-import.description	导入别人通过填写页导出的答卷文件；同一份只计入一次，不属于这份问卷或无效的文件会列出原因且不写入，来源一律记为文件导入。草稿或停止收集时仅允许你在这台电脑上手动导入，助理、工作流、插件和 MCP 的导入会被整次拒绝。	Import response files from exported fill-in pages, skipping duplicates and invalid files with reasons and marking them as file imports. While in draft or stopped, only your local manual import is allowed; assistant, workflow, plugin, and MCP imports are rejected.	入力ページから返送された回答ファイルを取り込みます。同じファイルは 1 回だけ集計し、別のフォームや無効なファイルは理由を示して書き込みません。取り込み元は一律ファイルとして記録されます。下書き・停止中は本人の手動取り込みのみ可能で、アシスタント・ワークフロー・プラグイン・MCP からは全体が拒否されます。
+form	form.cap.answers-import.title	导入答卷文件	Import response files	回答ファイルをインポート
+form	form.cap.artifacts-compare.description	检查成果库里的固定版本与当前问卷内容是否一致；不修改内容。	Check whether a saved version in Artifacts matches the current form. Read-only.	成果物ライブラリの固定バージョンと現在のフォームの内容が一致するかどうかを確認します。データは変更しません。
+form	form.cap.artifacts-compare.title	比较固定版本与当前问卷	Compare saved and current form	固定版と現在のフォームを比較
+form	form.cap.artifacts-continue.description	以成果库里的固定版本为基础新建一份问卷继续编辑，原有的固定版本保持不变。	Create a new editable form from a saved version in Artifacts. The saved version stays unchanged.	成果物ライブラリの固定バージョンをもとに新しいフォームを作成して編集を続けます。元の固定バージョンはそのまま残ります。
+form	form.cap.artifacts-continue.title	从固定版本新建问卷	New form from saved version	固定版からフォームを新規作成
+form	form.cap.artifacts-pin.description	把问卷当前内容存为成果库里的固定版本；原问卷之后仍可继续编辑，已固定的版本不会改变。	Save the current form as a new fixed version in Artifacts. You can keep editing the original, and the saved version won’t change.	フォームの現在の内容を成果物ライブラリに固定バージョンとして保存します。元のフォームは引き続き編集でき、固定バージョンは変わりません。
+form	form.cap.artifacts-pin.title	固定问卷当前版本	Pin current form version	フォームの現在版を固定
+form	form.cap.artifacts-preview.description	把固定版本的问卷转成可读文件，供成果库、侧栏预览或作为工作流起点；不修改内容。	Turn a saved version of a form into a readable preview for Artifacts, the sidebar, or starting a workflow. Read-only.	固定バージョンのフォームを読みやすい形式に変換し、成果物ライブラリやサイドバーのプレビュー、ワークフローの起点として使います。データは変更しません。
+form	form.cap.artifacts-preview.title	预览问卷	Preview form	フォームをプレビュー
+form	form.cap.close.description	停止收集新答卷：本机填写页及助理、工作流、插件和 MCP 的提交与导入都会停止（你在本机的试填和手动导入除外），已有答卷会保留，之后可随时重新开始收集。	Stop accepting new responses from the local fill-in page, assistant, workflows, plugins, and MCP (except your own local test fills and manual imports). Existing responses are kept, and you can start collecting again anytime.	新しい回答の受付を停止します。入力ページやアシスタント・ワークフロー・プラグイン・MCP からの送信・取り込みは止まりますが（本人の試入力と手動取り込みを除く）、既存の回答は残り、後から収集を再開できます。
+form	form.cap.close.title	停止收集答卷	Stop collecting responses	回答の収集を停止
+form	form.cap.content-create.description	为工作流新建一份空白问卷，用来承接后续步骤的内容。	Create a blank form to receive content from later workflow steps.	ワークフローの後のステップで内容を受け取るための空白フォームを作成します。
+form	form.cap.content-create.title	新建空白传递问卷	Create blank handoff form	引き継ぎ用の空白フォームを作成
+form	form.cap.content-list.description	列出工作流中可供选择并传递的问卷；不修改内容。	List forms available to select and pass along in a workflow. Read-only.	ワークフローで選択して引き継げるフォームを一覧取得します。データは変更しません。
+form	form.cap.content-list.title	列出可传递的问卷	List handoff forms	引き継ぎ可能なフォーム一覧
+form	form.cap.content-read.description	读取工作流中选定问卷的内容，用于传递给下一步；不修改内容。	Read the content of a selected form to pass to the next workflow step. Read-only.	ワークフローで選んだフォームの内容を読み取り、次のステップへ引き継ぎます。データは変更しません。
+form	form.cap.content-read.title	读取传递的问卷	Read handoff form	引き継ぎフォームを読み取る
+form	form.cap.content-receive.description	把工作流上一步传来的内容写入指定问卷。	Write content handed off from an earlier workflow step into a form.	ワークフローの前のステップから渡された内容をフォームに書き込みます。
+form	form.cap.content-receive.title	接收并写入问卷	Receive form content	フォーム内容を受け取る
+form	form.cap.create.description	在当前项目新建一份草稿问卷，不会立即固定为成果；要添加题目，请使用「编辑问卷」。	Create a new draft form in the current project without saving it as an Artifact. Use “Edit form” to add questions.	現在のプロジェクトに下書きフォームを作成します。この時点では成果物として固定されません。質問を追加するには「フォームを編集」を使います。
+form	form.cap.create.title	新建问卷	Create form	フォームを新規作成
+form	form.cap.delete.description	永久删除这份问卷以及已收集的全部答卷，删除后无法撤销；如果有没完成的成果保存，需要先完成恢复。	Permanently delete a form along with all its collected responses. This can’t be undone, and any unfinished Artifact save must be resolved first.	フォームと収集済みの回答をすべて完全に削除します。この操作は取り消せず、未完了の成果物保存がある場合は先に復旧が必要です。
+form	form.cap.delete.title	删除问卷	Delete form	フォームを削除
+form	form.cap.fillpage.description	生成一个可离线使用的独立网页填写文件，发给别人在浏览器里填写后导出答卷文件发回；页面不会向网络上传任何内容。	Generate a standalone offline HTML fill-in page to send to others so they can fill it out in a browser and send back a response file. Nothing is uploaded online.	オフラインで使える独立した HTML 入力ページを作成します。相手のブラウザで入力して回答ファイルを返送してもらえ、内容はどこにも送信されません。
+form	form.cap.fillpage.title	导出填写页文件	Export fill-in page	入力ページをエクスポート
+form	form.cap.get.description	读取问卷的题目、选项、收集状态、当前版本号及成果状态；不修改内容。	Read a form’s questions, options, collection status, current version, and Artifact status. Read-only.	フォームの質問・選択肢・収集状態・現在のバージョン番号・成果物の状態を読み取ります。データは変更しません。
+form	form.cap.get.title	读取问卷	Read form	フォームを読み取る
+form	form.cap.list.description	按页读取问卷目录，并查看当前能否用 AI 生成题目。可用 page_size 指定条数，将 next_cursor 作为下一次的 cursor。	Read a page of forms and check whether AI question drafting is available. Set page_size to choose the page length and pass next_cursor as cursor to continue.	フォームをページ単位で取得し、AI による質問作成が使えるか確認します。page_size で件数を指定し、続きは next_cursor を cursor に渡して取得します。
+form	form.cap.list.title	问卷列表	List forms	フォーム一覧
+form	form.cap.placement-export.title	读出要搬的问卷	Read a form to carry	移すフォームを読み出す
+form	form.cap.placement-export.description	读出一份问卷，好带到另一个位置（个人空间或项目）。	Reads one form so it can be carried to another place (the personal space or a project).	フォームを1件読み出し、別の場所（個人スペースまたはプロジェクト）へ持っていけるようにします。
+form	form.cap.placement-put.title	放入搬来的问卷	Place a carried form	運ばれたフォームを置く
+form	form.cap.placement-put.description	把从另一个位置带来的问卷放进这里：移动时还是原来那一份，复制时成为新的一份。	Places a form brought from another place here: a move keeps it the same one, a copy makes a new one.	別の場所から持ってきたフォームをここに置きます。移動では同じもののまま、コピーでは新しい1件になります。
+form	form.cap.placement-remove.title	移走已搬走的问卷	Remove a moved form	移したフォームを取り除く
+form	form.cap.placement-remove.description	问卷搬到别处以后，从这里移走；只在它还是被带走时的那一版时才移走。	Removes a form from here after it moved elsewhere, only while it is still the version that was carried.	フォームが別の場所へ移ったあと、ここから取り除きます。運んだときの版のままの場合だけ取り除きます。
+form	form.cap.promote.description	把当前问卷结构保存为成果库里的固定版本，不会包含已收集的答卷，原问卷仍可继续编辑。	Save the current form design as a fixed version in Artifacts without including responses. You can keep editing the form.	現在のフォーム構成を成果物ライブラリに固定バージョンとして保存します。回答データは含まれず、元のフォームは引き続き編集できます。
+form	form.cap.promote.title	问卷存为成果	Save form to Artifacts	フォームを成果物として保存
+form	form.cap.publish.description	开始在这台电脑上收集答卷：可在本机填写页提交，也可导出填写页文件发给别人填写后再导回。只有收集状态下才接受助理、工作流、插件和 MCP 的提交与导入；不会生成外网链接，也不会固定为成果。	Start collecting responses on this computer through the local fill-in page or exported fill-in page files. Assistant, workflow, plugin, and MCP submissions or imports are only accepted while collecting. No public link or Artifact is created.	このパソコンで回答の収集を始めます。入力ページからの送信や、書き出した入力ページファイル経由の回収ができます。アシスタント・ワークフロー・プラグイン・MCP からの送信や取り込みも収集中のみ受け付けます。外部公開リンクや成果物は作成しません。
+form	form.cap.publish.title	开始收集答卷	Start collecting responses	回答の収集を開始
+form	form.cap.questions-add.description	按你输入的文字直接追加一道填空题；全程在本地完成，不调用 AI 模型。	Append a short-answer question using the text you provide. Handled locally without calling an AI model.	入力した文章をそのまま自由記述の質問として追加します。ローカルで処理し、AI モデルは呼び出しません。
+form	form.cap.questions-add.title	手动添加题目	Add question	質問を追加
+form	form.cap.questions-draft.description	按你的要求由 AI 拟出几道题并追加到问卷；信息不够时会先提出几个选择题请你确认，补充后再继续生成。会调用已配置的文字模型，调用失败或问卷已变动时不会写入。	Ask the configured text model to draft and append questions based on your request. If more detail is needed, it asks a few multiple-choice questions first before generating. Nothing is saved if the call fails or the form changes.	要望に合わせて設定済みのテキストモデルが質問案を作り、フォームに追加します。情報が足りないときは先に選択式の確認質問を返します。呼び出しに失敗した場合やフォームが変更された場合は書き込みません。
+form	form.cap.questions-draft.title	AI 生成题目	Draft questions with AI	AI で質問を作成
+form	form.cap.results-csv.description	把全部答卷按题目整理为 CSV 表格文件（包含提交时间与来源），可直接用 Excel 或 Numbers 打开；不修改内容。	Export all collected responses into a CSV spreadsheet with submission time and source, ready to open in Excel or Numbers. Read-only.	すべての回答を質問ごとの列にまとめた CSV ファイル（送信日時と回答元付き）として書き出します。Excel や Numbers でそのまま開け、データは変更しません。
+form	form.cap.results-csv.title	导出答卷表格	Export responses as CSV	回答を CSV でエクスポート
+form	form.cap.results.description	按页读取答卷及提交时保存的题目，保留原始记录。每页附答卷总数，首页另附整份问卷的逐题统计。可用 page_size 指定条数，将 next_cursor 作为下一次的 cursor。	Read a page of responses with their recorded question snapshots. Each page includes the total response count. The first also includes per-question statistics across all responses. Set page_size to choose the page length and pass next_cursor as cursor to continue.	回答と送信時に保存された質問をページ単位で取得します。各ページに回答総数、最初のページには全回答に基づく質問別の集計も含まれます。page_size で件数を指定し、続きは next_cursor を cursor に渡して取得します。
+form	form.cap.results.title	查看答卷	Read responses	回答を読み取る
+form	form.cap.search-entries.description	分页列出全部可搜索的问卷条目，供系统建立和更新搜索索引；不修改内容。	List searchable forms in batches so search can build and update its index. Read-only.	検索対象のフォームをページ単位で一覧取得し、検索インデックスの作成や更新に使います。データは変更しません。
+form	form.cap.search-entries.title	列出可搜索的问卷	List searchable forms	検索対象のフォーム一覧
+form	form.cap.subject-read.description	读取问卷的当前内容、版本号与关联项，供引用时核对真实内容；不修改内容。	Read a form’s current content, version, and linked items for explicit reference. Read-only.	フォームの現在の内容・バージョン番号・関連項目を読み取り、参照時の確認に使います。データは変更しません。
+form	form.cap.subject-read.title	读取问卷内容与关联	Read form details and links	フォームの内容と関連を読み取る
+form	form.cap.submit.description	按问卷此刻的题目提交答卷（填写期间题目措辞改过的，答案按新措辞存；对应的题已删掉、选项已不在或题型已变而对不上时拒绝且不写入），系统会按实际入口如实记录来源，重复提交同一请求不会重复写入。仅收集状态下接受正式填写及助理、工作流、插件和 MCP 提交；草稿或停止收集后仅允许你在这台电脑上试填，其余提交一律拒绝且不写入。	Submit answers against the form’s current questions (a reworded question keeps the answer; answers that no longer fit, like a removed question or a choice no longer offered, are refused and nothing is written), recording the real source and avoiding duplicates on retry. Fill pages, the assistant, workflows, plugins, and MCP submit only while collecting; otherwise only your local test fill.	送信時点の質問に沿って回答を送信します（入力中に質問の文言が変わった場合は新しい文言で保存されます。質問の削除・選択肢の変更・質問タイプの変更で回答が合わなくなった場合は拒否され、何も書き込まれません）。送信元は実際の経路どおりに記録され、同じリクエストを再送しても重複しません。通常の入力やアシスタント・ワークフロー・プラグイン・MCP からの送信は収集中のみ受け付け、下書きや停止中は本人の試入力以外はすべて拒否されます。
+form	form.cap.submit.title	提交答卷	Submit response	回答を送信
+form	form.cap.update.description	更新问卷的标题、说明或题目列表。带上读到的版本时，别处之后加的、改的题目会留下，同一道题两边都改了就两份都留；只带版本不带改过的题目时，不同之处都算这次改的。	Update a form’s title, details, or question list. With the version you read, questions added or changed elsewhere since are kept, and a question changed on both sides is kept twice; with the version but no list of edited questions, every difference counts as your change.	フォームのタイトル・説明・質問一覧を更新します。読み取り時のバージョンを付けると、その後ほかで追加・変更された質問は残り、両方で変更された質問は両方残ります。バージョンだけで変更した質問の一覧がないときは、違いはすべて今回の変更として扱います。
+form	form.cap.update.title	编辑问卷	Edit form	フォームを編集
+form	form.permission.artifact-read.reason	读取已固定的问卷版本，用于版本编号或恢复未完成的保存	Read saved form versions for numbering or recovering an unfinished save	保存済みの固定フォームを読み取り、番号付けや未完了の保存の復旧に使います
+form	form.permission.artifact-write.reason	把问卷保存为成果库里的固定版本	Save forms as fixed versions in Artifacts	フォームを成果物ライブラリに固定バージョンとして保存します
+form	form.permission.form-read.reason	查看当前项目的问卷、题目设置与已收集的答卷	Read forms, questions, and collected responses in the current project	現在のプロジェクトのフォーム・質問設定・収集済みの回答を読み取ります
+form	form.permission.form-submit.reason	向当前项目的问卷提交答卷或导入答卷文件	Submit responses or import response files into forms in the current project	現在のプロジェクトのフォームに回答を送信、または回答ファイルをインポートします
+form	form.permission.form-write.reason	新建、编辑、删除问卷，以及开始或停止收集答卷	Create, edit, or delete forms, and start or stop collecting responses	フォームの作成・編集・削除や、回答収集の開始・停止を行います
+form	form.permission.model-invoke.reason	在你明确触发 AI 生成题目时调用已配置的文字模型	Call your configured text model when you explicitly ask AI to draft form questions	AI による質問作成を明示的に実行したとき、設定済みのテキストモデルを呼び出します
+form	form.permission.storage-private.reason	在这台电脑上保存当前项目的问卷与答卷	Store the current project’s forms and collected responses on this computer	現在のプロジェクトのフォームと回答をこのパソコンに保存します
+form	form.fillpage.untitled	（未命名题目）	(Untitled question)	（無題の質問）
+form	form.fillpage.required	（必填）	(Required)	（必須）
+form	form.fillpage.missing	还有必填题没填：	A required question is still empty: 	必須の質問が未入力です：
+form	form.fillpage.file	 · 答卷 · 	 · answers · 	 · 回答 · 
+form	form.fillpage.go	生成答卷文件	Save my answers	回答ファイルを保存
+form	form.fillpage.hint	填完后会保存一个答卷文件（.json）。把它发回给发起人即可；这个页面不会上传任何内容。	When you finish, an answer file (.json) is saved. Send it back to whoever asked; this page uploads nothing.	入力が終わると回答ファイル（.json）が保存されます。依頼元へお送りください。このページから内容はアップロードされません。
+form	form.fillpage.ok-title	答卷文件已保存	Answer file saved	回答ファイルを保存しました
+form	form.fillpage.ok-text	请把刚下载的文件发回给发起人。需要改的话，可以重新填写再生成一份；发起人导入时同一份只算一次。	Send the file you just downloaded back to whoever asked. To change an answer, fill it in again and save another; each file counts once when it is imported.	ダウンロードしたファイルを依頼元へお送りください。修正したい場合は入力し直して再保存できます。取り込み時は 1 ファイルにつき 1 回カウントされます。
+form	form.fillpage.again	重新填写	Fill in again	もう一度入力する
+form	form.fillpage.foot	Molis Work 问卷 · 在你的浏览器里填写，不需要账号	Molis Work form · filled in your browser, no account needed	Molis Work フォーム · ブラウザ上で入力でき、アカウントは不要です
+git	git.cap.writers-removed.title	读取已移除工作树	Read removed worktrees	削除済み作業ツリーを読む
+git	git.cap.writers-removed.description	读取调用方已成功移除的工作树回执	Read successful removal receipts for this caller	この呼び出し元の削除成功記録を読む
+git	git.action.stage	暂存	Stage	ステージ
+git	git.action.unstage	取消暂存	Unstage	ステージ解除
+git	git.branch.checkout	建好后切换过去	Switch to it once created	作成後に切り替える
+git	git.branch.create	新建…	Create…	作成…
+git	git.branch.detached	分离的 HEAD {commit}	Detached HEAD {commit}	切り離された HEAD {commit}
+git	git.branch.merge	合并…	Merge…	マージ…
+git	git.branch.merge-into	合并到当前分支	Merge into this branch	現在のブランチへマージ
+git	git.branch.merge-label	合并进来的分支	The branch to merge in	マージするブランチ
+git	git.branch.need-name	请写新分支的名字。	Name the new branch.	新しいブランチ名を入力してください。
+git	git.branch.new	新建分支	New branch	新規ブランチ
+git	git.branch.new-example	例如 feature/checkin-count	e.g. feature/checkin-count	例：feature/checkin-count
+git	git.branch.switch	切换…	Switch…	切り替え…
+git	git.branch.switch-label	切换到已有分支	Switch to an existing branch	既存のブランチに切り替え
+git	git.branch.switch-to	切换到	Switch to	切り替え先
+git	git.branch.toggle	分支…	Branches…	ブランチ…
+git	git.commit.draft	按暂存内容生成	Draft from what’s staged	ステージ内容から作成
+git	git.commit.handed	已放入 Coding 这一轮的提交说明，确认或修改后再提交。	The commit message from this Coding turn is in. Check or edit it, then commit.	この Coding ターンのコミットメッセージが入りました。内容を確認・編集してからコミットしてください。
+git	git.commit.label	提交说明	Commit message	コミットメッセージ
+git	git.commit.merge	完成合并提交…	Finish the merge commit…	マージコミットを完了…
+git	git.commit.message	提交信息	Commit message	コミットメッセージ
+git	git.commit.need-message	请写提交说明，或按暂存内容生成一份再修改。	Write a commit message, or draft one from what’s staged and edit it.	コミットメッセージを入力するか、ステージ内容から下書きを作って編集してください。
+git	git.commit.nothing	没有已暂存的文件	No staged files	ステージ済みのファイルはありません
+git	git.commit.placeholder	提交说明（第一行是标题）	Commit message (the first line is the title)	コミットメッセージ（1 行目がタイトルになります）
+git	git.commit.plain	提交	Commit	コミット
+git	git.commit.staged	提交 {count} 个已暂存文件…	one = Commit {count} staged file… / other = Commit {count} staged files…	other = ステージ済みの {count} 件をコミット…
+git	git.commit.use-suggestion	采用建议说明	Use suggested message	提案を採用
+git	git.commit.workspace-unavailable	原项目目录已不可用。	The original project folder is no longer available.	元のプロジェクトフォルダーは利用できなくなっています。
+git	git.conflict.abort	放弃合并…	Abandon the merge…	マージを中止…
+git	git.conflict.all-resolved	冲突都已解决。写好提交说明后提交，即可完成合并。	All conflicts are resolved. Write a commit message and commit to finish the merge.	競合はすべて解消されました。コミットメッセージを書いてコミットするとマージが完了します。
+git	git.conflict.at	第 {index} 处（第 {line} 行）	Conflict {index} (line {line})	{index} 件目（{line} 行目）
+git	git.conflict.both	两边都保留	Keep both	両方残す
+git	git.conflict.changed	文件在编辑后发生了变化。请核对当前文件，再选择保留编辑或载入当前内容。	The file changed since these edits began. Review the current file before keeping your edits or loading it.	編集開始後にファイルが変更されました。現在のファイルを確認してから、編集を残すか最新の内容を読み込むか選んでください。
+git	git.conflict.count	有 {count} 个冲突文件；解决并暂存后才能提交。	one = {count} file has conflicts. Resolve and stage them before committing. / other = {count} files have conflicts. Resolve and stage them before committing.	other = {count} 件のファイルに競合があります。解消してステージするとコミットできます。
+git	git.conflict.current-file	当前文件	Current file	現在のファイル
+git	git.conflict.file	{path} · {count} 处冲突 · 当前一方「{ours}」，合并进来的一方「{theirs}」	one = {path} · {count} conflict · current side “{ours}”, incoming side “{theirs}” / other = {path} · {count} conflicts · current side “{ours}”, incoming side “{theirs}”	other = {path} · 競合 {count} 件 · 現在の変更「{ours}」、取り込む変更「{theirs}」
+git	git.conflict.keep-edit	保留我的编辑	Keep my edits	自分の編集を残す
+git	git.conflict.marks-gone	冲突标记都已去掉，可以标记为已解决。	The conflict markers are gone; you can mark it resolved.	競合マーカーはすべて取り除かれました。解決済みにできます。
+git	git.conflict.marks-left	还有冲突标记（‹‹‹‹‹‹‹ / ======= / ›››››››）：选好内容并删掉标记后才能标记为已解决。	Conflict markers remain (‹‹‹‹‹‹‹ / ======= / ›››››››). Choose the content and remove them before marking it resolved.	競合マーカー（‹‹‹‹‹‹‹ / ======= / ›››››››）が残っています。内容を選んでマーカーを削除すると解決済みにできます。
+git	git.conflict.merging	合并进行中：{count} 个文件有冲突。逐个解决后，用上面的提交完成合并；也可以放弃这次合并。	one = Merging: {count} file has conflicts. Resolve each, then finish the merge with the commit above, or abandon the merge. / other = Merging: {count} files have conflicts. Resolve each, then finish the merge with the commit above, or abandon the merge.	other = マージ進行中：{count} 件のファイルに競合があります。1 つずつ解消して上からコミットするか、マージを中止してください。
+git	git.conflict.ours	当前	current	現在
+git	git.conflict.reading	正在读取 {path}…	Reading {path}…	{path} を読み込んでいます…
+git	git.conflict.region	合并冲突	Merge conflicts	マージ競合
+git	git.conflict.resolve	标记为已解决…	Mark as resolved…	解決済みにする…
+git	git.conflict.resolve-file	解决 {path}…	Resolve {path}…	{path} を解決…
+git	git.conflict.text-label	冲突文件内容，可直接编辑	The conflicted file; you can edit it	競合ファイルの内容（直接編集できます）
+git	git.conflict.theirs	合并进来的	incoming	取り込み側
+git	git.conflict.unreadable	读不到这个冲突文件	Couldn’t read this conflicted file	この競合ファイルを読み込めませんでした
+git	git.conflict.use	用「{side}」	Use {side}	「{side}」を採用
+git	git.conflict.use-disk	载入当前文件	Load current file	現在のファイルを読み込む
+git	git.decision.details	请查看审查区的详细结果	See the review for details	詳細は確認欄をご覧ください
+git	git.decision.failed	已批准，但执行没有完成：{reason}	Approved, but it didn’t finish: {reason}	承認されましたが、完了できませんでした：{reason}
+git	git.decision.no-receipt	暂时不确定刚才的操作是否已完成：{reason}。请先查看下方操作记录核对现状，不要直接重试。	Couldn’t confirm whether this operation finished: {reason}. Check the operation log below before retrying.	直前の操作が完了したか確認できませんでした：{reason}。すぐ再試行せず、下の操作記録で現在の状態を確認してください。
+git	git.decision.pending	决定已记录，执行结果还在确认中，请查看下方操作记录。	The decision is recorded; the result isn’t confirmed yet. See the operation record below.	決定は記録されましたが、実行結果は確認中です。下の操作記録をご覧ください。
+git	git.decision.reconciled	已核对原操作未发生，已解除阻塞；原操作不会重试。	Checked that the original operation didn’t happen and unblocked it; it won’t be retried.	元の操作が実行されていないことを確認し、ブロックを解除しました。元の操作は再実行されません。
+git	git.decision.rejected	已拒绝，本次没有更新暂存区。	Rejected. The index wasn’t changed.	却下されました。ステージング領域は変更されていません。
+git	git.decision.reopen	需要再次操作时，请从左侧重新打开当前差异。	To act again, reopen the difference from the left.	もう一度操作するには、左の一覧から差分を開き直してください。
+git	git.decision.settled	所审查的暂存区操作已完成，工作区文件未改写。	The reviewed index change is done; working files weren’t rewritten.	確認済みのステージ操作が完了しました。作業ツリーのファイルは書き換えていません。
+git	git.decision.uncertain	执行结果待核对：{reason}	The result needs checking: {reason}	実行結果の確認が必要です：{reason}
+git	git.diff.as-read	读取时的固定差异 · v{version}；磁盘或暂存区后续变化不会改写本次预览。	The difference as read · v{version}. Later changes on disk or in the index don’t rewrite this preview.	読み込み時点の固定差分 · v{version}。ディスクやステージ上のその後の変更では書き換わりません。
+git	git.diff.back	返回执行结果	Back to results	実行結果に戻る
+git	git.diff.kind	固定差异	Pinned difference	固定差分
+git	git.diff.label	Git 固定差异	Git pinned difference	Git 固定差分
+git	git.diff.reading	正在读取差异…	Reading the difference…	差分を読み込んでいます…
+git	git.diff.renamed-from	原路径 {path}	was {path}	元のパス：{path}
+git	git.diff.stage	暂存这一版…	Stage this version…	この版をステージ…
+git	git.diff.staged-scope	已暂存 · HEAD → 暂存区	Staged · HEAD → index	ステージ済み · HEAD → ステージング領域
+git	git.diff.title	Git 差异	Git difference	Git 差分
+git	git.diff.unstage	取消暂存…	Unstage…	ステージ解除…
+git	git.diff.unstaged-scope	未暂存 · 暂存区 → 工作区	Not staged · index → working tree	未ステージ · ステージング領域 → 作業ツリー
+git	git.dir.refresh	刷新	Refresh	更新
+git	git.dir.reopen	上次查看的固定差异	The pinned difference you last viewed	前回開いた固定差分
+git	git.dir.source-control	提交与分支	Commits and branches	コミットとブランチ
+git	git.dir.title	Git 改动	Git changes	Git の変更
+git	git.directory.summary	查看项目仓库的版本与变更。	Inspect repository commits, branches, and changes.	プロジェクトリポジトリのブランチや変更を確認できます。
+git	git.draft.failed	编辑没能保存，请先留在这个页面再试一次：{reason}	Couldn’t save your edits. Keep this page open and try again: {reason}	編集を保存できませんでした。このページを開いたままもう一度お試しください：{reason}
+git	git.draft.not-ready	请等待已保存的编辑读取完成。	Wait for the saved edits to finish loading.	保存済みの編集の読み込みが終わるまでお待ちください。
+git	git.draft.saving	正在保存编辑…	Saving edits…	編集を保存しています…
+git	git.error.workspace-unreadable	暂时读不到这个项目目录	Couldn’t read the project folder	プロジェクトフォルダーを読み込めませんでした
+git	git.group.conflicts	冲突	Conflicts	競合
+git	git.group.row-label	{group}：{name}	{group}: {name}	{group}：{name}
+git	git.group.staged	已暂存	Staged	ステージ済み
+git	git.group.truncated	改动太多，只列出了一部分	Too many changes: only some are listed	変更が多いため、一部のみ表示しています
+git	git.group.unstaged	未暂存	Not staged	未ステージ
+git	git.help.advanced	本地仓库还没有配置远端时，暂存和本地提交照常可用；采用 AI 提交说明建议不会覆盖你手写的文字，除非你明确点采用。	Staging and local commits work even without a remote; suggested commit messages never overwrite your typed draft unless you choose to use them.	リモートが未設定のローカルリポジトリでも、ステージやローカルコミットはそのまま使えます。AI のコミットメッセージ提案は、明示的に採用しない限り入力内容を上書きしません。
+git	git.help.advanced-summary	无远端仓库与提交说明建议	Local-only repos and commit suggestions	ローカル専用リポジトリとコミット提案
+git	git.help.example-1	核对本次改动文件，选好要暂存的内容后写说明提交	Review modified files, stage what belongs together, and write a commit message	変更ファイルを確認し、まとめる内容を選んでメッセージ付きでコミットする
+git	git.help.example-2	查看最近提交历史，并在确认后推送到已配置的远端仓库	Check recent commits and push to a configured remote after confirming	最近のコミット履歴を確認し、承認のうえ設定済みリモートへプッシュする
+git	git.help.scope	只操作「空间配置 › 文件夹」里关联的仓库；推送远端和创建合并请求属于外发操作，执行前都会清晰展示目标仓库并由你确认。	Operates only on repositories linked under Space settings › Folders. Pushing or opening a pull request leaves your computer and asks for your confirmation first.	「スペース設定 › フォルダー」に関連付けたリポジトリのみを対象にします。プッシュや PR 作成は外部送信を伴うため、実行前に対象リポジトリを示して確認を求めます。
+git	git.help.title	Git	Git	Git
+git	git.help.what	查看当前项目目录的分支、变动文件与提交历史，按需暂存、提交或准备远端推送与合并请求。	Inspect branches, changed files, and commit history for the project’s linked folder, and stage, commit, or push changes.	プロジェクトフォルダーのブランチ、変更ファイル、コミット履歴を確認し、ステージ・コミット・プッシュや PR 作成を行えます。
+git	git.history.older	查看更早的记录	Show older records	以前の記録を表示
+git	git.history.scope	当前仓库的操作审查与执行结果	Operation reviews and results for this repository	このリポジトリの操作確認と実行結果
+git	git.history.title	Git 操作记录	Git operation record	Git 操作記録
+git	git.host.bad-branch-name	「{name}」不是有效的分支名	“{name}” isn’t a valid branch name	「{name}」は有効なブランチ名ではありません
+git	git.host.branch-exists	分支「{name}」已经存在	The branch “{name}” already exists	ブランチ「{name}」はすでに存在します
+git	git.host.conflict-write-unconfirmed	冲突正文已开始写入，但暂时不确定是否完成；请核对文件与暂存区：{reason}	Writing the conflicted text started, but its result isn’t confirmed. Check the file and the index: {reason}	競合内容の書き込みは開始されましたが、完了を確認できませんでした。ファイルとステージを確認してください：{reason}
+git	git.host.conflicts	有 {count} 个文件冲突：{files}。在 Git 面板逐个解决并提交，或放弃这次合并。	one = {count} file has conflicts: {files}. Resolve them one by one in the Git panel and commit, or abandon the merge. / other = {count} files have conflicts: {files}. Resolve them one by one in the Git panel and commit, or abandon the merge.	other = {count} 件のファイルに競合があります：{files}。Git パネルで 1 つずつ解消してコミットするか、マージを中止してください。
+git	git.host.conflicts-more	有 {count} 个文件冲突：{files} 等。在 Git 面板逐个解决并提交，或放弃这次合并。	one = {count} file has conflicts: {files} and more. Resolve them one by one in the Git panel and commit, or abandon the merge. / other = {count} files have conflicts: {files} and more. Resolve them one by one in the Git panel and commit, or abandon the merge.	other = {count} 件のファイルに競合があります：{files} ほか。Git パネルで 1 つずつ解消してコミットするか、マージを中止してください。
+git	git.host.done-commit	已提交 {head}	Committed {head}	{head} をコミットしました
+git	git.host.done-create	已新建分支「{name}」	Created the branch “{name}”	ブランチ「{name}」を作成しました
+git	git.host.done-create-switch	已新建并切换到「{name}」	Created “{name}” and switched to it	「{name}」を作成して切り替えました
+git	git.host.done-merge	已把「{branch}」合并到「{into}」	Merged “{branch}” into “{into}”	「{branch}」を「{into}」にマージしました
+git	git.host.done-pr	已建 PR：{url}	Opened a PR: {url}	PR を作成しました：{url}
+git	git.host.done-pull	已从 {upstream} 拉取并合并	Pulled from {upstream} and merged	{upstream} からプルしてマージしました
+git	git.host.done-push	已推送到 {name}：{ref}	Pushed to {name}: {ref}	{name} へプッシュしました：{ref}
+git	git.host.done-resolve	已解决并暂存 {file}	Resolved and staged {file}	{file} の競合を解消してステージしました
+git	git.host.done-switch	已切换到「{name}」	Switched to “{name}”	「{name}」に切り替えました
+git	git.host.head-detached	游离于 {commit}	Detached at {commit}	{commit} で切り離し状態
+git	git.host.head-unborn	{name}（还没有提交）	{name} (no commits yet)	{name}（まだコミットがありません）
+git	git.host.no-branch	没有分支「{name}」	There’s no branch “{name}”	ブランチ「{name}」が見つかりません
+git	git.host.no-local-branch	没有本地分支「{branch}」	There’s no local branch “{branch}”	ローカルブランチ「{branch}」が見つかりません
+git	git.host.no-remote	没有远端「{remote}」	There’s no remote “{remote}”	リモート「{remote}」が見つかりません
+git	git.host.pr-ready	可以经 GitHub CLI 在 {host} 建 PR	You can open a PR on {host} through the GitHub CLI	GitHub CLI を使って {host} に PR を作成できます
+git	git.host.pr-signin	GitHub CLI 还没有登录 {host}；在终端运行 gh auth login 后即可建 PR	The GitHub CLI isn’t signed in to {host}. Run gh auth login in a terminal, then you can open a PR.	GitHub CLI が {host} にログインしていません。ターミナルで gh auth login を実行すると PR を作成できます
+git	git.host.push-kept	已推送到 {name}；后来改过的本地跟踪设置已保留，请核对。	Pushed to {name}. Local tracking settings changed since are kept; please check them.	{name} へプッシュしました。その後に変更されたローカル追跡設定はそのまま残しています。ご確認ください。
+git	git.host.push-track-failed	已推送到 {name}，本地跟踪设置未完成：{reason}	Pushed to {name}, but the local tracking setup didn’t finish: {reason}	{name} へプッシュしましたが、ローカル追跡設定は完了できませんでした：{reason}
+git	git.host.push-unconfirmed	推送结果未确认；请核对以上远端，不要直接重试：{reason}	The push result isn’t confirmed. Check the remotes above and don’t just retry: {reason}	プッシュが完了したか確認できませんでした。すぐ再試行せず、上のリモート先を確認してください：{reason}
+git	git.host.read-unsupported	工作区内容不能作为完整文本差异读取：{reason}	The working tree content can’t be read as a full text difference: {reason}	作業ツリーの内容を完全なテキスト差分として読み込めません：{reason}
+git	git.host.remote-elsewhere	远端在 {host}，目前只支持经 GitHub CLI 建 PR	The remote is on {host}. Only opening PRs through the GitHub CLI is supported for now.	リモート先は {host} です。現在のところ GitHub CLI 経由の PR 作成のみ対応しています
+git	git.host.remote-local	远端「{remote}」是本机路径（{url}），不在 GitHub 上；目前只支持经 GitHub CLI 建 PR	The remote “{remote}” is a local path ({url}), not on GitHub. Only opening PRs through the GitHub CLI is supported for now.	リモート「{remote}」はローカルパス（{url}）であり GitHub ではありません。現在のところ GitHub CLI 経由の PR 作成のみ対応しています
+git	git.host.sum-commit	提交暂存区的 {count} 个文件	one = Commit the {count} staged file / other = Commit the {count} staged files	other = ステージ済みの {count} 件をコミット
+git	git.host.sum-create-switch	新建分支「{name}」并切换过去	New branch “{name}”, then switch to it	ブランチ「{name}」を作成して切り替え
+git	git.host.sum-merge	把「{branch}」合并到「{into}」	Merge “{branch}” into “{into}”	「{branch}」を「{into}」にマージ
+git	git.host.sum-pr	建 PR：{branch} → {base}	Open a PR: {branch} → {base}	PR を作成：{branch} → {base}
+git	git.host.sum-pull	从 {upstream} 拉取并合并到「{branch}」	Pull from {upstream} and merge into “{branch}”	{upstream} からプルして「{branch}」へマージ
+git	git.host.sum-push	推送「{branch}」到 {name}	Push “{branch}” to {name}	「{branch}」を {name} へプッシュ
+git	git.host.sum-switch	切换到分支「{name}」	Switch to the branch “{name}”	ブランチ「{name}」に切り替え
+git	git.index.preparing	正在准备固定版本审查，暂存区还没有更新…	Preparing the review of the pinned version; the index isn’t changed yet…	固定版の確認を準備しています。ステージング領域はまだ更新されていません…
+git	git.index.review	请核对下方操作审查；批准并执行成功后，暂存区才会更新。	Review the operation below; staged files update only after approval and execution.	下の操作確認をご覧ください。承認して実行が完了するとステージング領域が更新されます。
+git	git.list.back	返回改动列表	Back to changes	変更一覧に戻る
+git	git.list.joiner	、	, 	、
+git	git.list.more-changes	查看更多改动	Show more changes	変更をさらに表示
+git	git.list.reading	正在读取 Git…	Reading Git…	Git を読み込んでいます…
+git	git.list.reading-workspace	正在读取 Git 工作区…	Reading the Git workspace…	Git ワークスペースを読み込んでいます…
+git	git.op.branch-create	新建分支	New branch	ブランチ作成
+git	git.op.branch-switch	切换分支	Switch branch	ブランチ切り替え
+git	git.op.commit	提交	Commit	コミット
+git	git.op.create-branch	新建分支「{name}」	New branch “{name}”	ブランチ「{name}」を作成
+git	git.op.done	「{op}」已完成，结果见下方记录。	“{op}” is done; see the record below.	「{op}」が完了しました。結果は下の記録をご覧ください。
+git	git.op.failed	「{op}」没有完成：{reason}	“{op}” didn’t finish: {reason}	「{op}」を完了できませんでした：{reason}
+git	git.op.merge	合并	Merge	マージ
+git	git.op.merge-abort	放弃合并	Abandon the merge	マージを中止
+git	git.op.merge-branch	把「{branch}」合并进来	Merge “{branch}” in	「{branch}」をマージ
+git	git.op.no-receipt	暂时不确定刚才的操作是否已完成：{reason}	Couldn’t confirm whether this operation finished: {reason}	直前の操作が完了したか確認できませんでした：{reason}
+git	git.op.other	Git 操作	Git operation	Git 操作
+git	git.op.pr-create	建 PR	Open a PR	PR を作成
+git	git.op.preparing	正在准备「{op}」的审查，仓库还没有改动…	Preparing the review of “{op}”; the repository isn’t changed yet…	「{op}」の確認を準備しています。リポジトリはまだ変更されていません…
+git	git.op.pull	拉取	Pull	プル
+git	git.op.push	推送	Push	プッシュ
+git	git.op.recorded	决定已记录，结果还在确认中。	The decision is recorded; the result isn’t confirmed yet.	決定は記録されましたが、結果は確認中です。
+git	git.op.rejected	已拒绝「{op}」，仓库没有改变。	Rejected “{op}”. The repository didn’t change.	「{op}」を却下しました。リポジトリは変更されていません。
+git	git.op.resolve	解决冲突	Resolve a conflict	競合を解決
+git	git.op.resolve-file	解决冲突：{path}	Resolve the conflict: {path}	競合を解決：{path}
+git	git.op.review	请核对「{op}」的操作审查；批准并执行成功后才会生效。	Review “{op}” below; it takes effect only after approval and execution.	「{op}」の操作確認をご覧ください。承認して実行が完了すると反映されます。
+git	git.op.review-kind	操作审查	Operation review	操作確認
+git	git.op.review-note	只有批准并执行成功，仓库才会改变。	The repository changes only if it’s approved and runs.	承認して実行が完了した場合のみ、リポジトリが変更されます。
+git	git.op.switch-to	切换到「{name}」	Switch to “{name}”	「{name}」に切り替え
+git	git.ops.label	最近的 Git 操作	Recent Git operations	最近の Git 操作
+git	git.outcome.cancelled	已撤回	Withdrawn	取り消し済み
+git	git.outcome.denied	已拒绝	Rejected	却下済み
+git	git.outcome.failed	未完成	Didn’t finish	未完了
+git	git.outcome.pending	等你审查	Waiting for your review	確認待ち
+git	git.outcome.running	执行中	Running	実行中
+git	git.outcome.succeeded	已完成	Done	完了
+git	git.outcome.unknown	结果待核对	Result to check	結果確認が必要
+git	git.directory.set-read-write	改成可读写	Make it read-write	読み書き可能にする
+git	git.pr.base	合并到	Merge into	マージ先
+git	git.pr.base-label	PR 目标分支	The PR’s target branch	PR の対象ブランチ
+git	git.pr.body	描述	Description	説明
+git	git.pr.checking	正在检查 GitHub CLI…	Checking the GitHub CLI…	GitHub CLI を確認しています…
+git	git.pr.draft	作为草稿	As a draft	ドラフトとして作成
+git	git.pr.support-missing	这台电脑没有安装 GitHub CLI（gh），装好并登录后即可建 PR	GitHub CLI (gh) isn’t installed on this computer. Install it and sign in, then you can open a PR.	このパソコンに GitHub CLI（gh）が入っていません。インストールしてログインすると PR を作成できます
+git	git.pr.support-no-remote	这个仓库还没有远端	This repository has no remote yet	このリポジトリにはまだリモートがありません
+git	git.pr.title	标题	Title	タイトル
+git	git.pr.toggle	建 PR…	Open a PR…	PR を作成…
+git	git.projection.choose-directory	先在空间配置里选一个目录	Choose a directory in space settings first	先にスペース設定でフォルダーを選んでください
+git	git.projection.directory-moved	目录可能被移动或删除了，重新选一次	The directory may have moved or been removed. Choose it again.	フォルダーが移動または削除された可能性があります。選び直してください
+git	git.projection.directory-not-created	这个文件夹还没有建立，不是 Git 仓库	This folder hasn’t been created yet, so it isn’t a Git repository	このフォルダーはまだ作成されていないため、Git リポジトリではありません
+git	git.projection.initialize	在这个目录里运行 git init，或者换一个目录	Run git init in this directory, or choose another one	このフォルダーで git init を実行するか、別のフォルダーを選んでください
+git	git.projection.loading	正在读取工作区状态…	Reading working tree status…	作業ツリーの状態を読み込んでいます…
+git	git.projection.not-repository	这个目录不是 Git 仓库	This directory isn’t a Git repository	このフォルダーは Git リポジトリではありません
+git	git.projection.read-failed	暂时读不到仓库状态	Couldn’t read Git status	リポジトリの状態を読み込めませんでした
+git	git.projection.retry	再试一次，或者先在终端里看看 git status	Try again, or run git status in the terminal	もう一度試すか、ターミナルで git status を確認してください
+git	git.projection.unavailable	暂时打不开这个项目目录	Can’t open this project folder	このプロジェクトフォルダーを開けませんでした
+git	git.projection.waiting	这个项目还没有关联项目目录	This project has no linked project folder yet	このプロジェクトにはまだフォルダーが紐づけられていません
+git	git.projection.working-tree-clean	工作区是干净的	Working tree clean	作業ツリーに変更はありません
+git	git.pull.any	拉取…	Pull…	プル…
+git	git.pull.count	拉取 {count} 个提交…	one = Pull {count} commit… / other = Pull {count} commits…	other = {count} 件のコミットをプル…
+git	git.pull.no-upstream	没有远端跟踪分支	No remote tracking branch	リモート追跡ブランチなし
+git	git.push.count	推送 {count} 个提交…	one = Push {count} commit… / other = Push {count} commits…	other = {count} 件のコミットをプッシュ…
+git	git.push.upstream	推送并建立远端分支…	Push and track this branch…	プッシュして追跡ブランチを設定…
+git	git.result.checked	；核对：{who} · {when}；依据：{why}	; checked: {who} · {when}; because: {why}	／確認：{who} · {when}／理由：{why}
+git	git.result.checked-none	已核对未发生	Checked: didn’t happen	未実行を確認済み
+git	git.result.choice-label	选择已结束的 Git 操作	Choose a finished Git operation	完了した Git 操作を選択
+git	git.result.decided	决定：{who} · {when}	Decided: {who} · {when}	決定：{who} · {when}
+git	git.result.no-decider	未记录决定者	decider not recorded	決定者の記録なし
+git	git.result.no-time	未记录决定时间	time not recorded	日時の記録なし
+git	git.result.none	没有可保存的确定结果；进行中或仍未知的操作请查看下方审查。	No settled result to save. For operations still running or unknown, see the reviews below.	保存できる確定結果がありません。実行中または未確定の操作は下の確認欄をご覧ください。
+git	git.result.original	；原说明：{why}	; original note: {why}	／元の説明：{why}
+git	git.result.region	固定操作结果	Pinned operation results	固定操作結果
+git	git.result.reviews	Git 操作审查	Git operation reviews	Git 操作確認
+git	git.result.save	保存固定结果	Save pinned result	固定結果として保存
+git	git.result.save-failed	保存未完成：{reason}	Not saved: {reason}	保存できませんでした：{reason}
+git	git.result.save-help	把这次结果存为固定版本（不会执行 Git 操作，也不代表目标已验收）。	Save this summary as a fixed version (doesn’t run Git or mark the Goal accepted).	この結果を固定版として保存します（Git 操作は実行されず、目標の承認にもなりません）。
+git	git.result.save-label	保存操作结果	Save an operation’s result	操作結果を保存
+git	git.result.saved	已保存固定结果 · v{version}；后续操作不会改写这份结果。	Pinned result saved · v{version}. Later operations won’t rewrite it.	固定結果を保存しました · v{version}。今後の操作で上書きされることはありません。
+git	git.result.saving	正在保存固定结果…	Saving the pinned result…	固定結果を保存しています…
+git	git.result.unsaved	还没保存	Not saved yet	未保存
+git	git.stage.empty-body	从目录选择一项改动，查看读取时的固定差异，再决定是否暂存。	Choose a change from the folder to see its difference as read, then decide whether to stage it.	一覧から変更を選ぶと読み込み時点の固定差分を確認でき、ステージするかどうか決められます。
+git	git.stage.empty-title	查看工作区的改动	See the workspace’s changes	作業ツリーの変更を確認
+git	git.stage.manage	文件夹设置	Folder settings	フォルダーの設定
+git	git.sync.no-remote	没有远端	No remote	リモートなし
+git	git.upstream.ahead	{upstream}：领先 {ahead}	{upstream}: {ahead} ahead	{upstream}：{ahead} 件先行
+git	git.upstream.behind	{upstream}：落后 {behind}	{upstream}: {behind} behind	{upstream}：{behind} 件遅れ
+git	git.upstream.both	{upstream}：领先 {ahead} · 落后 {behind}	{upstream}: {ahead} ahead · {behind} behind	{upstream}：{ahead} 件先行 · {behind} 件遅れ
+git	git.upstream.synced	与 {upstream} 同步	Up to date with {upstream}	{upstream} と同期済み
+git	git.cap.conflict.description	读取指定项目文件夹（未指定时用默认工作目录）在合并或拉取后仍存在冲突的文件内容（包含冲突标记）；只读，不修改仓库。	Read the current text (including conflict markers) of an unresolved merge or pull conflict file in a project folder (defaults to the default working folder). Read-only.	指定したプロジェクトフォルダー（未指定時は既定の作業フォルダー）でマージやプル後に未解決となっている競合ファイルの現在内容（競合マーカーを含む）を読み取ります。リポジトリは変更しません。
+git	git.cap.conflict.title	读取冲突文件	Read conflict file	競合ファイルを読み取る
+git	git.cap.operations.description	读取指定项目文件夹（未指定时用默认工作目录）的提交、分支、推送与 PR 操作的审阅结果和产出；只读，绝不把等待中或结果未知的操作当作成功。	Read approval review outcomes and outputs for commit, branch, push, and PR operations in a project folder (defaults to the default working folder). Read-only, and never treats pending or uncertain runs as succeeded.	指定したプロジェクトフォルダー（未指定時は既定の作業フォルダー）のコミット、ブランチ、プッシュ、PR 操作の承認レビュー結果と出力を読み取ります。読み取り専用で、待機中や結果未確定の操作を成功扱いしません。
+git	git.cap.operations.title	读取 Git 操作记录	Read Git operation log	Git の操作記録を読み取る
+git	git.cap.pr-support.description	检查本机 GitHub CLI 安装情况、登录状态，以及指定项目文件夹（未指定时用默认工作目录）的远端是否指向 GitHub；只读，不修改仓库。	Check whether GitHub CLI is installed and signed in, and whether the project folder’s remote (defaults to the default working folder) points to GitHub. Read-only.	GitHub CLI の導入・ログイン状態と、指定したプロジェクトフォルダー（未指定時は既定の作業フォルダー）のリモートが GitHub であるかを確認します。リポジトリは変更しません。
+git	git.cap.pr-support.title	检查 PR 创建条件	Check GitHub PR support	PR 作成の可否を確認
+git	git.cap.prepare-index.description	按你已查看的版本生成暂存或取消暂存的操作审阅并返回审阅编号；实际修改暂存区仍需你明确批准。	Create an approval review to stage or unstage changes based on the version you inspected and return its review ID. Nothing changes in staging until you approve.	確認済みのバージョンをもとにステージ・ステージ解除の承認レビューを作成し、レビュー ID を返します。あなたが承認するまでステージング領域は変更されません。
+git	git.cap.prepare-index.title	准备暂存审阅	Prepare staging review	ステージ操作の承認レビューを準備
+git	git.cap.prepare-operation.description	按你已查看的仓库状态为提交、分支、推送、合并、拉取、PR 或解决冲突生成操作审阅；只有你批准后才执行，审阅期间仓库一旦变化就会拒绝执行。	Create an approval review for a commit, branch, push, merge, pull, PR, or conflict resolution based on the repository state you viewed. Runs only after you approve, and rejects execution if the repository changes during review.	確認済みのリポジトリ状態をもとに、コミット、ブランチ、プッシュ、マージ、プル、PR 作成、競合解決の承認レビューを作成します。承認後のみ実行され、レビュー中にリポジトリが変わった場合は実行を拒否します。
+git	git.cap.prepare-operation.title	准备 Git 操作审阅	Prepare Git operation review	Git 操作の承認レビューを準備
+git	git.cap.results.description	读取指定项目文件夹（未指定时用默认工作目录）已确定的操作审阅结果和固定归档；只读，绝不把等待中或结果未知的执行当作成功。	Read settled approval review results and saved archives for a project folder (defaults to the default working folder). Read-only, and never treats pending or uncertain runs as succeeded.	指定したプロジェクトフォルダー（未指定時は既定の作業フォルダー）の確定済み承認レビュー結果と保存済みアーカイブを読み取ります。読み取り専用で、待機中や結果未確定の実行を成功扱いしません。
+git	git.cap.results.title	读取 Git 操作结果	Read Git operation results	Git の操作結果を読み取る
+git	git.cap.save-result.description	把已确定的 Git 操作审阅结果保存为固定归档；重复保存会直接复用已有固定版本，绝不重新执行原操作。	Archive a settled Git approval review result as a pinned version. Repeated calls reuse the existing saved version without re-running the Git operation.	確定済みの Git 承認レビュー結果を固定アーカイブとして保存します。再実行しても既存の固定版を再利用し、元の Git 操作は再実行しません。
+git	git.cap.save-result.title	归档 Git 操作结果	Archive Git operation result	Git の操作結果を保存
+git	git.cap.select-diff.description	把当前暂存区或工作区的差异保存为固定版本并选中，方便审阅和对比；不会修改仓库内容。	Save the current staging or worktree diff as a pinned version and select it for review. Doesn’t modify the repository.	現在のステージング領域またはワークツリーの差分を固定版として保存して選択します。リポジトリの内容は変更しません。
+git	git.cap.select-diff.title	固定 Git 差异	Pin Git diff	Git の差分を固定
+git	git.cap.state.description	读取指定项目文件夹（未指定或已移除时用默认工作目录）的 Git 仓库状态和已选中的固定差异；只读，不修改暂存区或工作区。	Read repository status and the pinned diff selection for a project folder (defaults to the default working folder if none is specified or it was removed). Read-only — doesn’t change staging or worktree.	指定したプロジェクトフォルダー（未指定または削除済みの場合は既定の作業フォルダー）の Git リポジトリ状態と選択中の固定差分を読み取ります。読み取り専用で、ステージング領域やワークツリーは変更しません。
+git	git.cap.state.title	读取 Git 状态	Read Git status	Git の状態を読み取る
+git	git.cap.summary.description	读取指定项目文件夹（未指定时用默认工作目录）的当前分支、远端跟踪、领先与落后提交数和暂存文件，并按暂存内容生成提交说明草稿；只读，不修改仓库。	Read the current branch, remote tracking, ahead and behind counts, and staged files for a project folder (defaults to the default working folder), plus a draft commit message. Read-only.	指定したプロジェクトフォルダー（未指定時は既定の作業フォルダー）の現在のブランチ、リモート追跡、先行・遅れ件数、ステージ済みファイルを読み取り、コミットメッセージの下書きを作成します。リポジトリは変更しません。
+git	git.cap.summary.title	读取提交与分支状态	Read commit and branch summary	コミットとブランチ概要を読み取る
+git	git.permission.artifact-read.reason	读取项目目录引用、已固定的 Git 差异与待确认的变更	Read project folder references, pinned Git diffs, and pending changes	プロジェクトフォルダー参照、固定した Git 差分、確認待ちの変更を読み取ります。
+git	git.permission.artifact-write.reason	保存工作区的固定差异与已确定的 Git 操作结果	Save pinned worktree diffs and confirmed Git operation results	ワークツリーの固定差分と確定済みの Git 操作結果を保存します。
+git	git.permission.review-git-index.reason	发起暂存或取消暂存的操作审阅，经你明确批准后才修改暂存区	Create approval reviews for staging or unstaging changes; the staging area updates only after you approve	ステージ・ステージ解除の承認レビューを作成します。あなたが承認した場合のみステージング領域が変更されます。
+git	git.permission.review-git-operation.reason	发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行	Create approval reviews for commit, branch, push, merge, pull, and conflict resolution; runs only after you approve	コミット、ブランチ、プッシュ、マージ、プル、競合解決の承認レビューを作成します。あなたが承認した場合のみ実行されます。
+git	git.permission.storage-private.reason	在本地保存你选中的固定差异、提交说明和冲突解决草稿	Store your pinned diff selection, commit message drafts, and conflict resolution drafts locally	選択した固定差分、コミットメッセージの下書き、競合解決の下書きをこの端末に保存します。
+git	git.permission.workspace-read.reason	只读查看项目关联目录的 Git 状态、分支摘要、差异和冲突文件	Read Git status, branch summary, diffs, and conflict files in linked project folders	プロジェクトに紐づけたフォルダーの Git 状態、ブランチ概要、差分、競合ファイルを読み取ります。
+git	git.review.git-index.title	暂存区改动	Staging changes	ステージングの変更
+git	git.review.git-operation.title	Git 操作	Git operation	Git 操作
+git	git.review.source-directory	来源目录	Source folder	元のフォルダー
+git	git.review.source-base	来源分支与起点	Source branch and base	元のブランチと起点
+git	git.review.destination-directory	写入目录	Destination folder	書き込み先フォルダー
+git	git.review.integrate-boundary	只写下面列出的文件；审查期间这些文件一旦变化就不再写入	Writes only the files listed below; if any of them changes during the review, nothing is written	下に挙げたファイルだけを書き込みます。承認待ちの間に変更されたファイルがあれば書き込みません
+git	git.review.workspace-before	主工作区当前内容	Main workspace now	メインワークスペースの現在の内容
+git	git.review.integrated-content	整合后的内容	After integration	統合後の内容
+git	git.review.index-boundary	只改暂存区，不改工作区里的文件	Changes only the staging area, not the files in the workspace	ステージングエリアだけを変更し、ワークスペースのファイルは変更しません
+git	git.review.index-before	当前暂存内容	Currently staged	現在のステージ内容
+git	git.review.index-after	批准后的暂存内容	Staged after approval	承認後のステージ内容
+git	git.permission.vcs-run.reason	只在项目关联目录里、按平台限定的范围运行 git 与 gh，不另起其他程序	Run git and gh only in linked project folders, within the limits the platform sets, and nothing else	プロジェクトに紐づけたフォルダーで、プラットフォームが定めた範囲に限って git と gh を実行します。ほかのプログラムは起動しません
+git	git.permission.review-git-worktree.reason	发起创建独立工作树的审查，经你批准后才创建目录并授权	Request a review to create an isolated worktree; the folder is created and authorized only after you approve	独立した worktree を作成する承認を依頼します。承認後にのみフォルダを作成して許可します
+git	git.permission.review-git-integration.reason	发起把子任务或在独立工作树里运行的会话的文件改动应用回主工作区的审查，经你批准后才写入	Request a review to apply file changes from a sub-task, or from a session that ran in its own worktree, back to the main workspace; files are written only after you approve	サブタスク、または独立したワークツリーで実行したセッションのファイル変更をメインワークスペースへ適用する承認を依頼します。承認後にのみ書き込みます
+git	git.review.git-worktree.title	创建独立工作树	Create a separate worktree	独立ワークツリーを作成
+git	git.review.git-integration.title	整合子任务成果	Integrate sub-task results	サブタスクの成果を統合
+git	git.review.repository	仓库	Repository	リポジトリ
+git	git.review.stage.action	暂存这些文件	Stage these files	これらのファイルをステージ
+git	git.review.unstage.action	取消暂存这些文件	Unstage these files	これらのファイルのステージを取り消す
+git	git.review.integrate.action	把子任务的改动写回主工作区	Write the sub-task’s changes back to the main workspace	サブタスクの変更をメインワークスペースへ書き戻す
+git	git.review.resolve.action	用这份内容解决冲突	Resolve the conflict with this content	この内容で競合を解決
+git	git.review.resolve-boundary	只写这个文件并把它标为已解决；审查期间文件一旦变化就不再写入	Writes only this file and marks it resolved; if it changes during the review, nothing is written	このファイルだけを書き込み、解決済みにします。承認待ちの間に変更された場合は書き込みません
+git	git.review.conflict-before	带冲突标记的当前内容	Current content with conflict markers	競合マーカー付きの現在の内容
+git	git.review.resolved-after	解决后的内容	Resolved content	解決後の内容
+git	git.review.worktree.action	为子任务创建独立工作树	Create a separate worktree for a sub-task	サブタスク用に独立ワークツリーを作成
+git	git.review.worktree-boundary	只在项目的默认工作目录旁新建一个目录和一条分支，不改主工作区	Creates only one folder beside the project’s default working folder and one branch; the main workspace is not changed	プロジェクトの既定の作業フォルダーの隣にフォルダーとブランチを一つずつ作るだけで、メインワークスペースは変更しません
+git	git.cap.inspect.title	读取仓库状态与差异	Read repository status and diffs	リポジトリの状態と差分を読み取る
+git	git.cap.inspect.description	读取指定项目文件夹（未指定时用默认工作目录）的 Git 状态或差异；不是仓库时如实说明；只读，不修改仓库。	Read Git status or diffs for the given project folder (the default working folder if none is given); says so plainly when it is not a repository. Read-only; never changes the repository.	指定したプロジェクトフォルダー（未指定なら既定の作業フォルダー）の Git の状態や差分を読み取ります。リポジトリでない場合はそのまま伝えます。読み取りのみで、リポジトリは変更しません。
+git	git.cap.reconcile-index.title	核对暂存结果	Check a staging result	ステージ結果を確認する
+git	git.cap.reconcile-index.description	结果未知的暂存审阅按当前暂存区核对是否已生效；只读，绝不重新执行。	Checks against the current staging area whether a staging review with an unknown result took effect. Read-only; never runs it again.	結果が不明なステージ操作が反映されたかを、現在のステージングエリアと照らして確認します。読み取りのみで、再実行はしません。
+git	git.cap.writers-list.title	列出子任务工作树	List sub-task worktrees	サブタスクのワークツリーを一覧表示
+git	git.cap.writers-list.description	列出为子任务创建的独立工作树及其状态；只读。	Lists the separate worktrees created for sub-tasks and their state. Read-only.	サブタスク用に作成した独立ワークツリーとその状態を一覧表示します。読み取りのみです。
+git	git.cap.writers-prepare.title	准备子任务工作树	Prepare a sub-task worktree	サブタスクのワークツリーを準備
+git	git.cap.writers-prepare.description	为子任务发起创建独立工作树的审阅；经你批准后才创建目录和分支。	Requests a review to create a separate worktree for a sub-task; the folder and branch are created only after you approve.	サブタスク用の独立ワークツリー作成の承認を依頼します。承認後にのみフォルダーとブランチを作成します。
+git	git.cap.integration-read.title	读取子任务改动	Read sub-task changes	サブタスクの変更を読み取る
+git	git.cap.integration-read.description	读取子任务工作树相对起点的改动以及主工作区的对应内容；只读。	Reads a sub-task worktree’s changes since its base and the matching content in the main workspace. Read-only.	サブタスクのワークツリーで起点以降に変わった内容と、メインワークスペースの対応する内容を読み取ります。読み取りのみです。
+git	git.cap.integration-prepare.title	准备整合子任务成果	Prepare to integrate sub-task results	サブタスク成果の統合を準備
+git	git.cap.integration-prepare.description	为把子任务改动写回主工作区发起审阅；经你批准后才写入，期间文件一旦变化就不写。	Requests a review to write a sub-task’s changes back to the main workspace; files are written only after you approve, and not at all if they change meanwhile.	サブタスクの変更をメインワークスペースへ書き戻す承認を依頼します。承認後にのみ書き込み、その間にファイルが変わった場合は書き込みません。
+git	git.cap.integration-results.title	读取整合结果	Read integration results	統合結果を読み取る
+git	git.cap.integration-results.description	读取你这边发起的整合审阅已确定的结果；只读，绝不把等待中或结果未知的当作成功。	Reads settled results of the integration reviews you requested. Read-only; never treats a pending or unknown result as success.	依頼した統合の確定した結果を読み取ります。読み取りのみで、保留中や結果不明のものを成功とは扱いません。
+git	git.review.field.branch	当前分支	Current branch	現在のブランチ
+git	git.review.field.message	提交说明	Commit message	コミットメッセージ
+git	git.review.field.staged	暂存的文件	Staged files	ステージ済みのファイル
+git	git.review.field.new-branch	新分支	New branch	新しいブランチ
+git	git.review.field.start	起点	Starting point	起点
+git	git.review.field.switch-to	切换到	Switch to	切り替え先
+git	git.review.field.uncommitted	未提交的改动	Uncommitted changes	未コミットの変更
+git	git.review.field.base	目标分支	Target branch	マージ先ブランチ
+git	git.review.field.title	标题	Title	タイトル
+git	git.review.field.description	描述	Description	説明
+git	git.review.field.draft	草稿	Draft	ドラフト
+git	git.review.field.merged-branch	合并进来的分支	Branch to merge in	取り込むブランチ
+git	git.review.field.upstream	远端跟踪分支	Remote tracking branch	リモート追跡ブランチ
+git	git.review.field.file	文件	File	ファイル
+git	git.review.field.remote	远端	Remote	リモート
+git	git.review.field.commits	推送的提交	Commits to push	プッシュするコミット
+git	git.review.field.note	注意	Note	注意
+git	git.review.field.output	文件夹	Folder	フォルダー
+git	git.review.field.base-commit	起点提交	Starting commit	起点のコミット
+git	git.review.value.completing-merge	（完成合并）	(Completing the merge)	（マージを完了）
+git	git.review.value.no-commits	（尚无提交）	(No commits yet)	（まだコミットがありません）
+git	git.review.value.uncommitted	other = {count} 个文件；Git 会把它们带到新分支，有冲突时会拒绝切换，不会覆盖	one = {count} file; Git carries it over to the branch you switch to, and refuses to switch rather than overwrite it if it conflicts / other = {count} files; Git carries them over to the branch you switch to, and refuses to switch rather than overwrite them if they conflict	other = {count} 件のファイル。Git が切り替え先のブランチへ持ち込みます。競合する場合は上書きせず、切り替えを中止します
+git	git.review.value.none	没有	None	なし
+git	git.review.value.empty	（空）	(Empty)	（空）
+git	git.review.value.yes	是	Yes	はい
+git	git.review.value.no	否	No	いいえ
+git	git.review.value.remote	{remote}（{urls}）	{remote} ({urls})	{remote}（{urls}）
+git	git.review.value.commits-ahead	other = {count} 个（远端跟踪分支 {upstream}）	one = {count} commit (remote tracking branch {upstream}) / other = {count} commits (remote tracking branch {upstream})	other = {count} 件（リモート追跡ブランチ {upstream}）
+git	git.review.value.commits-new-branch	整个分支（远端还没有这个分支）	The whole branch (the remote doesn’t have this branch yet)	ブランチ全体（リモートにはまだこのブランチがありません）
+git	git.review.value.behind	other = 远端比本地多 {count} 个提交，Git 会拒绝推送；不会强制推送	one = The remote has {count} commit this branch doesn’t, so Git will refuse the push; it won’t force-push / other = The remote has {count} commits this branch doesn’t, so Git will refuse the push; it won’t force-push	other = リモートにはローカルにないコミットが {count} 件あるため、Git はプッシュを拒否します。強制プッシュはしません
+git	git.review.boundary.commit	只提交已暂存的内容，未暂存的改动保持原样；会运行仓库配置的 Git hooks（如有）；不推送远端。	Commits only what’s staged; unstaged changes stay as they are. Runs the repository’s Git hooks, if any. Doesn’t push.	ステージ済みの内容だけをコミットし、ステージしていない変更はそのまま残します。リポジトリに Git フックがあれば実行します。リモートへはプッシュしません。
+git	git.review.boundary.branch-create-switch	从当前提交建分支并切换；未提交的改动随你带到新分支，不会丢失。不推送远端。	Creates the branch from the current commit and switches to it; uncommitted changes come along to the new branch and aren’t lost. Doesn’t push.	現在のコミットからブランチを作成して切り替えます。未コミットの変更は新しいブランチへそのまま持ち込まれ、失われません。リモートへはプッシュしません。
+git	git.review.boundary.branch-create	只建分支，不切换、不推送远端。	Only creates the branch; doesn’t switch to it or push.	ブランチを作成するだけで、切り替えもプッシュもしません。
+git	git.review.boundary.pr-create	经 GitHub CLI 在 {host} 建 PR，使用它已有的登录；不改动本地仓库。	Opens the PR on {host} through GitHub CLI with its existing sign-in; the local repository isn’t changed.	GitHub CLI の既存のログインを使って {host} に PR を作成します。ローカルのリポジトリは変更しません。
+git	git.review.boundary.merge	在本地合并，能快进时快进，否则生成合并提交；有冲突时停下，冲突文件留给你在面板里逐个解决。不推送远端。	Merges locally: fast-forwards when it can, otherwise makes a merge commit. Stops on conflicts and leaves the conflicted files for you to resolve one by one in the panel. Doesn’t push.	ローカルでマージします。早送りできる場合は早送りし、できない場合はマージコミットを作成します。競合があれば止まり、競合したファイルはパネルで 1 つずつ解決できるよう残します。リモートへはプッシュしません。
+git	git.review.boundary.pull	使用这台电脑上已有的 Git 凭据取回远端，再合并（不变基）；有冲突时停下，冲突文件留给你逐个解决。不推送。	Fetches from the remote with the Git credentials already on this computer, then merges (no rebase). Stops on conflicts and leaves the conflicted files for you to resolve one by one. Doesn’t push.	このコンピューターにある Git の認証情報でリモートから取得し、マージします（リベースはしません）。競合があれば止まり、競合したファイルは 1 つずつ解決できるよう残します。プッシュはしません。
+git	git.review.boundary.resolve	把这个文件写成上面的内容并暂存，标记冲突已解决；其他文件不动，不提交。	Writes this file with the content above, stages it, and marks the conflict resolved. Other files aren’t touched, and nothing is committed.	このファイルを上の内容で書き込んでステージし、競合を解決済みにします。ほかのファイルには触れず、コミットもしません。
+git	git.review.boundary.merge-abort	回到合并开始前的状态：冲突文件和已暂存的合并结果都撤回；合并前已提交的内容不受影响。	Goes back to how things were before the merge: conflicted files and the staged merge result are both undone. What was committed before the merge isn’t affected.	マージを始める前の状態に戻します。競合したファイルとステージ済みのマージ結果はどちらも取り消されます。マージ前にコミットした内容には影響しません。
+git	git.review.boundary.push	推送已审查的提交 {commit} 到以上全部地址；使用已有 Git 凭据，不强制推送；会运行仓库的 pre-push hook（如有）。	Pushes the reviewed commit {commit} to every address above with the existing Git credentials, without forcing. Runs the repository’s pre-push hook, if any.	確認済みのコミット {commit} を上のすべてのアドレスへプッシュします。既存の Git 認証情報を使い、強制プッシュはしません。リポジトリに pre-push フックがあれば実行します。
+git	git.review.boundary.push-set-upstream	推送已审查的提交 {commit} 到以上全部地址；使用已有 Git 凭据，不强制推送；同时设置远端跟踪分支；会运行仓库的 pre-push hook（如有）。	Pushes the reviewed commit {commit} to every address above with the existing Git credentials, without forcing, and sets the remote tracking branch. Runs the repository’s pre-push hook, if any.	確認済みのコミット {commit} を上のすべてのアドレスへプッシュします。既存の Git 認証情報を使い、強制プッシュはしません。あわせてリモート追跡ブランチを設定します。リポジトリに pre-push フックがあれば実行します。
+git	git.review.detail.pr-created	已建 PR	Opened a PR	PR を作成しました
+git	git.review.detail.merge-aborted	已放弃这次合并	Abandoned the merge	マージを中止しました
+git	git.result.summary.staged	已将审查版本放入暂存区；磁盘文件未改写。	The reviewed version is staged; the file on disk wasn’t rewritten.	確認した版をステージしました。ディスク上のファイルは書き換えていません。
+git	git.result.summary.unstaged	已取消所选版本的暂存；磁盘文件未改写。	The selected version is unstaged; the file on disk wasn’t rewritten.	選んだ版のステージを取り消しました。ディスク上のファイルは書き換えていません。
+git	git.result.summary.denied	用户拒绝，原操作未执行。	Rejected, so the operation didn’t run.	却下されたため、この操作は実行されていません。
+git	git.result.summary.cancelled	原等待已撤回，没有重新执行。	The request was withdrawn and wasn’t run again.	承認待ちは取り下げられ、再実行はしていません。
+git	git.result.summary.reconciled	已核对原操作未发生；不会自动重试。	Checked: the operation didn’t happen. It won’t be retried automatically.	この操作は行われていないことを確認しました。自動で再試行はしません。
+git	git.result.summary.failed	原操作未完成；具体说明保留在审查记录中。	The operation didn’t finish; the details are kept in the review record.	この操作は完了していません。詳しい内容は承認の記録に残っています。
+git	git.error.conflict-too-large	文件太大，请在编辑器里解决冲突	The file is too large. Resolve the conflict in your editor	ファイルが大きすぎます。エディターで競合を解消してください
+git	git.error.conflict-binary	二进制冲突请在编辑器里处理	Binary conflicts need to be handled in your editor	バイナリの競合はエディターで解消してください
+git	git.error.conflict-not-utf8	文件不是完整 UTF-8 文本，请在编辑器里解决冲突	The file is not complete UTF-8 text. Resolve the conflict in your editor	ファイルが完全な UTF-8 テキストではありません。エディターで競合を解消してください
+git	git.error.conflict-not-file	冲突的不是普通文件，请在终端处理	The conflicted item is not a regular file. Handle it in a terminal	競合しているのは通常のファイルではありません。ターミナルで対応してください
+git	git.error.no-conflict	这个文件没有未解决的冲突	This file has no unresolved conflict	このファイルに未解決の競合はありません
+git	git.error.conflict-changed-reading	冲突文件在读取时变化了，请刷新	The conflicted file changed while it was being read. Refresh and try again	読み込み中に競合ファイルが変わりました。更新してください
+git	git.error.changed-since-viewed	仓库在你查看之后变化了（分支、提交或暂存内容），请刷新后重新操作	The repository changed after you viewed it (branch, commits or staged content). Refresh and try again	表示した後にリポジトリが変わりました（ブランチ、コミット、ステージ内容）。更新してからやり直してください
+git	git.error.changed-during-review	仓库在审查期间变化了，原操作未执行；请刷新后重新发起	The repository changed during the review, so the operation did not run. Refresh and start it again	レビュー中にリポジトリが変わったため、操作は実行されていません。更新してからもう一度始めてください
+git	git.error.unresolved-conflicts	仓库有未解决的冲突，请先处理	The repository has unresolved conflicts. Resolve them first	リポジトリに未解決の競合があります。先に解消してください
+git	git.error.merge-in-progress	上一次合并还没完成：先解决冲突并提交，或放弃合并	The previous merge is not finished: resolve the conflicts and commit, or abandon the merge	前回のマージがまだ終わっていません。競合を解消してコミットするか、マージを中止してください
+git	git.error.uncommitted-before-merge	工作区有未提交的改动，先提交或处理后再合并	The working tree has uncommitted changes. Commit or handle them before merging	作業ツリーに未コミットの変更があります。コミットするか処理してからマージしてください
+git	git.error.commit-message-missing	请写提交说明	Write a commit message	コミットメッセージを入力してください
+git	git.error.nothing-staged	暂存区是空的，先暂存要提交的文件	Nothing is staged. Stage the files to commit first	ステージされたファイルがありません。先にコミットするファイルをステージしてください
+git	git.error.commit-with-conflicts	还有未解决的冲突，不能提交	There are still unresolved conflicts, so nothing can be committed	未解決の競合が残っているため、コミットできません
+git	git.error.branch-name-invalid	「{name}」不是有效的分支名	“{name}” is not a valid branch name	「{name}」はブランチ名として使えません
+git	git.error.branch-exists	分支「{name}」已经存在	Branch “{name}” already exists	ブランチ「{name}」はすでにあります
+git	git.error.detached-create-only	当前不在任何分支上，只能新建分支并切换过去	You are not on any branch, so a new branch can only be created and switched to	どのブランチにもいないため、新しいブランチは作成して切り替える形でのみ作れます
+git	git.error.branch-missing	没有分支「{name}」	There is no branch “{name}”	ブランチ「{name}」はありません
+git	git.error.already-on-branch	已经在这个分支上	You are already on this branch	すでにこのブランチにいます
+git	git.error.pr-detached	分离的 HEAD 不能建 PR	A detached HEAD cannot open a pull request	切り離された HEAD ではプルリクエストを作れません
+git	git.error.pr-push-first	先把这个分支推送到远端，再建 PR	Push this branch to the remote first, then open the pull request	先にこのブランチをリモートへプッシュしてから、プルリクエストを作ってください
+git	git.error.pr-base-missing	请填写 PR 的目标分支	Enter the pull request’s target branch	プルリクエストのターゲットブランチを入力してください
+git	git.error.pr-base-current	目标分支不能是当前分支	The target branch cannot be the current branch	ターゲットブランチを現在のブランチにはできません
+git	git.error.pr-title	请写 PR 标题（最多 256 字）	Write a pull request title (at most 256 characters)	プルリクエストのタイトルを入力してください（256 文字まで）
+git	git.error.pr-body-too-long	PR 描述最多 20000 字	A pull request description can be at most 20,000 characters	プルリクエストの説明は 20000 文字までです
+git	git.error.merge-detached	分离的 HEAD 不能合并，先切到一个分支	A detached HEAD cannot merge. Switch to a branch first	切り離された HEAD ではマージできません。先にブランチへ切り替えてください
+git	git.error.local-branch-missing	没有本地分支「{branch}」	There is no local branch “{branch}”	ローカルブランチ「{branch}」はありません
+git	git.error.merge-into-itself	不能把分支合并到它自己	A branch cannot be merged into itself	ブランチをそれ自身にマージすることはできません
+git	git.error.pull-no-upstream	这个分支还没有远端跟踪分支，先推送并设置跟踪	This branch has no upstream yet. Push it and set the upstream first	このブランチにはまだ追跡ブランチがありません。先にプッシュして追跡を設定してください
+git	git.error.resolution-has-markers	内容里还有冲突标记，选好内容并删掉标记后再提交	The text still has conflict markers. Choose the content and remove the markers before submitting	内容に競合マーカーが残っています。内容を選んでマーカーを削除してから送信してください
+git	git.error.resolution-too-long	内容太长，请在编辑器里解决	The text is too long. Resolve it in your editor	内容が長すぎます。エディターで解消してください
+git	git.error.conflict-changed-during-review	冲突正文在审查期间变化了，原操作未执行	The conflicted text changed during the review, so the operation did not run	レビュー中に競合の本文が変わったため、操作は実行されていません
+git	git.error.index-changed-during-review	暂存区在审查期间变化了，原操作未执行	The staging area changed during the review, so the operation did not run	レビュー中にステージ領域が変わったため、操作は実行されていません
+git	git.error.no-merge	没有进行中的合并	No merge is in progress	進行中のマージはありません
+git	git.error.remote-missing	没有远端「{remote}」	There is no remote “{remote}”	リモート「{remote}」はありません
+git	git.error.push-detached	分离的 HEAD 不能推送，先建一个分支	A detached HEAD cannot push. Create a branch first	切り離された HEAD ではプッシュできません。先にブランチを作ってください
+git	git.error.push-no-commits	还没有提交，没有可推送的内容	There are no commits yet, so there is nothing to push	まだコミットがないため、プッシュする内容がありません
+git	git.error.push-nothing	没有需要推送的提交	There are no commits to push	プッシュするコミットはありません
+git	git.error.push-config-changed	远端跟踪设置在审查期间变化了，原操作未执行	The remote’s tracking settings changed during the review, so the operation did not run	レビュー中にリモートの追跡設定が変わったため、操作は実行されていません
+git	git.error.resolution-filtered	Git 内容转换会改变审查正文，本次未写入；请在编辑器里处理	Git’s content conversion would change the reviewed text, so nothing was written. Handle it in your editor	Git の内容変換でレビューした本文が変わるため、書き込んでいません。エディターで対応してください
+git	git.error.uncertain-branch-create	新建分支结果未确认；请核对仓库状态，不要直接重试：{detail}	The result of creating the branch is not confirmed. Check the repository before trying again: {detail}	ブランチ作成の結果を確認できていません。やり直す前にリポジトリの状態を確認してください：{detail}
+git	git.error.uncertain-branch-switch	切换分支结果未确认；请核对仓库状态，不要直接重试：{detail}	The result of switching the branch is not confirmed. Check the repository before trying again: {detail}	ブランチの切り替えの結果を確認できていません。やり直す前にリポジトリの状態を確認してください：{detail}
+git	git.error.uncertain-merge	合并结果未确认；请核对仓库状态，不要直接重试：{detail}	The result of the merge is not confirmed. Check the repository before trying again: {detail}	マージの結果を確認できていません。やり直す前にリポジトリの状態を確認してください：{detail}
+git	git.error.uncertain-pull	拉取并合并结果未确认；请核对仓库状态，不要直接重试：{detail}	The result of pulling and merging is not confirmed. Check the repository before trying again: {detail}	プルとマージの結果を確認できていません。やり直す前にリポジトリの状態を確認してください：{detail}
+git	git.error.uncertain-merge-abort	放弃合并结果未确认；请核对仓库状态，不要直接重试：{detail}	The result of abandoning the merge is not confirmed. Check the repository before trying again: {detail}	マージの中止の結果を確認できていません。やり直す前にリポジトリの状態を確認してください：{detail}
+git	git.error.uncertain-commit	提交结果未确认；请核对仓库历史与钩子输出，不要直接重试：{detail}	The result of the commit is not confirmed. Check the history and the hooks’ output before trying again: {detail}	コミットの結果を確認できていません。やり直す前に履歴とフックの出力を確認してください：{detail}
+git	git.error.uncertain-pr	建 PR 结果未确认；请到远端核对是否已创建，不要直接重试：{detail}	The result of opening the pull request is not confirmed. Check the remote for it before trying again: {detail}	プルリクエスト作成の結果を確認できていません。やり直す前にリモートで作成済みか確認してください：{detail}
+git	git.error.uncertain-push	推送结果未确认；请核对以上远端，不要直接重试：{detail}	The result of the push is not confirmed. Check the remotes above before trying again: {detail}	プッシュの結果を確認できていません。やり直す前に上記のリモートを確認してください：{detail}
+git	git.error.uncertain-push-upstream	已推送到 {name}，本地跟踪设置未完成：{detail}	Pushed to {name}, but the local tracking settings were not completed: {detail}	{name} へプッシュしましたが、ローカルの追跡設定が完了していません：{detail}
+git	git.error.uncertain-resolve	冲突正文已开始写入，但完成结果未确认；请核对文件与暂存区：{detail}	Writing the resolved text started, but its outcome is not confirmed. Check the file and the staging area: {detail}	解消した本文の書き込みを始めましたが、結果を確認できていません。ファイルとステージ領域を確認してください：{detail}
+git	git.error.pr-support.no-remote	这个仓库还没有远端	This repository has no remote yet	このリポジトリにはまだリモートがありません
+git	git.error.pr-support.local	远端「{name}」是本机路径（{url}），不在 GitHub 上；目前只支持经 GitHub CLI 建 PR	Remote “{name}” is a local path ({url}), not on GitHub. Pull requests are currently opened only through the GitHub CLI	リモート「{name}」はこのコンピューター上のパス（{url}）で、GitHub 上にはありません。現在プルリクエストは GitHub CLI 経由でのみ作れます
+git	git.error.pr-support.other-host	远端在 {host}，目前只支持经 GitHub CLI 建 PR	The remote is on {host}. Pull requests are currently opened only through the GitHub CLI	リモートは {host} にあります。現在プルリクエストは GitHub CLI 経由でのみ作れます
+git	git.error.pr-support.missing	这台电脑没有安装 GitHub CLI（gh），装好并登录后即可建 PR	The GitHub CLI (gh) is not installed on this computer. Install it and sign in to open pull requests	このコンピューターには GitHub CLI（gh）がインストールされていません。インストールしてサインインするとプルリクエストを作れます
+git	git.error.pr-support.ready	可以经 GitHub CLI 在 {host} 建 PR	Pull requests can be opened on {host} through the GitHub CLI	GitHub CLI 経由で {host} にプルリクエストを作れます
+git	git.error.pr-support.unauthenticated	GitHub CLI 还没有登录 {host}；在终端运行 gh auth login 后即可建 PR	The GitHub CLI is not signed in to {host}. Run gh auth login in a terminal to open pull requests	GitHub CLI はまだ {host} にサインインしていません。ターミナルで gh auth login を実行するとプルリクエストを作れます
+git	git.error.integration-filtered	此文件使用 Git 内容转换，尚不能保证整合审查的原文字节	This file uses Git content conversion, so the exact bytes of an integration review cannot be guaranteed yet	このファイルは Git の内容変換を使っているため、統合レビューの元のバイトをまだ保証できません
+git	git.error.integration-eol	仓库启用了换行转换，尚不能保证整合审查的原文字节	The repository converts line endings, so the exact bytes of an integration review cannot be guaranteed yet	リポジトリで改行変換が有効なため、統合レビューの元のバイトをまだ保証できません
+git	git.error.integration-base-not-file	基线是符号链接、目录或子模块，整合审查还不支持	The base is a symbolic link, a folder or a submodule, which integration reviews do not handle yet	ベースがシンボリックリンク、フォルダー、またはサブモジュールのため、統合レビューはまだ対応していません
+git	git.error.integration-base-too-large	基线文件超过完整审查上限（256 KiB）	The base file is over the full-review limit (256 KiB)	ベースのファイルが完全レビューの上限（256 KiB）を超えています
+git	git.error.integration-binary	整合审查还不支持二进制文件	Integration reviews do not handle binary files yet	統合レビューはまだバイナリファイルに対応していません
+git	git.error.integration-too-large	文件超过完整审查上限（256 KiB）	The file is over the full-review limit (256 KiB)	ファイルが完全レビューの上限（256 KiB）を超えています
+git	git.error.integration-unreadable	文件不是稳定可读的普通 UTF-8 文本，请核对权限、类型或目录变化	The file is not regular UTF-8 text that can be read reliably. Check its permissions, its type or changes to its folder	ファイルが安定して読める通常の UTF-8 テキストではありません。権限、種類、フォルダーの変更を確認してください
+git	git.error.integration-too-many	变更超过当前完整清单上限（1000 个文件），不能截断后整合	There are more changed files than a complete list holds (1,000), and they cannot be cut short and integrated	変更が完全な一覧の上限（1000 ファイル）を超えているため、途中で切って統合することはできません
+git	git.error.integration-git-metadata	Git 元数据不能作为成果整合	Git metadata cannot be integrated as a result	Git のメタデータは成果として統合できません
+git	git.error.integration-same	主工作区已有相同内容，无需再次整合；这不证明旧操作曾经成功	The main working tree already has the same content, so there is nothing to integrate. This does not show that an earlier operation succeeded	メインの作業ツリーにすでに同じ内容があるため、統合は不要です。以前の操作が成功したことを示すものではありません
+git	git.error.integration-staged-conflict	主工作区的暂存区里这个文件已有改动，与子任务成果冲突；请先提交或取消暂存后再整合	This file already has staged changes in the main working tree that conflict with the sub-task’s result. Commit or unstage them before integrating	メインの作業ツリーでこのファイルにステージ済みの変更があり、サブタスクの成果と競合しています。コミットするかステージを取り消してから統合してください
+git	git.error.integration-merge-clean	主工作区在子任务开始后也改了这个文件；三方合并没有冲突，确认合并结果后可以整合	The main working tree also changed this file after the sub-task started. The three-way merge has no conflicts; confirm the merged result to integrate it	サブタスクの開始後にメインの作業ツリーでもこのファイルが変更されました。3 方向マージに競合はありません。マージ結果を確認すると統合できます
+git	git.error.integration-merge-conflicts	主工作区在子任务开始后也改了这个文件；三方合并有 {count} 处冲突，请解决后再整合	one = The main working tree also changed this file after the sub-task started. The three-way merge has {count} conflict; resolve it before integrating / other = The main working tree also changed this file after the sub-task started. The three-way merge has {count} conflicts; resolve them before integrating	other = サブタスクの開始後にメインの作業ツリーでもこのファイルが変更されました。3 方向マージに {count} 件の競合があります。解消してから統合してください
+git	git.error.integration-diverged	主工作区的同一路径已偏离原基线（非文本或文件模式不同），请先处理冲突	The same path in the main working tree has moved away from the original base (not text, or a different file mode). Handle the conflict first	メインの作業ツリーの同じパスが元のベースから離れています（テキストでない、またはファイルモードが異なる）。先に競合を処理してください
+git	git.error.integration-unavailable	此项暂不可整合	This item cannot be integrated for now	この項目は今は統合できません
+git	git.error.integration-head-moved	读取期间主分支已改变，请刷新成果	The main branch changed while it was being read. Refresh the result	読み込み中にメインブランチが変わりました。成果を更新してください
+git	git.error.integration-select	请选择要整合的文件	Choose the files to integrate	統合するファイルを選んでください
+git	git.error.integration-duplicate	不能重复选择同一文件	The same file cannot be chosen twice	同じファイルを重複して選ぶことはできません
+git	git.error.integration-merge-stale	主工作区或子任务成果在合并后又变了，请重新合并	The main working tree or the sub-task’s result changed after the merge. Merge again	マージ後にメインの作業ツリーまたはサブタスクの成果が変わりました。もう一度マージしてください
+git	git.error.integration-merge-too-large	合并结果超过完整审查上限（256 KiB）	The merged result is over the full-review limit (256 KiB)	マージ結果が完全レビューの上限（256 KiB）を超えています
+git	git.error.integration-merge-markers	合并结果里还有冲突标记，请先解决	The merged result still has conflict markers. Resolve them first	マージ結果に競合マーカーが残っています。先に解消してください
+git	git.error.integration-merge-same	合并结果与主工作区现在的内容相同，无需整合	The merged result is the same as the main working tree’s current content, so there is nothing to integrate	マージ結果がメインの作業ツリーの現在の内容と同じため、統合は不要です
+git	git.error.integration-changed	成果或主工作区已改变，请重新查看并审查	The result or the main working tree changed. Look at it again and review it	成果またはメインの作業ツリーが変わりました。もう一度確認してレビューしてください
+git	git.error.integration-selection-too-large	所选整合超过完整审查上限（2 MiB），请分批选择	The selection is over the full-review limit (2 MiB). Choose in smaller batches	選択した統合が完全レビューの上限（2 MiB）を超えています。分けて選んでください
+git	git.error.integration-after-mismatch	执行后内容与审查不符，可能存在并发修改；请核对现场，不能自动重试	After running, the content does not match the review; something else may have changed it. Check the files; this is not retried automatically	実行後の内容がレビューと一致しません。同時に変更された可能性があります。現状を確認してください。自動ではやり直しません
+git	git.error.uncertain-integration	整合结果需核对，不会自动重试：{detail}	The integration result needs checking and will not be retried automatically: {detail}	統合の結果は確認が必要で、自動ではやり直しません：{detail}
+git	git.error.integration-unconfirmed	执行结果不可确认	the outcome could not be confirmed	実行結果を確認できません
+git	git.error.uncertain-worktree	独立工作树已建立，但来源登记未完成；请核对目录 {directory} 和分支 {branch}，不要重复创建：{detail}	The separate worktree was created, but its origin was not recorded. Check folder {directory} and branch {branch}, and do not create it again: {detail}	独立した作業ツリーは作成されましたが、作成元の記録が完了していません。フォルダー {directory} とブランチ {branch} を確認し、もう一度作成しないでください：{detail}
+git	git.error.not-made	这个文件夹还没有建立，不是 Git 仓库	This folder has not been created yet, so it is not a Git repository	このフォルダーはまだ作成されていないため、Git リポジトリではありません
+git	git.error.workspace-revoked	这个文件夹已不在当前项目里	This folder is no longer part of the project	このフォルダーはもうプロジェクトに含まれていません
+git	git.error.not-repository	这个目录不是 Git 仓库	This folder is not a Git repository	このフォルダーは Git リポジトリではありません
+git	git.error.writer.foreign-project	执行不属于本项目的会话，不能整合	This run belongs to a session of another project, so it can’t be brought back here	この実行は別のプロジェクトのセッションのものなので、ここには取り込めません
+git	git.error.writer.foreign-installation	执行不属于发起整合的这份插件安装的会话	This run belongs to a session of another plugin installation than the one bringing it back	この実行は、取り込みを始めたプラグインのインストールとは別のセッションのものです
+git	git.error.writer.run-missing	此轮执行不属于原会话	This run is not part of that session	この実行は元のセッションに含まれていません
+git	git.error.writer.not-worktree	这一轮不是在独立工作树里跑的，没有可以整合的成果	This run did not happen in a separate worktree, so there is nothing to bring back	この実行は独立した作業ツリーで行われていないため、取り込める成果がありません
+git	git.error.writer.worktree-unavailable	这一轮用的独立工作树已不在，或不是 Git 为这个文件夹建的	The worktree this run used is gone, or is not one Git made for this folder	この実行で使った作業ツリーはもう存在しないか、Git がこのフォルダー用に作ったものではありません
+git	git.error.writer.recovery	原结果仍需核对，暂不能整合	The earlier result still needs checking. Bring it back after that	以前の結果がまだ確認待ちです。確認後に取り込んでください
+git	git.error.writer.running	这一轮或会话里后来的一轮仍在执行或需核对，暂不能整合	This run, or a later one in the session, is still going or needs checking. Bring it back after it ends	この実行、またはセッションの後の実行がまだ続いているか確認待ちです。終わってから取り込んでください
+git	git.error.writer.child-running	父任务或子任务仍在执行或需核对，暂不能整合	The parent task or a child task is still going or needs checking. Bring it back after they end	親タスクまたは子タスクがまだ続いているか確認待ちです。終わってから取り込んでください
+git	git.error.request-invalid	Git 请求无效，请刷新后再试	This Git request isn’t valid. Refresh and try again	Git のリクエストが無効です。更新してからもう一度お試しください
+git	git.error.select-conflict-file	请选择冲突文件	Choose a conflicted file	競合しているファイルを選んでください
+git	git.error.no-default-folder	这个项目还没有默认工作目录，请在项目设置的「目录」里指定	This project has no default folder yet. Set one under Folders in the project settings	このプロジェクトにはまだ既定のフォルダがありません。プロジェクト設定の「フォルダ」で指定してください
+git	git.error.result-unreadable	原固定结果已不可读取；不会重新生成或覆盖	The saved result can no longer be read; it won’t be regenerated or overwritten	保存した結果を読み取れなくなりました。再生成や上書きはしません
+git	git.error.result-mismatch	固定结果与原操作不匹配	The saved result doesn’t match the original operation	保存した結果が元の操作と一致しません
+git	git.error.result-not-settled	这次操作还没结束，或者结果还没确认，暂时不能保存。刷新后再看看	This operation hasn’t finished or its result isn’t confirmed yet, so it can’t be saved. Refresh and check again	この操作はまだ終わっていないか、結果が確認できていないため、保存できません。更新してもう一度確認してください
+git	git.error.diff-switched	已切换到另一处差异	Another diff was selected in the meantime	その間に別の差分が選ばれました
+git	git.error.status-unreadable	Git 状态不可读	Couldn’t read the Git status	Git の状態を読み取れませんでした
+git	git.error.writer.output-revoked	主工作区已取消授权，不能准备或读取子目录	The main folder is no longer authorized, so its writer folders can’t be prepared or read	メインのフォルダの許可が取り消されたため、サブフォルダを準備・読み取りできません
+git	git.error.worktree-operation-invalid	工作树操作标识无效	The worktree operation ID isn’t valid	ワークツリー操作の ID が無効です
+git	git.error.worktree-changed	主仓库或授权已改变，请重新预览独立目录	The main repository or its authorization changed. Preview the separate folder again	メインのリポジトリまたは許可が変わりました。独立フォルダをもう一度プレビューしてください
+git	git.error.vcs-unconnected	执行服务尚未接通	The run service isn’t connected yet	実行サービスがまだ接続されていません
+git	git.error.reviews-unconnected	操作审查服务尚未接通	The operation review service isn’t connected yet	操作レビューのサービスがまだ接続されていません
+git	git.error.operation-id-invalid	Git 操作标识无效	The Git operation ID isn’t valid	Git 操作の ID が無効です
+git	git.error.read-failed	读取 Git 失败	Couldn’t read Git	Git を読み取れませんでした
+git	git.error.not-index-review	这次审查不是本插件的暂存审查	This review isn’t one of Git’s staging reviews	このレビューは Git のステージングレビューではありません
+git	git.error.diff.binary	这是二进制内容，不能作为文本差异显示	This is binary content and can’t be shown as a text difference	バイナリの内容のため、テキストの差分として表示できません
+git	git.error.diff.not-utf8	内容不是可预览的 UTF-8 文本	The content isn’t UTF-8 text that can be previewed	内容はプレビューできる UTF-8 テキストではありません
+git	git.error.diff.conflicted	文件存在未解决冲突，请先处理冲突	The file has unresolved conflicts. Resolve them first	ファイルに未解決の競合があります。先に競合を解決してください
+git	git.error.diff.not-file	符号链接和子模块不按普通文件展开	Symbolic links and submodules aren’t opened as ordinary files	シンボリックリンクとサブモジュールは通常のファイルとして開きません
+git	git.error.diff.too-large	文件超过文本差异预览上限（256 KiB）	The file is over the text difference preview limit (256 KiB)	ファイルがテキスト差分のプレビュー上限（256 KiB）を超えています
+git	git.error.diff.branch-changed	分支在读取时变化，请刷新	The branch changed while it was being read. Refresh	読み取り中にブランチが変わりました。更新してください
+git	git.error.diff.side-invalid	差异范围无效	The difference range isn’t valid	差分の範囲が無効です
+git	git.error.diff.selection-gone	这处改动已不在所选范围，请刷新 Git 状态	This change is no longer in the chosen range. Refresh the Git status	この変更は選んだ範囲にもうありません。Git の状態を更新してください
+git	git.error.diff.mode-unread	文件权限尚未读取，不能显示完整 Git 差异	The file permissions haven’t been read yet, so the full Git difference can’t be shown	ファイルの権限をまだ読み取っていないため、Git の完全な差分を表示できません
+git	git.error.diff.index-changed	暂存区或分支在读取时变化，请刷新	The staging area or branch changed while it was being read. Refresh	読み取り中にステージングエリアまたはブランチが変わりました。更新してください
+git	git.error.diff.file-changed	文件在读取时变化，请刷新	The file changed while it was being read. Refresh	読み取り中にファイルが変わりました。更新してください
+git	git.error.diff.mode-config-changed	Git 文件权限配置在读取时变化，请刷新	Git’s file permission setting changed while it was being read. Refresh	読み取り中に Git のファイル権限の設定が変わりました。更新してください
+git	git.error.diff.file-gone	文件已不存在，请刷新	The file no longer exists. Refresh	ファイルはもうありません。更新してください
+git	git.error.diff.read-failed	读取 Git 失败，请检查仓库状态后重试	Couldn’t read Git. Check the repository and try again	Git を読み取れませんでした。リポジトリの状態を確認してからもう一度お試しください
+git	git.error.diff.workspace-denied	此工作区不属于当前项目或已取消授权	This folder isn’t part of the current project, or its authorization was withdrawn	このフォルダは現在のプロジェクトに属していないか、許可が取り消されています
+git	git.commit.draft.status.added	新增	Add	追加
+git	git.commit.draft.status.modified	修改	Update	変更
+git	git.commit.draft.status.deleted	删除	Remove	削除
+git	git.commit.draft.status.renamed	重命名	Rename	名前変更
+git	git.commit.draft.status.copied	复制	Copy	コピー
+git	git.commit.draft.status.type-changed	类型变化	Change type of	種類変更
+git	git.commit.draft.status.other	更新	Update	更新
+git	git.commit.draft.title-one	{status} {name}	{status} {name}	{status} {name}
+git	git.commit.draft.title-folder	更新 {folder}/ 下的 {count} 个文件	one = Update {count} file in {folder}/ / other = Update {count} files in {folder}/	{folder}/ の {count} 個のファイルを更新
+git	git.commit.draft.title-many	更新 {count} 个文件	one = Update {count} file / other = Update {count} files	{count} 個のファイルを更新
+git	git.commit.draft.line	{status} {path}	{status} {path}	{status} {path}
+git	git.commit.draft.more	另有 {count} 个文件	one = and {count} more file / other = and {count} more files	ほか {count} 個のファイル
+git	git.cap.writers-remove.title	审查移除独立工作树	Review worktree removal	ワークツリー削除の確認
+git	git.cap.writers-remove.description	本人确认后移除独立工作树；未提交内容会丢失，已提交分支保留	Remove a worktree after your approval. Uncommitted files are lost; committed branches remain.	承認後にワークツリーを削除します。未コミットの内容は失われ、コミット済みブランチは残ります。
+git	git.permission.review-git-worktree-remove.reason	发起移除独立工作树审查，经你批准后才删除目录	Request approval before deleting an independent worktree	独立ワークツリーの削除前に承認を求める
+git	git.review.git-worktree-remove.title	移除独立工作树	Remove worktree	ワークツリーを削除
+git	git.review.remove-worktree.action	移除工作树	Remove worktree	ワークツリーを削除
+git	git.review.remove-worktree.dirty	这个工作树有未提交或未跟踪的内容（包括忽略的文件）。批准后这些内容将永久删除；已提交分支保留。	This worktree has uncommitted or untracked content, including ignored files. Approval permanently deletes that content. The committed branch remains.	未コミットまたは未追跡の内容（無視されたファイルを含む）があります。承認すると永久に削除されます。コミット済みブランチは残ります。
+git	git.review.remove-worktree.clean	删除工作树目录，保留已提交分支。	Delete the worktree directory and retain the committed branch.	ワークツリーのディレクトリを削除し、コミット済みブランチを残します。
+git	git.error.worktree-gone	这个独立工作树已不存在或不属于当前安装	This separate worktree no longer exists or doesn’t belong to this installation	この独立ワークツリーは存在しないか、このインストールのものではありません
+git	git.error.worktree-remove-changed	工作树内容状态已改变，请重新审查移除操作	The worktree’s contents changed; review the removal again	ワークツリーの内容が変わりました。削除をもう一度確認してください
+schedule	schedule.action.back	返回定时任务列表	Back to scheduled tasks	定期タスク一覧に戻る
+schedule	schedule.action.cancel	取消	Cancel	キャンセル
+schedule	schedule.action.close	关闭	Close	閉じる
+schedule	schedule.action.create	创建	Create	作成
+schedule	schedule.action.edit	编辑	Edit	編集
+schedule	schedule.action.new	新建定时任务	New scheduled task	定期タスクを作成
+schedule	schedule.action.pause	暂停	Pause	一時停止
+schedule	schedule.action.resume	恢复	Resume	再開
+schedule	schedule.action.reschedule	重新定时	Reschedule	時刻を設定し直す
+schedule	schedule.action.delete	删除	Delete	削除
+schedule	schedule.delete.confirm-action	删除任务	Delete task	タスクを削除
+schedule	schedule.delete.confirm-body	删除后会永久移除这条任务和它的全部对话记录，并取消还没到点的唤醒，无法恢复。	This permanently deletes the task and all of its conversation turns, and cancels upcoming runs. This can’t be undone.	この定期タスクとすべての会話履歴を完全に削除し、今後の予定を取り消します。元に戻せません。
+schedule	schedule.delete.confirm-title	删除这条定时任务？	Delete this scheduled task?	この定期タスクを削除しますか？
+schedule	schedule.detail.choose	选择一条定时任务	Select a scheduled task	定期タスクを選んでください
+schedule	schedule.directory.summary	定时跑对话任务，也替插件准时提醒。	Run scheduled conversation tasks and receive plugin reminders on time.	会話タスクを定期実行し、各プラグインのリマインダーを時間どおりに届けます。
+schedule	schedule.error.delete	无法删除定时任务	Couldn’t delete the scheduled task	定期タスクを削除できませんでした
+schedule	schedule.error.create	无法创建定时任务	Couldn’t create the scheduled task	定期タスクを作成できませんでした
+schedule	schedule.error.page-invalid	列表位置已失效，请刷新后再试	This list position is no longer valid. Refresh and try again.	一覧の位置が無効になりました。再読み込みしてもう一度お試しください。
+schedule	schedule.error.refresh	无法更新定时任务列表	Couldn’t refresh scheduled tasks	定期タスク一覧を更新できませんでした
+schedule	schedule.error.restore-operation	无法恢复定时操作	Couldn’t restore the scheduled operation	定期操作を復元できませんでした
+schedule	schedule.error.reschedule	无法重新定时	Couldn’t reschedule the reminder	時刻を設定し直せませんでした
+schedule	schedule.error.reschedule-time	请先选一个新时间	Pick a new time first	先に新しい時刻を選んでください
+schedule	schedule.error.reschedule-past	这个时间已经过去了，请选一个以后的时间	That time has already passed. Pick a later one.	その時刻はすでに過ぎています。これより後の時刻を選んでください。
+schedule	schedule.error.reschedule-far	最多只能定在一年以内	Pick a time within a year	1 年以内の時刻を選んでください
+schedule	schedule.error.delete-reminder	无法删除提醒	Couldn’t delete the reminder	リマインダーを削除できませんでした
+schedule	schedule.error.save	无法保存定时任务	Couldn’t save the scheduled task	定期タスクを保存できませんでした
+schedule	schedule.error.update	无法更新定时任务	Couldn’t update the scheduled job	定期タスクを更新できませんでした
+schedule	schedule.error.daily-time	请填写每天的时间	Enter a time of day	毎日の時刻を入力してください
+schedule	schedule.error.running	这项正在运行，等它跑完再试	This is running now. Try again when it finishes.	実行中です。終わってからもう一度お試しください。
+schedule	schedule.error.operation-installed-only	只有安装好的插件才能设定时执行	Only an installed plugin can schedule a run	定期実行を設定できるのはインストール済みのプラグインだけです
+schedule	schedule.error.time-zone	时间要带上时区，例如 2026-12-01T09:00:00+08:00	Include a time zone in the time, like 2026-12-01T09:00:00+08:00	時刻にはタイムゾーンを付けてください（例: 2026-12-01T09:00:00+08:00）
+schedule	schedule.error.repeat-unknown	不认识这种重复方式	That repeat option isn’t available	その繰り返し方法は使えません
+schedule	schedule.error.operation-too-many	这个插件的定时执行已经太多了，先取消一些	This plugin has too many scheduled runs. Cancel some first.	このプラグインの定期実行が多すぎます。先にいくつか取り消してください。
+schedule	schedule.error.operation-not-own	只能定时运行这个插件自己的功能，没有「{operation}」	A plugin can only schedule its own functions. It has no “{operation}”.	スケジュールできるのはこのプラグイン自身の機能だけです。「{operation}」はありません。
+schedule	schedule.error.operation-unconfirmed	上次定时执行的结果还没确认，不能直接重跑	The last run’s result isn’t confirmed yet, so it can’t run again directly	前回の実行結果がまだ確認されていないため、そのまま再実行できません
+schedule	schedule.error.operation-completed	这次定时执行已经完成，请新建定时	This one-time run already finished. Schedule a new one.	この 1 回限りの実行はもう完了しています。新しく設定してください。
+schedule	schedule.error.operation-confirm-first	请先在详情里确认恢复方式	Choose how to resume it in its details first	先に詳細で再開方法を選んでください
+schedule	schedule.error.operation-missing	这项定时执行已不存在，请刷新列表	This scheduled run no longer exists. Refresh the list.	この定期実行はもうありません。一覧を更新してください。
+schedule	schedule.error.operation-original-missing	原来的定时已不存在，历史记录已保留，请新建定时	The original schedule is gone. Its history is kept; schedule a new one.	元のスケジュールはもうありません。履歴は残っています。新しく設定してください。
+schedule	schedule.error.operation-running	这次还在执行，等结果出来后刷新	This run is still going. Refresh once it finishes.	まだ実行中です。結果が出てから更新してください。
+schedule	schedule.error.operation-function-gone	当前安装里没有原来的功能，不能恢复这项定时执行	The current install doesn’t have the original function, so this run can’t be restored	現在のインストールに元の機能がないため、この定期実行は再開できません
+schedule	schedule.error.operation-checking	中断的结果还在核对，请稍后刷新	The interrupted result is still being checked. Refresh in a moment.	中断した結果を確認しています。しばらくしてから更新してください。
+schedule	schedule.error.operation-nothing-to-check	没有要核对的结果，请刷新列表	There’s no result to check. Refresh the list.	確認する結果はありません。一覧を更新してください。
+schedule	schedule.error.plugin-install-first	请先安装并启用对应插件，再刷新查看	Install and turn on the plugin first, then refresh	先に対応するプラグインをインストールして有効にしてから更新してください
+schedule	schedule.error.reminder-skipped	这条提醒已跳过，请给它重新定时	This reminder was skipped. Give it a new time.	このリマインダーはスキップされました。新しい時刻を設定してください。
+schedule	schedule.error.reminder-missing	这条提醒已不存在，请刷新列表	This reminder no longer exists. Refresh the list.	このリマインダーはもうありません。一覧を更新してください。
+schedule	schedule.error.reminder-not-skipped	这条提醒没有跳过，不用重新定时	This reminder wasn’t skipped, so it doesn’t need a new time	このリマインダーはスキップされていないため、設定し直す必要はありません
+schedule	schedule.error.reminder-still-scheduled	这条提醒还会按时提醒，不能在这里删除	This reminder will still go off on time, so it can’t be deleted here	このリマインダーは予定どおり通知されるため、ここでは削除できません
+schedule	schedule.error.reminder-too-many	这个插件的提醒已经太多了，先取消一些	This plugin has too many reminders. Cancel some first.	このプラグインのリマインダーが多すぎます。先にいくつか取り消してください。
+schedule	schedule.error.reminder-text-missing	请写下提醒文字	Write the reminder text	リマインダーの文字を入力してください
+schedule	schedule.error.reminder-plugin-not-running	提醒所属的插件现在没有运行	The reminder’s plugin isn’t running right now	リマインダーのプラグインは現在動いていません
+schedule	schedule.error.enabled-missing	请选择开启或关闭	Choose on or off	オンかオフを選んでください
+schedule	schedule.error.task-missing	这个定时任务不存在	This scheduled task no longer exists	この定期タスクはもうありません
+schedule	schedule.error.conversation-task-switch	对话任务请用任务自己的开关	Use the conversation task’s own switch	会話タスクはタスク自身のスイッチを使ってください
+schedule	schedule.error.conversation-empty	对话内容不能为空	The conversation can’t be empty	会話の内容を入力してください
+schedule	schedule.error.title-missing	请填写标题	Enter a title	タイトルを入力してください
+schedule	schedule.error.instructions-missing	请写下到点要做的事	Write what to do when it’s time	時刻になったらすることを書いてください
+schedule	schedule.error.once-time-missing	一次性任务要写运行的时间	A one-time task needs a time to run	1 回限りのタスクには実行時刻が必要です
+schedule	schedule.form.daily	每天	Daily	毎日
+schedule	schedule.form.edit-title	编辑定时任务	Edit scheduled task	定期タスクを編集
+schedule	schedule.form.help	到点后会在这条任务自己的对话里跑一轮，不会进现有 Coding 会话。	When due, it runs a turn in this task’s own chat, not in an existing Coding session.	予定時刻になると、このタスク専用の会話で1回実行されます。既存の Coding セッションには入りません。
+schedule	schedule.form.instructions	说明	Description	内容
+schedule	schedule.form.instructions-hint	默认只读。要改文件会进现有审核队列。	Read-only by default. File edits still go through the existing review queue.	既定では読み取り専用です。ファイルを変更する場合は確認待ちに入ります。
+schedule	schedule.form.instructions-placeholder	写下到时间要让 AI 帮你查看什么、汇报什么…	Write what AI should check and report when this task is due…	予定時刻に AI に確認・報告してほしい内容を書いてください…
+schedule	schedule.form.notify	重要更新时在列表标出来	Highlight in the list when an update is important	重要な更新があるときに一覧で目印を付ける
+schedule	schedule.form.once	只跑一次	Runs once	1回のみ
+schedule	schedule.form.once-hint	时间在安排这项任务的地方设定，这里不能改。	The time was set where this task was scheduled and can’t be changed here.	時刻は元の画面で設定されており、ここでは変更できません。
+schedule	schedule.form.save	保存	Save	保存
+schedule	schedule.form.saving	正在保存…	Saving…	保存中…
+schedule	schedule.form.time-hint	按这台电脑的本地时间。Molis Work 没开着的时候不会到点运行。	Uses this computer’s local time. Scheduled tasks won’t run while Molis Work is closed.	このパソコンのローカル時刻で動きます。Molis Work が起動していないときは、時刻になっても実行されません。
+schedule	schedule.form.title	标题	Title	タイトル
+schedule	schedule.form.title-placeholder	例如：每天早上汇总未读	e.g. Morning unread summary	例：毎朝未読をまとめる
+schedule	schedule.hint.model	还没有设置可用的 AI 模型，到时间将无法自动运行。你可以先建好任务，稍后再到「设置 › 模型」配置。	No AI model is set up yet, so this task can’t run automatically when due. You can save it now and add a model in Settings › Models later.	利用できる AI モデルが未設定のため、予定時刻になっても自動実行できません。タスクだけ先に作成し、あとで「設定 › モデル」から設定できます。
+schedule	schedule.hint.model-link	打开模型设置	Open model settings	モデル設定を開く
+schedule	schedule.hint.workspace	本项目还没有添加文件夹，到时间 AI 无法读取文件。你可以先建好任务，稍后再添加。	This project has no folder linked yet, so AI can’t read project files when due. Save it now and add a folder in Project settings › Folders later.	このプロジェクトにフォルダーが関連付けられていないため、予定時刻にファイルを読み取れません。タスクだけ先に作成し、あとで「プロジェクト設定 › フォルダー」で追加できます。
+schedule	schedule.hint.workspace-link	打开文件夹设置	Open folder settings	フォルダーの設定を開く
+schedule	schedule.job.alarm	提醒	Reminder	リマインダー
+schedule	schedule.job.api	执行接口	Execute API	実行先
+schedule	schedule.job.skipped-note	错过了原定时间，已跳过。可以给它定一个新时间。	This reminder missed its time and was skipped. You can set a new time for it.	予定の時刻を過ぎたため、スキップしました。新しい時刻を設定できます。
+schedule	schedule.job.install-first	请先安装并启用对应插件，再刷新查看当前安装。	Install and enable the corresponding plugin, then refresh to review it.	先に対応するプラグインをインストールして有効にし、更新して確認してください。
+schedule	schedule.job.last-wake	上次唤醒	Last wake	前回の起動
+schedule	schedule.job.never-woken	还没运行	Not run yet	まだ実行されていません
+schedule	schedule.job.note	说明	Description	説明
+schedule	schedule.job.object-key	对象标识	Object key	対象キー
+schedule	schedule.job.repeat	重复	Repeat	繰り返し
+schedule	schedule.label.daily-at	每天 {time}	Daily {time}	毎日 {time}
+schedule	schedule.label.every-seconds	每隔 {seconds} 秒	Every {seconds}s	{seconds} 秒ごと
+schedule	schedule.label.last	上次	Last	前回
+schedule	schedule.label.next	下次	Next	次回
+schedule	schedule.label.was-due	原定	Was due	予定
+schedule	schedule.field.reschedule-at	新的提醒时间	New reminder time	新しいリマインダー時刻
+schedule	schedule.label.not-scheduled	未排期	Not scheduled	未設定
+schedule	schedule.label.once	单次	Once	1回のみ
+schedule	schedule.list.empty-body	设定时间后，AI 到点会自动帮你查看并在这里汇报（只读、不改文件）。其他功能添加的定时提醒也会汇总在这里。	Schedule a time and AI will check and report back here automatically (read-only). Reminders created by other features also appear here.	時刻を設定すると、AI が自動で状況を確認してここに報告します（読み取り専用でファイルは変更しません）。他の機能が登録したリマインダーもここにまとまります。
+schedule	schedule.list.empty-title	还没有定时任务	No scheduled tasks yet	まだ定期タスクがありません
+schedule	schedule.list.more	显示更多	Show more	さらに表示
+schedule	schedule.list.other-alarms	其他插件的提醒	Reminders from other plugins	他のプラグインのリマインダー
+schedule	schedule.notification.operation-ended	操作已结束	Operation finished	操作が終了しました
+schedule	schedule.notification.operation-failed	{plugin}：{title}没有完成	{plugin}: {title} didn’t finish	{plugin}：{title} が完了しませんでした
+schedule	schedule.notification.operation-succeeded	{plugin}：{title}	{plugin}: {title}	{plugin}：{title}
+schedule	schedule.notification.reminder-title	{plugin}：{text}	{plugin}: {text}	{plugin}：{text}
+schedule	schedule.occurrence.failed	执行失败	Failed	実行失敗
+schedule	schedule.occurrence.pending	等待执行	Waiting to run	実行待ち
+schedule	schedule.occurrence.running	正在执行	Running	実行中
+schedule	schedule.occurrence.skipped	已跳过	Skipped	スキップ済み
+schedule	schedule.occurrence.succeeded	执行成功	Succeeded	実行完了
+schedule	schedule.occurrence.unknown	结果未知	Outcome unknown	結果不明
+schedule	schedule.operation.alarm-missing	原提醒已不存在	Original reminder is missing	元のリマインダーが見つかりません
+schedule	schedule.operation.changed	任务状态已改变，请返回列表重新选择。	The task has changed. Return to the list and choose again.	タスクの状態が変わりました。一覧に戻って選び直してください。
+schedule	schedule.operation.confirm-decision	确认决定	Confirm decision	決定を確定
+schedule	schedule.operation.daily	每隔 24 小时	Every 24 hours	24時間ごと
+schedule	schedule.operation.function	执行功能	Operation	実行機能
+schedule	schedule.operation.gone	原提醒或功能已不存在，请保留历史并新建定时。	The original reminder or operation is missing. Keep the history and create a new schedule.	元のリマインダーまたは機能が見つかりません。履歴を残したまま新しくスケジュールを作成してください。
+schedule	schedule.operation.input	原输入	Original input	元の入力
+schedule	schedule.operation.not-run	还没执行	Not run yet	まだ実行されていません
+schedule	schedule.operation.note.interrupted	上次调用已派出但结果未知，请先检查结果，再决定重试或跳过本次	The last call was sent but its result is unknown. Check the result first, then decide whether to retry or skip this run	前回の呼び出しは送信されましたが結果が不明です。まず結果を確認してから、今回を再試行するかスキップするかを決めてください
+schedule	schedule.operation.note.missed-skipped	错过后跳过	Skipped after being missed	実行時刻を逃したためスキップしました
+schedule	schedule.operation.note.result-unknown	本次调用的结果未知，请先检查结果再决定是否重试：{result}	The result of this call is unknown. Check the result before deciding whether to retry: {result}	今回の呼び出しの結果は不明です。再試行するかどうかは結果を確認してから決めてください：{result}
+schedule	schedule.operation.note.retry-chosen	已明确选择重试，等待下一次唤醒	Retry chosen; waiting for the next wakeup	再試行を選択しました。次の起動を待っています
+schedule	schedule.operation.note.skipped-done	已跳过本次，不再运行	This run was skipped and will not run again	今回はスキップしました。今後は実行しません
+schedule	schedule.operation.note.skip-chosen	已明确跳过本次	Chose to skip this run	今回はスキップすることにしました
+schedule	schedule.operation.note.unknown-remaining	还有结果未知的调用，请逐次核对	Some calls still have unknown results. Check them one by one	結果が不明な呼び出しがまだあります。1 回ずつ確認してください
+schedule	schedule.operation.refresh	刷新任务与安装	Refresh task and installation	タスクとインストールを更新
+schedule	schedule.operation.retry	重试本次	Retry this occurrence	今回を再試行
+schedule	schedule.operation.retry-confirmed	已确认重试	Retry confirmed	再試行を確定済み
+schedule	schedule.operation.review-title	核对定时操作	Review scheduled operation	定期操作を確認
+schedule	schedule.operation.skip	跳过本次并继续	Skip this occurrence and continue	今回をスキップして続行
+schedule	schedule.operation.skip-confirmed	已确认跳过	Skip confirmed	スキップを確定済み
+schedule	schedule.operation.warning-retry	上次可能已经产生费用或外部修改。确认重试会再次运行同一输入，可能重复这些结果；请先核对外部记录。	The previous call may already have incurred costs or made external changes. Retrying runs the same input again and may duplicate those effects. Check the external records first.	前回の実行ですでに費用や外部への変更が発生している可能性があります。再試行すると同じ入力で再実行されるため、先に外部の記録を確認してください。
+schedule	schedule.operation.warning-skip	跳过最早的一次未知结果，不再运行这次调用。其他未知结果仍需核对；处理完后按原间隔继续，一次性任务到此结束。	Skip the earliest unknown occurrence without running it again. Review any remaining unknown outcomes, then continue at the original interval; a one-time task ends here.	最も古い結果不明の1回をスキップし、再実行しません。他に結果不明の記録がある場合は確認が必要です。完了後は元の間隔で続行し、1回限りのタスクはここで終了します。
+schedule	schedule.operation.weekly	每隔 7 天	Every 7 days	7日ごと
+schedule	schedule.receipt.failed	叫醒失败	Wake failed	起動失敗
+schedule	schedule.receipt.ok	叫醒成功	Woke successfully	起動完了
+schedule	schedule.receipt.unavailable	执行方不可用	Owner unavailable	実行先が利用できません
+schedule	schedule.status.completed	已完成	Completed	完了
+schedule	schedule.status.enabled	已启用	Enabled	有効
+schedule	schedule.status.needs-review	结果待核对	Review the outcome	結果の確認待ち
+schedule	schedule.status.paused	已暂停	Paused	一時停止中
+schedule	schedule.status.skipped	已跳过	Skipped	スキップ済み
+schedule	schedule.status.updated	有更新	Updated	更新あり
+schedule	schedule.turn.assistant	AI	AI	AI
+schedule	schedule.turn.empty-reply	这一轮没有写出正文。	This turn wrote no reply.	今回のラウンドでは本文が書かれませんでした。
+schedule	schedule.turn.important	重要	Important	重要
+schedule	schedule.turn.instructions	说明	Description	内容
+schedule	schedule.turn.round-failed	到点了，但这一轮没跑成：{reason}	It was time, but this turn did not run: {reason}	時刻になりましたが、今回のラウンドは実行できませんでした：{reason}
+schedule	schedule.turn.round-failed-no-reason	到点了，但这一轮没跑成。	It was time, but this turn did not run.	時刻になりましたが、今回のラウンドは実行できませんでした。
+schedule	schedule.turn.system	系统	System	システム
+schedule	schedule.agent-role.reader.name	只读执行	Read-only runner	読み取り専用実行
+schedule	schedule.agent-role.reader.purpose	只读执行（只读）	Read-only runner (read only)	読み取り専用実行（読み取り専用）
+schedule	schedule.agent-prompt.schedule-base.title	基础约束	Base constraints	基本ルール
+schedule	schedule.agent-prompt.schedule-reader.title	只读执行	Read-only runner	読み取り専用実行
+schedule	schedule.capability-library.schedule-tasks-create.title	新建定时任务	New scheduled task	定期タスクを作成
+schedule	schedule.read-group.operations.description	本项目的定时任务、提醒，以及其他插件登记的定时操作和它们的原输入	This project’s scheduled tasks and reminders, plus other plugins’ scheduled operations with their original input	このプロジェクトの定期タスク・リマインダー、および他プラグインが登録した定期操作と元の入力
+schedule	schedule.read-group.operations.title	定时操作	Scheduled operations	定期操作
+schedule	schedule.read-group.reminders.description	本项目的提醒：内容（含其他插件登记的提醒的文字）、来自哪个插件和下一次时间	This project’s reminders: what they say (including reminders other plugins set), which plugin set them, and when they’re next due	このプロジェクトのリマインダー：内容（他プラグイン登録分を含む）、登録元プラグイン、次回時刻
+schedule	schedule.read-group.reminders.title	提醒	Reminders	リマインダー
+schedule	schedule.runs.source-title	定时任务	Scheduled tasks	定期タスク
+schedule	schedule.help.title	定时任务	Schedule	Schedule
+schedule	schedule.help.what	按你定好的时间自动执行一项整理或汇报任务，结果放回当前项目；需要外发时只按你指定的对象发。	Runs a recurring task at the time you set, saving results back to this project and sending externally only to recipients you named.	設定した時刻に整理や報告タスクを自動実行し、結果をこのプロジェクトに残します。外部への送信は指定した宛先だけに送ります。
+schedule	schedule.help.example-1	每周一上午把周会纪要整理成周报并留在项目里	Every Monday morning, turn meeting notes into a project report	毎週月曜の朝に議事録を週報にまとめてプロジェクトに残す
+schedule	schedule.help.example-2	每天傍晚汇总当天待回复的重点事项	Every evening, summarize items waiting for your reply	毎晩その日の返信待ち重要項目をまとめる
+schedule	schedule.help.scope	以你的授权在限定范围内运行，按所连模型服务商规则计费；随时可暂停、修改或撤回权限，撤权后下一次会自动停下并写明原因。	Runs strictly within the permissions you granted and is billed by your model provider; pausing or revoking stops the next run and states why.	許可された範囲内でのみ実行され、接続中のモデル提供元のルールで課金されます。いつでも一時停止・変更・権限取り消しができ、取り消し後は次回の実行を停止して理由を記します。
+schedule	schedule.help.advanced-summary	时区、休眠补跑与暂停	Time zone, missed runs, and pausing	タイムゾーン・スリープ復帰・一時停止
+schedule	schedule.help.advanced	默认按本机时区执行；电脑休眠或关闭期间错过的运行一律不补跑，醒来后按下一次计划时间继续。	Uses this computer’s time zone; runs missed while the computer is asleep or closed are skipped rather than caught up, and the schedule resumes at the next planned time.	既定ではこの端末のタイムゾーンで動作します。スリープや終了中に逃した実行は補完せずスキップし、次回の予定時刻から再開します。
+schedule	schedule.permission.storage-private.reason	保存这个项目里的定时任务与提醒排期	Save this project’s scheduled tasks and reminders	このプロジェクトの定期タスクとリマインダー予定を保存するため
+schedule	schedule.permission.schedule-read.reason	读取这个项目的定时任务与提醒	Read this project’s scheduled tasks and reminders	このプロジェクトの定期タスクとリマインダーを読み取るため
+schedule	schedule.permission.schedule-write.reason	新建、修改、暂停和删除定时任务，给已跳过的提醒重新定时或删除	Create, edit, pause, and delete scheduled tasks, and reschedule or delete skipped reminders	定期タスクの作成、編集、一時停止、削除と、スキップしたリマインダーの再設定や削除を行うため
+schedule	schedule.permission.agent-run.reason	到点按只读权限运行这个项目的定时对话任务	Run this project’s read-only scheduled conversation tasks on time	予定時刻にこのプロジェクトの読み取り専用定期タスクを実行するため
+schedule	schedule.permission.model-read.reason	检查定时任务是否已配好可用模型	Check whether a text model is ready for scheduled tasks	定期タスク用のテキストモデルが設定済みか確認するため
+schedule	schedule.permission.plugins-read.reason	核对提醒和定时操作所属的插件安装	Verify the installed plugin that owns each reminder or scheduled operation	リマインダーや定期操作を登録したプラグインを確認するため
+schedule	schedule.permission.actions-invoke.reason	在当前项目里运行插件登记好的定时操作	Run scheduled operations registered by plugins in this project	このプロジェクトでプラグインが登録した定期操作を実行するため
+schedule	schedule.permission.notifications-write.reason	把到点的提醒和任务结果放进收件箱	Deliver due reminders and task results to your inbox	時刻になったリマインダーやタスク結果を受信箱に届けるため
+schedule	schedule.actions.tasks-list.title	定时任务列表	List scheduled tasks	定期タスク一覧
+schedule	schedule.actions.tasks-list.description	列出当前项目的定时对话任务和各插件登记的提醒；指定对象时只列关联它的任务。不指定对象时按页列出，还有下一页时用返回的 next_cursor 继续读。	Lists conversation tasks and plugin reminders in this project. Can filter to tasks linked to a specific item. Without an item, results come in pages; pass the returned next_cursor to read the next one.	現在のプロジェクトの定期会話タスクとプラグイン登録の通知を一覧表示します。特定の対象に紐付くタスクだけにも絞り込めます。対象を指定しない場合はページごとに返すので、続きは返された next_cursor で読み込みます。
+schedule	schedule.actions.reminders-list.title	提醒列表	List reminders	リマインダー一覧
+schedule	schedule.actions.reminders-list.description	只列出当前项目的提醒内容、来源插件、下次时间、开关状态和是否已跳过，不含定时对话任务或其他定时操作。已跳过的可以重新定时或删除。按页列出，还有下一页时用返回的 next_cursor 继续读。	Lists only this project’s reminders with their message, source plugin, next time, enabled state, and whether they were skipped. A skipped reminder can be rescheduled or deleted. Results come in pages; pass the returned next_cursor to read the next one.	現在のプロジェクトのリマインダーだけを対象に、内容、登録元プラグイン、次回時刻、有効状態、スキップ済みかどうかを一覧表示します。スキップ済みのものは時刻を再設定するか削除できます。ページごとに返すので、続きは返された next_cursor で読み込みます。
+schedule	schedule.actions.tasks-readiness.title	定时任务就绪情况	Check task readiness	定期タスクの準備状況
+schedule	schedule.actions.tasks-readiness.description	检查定时对话任务按时运行所需的文字模型和工作区是否就绪；缺少条件时仍可新建任务，但到点会提示失败。	Checks whether a text model and project workspace are ready for scheduled tasks. Tasks can still be created if something is missing, but they’ll fail when due.	定期会話タスクの実行に必要なテキストモデルと作業フォルダが整っているか確認します。未設定でも作成できますが、実行時に失敗します。
+schedule	schedule.actions.tasks-create.title	新建定时任务	Create scheduled task	定期タスクを作成
+schedule	schedule.actions.tasks-create.description	新建一个按设定时间运行的对话任务并排好下次唤醒，到点后按你的说明自动执行。	Creates a scheduled conversation task and registers its next run so it runs automatically according to your instructions.	指定時刻に動く定期会話タスクを作成して次回実行を登録し、時刻になると指示どおりに実行します。
+schedule	schedule.actions.tasks-update.title	修改定时任务	Update scheduled task	定期タスクを編集
+schedule	schedule.actions.tasks-update.description	修改定时任务的标题、说明或执行时间；启用中的任务会按新时间重新排期，保留原有对话记录。	Updates a task’s title, instructions, or time. Active tasks reschedule to the new time while keeping past conversation records.	タスクのタイトル、指示内容、時刻を変更します。有効なタスクは新しい時刻で予定を組み直し、これまでの履歴は残します。
+schedule	schedule.actions.tasks-delete.title	删除定时任务	Delete scheduled task	定期タスクを削除
+schedule	schedule.actions.tasks-delete.description	永久删除这条定时任务和它的全部对话记录，并取消还没到点的唤醒；删除后无法恢复。	Permanently deletes a task and all of its conversation turns, and cancels upcoming runs. This can’t be undone.	この定期タスクとすべての会話履歴を完全に削除し、今後の予定を取り消します。削除後は元に戻せません。
+schedule	schedule.actions.tasks-enabled.title	暂停或恢复定时任务	Pause or resume task	定期タスクを一時停止・再開
+schedule	schedule.actions.tasks-enabled.description	暂停后不再到点唤醒；恢复后从当前时间起重新计算下次执行时间。	Pauses a task so it won’t run when due, or resumes it starting from the next upcoming slot.	一時停止すると予定時刻でも動かなくなります。再開すると現在時刻から次回予定を計算し直します。
+schedule	schedule.actions.tasks-open.title	标记定时任务已读	Mark task as read	定期タスクを既読にする
+schedule	schedule.actions.tasks-open.description	打开任务后清除未读提醒标记，不改变排期。	Clears the unread marker when you open a task without changing its schedule.	タスクを開いた際に未読マークを外します。スケジュールは変わりません。
+schedule	schedule.actions.jobs-enabled.title	暂停或恢复提醒	Pause or resume reminder	リマインダーを一時停止・再開
+schedule	schedule.actions.jobs-enabled.description	暂停或恢复其他插件登记的提醒或定时任务；对话任务有自己的开关。	Pauses or resumes reminders and scheduled jobs registered by other plugins. Conversation tasks use their own switch.	他のプラグインが登録したリマインダーや定期ジョブを一時停止・再開します。定期会話タスクは専用のスイッチで切り替えます。
+schedule	schedule.actions.reminders-reschedule.title	重新定时已跳过的提醒	Reschedule a skipped reminder	スキップしたリマインダーの時刻を設定し直す
+schedule	schedule.actions.reminders-reschedule.description	给错过后已跳过的一次性提醒定一个新时间，它会按新时间重新提醒。时间要带时区、还没过去（容许一分钟误差）、在一年以内。	Sets a new time for a one-time reminder that was missed and skipped, so it reminds again then. The time needs a time zone, can’t have passed (a minute’s leeway is allowed), and must be within a year.	予定を過ぎてスキップした 1 回限りのリマインダーに新しい時刻を設定し、その時刻に改めて通知します。時刻はタイムゾーン付きで、まだ過ぎていない時刻（1 分の猶予あり）、1 年以内にしてください。
+schedule	schedule.actions.reminders-delete.title	删除已跳过的提醒	Delete a skipped reminder	スキップしたリマインダーを削除する
+schedule	schedule.actions.reminders-delete.description	从列表里删除一条错过后已跳过的一次性提醒，它不会再提醒。仍会按时提醒的不在这里删除。	Removes a one-time reminder that was missed and skipped from the list. It won’t remind again. Reminders that are still set to go off aren’t deleted here.	予定を過ぎてスキップした 1 回限りのリマインダーを一覧から削除します。再び通知されることはありません。まだ予定どおり通知されるリマインダーはここでは削除しません。
+schedule	schedule.actions.operations-recover.title	核对并恢复定时操作	Review and recover scheduled operation	定期操作を確認して復旧
+schedule	schedule.actions.operations-recover.description	将原功能和输入交给提交时正在运行的安装。可恢复排期、重试或跳过结果不明的那一次。指明了哪一次时，决定只对那次生效。原有记录保留。	Hand the original operation and input to the installation running when you confirm. Resume the schedule, or retry or skip an unknown run. A decision that identifies a run applies only to that run. Its history is kept.	確定時に稼働中のインストール先に元の操作と入力を引き継ぎます。予定を再開するか、結果不明の回を再実行またはスキップできます。対象の回を指定した場合は、その回にだけ適用されます。履歴は残ります。
+schedule	schedule.actions.search-entries.title	列出可搜索的定时任务	List searchable scheduled tasks	検索対象の定期タスクを一覧表示
+schedule	schedule.actions.search-entries.description	分批列出项目里的定时任务供系统搜索建立和更新索引；只读，不修改数据。	Lists project scheduled tasks in batches for search indexing. Read-only and doesn’t modify data.	検索インデックスの作成・更新のためにプロジェクトの定期タスクを分割して一覧表示します。読み取り専用です。
+schedule	schedule.actions.subject-read.title	读取定时任务正文与关联	Read task details and links	定期タスクの本文と関連を読み取る
+schedule	schedule.actions.subject-read.description	读取定时任务的当前说明、版本和关联信息，方便在其他地方准确引用。	Reads a scheduled task’s current instructions, version, and links for accurate reference.	定期タスクの現在の指示内容、バージョン、関連情報を読み取り、他の場所から正確に参照できるようにします。
+schedule	schedule.actions.reminders-add.title	到点提醒	Schedule reminder	時刻リマインダーを登録
+schedule	schedule.actions.reminders-add.description	登记一条到点放进收件箱的提醒，不运行额外代码；支持单次、每日和每周，每个插件最多 200 条。	Registers a reminder delivered to your inbox at a set time without running plugin code. Supports one-time, daily, or weekly reminders (up to 200 per plugin).	指定時刻に受信箱へ届くリマインダーを登録します。1 回限り・毎日・毎週に対応し、1 プラグインあたり最大 200 件まで登録できます。
+schedule	schedule.actions.reminders-cancel.title	取消提醒	Cancel reminder	リマインダーをキャンセル
+schedule	schedule.actions.reminders-cancel.description	取消当前插件自己创建的提醒；已经发出的单次提醒会返回未取消。	Cancels a reminder created by the current plugin. Already delivered one-time reminders can’t be canceled.	現在のプラグインが作成したリマインダーを取り消します。すでに届いた 1 回限りのリマインダーは取り消せません。
+schedule	schedule.actions.schedules-add.title	定时执行	Schedule recurring action	定期実行を登録
+schedule	schedule.actions.schedules-add.description	按设定时间运行当前插件公开的一项操作，可选把结果放进收件箱；每个插件最多 20 条，结果不明的运行不会自动重跑。	Schedules one of the current plugin’s actions to run on time, optionally sending results to Inbox (up to 20 per plugin). Unconfirmed runs aren’t retried automatically.	現在のプラグインの操作を指定時刻に実行するよう登録し、任意で結果を受信箱へ送ります（最大 20 件）。結果不明の実行は自動でやり直しません。
+schedule	schedule.actions.schedules-cancel.title	取消定时	Cancel scheduled action	定期実行をキャンセル
+schedule	schedule.actions.schedules-cancel.description	取消当前插件创建的定时操作；其他插件的或已完成的一次性操作不会被取消。	Cancels a scheduled action created by the current plugin. Other plugins’ jobs or finished one-time runs aren’t affected.	現在のプラグインが登録した定期操作を取り消します。他のプラグインの予定や完了済みの単発実行には影響しません。
+schedule	schedule.actions.task-wakeup.title	运行每日对话任务	Run scheduled conversation task	定期会話タスクを実行
+schedule	schedule.actions.task-wakeup.description	到点唤醒并运行这个项目的定时对话任务。	Wakes and runs this project’s scheduled conversation task when due.	予定時刻にこのプロジェクトの定期会話タスクを起動して実行します。
+schedule	schedule.actions.reminder-wakeup.title	投递到期提醒	Deliver due reminder	期限の来たリマインダーを配信
+schedule	schedule.actions.reminder-wakeup.description	把到点的提醒投递到你的收件箱。	Delivers a due reminder to your inbox.	時刻になったリマインダーを受信箱へ届けます。
+schedule	schedule.actions.operation-wakeup.title	执行到期插件操作	Run due plugin operation	期限の来たプラグイン操作を実行
+schedule	schedule.actions.operation-wakeup.description	到点执行插件登记好的定时操作。	Runs a plugin’s scheduled operation when due.	プラグインが登録した定期操作を予定時刻に実行します。
+schedule	schedule.actions.runs-overview.title	定时任务的运行概况	Scheduled runs overview	定期タスクの実行概要
+schedule	schedule.actions.runs-overview.description	查看接下来要自动运行的任务，以及还没处理的错过运行；只读。	Lists upcoming automatic runs and missed runs waiting for your choice. Read-only.	これから自動実行される予定と、未対応の見逃し実行を一覧表示します。読み取り専用です。
+schedule	schedule.actions.runs-decide.title	处理错过的定时任务	Handle missed scheduled run	見逃した定期タスクを処理
+schedule	schedule.actions.runs-decide.description	决定对一次错过的定时运行立即补跑一次，或直接跳过。	Runs a missed scheduled task once now, or skips it.	見逃した定期実行を今すぐ 1 回実行するか、スキップするかを決めます。
+schedule	schedule.project-deletion.data	定时任务与提醒	Scheduled tasks and reminders	定期タスクとリマインダー
+schedule	schedule.wakeup.ok	已运行	Ran	実行しました
+schedule	schedule.wakeup.already-handled	本次已处理	This run was already handled	今回の実行は処理済みです
+schedule	schedule.wakeup.operation-cancelled	定时执行已取消	The scheduled run was cancelled	定期実行はキャンセルされました
+schedule	schedule.wakeup.operation-inactive	定时执行已暂停或完成	The scheduled run is paused or finished	定期実行は一時停止中か完了しています
+schedule	schedule.wakeup.delivered-to-inbox	已放进收件箱	Put in the Inbox	受信トレイに入れました
+schedule	schedule.wakeup.executor-not-ready	安装执行入口还没就绪，本次仍在等待	The installation’s entry point is not ready; this run is still waiting	インストールの実行入口がまだ準備できていないため、今回の実行は待機中です
+schedule	schedule.wakeup.important	已运行，有重要结果	Ran, with an important result	実行しました。重要な結果があります
+schedule	schedule.wakeup.missed	错过了时间，已记下	Missed its time; noted	実行時刻を逃したため記録しました
+schedule	schedule.wakeup.plugin-not-running	所属插件当前未运行，记录已保留，本次仍在等待	Its plugin is not running; the record is kept and this run is still waiting	所属プラグインが実行されていません。記録は保持され、今回の実行は待機中です
+schedule	schedule.wakeup.reminder-cancelled	提醒已取消	The reminder was cancelled	リマインダーはキャンセルされました
+schedule	schedule.wakeup.ran-to-inbox	已运行，结果放进收件箱	Ran; the result is in the Inbox	実行しました。結果は受信トレイにあります
+schedule	schedule.wakeup.ran	已运行	Ran	実行しました
+schedule	schedule.wakeup.result-unknown	本次结果未知，已停止后续排期	This run’s result is unknown; later runs are stopped	今回の結果は不明のため、以降の予定を停止しました
+schedule	schedule.wakeup.run-failed	运行失败	The run failed	実行に失敗しました
+schedule	schedule.wakeup.skipped	本次已明确跳过	This run was skipped on purpose	今回の実行は明示的にスキップされました
+schedule	schedule.wakeup.task-stopped	任务已停	The task is stopped	タスクは停止しています

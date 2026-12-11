@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const read=p=>import(pathToFileURL(resolve(p)).href);
+const {AgentHost,AgentReviewQueue}=await read('horizontal/agent-host/dist/index.js');
+const {emptyCapabilityMatrix}=await read('horizontal/agent-host/dist/capabilities.js');
+const {testPermissionService}=await read('tests/fixtures/test-permissions.ts');
+const {projectSettingsCapabilities}=await read('packages/contracts/dist/modules/projects.js');
+const {LOCAL_PERSON_ACTOR_ID}=await read('packages/contracts/dist/platform/actions.js');
+const {openSqliteConnection}=await read('packages/storage/dist/index.js');
+const {assertActionInput}=await read('packages/kernel/dist/action-schema.js');
+const {PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL}=await read('apps/local-host/dist/project-runtime-settings.js');
+const {PROJECT_RUNTIME_KEY,projectRuntimeSettingProvider}=await read('apps/local-host/dist/project-runtime-setting-actions.js');
+const {resolveProjectRuntime}=await read('packages/contracts/dist/services/agent-host-runtime.js');
+const host=new AgentHost({reviews:new AgentReviewQueue({permissions:testPermissionService()})});
+const matrix={...emptyCapabilityMatrix(),'session.create':'supported','run.start':'supported'};
+for(const length of [200,201])host.register({descriptor:{runtime_id:'r'.repeat(length),display_name:'local test '+length,provider_version:'test',capabilities:matrix}});
+const descriptors=host.descriptors();
+const db=openSqliteConnection(join(process.env.MOLIS_WORK_HOME,'settings.db'));db.exec(PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL);
+const caller={actor_id:LOCAL_PERSON_ACTOR_ID,project_id:'p',audience:'user',principal:{kind:'human',entry:'workbench'},permissions:['projects:settings'],beforeEffect:async()=>{}};
+const provider=projectRuntimeSettingProvider('p',db,()=>descriptors,()=>undefined);
+try{
+ for(const length of [200,201]){
+  const id='r'.repeat(length);const choice=resolveProjectRuntime(descriptors,id);assert.equal(choice.runtime.runtime_id,id);
+  let direct='ok';try{assertActionInput(projectSettingsCapabilities.selectRuntime.action.input_schema,[id])}catch(e){direct=e.code??e.message}
+  let write='ok';try{await provider.handlers[1].handle(caller,{key:PROJECT_RUNTIME_KEY,layer:'project',request_id:'r'+length,change:{set:id}})}catch(e){write=e.code??e.message}
+  const selected=db.prepare('SELECT length(runtime_id) AS n FROM project_runtime_settings WHERE project_id=?').get('p');
+  const receipt=db.prepare('SELECT COUNT(*) AS n FROM project_runtime_setting_receipts WHERE project_id=?').get('p');
+  console.log(JSON.stringify({known:!!choice.runtime,length,direct,write,selectedLength:selected?.n,receipts:receipt.n}));
+  assert.equal(direct==='ok',length===200);assert.equal(write==='ok',length===200);assert.equal(selected.n,200);assert.equal(receipt.n,1);
+ }
+}finally{db.close()}

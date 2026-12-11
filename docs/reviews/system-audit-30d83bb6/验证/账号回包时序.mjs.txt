@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {createAccountSessionManager, parseAccountEnvironment, validateAccountContract} from '@molis-ai/molis-work-service-account';
+const config=parseAccountEnvironment({environmentId:'local',environmentKind:'LOCAL',authOrigin:'http://127.0.0.1:8787',productOrigin:'http://127.0.0.1:4207',clientId:'client',applicationId:'app',redirectAllowlist:['http://127.0.0.1:4207/account/callback'],providerMode:'MOCK',deliveryMode:'MOCK'});
+const control={assertCurrent(){}};
+const now=Date.now(),iso=offset=>new Date(now+offset).toISOString();
+const session={loginSessionId:'login-example',clientId:'client',applicationId:'app',authenticatedAt:iso(0),lastActiveAt:iso(0),idleExpiresAt:iso(3600000),absoluteExpiresAt:iso(86400000),sessionRevision:0};
+const tokens={accessToken:randomBytes(32).toString('base64url'), refreshToken:randomBytes(32).toString('base64url'),tokenType:'Bearer',accessExpiresAt:iso(600000),session};
+let record=null,calls=0;
+const firstEntered=Promise.withResolvers(), allowOld=Promise.withResolvers();
+const manager=createAccountSessionManager(config,{now:()=>now,storage:{read:()=>structuredClone(record),write:x=>{record=structuredClone(x);}},fetch:async url=>{
+  assert.equal(new URL(url).pathname,'/api/v1/users/me');
+  const n=calls++,version=n===1?1:n===2?2:0;
+  if(n===1){firstEntered.resolve();await allowOld.promise;}
+  return Response.json({requestId:'request-example',data:{user:{issuer:config.authOrigin,userId:'u-example',displayName:'姓名'+version,email:null,avatarUrl:null,version},session,loginMethods:[],passwordEnabled:false,platformCapabilities:[]}});
+}});
+try {
+  await manager.completeLogin(manager.beginLogin(control),tokens,control);
+  const old=manager.readSession(control);await firstEntered.promise;
+  const fresh=await manager.readSession(control);allowOld.resolve();
+  const late=await old;
+  assert.equal(fresh.user.version,2);assert.equal(record.user.version,2);assert.equal(late.user.version,1);
+  assert.equal(validateAccountContract('Id','u'.repeat(4050)),false);
+  console.log(JSON.stringify({newerReply:fresh.user.version,lateReply:late.user.version,persisted:record.user.version,displayedInLateReply:late.user.displayName,centralAccepts4050CharId:false}));
+} finally {allowOld.resolve();await manager.close();}

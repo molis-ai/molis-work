@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { KnowledgeService, locateSections, knowledgeLocateData } from "<AUDIT_TREE>/horizontal/knowledge/dist/index.js";
+import { KNOWLEDGE_HOME_TABLES, registerHomeTables, openKnowledgeCards } from "<AUDIT_TREE>/packages/storage/dist/index.js";
+import { person, referenceOwners } from "<AUDIT_TREE>/tests/fixtures/reference-owners.ts";
+import { projectDirectoryActions } from "<AUDIT_TREE>/packages/contracts/dist/modules/projects.js";
+import { workspaceReadActions } from "<AUDIT_TREE>/packages/contracts/dist/modules/workspace-artifacts.js";
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
+test("知识原文分页和 Markdown 代码示例", async t=>{
+ const f=await referenceOwners(t), cards=openKnowledgeCards({homeDirectory:f.home});
+ t.after(()=>cards.close());
+ const knowledge=new KnowledgeService({cards,search:(access,input)=>f.search.query(access,input)});
+ const asset={kind:"page",id:"example"};
+ const reader=f.access(person("a"));
+ f.pages.set(asset.id,{id:asset.id,title:"项目资料",body:"甲🙂乙",version:1});
+ const a=await knowledge.read(reader,{subject:asset,max_chars:2});
+ const b=await knowledge.read(reader,{subject:asset,offset:a.end,max_chars:2});
+ const receipts=cards.receipts("a",{limit:10,offset:0}).receipts;
+ console.log("KN_READ",JSON.stringify({parts:[a,b].map(p=>({text:p.text,wellFormed:p.text.isWellFormed(),start:p.start,end:p.end,remaining:p.remaining})),joined:a.text+b.text,receiptChars:receipts.map(r=>r.chars)}));
+ assert.equal(a.text.isWellFormed(),false); assert.equal(b.text.isWellFormed(),false); assert.equal(a.text+b.text,"甲🙂乙");
+ const md=["# 实际目录","~~~~markdown","~~~","# 代码块里的示例","~~~~","## 真正的下一节","正文"].join("\n");
+ f.pages.set(asset.id,{id:asset.id,title:"项目资料",body:md,version:2});
+ const out=await knowledge.outline(reader,{subject:asset});
+ console.log("KN_OUTLINE",JSON.stringify(out.sections.map(s=>[s.title,s.line])));
+ assert.deepEqual(out.sections.map(s=>s.title),["实际目录","代码块里的示例"]);
+});
+test("目录枚举列出已明确点名的第 33 种文件",async t=>{
+ const targets=[projectDirectoryActions.get,workspaceReadActions.file];
+ const views=targets.map(action=>({...action,provider:{provider_id:"fixture"},availability:{available:true}}));
+ const caller=person("a");
+ const access={caller,client:{discover:async()=>views,invoke:async (_caller,ref,input)=>{
+   if(ref.capability_id===projectDirectoryActions.get.capability_id) return {directories:[{workspace_id:"ws",state:"ok",realpath_verified:true,display_name:"测试仓库"}]};
+   if(ref.capability_id===workspaceReadActions.file.capability_id && input.kind==="directory" && input.path.length===0) return {outcome:"directory",truncated:false,entries:[{kind:"file",name:"README.md",path:["README.md"]}]};
+   throw Error("unrecognized request");
+ }}};
+ const f={knowledge:new KnowledgeService({cards:{},search:async()=>{throw Error("unexpected search")}})}, target="README.md";
+ const unused=Array.from({length:32},(_,i)=>"doc"+i+".md");
+ const pattern=(names)=>"{"+names.join(",")+"}";
+ const direct=await f.knowledge.glob(access,{pattern:target});
+ const late=await f.knowledge.glob(access,{pattern:pattern([...unused,target])});
+ const early=await f.knowledge.glob(access,{pattern:pattern([target,...unused])});
+ console.log("KN_GLOB",JSON.stringify({direct:direct.files.map(f=>f.path),late:{paths:late.files.map(f=>f.path),more:late.more,unread:late.unread},early:early.files.map(f=>f.path)}));
+ assert.deepEqual(direct.files.map(f=>f.path),[target]); assert.deepEqual(early.files.map(f=>f.path),[target]); assert.equal(late.files.length,0); assert.equal(late.more,false);
+});
+test("选节只推断它收到的章节", async ()=>{
+ const subject={kind:"page",id:"p"};
+ const sections=[1,2].map(i=>({anchor:"h"+i,title:"章节"+i,level:1,parent:null,start:i,line:i,length:3,summary:"说明"+i}));
+ const tree={subject,revision:"v1",title:"例",length:8,owner_truncated:false,sections};
+ const question="何时出发";
+ const piece={piece:1,title:tree.title,sections:[{anchor:"h1",title:sections[0].title,level:1,summary:sections[0].summary}]};
+ const budget=[...knowledgeLocateData({question,pieces:[piece]},"0".repeat(16))].length;
+ let shown;
+ const answer=await locateSections({question,subjects:[subject],max_data_chars:budget},async()=>tree,async input=>{shown=input.pieces[0].sections.map(s=>s.anchor);return {sections:[{piece:1,anchor:"h2",reason:"建议核对"}]}});
+ console.log("KN_LOCATE",JSON.stringify({shown,returned:answer.sections.map(s=>s.anchor),omitted:answer.omitted}));
+ assert.deepEqual(shown,["h1"]); assert.equal(answer.omitted,1); assert.deepEqual(answer.sections.map(s=>s.anchor),["h2"]);
+});

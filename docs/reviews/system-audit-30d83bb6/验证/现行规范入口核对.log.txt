@@ -1,0 +1,4 @@
+Index entries active=61, normative=11, actual=75
+bl-product-followups/spec.md 承接 2026-12-09 已接受任务：BL-goals-cited-object-names、BL-goals-concern-cite-picker、BL-remove-standalone-worktr
+hardcoding-remediation/spec.md 状态：方案已定（第 9 节 Q1–Q4 已于 2026-12-08 拍板，Q5 待定），按第 7 节分批开工。
+plugin-recent-and-artifact-read/spec.md 负责人：本工作线（Codex）。承接 2026-12-09 用户对 BL-home-recent-coverage、BL-566 的裁定。目标为功能可用：真实 Host 路径、拒绝与安装说明通过定向验证和 T

@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const target = pathToFileURL(resolve('apps/local-host/dist/connection-change-events.js')).href;
+registerHooks({
+  load(url, context, nextLoad) {
+    const data = nextLoad(url, context);
+    if (url !== target) return data;
+    const source = Buffer.from(data.source).toString('utf8');
+    const fixed = 'for (const { projectId, platform } of await runningProjectPlatforms(homeDirectory)) {';
+    assert.equal(source.split(fixed).length, 2, 'one matching broadcast loop');
+    const setup = [
+      'const observed = await runningProjectPlatforms(homeDirectory);',
+      'const selected = process.env.MWA_DELIVERY_SAMPLE === "one" ? observed.slice(0,1) : observed;',
+      'process.stderr.write("ordinary route " + connectionId + " ready=" + observed.length + " sent=" + selected.length + "\\n");',
+      'for (const { projectId, platform } of selected) {',
+    ].join('\n');
+    return {...data, source: source.replace(fixed, setup)};
+  }
+});

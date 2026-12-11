@@ -1,0 +1,94 @@
+包	版本	服务锁	入口锁	依赖	注册来源	登记 SHA256	本次取回的 .crate
+async-trait	0.1.92	是	是	proc-macro2,quote,syn 3.0.6	registry+https://github.com/rust-lang/crates.io-index	82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667	SHA256 相符
+autocfg	1.5.1	是	是		registry+https://github.com/rust-lang/crates.io-index	f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53	SHA256 相符
+block-buffer	0.10.4	是	是	generic-array	registry+https://github.com/rust-lang/crates.io-index	3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71	SHA256 相符
+bumpalo	3.20.3	是	是		registry+https://github.com/rust-lang/crates.io-index	72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649	SHA256 相符
+bytes	1.12.1	是	是		registry+https://github.com/rust-lang/crates.io-index	fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04	SHA256 相符
+cfg-if	1.0.5	是	是		registry+https://github.com/rust-lang/crates.io-index	4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600	SHA256 相符
+chrono	0.4.45	是	是	js-sys,num-traits,wasm-bindgen	registry+https://github.com/rust-lang/crates.io-index	1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327	SHA256 相符
+cpufeatures	0.2.17	是	是	libc	registry+https://github.com/rust-lang/crates.io-index	59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280	SHA256 相符
+crypto-common	0.1.7	是	是	generic-array,typenum	registry+https://github.com/rust-lang/crates.io-index	78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a	SHA256 相符
+digest	0.10.7	是	是	block-buffer,crypto-common	registry+https://github.com/rust-lang/crates.io-index	9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292	SHA256 相符
+displaydoc	0.2.7	是	是	proc-macro2,quote,syn 3.0.6	registry+https://github.com/rust-lang/crates.io-index	c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8	SHA256 相符
+form_urlencoded	1.2.2	是	是	percent-encoding	registry+https://github.com/rust-lang/crates.io-index	cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf	SHA256 相符
+futures-channel	0.3.34	是	是	futures-core	registry+https://github.com/rust-lang/crates.io-index	b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4	SHA256 相符
+futures-core	0.3.34	是	是		registry+https://github.com/rust-lang/crates.io-index	92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e	SHA256 相符
+futures-io	0.3.34	是	是		registry+https://github.com/rust-lang/crates.io-index	53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed	SHA256 相符
+futures-macro	0.3.34	是	是	proc-macro2,quote,syn 3.0.6	registry+https://github.com/rust-lang/crates.io-index	9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44	SHA256 相符
+futures-sink	0.3.34	是	是		registry+https://github.com/rust-lang/crates.io-index	1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d	SHA256 相符
+futures-task	0.3.34	是	是		registry+https://github.com/rust-lang/crates.io-index	cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd	SHA256 相符
+futures-util	0.3.34	是	是	futures-core,futures-io,futures-macro,futures-sink,futures-task,memchr,pin-project-lite,slab	registry+https://github.com/rust-lang/crates.io-index	0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc	SHA256 相符
+generic-array	0.14.7	是	是	typenum,version_check	registry+https://github.com/rust-lang/crates.io-index	85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a	SHA256 相符
+heck	0.5.0	是	是		registry+https://github.com/rust-lang/crates.io-index	2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea	SHA256 相符
+hex	0.4.3	是	是		registry+https://github.com/rust-lang/crates.io-index	7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70	SHA256 相符
+http	1.5.0	是	是	bytes,itoa	registry+https://github.com/rust-lang/crates.io-index	918d3568bebf352712bc2ef3d46a8bcf1a75b373be6539de198e9105cbbf9ce0	SHA256 相符
+http-body	1.1.0	是	是	bytes,http	registry+https://github.com/rust-lang/crates.io-index	ca2a8f2913ee65f60facd6a5905613afaa448497a0230cc41ce022d93290bc2c	SHA256 相符
+icu_collections	2.3.0	是	是	displaydoc,potential_utf,utf8_iter,yoke,zerofrom,zerovec	registry+https://github.com/rust-lang/crates.io-index	fa68d21081c4a05d5a901a1c62add574c77048b6a1c67be3b50ce0b60d4ca513	SHA256 相符
+icu_locale_core	2.3.0	是	是	displaydoc,litemap,tinystr,writeable,zerovec	registry+https://github.com/rust-lang/crates.io-index	d56e28588da92eee5c3201a6eff33fabdd49b62269c8938d4ff050ce4d900deb	SHA256 相符
+icu_normalizer	2.3.0	是	是	icu_collections,icu_normalizer_data,icu_properties,icu_provider,smallvec,zerovec	registry+https://github.com/rust-lang/crates.io-index	12f9cf5f235641ed274641dd81c3f28d870e276763d0797aeeab72317b1c646f	SHA256 相符
+icu_normalizer_data	2.3.0	是	是		registry+https://github.com/rust-lang/crates.io-index	1563da1ed3e0b3bf3d74c9b85917ac9c56464d2f57242270c09c9e752f8021a0	SHA256 相符
+icu_properties	2.3.0	是	是	displaydoc,icu_collections,icu_locale_core,icu_properties_data,icu_provider,zerotrie,zerovec	registry+https://github.com/rust-lang/crates.io-index	7e7ca276ad3145661a65914e6daf131ca5120cd3dcee8f8f3214b8875184a148	SHA256 相符
+icu_properties_data	2.3.0	是	是		registry+https://github.com/rust-lang/crates.io-index	e590f038c1464a96894fd6d10127e90a8be4509f56ff7ecef851b15cee0b7caa	SHA256 相符
+icu_provider	2.3.1	是	是	displaydoc,icu_locale_core,writeable,yoke,zerofrom,zerotrie,zerovec	registry+https://github.com/rust-lang/crates.io-index	d27bbb9d3abbefac45d55f647c9de1d44aafcd1186eb91879afef17c396c3e73	SHA256 相符
+idna	1.1.0	是	是	idna_adapter,smallvec,utf8_iter	registry+https://github.com/rust-lang/crates.io-index	3b0875f23caa03898994f6ddc501886a45c7d3d62d04d2d90788d47be1b1e4de	SHA256 相符
+idna_adapter	1.2.2	是	是	icu_normalizer,icu_properties	registry+https://github.com/rust-lang/crates.io-index	cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714	SHA256 相符
+itoa	1.0.18	是	是		registry+https://github.com/rust-lang/crates.io-index	8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682	SHA256 相符
+js-sys	0.3.105	是	是	cfg-if,futures-util,wasm-bindgen	registry+https://github.com/rust-lang/crates.io-index	ce57d20d1ea864ce2ac172ab472d409214f4fd359f0b2a2775abdf522e2af99e	SHA256 相符
+libc	0.2.189	是	是		registry+https://github.com/rust-lang/crates.io-index	3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2	SHA256 相符
+litemap	0.8.3	是	是		registry+https://github.com/rust-lang/crates.io-index	47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae	SHA256 相符
+matchit	0.7.3	是	是		registry+https://github.com/rust-lang/crates.io-index	0e7465ac9959cc2b1404e8e2367b43684a6d13790fe23056cc8c6c5a6b7bcb94	SHA256 相符
+memchr	2.8.3	是	是		registry+https://github.com/rust-lang/crates.io-index	cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98	SHA256 相符
+molis-work-server	0.1.0	是	是	hex,serde_json,sha2,wasm-bindgen,worker	本仓		路径包
+molis-work-sync	0.1.0	否	是	molis-work-server,worker	本仓		路径包
+num-traits	0.2.19	是	是	autocfg	registry+https://github.com/rust-lang/crates.io-index	071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841	SHA256 相符
+once_cell	1.21.4	是	是		registry+https://github.com/rust-lang/crates.io-index	9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50	SHA256 相符
+percent-encoding	2.3.2	是	是		registry+https://github.com/rust-lang/crates.io-index	9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220	SHA256 相符
+pin-project	1.1.13	是	是	pin-project-internal	registry+https://github.com/rust-lang/crates.io-index	2466b2336ed02bcdca6b294417127b90ec92038d1d5c4fbeac971a922e0e0924	SHA256 相符
+pin-project-internal	1.1.13	是	是	proc-macro2,quote,syn 2.0.119	registry+https://github.com/rust-lang/crates.io-index	c96395f0a926bc13b1c17622aaddda1ecb55d49c8f1bf9777e4d877800a43f8b	SHA256 相符
+pin-project-lite	0.2.17	是	是		registry+https://github.com/rust-lang/crates.io-index	a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd	SHA256 相符
+potential_utf	0.1.6	是	是	zerovec	registry+https://github.com/rust-lang/crates.io-index	d83eb9bc6d8e5cf568e7a1101d60ee05e81ed50ea106026f3d18deeb046d7661	SHA256 相符
+proc-macro2	1.0.107	是	是	unicode-ident	registry+https://github.com/rust-lang/crates.io-index	985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9	SHA256 相符
+quote	1.0.47	是	是	proc-macro2	registry+https://github.com/rust-lang/crates.io-index	1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001	SHA256 相符
+rustversion	1.0.23	是	是		registry+https://github.com/rust-lang/crates.io-index	cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f	SHA256 相符
+ryu	1.0.23	是	是		registry+https://github.com/rust-lang/crates.io-index	9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f	SHA256 相符
+serde	1.0.229	是	是	serde_core,serde_derive	registry+https://github.com/rust-lang/crates.io-index	4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba	SHA256 相符
+serde-wasm-bindgen	0.6.5	是	是	js-sys,serde,wasm-bindgen	registry+https://github.com/rust-lang/crates.io-index	8302e169f0eddcc139c70f139d19d6467353af16f9fce27e8c30158036a1e16b	SHA256 相符
+serde_core	1.0.229	是	是	serde_derive	registry+https://github.com/rust-lang/crates.io-index	67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48	SHA256 相符
+serde_derive	1.0.229	是	是	proc-macro2,quote,syn 3.0.6	registry+https://github.com/rust-lang/crates.io-index	e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348	SHA256 相符
+serde_json	1.0.151	是	是	itoa,memchr,serde,serde_core,zmij	registry+https://github.com/rust-lang/crates.io-index	c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14	SHA256 相符
+serde_urlencoded	0.7.1	是	是	form_urlencoded,itoa,ryu,serde	registry+https://github.com/rust-lang/crates.io-index	d3491c14715ca2294c4d6a88f15e84739788c1d030eed8c110436aafdaa2f3fd	SHA256 相符
+sha2	0.10.9	是	是	cfg-if,cpufeatures,digest	registry+https://github.com/rust-lang/crates.io-index	a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283	SHA256 相符
+slab	0.4.12	是	是		registry+https://github.com/rust-lang/crates.io-index	0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5	SHA256 相符
+smallvec	1.16.1	是	是		registry+https://github.com/rust-lang/crates.io-index	ba467056f1b547ed52077911161fc86985becbc60e8e1857c8a144dab0def891	SHA256 相符
+stable_deref_trait	1.2.1	是	是		registry+https://github.com/rust-lang/crates.io-index	6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596	SHA256 相符
+strum	0.28.0	是	是	strum_macros	registry+https://github.com/rust-lang/crates.io-index	9628de9b8791db39ceda2b119bbe13134770b56c138ec1d3af810d045c04f9bd	SHA256 相符
+strum_macros	0.28.0	是	是	heck,proc-macro2,quote,syn 2.0.119	registry+https://github.com/rust-lang/crates.io-index	ab85eea0270ee17587ed4156089e10b9e6880ee688791d45a905f5b1ca36f664	SHA256 相符
+syn	2.0.119	是	是	proc-macro2,quote,unicode-ident	registry+https://github.com/rust-lang/crates.io-index	872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297	SHA256 相符
+syn	3.0.6	是	是	proc-macro2,quote,unicode-ident	registry+https://github.com/rust-lang/crates.io-index	8593e8e72159ed2257d083c7a454a85cbf854f37a0966d8d483aff8c8a3ebcee	SHA256 相符
+synstructure	0.14.0	是	是	proc-macro2,quote,syn 3.0.6	registry+https://github.com/rust-lang/crates.io-index	901704edd0dfe137f1987838ee4f259e4e063c31371bdb423f7ae38ec6f77f02	SHA256 相符
+tinystr	0.8.4	是	是	displaydoc,zerovec	registry+https://github.com/rust-lang/crates.io-index	b1e27c91459209c2986af3dcf603a5a74a4368754ce37414f59acc971167f643	SHA256 相符
+tokio	1.53.1	是	是	pin-project-lite	registry+https://github.com/rust-lang/crates.io-index	202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed	SHA256 相符
+typenum	1.20.1	是	是		registry+https://github.com/rust-lang/crates.io-index	b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20	SHA256 相符
+unicode-ident	1.0.26	是	是		registry+https://github.com/rust-lang/crates.io-index	d245f478577f809a851594d02313b640fb437e0bb33866753cff937863096954	SHA256 相符
+url	2.5.8	是	是	form_urlencoded,idna,percent-encoding,serde	registry+https://github.com/rust-lang/crates.io-index	ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed	SHA256 相符
+utf8_iter	1.0.4	是	是		registry+https://github.com/rust-lang/crates.io-index	b6c140620e7ffbb22c2dee59cafe6084a59b5ffc27a8859a5f0d494b5d52b6be	SHA256 相符
+version_check	0.9.5	是	是		registry+https://github.com/rust-lang/crates.io-index	0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a	SHA256 相符
+wasm-bindgen	0.2.128	是	是	cfg-if,once_cell,rustversion,wasm-bindgen-macro,wasm-bindgen-shared	registry+https://github.com/rust-lang/crates.io-index	aecb87a33d3b0c5e3b7aa46336eaf486cffafbd281b195e4c8b80d50df2351bf	SHA256 相符
+wasm-bindgen-futures	0.4.78	是	是	js-sys,wasm-bindgen	registry+https://github.com/rust-lang/crates.io-index	6ef4c5d3d2cdf5c54f4231181768f5510842e350db025faf1f7163b1030ed928	SHA256 相符
+wasm-bindgen-macro	0.2.128	是	是	quote,wasm-bindgen-macro-support	registry+https://github.com/rust-lang/crates.io-index	a690d511e3c1a8b3a55e33511e3c2c00c78415cd23650f32b808627f5696b9ed	SHA256 相符
+wasm-bindgen-macro-support	0.2.128	是	是	bumpalo,proc-macro2,quote,syn 3.0.6,wasm-bindgen-shared	registry+https://github.com/rust-lang/crates.io-index	411e4887f0071ef2d2164a9d5fdf2d20efbef78fccd3a78b0c10a1dc5295e48a	SHA256 相符
+wasm-bindgen-shared	0.2.128	是	是	unicode-ident	registry+https://github.com/rust-lang/crates.io-index	81941cd78d0c92026c33e5e01312845a4cb1e9af3407f9134b100dd03144103e	SHA256 相符
+wasm-streams	0.6.0	是	是	futures-util,js-sys,wasm-bindgen,wasm-bindgen-futures,web-sys	registry+https://github.com/rust-lang/crates.io-index	e7d3be8814f5ba5f074491a469eed3d73c273ffad955f25ed1635efac4b0d269	SHA256 相符
+web-sys	0.3.105	是	是	js-sys,wasm-bindgen	registry+https://github.com/rust-lang/crates.io-index	9fbddc4a036f00ec4f18c83445bd3115cb306a91da554919a099d9222fe4a7f8	SHA256 相符
+worker	0.8.6	是	是	async-trait,bytes,chrono,futures-channel,futures-util,http,http-body,js-sys,matchit,pin-project,serde,serde-wasm-bindgen,serde_json,serde_urlencoded,strum,tokio,url,wasm-bindgen,wasm-bindgen-futures,wasm-streams,web-sys,worker-macros,worker-sys	registry+https://github.com/rust-lang/crates.io-index	8d26f867aa88ccf66c91b5a804762e4ef001330b574de06988070798f41e19ce	SHA256 相符
+worker-macros	0.8.6	是	是	async-trait,proc-macro2,quote,strum,syn 3.0.6,wasm-bindgen,wasm-bindgen-macro-support,worker-sys	registry+https://github.com/rust-lang/crates.io-index	e81207058311798db94d25f1107d6abccec9424b7f5f8163600a44b37ccee876	SHA256 相符
+worker-sys	0.8.6	是	是	cfg-if,js-sys,wasm-bindgen,web-sys	registry+https://github.com/rust-lang/crates.io-index	2972c15e3a8be4a546ee1bbb8d9cfbb3fbcb29f4163e79188b78e3b1cdf3d95f	SHA256 相符
+writeable	0.6.4	是	是		registry+https://github.com/rust-lang/crates.io-index	3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc	SHA256 相符
+yoke	0.8.3	是	是	stable_deref_trait,yoke-derive,zerofrom	registry+https://github.com/rust-lang/crates.io-index	709fe23a0424b6a435d82152b1bd3fdfb0833487d5fa90d05d42762a9891fef5	SHA256 相符
+yoke-derive	0.8.3	是	是	proc-macro2,quote,syn 3.0.6,synstructure	registry+https://github.com/rust-lang/crates.io-index	33811428bee40dbceb6d545e95754741d17a6aef9a4849f0fd62e2ba4f412a78	SHA256 相符
+zerofrom	0.1.8	是	是	zerofrom-derive	registry+https://github.com/rust-lang/crates.io-index	0ec05a11813ea801ff6d75110ad09cd0824ddba17dfe17128ea0d5f68e6c5272	SHA256 相符
+zerofrom-derive	0.1.8	是	是	proc-macro2,quote,syn 3.0.6,synstructure	registry+https://github.com/rust-lang/crates.io-index	f75b4683f6c7f45248d4d64056a24298c6281e0993356d7d1b4a1a962ef10d4a	SHA256 相符
+zerotrie	0.2.5	是	是	displaydoc,yoke,zerofrom	registry+https://github.com/rust-lang/crates.io-index	4ea269c3bd32f0a32c321907a2ae912ba6f4649bb0fc764a15627e99a7095a3f	SHA256 相符
+zerovec	0.11.8	是	是	yoke,zerofrom,zerovec-derive	registry+https://github.com/rust-lang/crates.io-index	bb0464e17806c1d976d5cba29399c7f08e516e279e2ba493f63123b5fca67dd8	SHA256 相符
+zerovec-derive	0.11.6	是	是	proc-macro2,quote,syn 3.0.6	registry+https://github.com/rust-lang/crates.io-index	34df6fc39dbd26ddc9c10e6a2984476e13acce22e64e4487636ef494369225da	SHA256 相符
+zmij	1.0.23	是	是		registry+https://github.com/rust-lang/crates.io-index	29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b	SHA256 相符

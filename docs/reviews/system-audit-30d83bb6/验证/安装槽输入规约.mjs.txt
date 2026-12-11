@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { connectorPluginSlotActions } from './apps/local-host/dist/index.js';
+import { assertActionInput } from './packages/kernel/dist/action-schema.js';
+const schema = connectorPluginSlotActions.bind.action.input_schema;
+const fields = { install_id:'installation', plugin_id:'b727840a-dbd9-463d-acdf-ee62085e4a54', slot_id:'calendar', service_id:'calendar' };
+assert.throws(() => assertActionInput(schema, fields), e => e.code === 'actions.input_invalid');
+for (const id of [null, 'calendar-account']) {
+  const body = { ...fields, connection_id:id };
+  assert.deepEqual(assertActionInput(schema, body), body);
+}
+console.log('正式动作输入：漏字段拒绝；显式 null 和样本账号标识分别保留。未访问网络或连接数据库。');

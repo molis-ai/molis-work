@@ -1,0 +1,12 @@
+registered owner-files activation {"name":"ownerprobe","project":true,"hasFileResolver":false,"declaredViews":0}
+registered owner-files activation {"name":"ownerprobe","project":true,"hasFileResolver":false,"declaredViews":0}
+registered owner-files activation {"name":"Shelf","project":false,"hasFileResolver":true,"declaredViews":2}
+✔ RAC-323 a root may hold the plugin's own library: a plugin whose Manifest declares both, in the same store, starts, and its files and library are apart (935.427ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2937.823

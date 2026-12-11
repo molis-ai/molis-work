@@ -1,0 +1,86 @@
+specs/archive/page-interaction-flow/spec.md	已通读	原文1–150行。2026-09-30 接受 #114 的面板开关、每窗格历史、刷新恢复及设置退出；10-26 另补 Esc 应忽略 hidden/inert 中旧 Goals 菜单。分屏不追插件内部条目、基线失败数均明列，Characters 当时仍叫插件，后归 Module。
+specs/archive/pages-assistant-surfaces/spec.md	已通读	原文1–324行。2026-10-14 #489 内部实现：按焦点/epoch 绑定侧栏，Pages 持有线程与标记，助理只投递该线程，收回主区仍同一输入框。资源规范后来撤回局部变量压缩；最终组合 58 条定向重验与冻结全量两失败分记。系统 IME、真实模型质量及本人体验未签。
+specs/archive/pages-plugin/work-items/09-notion-parity/spec.md	已通读	原文1–699行。Pages 富文本对标从块选择、多栏、表格、剪贴板图片、临时插入线一直细到撤销与冲突；第41轮及验例52已把普通点链接改成定位光标，早期清单仍写直接点击。大量断言是事务、JSON 或 bundle 观察；编辑器真实焦点、中文输入和悬浮手感按各轮既有记录分别待验。
+specs/archive/performance-preserving-fixes/spec.md	已通读	原文1–245行。2026-10 的 #150 把当前目录的写锁、Shelf 原生阻塞、隐藏 pane 定时读、静态资源生成、Coding 热/冷投影和按需 UI 分开；复查另修竞态、超时和失效的 runner。记录只支持隔离 SQLite、Chrome、SDK/IPC 覆盖的结果，管理项目卡死现场、原生窗口输入、真大历史和全视觉仍待验。
+specs/archive/planning-engine/spec.md	已通读	原文1–198行。十月归档的早期 Goals 规划引擎由 Runtime 组合项目/个人/内置方法、提交提案；执行图合并子→父与提供→消费，拒绝环，impact 只读，Available 排序不派工。此处旧字段 hydration 和自动归档表述属于当时 schema，图/MCP 上线记录不能代替当前项目契约与真人采纳。
+specs/archive/planning-engine/work-items/settings-ia-and-method-ux/spec.md	已通读	原文1–91行。早期共用 Web/Desktop 的方法设置拆全局个人库与明确选定的项目工作规划，项目选用同 ID 只写项目版本，零选择合法；Goal Tree 为返回工作区动作。条目说明手动暗浅色核验要求和当时路由，不能据此断言现行设置路径已走通。
+specs/archive/planning-method-markdown-catalog/spec.md	已通读	原文1–147行。八月的 Markdown 编目把每个内置方法的专属判断放单文件，loader 合成 instructions、校验三列表格/命名/重复 ID，保留个人与项目覆盖；历史 17+20 方法与安装物用例是当时数据，十月归档指向 modules/goals/methods，早期 skills 路径与旧数据 hydration 不再直接充当现行接入依据。
+specs/archive/platform-capability-consolidation/spec.md	已通读	原文1–576行。九月十二项归位从同 Home Prologue、结构化回执、取消/租约、Schedule 恢复、安装登记、事件游标，到材料提取、搜索、UI 生命周期及开发手册；过期含等于到期点不得续租，未知派出不能自动重放。旧安装版本与历史迁移只描述当时合同，末表仅证明本地 SDK/SQLite/子进程/受控 HTTP 与指定 Chrome，未验商业模型、外部搜索、语音质量和本人体验。
+specs/archive/plugin-builder/design.md	已通读	原文1–162行。九月 V3 技术设计把 BuildDocument 修订与业务数据分开，Jev 只从合法候选选，编辑/试用/独立打开有不同边界；本地 DOM 演示的筛选导出为真，模型和双 Agent 调度为模拟，多页面及自定义代码属后续提议。
+specs/archive/plugin-builder/spec.md	已通读	原文1–205行。主线驱动 UI 与功能两个消费者，基于同一 revision 合流、确认合同后独立安装；早期本地素材演示覆盖保存筛选导出，不能外推第二类插件、真实 Jev 或人审。10 月 27 日用户明确未自行跑通，更正了 10 月 1 日“已验收”，后续以 BL-377 升级为准。
+specs/archive/plugin-builder/work-items/agent-built-plugins/spec.md	已通读	原文1–433行。9 月26日 D1–D12 把生成插件从解释器转向 Agent 写后端、规格板/Jev 选 UI、Seatbelt 及 G1–G7，后记保留手写样例、替身门禁与多次真实 MiniMax 生成/改版差别；单独进程、签名、版本和安装一次审批是当期方案。Cognia 一周两轮复习和用户体验仍待验。
+specs/archive/plugin-builder/work-items/live-collaboration/spec.md	已通读	原文1–128行。9 月23日要求画布、指针、规格板和左栏共读 BuildStep，只有真实操作接通才可保存；单候选由规则、Jev 越界转人选、旧结果不落板。随后两次 MiniMax/Jev 的读书与库存实跑和 SQLite/Chrome 独立发布用例属于不同证据，仅两场景，无模型质量统计或中文 IME 验收。
+specs/archive/plugin-builder/work-items/prologue-runtime/spec.md	已通读	原文1–72行。9 月23日首次正式解释器经 PluginPlatform/SQLite 分隔草稿与发布，同调用栈验证正式记录后激活，Prologue 三角色方案又被逐项选件取代。固定模型响应的 Chrome 路径实证持久化/独立打开；视觉偏差曾由用户纠正，后续几何和独立视觉审阅也不能代替本人认可。
+specs/archive/plugin-builder/work-items/prologue-runtime/visual-direction.md	已通读	原文1–58行。9 月23日针对批准稿与 V3 的视觉交接逐项约束侧栏比例、摄影卡片布局、可见候选、双指针 DOM 锚点与真实接通状态，试用隐藏检查装饰、reduced-motion 保留事实。文本是截图/源文件对照与未来走查准则，该轮没有新浏览器验收。
+specs/archive/plugin-builder/work-items/studio-v3/spec.md	已通读	原文1–554行。2026-09-27 的 D13–22 以统一动作发现、Jev 选件、两张清单、公共 Skill 和宿主记录续做；W8 首轮 3/10 与十轮后12个至少一次 ready 的分母不同。示例 Todo 的本人验收、写入 Goals 的作者记录、三种调用者分别有证据；曾获同意的本机联网例外和审批办法仅约束当时的实现。
+specs/archive/plugin-builder/work-items/visual-composition/spec.md	已通读	原文1–344行。9 月29日把体验草图放到冻结业务前，结构问题按责任修复、截图意见限一次集中修订和一次确认；纯视觉调整复用后端，采集隔离预览。阅读与待办是旧失败恢复，收支停在模型断线、未走 G7；reviewed 后仍残留误判，未达到当期内部完整目标。
+specs/archive/plugin-e2e-review/spec.md	已通读	原文1–215行。9 月30日 C1–C6 检查入口、空态、主路径、去向、失败和再进入，按22个插件首屏及示例 Home 观察改出 Dataset 幽灵网格、PPT 离开即退出、Shelf 材料入口等；隐藏 Sessions 是项目配置。记录区分页面合并、真实空闲复测的设置404和负载超时，不能据首屏拼图断言全部旅程。 10月1日PMR-10记录全局链接由#139修复。
+specs/archive/plugin-global-settings/spec.md	已通读	原文1–140行。9 月17日全局外壳只列已登记的本机设置正文，来源与 Gmail 属 Feed 业务，Shelf 轮盘偏好由本人设备页保存；当时隔离浏览器检查刷新后开关值和直达页，未做 Desktop 原生菜单栏拖拽。四项固定目录与“插件 Shelf”是当期形态。
+specs/archive/plugin-notification-bell/spec.md	已通读	原文1–87行。9 月铃铛复用当前项目隔离订阅 pending 数，后台隐藏/分栏不读，处理在市场现有 retry/skip，成功时即时同步数量与焦点。#102 Chromium 与基线故障分列；仅该事件恢复入口的历史记录，无通用通知中心或真人验收。 10月1日PMR-02由用户选择合并到底栏一个铃铛，#140已修。
+specs/archive/plugin-outbound-mcp/spec.md	已通读	原文1–157行。旧 MCP 外接方案让 Host 盖名、initialize 冻结工具集，工具 list/call 共闸，项目由连接注入，Functions 先行、四个内容插件依绑定分区；新的插件须当时的 Manifest mcp_exports 与原生适配。此文陈述三级功能合同与应跑清单；现行按动作目录与客户端授权，不能据旧默认开放规则配置今天的提供方。
+specs/archive/plugin-project-database/spec.md	已通读	原文1–220行。十月 L1a–L4 的 project_root、项目账本、发布者/形状核对、拒一插件不影响同库其他插件、同步事务授权与子进程语句检查；PLIB-05 已被10月30日干净 Home 取代，历史源码计数有跳过、负载超时。113批独立分区库取代当时的共享业务表与 publisher_signature。
+specs/archive/plugin-project-partition/spec.md	已通读	原文1–87行。S0a 以调用上下文分项目，记录外层动作开始序、删除停作业关库、待清理拒绝并防旧句柄重建；PART-01–12 只对十月的 Home 级实例与库名路径有证明。十一月归档已注明 purge 被PG-024取代，现由分区实例持库、平台物理清理。
+specs/archive/post-merge-review/spec.md	已通读	原文1–1022行。2026-10-01至02合并复核的193份需求与九条路径，#139解决项目链接，#140合一铃铛，#153最终按用户更新的决定跳过旧Jelly数据。80倍Pages、例次超时及真机/账号/个人Home均按对应环境解读，归档时尚有创作台第2个需求与28条转交。
+specs/archive/pr-review-remediation/spec.md	已通读	原文1–143行。2026-10-20复核227个PR，22条处置区分当前行为、已在后续修复、仅流程与未确认事项。目录只读grant、知识reader、分组撤销、动作计费有逐条正反验收，#901合入，旧CDP失败与11月临时Home的QA-017单测实操分别保留。
+specs/archive/product-experience-polish/spec.md	已通读	原文1–48行。2026-09-26共享导航与六类编辑器的短迭代，按条目标签协议恢复Artifact版本、取消伪分发、明确草稿保存反馈。390px问卷在统一构建后复验通过，PPT及无模型表单等未全验，Soft Workbench后续承接。
+specs/archive/product-interaction-redesign/inventory.md	已通读	原文1–81行。9月v4–14跨26组工作面盘点，Feed任务与独立计划各自保存撤销，Goal关系有方向，Session关联请求中冻结。长内容、低高窗口与实际账号分列，最后一轮只有RSS、Codex、GitHub接通，Gmail授权失效。
+specs/archive/product-interaction-redesign/progress.md	已通读	原文1–141行。9月v4–14执行证据逐轮写出新旧截图与替换的失败：Goal导航先于窄屏旧目录状态，规划先展开缺失必填组，类型成功/要求失败重试不重复。最终39项含渲染与HTTP等，不能当作39次外部实操，Gmail需本人重新授权。
+specs/archive/product-interaction-redesign/spec.md	已通读	原文1–144行。9月工作台五阶段方案，Goal Frame与母图分离、Feed任务配置、固定首尾的编辑表单、分屏与内容区内部滚动；v11放弃旧浮窗、v15收小桌面密度。归档明确被craft-finish／Soft Workbench／page-interaction-flow依次取代。
+specs/archive/project-arrival-flow/spec.md	已通读	原文1–161行。#159在10月合并首次欢迎与项目选择，详情只按选中项目公开读口投影并限制并发；材料数与助理在做因无公开读口未显示。原型获认可、真人整条路径另列，旧意见的后台继续也没有工作登记主人。
+specs/archive/project-guidance-and-trusted-completion/spec.md	已通读	原文1–166行。早期可信完成将satisfied和有效性分离，项目说明需当前对话显式许可、稳定追加与可停用修订，虚拟说明进prompt前方。10月归档确认guidance与重新核验，复合父级自动结算已随事件工作流改写。
+specs/archive/project-knowledge/spec.md	已通读	原文1–695行。10月 K0–K5 以主人原文为证、卡片和目录作定位，按角色区分人选材料和 Agent 读取额度，短 ref/grep 续页影响40轮岚山评测。用户仅认 PMAT-22；旧 Office、下载中止、向量及当期未覆盖的 PMAT-23 测试另列，不能以38/40外推各模型与 Coding。
+specs/archive/project-session-workspace-rebuild/spec.md	已通读	原文1–116行。10月归档的Session＋工作目录同壳原型，取消独立sw页面，原生读取、已证实事件及不可读分开；确认后的启动与修复仍只在页面模拟。后由Work插件与项目设置接管，不能当作Runtime启动证据。
+specs/archive/project-settings-directory-panel/spec.md	已通读	原文1–101行。项目齿轮纠偏：四分类留左目录、右侧exclusive加载可编辑正文，直达仍有完整页；切回Goals恢复分栏。隔离测试44过1跳，标签重现列later；该时期240px目录和嵌入方式只说明当时入口。
+specs/archive/project-settings-redesign/spec.md	已通读	原文1–55行。9月16日四种设置分类SSR、规则保存复用Goals的项目默认事务与幂等、修改失败留表单；当时独立页直达验证过，原生安装包未测，齿轮随后有壳内重整。
+specs/archive/readme-current-product/spec.md	已通读	原文1–115行。旧英文默认双README设计要求每种语言配相应示例与真实截图，Codex内嵌Web与并排双窗有别；10月归档说明#103删独立README.en及旧叙事，早期Goal决定中心和双语文件矩阵均属当时需求。
+specs/archive/release-hardening-v0.1.14/spec.md	已通读	原文1–142行。9月1日0.1.14发行收口用按页读取最近9轮代替整条巨大Codex JSON，传输超限可重建；本地arm64包与上一小版本升级记录成立，远端双架构/公证及第三方账号未验。10月归为已作废，旧授权仅限该次发行。
+specs/archive/repository-cleanup/inventory.md	已通读	原文1–436行。10月两仓一次性清理保留动态打包、浏览器全局及对外导出，532处 Work 内部导出收窄与5组共用附行为证据；旧全量仍有27个基线失败和11项环境跳过，后记 Prologue 手动合并但远端 quality 未启动，不能复用旧删除授权。
+specs/archive/repository-cleanup/spec.md	已通读	原文1–63行。10月两仓一次性清理，静态候选必须查动态消费、版本/错误/在途依赖，CLN-01～12包括公开行为和打包；#996与上游#59后来已合，Prologue托管Quality未启动，旧清理同意没有延续到本次任务。
+specs/archive/repository-systematic-review/spec.md	已通读	原文1–211行。9月两阶段仓库整理按深中浅覆盖，F02 取消后释放本进程 Pages 尝试、F21 模型等待并发、D01 区分结果无效与效果已提交。开头称删旧包待用户，§9 后记 #93 已合入，远端 Ubuntu 首跑仍待核，9月修第三方包的委托已结束。
+specs/archive/review-evidence-maintenance/spec.md	已通读	原文1–39行。11月24日#2306整合Studio在线/回放判定、隔离安装后切换语言保留焦点及DOM、编号统计管道完整；404个答卷与4个模型样例只跑到方案冻结，Rust编号只作引用、没有执行Rust，双机另验。
+specs/archive/risk-goal-lifecycle/spec.md	已通读	原文1–160行。旧V1 Draft/clarifier/executor以同根Goal处理Risk生命周期，逐项决定不能只确认风险，完成还需Evidence/Review；10月归档记录事件工作流已替代该链，无权据此修复历史Goal或恢复审批队列。
+specs/archive/roadmap-audit-repair/spec.md	已通读	原文1–87行。11月路线书复核把部分前置与整批完成拆开，Home库仅缓存两种预期形状，每次仍查真实库；#1897–1900顺序采用，Full五个文件重试，短测不证明此前20秒阻塞的根因。
+specs/archive/session-work-records-redesign/spec.md	已通读	原文1–149行。早期将工作目录从一级导航移到Session新建参数；已知目录归属及状态校验，按日期分组的执行流折叠长输出，旧链接回Sessions。10月归为已实现、目录后来到项目设置，未赋予真实Runtime启动许可。
+specs/archive/session-workspace-redesign/internal-qa.md	已通读	原文1–203行。旧Session内部QA分别追踪原生ID、surface、关联令牌和session_id，内容按项目按需读，Handoff发送不确定不盲重试。旧接入收据曾已正确但同版本发布物仍过时，后比对制品摘要收口；其时真浏览器与整体发行验收分列。
+specs/archive/session-workspace-redesign/spec.md	已通读	原文1–137行。8月统一Registry，Session主键归平台，原生ID限定Runtime，15分钟关联令牌只补晚到身份；七项能力分native/registry/unsupported。10月回看登记表仍在，此切片只核方法映射，可注入传输没有证明所有原生客户端。
+specs/archive/session-workspace-redesign/work-items/session-content-runtime-load/spec.md	已通读	原文1–119行。早期Session正文由Runtime适配器按需读取，加密落地的PTY输出只代表终端流；详情本地搜索、只回同源Runtime，key丢失保留索引和旧密文。原生read的后续大历史分页在0.1.14另行改进。
+specs/archive/session-workspace-redesign/work-items/session-directory-management/spec.md	已通读	原文1–108行。8月31日Session目录按项目过滤全局Registry，发现只读元数据，转项目结束旧Goal关系并留历史，归档不关原生会话。本人后来只要项目内目录，早期全局管理页条款显式记偏差。
+specs/archive/session-workspace-redesign/work-items/session-goal-handoff/spec.md	已通读	原文1–129行。旧Handoff从本Session当前Goal生成加密可改草稿；Codex先创建新thread再首条turn，已获原生ID可复用目标，送达未知须人工核对；受控回退只存托管内容，跨项目及其他原生适配留后续。
+specs/archive/session-workspace-redesign/work-items/workspace-directory-management/spec.md	已通读	原文1–118行。早期项目目录以Catalog membership为主、Registry补本项目路径，路径修复失败可补偿、解除不删磁盘；全局默认已被用户改为项目内显式关系。缺失目录禁止启动，原型到生产的局部验收未含安装。
+specs/archive/shelf-drop-wheel-arming/spec.md	已通读	原文1–122行。9月轮盘武装规则要求新拖粘贴板changeCount变化且有真实内容/承诺类型；已武装后可容Finder暂时清板，越外圈18pt本次即止。14项Rust检查与构建，真人划选和Finder仍列BL-014。
+specs/archive/shelf-drop-wheel-craft/spec.md	已通读	原文1–110行。同期几何与动效另册把六瓣拆成独立遮罩，200/120ms淡入淡出、Reduce Motion直接显隐；能力缓存决定命中，几何/启用落地，纸面与字色历史评为部分实现，BL-053接续。
+specs/archive/shelf-dropagent-parity/spec.md	已通读	原文1–56行。9月26日补原生文字对齐、多源对照及文件/文本投递，Finder复制临时PDF核字节，命名剪贴板与浏览器fixture分别测试；全宿主末次导航未到Shelf断言，真实轮盘手势与WebKit选择器未完成。
+specs/archive/shelf-plugin/spec.md	已通读	原文1–258行。9月从Shelf副本收取、任务复制和结果并排阅读到macOS轮盘；9月24日纠正快照仅查可执行文件，实际动作才探测，旧运行态能力不可回推已登录。面板快捷键列BL-053，11月平台化后的主人见QEV及现行矩阵。
+specs/archive/side-panel/spec.md	已通读	原文1–238行。9月30日侧栏独立浏览器资料、手动接管后清旧观察、文件从插件协议进入，#118合入。用户明确接受当时验证，没有自己走8步；真实网站账号登录、Tauri窗口、系统IME与工程级遮蔽记录各自保留。
+specs/archive/soft-workbench-rollout/inventory.md	已通读	原文1–84行。9月Soft Workbench按全局页面、25个内置、6个集成与生成插件逐项列旧范围。单独截图、仅共用token及无连接分别标明，示例生成插件来自内存渲染，没将它写成已安装。
+specs/archive/soft-workbench-rollout/spec.md	已通读	原文1–135行。9月28–29日三轮将共享字重、铜色焦点、单主按钮及减少动效落地；Shelf保留结构改用共享色，Feed不自动开首页条目。对照各轮实际基线与重试，#101合并后原生胶囊、OAuth与本人验收仍另列。
+specs/archive/soft-workbench-rollout/visual-refinement-checklist.md	已通读	原文1–113行。9月第三轮核对图标四尺寸、焦点对比、暗色三层、列表错误原址重试、39项修正；按页面计算样式、回归与截图分别列证，其中四个503路径实测可恢复。用户选择的标签色与文档字号是内容，嵌入终端只核外框。
+specs/archive/sqlite-driver-switch/spec.md	已通读	原文1–353行。11月 SQLD 用 node:sqlite 取代项目库旧驱动，保留参数数量、只读、嵌套事务及错误语义；24.15.0 对应 SQLite 3.51.3，旧 Alchemist 例外后安排随44B清零。本地载荷冒烟及锁实验不证明当时正式包已出。
+specs/archive/standalone-repository/legacy-boundary.md	已通读	原文1–191行。独立仓早期从V3 JSON导入只创建新SQLite草稿，不继承完成/审查/证据，明确先切CLI/MCP/发布包再删旧Core；10月记当时剩一次性入口BL-083，旧导入例外不能外推当前零迁移约定。
+specs/archive/status-ring-system/spec.md	已通读	原文1–116行。10月#488共享21类环刻呈现43个业务状态，比例来自主人，未知不报百分比；10月22日RING-08“随文字字号+2px”明确取代早期至少20px的截图规则，11月仍待BL-945真人视觉判断。
+specs/archive/system-assistant/goal-prompt.md	已通读	原文1–39行。9月系统助理15项原目标：底栏统一工作、阅读上下文不改执行目标、可编辑动态建议、校验结果、私有记忆分控及插件手动操作回到同一主人；明确写出代表性真模型验收场景，原需求本身不证明交付。
+specs/archive/system-assistant/implementation.md	已通读	原文1–869行。9月28日21条架构/授权拆入P1–P14，材料搜索指针须由主人重读，Pages冲突后复读，委托只一层且可收回；9月29日D08撤销取代逢写必审，9月30日角色按项目×角色生效，12月10日去累计额度。API并发请求、隔离模型场景与中文系统输入法、VoiceOver的未验证分列。
+specs/archive/system-assistant/prologue-capability-matrix.md	已通读	原文1–182行。9月28–30日按当时assistant-intake包逐公开能力与Host调用核对，app无目录、侧栏surf和Coding命令分工，可用、局部、不适用分别示证。9月旧总表的surface缺口后被同文侧栏实操覆盖；12月10日另更新工作用量。
+specs/archive/system-assistant/spec.md	已通读	原文1–783行。9月27–28日U01–U18，区分正在看的页面与当前工作，草稿不发模型，能力版本、对象和参数绑定用户所点卡，先查回执再重试；原业务存正文，工作存关系，末列AC01–51及用户验收边界。10月归档记合并与统一待办，勿沿用早期SDK作用域或以此证明今天发布。
+specs/archive/system-quality-fixes/spec.md	已通读	原文1–65行。11月24日#2315复查10组原反例，按目标及主人版本核评测、101项后冲突不漏、搜索晚回不抢焦点、同步空闲不重写；旧v1重开与受控账号CLI实操分列，签名DMG、真模型、本人仍未验。
+specs/archive/system-review-fixes/spec.md	已通读	原文1–426行。10月SYS评审限定修PR实际问题；保存Shelf Home公共文件和真实页面手势，异步重试在真实回执后才报已保存，Pages空白撤回锁版本；Schedule保留已授权后台，创作台/Alchemist仅隔离页面。#1018优先合并、#1049终端衔接；无全绿或人验的节点只证明当时定向结果。
+specs/archive/system-search/spec.md	已通读	原文1–268行。9月 #96 从 DOM 列表转为 owner 枚举、版本对照及派生索引，搜索前按调用者范围、打开前向原主人复核；拆出仅本人剪贴板。浏览器有真实隔离场景，助理模型为脚本，创作台/工作流/定位有当时限制，未获本人验收。
+specs/archive/task-plugin/spec.md	已通读	原文1–147行。旧独立Task提案让Task持frame_json、Goal可空且唯一关联，点Goal复用或新建；开头已明确撤回对象，remove-task-plugin接续。旧自动补装、迁本机图和独立REST均不再是现行要求。
+specs/archive/technical-project-ssot-decomposition/spec.md	已通读	原文1–162行。早期软件开发方法规定写主人、横纵模块及产物/消费者关系，已有SSOT可复用，小改不强制建文档，稳定合同后才可并行。10月归档注明方法目录迁移，旧Claim/Impact术语和213项总数按历史解释。
+specs/archive/test-suite-audit/spec.md	已通读	原文1–73行。11月#2281把Linux混合文件按case选平台、完整Full接入17个Worker文件，定向重试不能只skip；清单随主线2445至2450，60片通过含补跑，四项Mac失败另记。编号命中单独不能证明覆盖。
+specs/archive/todo-plugin/implementation.md	已通读	原文1–223行。9月 T1–T6 区分个人快记、整理候选、逐字段撤销、进度与完成；D08 由用户次日亲自确认再改可撤销写入，D01 保持 Jelly 独立。记录了 MiniMax 自拟材料、浏览器替身与手动输入法未验，不能据此给新版授权。
+specs/archive/todo-plugin/spec.md	已通读	原文1–1028行。9月 Todo 正式状态、三种日期、来源保护与候选证据按 U01–U25、D01–D16 编排；推进草稿、已执行动作与用户确认整件完成分别记录；10月1日 #98 合并仍待本人验收。旧 D08 限明确且可撤销的个人效果，外发另行确认。
+specs/archive/upgrade-continuity/golden-replay-design.md	已通读	原文1–187行。U2 原拟版本化合成 Home fixture、用清单归一化易变字段并在 macOS 回放原生项；记录压缩至 4,459,450 字节及 Linux 范围。11 月 26 日决定 69 已撤销 1.0 前 golden 与 CI 门，旧预算和当时批准限于当期。
+specs/archive/upgrade-continuity/owner-isolation-and-rollback-design.md	已通读	原文1–247行。U3 第25批把不可用状态按 owner 与 block 就地显示，回退先核记录、快照并默认另存，桌面持有程序切换；§10 改页名、摘要与导航时机。11月26日的“休眠保留”后被12月6日 113-8 整体删除取代。
+specs/archive/upgrade-continuity/spec.md	已通读	原文1–281行。旧 U0–U7 分开库升级、合同过渡、应用回退与导入；11月有实施及限期批准，12月6日首段已标作废、移除引擎与回退，1.0 前如有需求另立项。后文金样、CLI 与真实 Home 历史授权均不能套到当前。
+specs/archive/upgrade-continuity/upgrade-chain-design.md	已通读	原文1–695行。U1 把启动持租约的库枚举、快照、段校验、恢复记录、分类和四份门禁串起来，区分项目库已提交平台表与插件事务，限定单库与共享文件的逐字节保证。第05批运行数据和11月授权只解释当时实现；12月决定70已移除该引擎。
+specs/archive/web-directory-refresh-stability/spec.md	已通读	原文1–93行。旧4秒Board刷新在异步结束后读最新UI，跨current/archive/trash跟随同一Goal并分键保存，进入decisions才给默认Inbox。10月该轮询和路由已退役，不据旧代码触发路径断言当前故障。
+specs/archive/web-view-performance/spec.md	已通读	原文1–101行。旧Footballnia大项目把权威事件游标用于缓存、批量派生同份快照、按需打开并分段追加记录，各Goal请求取消旧响应。10月归档确认文档与事件分页，耗时仅属155 Goal历史样本，分页当时仍在缓存视图切片。
+specs/archive/work-line-held-reviews/spec.md	已通读	原文1–75行。11月23日#2286事项线只投影原队列的待审批，插件提供任务/会话关联，提交时核关联及版本，缓存去待审引用；合束减17.8KB。隔离浏览器同意/拒绝检查两笔回执，执行器与静默期是替身。
+specs/archive/work-placement/spec.md	已通读	原文1–395行。9月 #98 位置、访问、关联和入口分开，move 保持身份、copy/convert 产生新对象，解除关联保留内容，读不可用/已删分别反馈。实操确认 Keynote 与问卷文件往返，模型图片用本机替身、问卷公网不在范围，01日归档待用户验收。
+specs/archive/workbench-chrome-cleanup/spec.md	已通读	原文1–116行。旧工作台清掉无DOM消费者的Goal work-tabs及Feed空左栏，titlebar/tab-workspace负责打开项，frame只管画布/看板。隔离回归到工作台HTML和真实分栏，PTY全文件与rename预存失败当时未纳入。
+specs/archive/workbench-frame-container/spec.md	已通读	原文1–271行。9月14–15日早期Frame按Goal存引用与布局，关闭不删原件，关系图拒非Goal、块内只读，原工作框按钮单独。隔离Chrome含合成drop，自动画布平移未证原生拖放；后由通用tabs与#114页面动线取代。
+specs/archive/workbench-navigation-controls/spec.md	已通读	原文1–117行。旧三栏Focus/Runtime控件移到Goal Hero，目录折叠与内部页分状态，窄Web有项目入口而原生companion不加；10月明确三栏退役，本合同与当时手测矩阵止于该时期。
+specs/archive/workbench-pane-feed-redesign/spec.md	已通读	原文1–62行。早期嵌套横纵分栏用稳定内容窗口池承载草稿，面板拖动及合并不重挂载，A→B→A由父壳管理导航；Feed目录/全局设置同期改造。真实拖入第四窗与隔离数据支持该路径，外部拉取、Runtime与打包没跑。
+specs/archive/workbench-performance/spec.md	已通读	原文1–177行。早期197 Goal／5,075事件项目按读面切出Goal panel、详情及关系图，PTY等选中正文成功再读，动态片段no-store、静态ETag。10月归档说局部读路径落地，120ms等阈值是给该样本的目标。
+specs/archive/workbench-tab-workspace/spec.md	已通读	原文1–122行。旧壳按项目记住标签、分栏与焦点，同一item同栏去重、跨栏允许复用，市场/设置临时独占；进项目首页、插件默认面不占标签，手动分组另册，#114后来承接打开动线。

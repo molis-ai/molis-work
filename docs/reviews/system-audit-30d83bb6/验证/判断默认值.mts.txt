@@ -1,0 +1,26 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { createFunctionsService, functionsActionProvider, functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { shippedPagePack, pageTextForPacks } from "<AUDIT_TREE>/tests/fixtures/page-text-packs.ts";
+installHostUiText();
+test("英文工作台语言包配合正式创建和样本保存动作，回读自动写入的默认文字",async()=>{
+ const home=mkdtempSync(join(tmpdir(),"mwa-rules-en-"));
+ const caller={actor_id:"scanner",audience:"user",project_id:null,principal:{kind:"human",entry:"workbench"},permissions:["functions:manage","functions:invoke"]};
+ const actionFor=(rules)=>{const a=new ActionService();a.registerProvider(functionsActionProvider({read:f=>f(rules),run:f=>f(rules),credentialAvailable:()=>false,mayEdit:()=>true}));return a;};
+ const english=pageTextForPacks("en",[shippedPagePack("workbench","en")]);
+ let rules=createFunctionsService({home}); 
+ try {
+  const application=actionFor(rules);
+  const created=await application.invoke(caller,functionAuthoringActions.create,{primitive:"score"});
+  await application.invoke(caller,functionAuthoringActions.addSample,{id:created.function.id,input:"Rate whether the delivery arrived on time."});
+  rules.close(); rules=createFunctionsService({home});
+  const stored=(await actionFor(rules).invoke(caller,functionAuthoringActions.get,{id:created.function.id})).function;
+  const seen={shell:english("workbench.client-render.levels"),name:stored.name,levels:stored.criteria,sampleLabel:stored.samples[0].label,original:stored.samples[0].input};
+  console.log("JR_LOCALE",JSON.stringify(seen));assert.match(seen.shell,/[a-zA-Z]/);assert.equal(seen.name,"未命名评分");assert.deepEqual(seen.levels,["低","高"]);assert.equal(seen.sampleLabel,"样例 1");assert.equal(seen.original,"Rate whether the delivery arrived on time.");
+ } finally {rules.close();rmSync(home,{recursive:true,force:true});}
+});

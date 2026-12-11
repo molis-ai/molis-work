@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const mod=(name)=>import(pathToFileURL(resolve('apps/workbench/src/'+name+'.ts')));
+const {ARTIFACT_HANDOFF_CLIENT_SCRIPT:handoff}=await mod('artifacts/handoff-client');
+const {ARTIFACT_PORT_INPUT_CLIENT_SCRIPT:port}=await mod('artifacts/port-input-ui');
+const {ARTIFACT_ATTACH_TARGET_CLIENT_SCRIPT:attach}=await mod('artifacts/attach-target-client');
+globalThis.t={text:(key,args)=>args?.title??key};
+const handlers=new Map(), messages=[];
+const doc={body:{dataset:{projectId:'p'}},addEventListener:(name,fn)=>handlers.set(name,fn)};
+const win={dispatchEvent:e=>messages.push(e.detail)};
+const a={id:'draft-A',title:'A',body:'原文 A',num:1};
+const b={id:'draft-B',title:'B',body:'原文 B',num:2};
+const detail={querySelector:()=>({innerText:a.body})};
+new Function('document','window','detail',handoff)(doc,win,detail);
+for(const source of [a,b]){
+ const row={dataset:{artifactSubject:source.id,artifactTitle:source.title,artifactVersion:String(source.num)}};
+ const button={dataset:{},closest:s=>s.includes('handoff')?row:button};
+ handlers.get('click')({target:button});
+}
+assert.deepEqual(messages.map(m=>[m.object.id,m.object.version,m.materials[0].text]),[['draft-A',1,'原文 A'],['draft-B',2,'原文 A']]);
+const calls=[],refreshes=[]; const route=p=>'/projects/p'+p;
+const request=async (url,opts)=>{calls.push({url,body:opts.body});return {}};
+const refresh=(path,force)=>refreshes.push({path,force});
+new Function('document','molisWorkRequest','route','loadArtifacts','artifactPath',port)(doc,request,route,refresh,'/projects/p/artifacts/A');
+const state={textContent:''},section={dataset:{artifactReference:JSON.stringify({artifact_id:b.id,version:b.num})},querySelector:()=>state};
+const row={dataset:{pluginId:'plugin',port:'input'},closest:()=>section};
+const btn={dataset:{artifactPortInput:'use'},disabled:false,closest:s=>s==='[data-artifact-port]'?row:btn};
+await handlers.get('click')({target:btn});
+assert.equal(calls[0].body.reference.artifact_id,b.id);
+assert.deepEqual(refreshes,[{path:'/projects/p/artifacts/A',force:true}]);assert.equal(btn.disabled,true);
+new Function('document','molisWorkRequest','route','loadArtifacts','artifactPath',attach)(doc,request,route,refresh,'/projects/p/artifacts/A');
+const submit={disabled:false};
+const form={dataset:section.dataset,elements:{target:{value:JSON.stringify({kind:'goal',id:'g'})}},querySelector:s=>s.includes('button')?submit:state};
+await handlers.get('submit')({target:{closest:()=>form},preventDefault(){}});
+assert.equal(calls[1].body.object.id,JSON.stringify([b.id,2]));
+assert.deepEqual(refreshes.map(x=>x.path),['/projects/p/artifacts/A','/projects/p/artifacts/A']);
+console.log(JSON.stringify({handoffs:messages.map(m=>({id:m.object.id,version:m.object.version,body:m.materials[0].text})),writes:calls,refreshes,clickedPortRemainsDisabled:btn.disabled}));

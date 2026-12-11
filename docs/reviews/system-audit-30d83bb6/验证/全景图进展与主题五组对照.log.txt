@@ -1,0 +1,43 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+test_boolean_instead_of_pr (__main__.Panorama) ... {"prs": [true], "merged": [1], "openCount": 0, "returned": {"s": "已合入", "note": "", "source": "reference/batches/31.md#batch-31-item-1", "prs": ["True"], "who": ""}}
+FAIL
+test_missing_no_open (__main__.Panorama) ... {"prs": [15], "merged": [], "openCount": 0, "returned": {"s": "待核实", "note": "记录为已合入，但 #15 没有合入 main。", "source": "reference/batches/31.md#batch-31-item-1", "prs": ["15"], "who": ""}}
+ok
+test_missing_with_open (__main__.Panorama) ... {"prs": [15], "merged": [], "openCount": 1, "returned": {"s": "实施中", "note": "开放 PR：#27 lane/31-1", "source": "reference/batches/31.md#batch-31-item-1", "prs": ["15", "27"], "who": "sample"}}
+FAIL
+test_normal_number (__main__.Panorama) ... {"prs": [15], "merged": [15], "openCount": 0, "returned": {"s": "已合入", "note": "", "source": "reference/batches/31.md#batch-31-item-1", "prs": ["15"], "who": ""}}
+ok
+test_topic_entry_identity (__main__.Panorama) ... {"sameBatch": 106, "topics": ["partition", "core"]}
+FAIL
+
+======================================================================
+FAIL: test_boolean_instead_of_pr (__main__.Panorama)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMPDIR>/mwa-panorama65.py", line 28, in test_boolean_instead_of_pr
+    with self.assertRaises(ValueError): self.row([True],[1],[])
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_missing_with_open (__main__.Panorama)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMPDIR>/mwa-panorama65.py", line 26, in test_missing_with_open
+    self.assertTrue(row['s']=='待核实' or ('#15' in row['note'] and '没有合入' in row['note']))
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_topic_entry_identity (__main__.Panorama)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<TMPDIR>/mwa-panorama65.py", line 35, in test_topic_entry_identity
+    self.assertEqual(groups[0],groups[1])
+AssertionError: 'partition' != 'core'
+- partition
++ core
+
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.004s
+
+FAILED (failures=3)

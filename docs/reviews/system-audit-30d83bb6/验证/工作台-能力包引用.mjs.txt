@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';import {pathToFileURL} from 'node:url';
+globalThis.t={text:key=>key};
+const {importPanel}=await import(pathToFileURL(resolve("apps/workbench/src/browser/kit/files.ts")));
+const requested={install_id:'source-inst',skill_id:'skill-one'};
+const entry=(ref,name)=>({kind:'skill',name,skill:{ref}});
+const panels=[];
+for(const [label,here] of [['sameId',entry(requested,'重命名')],['differentIdSameTitle',entry({install_id:'other',skill_id:'skill-two'},'周报')],['other',entry({install_id:'other',skill_id:'skill-two'},'月报')],['sameRefReordered',entry({skill_id:'skill-one',install_id:'source-inst'},'重命名')]]){
+const html=importPanel({catalog:{entries:[here]}},'P',{file:{pack:{name:'包'},references:[{kind:'skill',name:'周报',ref:requested,source_title:'真正作者',needs:{connector_categories:['mail']}}]},name:'样本.json',picked:new Set()});
+panels.push({label,present:html.includes('workbench.kit.reference-present'),connection:html.includes('/settings/connections?project=P')});
+}
+console.log(JSON.stringify(panels));assert.deepEqual(panels.map(p=>p.present),[true,true,false,false]);

@@ -1,0 +1,43 @@
+from pathlib import Path
+import re
+root=Path('<AUDIT_TREE>')
+s=(root/'tests/coding-runtime-declarations.test.ts').read_text().split('test("RAC-451')[0]
+pkgs={'module-characters':'modules/characters/dist/index.js','app-local-host':'apps/local-host/dist/index.js','contracts/services/agent-host':'packages/contracts/dist/services/agent-host.js','contracts/modules/projects':'packages/contracts/dist/modules/projects.js','contracts/platform/actions':'packages/contracts/dist/platform/actions.js'}
+def expand(m):
+ x=m[1]
+ if x.startswith('node:'):return m[0]
+ f=(root/'tests'/x).with_suffix('.ts') if x.startswith('.') else root/pkgs[x.removeprefix('@molis-ai/molis-work-')]
+ assert f.is_file(),f
+ return 'from "'+f.as_uri()+'"'
+s=re.sub(r'from "([^"]+)"',expand,s)
+at='  const project = pluginActions(store, DEMO_PROJECT_ID);servesRoles(project);'
+s=s.replace(at,at+'''
+  const folder = join(realpathSync(home),"workshop"); mkdirSync(folder);
+  for(const [name,text] of Object.entries(businessFiles)) writeFileSync(join(folder,name),text);
+  project.registry.registerProvider({provider:{provider_id:"workshop.read",title:"受控工作区",kind:"system"}, definitions:[workspaceReadActions.file],handlers:[{...workspaceReadActions.file,handle:(_caller,query)=>readWorkspaceFile(query,[{workspace_id:"work",canonical_path:folder,realpath_verified:true}])}]});
+''')
+s=s.replace('canonical_path: home','canonical_path: folder')
+s+=f'\nimport {{mkdirSync,writeFileSync,realpathSync}} from "node:fs";\nimport {{readWorkspaceFile}} from "{(root/"apps/local-host/dist/workspace-files.js").as_uri()}";\nimport {{workspaceReadActions}} from "{(root/"packages/contracts/dist/modules/workspace-artifacts.js").as_uri()}";\nimport {{codingMentions}} from "{(root/"plugins/native/coding/src/browser/mentions.ts").as_uri()}";\n'
+s+='''
+const businessFiles={"README.md":"只属于普通名A","预算.md":"只属于所选中文名B","budget draft.md":"只属于所选空格名C","budget":"独立记录D"};
+for(const [file,query] of [["README.md","README"],["预算.md","预算"],["budget draft.md","budget draft"]]){
+test("本人选择-"+file,async()=>{
+ const env=await environment([runtime("workshop-engine")]);
+ try{
+  const list=await env.request("workshop-engine","/files?workspace_id=work");
+  assert.equal(list.status,200,JSON.stringify(list.body));
+  const picker=codingMentions({translate:k=>k,workspace:()=>"work",files:async()=>list.body,symbols:async()=>({symbols:[]})});
+  const chosen=(await picker(query,new AbortController().signal)).find(row=>row.title===file);
+  assert.ok(chosen,JSON.stringify(list.body));
+  const body={task:"请读 "+chosen.insert+" ",intent:"discuss",workspace_id:"work",provider_id:"p",model_id:"m",character:null};
+  const receipt=await env.request("workshop-engine","/runs","POST",body);
+  assert.equal(receipt.status,200,JSON.stringify(receipt));
+  assert.equal(env.starts.length,1);
+  const task=env.starts[0].task;
+  console.log(JSON.stringify({chosen:chosen.insert,receivedExpected:task.includes(businessFiles[file]),receivedOther:task.includes(businessFiles.budget),task}));
+  assert.ok(task.includes(businessFiles[file]),"收到本次点选的文件正文");
+  assert.ok(!task.includes(businessFiles.budget));
+ }finally{await env.close();}
+});}
+'''
+Path('<TMPDIR>/mwa-rootcasesfinish-coding-mentions-http.test.mts').write_text(s)

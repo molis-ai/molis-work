@@ -1,0 +1,26 @@
+{"beforeTitleOnBoth":"未命名演示稿","sourceFlag":true,"destinationFlag":null,"afterSameOutline":["季度报告","未命名演示稿"]}
+{"sourceDescription":"第一段\n\n  缩进第二段","afterChangingOnlyTitle":"第一段  缩进第二段","sourceBullets":["要点甲\n  要点内换行","普通要点"],"persistedBullets":["要点甲","要点内换行","普通要点"],"zipBullets":3,"notesUnchanged":true}
+{"original":["整份说明",[""]],"workflowCopy":["",["","（未命名一页）"]],"sameReceipt":true}
+{"titleCodePoints":80,"filenameBytes":325,"emojiSaved":true,"jsonFilenameLength":305,"longAsciiJsonWrite":"ENAMETOOLONG","shortNameWorks":true}
+{"modelCalls":1,"resultChecks":1,"slideTitles":["等模型时我写的","模型页"],"exported":2}
+{"beforeBadge":"a","afterBadge":null,"oldVersionsRemain":["甲的修改","乙的修改"]}
+✔ after ordinary replica exchange, the same blank deck and the same outline acquire different titles (35.77375ms)
+✔ the real browser fields and save projection change untouched multiline observations accepted by the public action (548.392541ms)
+✔ a workflow export's untitled label becomes another deck's authored slide title (10.596125ms)
+✔ actual local filesystem accepts eighty emoji in a PPTX name; examine the longer JSON suggestion separately (8.529542ms)
+✔ a model answer that has already arrived can survive a concurrent edit, without a second model call (7.759584ms)
+✔ appending an outline clears the conflict badge from a preserved, untouched second version (6.991875ms)
+{"actualHostSyntheticModel":[{"english":false,"chinese":true,"source":true},{"english":true,"chinese":false,"source":true},{"english":false,"chinese":true,"source":true}]}
+{"roundtrippedBytes":614400,"publicSyncBinding":true,"oldPublicOpens":["undefined","undefined"]}
+{"transientLocalFailure":true,"previousDeckKept":true,"explicitResubmitCalls":2,"onlyPersistedAnswer":"回答2"}
+✔ the live model port resolves the plugin prompt in the chosen language before a local synthetic completion (1004.941791ms)
+✔ the current owner syncs a 600 KiB named presentation and the published module omits old README fixture helpers (16.062709ms)
+✔ an ordinary local write error after model completion leaves the old deck and a manual resubmit requests a new result (6.0645ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3188.903375

@@ -1,0 +1,79 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{
+  "node": "v24.15.0",
+  "capability": "pages.create",
+  "hardBreak": [
+    "明天\n暂停",
+    "明天暂停"
+  ],
+  "shown": [
+    "明天暂停",
+    "明天暂停"
+  ],
+  "emptyParagraph": [
+    3,
+    2
+  ],
+  "shownParagraphs": [
+    "明天\n暂停",
+    "明天\n暂停"
+  ],
+  "bothPairsRenderSameHtml": true
+}
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+<AUDIT_TREE>/packages/contracts/src/platform/actions.ts:520
+  return new ActionError(
+         ^
+
+ActionError: 能力未注册或已失效
+    at actionErrorFromAvailability (<AUDIT_TREE>/packages/contracts/src/platform/actions.ts:520:10)
+    at resolutionError (<AUDIT_TREE>/packages/kernel/src/action-resolution.ts:110:10)
+    at referenceError (<AUDIT_TREE>/packages/kernel/src/action-resolution.ts:139:75)
+    at Object.invoke (<AUDIT_TREE>/apps/local-host/src/local-host.ts:314:93)
+    at async Object.invoke (<AUDIT_TREE>/packages/contracts/src/platform/action-client.ts:97:14)
+    at async initializeBoard (<AUDIT_TREE>/tests/fixtures/goals-board.ts:23:5)
+    at async fixture (<AUDIT_TREE>/tests/fixtures/pages-action-host.ts:19:5)
+    at async <anonymous> (<TMPDIR>/mwa-cardrich42.mjs:36:1) {
+  code: 'actions.missing'
+}
+
+Node.js v24.15.0

@@ -1,0 +1,7 @@
+from pathlib import Path
+import json,sys
+out=json.loads(Path(sys.argv[1]).read_text())
+assert [c['path'] for c in out['changes']]==['plugins/native/dataset/locales/ja.json']
+assert out['tests'] and not any(x['file']=='tests/i18n.test.ts' for x in out['tests'])
+print('路径',out['changes'][0]['path'],'所选',len(out['tests']),'含 tests/i18n.test.ts',False)
+for t in out['tests']: print(t['file'])

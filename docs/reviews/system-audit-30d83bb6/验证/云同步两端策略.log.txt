@@ -1,0 +1,9 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+collections=1000: ok 1000
+collections=1001: 400 POLICY_LIMIT
+cjk=166: ok 1
+cjk=167: 400 INVALID_FIELD
+1000 bytes 82936 desktopAccepts true
+1001 bytes 83020 desktopAccepts false
+cjk166 bytes 618 desktopAccepts true
+cjk167 bytes 621 desktopAccepts true

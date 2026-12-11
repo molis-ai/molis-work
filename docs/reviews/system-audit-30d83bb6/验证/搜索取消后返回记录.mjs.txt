@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import test from "node:test";
+import {WORK_RECORDS_FACTORY_SCRIPT} from "<AUDIT_TREE>/apps/workbench/dist/scripts/client/work-records.js";
+function exercise(reopen, secondDestination=false) {
+  const rows=[],doc=new EventTarget(),win=new EventTarget();doc.visibilityState="visible";doc.hasFocus=()=>true;
+  const records=vm.runInNewContext("("+WORK_RECORDS_FACTORY_SCRIPT+")({route:p=>p,current:()=>null})",{
+    document:doc,crypto:globalThis.crypto,Date,IntersectionObserver:class {},addEventListener:win.addEventListener.bind(win),
+    setInterval(){},setTimeout(){return 1},clearTimeout(){},molisWorkRequest:async(_,opts)=>{rows.push(...opts.body.facts)}
+  });
+  function selecting(h,id) {
+    const item=records.subject("pages_document",id,"4");
+    h.presented([item],{scope:"project"});h.chosen(item,0);
+    for(const stage of ["requested","loading","visible","highlighted"])h.locate(stage,item);
+  }
+  selecting(records.interaction("search"),"route-notes");
+  if(reopen){
+    const h=records.interaction("search");
+    if(secondDestination)selecting(h,"delivery-notes");
+    else {h.presented([records.subject("pages_document","other-notes","2")],{scope:"project"});h.dismissed();}
+  }
+  records.returned();records.returned();win.dispatchEvent(new Event("pagehide"));
+  return {returned:rows.filter(x=>x.stage==="returned").map(x=>[x.subjects[0].id,x.work.work_ref]),highlighted:rows.filter(x=>x.stage==="highlighted").map(x=>[x.subjects[0].id,x.work.work_ref]),dismissed:rows.filter(x=>x.stage==="dismissed").length};
+}
+test("记录员区分真正定位和仅打开又取消的第二次查找",()=>{
+  const direct=exercise(false),dismissed=exercise(true),replaced=exercise(true,true);
+  for(const [name,row] of Object.entries({direct,dismissed,replaced}))console.log(name,JSON.stringify(row));
+  assert.equal(direct.highlighted.length,1);assert.deepEqual(direct.returned,direct.highlighted);
+  assert.equal(dismissed.highlighted.length,1);assert.equal(dismissed.dismissed,1);assert.deepEqual(dismissed.returned,[]);
+  assert.deepEqual(replaced.returned,replaced.highlighted.slice(-1));
+});

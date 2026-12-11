@@ -1,0 +1,111 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✖ 未经编辑的草稿骨架经 Studio 构建、打包、Host 读取 (17.741084ms)
+✖ 较早草稿经真实内容修改、构建后重新读取列表 (1.378291ms)
+settings {"goodOriginal":true,"scalar":["先","核","对","。"],"savedDespiteFailure":true,"getFailed":true,"resetRecovered":true}
+✔ 宽松设置的本人全文、标量及可重试保存的持久化状态 (10.266916ms)
+✖ 删除草稿时一次普通归档故障，随后重试 (1.425375ms)
+✖ 两次同时首发，检查前批的会话重复场景 (1.21425ms)
+selectedDraft {"title":"B","previewUrl":"/preview/A","sandboxActionDraft":"B"}
+✔ 草稿 A 的预览回复迟到时选择 B (1.1975ms)
+listLoad {"lang":"zh","networkErrorPage":"还没有插件草稿，先新建一份试试。","emptyIdentical":true}
+listLoad {"lang":"en","networkErrorPage":"No drafts yet. Create one to start building.","emptyIdentical":true}
+listLoad {"lang":"ja","networkErrorPage":"下書きはまだありません。新しく作成して始めましょう。","emptyIdentical":true}
+✔ 列表暂不可读与真实空库的三语页面状态 (1.212792ms)
+localeFields {"languages":["zh","en","ja"],"keys":48,"placeholdersMatch":true}
+✖ Builder 的标准和真实可用动作名称及本人任务保真 (71.784667ms)
+✔ 三语词包 owner、字段及参数相符 (0.272208ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 4
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 108.464083
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-studioowner-check.mjs:23:1
+✖ 未经编辑的草稿骨架经 Studio 构建、打包、Host 读取 (17.741084ms)
+  ActionError: 只能读写它所在分区的库和文件
+      at forbidden (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:22:32)
+      at assertOwnPath (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:59:15)
+      at checkedOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:65:5)
+      at ensureOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:70:18)
+      at ensurePlatformOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:90:12)
+      at StudioDrafts.folders (file://<AUDIT_TREE>/horizontal/plugin-studio/dist/drafts.js:58:22)
+      at StudioDrafts.create (file://<AUDIT_TREE>/horizontal/plugin-studio/dist/drafts.js:70:38)
+      at file://<AUDIT_TREE>/horizontal/plugin-studio/dist/actions.js:134:42
+      at file://<AUDIT_TREE>/packages/plugin-sdk/dist/actions.js:17:68
+      at Object.handle (file://<AUDIT_TREE>/packages/contracts/dist/platform/action-input.js:8:92) {
+    code: 'actions.forbidden',
+    kind: 'forbidden'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-studioowner-check.mjs:37:1
+✖ 较早草稿经真实内容修改、构建后重新读取列表 (1.378291ms)
+  ActionError: 只能读写它所在分区的库和文件
+      at forbidden (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:22:32)
+      at assertOwnPath (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:59:15)
+      at checkedOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:65:5)
+      at ensureOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:70:18)
+      at ensurePlatformOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:90:12)
+      at StudioDrafts.folders (file://<AUDIT_TREE>/horizontal/plugin-studio/dist/drafts.js:58:22)
+      at StudioDrafts.create (file://<AUDIT_TREE>/horizontal/plugin-studio/dist/drafts.js:70:38)
+      at TestContext.<anonymous> (file://<TMPDIR>/mwa-studioowner-check.mjs:40:23)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    code: 'actions.forbidden',
+    kind: 'forbidden'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-studioowner-check.mjs:63:1
+✖ 删除草稿时一次普通归档故障，随后重试 (1.425375ms)
+  ActionError: 只能读写它所在分区的库和文件
+      at forbidden (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:22:32)
+      at assertOwnPath (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:59:15)
+      at checkedOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:65:5)
+      at ensureOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:70:18)
+      at ensurePlatformOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:90:12)
+      at StudioDrafts.folders (file://<AUDIT_TREE>/horizontal/plugin-studio/dist/drafts.js:58:22)
+      at StudioDrafts.create (file://<AUDIT_TREE>/horizontal/plugin-studio/dist/drafts.js:70:38)
+      at file://<AUDIT_TREE>/horizontal/plugin-studio/dist/actions.js:134:42
+      at file://<AUDIT_TREE>/packages/plugin-sdk/dist/actions.js:17:68
+      at Object.handle (file://<AUDIT_TREE>/packages/contracts/dist/platform/action-input.js:8:92) {
+    code: 'actions.forbidden',
+    kind: 'forbidden'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-studioowner-check.mjs:75:1
+✖ 两次同时首发，检查前批的会话重复场景 (1.21425ms)
+  ActionError: 只能读写它所在分区的库和文件
+      at forbidden (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:22:32)
+      at assertOwnPath (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:59:15)
+      at checkedOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:65:5)
+      at ensureOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:70:18)
+      at ensurePlatformOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:90:12)
+      at StudioDrafts.folders (file://<AUDIT_TREE>/horizontal/plugin-studio/dist/drafts.js:58:22)
+      at StudioDrafts.create (file://<AUDIT_TREE>/horizontal/plugin-studio/dist/drafts.js:70:38)
+      at file://<AUDIT_TREE>/horizontal/plugin-studio/dist/actions.js:134:42
+      at file://<AUDIT_TREE>/packages/plugin-sdk/dist/actions.js:17:68
+      at Object.handle (file://<AUDIT_TREE>/packages/contracts/dist/platform/action-input.js:8:92) {
+    code: 'actions.forbidden',
+    kind: 'forbidden'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-studioowner-check.mjs:125:1
+✖ Builder 的标准和真实可用动作名称及本人任务保真 (71.784667ms)
+  ActionError: 只能读写它所在分区的库和文件
+      at forbidden (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:22:32)
+      at assertOwnPath (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:59:15)
+      at checkedOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:65:5)
+      at ensureOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:70:18)
+      at ensurePlatformOwnerFilesBase (file://<AUDIT_TREE>/packages/storage/dist/owner-files.js:90:12)
+      at StudioDrafts.folders (file://<AUDIT_TREE>/horizontal/plugin-studio/dist/drafts.js:58:22)
+      at StudioDrafts.create (file://<AUDIT_TREE>/horizontal/plugin-studio/dist/drafts.js:70:38)
+      at file://<AUDIT_TREE>/horizontal/plugin-studio/dist/actions.js:134:42
+      at file://<AUDIT_TREE>/packages/plugin-sdk/dist/actions.js:17:68
+      at Object.handle (file://<AUDIT_TREE>/packages/contracts/dist/platform/action-input.js:8:92) {
+    code: 'actions.forbidden',
+    kind: 'forbidden'
+  }

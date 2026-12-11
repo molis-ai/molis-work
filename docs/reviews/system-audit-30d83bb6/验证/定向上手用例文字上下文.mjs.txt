@@ -1,0 +1,3 @@
+import {readFileSync} from 'node:fs';
+import {installTextForTest} from '<AUDIT_TREE>/packages/plugin-sdk/dist/ui/text.js';
+installTextForTest({locale:'zh',packs:[JSON.parse(readFileSync('apps/workbench/resources/locales/zh.json','utf8'))]});

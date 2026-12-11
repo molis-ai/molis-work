@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readCodePackage } from "<AUDIT_TREE>/apps/local-host/dist/code-package.js";
+import { codeBundle,packageAuthor } from "<AUDIT_TREE>/tests/fixtures/code-package.ts";
+for(const n of [100,101]){
+ const columns=["id",...Array.from({length:n-1},(_,i)=>"attribute_"+i)];
+ const schema="CREATE TABLE sample_records (id TEXT PRIMARY KEY, "+columns.slice(1).map(k=>k+" TEXT").join(", ")+")";
+ const db=new DatabaseSync(":memory:");let sqliteColumns;
+ try {db.exec(schema);sqliteColumns=db.prepare("PRAGMA table_info(sample_records)").all().length;} finally {db.close();}
+ const bundle= codeBundle(packageAuthor(),(_files,manifest)=>({...manifest,permissions:[...manifest.permissions,{permission:"records:read",reason:"Read records"},{permission:"records:write",reason:"Save records"}],
+  databases:{partition:{version:1,schema,read_permission:"records:read",write_permission:"records:write"}},
+  sync:{protocol_version:1,collections:[{id:"records",title:"Records",database:"partition",schema_version:1,requires:[],sections:{kind:"records",platform:[],journal:false,business:[{id:"records",tables:[{name:"sample_records",columns,keys:["id"]}],journalTypes:[],receiptOperations:[],sequenceFields:[]}]}}]}}));
+ let result:string;
+ try{readCodePackage(bundle.payload);result="accepted";}catch(e){result=e.code+":"+e.message;}
+ console.log(JSON.stringify({declaredColumns:n,sqliteColumns,result}));
+ assert.equal(sqliteColumns,n);if(n===100)assert.equal(result,"accepted");else assert.notEqual(result,"accepted");
+}

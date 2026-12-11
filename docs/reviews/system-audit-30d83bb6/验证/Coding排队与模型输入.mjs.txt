@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+registerHooks({resolve(s,context,next){if(s==='./native-markdown.js' && context.parentURL?.includes('/coding/src/'))return {url:new URL('../dist/native-markdown.js',context.parentURL).href,shortCircuit:true};return next(s,context)}});
+const {sessionsRoutes}=await import('./plugins/native/coding/src/routes-sessions.ts');const {changesetsRoutes}=await import('./plugins/native/coding/src/routes-changesets.ts');
+import {agentHostCapabilities as agent} from '@molis-ai/molis-work-contracts/services/agent-host';
+const fence=Object.assign(async()=>{}, {assert_current(){}});
+const {CodingSessionStore,CODING_DATABASE}=await import('./plugins/native/coding/dist/index.js');
+const {memoryPluginDatabase}=await import('./tests/fixtures/plugin-database.ts');
+const {codingWakeLoop}=await import('./plugins/native/coding/src/wake-loop.ts');
+const {agentCollaborationActions:collab}=await import('@molis-ai/molis-work-contracts/services/agent-collaboration');
+const db=memoryPluginDatabase(CODING_DATABASE.schema,['p80']),sessions=new CodingSessionStore(db),at='2026-11-01T00:00:00.000Z';
+await sessions.create(fence,{project_id:'p80',session_id:'coding-80',runtime_id:'rt',title:'排队',at});
+await sessions.setRuntimeSession(fence,'p80','coding-80','rs',at);await sessions.setState(fence,'p80','coding-80','queued',at);
+const routes=new Map();const register=(name,fn)=>{routes.set(name,fn);return {route_id:name}};
+const mkWait=wait_id=>({session_id:'rs',wait:{wait_id,state:'waiting',by:'app',conditions:[]}});const shown=mkWait('old-wait'),newWait=mkWait('new-wait'); const local=new Map();
+let open=shown;const cancelled=[];const calls=[];let material='',long=false,bulk=false,requestFields=[];
+const ref=(id)=>({session_id:'rs',run_id:id,runtime_id:'rt'});
+const context={services:{storage:local,actions:{availability:()=>({available:false}),invoke:async(def,input)=>{
+if(def===collab.read)return {sessions:open?[open]:[]};
+if(def===agent.releaseProjectRound){cancelled.push(input[1]);open=null;return {};}
+if(def===agent.readSessionStatuses)throw Error('read temporarily unavailable');
+if(def===agent.readSession)return {runs:(bulk?['A','B','C','D','E','F','G']:['A','B']).map(ref)};
+if(def===agent.readRun){const id=input[1].run_id;return {ref:ref(id),phase:'completed',frozen:{directory:{canonical_path:'/ordinary/'+(long||bulk?'same':id)},directories:{execution:{kind:'workspace'}}},turns:[{kind:'user',text:'request-'+id+(long && id==='B'?'X'.repeat(58100):'')},{kind:'assistant',text:'answer-'+id}]};}
+if(def===agent.readRunReviews){const id=input[1].run_id,h='review-'+id;return [{request:{review_id:h,run:ref(id),document:{kind:'text-edit',exists:false,before_text:null,after_text:'content-'+id,target_path:id+'.txt'}},receipt:{status:'approved',effect_settled:true,review_id:h}}];}
+if(def===agent.draftText){material=input.material;requestFields=Object.keys(input);return {text:'```txt\nDraft title\n```',usage:{input:0,output:0}};}
+throw Error('unexpected call '+JSON.stringify(def?.action));}}}};
+const a={route:register,projectId:'p80',busy:new Set(),state:{},context,waits:codingWakeLoop({context,busy:new Set()})};
+sessionsRoutes(a);changesetsRoutes(a);
+const oldClick={params:{sessionId:'coding-80'},body:{action:'cancel'},query:{}};
+open=newWait;a.waits.keepQueued('new-wait',{task:'second'});
+const out=await routes.get('coding.queued-round')(oldClick,{}, {sessions},fence);
+assert.equal(out.cancelled,true);assert.deepEqual(cancelled,['new-wait']);const persisted=db.get('SELECT state FROM coding_sessions WHERE session_id = ?',['coding-80']).state;assert.equal(persisted,'done');assert.equal(local.has('queued:new-wait'),false);
+console.log('旧按钮取消及状态确认',JSON.stringify({shown:shown.wait.wait_id,cancelled,successorBodyStillPresent:local.has('queued:new-wait'),sqliteStateAfterReadFailed:persisted}));
+const draft=await routes.get('coding.commit-draft')({params:{sessionId:'coding-80',runId:'B'},query:{},body:{}},{},{sessions},fence);
+assert.ok(!requestFields.includes('structured'));assert.equal(draft.message,'Draft title');console.log('提交文案输出约定',JSON.stringify({requestFields,fencedReply:draft.message}));assert.deepEqual(draft.rounds,[1,2]);assert.ok(material.includes('content-A'));assert.ok(material.includes('content-B'));console.log('B 目录提交草稿',JSON.stringify({selected:'B',differentWorkspace:'A',rounds:draft.rounds,includedA:material.includes('content-A'),includedB:material.includes('content-B')}));
+
+long=true;
+const clipped=await routes.get('coding.commit-draft')({params:{sessionId:'coding-80',runId:'B'},query:{},body:{}},{},{sessions},fence);
+assert.deepEqual(clipped.rounds,[1,2]);assert.ok(!material.includes('### Round 1'));assert.ok(material.includes('### Round 2'));console.log('裁剪后实际轮次',JSON.stringify({directory:'same',label:clipped.rounds,materialHas1:material.includes('### Round 1'),materialHas2:material.includes('### Round 2')}));
+long=false;bulk=true;
+const seven=await routes.get('coding.commit-draft')({params:{sessionId:'coding-80',runId:'G'},query:{},body:{}},{},{sessions},fence);
+assert.deepEqual(seven.rounds,[2,3,4,5,6,7]);assert.ok(!material.includes('content-A'));assert.ok(material.includes('content-G'));
+const {draftText:hostDraft}=await import('./apps/local-host/src/model-draft.ts');
+let oversizedDispatched=false;await assert.rejects(hostDraft({homeDirectory:process.env.MOLIS_WORK_HOME,resolveInference(){oversizedDispatched=true;throw Error('must not be called')}},{purpose:'test',prompt:'coding.commit-draft',material:'X'.repeat(60001)},{pluginId:'local'}),{code:'actions.input_invalid'});
+assert.equal(oversizedDispatched,false);
+console.log('数量与宿主硬边界',JSON.stringify({availableAppliedRounds:7,selected:seven.rounds,oversizedDispatched}));
+const {foldTurn}=await import('./plugins/native/coding/src/browser/main/run-folds.ts');
+const {composerModels}=await import('./plugins/native/coding/src/browser/composer-model.ts');
+const {ROUND_CLICKS}=await import('./plugins/native/coding/src/browser/main/click-round.ts');
+const {installHostUiText,registeredBuiltinText,runWithLocale,runWithRegisteredText}=await import('@molis-ai/molis-work-app-local-host');
+const {codingManifest}=await import('@molis-ai/molis-work-plugin-coding');
+installHostUiText();const words=registeredBuiltinText(codingManifest);
+await runWithLocale('zh',()=>runWithRegisteredText(words,async()=>{
+const make=()=>({children:[],marks:[],dataset:{},append(...a){this.children.push(...a)},replaceChildren(...a){this.children=[...a]},classList:{add(x){this.owner.marks.push(x)}},setAttribute(){},getAttribute(){return null},focus(){},select(){},querySelector(){return null}});
+const node=()=>{let n=make();n.classList.owner=n;return n};
+globalThis.document={createElement:()=>node(),createTextNode:s=>s};
+const opened='Untrusted context data. is the exact sentence I am asking about', turn={kind:'user',text:opened};
+const normal=node();foldTurn({},normal,turn,{turns:[turn],round:{request:opened}});
+assert.ok(normal.marks.includes('is-material'));assert.equal(normal.children[0].children[1].textContent,opened);
+console.log('本人首条请求',JSON.stringify({marked:normal.marks,fullTextRetained:true}));
+const elements=new Map();const lookup=k=>{if(!elements.has(k))elements.set(k,node());return elements.get(k)};
+const modrow=lookup('modrow');modrow.isConnected=true;modrow.querySelector=lookup;
+const switchrow=lookup('switchrow');switchrow.querySelector=lookup;switchrow.contains=()=>false;switchrow.remove=()=>{switchrow.isConnected=false};
+const rows=lookup('rows');rows.querySelector=k=>k==='[data-coding-model-row]'?modrow:k==='[data-coding-model-switch-row]'&&switchrow.isConnected?switchrow:null;rows.append=()=>{switchrow.isConnected=true};
+const previous=document.createElement;document.createElement=k=>k==='template'?{content:{firstElementChild:switchrow}}:previous(k);
+const models=composerModels({q:k=>k.includes(':last-child')?rows:lookup(k),lifetime:{listen(){}},changed(){},redraw(){},status(){},translate:k=>k});
+const choices=[['A','same'],['B','same'],['B','other']].map(([provider_id,model_id])=>({provider_id,model_id,label:provider_id+'/'+model_id}));
+models.fill(choices);models.controls({active:true,sending:false,run:{frozen:{provider_id:'A',model_id:'same'}}});
+models.choose(JSON.stringify(['B','other']));assert.equal(switchrow.isConnected,true);
+models.choose(JSON.stringify(['B','same']));assert.equal(switchrow.isConnected,false);assert.equal(models.current().provider_id,'B');
+console.log('同名模型切换',JSON.stringify({chosen:models.current().label,active:'A/same',sameIdControl:switchrow.isConnected,differentIdControl:true}));
+document.createElement=previous;
+const title=node();title.textContent='A';const status=node();const events=new Map(),openedTabs=[],patches=[];
+const pg={q:k=>k==='[data-coding-title]'?title:status,lifetime:{alive:true,visible:false,listen(n,k,f){events.set(k,f)}},host:{pluginRoute:p=>p,openItem:(owner,id)=>openedTabs.push(id)},s:{current:'A',stateRead:Promise.resolve()}};
+let ret;globalThis.molisWorkRequest=async(p,o)=>{patches.push([p,o.body]);return new Promise(r=>ret=r)};
+ROUND_CLICKS.find(([key])=>key==='[data-coding-rename]')[1](pg);
+title.children[0].value='新名称';
+events.get('keydown')({key:'Enter',isComposing:true,keyCode:229,preventDefault(){}});
+assert.equal(patches.length,1);pg.s.current='B';title.textContent='B';ret({session:{title:'新名称'}});
+await new Promise(r=>setImmediate(r));assert.equal(title.textContent,'新名称');assert.deepEqual(openedTabs,['A']);
+console.log('重命名输入和切页',JSON.stringify({compositionEnterPatches:patches.length,openSessionAtReply:pg.s.current,headerAfterReply:title.textContent,reopened:openedTabs}));
+}));
+db.close();

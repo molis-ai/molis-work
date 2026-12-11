@@ -1,0 +1,47 @@
+基线 62cbc14d，动作 × 受众格 663 × 10 字段 ['capability_id', 'version', 'provider', 'kind', 'scheduling', 'home:user', 'home:agent', 'home:workflow', 'home:plugin', 'home:mcp', 'project:user', 'project:agent', 'project:workflow', 'project:plugin', 'project:mcp'] 类型 {'query': 301, 'operation': 358, 'judgment': 4} 提供方 46 分端可见数 {'home:user': 284, 'home:agent': 229, 'home:plugin': 212, 'home:mcp': 222, 'project:user': 644, 'project:agent': 528, 'project:plugin': 517, 'project:mcp': 521, 'home:workflow': 220, 'project:workflow': 498} 默认 MCP 工具 12
+io.molis.work.alchemist {'home:user': 57, 'home:agent': 57, 'home:workflow': 57, 'home:plugin': 57, 'home:mcp': 57, 'project:user': 57, 'project:agent': 57, 'project:workflow': 57, 'project:plugin': 57, 'project:mcp': 57}
+io.molis.work.artifacts {'project:user': 11, 'project:agent': 10, 'project:workflow': 10, 'project:plugin': 9, 'project:mcp': 10}
+io.molis.work.cognia {'home:user': 25, 'home:agent': 24, 'home:workflow': 24, 'home:plugin': 21, 'home:mcp': 24, 'project:user': 25, 'project:agent': 24, 'project:workflow': 24, 'project:plugin': 21, 'project:mcp': 24}
+io.molis.work.dataset {'project:user': 23, 'project:agent': 19, 'project:workflow': 19, 'project:plugin': 18, 'project:mcp': 19}
+io.molis.work.experiments {'home:user': 15, 'project:user': 15, 'home:agent': 4, 'home:workflow': 4, 'home:plugin': 4, 'home:mcp': 4, 'project:agent': 4, 'project:workflow': 4, 'project:plugin': 4, 'project:mcp': 4}
+io.molis.work.feed {'project:user': 37, 'project:agent': 31, 'project:workflow': 25, 'project:plugin': 29, 'project:mcp': 31}
+io.molis.work.form {'project:user': 23, 'project:agent': 21, 'project:workflow': 21, 'project:plugin': 20, 'project:mcp': 21}
+io.molis.work.goals {'project:user': 56, 'project:agent': 49, 'project:workflow': 49, 'project:plugin': 48, 'project:mcp': 49}
+io.molis.work.goals.home {'home:user': 2, 'home:agent': 1, 'home:workflow': 1, 'home:plugin': 1, 'home:mcp': 1, 'project:user': 2, 'project:agent': 1, 'project:workflow': 1, 'project:plugin': 1, 'project:mcp': 1}
+io.molis.work.images {'home:user': 13, 'home:agent': 11, 'home:workflow': 11, 'home:mcp': 11, 'project:user': 13, 'project:agent': 11, 'project:workflow': 11, 'project:mcp': 11, 'home:plugin': 9, 'project:plugin': 9}
+io.molis.work.inbox {'project:user': 18, 'project:agent': 18, 'project:workflow': 18, 'project:plugin': 18, 'project:mcp': 18}
+io.molis.work.jelly {'home:user': 63, 'home:agent': 63, 'home:workflow': 63, 'home:plugin': 55, 'home:mcp': 63, 'project:user': 63, 'project:agent': 63, 'project:workflow': 63, 'project:plugin': 55, 'project:mcp': 63}
+io.molis.work.lingguang {'project:user': 17, 'project:agent': 15, 'project:workflow': 15, 'project:plugin': 15, 'project:mcp': 15}
+io.molis.work.native.workflows {'project:user': 16, 'project:agent': 16, 'project:plugin': 15, 'project:mcp': 16, 'project:workflow': 2}
+io.molis.work.pages {'project:user': 31, 'project:agent': 27, 'project:workflow': 27, 'project:plugin': 24, 'project:mcp': 27}
+io.molis.work.ppt {'project:user': 20, 'project:agent': 17, 'project:workflow': 17, 'project:plugin': 16, 'project:mcp': 17}
+io.molis.work.schedule {'project:user': 11, 'project:agent': 11, 'project:workflow': 11, 'project:plugin': 9, 'project:mcp': 11}
+io.molis.work.sessions {'project:user': 18, 'project:agent': 10, 'project:workflow': 10, 'project:plugin': 10, 'project:mcp': 10}
+io.molis.work.shelf {'home:user': 25, 'project:user': 27, 'home:agent': 13, 'home:workflow': 13, 'home:plugin': 12, 'home:mcp': 13, 'project:agent': 13, 'project:workflow': 13, 'project:plugin': 12, 'project:mcp': 13}
+io.molis.work.todo {'home:user': 24, 'home:agent': 22, 'home:workflow': 22, 'home:plugin': 21, 'home:mcp': 22, 'project:user': 24, 'project:agent': 22, 'project:workflow': 22, 'project:plugin': 21, 'project:mcp': 22}
+plugin-install-1f6466ff32b4232a98f50611ede69465 {'project:user': 10, 'project:agent': 10, 'project:workflow': 10, 'project:plugin': 10, 'project:mcp': 10}
+plugin-install-4790d5958896dce594cbd88abc496685 {'project:user': 6, 'project:agent': 4, 'project:workflow': 4, 'project:plugin': 4, 'project:mcp': 4}
+plugin-install-7d7b3314323c66d2f0199158cb692678 {'project:user': 5, 'project:agent': 4, 'project:workflow': 4, 'project:plugin': 4, 'project:mcp': 4}
+plugin-install-9118333e82adbdf7214fda357f25ff2c {'project:user': 17, 'project:agent': 9, 'project:workflow': 8, 'project:plugin': 9, 'project:mcp': 9}
+plugin-install-9b090ee5406d4f5907d370339bdd8045 {'project:user': 18, 'project:agent': 11, 'project:workflow': 11, 'project:plugin': 11, 'project:mcp': 11}
+plugin-install-a2d0547d448030b70d0710e378775d51 {'project:user': 2, 'project:agent': 2, 'project:workflow': 2, 'project:plugin': 2, 'project:mcp': 2}
+plugin-install-d235ca007dcd828cde4b5350e0531131 {'project:user': 2, 'project:agent': 2, 'project:workflow': 2, 'project:plugin': 2, 'project:mcp': 2}
+plugin-platform {'project:plugin': 1}
+schedule.operations {'project:plugin': 2}
+schedule.reminders {'project:plugin': 2}
+sdk.artifacts.plugin-install-1f6466ff32b4232a98f50611ede69465 {'project:plugin': 2}
+sdk.artifacts.plugin-install-4790d5958896dce594cbd88abc496685 {'project:plugin': 2}
+sdk.artifacts.plugin-install-7d7b3314323c66d2f0199158cb692678 {'project:plugin': 2}
+sdk.artifacts.plugin-install-9118333e82adbdf7214fda357f25ff2c {'project:plugin': 2}
+sdk.artifacts.plugin-install-9b090ee5406d4f5907d370339bdd8045 {'project:plugin': 2}
+sdk.artifacts.plugin-install-a2d0547d448030b70d0710e378775d51 {'project:plugin': 2}
+sdk.artifacts.plugin-install-d235ca007dcd828cde4b5350e0531131 {'project:plugin': 2}
+system.action-usages {'home:user': 2, 'home:agent': 1, 'home:plugin': 1, 'home:mcp': 1, 'project:user': 2, 'project:agent': 1, 'project:plugin': 1, 'project:mcp': 1}
+system.connectors {'home:user': 1, 'home:agent': 1, 'home:plugin': 1, 'home:mcp': 1, 'project:user': 1, 'project:agent': 1, 'project:plugin': 1, 'project:mcp': 1}
+system.functions {'home:user': 20, 'home:agent': 20, 'home:workflow': 20, 'home:plugin': 18, 'home:mcp': 20, 'project:user': 20, 'project:agent': 20, 'project:workflow': 20, 'project:plugin': 18, 'project:mcp': 20}
+system.home {'project:user': 13, 'project:agent': 13, 'project:workflow': 13, 'project:plugin': 13, 'project:mcp': 13}
+system.information {'project:user': 1}
+system.memory {'home:user': 20, 'project:user': 20, 'home:agent': 3, 'home:plugin': 3, 'project:agent': 3, 'project:plugin': 3, 'home:workflow': 1, 'home:mcp': 1, 'project:workflow': 1, 'project:mcp': 1}
+system.placement {'home:user': 12, 'project:user': 12, 'home:agent': 5, 'home:plugin': 5, 'project:agent': 5, 'project:plugin': 5}
+system.project-workspaces {'project:user': 3}
+system.search {'home:user': 5, 'home:agent': 4, 'home:workflow': 4, 'home:plugin': 4, 'home:mcp': 4, 'project:user': 5, 'project:agent': 4, 'project:workflow': 4, 'project:plugin': 4, 'project:mcp': 4}

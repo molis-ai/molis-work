@@ -1,0 +1,103 @@
+import { PROJECT_SETTINGS_READS, pluginActions, servesRoles, withFakeAgentHost } from "file://<AUDIT_TREE>/tests/fixtures/plugin-actions.ts";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:http";
+import { charactersActions, openCharacters, type CharactersAgentCatalog } from "file://<AUDIT_TREE>/modules/characters/dist/index.js";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, charactersProvider, openProjectVersionStores } from "file://<AUDIT_TREE>/apps/local-host/dist/index.js";
+import { AGENT_RUNTIME_CAPABILITIES, agentHostCapabilities as agent, defaultAgentRuntime, type AgentRuntimeDescriptor, type AgentStartRequest } from "file://<AUDIT_TREE>/packages/contracts/dist/services/agent-host.js";
+import { projectDirectoryActions, projectSettingsCapabilities } from "file://<AUDIT_TREE>/packages/contracts/dist/modules/projects.js";
+import type { ActionView } from "file://<AUDIT_TREE>/packages/contracts/dist/platform/actions.js";
+import { codingSessions, noEffect } from "file://<AUDIT_TREE>/tests/fixtures/coding-sessions.ts";
+import { seedConfiguredModels } from "file://<AUDIT_TREE>/tests/fixtures/configured-models.ts";
+
+// PG-054 / BL-372: Coding and Characters never name a Runtime. Which one a project uses is the Home default of the platform's runtime
+// directory; whether a Character may run on one is that Runtime's own declaration.
+
+const runtime = (runtime_id: string, extra: Partial<AgentRuntimeDescriptor> = {}, off: readonly string[] = []): AgentRuntimeDescriptor => ({
+  runtime_id, display_name: runtime_id, provider_version: "fixture",
+  capabilities: Object.fromEntries(AGENT_RUNTIME_CAPABILITIES.map(name => [name, off.includes(name) ? "unsupported" : "supported"])) as AgentRuntimeDescriptor["capabilities"], ...extra,
+});
+
+test("RAC-450 the Home default Runtime is the first in the directory's order that can host a session; none when none can", () => {
+  const cannotRun = runtime("no-run", {}, ["run.start"]), cannotCreate = runtime("no-session", {}, ["session.create"]), second = runtime("second-engine"), third = runtime("third-engine");
+  assert.equal(defaultAgentRuntime([cannotRun, cannotCreate, second, third])?.runtime_id, "second-engine", "a Runtime that cannot host a session is passed over, whatever its id");
+  assert.equal(defaultAgentRuntime([third, second])?.runtime_id, "third-engine", "the directory's order decides");
+  assert.equal(defaultAgentRuntime([cannotRun, cannotCreate]), null);
+  assert.equal(defaultAgentRuntime([]), null);
+});
+
+/** One project with a role (a member of the person's original), Characters' provider over it (with `catalog` as the built-in Agent's engines) and Coding's routes over a Runtime directory. */
+async function environment(runtimes: AgentRuntimeDescriptor[], catalog?: CharactersAgentCatalog) {
+  const home = mkdtempSync(join(tmpdir(), "coding-runtime-declarations-")), dbPath = join(home, "board.db");
+  await seedConfiguredModels(home); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
+  const personal = openCharacters(home, "web-user"), draft = personal.service.create({ title: "角色", instructions: "固定要求", host_tools: null });
+  const member = personal.service.roles.addMember(DEMO_PROJECT_ID, draft.character_id);
+  const sessions = codingSessions(home, DEMO_PROJECT_ID);
+  for (const runtime of runtimes) await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: runtime.runtime_id, title: runtime.runtime_id, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
+  const starts: AgentStartRequest[] = []; let created = 0, picked: string | null = null;
+  const project = pluginActions(store, DEMO_PROJECT_ID);servesRoles(project);
+  const folder = join(realpathSync(home),"workshop"); mkdirSync(folder);
+  for(const [name,text] of Object.entries(businessFiles)) writeFileSync(join(folder,name),text);
+  project.registry.registerProvider({provider:{provider_id:"workshop.read",title:"受控工作区",kind:"system"}, definitions:[workspaceReadActions.file],handlers:[{...workspaceReadActions.file,handle:(_caller,query)=>readWorkspaceFile(query,[{workspace_id:"work",canonical_path:folder,realpath_verified:true}])}]});
+
+  project.registry.registerProvider(charactersProvider({ project_id: DEMO_PROJECT_ID }, {
+    actorId: "web-user", open: () => ({ service: personal.service, close() {} }) }, catalog));
+  const host = { store, ...openProjectVersionStores(store), homeDirectory: home, projectId: DEMO_PROJECT_ID, actions: project, actorId: "web-user",
+    escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
+    agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
+      if (definition.capability_id === agent.listRuntimes.capability_id) return runtimes as Output;
+      if (definition.capability_id === projectSettingsCapabilities.runtime.capability_id) return picked as Output;
+      if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: folder }] as Output;
+      if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "reader", available: true }] as Output;
+      if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
+      if (definition.capability_id === agent.createSession.capability_id) { created++; return { runtime_id: (args as unknown[])[0], session_id: `sdk-${created}` } as Output; }
+      if (definition.capability_id === agent.startRun.capability_id) { starts.push(structuredClone((args as AgentStartRequest[])[1])); return { ref: { session_id: "sdk", run_id: "run" } } as Output; }
+      if (definition.capability_id === agent.readSession.capability_id) return { runs: [] } as Output;
+      throw new Error(`Unexpected capability ${definition.capability_id}`);
+    } } };
+  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host, [], PROJECT_SETTINGS_READS)).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const request = async (id: string, suffix: string, method = "GET", body?: unknown) => {
+    const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${id ? `sessions/${id}` : "state"}${suffix}`, {
+      method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+    return { status: result.status, body: await result.json() };
+  };
+  return { project, request, starts, created: () => created, pick: (runtimeId: string | null) => { picked = runtimeId; },
+    post: (path: string, body: unknown) => fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+      .then(async result => ({ status: result.status, body: await result.json() })),
+    newSession: () => fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "新会话" }) })
+      .then(async result => ({ status: result.status, body: await result.json() })), ref: { kind: "project", member_id: member.current.member_id },
+    start: (id: string, character: unknown) => request(id, "/runs", "POST", { task: "做点什么", intent: "discuss", workspace_id: "work", provider_id: "p", model_id: "m", character }),
+    close: async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); personal.close(); store.close(); rmSync(home, { recursive: true, force: true }); } };
+}
+
+
+import {mkdirSync,writeFileSync,realpathSync} from "node:fs";
+import {readWorkspaceFile} from "file://<AUDIT_TREE>/apps/local-host/dist/workspace-files.js";
+import {workspaceReadActions} from "file://<AUDIT_TREE>/packages/contracts/dist/modules/workspace-artifacts.js";
+import {codingMentions} from "file://<AUDIT_TREE>/plugins/native/coding/src/browser/mentions.ts";
+
+const businessFiles={"README.md":"只属于普通名A","预算.md":"只属于所选中文名B","budget draft.md":"只属于所选空格名C","budget":"独立记录D"};
+for(const [file,query] of [["README.md","README"],["预算.md","预算"],["budget draft.md","budget draft"]]){
+test("本人选择-"+file,async()=>{
+ const env=await environment([runtime("workshop-engine")]);
+ try{
+  const list=await env.request("workshop-engine","/files?workspace_id=work");
+  assert.equal(list.status,200,JSON.stringify(list.body));
+  const picker=codingMentions({translate:k=>k,workspace:()=>"work",files:async()=>list.body,symbols:async()=>({symbols:[]})});
+  const chosen=(await picker(query,new AbortController().signal)).find(row=>row.title===file);
+  assert.ok(chosen,JSON.stringify(list.body));
+  const body={task:"请读 "+chosen.insert+" ",intent:"discuss",workspace_id:"work",provider_id:"p",model_id:"m",character:null};
+  const receipt=await env.request("workshop-engine","/runs","POST",body);
+  assert.equal(receipt.status,200,JSON.stringify(receipt));
+  assert.equal(env.starts.length,1);
+  const task=env.starts[0].task;
+  console.log(JSON.stringify({chosen:chosen.insert,receivedExpected:task.includes(businessFiles[file]),receivedOther:task.includes(businessFiles.budget),task}));
+  assert.ok(task.includes(businessFiles[file]),"收到本次点选的文件正文");
+  assert.ok(!task.includes(businessFiles.budget));
+ }finally{await env.close();}
+});}

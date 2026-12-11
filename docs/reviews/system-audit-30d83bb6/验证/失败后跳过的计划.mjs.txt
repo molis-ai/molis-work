@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const local=p=>import(pathToFileURL(resolve(p)));
+test('Passing over a failed step retains the failure and cannot close the plan with a later resolved step', async t => {
+  const sdk = await local('horizontal/agent-host/node_modules/@prologue/sdk/dist/index.js');
+  const {createMemoryHost} = await local('horizontal/agent-host/node_modules/@prologue/sdk/dist/testing/api/index.js');
+  const {createConfirmedPlanBoards} = await local('horizontal/agent-host/dist/adapters/prologue-confirmed-plan.js');
+  const runtime = await sdk.createRuntime({app:{appId:'io.molis.audit-plan',appVersion:'1.0.0'},host:createMemoryHost(),preset:'local-agent'});
+  const actual = await runtime.sessions.create();
+  const saved = await runtime.boards.open({key:'ordinary-plan',keepFinished:64});
+  const plan = {steps:[{id:'s1',title:'Collect references',acceptance:'Citations checked'},{id:'s2',title:'Mark done',acceptance:'List recorded'}]};
+  const run = {session_id:actual.ref.id,run_id:'audit-round'};
+  const attempt = {plan_revision:1,frozen:{execution_plan:plan},session:actual.ref,step_facts:{}};
+  const boards = createConfirmedPlanBoards(runtime,{open:async()=>saved.ref},async()=>attempt,undefined,undefined,async(_r,step,fact)=>(attempt.step_facts[step]??=[]).push(fact));
+  t.after(async()=>{boards.close();await runtime.shutdown()});
+  const place=await boards.admit(plan, actual.ref, 1);
+  const report=(id,to)=>runtime.boards.report({ref:place.ref,nodeId:'plan-1.'+id,expectedVersion:runtime.boards.get(place.ref).version,human:{kind:'human',id:'person'},override:true,note:'Manual status '+to,atMs:Date.now(),to});
+  await report('s1','running'); await report('s1','failed');
+  const before=await boards.read(run);
+  let change, error;
+  try {change=await boards.amend(run,{kind:'skip',node:'s1',reason:'Proceed with the other source'},before.version,'person',()=>[])}catch(e){error=e.message}
+  const after=await boards.read(run);
+  console.log(JSON.stringify({failedSkipBefore:before.nodes.map(n=>[n.id,n.state]),response:error||'accepted',failedSkipAfter:after.nodes.map(n=>[n.id,n.state,Boolean(n.skipped)])}));
+  assert.equal(after.nodes.find(n=>n.id==='s1').state,'failed');
+  assert.equal(after.nodes.find(n=>n.id==='s1').skipped,undefined);
+  assert.ok(change); assert.equal(after.nodes.find(n=>n.id==='s2').state,'ready');
+  {
+    await report('s2','running'); await report('s2','succeeded');
+    const end=await boards.read(run); assert.equal(end.terminal,false);
+    console.log(JSON.stringify({afterFinishingSuccessor:end.nodes.map(n=>[n.id,n.state]),terminal:end.terminal}));
+  }
+});

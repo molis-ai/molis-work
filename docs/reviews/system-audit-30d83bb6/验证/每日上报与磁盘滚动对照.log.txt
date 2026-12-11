@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ OCL-15: no daily fact count cap blocks small facts; the 64 MiB byte quota holds across a restart as one stretch per reporter (8048.790083ms)
+✔ L5-15 (P1-23 / A4-1): total disk rolling cap defaults to 64 MiB and rolls off oldest non-held records & unreferenced blobs when exceeded (8.416625ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8303.576333

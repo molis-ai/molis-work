@@ -1,0 +1,121 @@
+workbench.scene.pending-owner-unavailable	临时不可用，三语均允许恢复后继续核验。
+workbench.scene.pending-owner-replaced	重装改变安装身份，三语均限原安装核验；浏览器按 owner_replaced 取此键。
+common.plugin-refresh.query-invalidates	将刷新放在更改数据的命令；三语均区分命令与查询。
+common.plugin-refresh.unsubscribed-trigger	均保留 events.subscribes 与 HOST_EVENT_TYPES 正式拼写。
+common.plugin-refresh.undeclared-refresh-action	均给出声明 capability_id 和省略 refresh.action 两条路径。
+common.plugin-refresh.short-refresh-interval	三语均是小于一秒的建议，未写成拒绝。
+common.plugin-refresh.invalidate-without-receiver	三语均提示为 invalidate 声明接收视图或聚合面。
+common.plugin-refresh.unknown-invalidate-topic	三语枚举相同，均说明全被跳过时不刷新。
+workbench.material.article-text	三语限定公开页正文，排除内嵌媒体和图片。
+workbench.material.video-note-text	区分笔记文本、视频转写。
+workbench.material.subtitles-truncated	三语写首 10,000 段；实际切片 material-source-providers.ts:186。
+workbench.material.gallery-truncated	三语写首 20 张；提供者 :204 对照。
+workbench.material.gallery-size-limit	三语均写 25 MB，提供者 :34 用 25×1024² 字节；界面用十进制简写，此处仅记量纲。
+workbench.material.gallery-image-failed	三语保留 index、reason 及次序；调用 :212。
+workbench.material.extract-failed	英文限定 image，实际是 :211 相册单图失败的兜底。
+workbench.material.images-text-only	三语均区分图中文字和视觉理解；提供者 :219。
+workbench.assistant-board-frame.assistant-specimen	示例窗口标题，三语均表明样例；仅见开发板。
+workbench.assistant-board-frame.bring-three-files-simulated	三语均写三个文件且注明模拟；仅见开发板。
+workbench.assistant-board-frame.move-one-step-simulated	三语均写推进一步且注明模拟；仅见开发板。
+workbench.assistant-board-frame.simulated-works-turns-host-s-answers-fixed-samples	三语均说明固定样本、无模型、作答和通知局限本页；开发板文案进入通用词包。
+workbench.assistant-board-samples.mode-discuss	样本运行模式：讨论。
+workbench.assistant-board-samples.mode-edit	样本运行模式：修改。
+workbench.assistant-board-samples.mode-execute	样本运行模式：执行。
+workbench.assistant-board-samples.mode-plan	样本运行模式：规划。
+workbench.assistant-board-samples.mode-review	样本运行模式：评审。
+workbench.assistant-board-specimens.answering-the-questionnaire	问卷响应的模拟条件。
+workbench.assistant-board-specimens.body-language	英语 Body language 通常指肢体语言；入口 text 参数是在中文/英文/混排之间选，建议 Content language。
+workbench.assistant-board-specimens.container	示例显示容器。
+workbench.assistant-board-specimens.interrupted-to-be-checked	中断后待核。
+workbench.assistant-board-specimens.mixed	正文中英文混排。
+workbench.assistant-board-specimens.non-programming-waiting-for-you-to-confirm	待确认的非编程工作。
+workbench.assistant-board-specimens.one-split-pane	单个分屏容器。
+workbench.assistant-board-specimens.programming-running	运行中的编程场景。
+workbench.assistant-board-specimens.rate-limited-waiting-to-retry	限流待重试。
+workbench.assistant-board-specimens.refused-simulated	故意拒绝，三语均说明模拟。
+workbench.assistant-board-specimens.taken	为问卷结果 answer=ok；Taken 英文含义较宽，未定为业务缺陷。
+workbench.assistant-board-specimens.wide-window	容器宽窗，仅开发页测试条件。
+workbench.native-tray.boot-failed	启动失败。
+workbench.native-tray.boot-loading	正在连接。
+workbench.native-tray.disconnected	断开连接。
+workbench.native-tray.disconnected-tip	断线期间自动重连以确认最新工作状态。
+workbench.native-tray.loading	读取中。
+workbench.native-tray.loading-tip	读取当前工作。
+workbench.native-tray.open	打开 Molis Work。
+workbench.native-tray.open-logs	打开日志目录。
+workbench.native-tray.quit	退出。
+workbench.native-tray.quit-confirm-active-body	三语均提示退出后活跃终端或后台任务会停止；界面状态归原壳审查。
+workbench.native-tray.quit-confirm-cancel	取消退出。
+workbench.native-tray.quit-confirm-title	询问退出。
+workbench.native-tray.quit-keep-service	三语均明确后台服务继续运行。
+workbench.native-tray.restore-appearance	恢复内置外观。
+workbench.native-tray.syncing	同步中；是否可达沿用原生壳接线审查。
+workbench.native-tray.syncing-tip	重连后读取最新状态。
+workbench.native-tray.stopped	已停止。
+workbench.native-tray.stopped-tip	Molis Work 当前未运行。
+workbench.env.add-row	添加普通示例行。
+workbench.env.add-user	英文中的「保存」是故意保真的假定用户输入，环境板 :71；不译合理。
+workbench.env.clear	清空。
+workbench.env.count	数量。
+workbench.env.editable	可编辑的文字。
+workbench.env.font	字体。
+workbench.env.lead	三语均涵盖切语前保存、同址重载及对未保存输入的确认。
+workbench.env.line	第 n 行，三个语言保留 n。
+workbench.env.lines	可滚动内容。
+workbench.env.more	展开更多信息。
+workbench.env.more-body	切语后保持展开。
+workbench.env.owner	工作台自己拥有的词。
+workbench.env.owners	两个主人。
+workbench.env.rename	重命名，三语保留 title。
+workbench.env.row	列表行号，三语保留 n。
+workbench.env.same	解释用户输入可与平台词碰巧相同。
+workbench.env.save	保存按钮的界面词；与 add-user 的输入角色区分。
+workbench.env.saved	英文 one/other、中文和日文计数共用 count。
+workbench.env.search	搜索笔记。
+workbench.env.search-hint	搜索框提示。
+workbench.env.skin	皮肤/主题。
+workbench.env.snapshot-differs	服务器和页面展示快照不同。
+workbench.env.snapshot-pending	正在核对展示快照。
+workbench.env.snapshot-same	页面与服务器展示快照相同。
+workbench.env.switch	切换本节示例用的语言。
+workbench.env.title	语言与文字区标题。
+workbench.env.when	时间。
+workbench.catalog-board.core.bar-demo-project	演示项目名。
+workbench.catalog-board.core.bar-frame-title	底栏与浮层演示，三语相符。
+workbench.catalog-board.core.bar-manage-projects	板内管理项目控件。
+workbench.catalog-board.core.bar-page-title	底栏演示标题。
+workbench.catalog-board.core.bar-project-home	项目主页。
+workbench.catalog-board.core.bar-switch-project	项目切换。
+workbench.account.audit-succeeded	成功，中文和日文同形可成立。
+workbench.assistant-materials.quote-named	引用 title，中日表述可同形。
+workbench.context-onboarding.mr-filter-unused	未使用计数，两个语言可同形。
+workbench.project-guidance.proposal-reason	理由和 reason 参数，中日同形可成立。
+workbench.appearance-picker.on-4-november-2026-1-284-notes	真实日期/计数/小数的混合字形样例；英文中保留中文符合排版标本目的。
+workbench.context-onboarding.take-partial.title	n 与 total 三语均保留，现行 Host 的成功回执两者始终相等；仅为不可达页面资产。
+workbench.context-onboarding.take-partial.body	三语写最多 30，正常 31 份在同一接收动作完整成功，属于不可达的旧文案，无真实个数上限。
+workbench.context-onboarding.take-not-taken.title	保留已有项目及材料。
+workbench.context-onboarding.take-not-taken.unavailable	暂不可达，三语均指向插件页面再次操作。
+workbench.context-onboarding.take-not-taken.moved	目录变更后去插件页重新选择。
+workbench.context-onboarding.take-not-taken.refused	插件拒绝后可从插件页手动重试。
+workbench.context-onboarding.take-not-taken.continue	去插件页，恢复动作需由具体插件提供。
+workbench.side-panel-files.up-6-mb-per-file-200-files-time	三语一致说本地媒体选择 6 MB、每批200；此处只核译文。
+workbench.write-checkers-section.value-1-60-seconds-leave-empty-30	三语明确 1..60 秒，空值30 秒；英文数字后句点有别于漏译。
+workbench.session-source-specimens.project-long	第四季度/Q4/第4四半期为等义。
+workbench.session-source-specimens.started-when	11月与Nov为等义。
+workbench.work-line-specimens.assistant-on-event	8%和是否含安装三语一致。
+workbench.work-line-specimens.quote-three-vendors	4.2 万等于 42k，日本句附加円与適格請求書，属于演示源，未定为真实输入被改。
+workbench.work-line-specimens.section-note	34屏、v13，日文另写了观测部件；开发板维护文案。
+workbench.catalog-board.ex.ix-step-cap-assistant	三项和其余两项，三语数字形式不同但相符。
+workbench.catalog-board.ch.ref-label	100万/1M 表示同一数量。
+workbench.catalog-board.ch.ref-series-sum	118 万和1.18M相符。
+workbench.catalog-board.ch.sum-budget	3000 万与 30M、520 万与 5.2M 相符。
+workbench.catalog-board.ch.ref-start	12 月 1 日/Dec 1。
+workbench.catalog-board.ch.ref-end	12 月 7 日/Dec 7。
+workbench.catalog-board.ch.share-total	240份、每人单选。
+workbench.write-checkers-section.after-written-files-no-longer-checked	消除检查器后的结果三语一致。
+workbench.catalog-board.ex.ctx-strike	删除线是文本格式，英文 Strikethrough 正确。
+workbench.authorization.unblock	恢复允许，与取消禁止相符。
+workbench.context-onboarding.disconnect	断开连接；取消连接无歧义。
+workbench.settings-assistant.let-assistant-use-computer	三语授予当前助理使用设备的界面文字。
+workbench.side-panel-browser.let-assistant-use-side-panel-browser	三语限侧栏浏览器，未泛化所有浏览器。
+workbench.session-source-specimens.let-ai-read	限指定项目的 AI、此处外部会话，三语保留 project。

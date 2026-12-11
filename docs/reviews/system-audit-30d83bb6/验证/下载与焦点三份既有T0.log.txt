@@ -1,0 +1,62 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ AC-10-8: the receipt is the card's own status line, which never leaves the page, carrying the Host's words (0.940791ms)
+✔ AC-10-8: the card keeps its name while the receipt shows, because the title it is labelled by stays (0.242625ms)
+✔ AC-10-3: focus that was in the card comes back to the composer, without scrolling the thread (0.209458ms)
+✔ AC-10-3: focus that already fell to the page while the answer was sent comes back to the composer (0.202416ms)
+✔ AC-10-3: focus the person moved elsewhere while the answer was on its way stays where they put it (0.204208ms)
+✔ AC-10-3: once this is no longer the session on screen, focus that fell to the page is not pulled into its composer (0.2165ms)
+✔ W1-02: a layer goes on the side that fits and stays inside the screen (0.528625ms)
+✔ W1-02: scrolling inside the panel does not move it; the page scrolling does (0.069167ms)
+✔ W1-02: a pane that is itself the fixed box shifts the layer, and pinAt measures where it landed and corrects (0.089792ms)
+✔ W1-02: an overlay fits the stage it is in and never grows past its own CSS cap (0.124792ms)
+✔ W1-02: following the page's scroll stops when asked, and ignores the panel's own (0.092583ms)
+✔ W1-02: the subpath is a leaf a page bundle can take alone: no import, nothing of Node (0.205625ms)
+▶ RAC-2160 a name over 200 characters is cut between characters, never inside a two-unit one
+  ✔ page: the 200th character is a two-unit one (0.423292ms)
+  ✔ link: the 200th character is a two-unit one (0.177ms)
+  ✔ page: only two-unit characters (0.050125ms)
+  ✔ link: only two-unit characters (0.081416ms)
+  ✔ page: one character over, no two-unit character (0.038416ms)
+  ✔ link: one character over, no two-unit character (0.060791ms)
+✔ RAC-2160 a name over 200 characters is cut between characters, never inside a two-unit one (1.761458ms)
+▶ RAC-2161 a cut keeps the extension: a dot and up to ten letters or digits at the end
+  ✔ page: a long name (0.0765ms)
+  ✔ link: a long name (0.074375ms)
+  ✔ page: a long name of two-unit characters (0.068459ms)
+  ✔ link: a long name of two-unit characters (0.075292ms)
+  ✔ page: the cut falls on a two-unit character (0.046ms)
+  ✔ link: the cut falls on a two-unit character (0.061916ms)
+  ✔ page: only the last part of .tar.gz (0.048459ms)
+  ✔ link: only the last part of .tar.gz (0.04ms)
+  ✔ page: an extension of ten letters (0.028958ms)
+  ✔ link: an extension of ten letters (0.059334ms)
+  ✔ page: a part of eleven letters is no extension (0.030042ms)
+  ✔ link: a part of eleven letters is no extension (0.044ms)
+  ✔ page: a part that is not letters and digits is no extension (0.029208ms)
+  ✔ link: a part that is not letters and digits is no extension (0.041ms)
+✔ RAC-2161 a cut keeps the extension: a dot and up to ten letters or digits at the end (1.196041ms)
+▶ RAC-2162 the limit is 200 characters, not 200 UTF-16 units: a name that fits is saved as it is
+  ✔ page: a short name (0.035583ms)
+  ✔ link: a short name (0.053416ms)
+  ✔ page: exactly 200 plain characters (0.024958ms)
+  ✔ link: exactly 200 plain characters (0.035542ms)
+  ✔ page: 200 two-unit characters, 400 units (0.025042ms)
+  ✔ link: 200 two-unit characters, 400 units (0.037458ms)
+  ✔ page: 150 two-unit characters and an extension, 303 units (0.020875ms)
+  ✔ link: 150 two-unit characters and an extension, 303 units (0.039083ms)
+  ✔ page: a Jelly export of a 100-character title of two-unit characters, 205 units (0.022541ms)
+  ✔ link: a Jelly export of a 100-character title of two-unit characters, 205 units (0.0465ms)
+  ✔ page: a Form file name of an 80-character title of two-unit characters, 171 units (0.02025ms)
+  ✔ link: a Form file name of an 80-character title of two-unit characters, 171 units (0.031375ms)
+  ✔ link: no Content-Disposition, the name is download (0.221084ms)
+✔ RAC-2162 the limit is 200 characters, not 200 UTF-16 units: a name that fits is saved as it is (1.02875ms)
+✔ PUB-2 UI-1 the actual host.download port refuses a signed-package Blob that resolves after its page scope closes (0.755958ms)
+✔ PUB-2 UI-1 the actual owner download releases its Blob URL when the page scope releases owned resources (0.292334ms)
+ℹ tests 50
+ℹ suites 0
+ℹ pass 50
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 448.067208

@@ -1,0 +1,23 @@
+import sys,json,re
+from pathlib import Path
+from itertools import chain
+base=Path.cwd()/'plugins/native'
+def packs(owner):
+ return [json.loads((base/owner/'locales'/f'{lang}.json').read_text()) for lang in ['zh','en','ja']]
+def lines(owner):
+ p=packs(owner)
+ m=[x['messages'] for x in p]
+ out=[]
+ for i,k in enumerate(dict.fromkeys(chain.from_iterable(m)),1):
+  vals=[d.get(k,'∅') for d in m]
+  def show(v):return str(v) if isinstance(v,str) else json.dumps(v,ensure_ascii=False)
+  out.append(f'{i} {k.removeprefix(owner+".")} | '+' | '.join(map(show,vals)))
+ return out
+if len(sys.argv)==1:
+ for owner in ['diff','form','git','schedule']:
+  p=packs(owner);m=[x['messages'] for x in p]
+  print(owner,[(x.get('owner'),x.get('locale'),len(x['messages'])) for x in p],len(set.union(*(set(x) for x in m))),'keysDiff',[len(set(m[0])^set(x)) for x in m])
+  for i,row in enumerate(lines(owner)):
+   if i%50==0: print(i+1,row.split('|')[0])
+else:
+ owner=sys.argv[1];start,end=map(int,sys.argv[2:4]);print('\n'.join(lines(owner)[start-1:end]))

@@ -1,0 +1,571 @@
+TABLE ( seq INTEGER PRIMARY KEY, check_id TEXT NOT NULL UNIQUE, subject_no INTEGER NOT NULL REFERENCES acceptance_subjects(subject_no), clock INTEGER NOT NULL, requirement_id TEXT NOT NULL, requirement_version INTEGER NOT NULL, round INTEGER NOT NULL, kind TEXT NOT NULL, verdict TEXT NOT NULL CHECK (verdict IN ('supports', 'contradicts')), gap TEXT CHECK (gap IS NULL OR gap IN ('evidence_missing', 'evidence_stale', 'wrong_object', 'evidence_unreadable', 'check_failed')), checked_version TEXT NOT NULL, method TEXT NOT NULL, observed TEXT NOT NULL, evidence_json TEXT NOT NULL CHECK (json_valid(evidence_json) AND json_type(evidence_json) = 'array'), reporter_session TEXT, actor_id TEXT NOT NULL, reported_at TEXT NOT NULL );
+  3-21 acceptance_checks
+TABLE ( criterion_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, statement TEXT NOT NULL, decision_method TEXT NOT NULL, pass_condition TEXT NOT NULL, target_json TEXT, required_evidence_json TEXT NOT NULL DEFAULT '[]' );
+  22-30 acceptance_criteria
+TABLE ( seq INTEGER PRIMARY KEY, decision_id TEXT NOT NULL, subject_no INTEGER NOT NULL REFERENCES acceptance_subjects(subject_no), clock INTEGER NOT NULL, requirement_id TEXT NOT NULL, requirement_version INTEGER NOT NULL, stands_round INTEGER NOT NULL, version TEXT NOT NULL, decision TEXT NOT NULL CHECK (decision IN ('accepted', 'returned')), note TEXT, origin TEXT NOT NULL CHECK (origin IN ('trusted_decision')), origin_ref TEXT NOT NULL, actor_id TEXT NOT NULL, decided_at TEXT NOT NULL, UNIQUE (decision_id, requirement_id) );
+  31-47 acceptance_decisions
+TABLE ( seq INTEGER PRIMARY KEY, subject_no INTEGER NOT NULL REFERENCES acceptance_subjects(subject_no), round INTEGER NOT NULL, version TEXT NOT NULL, summary TEXT, touches_json TEXT CHECK (touches_json IS NULL OR (json_valid(touches_json) AND json_type(touches_json) = 'array')), made_in_session TEXT, made_in_run TEXT, actor_id TEXT NOT NULL, delivered_at TEXT NOT NULL, UNIQUE (subject_no, round), UNIQUE (subject_no, version) );
+  48-61 acceptance_deliveries
+TABLE (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL);
+  62-62 acceptance_replica_changes
+  146-146 artifacts_replica_changes
+  166-166 attention_replica_changes
+  636-636 home_layouts_replica_changes
+  810-810 process_items_replica_changes
+  835-835 project_approvals_replica_changes
+  843-843 project_guidance_replica_changes
+  974-974 surface_corrections_replica_changes
+  984-984 sync_061d56ba1ed3d2fee926330c0745_replica_changes
+  994-994 sync_3a20b05f2f687b57636be36d9431_replica_changes
+  1004-1004 sync_a29e9249f39c9c9c08d406eb37f3_replica_changes
+  1014-1014 sync_b62d7ad0f1b67df61dc50a73cd68_replica_changes
+  1024-1024 sync_c84d4c4e5cf33c0cd25515d359db_replica_changes
+TABLE (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);
+  63-63 acceptance_replica_conflicts
+  147-147 artifacts_replica_conflicts
+  167-167 attention_replica_conflicts
+  637-637 home_layouts_replica_conflicts
+  811-811 process_items_replica_conflicts
+  836-836 project_approvals_replica_conflicts
+  844-844 project_guidance_replica_conflicts
+  975-975 surface_corrections_replica_conflicts
+  985-985 sync_061d56ba1ed3d2fee926330c0745_replica_conflicts
+  995-995 sync_3a20b05f2f687b57636be36d9431_replica_conflicts
+  1005-1005 sync_a29e9249f39c9c9c08d406eb37f3_replica_conflicts
+  1015-1015 sync_b62d7ad0f1b67df61dc50a73cd68_replica_conflicts
+  1025-1025 sync_c84d4c4e5cf33c0cd25515d359db_replica_conflicts
+TABLE (key TEXT PRIMARY KEY, json TEXT NOT NULL);
+  64-64 acceptance_replica_extras
+  148-148 artifacts_replica_extras
+  168-168 attention_replica_extras
+  638-638 home_layouts_replica_extras
+  812-812 process_items_replica_extras
+  837-837 project_approvals_replica_extras
+  845-845 project_guidance_replica_extras
+  976-976 surface_corrections_replica_extras
+  986-986 sync_061d56ba1ed3d2fee926330c0745_replica_extras
+  996-996 sync_3a20b05f2f687b57636be36d9431_replica_extras
+  1006-1006 sync_a29e9249f39c9c9c08d406eb37f3_replica_extras
+  1016-1016 sync_b62d7ad0f1b67df61dc50a73cd68_replica_extras
+  1026-1026 sync_c84d4c4e5cf33c0cd25515d359db_replica_extras
+TABLE (key TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+  65-65 acceptance_replica_heads
+  149-149 artifacts_replica_heads
+  169-169 attention_replica_heads
+  639-639 home_layouts_replica_heads
+  813-813 process_items_replica_heads
+  838-838 project_approvals_replica_heads
+  846-846 project_guidance_replica_heads
+  977-977 surface_corrections_replica_heads
+  987-987 sync_061d56ba1ed3d2fee926330c0745_replica_heads
+  997-997 sync_3a20b05f2f687b57636be36d9431_replica_heads
+  1007-1007 sync_a29e9249f39c9c9c08d406eb37f3_replica_heads
+  1017-1017 sync_b62d7ad0f1b67df61dc50a73cd68_replica_heads
+  1027-1027 sync_c84d4c4e5cf33c0cd25515d359db_replica_heads
+TABLE (key TEXT PRIMARY KEY, through_seq INTEGER NOT NULL, operation TEXT NOT NULL);
+  66-66 acceptance_replica_outbox
+  150-150 artifacts_replica_outbox
+  170-170 attention_replica_outbox
+  640-640 home_layouts_replica_outbox
+  814-814 process_items_replica_outbox
+  839-839 project_approvals_replica_outbox
+  847-847 project_guidance_replica_outbox
+  978-978 surface_corrections_replica_outbox
+  988-988 sync_061d56ba1ed3d2fee926330c0745_replica_outbox
+  998-998 sync_3a20b05f2f687b57636be36d9431_replica_outbox
+  1008-1008 sync_a29e9249f39c9c9c08d406eb37f3_replica_outbox
+  1018-1018 sync_b62d7ad0f1b67df61dc50a73cd68_replica_outbox
+  1028-1028 sync_c84d4c4e5cf33c0cd25515d359db_replica_outbox
+TABLE (key TEXT PRIMARY KEY, through_seq INTEGER NOT NULL, held INTEGER NOT NULL DEFAULT 0);
+  67-67 acceptance_replica_reasserts
+  151-151 artifacts_replica_reasserts
+  171-171 attention_replica_reasserts
+  641-641 home_layouts_replica_reasserts
+  815-815 process_items_replica_reasserts
+  840-840 project_approvals_replica_reasserts
+  848-848 project_guidance_replica_reasserts
+  979-979 surface_corrections_replica_reasserts
+  989-989 sync_061d56ba1ed3d2fee926330c0745_replica_reasserts
+  999-999 sync_3a20b05f2f687b57636be36d9431_replica_reasserts
+  1009-1009 sync_a29e9249f39c9c9c08d406eb37f3_replica_reasserts
+  1019-1019 sync_b62d7ad0f1b67df61dc50a73cd68_replica_reasserts
+  1029-1029 sync_c84d4c4e5cf33c0cd25515d359db_replica_reasserts
+TABLE (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, choice TEXT NOT NULL, local_json TEXT NOT NULL, remote_json TEXT NOT NULL);
+  68-68 acceptance_replica_resolutions
+  152-152 artifacts_replica_resolutions
+  172-172 attention_replica_resolutions
+  642-642 home_layouts_replica_resolutions
+  816-816 process_items_replica_resolutions
+  841-841 project_approvals_replica_resolutions
+  849-849 project_guidance_replica_resolutions
+  980-980 surface_corrections_replica_resolutions
+  990-990 sync_061d56ba1ed3d2fee926330c0745_replica_resolutions
+  1000-1000 sync_3a20b05f2f687b57636be36d9431_replica_resolutions
+  1010-1010 sync_a29e9249f39c9c9c08d406eb37f3_replica_resolutions
+  1020-1020 sync_b62d7ad0f1b67df61dc50a73cd68_replica_resolutions
+  1030-1030 sync_c84d4c4e5cf33c0cd25515d359db_replica_resolutions
+TABLE (id INTEGER PRIMARY KEY CHECK(id=1), device TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0, applying INTEGER NOT NULL DEFAULT 0);
+  69-69 acceptance_replica_state
+  153-153 artifacts_replica_state
+  173-173 attention_replica_state
+  643-643 home_layouts_replica_state
+  817-817 process_items_replica_state
+  842-842 project_approvals_replica_state
+  850-850 project_guidance_replica_state
+  981-981 surface_corrections_replica_state
+  991-991 sync_061d56ba1ed3d2fee926330c0745_replica_state
+  1001-1001 sync_3a20b05f2f687b57636be36d9431_replica_state
+  1011-1011 sync_a29e9249f39c9c9c08d406eb37f3_replica_state
+  1021-1021 sync_b62d7ad0f1b67df61dc50a73cd68_replica_state
+  1031-1031 sync_c84d4c4e5cf33c0cd25515d359db_replica_state
+TABLE ( seq INTEGER PRIMARY KEY, subject_no INTEGER NOT NULL REFERENCES acceptance_subjects(subject_no), requirement_id TEXT NOT NULL, version INTEGER NOT NULL, statement TEXT NOT NULL, expected TEXT, part TEXT, requires_person INTEGER NOT NULL, withdrawn INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL, by_person INTEGER NOT NULL, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (subject_no, requirement_id, version) );
+  70-85 acceptance_requirements
+TABLE ( subject_no INTEGER PRIMARY KEY, project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE, provider_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (project_id, provider_id, subject_kind, subject_id) );
+  86-94 acceptance_subjects
+TABLE (marker INTEGER PRIMARY KEY CHECK (marker = 1));
+  95-95 acceptance_sync_resolving
+TABLE ( artifact_id TEXT NOT NULL, visibility TEXT NOT NULL CHECK (visibility IN ('library', 'internal')), version INTEGER NOT NULL CHECK (version > 0), artifact_type_id TEXT NOT NULL, schema_version INTEGER NOT NULL CHECK (schema_version > 0), content_kind TEXT NOT NULL CHECK (content_kind IN ('inline', 'reference')), payload_json TEXT, content_ref TEXT, content_digest TEXT NOT NULL, size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0), metadata_json TEXT NOT NULL DEFAULT '{}', scope TEXT NOT NULL CHECK (scope IN ('personal', 'team_project')), availability TEXT NOT NULL CHECK (availability IN ('available', 'unavailable')), unavailable_reason TEXT, lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN ('active', 'archived')), supersedes_version INTEGER, created_by TEXT NOT NULL, created_at TEXT NOT NULL, archived_at TEXT, archived_by TEXT, origin_json TEXT, title TEXT, media_type TEXT, trace_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (artifact_id, visibility, version), FOREIGN KEY (artifact_id, visibility) REFERENCES artifacts(artifact_id, visibility) ON DELETE CASCADE, FOREIGN KEY (artifact_id, visibility, supersedes_version) REFERENCES artifact_versions(artifact_id, visibility, version), CHECK ( (content_kind = 'inline' AND payload_json IS NOT NULL AND content_ref IS NULL) OR (content_kind = 'reference' AND payload_json IS NULL AND content_ref IS NOT NULL) ), CHECK ( visibility = 'internal' OR (origin_json IS NOT NULL AND title IS NOT NULL AND length(title) > 0 AND media_type IS NOT NULL) ) );
+  96-134 artifact_versions
+TABLE ( artifact_id TEXT NOT NULL, visibility TEXT NOT NULL CHECK (visibility IN ('library', 'internal')), project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE, owner_actor_id TEXT NOT NULL, producer_plugin_id TEXT NOT NULL, producer_binding_signature TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (artifact_id, visibility), UNIQUE (artifact_id, visibility, project_id) );
+  135-145 artifacts
+TABLE ( project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE, owner_plugin_uuid TEXT NOT NULL, entry_id TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'done', 'dismissed')), seen_revision INTEGER NOT NULL CHECK (seen_revision >= 1), seen_incarnation TEXT NOT NULL, content_digest TEXT NOT NULL, by_actor TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (project_id, owner_plugin_uuid, entry_id) );
+  154-165 attention_dispositions
+TABLE ( id INTEGER PRIMARY KEY CHECK (id = 1), active_goal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL );
+  174-179 boards
+TABLE ( scope_kind TEXT NOT NULL CHECK (scope_kind IN ('personal', 'team_project')), scope_id TEXT NOT NULL, edge_key TEXT NOT NULL, revision INTEGER NOT NULL CHECK (revision > 0), relation_type TEXT NOT NULL, source_json TEXT NOT NULL, target_json TEXT NOT NULL, actor_id TEXT NOT NULL, cause TEXT NOT NULL, recorded_at TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('active', 'removed')), PRIMARY KEY (scope_kind, scope_id, edge_key, revision) );
+  180-193 context_edges
+TABLE ( seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE, actor_id TEXT NOT NULL, type TEXT NOT NULL, object_type TEXT NOT NULL, object_id TEXT NOT NULL, reason TEXT NOT NULL, payload_json TEXT NOT NULL, at TEXT NOT NULL );
+  194-205 events
+TABLE ( event_id TEXT PRIMARY KEY, item_id TEXT NOT NULL, type TEXT NOT NULL, payload_json TEXT NOT NULL, at TEXT NOT NULL );
+  206-212 feed_item_events
+TABLE ( item_id TEXT NOT NULL, source_id TEXT, signal_id TEXT, signal_revision INTEGER, kind TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', body TEXT, source_kind TEXT NOT NULL, source_label TEXT NOT NULL, external_id TEXT, url TEXT, origin_status TEXT NOT NULL, priority TEXT NOT NULL, tags_json TEXT NOT NULL DEFAULT '[]', author TEXT, disposition TEXT NOT NULL CHECK (disposition IN ('inbox', 'saved', 'promoted', 'archived')), read_at TEXT, revision INTEGER NOT NULL DEFAULT 1, source_created_at TEXT NOT NULL, source_updated_at TEXT NOT NULL, imported_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (item_id) );
+  213-238 feed_items
+TABLE ( material_id TEXT NOT NULL, item_id TEXT NOT NULL, canonical_url TEXT, title TEXT NOT NULL, source_name TEXT NOT NULL, published_at TEXT, preview TEXT NOT NULL DEFAULT '', content_hash TEXT, content_ref TEXT, content_available INTEGER NOT NULL DEFAULT 0, content_type TEXT, character_count INTEGER, captured_at TEXT, provenance_json TEXT NOT NULL DEFAULT '{}', imported_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (material_id), FOREIGN KEY (item_id) REFERENCES feed_items(item_id) ON DELETE CASCADE );
+  239-258 feed_materials
+TABLE ( run_id TEXT NOT NULL, source_id TEXT NOT NULL, title TEXT NOT NULL, due_at TEXT NOT NULL, missed_at TEXT NOT NULL, decision TEXT CHECK (decision IN ('run_now', 'skip')), decided_at TEXT, PRIMARY KEY (run_id) );
+  259-263 feed_missed_pulls
+TABLE ( rule_id TEXT NOT NULL, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, match_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, admission TEXT NOT NULL, judgment_json TEXT, revision TEXT NOT NULL, PRIMARY KEY (rule_id) );
+  264-275 feed_out_rules
+TABLE ( run_id TEXT NOT NULL, operation_id TEXT NOT NULL, source_id TEXT NOT NULL, phase TEXT NOT NULL CHECK (phase IN ('running', 'terminal', 'interrupted')), outcome TEXT, empty INTEGER NOT NULL DEFAULT 0, error_code TEXT, receipt_json TEXT, created_count INTEGER NOT NULL DEFAULT 0, deduped_count INTEGER NOT NULL DEFAULT 0, recovery_count INTEGER NOT NULL DEFAULT 0, started_at TEXT NOT NULL, completed_at TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (run_id), UNIQUE (operation_id) );
+  276-293 feed_source_runs
+TABLE ( source_id TEXT NOT NULL, kind TEXT NOT NULL, definition_id TEXT, sync_kind TEXT NOT NULL DEFAULT 'manual' CHECK (sync_kind IN ('public_source', 'github', 'gmail', 'connector', 'manual')), name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, item_count INTEGER NOT NULL DEFAULT 0, origin TEXT NOT NULL CHECK (origin = 'molis_work'), config_json TEXT NOT NULL DEFAULT '{}', schedule_json TEXT NOT NULL DEFAULT '{"mode":"manual"}', credential_ref TEXT, account_label TEXT, last_sync_at TEXT, last_outcome TEXT, last_error_code TEXT, imported_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (source_id) );
+  294-315 feed_sources
+TABLE ( goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, version INTEGER NOT NULL, outcome TEXT NOT NULL, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, event_id TEXT, PRIMARY KEY (goal_id, version) );
+  316-324 goal_event_agreements
+TABLE ( decision_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, governance_decision_id TEXT NOT NULL, request_id TEXT, event_id TEXT NOT NULL, selected_option_id TEXT, conclusion TEXT NOT NULL, accepts_requirements INTEGER NOT NULL CHECK (accepts_requirements IN (0, 1)), effects_json TEXT NOT NULL DEFAULT '[]', scope_json TEXT NOT NULL, commitment_json TEXT NOT NULL DEFAULT '{"outcome":"","requirements":[]}', authorized_change_json TEXT, config_version INTEGER, agreement_version INTEGER, actor_id TEXT NOT NULL, authority_source TEXT NOT NULL CHECK (authority_source IN ('web', 'management')), recorded_at TEXT NOT NULL );
+  325-343 goal_event_applied_decisions
+TABLE ( closure_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, event_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('complete', 'cancel')), result TEXT, reason TEXT NOT NULL, completion_applied INTEGER NOT NULL CHECK (completion_applied IN (0, 1)), expected_config_version INTEGER NOT NULL, expected_agreement_version INTEGER NOT NULL DEFAULT 0, config_version INTEGER, agreement_version INTEGER, unmet_reasons_json TEXT NOT NULL DEFAULT '[]', superseded INTEGER NOT NULL CHECK (superseded IN (0, 1)), superseded_reason TEXT, recorded_at TEXT NOT NULL, acceptance_round INTEGER );
+  344-361 goal_event_closures
+TABLE ( concern_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, event_id TEXT NOT NULL, title TEXT NOT NULL, statement TEXT NOT NULL, scope_json TEXT NOT NULL, blocks_closure INTEGER NOT NULL CHECK (blocks_closure IN (0, 1)), status TEXT NOT NULL CHECK (status IN ('open', 'resolved', 'accepted', 'overturned')), resolution_reason TEXT, resolution_event_id TEXT, cited_decision_id TEXT, previous_status TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, cited_subjects_json TEXT NOT NULL DEFAULT '[]' );
+  362-378 goal_event_concerns
+TABLE ( goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, version INTEGER NOT NULL, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, config_event_id TEXT NOT NULL, PRIMARY KEY (goal_id, version) );
+  379-386 goal_event_config_versions
+TABLE ( goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, current_version INTEGER NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY (goal_id) );
+  387-393 goal_event_configs
+TABLE ( request_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, event_id TEXT NOT NULL, question TEXT NOT NULL, options_json TEXT NOT NULL, scope_json TEXT NOT NULL, purpose TEXT NOT NULL DEFAULT 'suggestion' CHECK (purpose IN ('suggestion', 'action', 'agreement_change')), proposed_change_json TEXT, commitment_json TEXT, status TEXT NOT NULL CHECK (status IN ('pending', 'decided')), created_at TEXT NOT NULL );
+  394-406 goal_event_decision_requests
+TABLE ( summary_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, event_id TEXT NOT NULL, summary_text TEXT NOT NULL, based_on_cursor INTEGER NOT NULL, next_step TEXT, next_actor TEXT, actor_id TEXT NOT NULL, recorded_at TEXT NOT NULL );
+  407-417 goal_event_progress_summaries
+TABLE ( goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, type_id TEXT NOT NULL, requirement_id TEXT NOT NULL, created_in_config_version INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (goal_id, type_id, requirement_id) );
+  418-425 goal_event_requirement_bindings
+TABLE ( goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, owner TEXT NOT NULL CHECK (owner = 'event_work'), source TEXT NOT NULL CHECK (source IN ('intent', 'configuration', 'continue')), adopted_at TEXT NOT NULL, adopted_by TEXT NOT NULL, PRIMARY KEY (goal_id) );
+  426-433 goal_event_state_owners
+TABLE ( goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, type_id TEXT NOT NULL, type_version INTEGER NOT NULL, name TEXT NOT NULL, purpose TEXT NOT NULL, semantic_family TEXT, source_json TEXT NOT NULL, fields_json TEXT NOT NULL, created_at TEXT NOT NULL, created_in_config_version INTEGER NOT NULL, actor_id TEXT NOT NULL, PRIMARY KEY (goal_id, type_id, type_version) );
+  434-447 goal_event_types
+TABLE ( goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, work_status TEXT NOT NULL CHECK (work_status IN ('open', 'completed', 'cancelled')), updated_at TEXT NOT NULL, PRIMARY KEY (goal_id) );
+  448-453 goal_event_work_status
+TABLE ( relation_id TEXT PRIMARY KEY, from_goal_id TEXT NOT NULL REFERENCES goals(goal_id), to_goal_id TEXT NOT NULL REFERENCES goals(goal_id), type TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('proposed', 'active', 'inactive')), reason TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, deactivated_at TEXT );
+  454-464 goal_relations
+TABLE ( goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, requirement_id TEXT NOT NULL, origin_json TEXT, created_in_config_version INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (goal_id, requirement_id) );
+  465-472 goal_requirement_links
+TABLE ( trash_record_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, trashed_at TEXT NOT NULL, trashed_by TEXT NOT NULL, trash_reason TEXT NOT NULL, restored_at TEXT, restored_by TEXT, restore_reason TEXT );
+  473-482 goal_trash_records
+TABLE ( trash_record_id TEXT NOT NULL REFERENCES goal_trash_records(trash_record_id) ON DELETE CASCADE, relation_id TEXT NOT NULL REFERENCES goal_relations(relation_id) ON DELETE CASCADE, prior_state TEXT NOT NULL CHECK (prior_state = 'active'), deactivated_at TEXT NOT NULL, restored_at TEXT, PRIMARY KEY (trash_record_id, relation_id) );
+  483-490 goal_trash_relation_records
+TABLE ( effect_id TEXT PRIMARY KEY, proposal_id TEXT NOT NULL REFERENCES goal_tree_proposals(proposal_id) ON DELETE CASCADE, item_id TEXT NOT NULL REFERENCES goal_tree_proposal_items(item_id) ON DELETE CASCADE, approval_id TEXT NOT NULL, result TEXT NOT NULL CHECK (result IN ('confirmed', 'rejected', 'revised', 'conflict')), runtime_actor_id TEXT, reason TEXT NOT NULL, revision_proposal_id TEXT REFERENCES goal_tree_proposals(proposal_id), materialized_objects_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL );
+  491-502 goal_tree_item_effects
+TABLE ( item_id TEXT PRIMARY KEY, proposal_id TEXT NOT NULL REFERENCES goal_tree_proposals(proposal_id) ON DELETE CASCADE, ordinal INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('goal', 'relation')), operation TEXT NOT NULL CHECK (operation IN ('create', 'deactivate')), payload_json TEXT NOT NULL, source_refs_json TEXT NOT NULL, reason TEXT NOT NULL, explanation_json TEXT, confidence REAL NOT NULL, affected_objects_json TEXT NOT NULL, baseline_versions_json TEXT NOT NULL, requires_user_confirmation INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL CHECK (state IN ('pending', 'conflict', 'superseded', 'approved', 'applied', 'rejected', 'dismissed')), conflict_json TEXT, materialized_objects_json TEXT NOT NULL DEFAULT '[]', revision_proposal_id TEXT REFERENCES goal_tree_proposals(proposal_id), supersedes_item_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(proposal_id, ordinal) );
+  503-525 goal_tree_proposal_items
+TABLE ( proposal_id TEXT PRIMARY KEY, root_goal_id TEXT REFERENCES goals(goal_id) ON DELETE SET NULL, submitted_by TEXT NOT NULL, submitted_session_id TEXT, state TEXT NOT NULL CHECK (state IN ('pending', 'superseded', 'approved', 'partially_applied', 'rejected', 'dismissed', 'closed')), version INTEGER NOT NULL, supersedes_proposal_id TEXT REFERENCES goal_tree_proposals(proposal_id), base_event_cursor INTEGER NOT NULL, summary TEXT NOT NULL, narrative_json TEXT, decision_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, decided_at TEXT );
+  526-541 goal_tree_proposals
+TABLE ( event_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(goal_id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('configuration', 'report', 'system')), type_id TEXT, type_version INTEGER, title TEXT NOT NULL, payload_json TEXT NOT NULL, actor_id TEXT NOT NULL, actor_kind TEXT, received_at TEXT NOT NULL, journal_seq INTEGER NOT NULL, config_version INTEGER );
+  542-555 goal_work_events
+TABLE ( goal_id TEXT PRIMARY KEY, title TEXT NOT NULL, outcome TEXT NOT NULL, why TEXT NOT NULL, business_logic TEXT NOT NULL, in_scope_json TEXT NOT NULL DEFAULT '[]', out_of_scope_json TEXT NOT NULL DEFAULT '[]', constraints_json TEXT NOT NULL DEFAULT '[]', required_inputs_json TEXT NOT NULL DEFAULT '[]', promised_outputs_json TEXT NOT NULL DEFAULT '[]', decomposition_review_json TEXT, definition_state TEXT NOT NULL CHECK (definition_state IN ('draft', 'accepted')), decomposition_state TEXT NOT NULL CHECK (decomposition_state IN ('abstract', 'frontier_open', 'closed_leaf', 'closed_compound')), validity_state TEXT NOT NULL CHECK (validity_state IN ('valid', 'needs_revalidation', 'invalidated')), fulfillment_state TEXT NOT NULL CHECK (fulfillment_state IN ('unmet', 'satisfied')), trashed_at TEXT, trashed_by TEXT, archived_at TEXT, archived_by TEXT, priority INTEGER NOT NULL DEFAULT 0, accepted_by TEXT, accepted_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL );
+  556-581 goals
+TABLE ( guidance_id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE, position INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1, active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)), kind TEXT NOT NULL CHECK (kind IN ('context', 'requirement', 'constraint', 'convention', 'workflow', 'quality_bar')), content TEXT NOT NULL, content_hash TEXT NOT NULL, source_refs_json TEXT NOT NULL DEFAULT '[]', created_by TEXT NOT NULL, confirmation_summary TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(project_id, position), UNIQUE(project_id, kind, content_hash) );
+  582-600 guidance_entries
+TABLE ( proposal_id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE, action TEXT NOT NULL CHECK (action IN ('add', 'edit', 'deactivate', 'restore')), guidance_id TEXT, kind TEXT CHECK (kind IS NULL OR kind IN ('context', 'requirement', 'constraint', 'convention', 'workflow', 'quality_bar')), content TEXT, source_refs_json TEXT NOT NULL DEFAULT '[]', reason TEXT NOT NULL, proposed_by TEXT NOT NULL, created_at TEXT NOT NULL );
+  601-612 guidance_proposals
+TABLE ( revision_id TEXT PRIMARY KEY, guidance_id TEXT NOT NULL REFERENCES guidance_entries(guidance_id) ON DELETE CASCADE, project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE, revision INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('context', 'requirement', 'constraint', 'convention', 'workflow', 'quality_bar')), content TEXT NOT NULL, content_hash TEXT NOT NULL, source_refs_json TEXT NOT NULL DEFAULT '[]', active INTEGER NOT NULL CHECK (active IN (0, 1)), changed_by TEXT NOT NULL, change_kind TEXT NOT NULL CHECK (change_kind IN ('created', 'edited', 'deactivated', 'restored')), confirmation_summary TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(guidance_id, revision) );
+  613-629 guidance_revisions
+TABLE ( actor_id TEXT PRIMARY KEY, layout_json TEXT NOT NULL, previous_json TEXT, updated_at TEXT NOT NULL );
+  630-635 home_layouts
+TABLE ( project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE, actor_id TEXT NOT NULL, operation TEXT NOT NULL, idempotency_key TEXT NOT NULL, request_hash TEXT NOT NULL, outcome_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (project_id, actor_id, operation, idempotency_key) );
+  644-653 idempotency_records
+TABLE ( scene_id TEXT PRIMARY KEY, action_binding_json TEXT NOT NULL, binding_revision TEXT NOT NULL, updated_at TEXT NOT NULL );
+  654-659 inbox_scene_bindings
+TABLE ( binding_id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES goals(goal_id), input_name TEXT NOT NULL, source_type TEXT NOT NULL, source_ref TEXT NOT NULL, source_edge_key TEXT, snapshot_digest TEXT, state TEXT NOT NULL CHECK (state IN ('proposed', 'confirmed', 'inactive')), reason TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL );
+  660-672 input_bindings
+TABLE ( source_id TEXT NOT NULL, operation_id TEXT NOT NULL, raw_event_id TEXT NOT NULL, provider_dedupe_id TEXT NOT NULL, raw_event_json TEXT NOT NULL, cursor_after_json TEXT, adapter_plugin_id TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('pending', 'retry_wait', 'accepted', 'quarantined')), attempt INTEGER NOT NULL DEFAULT 0, signal_id TEXT, last_error_code TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (source_id, raw_event_id) );
+  673-688 listener_deliveries
+TABLE ( source_id TEXT NOT NULL, cursor_json TEXT NOT NULL DEFAULT '{}', state TEXT NOT NULL CHECK (state IN ('idle', 'listening', 'retry_wait', 'quarantined')), attempt INTEGER NOT NULL DEFAULT 0, retry_at TEXT, last_error_code TEXT, lease_owner TEXT, lease_expires_at TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (source_id) );
+  689-700 listener_instances
+TABLE ( caller_kind TEXT NOT NULL CHECK (caller_kind IN ('user', 'plugin')), caller_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, ref_json TEXT NOT NULL, sequence INTEGER NOT NULL, used_at TEXT NOT NULL, PRIMARY KEY (caller_kind, caller_id, subject_kind, subject_id) );
+  701-710 material_recent_uses
+TABLE (singleton INTEGER PRIMARY KEY CHECK(singleton=1), space_id TEXT NOT NULL, descriptor TEXT NOT NULL);
+  711-711 molis_storage_space
+TABLE ( namespace TEXT NOT NULL, key TEXT NOT NULL, opaque TEXT NOT NULL, cas_token TEXT NOT NULL, PRIMARY KEY (namespace, key) );
+  712-715 opaque_blobs
+TABLE ( project_id TEXT NOT NULL, subscriber_plugin_id TEXT NOT NULL, subscriber_install_id TEXT NOT NULL, subscriber_generation TEXT NOT NULL, revision TEXT NOT NULL DEFAULT '', source_plugin_id TEXT NOT NULL, event_type_id TEXT NOT NULL, type_version INTEGER NOT NULL, delivered_sequence INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, retry_at TEXT, last_error_code TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (project_id, subscriber_plugin_id, subscriber_install_id, subscriber_generation, source_plugin_id, event_type_id, type_version) );
+  716-731 plugin_event_cursors
+TABLE ( resolution_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, subscriber_plugin_id TEXT NOT NULL, record_json TEXT NOT NULL );
+  732-734 plugin_event_resolutions
+TABLE ( event_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, sequence INTEGER NOT NULL, event_type_id TEXT NOT NULL, type_version INTEGER NOT NULL, source_plugin_id TEXT NOT NULL, source_install_id TEXT NOT NULL, payload_json TEXT NOT NULL, correlation_id TEXT, occurred_at TEXT NOT NULL );
+  735-746 plugin_events
+TABLE ( project_id TEXT NOT NULL, plugin_id TEXT NOT NULL, group_id TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (project_id, plugin_id) );
+  747-753 plugin_input_groups
+TABLE ( notification_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, sender_plugin_id TEXT NOT NULL, sender_install_id TEXT NOT NULL, sender_generation TEXT NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, body TEXT NOT NULL, open_plugin_id TEXT NOT NULL, created_at TEXT NOT NULL, delivered_at TEXT, item_id TEXT, attempts INTEGER NOT NULL DEFAULT 0, last_error_code TEXT, UNIQUE (sender_install_id, sender_generation, key) );
+  754-771 plugin_notifications
+TABLE ( project_id TEXT NOT NULL, target_plugin_id TEXT NOT NULL, target_port TEXT NOT NULL, artifact_id TEXT NOT NULL, version INTEGER NOT NULL, actor_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (project_id, target_plugin_id, target_port) );
+  772-781 plugin_port_artifact_bindings
+TABLE ( project_id TEXT NOT NULL, target_plugin_id TEXT NOT NULL, target_port TEXT NOT NULL, source_plugin_id TEXT NOT NULL, source_port TEXT NOT NULL, origin TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (project_id, target_plugin_id, target_port) );
+  782-792 plugin_port_bindings
+TABLE ( project_id TEXT NOT NULL, plugin_id TEXT NOT NULL, port TEXT NOT NULL, artifact_id TEXT, version INTEGER, invalidated_reason TEXT, scope_key TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (project_id, plugin_id, port) );
+  793-803 plugin_port_outputs
+TABLE ( install_id TEXT NOT NULL, item_key TEXT NOT NULL, item_value TEXT NOT NULL, PRIMARY KEY (install_id, item_key) );
+  804-809 plugin_private_values
+TABLE ( id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE, scope_json TEXT NOT NULL CHECK (json_valid(scope_json)), rule_order INTEGER NOT NULL CHECK (rule_order > 0), requires_person INTEGER CHECK (requires_person IN (0, 1)), revision INTEGER NOT NULL CHECK (revision > 0), state TEXT NOT NULL CHECK (state IN ('active', 'replaced', 'withdrawn')), created_by TEXT NOT NULL, created_at TEXT NOT NULL, reason TEXT NOT NULL, changed_by TEXT, changed_at TEXT, change_reason TEXT, CHECK ((changed_by IS NULL) = (changed_at IS NULL)), CHECK ((changed_at IS NULL) = (change_reason IS NULL)) );
+  818-834 project_approval_rules
+TABLE ( decision_id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE, request_id TEXT, request_key TEXT, record_json TEXT NOT NULL CHECK (json_valid(record_json)), recorded_at TEXT NOT NULL, CHECK ((request_id IS NULL) = (request_key IS NULL)), UNIQUE(project_id, request_id), UNIQUE(project_id, request_key) );
+  851-861 project_review_decisions
+TABLE ( project_id TEXT PRIMARY KEY, created_at TEXT NOT NULL );
+  862-865 project_root
+TABLE ( project_id TEXT NOT NULL, actor_id TEXT NOT NULL, request_id TEXT NOT NULL, request_json TEXT NOT NULL, result_json TEXT NOT NULL, PRIMARY KEY (project_id, actor_id, request_id) );
+  866-870 project_runtime_setting_receipts
+TABLE (project_id TEXT PRIMARY KEY, runtime_id TEXT, revision INTEGER NOT NULL DEFAULT 0);
+  871-871 project_runtime_settings
+TABLE ( task_id TEXT PRIMARY KEY, title TEXT NOT NULL, instructions TEXT NOT NULL, hour INTEGER NOT NULL, minute INTEGER NOT NULL, notify_important INTEGER NOT NULL CHECK (notify_important IN (0, 1)), enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)), unread INTEGER NOT NULL CHECK (unread IN (0, 1)), job_id TEXT, last_run_at TEXT, last_error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, repeat TEXT NOT NULL DEFAULT 'daily', run_at TEXT, subject_kind TEXT, subject_id TEXT );
+  872-891 schedule_conversation_tasks
+TABLE ( turn_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('user', 'assistant', 'system')), text TEXT NOT NULL, important INTEGER NOT NULL CHECK (important IN (0, 1)), created_at TEXT NOT NULL, FOREIGN KEY (task_id) REFERENCES schedule_conversation_tasks(task_id) );
+  892-900 schedule_conversation_turns
+TABLE ( run_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('task', 'operation', 'reminder')), ref TEXT NOT NULL, title TEXT NOT NULL, due_at TEXT NOT NULL, missed_at TEXT NOT NULL, decision TEXT CHECK (decision IN ('run_now', 'skip')), decided_at TEXT );
+  901-905 schedule_missed_runs
+TABLE ( operation_id TEXT NOT NULL, due_at TEXT NOT NULL, record_json TEXT NOT NULL, PRIMARY KEY (operation_id, due_at) );
+  906-909 schedule_operation_occurrences
+TABLE ( id TEXT PRIMARY KEY, job_id TEXT NOT NULL UNIQUE, record_json TEXT NOT NULL );
+  910-912 schedule_operations
+TABLE ( id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL, installation_id TEXT, record_json TEXT NOT NULL );
+  913-916 schedule_plugin_reminders
+TABLE ( event_id TEXT PRIMARY KEY, signal_id TEXT NOT NULL, source_id TEXT NOT NULL, type TEXT NOT NULL CHECK (type IN ('signal.accepted', 'signal.changed')), revision INTEGER NOT NULL, at TEXT NOT NULL );
+  917-924 signal_events
+TABLE ( signal_id TEXT NOT NULL, revision INTEGER NOT NULL, content_hash TEXT NOT NULL, draft_json TEXT NOT NULL, accepted_at TEXT NOT NULL, PRIMARY KEY (signal_id, revision) );
+  925-932 signal_revisions
+TABLE ( signal_id TEXT NOT NULL, source_id TEXT NOT NULL, provider_dedupe_id TEXT NOT NULL, kind TEXT NOT NULL, occurred_at TEXT NOT NULL, observed_at TEXT NOT NULL, payload_json TEXT NOT NULL, content_refs_json TEXT NOT NULL DEFAULT '[]', raw_event_id TEXT NOT NULL, adapter_plugin_id TEXT NOT NULL, provenance_json TEXT NOT NULL, revision INTEGER NOT NULL, content_hash TEXT NOT NULL, validation TEXT NOT NULL CHECK (validation = 'accepted'), superseded_by TEXT, withdrawn_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (signal_id), UNIQUE (source_id, provider_dedupe_id) );
+  933-954 signals
+TABLE ( event_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, type TEXT NOT NULL CHECK (type IN ('source.created', 'source.updated', 'source.status_changed', 'source.retired')), payload_json TEXT NOT NULL, at TEXT NOT NULL );
+  955-961 source_events
+TABLE ( actor_id TEXT NOT NULL, slot_key TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, correction TEXT NOT NULL, form TEXT, position INTEGER, revision INTEGER NOT NULL, recorded_at TEXT NOT NULL, PRIMARY KEY (actor_id, slot_key, subject_kind, subject_id, correction) );
+  962-973 surface_corrections
+TABLE (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
+  982-982 sync_061d56ba1ed3d2fee926330c0745_aggregate_editor_versions
+  992-992 sync_3a20b05f2f687b57636be36d9431_aggregate_editor_versions
+  1002-1002 sync_a29e9249f39c9c9c08d406eb37f3_aggregate_editor_versions
+  1012-1012 sync_b62d7ad0f1b67df61dc50a73cd68_aggregate_editor_versions
+  1022-1022 sync_c84d4c4e5cf33c0cd25515d359db_aggregate_editor_versions
+TABLE (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
+  983-983 sync_061d56ba1ed3d2fee926330c0745_context
+  993-993 sync_3a20b05f2f687b57636be36d9431_context
+  1003-1003 sync_a29e9249f39c9c9c08d406eb37f3_context
+  1013-1013 sync_b62d7ad0f1b67df61dc50a73cd68_context
+  1023-1023 sync_c84d4c4e5cf33c0cd25515d359db_context
+INDEX ON ~tab(visibility, artifact_type_id, schema_version, scope, lifecycle_state);
+  1032-1033 artifact_versions_type_idx tab=artifact_versions
+INDEX ON ~tab(project_id, visibility, created_at DESC, artifact_id);
+  1034-1035 artifacts_project_idx tab=artifacts
+INDEX ON ~tab (subject_no, requirement_id, clock);
+  1036-1036 acceptance_checks_by_subject tab=acceptance_checks
+  1037-1037 acceptance_decisions_by_subject tab=acceptance_decisions
+INDEX ON ~tab(goal_id);
+  1038-1038 acceptance_goal_idx tab=acceptance_criteria
+INDEX ON ~tab(key);
+  1039-1039 acceptance_replica_changes_key tab=acceptance_replica_changes
+  1040-1040 artifacts_replica_changes_key tab=artifacts_replica_changes
+  1041-1041 attention_replica_changes_key tab=attention_replica_changes
+  1099-1099 home_layouts_replica_changes_key tab=home_layouts_replica_changes
+  1109-1109 process_items_replica_changes_key tab=process_items_replica_changes
+  1112-1112 project_approvals_replica_changes_key tab=project_approvals_replica_changes
+  1113-1113 project_guidance_replica_changes_key tab=project_guidance_replica_changes
+  1128-1128 surface_corrections_replica_changes_key tab=surface_corrections_replica_changes
+  1129-1129 sync_061d56ba1ed3d2fee926330c0745_replica_changes_key tab=sync_061d56ba1ed3d2fee926330c0745_replica_changes
+  1130-1130 sync_3a20b05f2f687b57636be36d9431_replica_changes_key tab=sync_3a20b05f2f687b57636be36d9431_replica_changes
+  1131-1131 sync_a29e9249f39c9c9c08d406eb37f3_replica_changes_key tab=sync_a29e9249f39c9c9c08d406eb37f3_replica_changes
+  1132-1132 sync_b62d7ad0f1b67df61dc50a73cd68_replica_changes_key tab=sync_b62d7ad0f1b67df61dc50a73cd68_replica_changes
+  1133-1133 sync_c84d4c4e5cf33c0cd25515d359db_replica_changes_key tab=sync_c84d4c4e5cf33c0cd25515d359db_replica_changes
+INDEX ON ~tab (scope_kind, scope_id, relation_type, json_extract(source_json, '$.module'), json_extract(source_json, '$.id'));
+  1042-1043 context_edges_source_idx tab=context_edges
+INDEX ON ~tab(project_id, seq);
+  1044-1044 events_project_idx tab=events
+INDEX ON ~tab(item_id, at, event_id);
+  1045-1046 feed_item_events_project_item_idx tab=feed_item_events
+UNIQUE INDEX ON ~tab(signal_id) WHERE signal_id IS NOT NULL;
+  1047-1048 feed_items_project_signal_idx tab=feed_items
+UNIQUE INDEX ON ~tab(source_id, external_id) WHERE source_id IS NOT NULL AND external_id IS NOT NULL;
+  1049-1051 feed_items_project_source_external_idx tab=feed_items
+INDEX ON ~tab(disposition, source_updated_at DESC);
+  1052-1053 feed_items_project_updated_idx tab=feed_items
+INDEX ON ~tab(item_id, updated_at DESC, material_id);
+  1054-1055 feed_materials_project_item_idx tab=feed_materials
+INDEX ON ~tab(enabled, created_at, rule_id);
+  1056-1057 feed_out_rules_project_enabled_idx tab=feed_out_rules
+INDEX ON ~tab(source_id, started_at DESC);
+  1058-1059 feed_source_runs_project_source_idx tab=feed_source_runs
+INDEX ON ~tab(updated_at DESC, source_id);
+  1060-1061 feed_sources_project_updated_idx tab=feed_sources
+INDEX ON ~tab(goal_id, recorded_at);
+  1062-1063 goal_event_applied_decisions_goal_idx tab=goal_event_applied_decisions
+  1064-1065 goal_event_closures_goal_idx tab=goal_event_closures
+  1070-1071 goal_event_progress_summaries_goal_idx tab=goal_event_progress_summaries
+INDEX ON ~tab(goal_id, status);
+  1066-1067 goal_event_concerns_goal_idx tab=goal_event_concerns
+  1068-1069 goal_event_decision_requests_goal_idx tab=goal_event_decision_requests
+INDEX ON ~tab(goal_id, type_id, type_version);
+  1072-1073 goal_event_types_goal_idx tab=goal_event_types
+UNIQUE INDEX ON ~tab(goal_id) WHERE restored_at IS NULL;
+  1074-1076 goal_trash_one_open_per_goal tab=goal_trash_records
+INDEX ON ~tab(goal_id, restored_at, trashed_at);
+  1077-1078 goal_trash_records_goal_idx tab=goal_trash_records
+INDEX ON ~tab(relation_id, restored_at);
+  1079-1080 goal_trash_relation_records_relation_idx tab=goal_trash_relation_records
+INDEX ON ~tab(proposal_id, item_id, created_at, effect_id);
+  1081-1081 goal_tree_item_effects_proposal_idx tab=goal_tree_item_effects
+INDEX ON ~tab(state, item_id);
+  1082-1083 goal_tree_proposal_items_project_idx tab=goal_tree_proposal_items
+INDEX ON ~tab(proposal_id, ordinal, item_id);
+  1084-1085 goal_tree_proposal_items_proposal_idx tab=goal_tree_proposal_items
+INDEX ON ~tab(root_goal_id, state, created_at DESC, proposal_id);
+  1086-1087 goal_tree_proposals_project_idx tab=goal_tree_proposals
+INDEX ON ~tab(supersedes_proposal_id);
+  1088-1089 goal_tree_proposals_supersedes_idx tab=goal_tree_proposals
+INDEX ON ~tab(goal_id, journal_seq);
+  1090-1091 goal_work_events_goal_seq_idx tab=goal_work_events
+INDEX ON ~tab(archived_at);
+  1092-1092 goals_archive_idx tab=goals
+INDEX ON ~tab(updated_at DESC, goal_id) WHERE archived_at IS NULL AND trashed_at IS NULL;
+  1093-1093 goals_current_directory_idx tab=goals
+INDEX ON ~tab(definition_state, decomposition_state, validity_state, fulfillment_state);
+  1094-1094 goals_ready_idx tab=goals
+INDEX ON ~tab(trashed_at);
+  1095-1095 goals_trash_idx tab=goals
+INDEX ON ~tab(project_id, position, guidance_id);
+  1096-1096 guidance_entries_project_idx tab=guidance_entries
+INDEX ON ~tab(project_id, created_at, proposal_id);
+  1097-1097 guidance_proposals_project_idx tab=guidance_proposals
+INDEX ON ~tab(project_id, guidance_id, revision DESC);
+  1098-1098 guidance_revisions_project_idx tab=guidance_revisions
+INDEX ON ~tab(goal_id, created_at, binding_id) WHERE state != 'inactive';
+  1100-1100 input_bindings_active_goal_idx tab=input_bindings
+INDEX ON ~tab(source_id, state, updated_at, raw_event_id);
+  1101-1102 listener_deliveries_recovery_idx tab=listener_deliveries
+INDEX ON ~tab(caller_kind, caller_id, sequence);
+  1103-1104 material_recent_uses_caller_idx tab=material_recent_uses
+UNIQUE INDEX ON ~tab (project_id, sequence);
+  1105-1105 plugin_events_board_sequence tab=plugin_events
+INDEX ON ~tab (project_id, event_type_id, type_version, source_plugin_id, sequence);
+  1106-1107 plugin_events_board_type_source tab=plugin_events
+INDEX ON ~tab (project_id, created_at) WHERE delivered_at IS NULL;
+  1108-1108 plugin_notifications_pending tab=plugin_notifications
+INDEX ON ~tab(project_id, rule_order, id);
+  1110-1110 project_approval_rules_order tab=project_approval_rules
+INDEX ON ~tab(project_id, scope_json, state, id);
+  1111-1111 project_approval_rules_scope tab=project_approval_rules
+INDEX ON ~tab(project_id, recorded_at, decision_id);
+  1114-1114 project_review_decisions_history tab=project_review_decisions
+INDEX ON ~tab(from_goal_id, state);
+  1115-1115 relations_from_idx tab=goal_relations
+INDEX ON ~tab(to_goal_id, state);
+  1116-1116 relations_to_idx tab=goal_relations
+INDEX ON ~tab(enabled, updated_at);
+  1117-1118 schedule_conversation_tasks_enabled_idx tab=schedule_conversation_tasks
+INDEX ON ~tab(task_id, created_at);
+  1119-1120 schedule_conversation_turns_task_idx tab=schedule_conversation_turns
+INDEX ON ~tab(plugin_id, installation_id);
+  1121-1121 schedule_plugin_reminders_owner tab=schedule_plugin_reminders
+INDEX ON ~tab(source_id, at, event_id);
+  1122-1123 signal_events_project_source_idx tab=signal_events
+  1126-1127 source_events_project_source_idx tab=source_events
+INDEX ON ~tab(source_id, observed_at DESC, signal_id);
+  1124-1125 signals_project_source_observed_idx tab=signals
+TRIGGER AFTER ~op ON ~tab BEGIN INSERT INTO acceptance_replica_changes(key) SELECT (SELECT json_array(s.project_id,'acceptance',s.provider_id,s.subject_kind,s.subject_id) FROM acceptance_subjects s WHERE s.subject_no=~row.subject_no) WHERE (SELECT applying FROM acceptance_replica_state WHERE id=1)=0 AND (1=1); END;
+  1134-1134 acceptance_checks_mark tab=acceptance_checks,op=INSERT,row=NEW
+  1139-1139 acceptance_decisions_mark tab=acceptance_decisions,op=INSERT,row=NEW
+  1144-1144 acceptance_deliveries_mark tab=acceptance_deliveries,op=INSERT,row=NEW
+  1149-1149 acceptance_requirements_mark tab=acceptance_requirements,op=INSERT,row=NEW
+TRIGGER BEFORE ~op ON ~tab WHEN NOT EXISTS (SELECT 1 FROM acceptance_sync_resolving) BEGIN SELECT RAISE(ABORT, 'acceptance records are append-only'); END;
+  1135-1136 acceptance_checks_no_delete tab=acceptance_checks,op=DELETE
+  1137-1138 acceptance_checks_no_update tab=acceptance_checks,op=UPDATE
+  1140-1141 acceptance_decisions_no_delete tab=acceptance_decisions,op=DELETE
+  1142-1143 acceptance_decisions_no_update tab=acceptance_decisions,op=UPDATE
+  1145-1146 acceptance_deliveries_no_delete tab=acceptance_deliveries,op=DELETE
+  1147-1148 acceptance_deliveries_no_update tab=acceptance_deliveries,op=UPDATE
+  1150-1151 acceptance_requirements_no_delete tab=acceptance_requirements,op=DELETE
+  1152-1153 acceptance_requirements_no_update tab=acceptance_requirements,op=UPDATE
+TRIGGER AFTER ~op ON ~tab WHEN ~row.visibility='library' BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array(~row.project_id,'artifact',~row.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+  1154-1154 artifacts_sync_identity_delete tab=artifacts,op=DELETE,row=OLD
+  1155-1155 artifacts_sync_identity_insert tab=artifacts,op=INSERT,row=NEW
+  1156-1156 artifacts_sync_identity_update tab=artifacts,op=UPDATE,row=NEW
+TRIGGER AFTER ~op ON ~tab WHEN ~row.visibility='library' AND (SELECT project_id FROM artifacts WHERE artifact_id=~row.artifact_id AND visibility='library') IS NOT NULL BEGIN INSERT INTO artifacts_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=~row.artifact_id AND visibility='library'),'artifact',~row.artifact_id) WHERE (SELECT applying FROM artifacts_replica_state WHERE id=1)=0 AND (1=1); END;
+  1157-1157 artifacts_sync_version_delete tab=artifact_versions,op=DELETE,row=OLD
+  1158-1158 artifacts_sync_version_insert tab=artifact_versions,op=INSERT,row=NEW
+  1159-1159 artifacts_sync_version_update tab=artifact_versions,op=UPDATE,row=NEW
+TRIGGER AFTER ~op ON ~tab WHEN ~row.visibility='internal' BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array(~row.project_id,'process_item',~row.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+  1160-1160 process_items_sync_identity_delete tab=artifacts,op=DELETE,row=OLD
+  1161-1161 process_items_sync_identity_insert tab=artifacts,op=INSERT,row=NEW
+  1162-1162 process_items_sync_identity_update tab=artifacts,op=UPDATE,row=NEW
+TRIGGER AFTER ~op ON ~tab WHEN ~row.visibility='internal' AND (SELECT project_id FROM artifacts WHERE artifact_id=~row.artifact_id AND visibility='internal') IS NOT NULL BEGIN INSERT INTO process_items_replica_changes(key) SELECT json_array((SELECT project_id FROM artifacts WHERE artifact_id=~row.artifact_id AND visibility='internal'),'process_item',~row.artifact_id) WHERE (SELECT applying FROM process_items_replica_state WHERE id=1)=0 AND (1=1); END;
+  1163-1163 process_items_sync_version_delete tab=artifact_versions,op=DELETE,row=OLD
+  1164-1164 process_items_sync_version_insert tab=artifact_versions,op=INSERT,row=NEW
+  1165-1165 process_items_sync_version_update tab=artifact_versions,op=UPDATE,row=NEW
+TRIGGER AFTER ~op ON ~tab BEGIN INSERT INTO attention_replica_changes(key) SELECT json_array(~row.project_id,'project_attention',~row.project_id) WHERE (SELECT applying FROM attention_replica_state WHERE id=1)=0 AND (1=1); END;
+  1166-1166 attention_attention_dispositions_delete tab=attention_dispositions,op=DELETE,row=OLD
+  1167-1167 attention_attention_dispositions_insert tab=attention_dispositions,op=INSERT,row=NEW
+  1168-1168 attention_attention_dispositions_update tab=attention_dispositions,op=UPDATE,row=NEW
+TRIGGER AFTER ~op ON ~tab BEGIN INSERT INTO home_layouts_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'~tab',(SELECT project_id FROM project_root)) WHERE (SELECT applying FROM home_layouts_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
+  1169-1169 home_layouts_delete tab=home_layouts,op=DELETE
+  1170-1170 home_layouts_insert tab=home_layouts,op=INSERT
+  1171-1171 home_layouts_update tab=home_layouts,op=UPDATE
+TRIGGER AFTER ~op ON ~tab BEGIN INSERT INTO project_approvals_replica_changes(key) SELECT json_array(~row.project_id,'project_approvals',~row.project_id) WHERE (SELECT applying FROM project_approvals_replica_state WHERE id=1)=0 AND (1=1); END;
+  1172-1172 project_approvals_decisions_insert tab=project_review_decisions,op=INSERT,row=NEW
+  1173-1173 project_approvals_rules_insert tab=project_approval_rules,op=INSERT,row=NEW
+  1174-1174 project_approvals_rules_update tab=project_approval_rules,op=UPDATE,row=NEW
+TRIGGER AFTER ~op ON ~tab BEGIN INSERT INTO project_guidance_replica_changes(key) SELECT json_array(~row.project_id,'project_guidance',~row.project_id) WHERE (SELECT applying FROM project_guidance_replica_state WHERE id=1)=0 AND (1=1); END;
+  1175-1175 project_guidance_entries_insert tab=guidance_entries,op=INSERT,row=NEW
+  1176-1176 project_guidance_entries_update tab=guidance_entries,op=UPDATE,row=NEW
+  1177-1177 project_guidance_revisions_insert tab=guidance_revisions,op=INSERT,row=NEW
+TRIGGER AFTER ~op ON ~tab BEGIN INSERT INTO surface_corrections_replica_changes(key) SELECT json_array((SELECT project_id FROM project_root),'~tab',(SELECT project_id FROM project_root)) WHERE (SELECT applying FROM surface_corrections_replica_state WHERE id=1)=0 AND ((SELECT count(*) FROM project_root)=1); END;
+  1178-1178 surface_corrections_delete tab=surface_corrections,op=DELETE
+  1179-1179 surface_corrections_insert tab=surface_corrections,op=INSERT
+  1180-1180 surface_corrections_update tab=surface_corrections,op=UPDATE
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_sources',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1181-1181 sync_061d56ba1ed3d2fee926330c0745_track_0_delete tab=feed_sources,svc=sync_061d56ba1ed3d2fee926330c0745,op=DELETE
+  1182-1182 sync_061d56ba1ed3d2fee926330c0745_track_0_insert tab=feed_sources,svc=sync_061d56ba1ed3d2fee926330c0745,op=INSERT
+  1184-1184 sync_061d56ba1ed3d2fee926330c0745_track_1_delete tab=source_events,svc=sync_061d56ba1ed3d2fee926330c0745,op=DELETE
+  1185-1185 sync_061d56ba1ed3d2fee926330c0745_track_1_insert tab=source_events,svc=sync_061d56ba1ed3d2fee926330c0745,op=INSERT
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_sources',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0;INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_sources',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1 EXCEPT SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_sources',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1183-1183 sync_061d56ba1ed3d2fee926330c0745_track_0_update tab=feed_sources,svc=sync_061d56ba1ed3d2fee926330c0745,op=UPDATE
+  1186-1186 sync_061d56ba1ed3d2fee926330c0745_track_1_update tab=source_events,svc=sync_061d56ba1ed3d2fee926330c0745,op=UPDATE
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_feed',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1187-1187 sync_3a20b05f2f687b57636be36d9431_track_0_delete tab=signals,svc=sync_3a20b05f2f687b57636be36d9431,op=DELETE
+  1188-1188 sync_3a20b05f2f687b57636be36d9431_track_0_insert tab=signals,svc=sync_3a20b05f2f687b57636be36d9431,op=INSERT
+  1190-1190 sync_3a20b05f2f687b57636be36d9431_track_1_delete tab=signal_revisions,svc=sync_3a20b05f2f687b57636be36d9431,op=DELETE
+  1191-1191 sync_3a20b05f2f687b57636be36d9431_track_1_insert tab=signal_revisions,svc=sync_3a20b05f2f687b57636be36d9431,op=INSERT
+  1193-1193 sync_3a20b05f2f687b57636be36d9431_track_2_delete tab=signal_events,svc=sync_3a20b05f2f687b57636be36d9431,op=DELETE
+  1194-1194 sync_3a20b05f2f687b57636be36d9431_track_2_insert tab=signal_events,svc=sync_3a20b05f2f687b57636be36d9431,op=INSERT
+  1196-1196 sync_3a20b05f2f687b57636be36d9431_track_3_delete tab=feed_items,svc=sync_3a20b05f2f687b57636be36d9431,op=DELETE
+  1197-1197 sync_3a20b05f2f687b57636be36d9431_track_3_insert tab=feed_items,svc=sync_3a20b05f2f687b57636be36d9431,op=INSERT
+  1199-1199 sync_3a20b05f2f687b57636be36d9431_track_4_delete tab=feed_materials,svc=sync_3a20b05f2f687b57636be36d9431,op=DELETE
+  1200-1200 sync_3a20b05f2f687b57636be36d9431_track_4_insert tab=feed_materials,svc=sync_3a20b05f2f687b57636be36d9431,op=INSERT
+  1202-1202 sync_3a20b05f2f687b57636be36d9431_track_5_delete tab=feed_item_events,svc=sync_3a20b05f2f687b57636be36d9431,op=DELETE
+  1203-1203 sync_3a20b05f2f687b57636be36d9431_track_5_insert tab=feed_item_events,svc=sync_3a20b05f2f687b57636be36d9431,op=INSERT
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_feed',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0;INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_feed',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1 EXCEPT SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_feed',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1189-1189 sync_3a20b05f2f687b57636be36d9431_track_0_update tab=signals,svc=sync_3a20b05f2f687b57636be36d9431,op=UPDATE
+  1192-1192 sync_3a20b05f2f687b57636be36d9431_track_1_update tab=signal_revisions,svc=sync_3a20b05f2f687b57636be36d9431,op=UPDATE
+  1195-1195 sync_3a20b05f2f687b57636be36d9431_track_2_update tab=signal_events,svc=sync_3a20b05f2f687b57636be36d9431,op=UPDATE
+  1198-1198 sync_3a20b05f2f687b57636be36d9431_track_3_update tab=feed_items,svc=sync_3a20b05f2f687b57636be36d9431,op=UPDATE
+  1201-1201 sync_3a20b05f2f687b57636be36d9431_track_4_update tab=feed_materials,svc=sync_3a20b05f2f687b57636be36d9431,op=UPDATE
+  1204-1204 sync_3a20b05f2f687b57636be36d9431_track_5_update tab=feed_item_events,svc=sync_3a20b05f2f687b57636be36d9431,op=UPDATE
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'schedule_task',~row."task_id") AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1205-1205 sync_a29e9249f39c9c9c08d406eb37f3_track_0_delete tab=schedule_conversation_tasks,svc=sync_a29e9249f39c9c9c08d406eb37f3,op=DELETE,row=OLD
+  1206-1206 sync_a29e9249f39c9c9c08d406eb37f3_track_0_insert tab=schedule_conversation_tasks,svc=sync_a29e9249f39c9c9c08d406eb37f3,op=INSERT,row=NEW
+  1208-1208 sync_a29e9249f39c9c9c08d406eb37f3_track_1_delete tab=schedule_conversation_turns,svc=sync_a29e9249f39c9c9c08d406eb37f3,op=DELETE,row=OLD
+  1209-1209 sync_a29e9249f39c9c9c08d406eb37f3_track_1_insert tab=schedule_conversation_turns,svc=sync_a29e9249f39c9c9c08d406eb37f3,op=INSERT,row=NEW
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'schedule_task',NEW."task_id") AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0;INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'schedule_task',OLD."task_id") AS key WHERE 1=1 EXCEPT SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'schedule_task',NEW."task_id") AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1207-1207 sync_a29e9249f39c9c9c08d406eb37f3_track_0_update tab=schedule_conversation_tasks,svc=sync_a29e9249f39c9c9c08d406eb37f3,op=UPDATE
+  1210-1210 sync_a29e9249f39c9c9c08d406eb37f3_track_1_update tab=schedule_conversation_turns,svc=sync_a29e9249f39c9c9c08d406eb37f3,op=UPDATE
+TRIGGER BEFORE ~op ON ~tab WHEN ~row.scope_kind='personal' AND ((json_extract(~row.source_json,'$.module')='plugins' AND json_extract(~row.source_json,'$.plugin_id')='1bb0edb2-133e-4ec8-a8aa-f6461b1ba891') OR (json_extract(~row.target_json,'$.module')='plugins' AND json_extract(~row.target_json,'$.plugin_id')='1bb0edb2-133e-4ec8-a8aa-f6461b1ba891')) BEGIN INSERT INTO ~svc_replica_changes(key) SELECT json_array(~row.scope_id,'project_goals',~row.scope_id) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0 AND (1=1); END;
+  1211-1211 sync_b62d7ad0f1b67df61dc50a73cd68_context_delete tab=context_edges,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE,row=OLD
+TRIGGER AFTER ~op ON ~tab WHEN ~row.scope_kind='personal' AND ((json_extract(~row.source_json,'$.module')='plugins' AND json_extract(~row.source_json,'$.plugin_id')='1bb0edb2-133e-4ec8-a8aa-f6461b1ba891') OR (json_extract(~row.target_json,'$.module')='plugins' AND json_extract(~row.target_json,'$.plugin_id')='1bb0edb2-133e-4ec8-a8aa-f6461b1ba891')) BEGIN INSERT INTO ~svc_replica_changes(key) SELECT json_array(~row.scope_id,'project_goals',~row.scope_id) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0 AND (1=1); END;
+  1212-1212 sync_b62d7ad0f1b67df61dc50a73cd68_context_insert tab=context_edges,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT,row=NEW
+  1213-1213 sync_b62d7ad0f1b67df61dc50a73cd68_context_update tab=context_edges,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE,row=NEW
+TRIGGER AFTER ~op ON ~tab WHEN substr(~row.type,1,37)='1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:' AND ~row.type NOT IN ('1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:board.created') BEGIN INSERT INTO ~svc_replica_changes(key) SELECT json_array(~row.project_id,'project_goals',~row.project_id) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0 AND (1=1); END;
+  1214-1214 sync_b62d7ad0f1b67df61dc50a73cd68_journal tab=events,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT,row=NEW
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_goals',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE (1=1) AND (EXISTS (SELECT 1 FROM "goals" AS sync_exists))) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1215-1215 sync_b62d7ad0f1b67df61dc50a73cd68_track_0_delete tab=boards,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1216-1216 sync_b62d7ad0f1b67df61dc50a73cd68_track_0_insert tab=boards,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_goals',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE (1=1) AND (EXISTS (SELECT 1 FROM "goals" AS sync_exists))) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0;INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_goals',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE (1=1) AND (EXISTS (SELECT 1 FROM "goals" AS sync_exists)) EXCEPT SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_goals',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE (1=1) AND (EXISTS (SELECT 1 FROM "goals" AS sync_exists))) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1217-1217 sync_b62d7ad0f1b67df61dc50a73cd68_track_0_update tab=boards,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_goals',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1218-1218 sync_b62d7ad0f1b67df61dc50a73cd68_track_10_delete tab=goal_work_events,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1219-1219 sync_b62d7ad0f1b67df61dc50a73cd68_track_10_insert tab=goal_work_events,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1221-1221 sync_b62d7ad0f1b67df61dc50a73cd68_track_11_delete tab=goal_requirement_links,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1222-1222 sync_b62d7ad0f1b67df61dc50a73cd68_track_11_insert tab=goal_requirement_links,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1224-1224 sync_b62d7ad0f1b67df61dc50a73cd68_track_12_delete tab=goal_event_state_owners,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1225-1225 sync_b62d7ad0f1b67df61dc50a73cd68_track_12_insert tab=goal_event_state_owners,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1227-1227 sync_b62d7ad0f1b67df61dc50a73cd68_track_13_delete tab=goal_event_agreements,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1228-1228 sync_b62d7ad0f1b67df61dc50a73cd68_track_13_insert tab=goal_event_agreements,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1230-1230 sync_b62d7ad0f1b67df61dc50a73cd68_track_14_delete tab=goal_event_progress_summaries,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1231-1231 sync_b62d7ad0f1b67df61dc50a73cd68_track_14_insert tab=goal_event_progress_summaries,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1233-1233 sync_b62d7ad0f1b67df61dc50a73cd68_track_15_delete tab=goal_event_concerns,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1234-1234 sync_b62d7ad0f1b67df61dc50a73cd68_track_15_insert tab=goal_event_concerns,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1236-1236 sync_b62d7ad0f1b67df61dc50a73cd68_track_16_delete tab=goal_event_decision_requests,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1237-1237 sync_b62d7ad0f1b67df61dc50a73cd68_track_16_insert tab=goal_event_decision_requests,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1239-1239 sync_b62d7ad0f1b67df61dc50a73cd68_track_17_delete tab=goal_event_applied_decisions,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1240-1240 sync_b62d7ad0f1b67df61dc50a73cd68_track_17_insert tab=goal_event_applied_decisions,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1242-1242 sync_b62d7ad0f1b67df61dc50a73cd68_track_18_delete tab=goal_event_closures,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1243-1243 sync_b62d7ad0f1b67df61dc50a73cd68_track_18_insert tab=goal_event_closures,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1245-1245 sync_b62d7ad0f1b67df61dc50a73cd68_track_19_delete tab=goal_event_work_status,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1246-1246 sync_b62d7ad0f1b67df61dc50a73cd68_track_19_insert tab=goal_event_work_status,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1248-1248 sync_b62d7ad0f1b67df61dc50a73cd68_track_1_delete tab=goals,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1249-1249 sync_b62d7ad0f1b67df61dc50a73cd68_track_1_insert tab=goals,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1251-1251 sync_b62d7ad0f1b67df61dc50a73cd68_track_20_delete tab=input_bindings,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1252-1252 sync_b62d7ad0f1b67df61dc50a73cd68_track_20_insert tab=input_bindings,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1254-1254 sync_b62d7ad0f1b67df61dc50a73cd68_track_21_delete tab=goal_tree_proposals,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1255-1255 sync_b62d7ad0f1b67df61dc50a73cd68_track_21_insert tab=goal_tree_proposals,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1257-1257 sync_b62d7ad0f1b67df61dc50a73cd68_track_22_delete tab=goal_tree_proposal_items,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1258-1258 sync_b62d7ad0f1b67df61dc50a73cd68_track_22_insert tab=goal_tree_proposal_items,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1260-1260 sync_b62d7ad0f1b67df61dc50a73cd68_track_23_delete tab=goal_tree_item_effects,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1261-1261 sync_b62d7ad0f1b67df61dc50a73cd68_track_23_insert tab=goal_tree_item_effects,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1263-1263 sync_b62d7ad0f1b67df61dc50a73cd68_track_2_delete tab=acceptance_criteria,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1264-1264 sync_b62d7ad0f1b67df61dc50a73cd68_track_2_insert tab=acceptance_criteria,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1266-1266 sync_b62d7ad0f1b67df61dc50a73cd68_track_3_delete tab=goal_relations,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1267-1267 sync_b62d7ad0f1b67df61dc50a73cd68_track_3_insert tab=goal_relations,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1269-1269 sync_b62d7ad0f1b67df61dc50a73cd68_track_4_delete tab=goal_trash_records,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1270-1270 sync_b62d7ad0f1b67df61dc50a73cd68_track_4_insert tab=goal_trash_records,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1272-1272 sync_b62d7ad0f1b67df61dc50a73cd68_track_5_delete tab=goal_trash_relation_records,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1273-1273 sync_b62d7ad0f1b67df61dc50a73cd68_track_5_insert tab=goal_trash_relation_records,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1275-1275 sync_b62d7ad0f1b67df61dc50a73cd68_track_6_delete tab=goal_event_configs,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1276-1276 sync_b62d7ad0f1b67df61dc50a73cd68_track_6_insert tab=goal_event_configs,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1278-1278 sync_b62d7ad0f1b67df61dc50a73cd68_track_7_delete tab=goal_event_config_versions,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1279-1279 sync_b62d7ad0f1b67df61dc50a73cd68_track_7_insert tab=goal_event_config_versions,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1281-1281 sync_b62d7ad0f1b67df61dc50a73cd68_track_8_delete tab=goal_event_types,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1282-1282 sync_b62d7ad0f1b67df61dc50a73cd68_track_8_insert tab=goal_event_types,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+  1284-1284 sync_b62d7ad0f1b67df61dc50a73cd68_track_9_delete tab=goal_event_requirement_bindings,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=DELETE
+  1285-1285 sync_b62d7ad0f1b67df61dc50a73cd68_track_9_insert tab=goal_event_requirement_bindings,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=INSERT
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_goals',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0;INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_goals',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1 EXCEPT SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'project_goals',(SELECT project_id FROM "~svc_context" WHERE id=1)) AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1220-1220 sync_b62d7ad0f1b67df61dc50a73cd68_track_10_update tab=goal_work_events,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1223-1223 sync_b62d7ad0f1b67df61dc50a73cd68_track_11_update tab=goal_requirement_links,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1226-1226 sync_b62d7ad0f1b67df61dc50a73cd68_track_12_update tab=goal_event_state_owners,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1229-1229 sync_b62d7ad0f1b67df61dc50a73cd68_track_13_update tab=goal_event_agreements,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1232-1232 sync_b62d7ad0f1b67df61dc50a73cd68_track_14_update tab=goal_event_progress_summaries,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1235-1235 sync_b62d7ad0f1b67df61dc50a73cd68_track_15_update tab=goal_event_concerns,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1238-1238 sync_b62d7ad0f1b67df61dc50a73cd68_track_16_update tab=goal_event_decision_requests,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1241-1241 sync_b62d7ad0f1b67df61dc50a73cd68_track_17_update tab=goal_event_applied_decisions,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1244-1244 sync_b62d7ad0f1b67df61dc50a73cd68_track_18_update tab=goal_event_closures,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1247-1247 sync_b62d7ad0f1b67df61dc50a73cd68_track_19_update tab=goal_event_work_status,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1250-1250 sync_b62d7ad0f1b67df61dc50a73cd68_track_1_update tab=goals,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1253-1253 sync_b62d7ad0f1b67df61dc50a73cd68_track_20_update tab=input_bindings,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1256-1256 sync_b62d7ad0f1b67df61dc50a73cd68_track_21_update tab=goal_tree_proposals,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1259-1259 sync_b62d7ad0f1b67df61dc50a73cd68_track_22_update tab=goal_tree_proposal_items,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1262-1262 sync_b62d7ad0f1b67df61dc50a73cd68_track_23_update tab=goal_tree_item_effects,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1265-1265 sync_b62d7ad0f1b67df61dc50a73cd68_track_2_update tab=acceptance_criteria,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1268-1268 sync_b62d7ad0f1b67df61dc50a73cd68_track_3_update tab=goal_relations,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1271-1271 sync_b62d7ad0f1b67df61dc50a73cd68_track_4_update tab=goal_trash_records,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1274-1274 sync_b62d7ad0f1b67df61dc50a73cd68_track_5_update tab=goal_trash_relation_records,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1277-1277 sync_b62d7ad0f1b67df61dc50a73cd68_track_6_update tab=goal_event_configs,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1280-1280 sync_b62d7ad0f1b67df61dc50a73cd68_track_7_update tab=goal_event_config_versions,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1283-1283 sync_b62d7ad0f1b67df61dc50a73cd68_track_8_update tab=goal_event_types,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+  1286-1286 sync_b62d7ad0f1b67df61dc50a73cd68_track_9_update tab=goal_event_requirement_bindings,svc=sync_b62d7ad0f1b67df61dc50a73cd68,op=UPDATE
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'feed_rule',~row."rule_id") AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1287-1287 sync_c84d4c4e5cf33c0cd25515d359db_track_0_delete tab=feed_out_rules,svc=sync_c84d4c4e5cf33c0cd25515d359db,op=DELETE,row=OLD
+  1288-1288 sync_c84d4c4e5cf33c0cd25515d359db_track_0_insert tab=feed_out_rules,svc=sync_c84d4c4e5cf33c0cd25515d359db,op=INSERT,row=NEW
+TRIGGER AFTER ~op ON "~tab" BEGIN INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'feed_rule',NEW."rule_id") AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0;INSERT INTO ~svc_replica_changes(key) SELECT key FROM (SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'feed_rule',OLD."rule_id") AS key WHERE 1=1 EXCEPT SELECT json_array((SELECT project_id FROM "~svc_context" WHERE id=1),'feed_rule',NEW."rule_id") AS key WHERE 1=1) WHERE (SELECT applying FROM ~svc_replica_state WHERE id=1)=0; END;
+  1289-1289 sync_c84d4c4e5cf33c0cd25515d359db_track_0_update tab=feed_out_rules,svc=sync_c84d4c4e5cf33c0cd25515d359db,op=UPDATE

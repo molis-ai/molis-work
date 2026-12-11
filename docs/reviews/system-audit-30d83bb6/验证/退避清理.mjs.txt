@@ -1,0 +1,31 @@
+import { DueTimer, openDueRegistry } from '@molis-ai/molis-work-service-scheduler';
+import { mkdtempSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { mock } from 'node:test';
+mock.timers.enable({ apis: ['setTimeout'] });
+let ms=Date.parse('2026-12-03T10:00:00Z');
+const now=()=>new Date(ms), home=mkdtempSync(join(tmpdir(),'mwa-scheduler-retry-'));
+const registry=openDueRegistry(home,{now});
+const owner={plugin_id:'demo',install_id:'demo-install',partition_id:'personal'};
+registry.register(owner,{entry_key:'demo',due_at:now().toISOString()});
+const queries=mock.method(registry,'dueNow');
+let callbackCount=0;
+const timer=new DueTimer(registry,{now,wake:async()=>{callbackCount++;throw new Error('temporary unavailable');}});
+try {
+  await timer.fire();
+  assert.equal(queries.mock.callCount(),1);
+  assert.equal(registry.cancel(owner,'demo'),true);
+  timer.arm();
+  assert.equal(registry.entries().items.length,0);
+  const counts=[queries.mock.callCount()];
+  ms+=60000; mock.timers.tick(60000); await timer.drain();
+  counts.push(queries.mock.callCount());
+  ms+=3600000; mock.timers.tick(3600000); await timer.drain();
+  counts.push(queries.mock.callCount());
+  console.log(JSON.stringify({afterCancelPageReads:counts,callbackCount,remaining:registry.entries().items.length}));
+  assert.deepEqual(counts,[1,2,2]);assert.equal(callbackCount,1);
+} finally {
+  await timer.close();registry.close();mock.restoreAll();mock.timers.reset();
+}

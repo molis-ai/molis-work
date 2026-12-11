@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import test, { type TestContext } from "node:test";
+
+const script = readFileSync('<AUDIT_TREE>/scripts/linux-repro/run.sh');
+const testArgs = ["tests/source.test.ts", "--test-name-pattern=checked out"];
+const gitEnv = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z",
+  GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z",
+};
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, env: gitEnv, encoding: "utf8" }).trim();
+}
+
+function fixture(t: TestContext) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "linux-repro-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const origin = join(root, "origin");
+  const source = join(root, "source with spaces");
+  const volume = join(root, "volume");
+  const repo = join(volume, "repo");
+  const bin = join(root, "bin");
+  const commands = join(root, "commands");
+  mkdirSync(join(origin, "scripts"), { recursive: true });
+  mkdirSync(volume);
+  mkdirSync(bin);
+  git(origin, "init", "-q", "-b", "main");
+  git(origin, "config", "user.name", "Repro fixture");
+  git(origin, "config", "user.email", "repro@example.invalid");
+  writeFileSync(join(origin, "package.json"), '{"packageManager":"pnpm@11.9.0"}\n');
+  writeFileSync(join(origin, "scripts", "run-tests.mjs"), `import { appendFileSync, readFileSync, existsSync } from "node:fs";
+if (!existsSync(".ready-for-test")) process.exit(42);
+const version = readFileSync("version", "utf8").trim();
+appendFileSync(process.env.REPRO_COMMANDS, "test " + version + " " + JSON.stringify(process.argv.slice(2)) + "\\n");
+`);
+  writeFileSync(join(origin, "version"), "old\n");
+  git(origin, "add", ".");
+  git(origin, "commit", "-qm", "Cached source");
+  const old = git(origin, "rev-parse", "HEAD");
+  writeFileSync(join(origin, "version"), "wanted\n");
+  git(origin, "commit", "-qam", "Requested source");
+  const wanted = git(origin, "rev-parse", "HEAD");
+  git(origin, "worktree", "add", "-q", "--detach", source, wanted);
+
+  // Run the exact Bash script sent to Docker, with a temp directory for the mounted volume and no package downloads.
+  writeFileSync(join(bin, "npm"), '#!/bin/sh\nprintf "npm %s\\n" "$1" >> "$REPRO_COMMANDS"\n', { mode: 0o700 });
+  writeFileSync(join(bin, "pnpm"), `#!/bin/sh
+printf "pnpm %s\\n" "$1" >> "$REPRO_COMMANDS"
+if [ "$1" = build ] && [ ! -f "$REPRO_COMMANDS.failed" ]; then
+  touch "$REPRO_COMMANDS.failed"
+  exit 41
+fi
+if [ "$1" = build ]; then touch .ready-for-test; fi
+if [ "$1" = build ] && [ -n "$REPRO_REPOINT_HEAD" ]; then
+  git checkout -q --detach "$REPRO_REPOINT_HEAD"
+fi
+`, { mode: 0o700 });
+
+  function cache(head: string) {
+    rmSync(repo, { recursive: true, force: true });
+    mkdirSync(repo);
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "fetch", "-q", "--depth=1", "--no-tags", origin, head);
+    git(repo, "checkout", "-q", "--detach", head);
+  }
+
+  function run({ checkout = source, rebuild = false, repoint = "" } = {}) {
+    if (existsSync(commands)) rmSync(commands);
+    const result = spawnSync("bash", ["-s", "--", checkout, wanted, ...testArgs], {
+      cwd: volume,
+      encoding: "utf8",
+      input: script,
+      timeout: 20_000,
+      env: {
+        ...gitEnv,
+        HOME: volume,
+        PATH: [bin, dirname(process.execPath), process.env.PATH].join(delimiter),
+        REBUILD: rebuild ? "1" : "",
+        REPRO_COMMANDS: commands,
+        REPRO_REPOINT_HEAD: repoint,
+      },
+    });
+    assert.ifError(result.error);
+    const phases = existsSync(commands) ? readFileSync(commands, "utf8").trim().split("\n") : [];
+    return { ...result, phases };
+  }
+
+  return { root, repo, old, wanted, cache, run };
+}
+
+const buildPhases = ["npm config", "npm install", "pnpm install", "pnpm build"];
+const wantedTest = `test wanted ${JSON.stringify(["--jobs", "1", ...testArgs])}`;
+
+test("an interrupted first build leaves the volume looking ready on retry", t=>{
+  const f=fixture(t);
+  const first=f.run();
+  const second=f.run();
+  const forced=f.run({rebuild:true});
+  for (const [label,r] of [["initial",first],["retry",second],["forced",forced]] as const) t.diagnostic(JSON.stringify({label,status:r.status,phases:r.phases,stdout:r.stdout}));
+  assert.equal(first.status,41);
+  assert.deepEqual(first.phases,buildPhases);
+  assert.equal(second.status,42);
+  assert.deepEqual(second.phases,[]);
+  assert.match(second.stdout,/test HEAD/);
+  assert.equal(forced.status,0);
+  assert.deepEqual(forced.phases,[...buildPhases,wantedTest]);
+});

@@ -1,0 +1,23 @@
+from pathlib import Path
+import glob,tarfile,collections,json,csv,hashlib,re
+from hashlib import sha256
+from base64 import b64encode
+root=Path.cwd(); lock=(root/'pnpm-lock.yaml').read_text()
+with Path('<TMPDIR>/mwa-101-supply.tsv').open('w') as o:
+ w=csv.writer(o,delimiter='\t',lineterminator='\n');w.writerow(['受控包','包内成员','字节','SHA256','安装结果','公开入口或归档作用'])
+ for p in sorted(Path('vendor').glob('*/*.tgz')):
+  b=p.read_bytes();pv=json.loads(p.with_suffix('.tgz.provenance.json').read_text())
+  assert sha256(b).hexdigest()==pv['artifact']['sha256'] and 'sha512-'+b64encode(hashlib.sha512(b).digest()).decode()==pv['artifact']['integrity'] and pv['artifact']['integrity'] in lock
+  with tarfile.open(p,'r:gz') as t:
+   m=json.load(t.extractfile('package/package.json')); name=m['name'];inst=[k for k in Path('node_modules/.pnpm').glob('*/node_modules/'+name) if not k.is_symlink() and (k/'package.json').exists()];assert len(inst)==1,(name,inst)
+   entries={}; hist=collections.Counter()
+   for exp,groups in m['exports'].items():
+    for cond,rel in groups.items():entries[rel.removeprefix('./')]=exp+' '+cond
+   for node in t.getmembers():
+    assert node.isfile() and node.name.startswith('package/')
+    rel=node.name.removeprefix('package/');data=t.extractfile(node).read();identical=(inst[0]/rel).read_bytes()==data;assert identical,(name,rel)
+    role=entries.get(rel) or ('声明映射' if rel.endswith('.d.ts.map') else '源码映射' if rel.endswith('.map') else '配套类型' if rel.endswith('.d.ts') else '发行实现' if rel.endswith('.js') else '随包文档、清单或许可')
+    w.writerow([name,rel,len(data),sha256(data).hexdigest(),'逐字节相同',role]);hist[role.split()[0]]+=1
+   extras={str(k.relative_to(inst[0])) for k in inst[0].rglob('*') if k.is_file()}-{n.name.removeprefix('package/') for n in t if n.isfile()}
+   print(name,pv['source']['commit'],len(t.getmembers()),'份全数相同。公开导出',len(m['exports']),'个；安装根另有',len(extras),'份',sorted(extras)[:5])
+

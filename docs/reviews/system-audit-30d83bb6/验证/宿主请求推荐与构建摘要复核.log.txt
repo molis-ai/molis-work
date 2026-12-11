@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+vendor model: Host params give 400, archived SDK request-body builder prepares 1025 with explicit thinking; 400 without thinking; 2048 stays 2048. No network or inferred spend.
+partial recommendations: public judge omitted one candidate; initial scan and its saved report omitted the gap; repeat background scan reported judgment-unavailable
+open report: 63 subsequent background scans allow saved report; 64th in other projects makes original unsaveable before document owner is called
+incremental build: different JS bytes with same name/length and restored modification time yield identical distDigest; changing length changes it

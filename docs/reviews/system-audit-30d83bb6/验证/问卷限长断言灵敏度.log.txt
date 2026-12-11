@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+mounted text controls both carry maxlength=3; original assertions follow
+✔ B-F2 the shipped fill page and the workbench fields keep a long answer as typed, and the saved answer file carries it whole (75.327167ms)
+✔ B-F2 the shipped fill page and the workbench fields keep a long answer as typed, and the saved answer file carries it whole (73.718583ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2357.29475

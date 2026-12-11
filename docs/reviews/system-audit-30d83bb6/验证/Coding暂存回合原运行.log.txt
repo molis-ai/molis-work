@@ -1,0 +1,30 @@
+{"at":"2026-12-10T21:47:08.416Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"c3cd512f-a3e0-45aa-b34d-e66b947bf316","fields":{"owner":"workbench","key":"[omitted]"}}
+✖ S6 Coding writes the actual workspace through the installed SDK, Git stages only its approved revision, and Diff reads the same fixed bytes (2102.148625ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3692.340375
+
+✖ failing tests:
+
+test at tests/coding-git-diff-product.test.ts:1:568
+✖ S6 Coding writes the actual workspace through the installed SDK, Git stages only its approved revision, and Diff reads the same fixed bytes (2102.148625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  4 !== 3
+  
+      at TestContext.<anonymous> (<AUDIT_TREE>/tests/coding-git-diff-product.test.ts:50:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 4,
+    expected: 3,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

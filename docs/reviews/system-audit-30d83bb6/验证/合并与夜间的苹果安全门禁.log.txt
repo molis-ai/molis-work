@@ -1,0 +1,16 @@
+pull_request success 0
+pull_request skipped 0
+pull_request cancelled 1
+pull_request failure 1
+merge_group success 0
+merge_group skipped 0
+merge_group cancelled 1
+merge_group failure 1
+schedule success 0
+schedule skipped 1
+schedule cancelled 1
+schedule failure 1
+workflow_dispatch success 0
+workflow_dispatch skipped 1
+workflow_dispatch cancelled 1
+workflow_dispatch failure 1

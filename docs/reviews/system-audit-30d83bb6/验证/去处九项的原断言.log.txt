@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"source":"destinations","actualLimit":9}
+{"asked":["d0","d1","d2","d3","d4","d5","d6","d7","d8"]}
+✔ W1-05: at most eight destinations go to the judgment; the actions on the thing keep the rest of the budget (0.828375ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1634.819917

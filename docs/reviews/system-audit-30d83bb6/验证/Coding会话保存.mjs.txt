@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const load=file=>import(pathToFileURL(resolve(file)));
+const {CodingSessionStore,CODING_DATABASE,codingContentReplicationDefinition}=await load('plugins/native/coding/dist/index.js');
+const {sessionsRoutes}=await load('plugins/native/coding/dist/routes-sessions.js');
+const {memoryPluginDatabase}=await load('tests/fixtures/plugin-database.ts');
+const projectId='fixture-project',sid='fixture',at='2026-10-11T12:00:00Z',now=Object.assign(async()=>{},{assert_current(){}});
+async function setup(t){
+ const db=memoryPluginDatabase(CODING_DATABASE.schema,[projectId]);t.after(()=>db.close());
+ const sessions=new CodingSessionStore(db);
+ await sessions.create(now,{project_id:projectId,session_id:sid,title:'会话',runtime_id:'local',at});
+ const routeState={context:{},projectId,busy:new Set(),route:(name,handle)=>({name,handle})};
+ const update=sessionsRoutes(routeState).find(x=>x.name==='coding.update-session').handle;
+ return {db,sessions,patch:(body,before=now)=>update({params:{sessionId:sid},body},null,{sessions},before)};
+}
+test('different fields merged or lost by interleaved production PATCH',async t=>{
+ const {sessions,patch}=await setup(t);
+ await patch({draft:'old',question_drafts:{first:'初稿'}});
+ const hold=Promise.withResolvers(),entered=Promise.withResolvers();
+ const gate=Object.assign(async()=>{entered.resolve();await hold.promise},{assert_current(){}});
+ const pending=patch({draft:'任务 A',expected_input_revision:1},gate);await entered.promise;
+ const right=await patch({question_drafts:{first:'已填写 B'},expected_input_revision:1});
+ assert.equal(right.input_revision,2);hold.resolve();
+ const left=await pending;
+ const state=sessions.inputs.read(sid);
+ assert.equal(state.draft,'任务 A');assert.equal(state.question_drafts.first,'初稿');assert.equal(left.previous_inputs.question_drafts.first,'已填写 B');
+ assert.equal(await sessions.inputs.clearIfUnchanged(now,sid,1),false);
+ console.log(JSON.stringify({draft:state.draft,questionAfterBoth:state.question_drafts.first,previousReceipt:left.previous_inputs.question_drafts.first,revision:state.revision}));
+});
+test('one allowed local title blocks same-project portable section',async t=>{
+ const {db,patch,sessions}=await setup(t), definition=codingContentReplicationDefinition();
+ await sessions.create(now,{project_id:projectId,session_id:'other',title:'正常会话',runtime_id:'local',at});
+ const rows=()=>Object.fromEntries(definition.tables.map(x=>[x.name,db.all('SELECT '+x.columns.join(',')+' FROM '+x.name)]));
+ await patch({title:'甲'.repeat(1000)});definition.validate(definition.project(rows()));
+ await patch({title:'甲'.repeat(1001)});const input=definition.project(rows());assert.equal(input.coding_sessions.length,2);assert.throws(()=>definition.validate(input),{code:'coding.sync_invalid'});
+ console.log(JSON.stringify({localTitleLength:sessions.get(projectId,sid).title.length,sectionSessions:2,at1000:'valid',at1001:'coding.sync_invalid'}));
+});
+test('100001 ASCII task fails on saving ordinary draft with no external resource involved',async t=>{
+ const {patch,sessions}=await setup(t);
+ await patch({draft:'x'.repeat(100000)});
+ await assert.rejects(patch({draft:'x'.repeat(100001)}),{code:'coding.inputs_invalid'});
+ assert.equal(sessions.inputs.read(sid).draft.length,100000);
+ console.log(JSON.stringify({accepted:100000,rejected:100001,retained:100000}));
+});
+const {installTextForTest}=await load('packages/plugin-sdk/dist/ui.js');
+const {pagePack}=await load('tests/fixtures/page-text.ts');
+const {sessionTitleFor}=await load('plugins/native/coding/dist/session-title.js');
+const {codingSessionSubject}=await load('plugins/native/coding/dist/session-source.js');
+const {codingSavedHistoryPage}=await load('plugins/native/coding/dist/saved-history-view.js');
+const {buildExport}=await load('horizontal/agent-host/node_modules/@prologue/sdk/dist/index.js');
+const {readSavedAgentHistory,savedAgentHistoryView}=await load('horizontal/agent-host/dist/adapters/prologue-saved-history.js');
+test('an explicitly typed default-equivalent Chinese title displays translated in the English locale',async t=>{
+ const {sessions,patch}=await setup(t),restore=installTextForTest({locale:'en',packs:[pagePack('coding','en')]});t.after(restore);
+ const typed='新编码会话';await patch({title:typed});
+ const saved=sessions.get(projectId,sid),shown=sessionTitleFor(saved);
+ assert.equal(saved.title,typed);assert.equal(shown,'New coding session');
+ console.log(JSON.stringify({typed,saved:saved.title,shown}));
+});
+test('a restorable session has a readable saved round but its Coding reference page has no round',async t=>{
+ const {sessions,db}=await setup(t);t.after(installTextForTest({locale:'en',packs:[pagePack('coding','en')]}));
+ const task='定位分页错位',reply='已修正末页序号',source='source-session';
+ const archive=JSON.stringify(buildExport({sessionId:source,runs:[{runId:'run-one',events:[{type:'prompt',role:'user',text:task,atMs:0},{type:'text-delta',text:reply},{type:'completed'}]}]}));
+ assert.equal(readSavedAgentHistory(archive).sessionId,source);
+ await db.transaction(now,tx=>tx.run('INSERT INTO coding_saved_history VALUES(?,?,?)',[sid,source,archive]));
+ const definition=codingContentReplicationDefinition(readSavedAgentHistory);
+ const rows=Object.fromEntries(definition.tables.map(x=>[x.name,db.all('SELECT '+x.columns.join(',')+' FROM '+x.name)]));definition.validate(definition.project(rows));
+ const execution={sessions,savedHistoryView:savedAgentHistoryView};const page=codingSavedHistoryPage(execution,projectId,sid);
+ assert.equal(page.runs.length,1);assert.ok(page.runs[0].messages.some(x=>x.text===task));assert.ok(page.runs[0].messages.some(x=>x.text===reply));
+ const subject=await codingSessionSubject({projectId,context:{}},{params:{sessionId:sid},query:{}},execution,now,'audit');
+ assert.equal(subject.content,'状态：idle');assert.equal(subject.next_cursor,null);assert.equal(subject.truncated,false);
+ console.log(JSON.stringify({savedMessages:page.runs[0].messages.filter(x=>['user','assistant'].includes(x.role)),subject:subject.content,next:subject.next_cursor,truncated:subject.truncated}));
+});
+test('New in the browser chooses a previously restored session with a saved run',async t=>{
+ const {create}=await load('plugins/native/coding/src/browser/main/select.ts');
+ const {sessions,db,patch}=await setup(t);t.after(installTextForTest({locale:'en',packs:[pagePack('coding','en')]}));
+ await patch({title:'新编码会话'});
+ const archive=JSON.stringify(buildExport({sessionId:'previous-device',runs:[{runId:'last-run',events:[{type:'prompt',role:'user',text:'以前设备的一轮',atMs:0},{type:'text-delta',text:'已有结论'},{type:'completed'}]}]}));
+ assert.equal(readSavedAgentHistory(archive).sessionId,'previous-device');
+ await db.transaction(now,tx=>tx.run('INSERT INTO coding_saved_history VALUES(?,?,?)',[sid,'previous-device',archive]));
+ const history=codingSavedHistoryPage({sessions,savedHistoryView:savedAgentHistoryView},projectId,sid);
+ const existing=sessions.get(projectId,sid),requested=[],opened=[],observed=new Error('openItem observed');
+ const original=globalThis.molisWorkRequest;t.after(()=>{if(original===undefined)delete globalThis.molisWorkRequest;else globalThis.molisWorkRequest=original;});
+ globalThis.molisWorkRequest=async(path,options)=>{requested.push([options.method,path]);if(options.method==='GET')return {runs:[],saved_history:history,draft:'',question_drafts:{},materials:[],character:null};throw new Error('unexpected '+options.method);};
+ await assert.rejects(create({s:{state:{sessions:[existing]}},lifetime:{visible:true},refs:{draft:{local:()=>undefined}},host:{pluginRoute:path=>path,openItem:(surface,id)=>{opened.push({surface,id});throw observed;}}}),error=>error===observed);
+ assert.deepEqual(requested,[['GET','/sessions/'+sid+'?window=1']]);assert.equal(history.total,1);assert.deepEqual(opened,[{surface:'coding',id:sid}]);
+ console.log(JSON.stringify({requests:requested,opened,savedHistoryTotal:history.total}));
+});
+test('persisted goal display name remains stale when the renamed goal is now on the second live page',async t=>{
+ const {codingGoalTitles}=await load('plugins/native/coding/dist/goal-titles.js');
+ const storage=new Map(),calls=[],goal='linked-goal';let renamed=false;
+ const first=Array.from({length:100},(_,i)=>({goal_id:'newer-'+i,title:'其他目标 '+i}));
+ const context={services:{storage,actions:{invoke:async(action,input)=>{
+  calls.push([action.capability_id,input.after_cursor??null]);
+  if(action.capability_id==='goals.contract.read')return {goal:{goal_id:goal,title:renamed?'新名称':'原名称'}};
+  if(!renamed)return {goals:[{goal_id:goal,title:'原名称'}],next_cursor:null};
+  return input.after_cursor?{goals:[{goal_id:goal,title:'新名称'}],next_cursor:null}:{goals:first,next_cursor:'second'};
+ }}}};
+ const source=codingGoalTitles(context);await source.read([goal],now,true);assert.equal(source.known(goal),'原名称');
+ renamed=true;calls.length=0;const restarted=codingGoalTitles(context);await restarted.read([goal],now,true);await restarted.read([goal],now,true);
+ assert.equal(restarted.known(goal),'原名称');assert.deepEqual(calls,[['goals.list',null],['goals.list',null]]);
+ console.log(JSON.stringify({authoritative:'新名称',codingLabel:restarted.known(goal),refreshes:calls}));
+});
+test('draft and next-mode autosave leaves new text committed even though the change request reports conflict',async t=>{
+ const {patch,sessions}=await setup(t);await patch({draft:'上次已存'});
+ const entered=Promise.withResolvers(),finish=Promise.withResolvers();let visits=0;
+ const gate=Object.assign(async()=>{if(++visits===1){entered.resolve();await finish.promise}},{assert_current(){}});
+ const pending=patch({draft:'新写的一段',configuration:{intent:'review',provider_id:'fixture',model_id:'fixture',workspace_id:'work'}},gate);
+ await entered.promise;await sessions.rename(now,projectId,sid,'另一窗改了名字','2026-10-11T12:00:01Z');finish.resolve();
+ await assert.rejects(pending,{code:'coding.session_busy'});
+ const retained=sessions.inputs.read(sid);assert.equal(retained.draft,'新写的一段');assert.equal(retained.revision,2);assert.equal(sessions.configuration(sid),null);
+ console.log(JSON.stringify({requestResult:'coding.session_busy',committedDraft:retained.draft,committedRevision:retained.revision,configuration:sessions.configuration(sid)}));
+});

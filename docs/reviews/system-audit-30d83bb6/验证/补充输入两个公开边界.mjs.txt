@@ -1,0 +1,20 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { Readable } from 'node:stream';
+const imp = p => import(pathToFileURL(resolve(p)));
+const { agentInputActions } = await imp('packages/contracts/dist/services/agent-inputs.js');
+const { assertActionInput } = await imp('packages/kernel/dist/action-schema.js');
+const { answerPluginRoute } = await imp('apps/local-host/dist/plugin-route-operations.js');
+for (const [unit, size] of [['a',100000],['a',100001],['📖',50000],['📖',50001]]) {
+  const text = unit.repeat(size), action = {runtime_id:'r',session_id:'s',run_id:'u',text};
+  let publicResult;
+  try { publicResult=assertActionInput(agentInputActions.send.action.input_schema, action).text === text ? 'exact' : 'changed'; }
+  catch(e) { publicResult=e.code; }
+  const body=JSON.stringify({original_input:{use:'supplement',input_id:'send.1',text}});
+  const request=Object.assign(Readable.from([Buffer.from(body)]),{method:'POST',headers:{'content-type':'application/json'}});
+  const observed={}; let dispatched=0;
+  const target={ install_id:'i',router:{match:()=>({plugin_id:'p'}),dispatch:async()=>{dispatched++;return {status:200,body:{accepted:true}}}},holds:()=>true,words:()=>null};
+  const res={writeHead(status){observed.status=status},end(value){observed.code=JSON.parse(value).code}};
+  await answerPluginRoute(target,'p',request,res,new URL('http://localhost/supplement'),'person',{}, {execution:{}});
+  console.log(JSON.stringify({codePoints:size,utf16Units:text.length,bodyBytes:Buffer.byteLength(body),publicResult,routeStatus:observed.status,routeCode:observed.code,dispatched}));
+}

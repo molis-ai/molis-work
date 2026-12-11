@@ -1,0 +1,10 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+before round {"conversation":0,"project":0}
+live ordinary round, no conversation cell {"conversation":0,"project":1}
+probe {"request":"src/label.ts","parsed":["src/label.ts"],"alreadyRecorded":true,"overlaps":[["src/label.ts"]],"structured":[["src/label.ts"]]}
+probe {"request":"src/周报.ts","parsed":[],"alreadyRecorded":true,"overlaps":[],"structured":[["src/周报.ts"]]}
+probe {"request":"src/日本語.ts","parsed":[],"alreadyRecorded":true,"overlaps":[],"structured":[["src/日本語.ts"]]}
+probe {"request":"src/index.zig","parsed":[],"alreadyRecorded":true,"overlaps":[],"structured":[["src/index.zig"]]}
+probe {"request":"src/Dockerfile","parsed":[],"alreadyRecorded":true,"overlaps":[],"structured":[["src/Dockerfile"]]}
+round ended, no unfinished conversation cell {"conversation":0,"project":0}
+idle round with an unfinished conversation cell {"conversation":1,"project":1}

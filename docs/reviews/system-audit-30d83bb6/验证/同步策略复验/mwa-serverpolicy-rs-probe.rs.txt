@@ -1,0 +1,20 @@
+mod error {include!(concat!(env!("MOLIS_AUDIT_SOURCE"), "/server/src/error.rs"));}
+mod validation {include!(concat!(env!("MOLIS_AUDIT_SOURCE"), "/server/src/validation.rs"));}
+mod policy {include!(concat!(env!("MOLIS_AUDIT_SOURCE"), "/server/src/sync/policy.rs"));}
+use serde_json::{Value,json};
+fn verdict(items:Vec<Value>) -> String {
+ match policy::PolicyUpdate::parse(json!({"spaceId":"demo","revision":0,"selections":items}),"demo") {
+ Ok(v)=>format!("ok {}",v.namespaces.len()),
+ Err(e)=>format!("{} {}",e.0,e.1)
+ }
+}
+fn main(){
+ for n in [1000,1001] {
+ let v=verdict((0..n).map(|i|json!({"plugin_uuid":"9fcbe671-8274-4c84-950b-f0af4b7897ba","collection_id":format!("books-{i}")})).collect());
+ println!("collections={n}: {v}");assert_eq!(v,if n==1000{"ok 1000"}else{"400 POLICY_LIMIT"});
+ }
+ for n in [166,167] {
+ let v=verdict(vec![json!({"plugin_uuid":"9fcbe671-8274-4c84-950b-f0af4b7897ba","collection_id":"書".repeat(n)})]);
+ println!("cjk={n}: {v}");assert_eq!(v,if n==166{"ok 1"}else{"400 INVALID_FIELD"});
+ }
+}

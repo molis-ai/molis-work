@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,realpathSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import vm from 'node:vm';
+const w='<AUDIT_TREE>';
+assert.equal(execFileSync('git',['-C',w,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const dir=mkdtempSync('<TMPDIR>/mwa-workbenchwords-handoff-');
+const home=dir+'/scratch',folder=dir+'/project',host=w+'/apps/local-host/dist/';
+mkdirSync(home); mkdirSync(folder); process.env.MOLIS_WORK_HOME=home;
+await import(host+'home-stores.js');
+const {withContextJourneys}=await import(host+'context-onboarding-store.js');
+const {handToTaker}=await import(host+'context-onboarding-adopt.js');
+const {CONTEXT_ONBOARDING_TAKE_PART:ui}=await import(w+'/apps/workbench/dist/scripts/context-onboarding-take.js');
+const j=withContextJourneys(home,s=>s.create(randomUUID(),randomUUID()));
+const pluginId=randomUUID(),workspaceId=randomUUID(), amounts=[];
+j.adoption={title:'临时项目',take:{code_root:folder,plugin_id:pluginId}};
+const handed=Array.from({length:31},(_,i)=>({title:'材料 '+i,version:{artifact_id:randomUUID(),version:1}}));
+const ports={
+ takers:()=>[{plugin_id:pluginId,take:{capability_id:'test.intake'}}],
+ withCatalog:async(_o,callback)=>callback({projectDirectories:()=>({directories:[{default:true,workspace_id:workspaceId,canonical_path:realpathSync(folder)}]})}),
+ take:async()=>({invoke:async(_action,p)=>{assert.equal(p.materials.at(-1).title,'材料 30');amounts.push(p.materials.length);return {open:null};}}),
+};
+await handToTaker(home,j,handed,ports);
+const saved=withContextJourneys(home,s=>s.get(j.id));
+assert.deepEqual(saved.take_result,{open:null,materials:31,of:31});
+await handToTaker(home,saved,handed,ports);
+assert.deepEqual(amounts,[31]);
+const verdict=vm.runInNewContext(ui+'\ntakeHeld()',{journey:saved});
+assert.equal(verdict,false);
+console.log(JSON.stringify({count:31,accepted:amounts,persisted:saved.take_result,showPartialScreen:verdict,retryCalledAgain:amounts.length>1}));

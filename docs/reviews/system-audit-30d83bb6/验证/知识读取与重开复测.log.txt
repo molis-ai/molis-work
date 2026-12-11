@@ -1,0 +1,18 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+KN_LIFE {"pendingState":"pending","aborted":true,"after":"pending","lateTitleStored":false,"reopened":"pending","afterKick":"新整理","day":"2026-11-13"}
+✔ 后台整理关闭后保留待整理项，重新打开后才接受新结果 (10.800583ms)
+KN_READ {"parts":[{"text":"甲\ud83d","wellFormed":false,"start":0,"end":2,"remaining":2},{"text":"\ude42乙","wellFormed":false,"start":2,"end":4,"remaining":0}],"joined":"甲🙂乙","receiptChars":[2,2]}
+KN_OUTLINE [["实际目录",1],["代码块里的示例",4]]
+KN_GLOB {"direct":["README.md"],"late":{"paths":[],"more":false,"unread":[]},"early":["README.md"]}
+KN_LOCATE {"shown":["h1"],"returned":["h2"],"omitted":1}
+✔ 知识原文分页和 Markdown 代码示例 (34.412375ms)
+✔ 目录枚举列出已明确点名的第 33 种文件 (0.633208ms)
+✔ 选节只推断它收到的章节 (0.291833ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 225.240625

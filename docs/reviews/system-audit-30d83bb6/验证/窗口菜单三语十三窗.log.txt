@@ -1,0 +1,47 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[{"title":"Window","reads":1,"contains":12,"extra":false},{"title":"窗口","reads":1,"contains":12,"extra":false},{"title":"ウインドウ","reads":0,"contains":0,"extra":false}]
+✖ 相同的普通窗口在三种界面语言下给出的候选完整且排除无关菜单项 (1.507458ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 96.220375
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-window72.mts:1:322
+✖ 相同的普通窗口在三种界面语言下给出的候选完整且排除无关菜单项 (1.507458ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      [
+  +     12,
+  -     13,
+        false
+      ],
+      [
+  +     12,
+  -     13,
+        false
+      ],
+      [
+  +     0,
+  -     13,
+        false
+      ]
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-window72.mts:11:43)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ 12, false ], [ 12, false ], [ 0, false ] ],
+    expected: [ [ 13, false ], [ 13, false ], [ 13, false ] ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

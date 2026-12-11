@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {hostReferenceKinds,QUESTION_CARD_TYPES} from '<AUDIT_TREE>/apps/local-host/dist/agent-question-surfaces.js';
+import {roundReferenceKinds} from '<AUDIT_TREE>/horizontal/agent-host/dist/adapters/prologue-reference-kinds.js';
+import {typedAskUserParameters,askUserParametersForKinds} from '<AUDIT_TREE>/horizontal/agent-host/node_modules/@prologue/sdk/dist/tool/core/system-ask-user.js';
+const owner={actor_id:'person',project_id:'empty-project'}, base=typedAskUserParameters(QUESTION_CARD_TYPES,hostReferenceKinds());
+const read=schema=>schema.properties.questions.items.properties.refKinds.items.enum;
+for(const mode of ['empty','unavailable','single']){
+const candidates=async()=>{if(mode==='unavailable')throw Error('fixture unavailable');return mode==='single'?[{plugin_id:'external',installation:'external:1',kind:'external_book',title:'Book'}]:[];};
+const run=await roundReferenceKinds({referenceKindsFor:candidates,questionTypes:QUESTION_CARD_TYPES},owner);
+const effective=run===undefined?base:askUserParametersForKinds(base,run);
+const values=read(effective);console.log(JSON.stringify({mode,override:run??null,registeredKinds:read(base).length,effectiveKinds:values.length,firstThree:values.slice(0,3)}));
+if(mode==='single')assert.deepEqual(values,['external_book']);else{assert.equal(run,undefined);assert.ok(values.length>0);}
+}

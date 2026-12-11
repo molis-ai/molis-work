@@ -1,0 +1,11 @@
+import {ocrText} from '<AUDIT_TREE>/apps/local-host/dist/computer/computer-ocr.js';
+import {runWithLocale} from '<AUDIT_TREE>/apps/local-host/dist/web-locale.js';
+import assert from 'node:assert/strict';
+const rows=Array.from({length:81},(_,i)=>({text:i===1?'あ'.repeat(199)+'🙂続':('行'+String(i+1).padStart(3,'0')),x:0,y:i*12,width:20,height:10}));
+const stub={call:async()=>({lines:rows})};
+const result=await runWithLocale('ja',()=>ocrText(stub,42,[0,0,1000,1000],true));
+const lone=[...result].filter(ch=>ch.length===1&&ch.charCodeAt(0)>=0xd800&&ch.charCodeAt(0)<=0xdfff);
+const summary={inputRows:rows.length,renderedRows:result.split('\n').filter(x=>x.startsWith('- ')).length,hasFinal:result.includes('行081'),unpairedSurrogate:lone.map(ch=>ch.charCodeAt(0).toString(16)),unchangedOnRepeatedCall:result===await runWithLocale('ja',()=>ocrText(stub,42,[0,0,1000,1000],true)),reportsCut:/截断|省略|truncat/u.test(result),hasChineseIntro:result.includes('屏幕文字')};
+console.log(JSON.stringify(summary));
+assert.equal(summary.renderedRows,80);assert.equal(summary.hasFinal,false);assert.equal(lone.length,1);assert.equal(summary.reportsCut,false);
+

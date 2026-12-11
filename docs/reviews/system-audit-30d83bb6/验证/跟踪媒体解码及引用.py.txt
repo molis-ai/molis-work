@@ -1,0 +1,57 @@
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageOps
+from collections import defaultdict,Counter
+import csv,re,subprocess,sys,hashlib,io,struct
+w=Path.cwd()
+out=Path('<TMPDIR>/mwa-media62');out.mkdir(exist_ok=True)
+ledger=Path(sys.argv[1])
+with ledger.open() as f:
+    rows=[r for r in csv.DictReader(f,delimiter='\t') if r['阅读状态'] in ('仅检索','待读') and Path(r['Git 路径']).suffix.lower() in ('.png','.jpeg','.jpg','.ttf')]
+names = {Path(r['Git 路径']).name for r in rows}
+pattern=re.compile('|'.join(re.escape(x) for x in sorted(names,key=len,reverse=True)))
+refs=defaultdict(list)
+files=subprocess.check_output(['git','ls-tree','-r','-z','--name-only','HEAD']).decode().split('\0')
+for file in files:
+    if not file or not (w/file).is_file() or (w/file).is_symlink(): continue
+    ext=Path(file).suffix.lower()
+    if ext in ('.woff','.woff2','.ttf','.jpeg','.jpg','.png','.webp','.gif','.pdf','.tgz','.icns','.zip','.mp4'):continue
+    data=(w/file).read_bytes()
+    if b'\0' in data: continue
+    s=data.decode('utf-8',errors='replace')
+    if not pattern.search(s):continue
+    for i,l in enumerate(s.splitlines(),1):
+        for name in set(pattern.findall(l)):
+            refs[name].append(file+':'+str(i))
+sheets=[];records=[];grouped=defaultdict(list)
+for row in rows:
+    p=row['Git 路径'];b=(w/p).read_bytes();sha=hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
+    assert sha==row['Git blob SHA']
+    if p.endswith('.ttf'):
+        f=io.BytesIO(b);f.seek(4);n=struct.unpack('>H',f.read(2))[0];f.seek(12)
+        tables={}
+        for _ in range(n):
+            name,ch,start,count=struct.unpack('>4sIII',f.read(16));assert start+count<=len(b);tables[name.decode('ascii')]=(start,count)
+        i,n=tables['name'];off=i+struct.unpack_from('>H',b,i+4)[0]; nameset=set()
+        for k in range(struct.unpack_from('>H',b,i+2)[0]):
+            platform,encoding,language,ident,size,idx=struct.unpack_from('>6H',b,i+6+12*k)
+            if ident in (1,2,6,13,14) and platform in (0,3):
+                nameset.add(b[off+idx:off+idx+size].decode('utf-16-be',errors='replace'))
+        detail=','.join(sorted(tables))+'; '+ ' | '.join(sorted(nameset));records.append((0,p,sha,'字体','',detail,refs[Path(p).name]));continue
+    with Image.open(io.BytesIO(b)) as image:
+        image.load();detail=image.format
+        items=grouped[str(Path(p).parent)];num=sum(len(g) for g in grouped.values())+1;items.append((num,p,image.size))
+        records.append((num,p,sha,detail,str(image.width)+'x'+str(image.height),'',refs[Path(p).name]))
+for group,items in grouped.items():
+    for start in range(0,len(items),8):
+        chunk=items[start:start+8]; sheet=Image.new('RGB',(1420,((len(chunk)+1)//2)*260),'#e9e9e9');d=ImageDraw.Draw(sheet)
+        for j,(n,p,sz) in enumerate(chunk):
+            with Image.open(w/p) as im: im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail((690,232))
+            x=(j%2)*710;y=(j//2)*260
+            sheet.paste(im,(x+(710-im.width)//2,y));d.text((x+5,y+235),str(n)+'  '+Path(p).name+'  '+str(sz),fill='black')
+        name=str(chunk[0][0]).zfill(3)+'-'+str(chunk[-1][0]).zfill(3)+'.jpg';sheet.save(out/name,quality=88);sheets.append(name)
+with Path('<TMPDIR>/mwa-media62.tsv').open('w') as f:
+    print('编号','Git 路径','blob','格式','像素','字体目录与命名','包含同文件名的跟踪文本位置（含同名及历史提及，非全部为装载）',sep='\t',file=f)
+    for n,p,sha,fmt,sz,detail,refs in records: print(n,p,sha,fmt,sz,detail,' | '.join(refs),sep='\t',file=f)
+print(sheets)
+print('合计',len(records),'项',len(sheets),'张联络表')
+

@@ -1,0 +1,18 @@
+"""Compare the active acceptance entries against independently recorded D-45 and SRV actions."""
+from pathlib import Path
+import json,subprocess,tempfile,os
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+assert '团队记忆发布者随时收回' in Path('specs/slimming-and-unified-permissions/spec.md').read_text().splitlines()[374]
+p=Path('specs/post-anticorruption-roadmap/reference/batches')
+for fn,line in [('srv-1.md',30),('srv-7.md',27)]:
+ text=(p/fn).read_text().splitlines()[line-1]
+ assert '发布者随时收回' in text and '停止团队检索' in text
+with tempfile.TemporaryDirectory(dir='/private/tmp') as tmp:
+ h=Path(tmp)/'home';h.mkdir();m=Path(tmp)/'molis';m.mkdir()
+ node='<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node'
+ d=json.loads(subprocess.check_output([node,'scripts/check-spec-coverage.mjs','--json'],env={**os.environ,'HOME':str(h),'MOLIS_WORK_HOME':str(m)}))
+ s=next(s for s in d['specs'] if s['file']=='specs/team-memory/spec.md')
+ for id,phrase in [('TMEM-01','不能撤回告知'),('TMEM-04','无成员撤回承诺'),('TMEM-08','发布后不可撤回')]:
+  c=next(c for c in s['criteria'] if c['id']==id)
+  assert not c['retired'] and phrase in c['text']
+  print(c['id'],c['line'],'manual',c['manual'],'retired',c['retired'],phrase)

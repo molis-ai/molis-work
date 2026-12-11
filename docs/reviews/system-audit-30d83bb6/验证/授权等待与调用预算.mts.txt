@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { answer } from "<AUDIT_TREE>/apps/local-host/src/connectors/oauth.ts";
+
+const original=AbortSignal.timeout;
+const budgets={values:[] as number[],sources:[] as AbortController[]};
+AbortSignal.timeout=(ms:number)=>{ const source=new AbortController();budgets.values.push(ms);budgets.sources.push(source);return source.signal; };
+try {
+ const cases=[{name:"above",after:25001},{name:"below",after:24999}];
+ for(const entry of cases){
+  budgets.values.length=0;budgets.sources.length=0;
+  const caller=new AbortController();
+  let attempted=0;
+  const fetchFixture=async (_url:unknown,init?:RequestInit)=>{
+    attempted++;
+    assert.equal(init?.redirect,"error");
+    for(const [index,limit] of budgets.values.entries()) if(entry.after>=limit)budgets.sources[index].abort(new DOMException("Scheduled deadline","TimeoutError"));
+    init?.signal?.throwIfAborted();
+    return Response.json({status:"ready"});
+  };
+  const actual=await answer(fetchFixture as typeof fetch,"https://fixture.invalid/identity",{method:"GET",signal:caller.signal}).then(r=>r.body,err=>err.name);
+  assert.equal(attempted,1);
+  assert.deepEqual(actual,entry.name==="above"?"TimeoutError":{status:"ready"});
+  assert.equal(caller.signal.aborted,false);
+  console.log(JSON.stringify({simulatedResponseAtMs:entry.after,requestedTimers:budgets.values,callerCancelled:caller.signal.aborted,result:actual}));
+ }
+} finally {AbortSignal.timeout=original;}

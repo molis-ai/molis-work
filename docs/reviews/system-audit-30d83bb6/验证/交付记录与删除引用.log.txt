@@ -1,0 +1,15 @@
+已删指南仍见于执行卡 {"111.md": [15, 26, 60], "114.md": [76], "115.md": [133], "116.md": [134], "117.md": [42], "118.md": [41], "119.md": [47], "120.md": [45], "121.md": [40], "122.md": [37], "123.md": [37], "124.md": [37], "125.md": [45], "126.md": [39], "127.md": [57], "128.md": [55]}
+当前阻断Grit ['no-window-dialog.grit', 'no-compat-name.grit', 'no-hardcoded-locale-format.grit']
+HANDOFF:13 | P2 checks | Done | Commit 3fa025c23a (Decision 89: `lint:ci`, `pnpm t1`) + zero-baseline structural/GritQL/test checks (`prologue-sdk-outside-agent-host`, `kernel-contextual`, `no-hardcoded-locale-format`, `plugin
+HANDOFF:15 | Blinded Codex ablation (27 runs) | Done | Primary `gpt-6.2-sol (high)` × `{T1, T2}` × `{A, B, C}` × 3 reps (18 runs, blinded judge `gpt-6.2-astra xhigh`) + Frontier `gpt-6.2-astra (high)` × `{T2}` × `{A, B, C}` × 
+HANDOFF:16 | P3 trimming + failure-mode hardening | Done | Split cleanly into `lane/agent-text-audit-gates` (PR 1: gates/tests) and `lane/agent-text-audit-prune` (PR 2: text prune): shrunk `AGENTS.md` (-85%), trimmed `DESIGN.m
+HANDOFF:23 - **Frontier arm (`gpt-6.2-astra high`, T2, n = 3/condition):** A = `91.0` (3.72M in-tokens, 626s) · B = `86.0` raw / `89.5` probe-adjusted · C = `89.0` (2.70M, 584s).
+HANDOFF:31 - `pnpm lint:ci` blocks CI. It runs two absolute Grit rules, `no-window-dialog` and `no-compat-name`, configured in `tooling/gates/lint/ci/biome.jsonc`. The rest of Biome stays a reminder.
+HANDOFF:46 6. Scale: the full plan, 26 tasks × 4 variants × 2 reps, plus leave-one-out — about 416 runs.
+HANDOFF:87 **Paused state:** the variant-A baseline on sol (52 runs) was stopped by the user's request after its first run started. The partial run was deleted, so no sol results exist yet.
+HANDOFF:91 1. **Resume the variant-A baseline.** Run it from two different directories, one lane per directory.
+HANDOFF:100 2. **P3 trimming.** Write the slim AGENTS.md (about 3 KB) and the slim Skills in docs PRs.
+HANDOFF:112    Then run P4b plus leave-one-out, one AGENTS.md section removed per run.
+OPT:5 **交付状态** Phase 0～3（`PCSYNC-OPT-01`～`19`）全部工程改造与仓库本地门禁均已通过验证；Phase 4（`PCSYNC-OPT-20`～`22`）真实云端与双机人工验收待批准后执行。本记录的核验数据来自合入最新 main 前的同步分支。PR #2179 的合并提交需要重新验证。
+OPT:53 | `PCSYNC-OPT-15` | 本地到个人多选整项目复制 | 未完成 | 当前只交付项目结构复制，保留预览、暂存与幂等。文档、成果附件和其他插件内容的复制，以及真实内容端到端验收，见 [后续事项 #2184](https://github.com/molis-ai/molis-work/issues/2184)。 |
+OPT:54 | `PCSYNC-OPT-16` | 项目云端级联过期与本机最终清理 | 部分（云端级联通过；本机最终清理没有生产调用方，见 [BL-mr21-personal-purge-finalize](../backlog/BL-mr21-personal-purge-finalize.md)，2026-11-21 三天复核） | 云端项目过 30 天清理后级联释放全部子集合正文与无共享 R2 附件（计费归零）并保留防复活墓碑；本机

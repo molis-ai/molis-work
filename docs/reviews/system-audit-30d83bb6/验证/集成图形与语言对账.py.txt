@@ -1,0 +1,44 @@
+# coding: utf-8
+from pathlib import Path
+import json, sys, hashlib, re, collections, subprocess, xml.etree.ElementTree as ET
+w=Path.cwd()
+sha='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==sha
+n,tsv=sys.argv[1:]
+r=Path('plugins/official-integrations/catalog')
+dist=Path('apps/local-host/dist/builtin-plugins/integrations')
+marks=json.loads(subprocess.check_output([n,'-e',"process.stdout.write(JSON.stringify(require('./apps/local-host/dist/builtin-plugins/integrations/host-drivers.cjs').drivers[0].marks))"],text=True))
+m={row['plugin_uuid']:row for row in json.loads((dist/'manifests.json').read_text())}
+rows=[]; tagged=set();attributes=set(); drifts=[]; inks=[];localforms=collections.Counter()
+def row(p,state,detail):
+ rows.append(f'{p}\t{state}\t{detail}')
+for p in sorted((r/'assets/marks').glob('*.svg')):
+ s=p.read_bytes().decode();root=ET.fromstring(s)
+ nodes=list(root.iter()); tags={node.tag.split('}')[-1] for node in nodes}; tagged.update(tags)
+ refs=[]
+ for el in nodes:
+  for k,v in el.attrib.items():
+   a=k.split('}')[-1]; attributes.add(a)
+   if a in ('href','src') or 'url(' in v: refs.append((a,v))
+  if el.tag.endswith('style') and el.text: inks.extend(re.findall(r'url\(([^)]*)\)',el.text))
+ source=marks.get(p.stem,'');equal=(s==source);strip=s.rstrip('\r\n')==source.rstrip('\r\n')
+ if not strip:drifts.append(p.stem)
+ for a,v in refs:
+  assert (a not in ('href','src') or v.startswith('#')) and all(x.startswith('#') for x in re.findall(r'url\(([^)]*)\)',v)),p
+ localforms[(equal,strip)]+=1
+ row(p,'已通读',f'纯图形。逐节点解析 {len(nodes)} 个 XML 元素，图形组成 {",".join(sorted(tags))}。与同 SHA 的宿主内嵌资源'+('逐字一致' if equal else '仅文件末换行不同' if strip else '有差异，待判定')+'。实际由工作台显示为单独 img。')
+assert all(x.startswith('#') for x in inks)
+print('图形',len(localforms) and sum(localforms.values()),'宿主键',len(marks),'比较(严格相同,去文件末换行相同)',localforms,'差异',drifts,'别名lark',marks.get('lark')==marks.get('feishu'))
+print('所有元素',sorted(tagged),'属性',sorted(attributes),'CSS URL',inks)
+h=collections.Counter(); mismatches=[]
+for p in sorted(r.glob('providers/*/locales/*.json')):
+ raw=p.read_bytes().decode(); pack=json.loads(raw); target=m[pack['owner']]['locales']['locales/'+p.name]; exact=target==raw
+ h[p.stem]+=len(pack['messages'])
+ if not exact:mismatches.append(str(p))
+ row(p,'仅检索',f'{p.parent.parent.name}/{p.stem}，{len(pack["messages"])} 个文案键；按语言包 owner 精确匹配随附 manifest。文档源与装配字符串'+('逐字相同' if exact else '存在差异')+'；独有翻译及使用语境仍待逐条阅读。')
+print('发行清单',len(m),'语言包',len(rows)-sum(localforms.values()),'各语言文案数',dict(h),'字节差异',mismatches)
+assert not mismatches
+for p,note in {'assets/marks/README.md':'逐项核对声明的资产目录、两份独立 mark、Lark 共用以及来源登记；未作品牌授权或实际屏幕审美结论。','src/marks.ts':'38 个静态图形字符串的完整值已与本地 XML 和运行时产物比较；SDK 由独立 img 加载。','src/services/github/mark.ts':'唯一导出 GitHub 图形字符串；与文件及宿主实际驱动值核对。','src/services/gmail/mark.ts':'唯一导出 Gmail 图形字符串；与文件及宿主实际驱动值核对。','src/provider-locale.ts':'通过 import.meta.url 读取每个服务声明的相对语言包，文件不存在返回 null；构建由内嵌插件替换读取。','src/provider-words.ts':'先取已安装的文字，退到服务声明语言、默认语言再到键；按匹配后语言缓存 reader。','src/fallback-text-source.ts':'按文件相对位置读取目录级文案；缺失返回 null，构建端内嵌源。','src/fallback-text.ts':'目录级 UUID、三语声明、动态读取和缓存；缺少读者或消息回键，调用者可指定 locale。'}.items():row(r/p,'已通读',note)
+row('apps/workbench/src/connector-marks.ts','已通读','Host 安装整张映射替换前一个目录；只读自身键，未注册返回 undefined。')
+Path(tsv).write_text('\n'.join(rows)+'\n')
+

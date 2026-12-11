@@ -1,0 +1,16 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ HOME-L1 a saved layout is in effect at once; undo goes back one step and again comes forward; 恢复默认 is the default and can be undone once (18.258334ms)
+✔ HOME-L2 a layout is checked for its shape only: a block named twice or a count below one is not a layout; any number of blocks is (12.927667ms)
+✔ HOME-L3 the sync of one person's devices reads only that person's row and replaces only that row (12.383458ms)
+✔ HOME-CUT1B row_overrides fold per-item home corrections into home_layouts with undo, reset & per-actor sync (12.39025ms)
+✔ SCS-02 SCS-05 SCS-10 corrections, the form ladder and hard mount limits apply before output (3.027541ms)
+✔ Surfaces correction succeeds without or with stale expected_revision and positionCorrection allows omitting expected_revision (10.294291ms)
+✔ SCS-09 shared home batches split at 50 subjects or the union of 32 rule fields (5.626959ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5348.179708

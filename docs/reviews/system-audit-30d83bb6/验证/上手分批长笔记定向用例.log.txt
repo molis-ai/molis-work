@@ -1,0 +1,10 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ large materials keep their ending and resume completed model batches after failure; long batch notes are kept and a round that does not shrink lets go only the notes that did not shrink their batch (113-6 §5.4) (158.896ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1782.588458

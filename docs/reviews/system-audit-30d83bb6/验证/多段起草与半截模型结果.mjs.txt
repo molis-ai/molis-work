@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+const local = name => import(pathToFileURL(resolve(name)));
+const {createChosen}=await local('apps/local-host/dist/contextual/contextual-create.js');
+const {draftRequest}=await local('apps/local-host/dist/contextual/contextual-draft.js');
+const {contextualCandidates}=await local('packages/kernel/dist/contextual.js');
+const provider={provider_id:'88888888-0000-4000-8000-000000000001',plugin_id:'88888888-0000-4000-8000-000000000001',title:'文档'};
+const view=(capability_id,action)=>({provider,provider_id:provider.provider_id,capability_id,action,operation:'command',availability:{available:true}});
+const views=[
+ view('note.add',{title:'新建笔记',effect:'local_write',scope:'project',subject_kinds:['note'],undo:{capability_id:'note.undo',input:{id:'id'}},intake:{intake_id:'take',item_kind:'note',title:'笔记',verb:'收进笔记',describe:'保存选中文字',examples:['排期'],material_field:'body'},input_schema:{type:'object',required:['title','body'],properties:{title:{type:'string'},body:{type:'string'}}}}),
+ view('note.undo',{title:'撤销新建',effect:'local_write',scope:'project',subject_kinds:['note'],input_schema:{type:'object'}})
+];
+const hand=parts=>({context_id:'notes',activity:'selecting',granularity:'block',plugin_id:'source',place:'side',object:{kind:'article',id:'original'},targets:parts.map(text=>({kind:'block',role:'paragraph',text}))});
+function setup(parts, answer){
+ const focus=hand(parts), sends=[], calls=[], controller=new AbortController();
+ const key=contextualCandidates(views,focus).find(c=>c.origin==='intake').key;
+ const context={signal:controller.signal,actions:{discover:async()=>views,invoke:async(ref,input)=>{calls.push({ref,input});return {id:"new-note"};}},
+ ports:{today:()=> '2026-12-11',screen:text=>({text,notes:[]}),instruction:()=> 'Draft a title.',generate:async(data,opts)=>{sends.push({text:JSON.parse(data)['材料'],schema:opts.structured.schema});return answer;}}};
+ return {focus,key,sends,calls,context};
+}
+for(const [name,parts] of [['single',['一行']],['indented and empty blocks',['原样起草','    属于前一条的备注','','    下一段','完整结束']]]){
+ test(name,async()=>{
+  const {focus,key,sends,context}=setup(parts,{structured:{title:'记录'}});
+  const response=await draftRequest({focus,key,request_id:'note-1'},views,context);
+  const expected=parts.join('\n');
+  console.log(JSON.stringify({name,expected,kept:response.kept,body:response.input.body,sent:sends[0]?.text}));
+  assert.deepEqual([response.kept,response.input.body,sends[0]?.text],[expected,expected,expected]);
+ });
+}
+for(const [name,output,wanted] of [['structured',{structured:{title:'完整标题'}},true],['cut retained output',{kept:'structure_invalid',value:'{"title":"尚未完整'},false]]){
+ test(name,async()=>{
+  const {focus,key,calls,context}=setup(['南区复核'],output);
+  const result=await createChosen({project:'isolated',actor:'author'},views,focus,undefined,key,'one-note',context);
+  console.log(JSON.stringify({name,created:result.created,basis:result.draft.basis,fields:result.draft.input,missing:result.draft.missing,calls:calls.map(x=>x.ref.capability_id)}));
+  assert.equal(result.created,wanted);
+  assert.equal(calls.length,wanted?1:0);
+ });
+}

@@ -1,0 +1,11 @@
+✔ XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your characters; each with roles and their prompts, Skills and tools, stamped by owner (1228.706667ms)
+✔ a Host without a catalog answers the directories it was handed, read-only, for its own project (1555.838417ms)
+✔ SSC-12: “最近用过” keeps only what the caller can read now, says nothing about the rest, and a refused call keeps nothing (7.486875ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7518.107084

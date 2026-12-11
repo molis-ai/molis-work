@@ -1,0 +1,10 @@
+[{"n":3,"options":3,"byKeys":"段落 3","bySelection":"段落 3","bytes":28},{"n":201,"options":200,"byKeys":"段落 200","bySelection":"段落 201","bytes":2302}]
+✔ 一个已经完整加载的文本文件，用键盘与直接选区引用最后一段 (1588.003ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1794.360667

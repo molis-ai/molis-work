@@ -1,0 +1,45 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+✖ F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given — edit and resolve pass 40, an agreeing draft replaces the waiting proposal, every version past 60 stays, and sync carries them (1657.278667ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3538.377958
+
+✖ failing tests:
+
+test at tests/work-brief-plugin.test.ts:1:52652
+✖ F-plugins-rest-w2-04 / B-2: a brief keeps as many sentences as it is given — edit and resolve pass 40, an agreeing draft replaces the waiting proposal, every version past 60 stays, and sync carries them (1657.278667ms)
+  AssertionError [ERR_ASSERTION]: active sync owner: 1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8 
+      at Object.bind (<AUDIT_TREE>/tests/fixtures/runtime-personal-sync.ts:62:14)
+      at async TestContext.<anonymous> (<AUDIT_TREE>/tests/work-brief-plugin.test.ts:756:13)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

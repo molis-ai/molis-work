@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';import {pathToFileURL} from 'node:url';import {resolve} from 'node:path';
+const imp=f=>import(pathToFileURL(resolve(f)));
+const {planStepOf}=await imp('plugins/native/coding/dist/recovery-parts.js');
+const {tidyPairs}=await imp('apps/local-host/dist/memory/memory-upkeep.js');
+const {parsedJson}=await imp('apps/local-host/dist/agent-definitions/skill-workshop.js');
+const original='检查两处改动';
+const tests=[['版本说明','用户插入：版本说明；完成条件：检查两处改动','检查两处改动'],['核对“完成条件：”字样','用户插入：核对“完成条件：”字样；完成条件：检查两处改动','”字样；'],['版本说明','用户插入：版本说明；完成条件：检查两处改动；由用户处理','检查两处改动；由用户处理']];
+for(const [title,note,wanted] of tests){const result=planStepOf(undefined,{id:'user-1',inserted:true,title,reports:[{note}]});assert.equal(result.acceptance,wanted);console.log('合成合法回报',note,'恢复出的条件',result.acceptance,'本人原条件',original);}
+const val=JSON.stringify({duplicates:[['doc-a','doc-b']],conflicts:[]});
+for(const [type,row] of [['结构化',{structured:JSON.parse(val),value:'附带说明'}],['仅说明和对象片段',{value:'这是示例：'+val+'。'}]]){
+ const out=tidyPairs(row);assert.deepEqual(out,{duplicates:[['doc-a','doc-b']],conflicts:[]});console.log('记忆候选',type,JSON.stringify(out));
+}
+const judgeJSON=JSON.stringify({results:[{index:0,verdict:'match',differences:[]}]});
+assert.deepEqual(parsedJson('```json\n'+judgeJSON+'\n```'),JSON.parse(judgeJSON));assert.equal(parsedJson('说明\n'+judgeJSON),undefined);console.log('试用评审实际解析器：围栏 JSON 被采用；同对象前有一句解释即无结果。');
+

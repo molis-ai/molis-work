@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+const fromCheckout = name => import(pathToFileURL(resolve(name)));
+const { openTestHome } = await fromCheckout("tests/fixtures/test-home.ts");
+const { feedSourceActions, feedQueryActions } = await fromCheckout("plugins/native/feed/dist/index.js");
+test("a fresh project adds and reads a Google Drive Feed source through the shipped action", async t => {
+  assert.match(process.env.MOLIS_WORK_HOME ?? "", /^\/private\/tmp\/mwa-rootcasesfinish-run\.[^/]+\/molis$/);
+  const h = await openTestHome(t);
+  const project = await h.createProject("Synthetic release notes", ["feed"]);
+  const actions = h.host.actionClient(project.reference);
+  const caller = await h.host.localPersonContext(project.reference);
+  const parameters = { service: "google-drive", name: "Monday materials" };
+  const first = await actions.invoke(caller, feedSourceActions.add_account, parameters);
+  assert.deepEqual([first.registered, first.source.kind, first.source.sync_kind, first.source.account_label], [true,"google-drive","connector",null]);
+  const again = await actions.invoke(caller, feedSourceActions.add_account, parameters);
+  assert.equal(again.registered, false);
+  assert.equal(again.source.source_id, first.source.source_id);
+  const snapshot = await actions.invoke(caller, feedQueryActions.snapshot, {});
+  assert.ok(snapshot.sources.some(x => x.source_id === first.source.source_id && x.name === parameters.name));
+  console.log(JSON.stringify({first: first.registered, second: again.registered, kind: first.source.kind, sync_kind: first.source.sync_kind, account_label: first.source.account_label}));
+});

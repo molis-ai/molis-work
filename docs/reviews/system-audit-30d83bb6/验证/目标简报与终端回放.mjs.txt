@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const loadBuilt = p => import(pathToFileURL(join(process.cwd(), p)).href);
+const { MolisWorkPtyHost } = await loadBuilt("horizontal/runtime-host/dist/index.js");
+const signal = Promise.withResolvers();
+let live = "";
+const host = new MolisWorkPtyHost({
+  onData(_, data) {
+    live += data;
+    if (live.endsWith("END")) signal.resolve();
+  },
+  onExit() {},
+});
+const suffix = "x".repeat(199996) + "END";
+let timer;
+try {
+  host.spawn({
+    panelId: "unicode",
+    command: process.execPath,
+    cwd: process.cwd(),
+    args: ["-e", 'process.stdout.write("🙂" + "x".repeat(199996) + "END");setTimeout(()=>{},4500)'],
+  });
+  await Promise.race([signal.promise, new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("test terminal output not observed")), 6500);
+  })]);
+  const observed = host.spawn({ panelId: "unicode", attachOnly: true });
+  assert.equal(live, "🙂" + suffix);
+  assert.equal(live.isWellFormed(), true);
+  assert.equal(observed.attached, true);
+  assert.equal(observed.replay.length, 200000);
+  assert.equal(observed.replay.charCodeAt(0), 0xde42);
+  assert.equal(observed.replay.slice(1), suffix);
+  assert.equal(observed.replay.isWellFormed(), false);
+  console.log(JSON.stringify({liveComplete:true,replayUnits:observed.replay.length,headUnit:observed.replay.charCodeAt(0).toString(16),replayWellFormed:observed.replay.isWellFormed()}));
+} finally {
+  clearTimeout(timer);
+  host.kill("unicode");
+}
+const {openMolisWorkProjectCatalog} = await loadBuilt("apps/desktop/dist/index.js");
+const {MolisWorkLocalHost, molisWorkHostProjectReference, installHostUiText, runWithLocale} = await loadBuilt("apps/local-host/dist/index.js");
+const {goalsResumeSummary}=await loadBuilt("plugins/native/goals/dist/resume-summary.js");
+const {composeProjectBrief}=await loadBuilt("apps/workbench/dist/arrival/project-brief.js");
+const {createRequire}=await import("node:module");const {readFileSync}=await import("node:fs");
+const ts=createRequire(join(process.cwd(),"package.json"))("typescript");
+const sourceFile=join(process.cwd(),"apps/local-host/src/project-arrival-http.ts");
+const parsed=ts.createSourceFile(sourceFile,readFileSync(sourceFile,"utf8"),ts.ScriptTarget.Latest,true);
+let record;
+function seek(n){if(ts.isReturnStatement(n)&&n.expression&&ts.isObjectLiteralExpression(n.expression)
+ && n.expression.properties.some(p=>p.name?.getText()==="items")
+ && n.expression.properties.some(p=>p.name?.getText()==="detail"))record=n.expression.getText();
+ ts.forEachChild(n,seek)}
+seek(parsed);
+assert.ok(record);
+const readProjection=new Function("progress","source","return ("+record+");");
+const {createWorkbenchProjectBriefRenderer}=await loadBuilt("apps/workbench/dist/arrival/project-brief.js");
+const {EventEmitter}=await import("node:events");
+const tempHome=process.env.MOLIS_WORK_HOME;
+assert.ok(tempHome?.startsWith("<TMPDIR>/mwa-"));
+installHostUiText();
+const {goalApplicationOf} = await loadBuilt("tests/fixtures/goal-application.ts");
+const cleanup = [];
+try {
+  const host=new MolisWorkLocalHost({homeDirectory:tempHome,completeText:null});
+  cleanup.push(()=>host.close());
+  const withCatalog=host.configurePersonalPlanning(tempHome,host.ensureWebCatalog(tempHome,openMolisWorkProjectCatalog).withCatalog);
+  const p=await withCatalog({homeDirectory:tempHome},async c=>{
+    const r=await c.createProject({display_name:"两个目标的简报",actor_id:"web-user"});
+    c.addProjectPlugin({project_id:r.project_id,plugin_id:"goals",actor_id:"web-user"});
+    return {...r,reference:molisWorkHostProjectReference({projectId:r.project_id,databasePath:r.database_path})};
+  });
+  const h={host};
+  let ownerSummary;
+  const id = p.project_id, scope = {project_id:id,actor_id:"runtime-1",actor_kind:"runtime"};
+  await h.host.withProject(p.reference, async runtime => {
+    const app = goalApplicationOf(runtime);
+    app.initializeBoard({project_id:id,actor_id:"web-user",idempotency_key:"init-c93"});
+    const owner=app.goalEvents;
+    const a = owner.createIntent({...scope,title:"目标甲",why:"甲的说明只属于甲",outcome:"甲的结果",idempotency_key:"c93-a"});
+    owner.requestDecision({...scope,goal_id:a.goal.goal_id,idempotency_key:"c93-ask",purpose:"suggestion",question:"甲先走哪个方案？",options:[{option_id:"one",label:"一",impact:"先做一"},{option_id:"two",label:"二",impact:"先做二"}],scope:{action:"甲的下一步"}});
+    const b = owner.createIntent({...scope,title:"目标乙",why:"乙的说明只属于乙",outcome:"乙的结果",idempotency_key:"c93-b"});
+    const rows=owner.directoryItems(id);
+    const first=rows.find(x=>x.goal_id===a.goal.goal_id), second=rows.find(x=>x.goal_id===b.goal.goal_id);
+    assert.ok(first.pending_decision_count>0);
+    assert.ok(second.updated_at>first.updated_at);
+    ownerSummary=goalsResumeSummary(rows,goalId=>owner.readState(id,goalId).intent.why);
+    assert.equal(ownerSummary.focus.subject.id,first.goal_id);
+    console.log(JSON.stringify({A:first.title,waitingA:first.pending_decision_count,B:second.title,newest:second.title}));
+  });
+  const projected=readProjection(ownerSummary.progress.items,{summary:ownerSummary});
+  const model=composeProjectBrief({project_id:id,name:"两个目标",personal:false,demo:false,opened_at:null,
+    description:null,events:[],workspace_path:null,current_detail:projected.detail,progress:projected.items,now:new Date().toISOString()});
+  const renderer=createWorkbenchProjectBriefRenderer({readText:k=>k,escapeHtml:v=>String(v??""),dateTimeLocale:()=>"zh-CN"});
+  const html=runWithLocale("zh",()=>renderer.renderProjectBrief(model));
+  assert.equal(model.progress.current.title,'目标乙');
+  assert.ok(html.includes('甲的说明只属于甲'));
+  assert.ok(!html.includes('乙的说明只属于乙'));
+  console.log(JSON.stringify({ownerFocus:ownerSummary.focus.title,viewTitle:model.progress.current.title,viewDetail:projected.detail,correctDetailShown:false}));
+}finally{for(const fn of cleanup)await fn()}

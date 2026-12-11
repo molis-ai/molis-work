@@ -1,0 +1,16 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ D6 renaming a work is a local save: it needs no revision, a round's own writes do not refuse it, and the last name wins (1.943333ms)
+✔ D6 a system write that still compares revisions refuses a stale one, unlike the person's rename (0.550458ms)
+✔ W2-18-FUNCTION-CHOICE-01 raw out-of-enum answers cannot save a preview or persist a successful judgment (28.282125ms)
+✔ W2-18-HOME-LOCALE-01: the Home document uses its request locale before mounting its client (67.235291ms)
+✔ W2-18-HOME-LOCALE-01: unavailable Home chrome and recovery controls follow the request language (1.428625ms)
+✔ 决定 91: a file's name is stored whole, however long, and its copy on disk still fits the filesystem (3.428542ms)
+✔ 决定 91: a typed title becomes the item's name as typed, slashes included; only the disk copy is renamed (1.487833ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3659.060791

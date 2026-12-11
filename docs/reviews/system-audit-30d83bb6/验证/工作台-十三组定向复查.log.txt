@@ -1,0 +1,42 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"methods":["ACCOUNT_PASSWORD"],"visibleButtons":["common.control.close","workbench.account.sign-in-with-email","workbench.account.sign"],"fields":["address","password"],"requests":["/api/account/session","/api/account/auth/capabilities"]}
+{"methods":["GOOGLE"],"visibleButtons":["common.control.close","workbench.account.sign","workbench.account.sign-in-with-google"],"fields":["address","password"],"requests":["/api/account/session","/api/account/auth/capabilities"]}
+{"methods":[],"visibleButtons":["common.control.close","workbench.account.sign"],"fields":["address","password"],"requests":["/api/account/session","/api/account/auth/capabilities"]}
+✔ <TMPDIR>/mwa-wb77-account.mjs (45.704417ms)
+{"copied":"只给 A 的修改","decision":"b","sent":"只给 A 的修改"}
+✔ <TMPDIR>/mwa-wb77-decision.mjs (154.647541ms)
+{"target":"detail","isComposing":true,"prevented":true,"call":["detail","s","へん"]}
+{"target":"detail","isComposing":false,"prevented":true,"call":["detail","s","へん"]}
+{"target":"tool","isComposing":true,"prevented":true,"call":["tool"]}
+{"target":"tool","isComposing":false,"prevented":true,"call":["tool"]}
+✔ <TMPDIR>/mwa-wb77-ime.mjs (110.017458ms)
+{"current":"B","whileRefreshing":"事件A","clicked":[["originals","A","原件A"]],"afterBRead":"事件B"}
+✔ <TMPDIR>/mwa-wb77-item.mjs (78.678875ms)
+{"ui":"ja","runtime":"en-US","shown":"12/9/2026","expectedJa":"2026/12/9"}
+✔ <TMPDIR>/mwa-wb77-ja.mjs (132.60025ms)
+[{"label":"sameId","present":true,"connection":false},{"label":"differentIdSameTitle","present":true,"connection":false},{"label":"other","present":false,"connection":true},{"label":"sameRefReordered","present":false,"connection":true}]
+✔ <TMPDIR>/mwa-wb77-kit.mjs (110.247291ms)
+{"events":["flush/lock","unlock","preference-write","typed","reload"],"discarded":"入力途中の二行目","after":""}
+✔ <TMPDIR>/mwa-wb77-language.mjs (75.76275ms)
+{"firstCancelled":true,"secondStillChecking":true,"afterOldRejection":[{"type":"composer-picker-done","call":1,"picked":null},{"type":"composer-picker-done","call":2,"picked":null}],"secondGrantAborted":true}
+✔ <TMPDIR>/mwa-wb77-picker.mjs (73.573875ms)
+{"slots":0,"simulatedFrames":120,"queries":121,"posts":1,"scheduledAfterHide":0}
+{"placementEmpty":{"[data-placement-slot],[data-placement-target]":121,"[data-placement-material]":121,"[data-placement-snapshot]":121},"scheduledAfterHide":0}
+✔ <TMPDIR>/mwa-wb77-raf.mjs (124.119417ms)
+{"afterRetryOriginals":2,"members":1,"reopenedOriginals":2,"distinct":2,"orphan":1}
+✔ <TMPDIR>/mwa-wb77-role.mjs (197.290416ms)
+{"sent":[{"scope_project_id":"A","provider_id":"feed","run_id":"slot:1","decision":"skip"}],"server":["B","C"],"visible":["C"]}
+✔ <TMPDIR>/mwa-wb77-run.mjs (49.344958ms)
+{"status":"workbench.skill-improve.unsaved","identicalCompare":true,"showsNewHint":false}
+{"received":["A","B"],"saved":["A"],"editorOpen":false,"notices":[["workbench.skill-improve.saved-cases-failed","danger"]]}
+✔ <TMPDIR>/mwa-wb77-skill.mjs (122.450167ms)
+{"noChanges":"decide","noChangesWithText":"approve","actualChanges":"approve"}
+✔ <TMPDIR>/mwa-wb77-tone.mjs (118.521125ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1397.594208

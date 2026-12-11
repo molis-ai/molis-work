@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {mkdirSync,mkdtempSync,copyFileSync,readFileSync,writeFileSync} from 'node:fs';
+import {join,dirname} from 'node:path';
+import {tmpdir} from 'node:os';
+import {execFileSync} from 'node:child_process';
+const scratch=mkdtempSync(join(tmpdir(),'mwa-rename-fixture-'));
+const name='specs/archive/rename-to-molis-work/rewrite.mjs';
+const script=join(scratch,name);mkdirSync(dirname(script),{recursive:true});copyFileSync(name,script);
+for(const f of ['project.md','specs/fixture.md','specs/archive/rename-to-molis-work/spec.md'])writeFileSync(join(scratch,f),'GoalBoard example');
+const before=readFileSync(script);
+const stats=execFileSync(process.execPath,[script],{cwd:scratch,encoding:'utf8'});
+const get=f=>readFileSync(join(scratch,f),'utf8');
+const after={outside:get('project.md'),inside:get('specs/fixture.md'),excludedDocument:get('specs/archive/rename-to-molis-work/spec.md'),rewroteOwnSource:!readFileSync(script).equals(before)};
+assert.equal(after.outside,'GoalBoard example');assert.equal(after.inside,'Molis Work example');assert.equal(after.excludedDocument,'Molis Work example');assert.equal(after.rewroteOwnSource,true);
+console.log(stats.trim(),JSON.stringify(after));

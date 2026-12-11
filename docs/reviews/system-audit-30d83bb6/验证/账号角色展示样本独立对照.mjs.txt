@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {validateAccountContract}=await import(pathToFileURL(resolve('horizontal/account/dist/index.js')));
+const file=JSON.parse(readFileSync('horizontal/account/src/upstream/fixtures.json','utf8'));
+for(const kind of ['RolePolicyView','PlatformRolePolicyView']){
+ for(const r of file.fixtures.filter(r=>r.name.startsWith(kind+':variant'))){
+  const v=r.value;const cap=v.capabilities.map(c=>c.code);const grants=Object.keys(v.grants);
+  assert.equal(validateAccountContract(r.schema,v),true);
+  const matched=new Set(cap.filter(k=>grants.includes(k))).size;
+  assert.equal(new Set(cap).size,1);
+  console.log(JSON.stringify({fixture:r.name,scope:v.scopeId,shownRows:cap.length,distinctCodes:new Set(cap).size,codesOfThisScope:matched,grantKeys:grants.length}));
+ }
+}
+for(const kind of ['RolePolicyList','PlatformRolePolicyList']){
+ const r=file.fixtures.find(row=>row.name===kind+':minimal-valid');assert.equal(validateAccountContract(r.schema,r.value),true);
+ assert.equal(new Set(r.value.scopes.map(s=>s.scopeId)).size,1);
+ console.log(JSON.stringify({fixture:r.name,scopes:r.value.scopes.map(s=>s.scopeId)}));
+}
+

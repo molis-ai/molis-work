@@ -1,0 +1,47 @@
+# -*- coding: utf-8 -*-
+from pathlib import Path
+import os, re, tempfile, sys
+root=Path('<AUDIT_TREE>')
+scratch=Path(tempfile.mkdtemp(prefix='mwa-tests-b91-copy-',dir='/private/tmp'))
+(scratch/'node_modules').symlink_to(root/'node_modules',target_is_directory=True)
+def replace_one(s,old,new):
+    assert s.count(old)==1,old
+    return s.replace(old,new)
+def copy(name):
+    src=root/'tests'/name
+    s=src.read_text().replace('import.meta.url',repr(src.as_uri()))
+    def imp(m):
+        p=(src.parent/m[1])
+        if not p.exists(): p=p.with_suffix('.ts')
+        assert p.is_file(), p
+        return 'from '+repr(str(p))
+    return re.sub(r'from "(\./[^"]+)"',imp,s)
+style=copy('plugin-styles.test.ts')
+for mode in ['base','changed']:
+    s=style
+    if mode=='changed':
+        s=replace_one(s,'const workbenchSheet = renderMolisWorkWorkbenchStylesheet();','''const originalSheet = renderMolisWorkWorkbenchStylesheet();
+  const ownCalendar = pluginOnDemandStylesheet("jelly", packs);
+  assert.ok(ownCalendar);
+  const rule = (ownCalendar.match(/[^{}]+\\{[^{}]+\\}/g) ?? []).find(rule => rule.includes(".jelly-") && !originalSheet.includes(rule.trim()));
+  assert.ok(rule, "独立取一条工作台原本没有的日历规则");
+  const workbenchSheet = originalSheet + "\\n" + rule.trim();
+  assert.ok(workbenchSheet.includes(rule.trim()));''')
+        s=replace_one(s,'const page = renderMolisWorkConditionsSpecimen(options, { readText, htmlLang });','''const full = renderMolisWorkConditionsSpecimen(options, { readText, htmlLang });
+  assert.ok(full.includes("molis-work-workbench.css"));
+  const page = full.replaceAll("/assets/molis-work-workbench.css", "/assets/audit-removed.css");
+  assert.equal(page.includes("molis-work-workbench.css"), false);''')
+        s=replace_one(s,'const page = renderMolisWorkSettings(view);','''const full = renderMolisWorkSettings(view);
+  assert.ok(full.includes('href="/assets/molis-work-settings.css"'));
+  const page = full.replaceAll('href="/assets/molis-work-settings.css"', 'href="/assets/audit-removed.css"');
+  assert.equal(page.includes('href="/assets/molis-work-settings.css"'), false);''')
+    (scratch/('style-'+mode+'.mts')).write_text(s)
+obs=copy('observation-agent-runs.test.ts')
+needle='parent = readRecords(db, { run_id: handle.ref.run_id }), own ='
+for mode in ['base','changed']:
+    s=obs
+    if mode=='changed':
+        s=replace_one(s,needle,'parent = readRecords(db, { run_id: handle.ref.run_id }).filter(record => record.fact !== "agent.model_request"), own =')
+        s=replace_one(s,'const dispatched = parent.filter','assert.ok(parentCalls >= 2, "父轮实际模型调用已发生"); assert.equal(parent.filter(record => record.fact === "agent.model_request").length, 0);\n  const dispatched = parent.filter')
+    (scratch/('observe-'+mode+'.mts')).write_text(s)
+print(scratch)

@@ -1,0 +1,3 @@
+TMEM-01 115 manual False retired False 不能撤回告知
+TMEM-04 118 manual False retired False 无成员撤回承诺
+TMEM-08 122 manual True retired False 发布后不可撤回

@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const load = name => import(pathToFileURL(resolve(name)));
+const { installedPackageHost } = await load('tests/fixtures/installed-package-host.ts');
+const { packageAuthor } = await load('tests/fixtures/code-package.ts');
+const { contentBundle, CONTENT_PLUGIN_ID } = await load('tests/fixtures/content-package.ts');
+const { SKILLS_PERMISSIONS, skillCatalogActions } = await load('packages/contracts/dist/services/skills.js');
+const examples = [{id:'history-class',body:'Write a short history of Bash. The result is a classroom reading handout.'},{id:'history-of-music',body:'Write a short history of music. The result is a classroom reading handout.'}];
+const h = await installedPackageHost({catalog:true});
+try {
+  await h.install(contentBundle(packageAuthor(), {skills:examples}));
+  const person={...h.person,permissions:[...h.person.permissions,...SKILLS_PERMISSIONS]};
+  const entries=(await h.client.invoke(person,skillCatalogActions.list,{})).skills.filter(s=>s.pack.plugin_id===CONTENT_PLUGIN_ID);
+  assert.equal(entries.length,2);
+  for(const e of entries) {
+    const state=await h.client.invoke(person,skillCatalogActions.setState,{scope:'project',install_id:e.ref.install_id,skill_id:e.ref.skill_id,state:'auto'});
+    const response=await h.client.invoke({...person,audience:'agent',skill_round:{named:[e.ref],consumer:'assistant'}},skillCatalogActions.readBodies,{refs:[e.ref]});
+    const row=response.results[0], found=examples.find(x=>x.id===e.ref.skill_id);
+    console.log(JSON.stringify({skill:e.ref.skill_id,source:found.body,chosenState:state.state,read:row.ok,reason:row.reason??null}));
+    if(e.ref.skill_id==='history-class') {assert.equal(row.ok,false);assert.equal(row.reason,'native_only');}
+    else {assert.equal(row.ok,true);assert.equal(row.body,found.body);}
+  }
+} finally {await h.close();}
+

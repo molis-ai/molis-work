@@ -1,0 +1,17 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 81514, <AUDIT_TREE>, since 6:35:38 PM, 0 min); 0 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"file":"plugins/native/images/locales/en.json","key":"images.result.title","localCount":28,"localI18n":false,"localLocaleFileTests":true,"wideCount":277,"wideI18n":true,"ciMode":"some","ciReason":["19 of its 79 files are among the tests this change touches; 1 runner(s), targeting 360 s of tests per runner (six minutes or the longest indivisible file)"],"ciRunsI18n":true}
+{"file":"plugins/native/form/locales/en.json","key":"form.action.delete","localCount":29,"localI18n":false,"localLocaleFileTests":true,"wideCount":290,"wideI18n":true,"ciMode":"some","ciReason":["19 of its 79 files are among the tests this change touches; 1 runner(s), targeting 360 s of tests per runner (six minutes or the longest indivisible file)"],"ciRunsI18n":true}
+{"file":"plugins/native/form/locales/ja.json","key":"form.action.delete","localCount":29,"localI18n":false,"localLocaleFileTests":true,"wideCount":290,"wideI18n":true,"ciMode":"some","ciReason":["19 of its 79 files are among the tests this change touches; 1 runner(s), targeting 360 s of tests per runner (six minutes or the longest indivisible file)"],"ciRunsI18n":true}
+{"file":"plugins/native/form/locales/zh.json","key":"form.action.delete","localCount":29,"localI18n":false,"localLocaleFileTests":true,"wideCount":290,"wideI18n":true,"ciMode":"some","ciReason":["19 of its 79 files are among the tests this change touches; 1 runner(s), targeting 360 s of tests per runner (six minutes or the longest indivisible file)"],"ciRunsI18n":true}

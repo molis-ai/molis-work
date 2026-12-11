@@ -1,0 +1,16 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"label":"work","tool":"scripts/check-health-gates.mjs","status":0,"out":"Guardrails passed: security invariants, table owners, plugin names in the platform, test import splits, refusal assertions, plugin registry, vendored packages, interface words.","error":[]}
+{"label":"work","tool":"scripts/test-imports.mjs","status":0,"out":"0 of 0 test processes load a package both from its source and from its build","error":[]}
+{"label":"work","tool":"scripts/gates/package-inventory.mjs","status":0,"out":"Package inventory holds 0 packages, all matching the code.","error":[]}
+{"label":"项目 A","tool":"scripts/check-health-gates.mjs","status":2,"out":"","error":["git ls-files failed in <TMPDIR>/mwa-rootcasesfinish-run.paiJDz/molis/root-8VEhq2/%E9%A1%B9%E7%9B%AE%20A: spawnSync git ENOENT"]}
+{"label":"项目 A","tool":"scripts/test-imports.mjs","status":1,"out":"","error":["<ref *1> Error: spawnSync git ENOENT","    at file://<TMPDIR>/mwa-rootcasesfinish-run.paiJDz/molis/root-8VEhq2/%E9%A1%B9%E7%9B%AE%20A/scripts/test-imports.mjs:47:68"]}
+{"label":"项目 A","tool":"scripts/gates/package-inventory.mjs","status":2,"out":"","error":["<TMPDIR>/mwa-rootcasesfinish-run.paiJDz/molis/root-8VEhq2/%E9%A1%B9%E7%9B%AE%20A/scripts/workspace-packages.mjs is missing"]}
+✔ 三份仓库命令读取相同的本地测试树，检出目录可以有空格和汉字 (857.632584ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 974.440792

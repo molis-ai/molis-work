@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const at = file => import(pathToFileURL(resolve(file)));
+const {AssistantStore}=await at('apps/local-host/dist/assistant/assistant-store.js');
+const {AssistantNotices}=await at('apps/local-host/dist/assistant/assistant-notices.js');
+const mode=process.env.AUDIT_SCAN_QUEUE;
+assert.ok(['normal','queued'].includes(mode));
+const save=AssistantStore.prototype.setSetting, scan=AssistantNotices.prototype.scanNewMaterial;
+const {ActionService}=await at('packages/kernel/dist/index.js');
+const invoke=ActionService.prototype.invoke;
+let starts=0, providerReads=0, pending;
+ActionService.prototype.invoke=function(context,reference,...rest){
+ if(reference.capability_id==='fixture.feed.events') providerReads++;
+ return invoke.call(this,context,reference,...rest);
+};
+AssistantStore.prototype.setSetting=function(actor,key,value,...rest){
+ if(key==='material_scan'&&!JSON.parse(value).finished_at) starts++;
+ return save.call(this,actor,key,value,...rest);
+};
+AssistantNotices.prototype.scanNewMaterial=async function(...args){
+ if(pending){
+  const original=pending;
+  if(mode==='queued')await original.task;
+  const second=await scan.apply(this,args);
+  const first=await original.task;
+  console.log(JSON.stringify({mode,actualOpenedScans:starts-original.starts,ownerReads:providerReads-original.providerReads,first,second}));
+  return second;
+ }
+ const prior=starts, readsBefore=providerReads, task=scan.apply(this,args);
+ pending={starts:prior,providerReads:readsBefore,task};
+ try{return await task;}finally{pending=undefined;}
+};
+await at('tests/assistant-material.test.ts');

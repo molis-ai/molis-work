@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+RESTS_ON {"inputIdLength":177,"evidenceTypes":["object","string"],"persistedLongLength":200,"visited":["appendix-short"],"basisGone":1,"resultStates":["disabled","active"]}
+✔ 资料标识合法又较长，保存及重开后其引用形态与维护行为 (120.011667ms)
+ACCEPT_DIFFERENT_APPLIES {"accepted":true,"failure":null,"applies":[{"object_kinds":["brief"]}],"retrieved":{"brief":1,"invoice":0},"candidates":0}
+✔ 已提候选和随后保存的同文正式记忆适用对象不同，本人认可后的两种情境 (96.050917ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1827.851417

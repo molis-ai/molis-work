@@ -1,0 +1,50 @@
+import { cwd, execPath, env } from "node:process";
+import { pathToFileURL } from "node:url";
+import { join, resolve } from "node:path";
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import assert from "node:assert/strict";
+const product = relative => import(pathToFileURL(resolve(cwd(),relative)).href);
+const {runLocalPluginDevelopment} = await product("apps/local-host/dist/index.js");
+
+const {PluginSupervisor, pluginManifestDigest, pluginPackageDigest} = await product("packages/plugin-runtime/dist/index.js");
+const {parsePluginManifest} = await product("packages/plugin-sdk/dist/index.js");
+async function probe(directory, state_directory) {
+  const result = await runLocalPluginDevelopment({directory,state_directory});
+  const html=result.rendered_ui.map(x=>x.html).join("");return {original:html.includes("Tom"),edited:html.includes("Updated sample author"),rendered:result.rendered_ui.length};
+}
+if(process.argv[2] === "fresh") {
+  console.log(JSON.stringify(await probe(process.argv[3],process.argv[4])));
+} else {
+  const dir = mkdtempSync("<TMPDIR>/mwa-pluginrunfinish-data.");
+  const plugin = join(dir,"sample"), state = join(dir,"dev-state");
+  mkdirSync(plugin); for(const f of ["manifest.json","index.mjs","locales","package.json"]) cpSync(resolve("examples/plugin-sample",f),join(plugin,f),{recursive:true});
+  mkdirSync(join(plugin,"node_modules/@molis-ai"),{recursive:true});
+  for(const name of ["plugin-sdk","contracts"]) symlinkSync(resolve("packages",name),join(plugin,"node_modules/@molis-ai","molis-work-"+name),"dir");
+  const manifest = parsePluginManifest(JSON.parse(readFileSync(join(plugin,"manifest.json"),"utf8")));
+  const entry=join(plugin,manifest.entrypoints[0].entrypoint);
+  const first = await probe(plugin,state);
+  const content=readFileSync(entry,"utf8");
+  const newContent=content.replaceAll("Tom's R&D notes","Updated sample author");
+  assert.notEqual(newContent,content);
+  writeFileSync(entry,newContent);
+  const second = await probe(plugin,state);
+  const child=spawnSync(execPath,[process.argv[1],"fresh",plugin,state],{encoding:"utf8",env});
+  assert.equal(child.status,0,child.stderr);
+  const third=JSON.parse(child.stdout.trim().split("\n").at(-1));
+  console.log("entry edit",JSON.stringify({first,second,third}));
+  assert.ok(first.original && second.original && third.edited);
+  assert.ok(!first.edited && !second.edited && !third.original);
+  // The candidate screen only needs the read-only installation projection, no plugin package is executed.
+  const id=manifest.plugin_uuid;
+  const payloadFor=label=>({manifest,files:[{path:"label.txt",content_base64:Buffer.from(label).toString("base64")}]});
+  const oldDigest=pluginPackageDigest(payloadFor("old")),newDigest=pluginPackageDigest(payloadFor("new"));
+  const installed={plugin_id:id,install_id:"local-test-install",state:"disabled",manifest_digest:pluginManifestDigest(manifest),package_digest:oldDigest};
+  const supervisor=new PluginSupervisor({list:()=>[installed],owns:()=>false});
+  async function listing(target,package_digest) {
+    await supervisor.start([{definition:{manifest:target,package_digest},grants:[],enabled:false}]);return supervisor.upgradeCandidates();
+  }
+  const same=await listing(manifest,oldDigest),resourceOnly=await listing(manifest,newDigest),renamed=await listing({...manifest,name:manifest.name+" edited"},newDigest);
+  console.log("upgrade listing",JSON.stringify({payloadsDiffer:oldDigest!==newDigest,same,resourceOnly,renamed}));
+  assert.notEqual(oldDigest,newDigest);assert.equal(same.length,0);assert.equal(resourceOnly.length,0);assert.equal(renamed.length,1);
+}

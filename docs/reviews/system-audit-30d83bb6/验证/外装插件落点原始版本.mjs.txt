@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const local=p=>import(pathToFileURL(resolve(p)));
+const {prepareAttach}=await local('apps/local-host/dist/contextual/contextual-attach.js');
+const {readLanding}=await local('apps/local-host/dist/contextual/contextual-request.js');
+const {contextDeclarationProblems}=await local('packages/plugin-sdk/dist/context-declarations.js');
+const {destinationCandidates}=await local('packages/kernel/dist/contextual.js');
+const {assertActionInput}=await local('packages/kernel/dist/index.js');
+const name='88888888-0000-4000-8000-000000000001';
+const focus={context_id:'c',plugin_id:'source',place:'side',activity:'selecting',granularity:'range',object:{kind:'note',id:'n'},targets:[{kind:'text_range',text:'读书笔记'}]};
+let failures=0;
+for(const version of [3,'edit-B','0003']){
+ const action={kind:'command',effect:'local_write',subject_kinds:['doc'],title:'加到文档',input_schema:{type:'object',properties:{id:{type:'string'},expected_version:{type:typeof version==='number'?'integer':'string'},anchor:{type:'integer'},head:{type:'integer'},text:{type:'string'}},required:['id','expected_version','anchor','head','text']},attach:{attach_id:'insert',item_kind:'doc',positions:['cursor'],title:'文档',verb:'插入',describe:'将本文插入文档',material_field:'text'}};
+ const views=[{provider:{provider_id:name,plugin_id:name,title:'阅读'},provider_id:name,capability_id:'reading.insert',operation:'command',action,availability:{available:true}}];
+ const landing=readLanding({pane_id:'primary',plugin_id:name,object:{kind:'doc',id:'d'},position:'cursor',targets:[{kind:'text_range',text:'',anchor:1,head:1}],version});
+ const problems=contextDeclarationProblems('reading.insert','command',action);assert.deepEqual(problems,[]);
+ const [dest]=destinationCandidates(views,focus,landing);assert.ok(dest);
+ const prepared=await prepareAttach({discover:async()=>views,invoke:async()=>{throw Error('no operation expected')}},focus,landing,dest.key);
+ let schemaResult;try {assertActionInput(action.input_schema,prepared.input);schemaResult='accepted'}catch(e){schemaResult=e.code??e.name}
+ console.log(JSON.stringify({version,declaredType:action.input_schema.properties.expected_version.type,prepared:prepared.input,contextDeclarationProblems:problems,schemaResult}));
+ if(prepared.input.expected_version!==version)failures++;
+}
+assert.equal(failures,0,'预备输入应保留目标对象主人给出的版本');
+

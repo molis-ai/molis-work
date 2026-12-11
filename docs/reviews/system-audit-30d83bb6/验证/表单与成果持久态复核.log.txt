@@ -1,0 +1,31 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"filename":"small.mp4","originalBytes":640,"attachments":[640,297],"transported":true,"receiver":"bytes match","availability":"available"}
+{"filename":"large.mp4","originalBytes":6000001,"attachments":[394],"transported":false,"receiver":"file missing","availability":"available"}
+{"differentEndings":true,"storedOriginals":"both exact","sameIdentity":true,"versions":[1,2]}
+✔ same personal space two isolated copies recover inline bytes and miss disk-backed original (25.725583ms)
+✔ same named long texts with different endings produce a single identity when importing with their originals (52.601833ms)
+{"afterJournalFailure":{"versions":0,"storedBytes":6000001},"afterRetry":{"version":1,"files":1},"afterProjectPurge":{"targetFiles":0,"siblingSurvives":true,"inputSurvives":true}}
+✔ late transaction failure rolls back version while blob persists until project purge; sibling and original input survive (24.589792ms)
+{"head":[{"rows":12,"bytes":786456,"inTransaction":false}],"append":[{"rows":12,"bytes":786456,"inTransaction":true}],"staleWriter":"conflict","identicalRetry":"replayed","eventCount":13}
+{"sameId":true,"sameVersion":true,"sameDigest":true,"differentMetadata":"imported_at","peerApply":"version_conflict","localReimport":"reused"}
+✔ read head and append process previous payloads; stale second connection cannot overwrite fixed version (16.691125ms)
+✔ real same-file imports at different times keep matching bytes and conflict in normal replica apply (1.685625ms)
+{"inlineAt6000000":"accepted","inlineAt6000001":"rejected","inlineAt6291456":"rejected","offeredAtBoth":"accepted"}
+✔ browser-sized binary between the two limits fails inline yet the offered stream succeeds (48.377667ms)
+在旧题页填完后：提交快照 目的城市 ；改题前答卷快照 出发城市 ；CSV 表头 ﻿request_id,提交时间,来源,目的城市
+移动读取与源移除之间正常收答，已给收据的答卷只在源移除前存在；两库剩余份数 0 2
+普通多行回答在存储和 CSV 完整；收集中重试同一收据，停止收集后同次重试被拒，记录仍为 1。
+本人可在关闭后导入离线文件，原文件重新导入跳过；独立 HTML 标记 ja。
+显示层复验：单份文本答卷显示 上午读书、下午看展 ；同题由文本改评分之后，统计字段出现 NaN；原回答仍在。
+稳定题号长度 80、81 的两份普通表单都能本地保存，复制/同步共用的源验证器分别接受、拒绝。
+同一补问在第一份生成落库前重试，两次结构化调用均获准并各追加一题；完成后再次串行重试被拒。
+通过真实中英日出厂词包生成离线填写页并导出 CSV，三种按钮分别翻译，三次题干与中文回答一致。
+✔ <TMPDIR>/mwa-form-cases.mjs (1332.419375ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1336.96175

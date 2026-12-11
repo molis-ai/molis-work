@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"kind":"zh-only","reply":"ja-JP","matches":false,"details":[{"instancePath":"/frozen/reply_locale","schemaPath":"#/properties/frozen/properties/reply_locale/pattern","keyword":"pattern","params":{"pattern":"^zh$"},"message":"must match pattern \"^zh$\""}]}
+✔ F-cf-09 F-TEST-11 frozenOutput.reply_locale accepts ja and BCP-47 locale tags and rejects malformed tags (65.090333ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1700.80675

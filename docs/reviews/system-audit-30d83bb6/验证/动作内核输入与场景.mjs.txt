@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {ActionService, compileActionSchema, assertActionInput, actionSceneMismatch} = await import(pathToFileURL(resolve('packages/kernel/dist/index.js')));
+const context = {actor_id:'sample',project_id:'slides',audience:'user',principal:{kind:'human',entry:'workbench'},permissions:[]};
+const provider = {provider_id:'sample-layout',title:'样本排版',kind:'system'};
+const def = (id,input_schema,output_schema={},more={})=>({capability_id:id,operation:'query',action:{title:'读取样本',description:'回传纸张上的排版资料',kind:'query',effect:'read',scope:'project',audiences:['user'],permissions:[],subject_kinds:['text'],input_schema,output_schema,...more}});
+const install = (service,d,handle) => service.registerProvider({provider,definitions:[d],handlers:[{...d,handle}]});
+const branch = required => ({type:'object',properties:{layout:{type:'string'}},required:['layout'],if:{properties:{layout:{const:'notes'}}},then:{properties:{speaker_note:{type:'string'}},...(required?{required:['speaker_note']}:{})}});
+const draft = {layout:'notes',speaker_note:'甲  乙\n原句'};
+test('条件内声明的本人文字经公开 invoke 交给普通处理器',async()=>{
+  for(const required of [false,true]){
+    let actual; const diagnostic=[];const service=new ActionService(undefined,{settled:(_c,_a,o)=>diagnostic.push(o)});
+    const schema=branch(required);assert.equal(compileActionSchema(schema)(draft),true);
+    const d=def('sample.layout',schema);const stop=install(service,d,(_c,input)=>{actual=input;return input;});
+    try{
+      if(required) await assert.rejects(service.invoke(context,d,draft),{code:'actions.input_invalid'});
+      else assert.deepEqual(await service.invoke(context,d,draft),{layout:'notes'});
+      assert.deepEqual(diagnostic[0].undeclared_fields,['speaker_note']);
+      console.log('conditional',JSON.stringify({required,original:draft,handler:actual,diagnostic:diagnostic[0]}));
+    }finally{stop();}
+  }
+  const base={...branch(true),properties:{layout:{type:'string'},speaker_note:{type:'string'}}};
+  assert.deepEqual(assertActionInput(base,draft),draft);
+});
+test('场景配置匹配与正常业务值校验相互对照',()=>{
+ const items=(nullable,type)=>({type:nullable?['array','null']:'array',items:{type}});
+ for(const nullable of [false,true]){
+   const input=items(nullable,'integer'), consumer=items(nullable,'string');
+   const scene={scene_id:'slides.page',version:1,subject_kinds:['text'],input_schema:input,result_schema:{}};
+   const view={...def('sample.judge',consumer),provider};view.action.kind='judgment';
+   const match=actionSceneMismatch(scene,view);assert.equal(match?.code,nullable?undefined:'input_schema');
+   assert.equal(compileActionSchema(input)([3]),true);assert.equal(compileActionSchema(consumer)([3]),false);
+   if(nullable) assert.equal(compileActionSchema(consumer)(null),true);
+   console.log('scene',JSON.stringify({nullable,match:match??'compatible',consumerAcceptsSample:false}));
+ }
+});
+test('观察退出是否带去本人给的排列顺序',async()=>{
+ const exits=[];const service=new ActionService(undefined,{observed:(_c,_a,o)=>exits.push(structuredClone(o))});
+ const d=def('sample.sort',{type:'object',properties:{titles:{type:'array',items:{type:'string'}}},required:['titles']});
+ const stop=install(service,d,(_c,input)=>{input.titles.sort();return {titles:input.titles};});
+ const given={titles:['乙','丁']};const original=structuredClone(given);
+ try {
+  const ordered=await service.invoke(context,d,given);
+  assert.deepEqual(given,original);assert.notDeepEqual(ordered,given);
+  assert.deepEqual(exits[0].input,ordered);
+  console.log('observation',JSON.stringify({given,observedInput:exits[0].input,returned:ordered}));
+ }finally{stop();}
+});
+test('超时后两类信号和迟返处理器',async()=>{
+ const service = new ActionService();const d=def('sample.wait',{type:'object'},{},{execution:{timeout_ms:20}});
+ const entry=Promise.withResolvers(),release=Promise.withResolvers(),done=Promise.withResolvers();
+ const stop=install(service,d,async c=>{entry.resolve(c);await release.promise;done.resolve(c.execution_signal.aborted);return {};});
+ const pending=service.invoke(context,d,{});const keep=setInterval(()=>{},250);
+ try{
+  const running=await entry.promise;
+  await assert.rejects(pending,{code:'actions.timeout'});
+  assert.equal(running.execution_signal.aborted,false);assert.equal(running.signal.aborted,false);
+  release.resolve();assert.equal(await done.promise,false);
+  stop();assert.equal(running.execution_signal.aborted,true);
+  console.log('clock',JSON.stringify({timeoutReturned:true,cooperativeSignalAtDeadline:false,signalAfterProviderDispose:true}));
+ }finally{clearInterval(keep);release.resolve();stop();}
+});
+test('两个平级提供方的同名判断使用位置',async()=>{
+ const svc=new ActionService();const b=new Map();
+ const a=def('sample.layout-judgment',{type:'object'},{type:'object'},{kind:'judgment',effect:'local_write'});a.operation='command';
+ const sc={scene_id:'sample.typed',version:1,title:'收稿',description:'处理校样',trigger:'review',scope:'project',subject_kinds:['text'],input_schema:{type:'object'},result_schema:{type:'object'},permissions:[]};
+ const stops=[];
+ try{
+  for(const id of ['left','right'])stops.push(svc.registerProvider({provider:{kind:'plugin',provider_id:id,title:id},definitions:[a],handlers:[{...a,handle:()=>({})}]}));
+  stops.push(svc.registerProvider({provider,definitions:[],handlers:[],scenes:[sc],scene_handlers:[{...sc,bindings:()=>[...b.values()],bind:(_c,v)=>{b.set(v.binding_id,v)},consume:()=>({})}]}));
+  for(const id of ['left','right'])await svc.bind(context,{binding_id:id,scene_id:sc.scene_id,scene_version:1,project_id:context.project_id,function:{capability_id:a.capability_id,provider_id:id},enabled:true,title:id});
+  const requested={capability_id:a.capability_id,provider_id:'left'};
+  assert.equal(svc.discoverOne(context,requested).provider.provider_id,'left');
+  const actual=(await svc.usages(context,requested)).map(b=>b.function.provider_id).sort();
+  assert.deepEqual(actual,['left','right']);console.log('usageProviders',JSON.stringify({requested:'left',actual}));
+ }finally{for(const stop of stops.reverse()) stop();}
+});
+test('日文用户使用全汉字提示词',async()=>{
+ const {judgmentQuestions} = await import(pathToFileURL(resolve('packages/kernel/dist/contextual.js')));
+ const q=judgmentQuestions([],undefined,{next:'資料整理',surface:'回答形式'},'ja');
+ const ordinary=judgmentQuestions([],undefined,{next:'資料を整理',surface:'回答形式'},'ja');
+ assert(q.next.instructions.startsWith('用户'));assert(ordinary.next.instructions.startsWith('ユーザー'));
+ console.log('wordingLocale',JSON.stringify({requested:'ja',ownWords:'資料整理 / 回答形式',opening:q.next.instructions,normal:ordinary.next.instructions}));
+});
+test('发给模型的本人提示词内部换行与缩进',async()=>{
+ const {judgmentQuestions} = await import(pathToFileURL(resolve('packages/kernel/dist/contextual.js')));
+ const next='保留首段。  \n\n    缩进的第二段。';
+ const focus={granularity:'block',activity:'editing',targets:[{}]};
+ const q=judgmentQuestions([],focus,{next,surface:'表单不动'},'zh');
+ assert(!q.next.instructions.includes(next));
+ assert(q.next.instructions.includes('保留首段。他没有选中文字'));
+ assert(q.next.instructions.endsWith('缩进的第二段。'));
+ assert.equal(q.surface.instructions,'表单不动');
+ console.log('promptBody',JSON.stringify({original:next,sent:q.next.instructions}));
+});
+test('已公开绑定的场景实际运行 nullable 数组',async()=>{
+ const svc=new ActionService();const b=new Map();let entries=0,consumed=0;
+ const wrapped=type=>({type:'object',properties:{picks:{type:['array','null'],items:{type}}},required:['picks']});
+ const a=def('sample.wrap-judgment',wrapped('string'),{type:'object'},{kind:'judgment',effect:'local_write'});a.operation='command';
+ const sc={scene_id:'sample.array',version:1,title:'汇总',description:'取已选数字页码',trigger:'sample.created',scope:'project',subject_kinds:['text'],input_schema:wrapped('integer'),result_schema:{type:'object'},permissions:[]};
+ const stop=svc.registerProvider({provider,definitions:[a],handlers:[{...a,handle:()=>{entries++;return {}}}],scenes:[sc],scene_handlers:[{...sc,bindings:()=>[...b.values()],bind:(_c,v)=>{b.set(v.binding_id,v)},consume:()=>{consumed++;return {}}}]});
+ try{
+  const fn={capability_id:a.capability_id,provider_id:provider.provider_id};
+  assert(svc.discoverScenes(context,fn)[0].compatible);
+  await svc.bind(context,{binding_id:'one',scene_id:sc.scene_id,scene_version:1,project_id:context.project_id,function:fn,enabled:true,title:'原样选页'});
+  await assert.rejects(svc.runScene(context,sc,'one',{picks:[3]}),{code:'actions.input_invalid'});
+  await svc.runScene(context,sc,'one',{picks:null});
+  assert.equal(b.size,1);assert.equal(entries,1);assert.equal(consumed,1);
+  console.log('sceneEntry',JSON.stringify({compatible:true,bindings:b.size,acceptedNull:true,arrayResult:'actions.input_invalid'}));
+ }finally{stop();}
+});

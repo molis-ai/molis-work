@@ -1,0 +1,13 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {mkdtempSync} from 'node:fs';import {join} from 'node:path';
+import {ActionCallLog} from '<AUDIT_TREE>/apps/local-host/src/action-call-log.ts';
+import {callDiagnosticsView} from '<AUDIT_TREE>/apps/local-host/src/web-call-diagnostics.ts';
+test('同一完整操作编号关联多步时能得知全部步骤',()=>{
+ const dir=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'log-check-')), journal=new ActionCallLog(dir);
+ const call_id='00000000-0000-4000-8000-000000000071';
+ const caller={call_id,actor_id:'audit',project_id:'personal',audience:'user'};
+ for(let i=1;i<=51;i++)journal.record(caller,{operation:'command',capability_id:'local.step-'+i,provider_id:'local',provider_title:'Local',title:'小步骤'+i},{ok:true});
+ const reopened=new ActionCallLog(dir),raw=reopened.find(call_id,100);
+ const info=callDiagnosticsView(reopened,new URL('http://localhost/settings/diagnostics?call='+call_id)).call_query;
+ console.log(JSON.stringify({stored:raw.length,shown:info.matches.length,firstMissing:!info.matches.some(row=>row.capability_id==='local.step-1'),availableFields:Object.keys(info)}));
+ assert.equal(raw.length,51);assert.equal(info.matches.length,51);
+});

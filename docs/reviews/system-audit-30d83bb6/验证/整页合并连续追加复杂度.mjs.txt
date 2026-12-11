@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+import {readFileSync} from 'node:fs';
+import {performance} from 'node:perf_hooks';
+const pkg=JSON.parse(readFileSync('packages/plugin-sdk/package.json','utf8'));
+const {mergeUnseenItems}=await import(pathToFileURL(resolve('packages/plugin-sdk',pkg.exports['./merge'].import)));
+test('并发新增的一批表行保持顺序，并区分同一锚与分散锚',()=>{
+ const same=(a,b)=>a.id===b.id;
+ console.log(process.version,process.platform,process.arch);
+ for(const n of [500,1000,2000,4000]){
+  const old=Array.from({length:n},(_,i)=>({id:'old-'+i,added_at_version:1,changed_at_version:1}));
+  const fresh=Array.from({length:n},(_,i)=>({id:'new-'+i,added_at_version:2,changed_at_version:2}));
+  for(const mode of ['集中','分散']){
+   const server=mode==='集中'?[...old,...fresh]:old.flatMap((v,i)=>[v,fresh[i]]);
+   const samples=[];
+   for(let i=0;i<7;i++){
+    const t=performance.now();
+    const out=mergeUnseenItems({server,body:old,readVersion:1,edited:new Set(),same,bothChanged:'mine'});
+    samples.push(performance.now()-t);
+    assert.deepEqual(out.items.map(x=>x.id),server.map(x=>x.id));assert.equal(out.kept.length,n);
+   }
+   console.log(JSON.stringify({n,mode,medianMs:Number(samples.sort((a,b)=>a-b)[3].toFixed(3))}));
+  }
+ }
+});

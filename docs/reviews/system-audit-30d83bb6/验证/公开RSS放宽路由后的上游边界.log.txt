@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"input":21,"limits":{"max_items":21,"deadline_ms":90000},"publicRequest":[21,90000],"returned":20,"outcome":"completed","requirementMet":true,"warning":[],"effective":{"providerCalls":1,"fetchExtractCalls":0,"modelInputTokens":0,"modelOutputTokens":0,"materials":20,"bytes":9007199254740991,"deadlineMs":60000,"maxConcurrency":1},"stop":"exact_route_complete","receipts":[[null,null],[null,null]],"hashesReadable":true,"fetches":1}

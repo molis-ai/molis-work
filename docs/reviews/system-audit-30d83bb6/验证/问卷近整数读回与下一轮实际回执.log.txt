@@ -1,0 +1,11 @@
+字段读回 [{"typed":"1","numeric":1,"problems":[]},{"typed":"0.99","numeric":0.99,"problems":["not-an-integer"]},{"typed":"0.99999999999999999","numeric":1,"problems":[]},{"typed":"9007199254740991","numeric":9007199254740991,"problems":[]},{"typed":"9007199254740993","numeric":9007199254740992,"problems":[]}]
+后续回合工具回执 "{\"kind\":\"questionnaire\",\"picked\":[{\"question\":0,\"labels\":[],\"id\":\"pieces\",\"type\":\"number\",\"value\":1}],\"answered\":\"4-6e4td\"}"
+✔ 核对整数问卷解析后的数量与 Agent 下一轮实际收到的值 (83.965917ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1624.17725

@@ -1,0 +1,46 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: {"exceptionId":2,"text":"Uncaught (in promise) Error: DOM timeout: window.requestHeld","lineNumber":0,"columnNumber":0,"exception":{"type":"object","subtype":"error","className":"Error","description":"Error: DOM timeout: window.requestHeld\n    at check (<anonymous>:6:47)","objectId":"5411920279621667963.1.1"}}
++ actual - expected
+
++ {
++   columnNumber: 0,
++   exception: {
++     className: 'Error',
++     description: 'Error: DOM timeout: window.requestHeld\n    at check (<anonymous>:6:47)',
++     objectId: '5411920279621667963.1.1',
++     subtype: 'error',
++     type: 'object'
++   },
++   exceptionId: 2,
++   lineNumber: 0,
++   text: 'Uncaught (in promise) Error: DOM timeout: window.requestHeld'
++ }
+- undefined
+
+    at ChromePage.evaluate (file://<AUDIT_TREE>/packages/test-kit/dist/browser/page.js:20:16)
+    at async ChromePage.wait (file://<AUDIT_TREE>/packages/test-kit/dist/browser/page.js:28:9)
+    at async file://<TMPDIR>/mwa-todo71-dom.mjs:21:107 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: {
+    exceptionId: 2,
+    text: 'Uncaught (in promise) Error: DOM timeout: window.requestHeld',
+    lineNumber: 0,
+    columnNumber: 0,
+    exception: {
+      type: 'object',
+      subtype: 'error',
+      className: 'Error',
+      description: 'Error: DOM timeout: window.requestHeld\n    at check (<anonymous>:6:47)',
+      objectId: '5411920279621667963.1.1'
+    }
+  },
+  expected: undefined,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

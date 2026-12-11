@@ -1,0 +1,17 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+file://<AUDIT_TREE>/packages/storage/dist/home-database.js:226
+        throw new ActionError("actions.definition_invalid", `${tables.owner} 的 ${tables.block}.db 表没有登记在 Host 的表清单里（apps/local-host/src/home-stores.ts 的 HOME_DATABASE_TABLES），或与登记的块、建表语句不同`, { kind: "invalid" });
+              ^
+
+ActionError: packages/storage 的 home.db 表没有登记在 Host 的表清单里（apps/local-host/src/home-stores.ts 的 HOME_DATABASE_TABLES），或与登记的块、建表语句不同
+    at openHomeDatabase (file://<AUDIT_TREE>/packages/storage/dist/home-database.js:226:15)
+    at withHomeDatabase (file://<AUDIT_TREE>/packages/storage/dist/home-database.js:270:19)
+    at read (file://<AUDIT_TREE>/packages/storage/dist/adapters/knowledge-cards.js:69:28)
+    at fillIndexWhenBehind (file://<AUDIT_TREE>/packages/storage/dist/adapters/knowledge-cards.js:177:23)
+    at openKnowledgeCards (file://<AUDIT_TREE>/packages/storage/dist/adapters/knowledge-cards.js:86:9)
+    at file://<TMPDIR>/mwa-knowledgereceipts.mjs:6:11 {
+  code: 'actions.definition_invalid',
+  kind: 'invalid'
+}
+
+Node.js v24.15.0

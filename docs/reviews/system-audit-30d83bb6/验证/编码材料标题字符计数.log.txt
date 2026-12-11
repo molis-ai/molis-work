@@ -1,0 +1,50 @@
+{"at":"2026-12-11T00:32:17.696Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"046c9028-3f47-42f9-a1c4-0e5d840344cf","fields":{"owner":"workbench","key":"[omitted]"}}
+{"sample":"BMP1000","points":1000,"units":1000,"picker":true,"status":200,"persistedExact":true,"reason":null}
+{"sample":"astral1000","points":1000,"units":1001,"picker":true,"status":400,"persistedExact":false,"reason":"材料无效，请重新选择"}
+{"sample":"BMP1001","points":1001,"units":1001,"picker":false,"status":400,"persistedExact":false,"reason":"材料无效，请重新选择"}
+✖ fixed-version material labels admitted by the shared picker are stored by Coding (1275.128ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2861.7375
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-coding-title.mjs:10:1
+✖ fixed-version material labels admitted by the shared picker are stored by Coding (1275.128ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  ... Skipped lines
+  
+    [
+      [
+        true,
+        200,
+        true
+  ...
+        true,
+  +     400,
+  +     false
+  -     200,
+  -     true
+      ],
+      [
+        false,
+        400,
+        false
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-coding-title.mjs:36:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ true, 200, true ], [ true, 400, false ], [ false, 400, false ] ],
+    expected: [ [ true, 200, true ], [ true, 200, true ], [ false, 400, false ] ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

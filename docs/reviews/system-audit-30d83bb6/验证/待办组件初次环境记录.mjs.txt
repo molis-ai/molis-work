@@ -1,0 +1,28 @@
+import {createRequire} from 'node:module';
+import {join} from 'node:path';
+import {mkdtempSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+const root=process.cwd(),use=createRequire(join(root,'package.json'));
+const {build}=use('esbuild');
+const {ChromeHarness}=await import(pathToFileURL(join(root,'packages/test-kit/dist/browser/index.js')));
+const bundle=await build({stdin:{resolveDir:root,contents:'import {installQuick} from "./plugins/native/todo/src/browser/quick.ts";import {listen} from "./plugins/native/todo/src/browser/events.ts"; window.mountAudit={installQuick,listen};'},banner:{js:'globalThis.t=Object.assign(k=>k,{text:k=>k});'},bundle:true,write:false,platform:'browser',format:'iife'});
+const chrome=await ChromeHarness.start(mkdtempSync('<TMPDIR>/mwa-todo-view-'),{startTimeoutMs:10000});assert.ok(chrome);
+try {
+ const browser=await chrome.page();await browser.evaluate(bundle.outputFiles[0].text);
+ await browser.evaluate(`(()=>{
+ document.body.innerHTML='<div id="bench"><form><input id="q"><button id="send" type="submit">加入</button><div id="parts"></div></form><div id="rows"></div><input id="search"><textarea id="title" data-todo-field="title"></textarea><textarea id="notes" data-todo-field="notes"></textarea><span id="error"></span></div>';
+ const $=q=>document.querySelector(q);window.saved=[];window.requestHeld=false;
+ const page={el:{bench:$('#bench'),rowsEl:$('#rows'),quick:$('form'),quickInput:$('#q'),quickSubmit:$('#send'),quickParts:$('#parts'),search:$('#search')},state:{items:[],dropped:new Set(),today:'2026-12-01',dirtyKeys:new Set(),selected:{id:'current'}},field:name=>$('#'+name),$:()=>$('#error'),host:{onRefresh:()=>()=>{},scope:{own(){}}},queueSave:()=>{},paintOtherEdits(){},paintDraft(){},popClick:()=>false,flush:async()=>{},request:async(method,path,body)=>{
+ if(path==='/dates/read')return {parts:[]};
+ window.requestHeld=true;await new Promise(r=>window.resumeReply=r);window.saved.push(body.title);const item={id:'first',title:body.title,status:'open'};page.state.items=[item];return {item};},showNote(){},load:async()=>{}};
+ window.mountAudit.installQuick(page);window.mountAudit.listen(page);return true;})()`);
+ const enter=async(selector,value)=>{await browser.evaluate('document.querySelector('+JSON.stringify(selector)+').focus();document.querySelector('+JSON.stringify(selector)+').select();true');await browser.command('Input.insertText',{text:value});};
+ await enter('#q','门店一的盘点');await browser.evaluate("document.querySelector('form').requestSubmit();true");await browser.wait('window.requestHeld');
+ await enter('#q','门店二的交接');const typed=await browser.evaluate("document.querySelector('#q').value");
+ await browser.evaluate('window.resumeReply();true');await browser.wait("document.querySelector('#bench').getAttribute('aria-busy')==='false'");
+ const after=await browser.evaluate("document.querySelector('#q').value");
+ const pasted='备料  \n  交接';await enter('#notes',pasted);const notes=await browser.evaluate("document.querySelector('#notes').value");await enter('#title',pasted);const title=await browser.evaluate("document.querySelector('#title').value");
+ const payload=await browser.evaluate('window.saved');
+ console.log(JSON.stringify({typed,after,payload,pasted,notes,title}));assert.deepEqual({after,notes,title},{after:typed,notes:pasted,title:pasted});
+}finally{await chrome.close();}

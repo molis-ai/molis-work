@@ -1,0 +1,10 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"label":"control","name":"Workflows","codePoints":120,"codeUnits":120,"outcome":[],"found":true}
+{"label":"control","name":"Pages","codePoints":120,"codeUnits":120,"outcome":[],"found":true}
+{"label":"control","name":"HostProjectSectionsEncode","encoded":"accepted"}
+{"label":"long","name":"Workflows","codePoints":121,"codeUnits":121,"outcome":["工作流程同步数据不合法"],"found":false}
+{"label":"long","name":"Pages","codePoints":121,"codeUnits":121,"outcome":["文档同步记录与项目或资产标识不一致"],"found":false}
+{"label":"long","name":"HostProjectSectionsEncode","encoded":"host.replica_scope_mismatch"}
+{"label":"unicode","name":"Workflows","codePoints":61,"codeUnits":122,"outcome":[],"found":true}
+{"label":"unicode","name":"Pages","codePoints":61,"codeUnits":122,"outcome":["文档同步记录与项目或资产标识不一致"],"found":false}
+{"label":"unicode","name":"HostProjectSectionsEncode","encoded":"host.replica_scope_mismatch"}

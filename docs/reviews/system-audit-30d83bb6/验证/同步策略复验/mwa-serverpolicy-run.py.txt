@@ -1,0 +1,12 @@
+# coding: utf-8
+import sys,os,subprocess,tempfile
+from pathlib import Path
+w=Path.cwd();cache=Path(sys.argv[1]);deps=cache/'target/debug/deps';here=Path(__file__).parent
+with tempfile.TemporaryDirectory() as td:
+ env=dict(os.environ,MOLIS_AUDIT_SOURCE=str(w),MOLIS_WORK_HOME=str(Path(td)/'molis'))
+ src=here/'mwa-serverpolicy-rs-probe.rs'
+ out=Path(td)/'rust-check'
+ subprocess.run(['rustc','--edition','2024','-A','dead_code','--crate-name','sync_policy_sample','-L','dependency='+str(deps),'--extern','serde_json='+str(next(deps.glob('libserde_json-*.rlib'))),'--extern','worker='+str(next(deps.glob('libworker-*.rlib'))),str(src),'-o',str(out)],env=env,check=True)
+ subprocess.run([str(out)],env=env,check=True)
+ subprocess.run([sys.argv[2],str(here/'mwa-serverpolicy-check.mjs')],env=env,check=True)
+

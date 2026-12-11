@@ -1,0 +1,4 @@
+公开表的锚点后前140项及顺序均一致
+条目 140 合计行 52604 逐个 blob 校验 140
+首 tests/security-invariants-plugin-route-stream.test.ts 末 tests/writer-integration-host.test.ts
+30d83bb6d8d9f54885dd7d20f3117787511968e1

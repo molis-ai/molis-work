@@ -1,0 +1,111 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+合并六条证据后剩余的材料号 [1,2,3,4,5]
+先忽略、复读同件、导入另一门店 [1,0,0]
+取20字符前缀后的识别结果 ["清点北仓"]
+候选原件与另一分区副本：未核实、预选、绑旧项 [[true,false,true],[true,true,false]]
+✖ 合并同题前后各条材料依据保留数量一致 (61.527166ms)
+✖ 处理一份材料的旧决定不能掩盖同模板另一份材料的新工作 (15.572917ms)
+✖ 保留两个名称有相同前缀的合法候选标识 (7.768875ms)
+✖ 把有现有待办匹配的未核实候选搬入另一分区时仍应取消选择 (20.825583ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 0
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1735.775334
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-todo70b.mts:1:2353
+✖ 合并同题前后各条材料依据保留数量一致 (61.527166ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      1,
+      2,
+      3,
+      4,
+      5,
+  -   6
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo70b.mts:27:78)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 2, 3, 4, 5 ],
+    expected: [ 1, 2, 3, 4, 5, 6 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-todo70b.mts:1:3103
+✖ 处理一份材料的旧决定不能掩盖同模板另一份材料的新工作 (15.572917ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      1,
+      0,
+  +   0
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo70b.mts:36:43)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 0, 0 ],
+    expected: [ 1, 0, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-todo70b.mts:1:4057
+✖ 保留两个名称有相同前缀的合法候选标识 (7.768875ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      '清点北仓',
+  -   '清点南仓'
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo70b.mts:42:40)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '清点北仓' ],
+    expected: [ '清点北仓', '清点南仓' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<TMPDIR>/mwa-todo70b.mts:1:4794
+✖ 把有现有待办匹配的未核实候选搬入另一分区时仍应取消选择 (20.825583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      true,
+  +   true,
+      false,
+  -   false
+    ]
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo70b.mts:57:67)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ true, true, false ],
+    expected: [ true, false, false ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

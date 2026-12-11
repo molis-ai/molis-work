@@ -1,0 +1,15 @@
+import pathlib,re,yaml,json
+files=sorted(pathlib.Path('.github/workflows').glob('*.yml'))
+found=[]
+for path in files:
+    doc=yaml.load(path.read_text(),Loader=yaml.BaseLoader)
+    triggers=doc['on']
+    dispatch=(triggers.get('workflow_dispatch') or {}) if isinstance(triggers,dict) else {}
+    jobs=doc['jobs']
+    steps=[s.get('run','')+' '+s.get('uses','') for job in jobs.values() for s in job.get('steps',[])]
+    found += [step for step in steps if re.search(r'(ci-linux-probe|linux-probe-\d)',step)]
+    print(json.dumps(dict(file=str(path),jobs=list(jobs),dispatch_options=list(dispatch.get('inputs',{}))),ensure_ascii=False))
+    if path.name=='ci.yml': assert not dispatch.get('inputs',{})
+assert not found
+assert pathlib.Path('scripts/ci-linux-probe.mjs').exists()
+

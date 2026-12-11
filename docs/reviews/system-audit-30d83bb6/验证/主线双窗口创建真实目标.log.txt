@@ -1,0 +1,12 @@
+{"mode":"串行","receipts":["ok","actions.input_invalid"],"goals":1,"linked":1}
+{"mode":"同键并发","receipts":["ok","actions.input_invalid"],"goals":1,"linked":1}
+{"mode":"不同键并发","receipts":["ok","actions.input_invalid"],"goals":2,"linked":1}
+✔ 同一事项从两个窗口转换为真实目标 (1481.816209ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3106.487542

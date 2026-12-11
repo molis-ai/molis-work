@@ -1,0 +1,3 @@
+{"case": "ordinary anchor", "input": "<p><a href=\"https://example.invalid/article\">Read</a></p>", "output": "[Read](https://example.invalid/article)"}
+{"case": "code indentation", "input": "<pre><code>def answer():\n    return 42</code></pre>", "output": "```\ndef answer():\nreturn 42\n```"}
+{"case": "data and destination", "input": "<p><a data-href=\"preview\" href=\"article\">Read</a></p>", "output": "[Read](preview)"}

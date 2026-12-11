@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const read=(p:string)=>import(pathToFileURL(resolve(p)).href);
+const {serveHomeRuntime}=await read('tests/fixtures/home-runtime.ts');
+const {installHostUiText,LOCALE_COOKIE}=await read('apps/local-host/dist/index.js');
+installHostUiText();
+test('本人旧选择与新选择的回执语义和显示语言',async t=>{
+ const f=await serveHomeRuntime(t);
+ const project=await f.project('普通项目'),prefix='/projects/'+project.project_id,route=prefix+'/api/project-settings/runtime';
+ const req=(lang:string,body?:unknown)=>f.request(route,{headers:{cookie:LOCALE_COOKIE+'='+lang},...(body!==undefined?{method:'POST',body}:{})});
+ const current=await (await req('en')).json();assert.ok(current.runtimes.length>0);
+ const online=current.runtimes[0].runtime_id;
+ const solo=await req('en',{runtime_id:online,request_id:'known-valid'});
+ const refused=await solo.json();assert.equal(solo.status,400);
+ const withBoth=await (await req('en',{runtime_id:online,request_id:'known-valid',expected_revision:current.revision})).json();
+ const repeated=await (await req('en',{runtime_id:online,request_id:'known-valid',expected_revision:current.revision})).json();
+ assert.equal(repeated.revision,withBoth.revision);
+ const old1=await (await req('en',{runtime_id:online})).json(),old2=await (await req('en',{runtime_id:online})).json();
+ assert.notEqual(old1.revision,old2.revision);
+ console.log(JSON.stringify({knownOption:online,withoutRevision:solo.status,reason:refused.code,withReceiptSameRevision:repeated.revision===withBoth.revision,plainDuplicateRevisions:[old1.revision,old2.revision]}));
+ await req('en',{runtime_id:null,request_id:'reset-before-offline',expected_revision:old2.revision});
+ const id='audit-local-offline-engine';
+ const newer=await req('en',{runtime_id:id,request_id:'new',expected_revision:current.revision});
+ const outcome=await newer.json();console.log(JSON.stringify({route:'new',status:newer.status,code:outcome.code,selected:(await (await req('en')).json()).selected}));
+ assert.ok(newer.status>=400);
+ const old=await req('en',{runtime_id:id});assert.equal(old.status,200);assert.equal((await old.json()).selected,id);
+ for(const lang of ['zh','en','ja']){
+  const view=await f.request('/',{headers:{cookie:LOCALE_COOKIE+'='+lang}});
+  const html=await view.text(),actual=html.match(/<html[^>]*\blang=["']([^"']+)/i)?.[1];
+  const saved=await (await req(lang)).json();
+  console.log(JSON.stringify({configured:lang,pageLanguage:actual??null,media:view.headers.get("content-type"),status:view.status,prefix:html.slice(0,92),selected:saved.selected,problem:saved.problem}));
+  assert.ok(actual?.toLowerCase().startsWith(lang));assert.equal(saved.selected,id);assert.ok(saved.problem?.includes('项目设置'));
+ }
+ const reset=await (await req('en',{runtime_id:null})).json();assert.equal(reset.selected,null);assert.equal(reset.problem,null);
+});

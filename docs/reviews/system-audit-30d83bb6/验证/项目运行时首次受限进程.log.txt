@@ -1,0 +1,20 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+
+  #  <TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node[81771]: void node::InternalCallbackScope::Close() at ../src/api/callback.cc:165
+  #  Assertion failed: (env_->execution_async_id()) == (0)
+
+----- Native stack trace -----
+
+ 1: 0x10106968c node::Assert(node::AssertionInfo const&) [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+ 2: 0x103217d40 node::InternalCallbackScope::Close() (.cold.3) [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+ 3: 0x100f4b1e4 node::InternalCallbackScope::Close() [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+ 4: 0x100f4aa90 node::InternalCallbackScope::~InternalCallbackScope() [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+ 5: 0x101104414 node::PerIsolatePlatformData::RunForegroundTask(std::__1::unique_ptr<v8::Task, std::__1::default_delete<v8::Task>>) [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+ 6: 0x101103228 node::PerIsolatePlatformData::FlushForegroundTasksInternal() [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+ 7: 0x101f150c4 uv__async_io [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+ 8: 0x101f2945c uv__io_poll [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+ 9: 0x101f1562c uv_run [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+10: 0x100f4c6a8 node::SpinEventLoopInternal(node::Environment*) [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+11: 0x1010c29c4 node::NodeMainInstance::Run() [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+12: 0x101016bb4 node::Start(int, char**) [<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node]
+13: 0x1925e4d7c start [/usr/lib/dyld]

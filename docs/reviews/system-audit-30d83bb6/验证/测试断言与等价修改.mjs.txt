@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile, mkdtemp, mkdir } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const kit = path.resolve('packages/test-kit');
+const tmp = await mkdtemp('<TMPDIR>/mwa-kitfinish-cases.');
+const file = name => path.join(kit, name);
+const read = name => readFile(file(name), 'utf8');
+const packageUri = name => pathToFileURL(file(name)).href;
+const {findDependencyCycles} = await import(packageUri('dist/boundaries.js'));
+const graph = targets => new Map([['a',targets],['b',['c']],['c',['a']]]);
+const path1 = findDependencyCycles(graph(['b','c']));
+const path2 = findDependencyCycles(graph(['c','b']));
+assert.deepEqual(path1,[['a','b','c','a']]);
+assert.deepEqual(path2,[['a','c','a']]);
+assert.deepEqual(findDependencyCycles(new Map([['a',['b','c']],['b',['c']],['c',[]]])),[]);
+console.log(JSON.stringify({sample:'same graph; reorder declarations',first:path1,second:path2,acyclic:[]}));
+
+function check(tag, pattern, source, expected, proof) {
+  const result = spawnSync(process.execPath,['--test','--test-name-pattern='+pattern,source],{encoding:'utf8'});
+  const output=result.stdout+result.stderr;
+  if (result.status !== expected || !proof.test(output)) throw Error(tag+' unexpected result\n'+output);
+  const lines=output.split('\n').filter(s=>/^(ℹ|#) (tests|pass|fail) /.test(s) || s.includes('the README states the standard launch flags') || s.includes('the layer exceptions are exactly') || s.includes('rejects an App importing another App') || s.includes('standard flags the README lists'));
+  console.log(tag+' (exit '+result.status+')\n'+lines.join('\n'));
+}
+const compiled=await read('dist/boundaries.js');
+const first='    ". -> apps/desktop",\n    ". -> apps/local-host",';
+assert.equal(compiled.split(first).length,2);
+const boundariesTest=await read('tests/boundaries.test.mjs');
+const browserTest=await read('tests/browser.test.mjs');
+const readme=await read('README.md');
+for (const [label,swap] of [['original',false],['reordered',true]]) {
+ const dir=path.join(tmp,label); await mkdir(dir);
+ await writeFile(path.join(dir,'boundaries.mjs'),swap?compiled.replace(first,'    ". -> apps/local-host",\n    ". -> apps/desktop",'):compiled);
+ const testFile=path.join(dir,'boundaries.test.mjs');
+ await writeFile(testFile,boundariesTest.replace('from "@molis-ai/molis-work-test-kit"','from "./boundaries.mjs"'));
+ check(label+' App edges (normal and excluded)','^rejects an App importing another App',testFile,0,/(?:ℹ|#) pass 1/);
+ check(label+' pinned list','^the layer exceptions are exactly',testFile,swap?1:0,swap?/(?:ℹ|#) fail 1/:/(?:ℹ|#) pass 1/);
+}
+const heading='- 经 `launchHeadlessChrome`';
+assert.equal(readme.split(heading).length,2);
+for (const [label,doc] of [['original',readme],['rephrased',readme.replace(heading,'- 通过 `launchHeadlessChrome`')]]) {
+ const dir=path.join(tmp,label+'-doc');await mkdir(path.join(dir,'tests'),{recursive:true});
+ const argsIn=document=>[...document.split('\n').find(x=>x.includes('标准启动参数只有这一套')).matchAll(/`(--[a-z0-9-]+(?:=[^`]*)?)`/g)].map(x=>x[1]);
+ assert.deepEqual(argsIn(doc),argsIn(readme));
+ await writeFile(path.join(dir,'README.md'),doc);
+ const testFile=path.join(dir,'tests','browser.test.mjs');
+ await writeFile(testFile,browserTest.replace('from "@molis-ai/molis-work-test-kit/browser"','from '+JSON.stringify(packageUri('dist/browser/index.js'))));
+ check(label+' README flags ('+argsIn(doc).length+' flags)','^the standard flags the README lists',testFile,label==='original'?0:1,label==='original'?/(?:ℹ|#) pass 1/:/the README states the standard launch flags/);
+}
+check('in-tree public graph behavior','^reports workspace dependency cycles',file('tests/boundaries.test.mjs'),0,/(?:ℹ|#) pass 1/);
+check('in-tree in-memory repeat-order behavior','^orderGrantViews takes a view',file('tests/local-host-http.test.mjs'),0,/(?:ℹ|#) pass 1/);
+console.log('node',process.version,'temporary fixtures',tmp);

@@ -1,0 +1,31 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ the runtime's compaction labels a reply opens with are not shown; a reply that was only labels goes (0.571333ms)
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+✖ PG094-CLI-02 PG094-CLI-03 a Home-free project runs Goals and creates no substitute Home (414.381541ms)
+✔ RAC-2683 Goals declares its page routes as data and no longer exports matcher functions for the Host (0.654167ms)
+✔ RAC-2683 every built-in plugin's declared route is answered by that plugin and no other (no two routes fit one path) (0.297334ms)
+✔ SLIM-05: a missing baseline trigger is recreated idempotently on reopen (4.842125ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 4
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5750.046875
+
+✖ failing tests:
+
+test at tests/cli-home-owner-entry.test.ts:1:461
+✖ PG094-CLI-02 PG094-CLI-03 a Home-free project runs Goals and creates no substitute Home (414.381541ms)
+  Error [ActionError]: 能力未注册或已失效
+      at actionErrorFromAvailability (<AUDIT_TREE>/packages/contracts/src/platform/actions.ts:520:10)
+      at resolutionError (<AUDIT_TREE>/packages/kernel/src/action-resolution.ts:110:10)
+      at referenceError (<AUDIT_TREE>/packages/kernel/src/action-resolution.ts:139:75)
+      at Object.invoke (<AUDIT_TREE>/apps/local-host/src/local-host.ts:314:93)
+      at async Object.invoke (<AUDIT_TREE>/tests/goal-management-caller.ts:31:7)
+      at async TestContext.<anonymous> (<AUDIT_TREE>/tests/cli-home-owner-entry.test.ts:18:3)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    code: 'actions.missing'
+  }

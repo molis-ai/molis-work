@@ -1,0 +1,39 @@
+import {resolve,join} from 'node:path';
+import {mkdtemp,writeFile,readFile,mkdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {pathToFileURL} from 'node:url';
+import {execFileSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+const load=path=>import(pathToFileURL(resolve(path)).href);
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const {AssistantReportRounds}=await load('apps/local-host/dist/assistant/assistant-task-reports.js');
+const {ASSISTANT_CONVERSATION_PART}=await load('apps/workbench/dist/scripts/client/assistant-conversation.js');
+const {ASSISTANT_ELEMENT_SCRIPT,ASSISTANT_PLACER_SCRIPT}=await load('apps/workbench/dist/scripts/client/assistant-stage.js');
+const base=await mkdtemp('<TMPDIR>/mwa-live96-report-');
+const chrome='<LOCAL_USER_DIR>/Library/Caches/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-mac-arm64/chrome-headless-shell';
+for(const locale of ['en','ja']) {
+ const messages=JSON.parse(await readFile('apps/workbench/resources/locales/'+locale+'.json','utf8')).messages;
+ const jobName=locale==='en'?'Chart refresh':'図表の更新';
+ const work={work_id:'w',scope:{kind:'project',project_id:'p'},title:jobName,state:'running'};
+ let prompt; const notices=[];
+ const reports=new AssistantReportRounds({actorId:'operator',open:async()=>work,followed:async()=>new Set(),start:async(_,words)=>{prompt=words},store:{noticeReceipts:{has:()=>false},unstartedFrom:()=>null,raiseNotice:(_,n)=>notices.push(n)}});
+ assert.equal(await reports.report({project_id:'p',tasks:[{end:'done',row:{id:'a',title:jobName,subject:{id:'owner-job'},updated_at:'2026-12-11T00:00:00Z',origin:{title:'Example'}}}]},{id:'p'}),'reported');
+ const round={run_id:'run',written_by:'host',report_only:true,text:prompt,phase:'running',activity:[],turns:[{kind:'user',turn_id:'input',text:prompt}]};
+ const page=join(base,locale+'.html'),pack={'workbench.assistant-conversation.working':messages['workbench.assistant-conversation.working']};
+ const script=`try {
+ const host={}, thread=document.querySelector('main'),work=${JSON.stringify(work)},round=${JSON.stringify(round)},view={work,rounds:[round],cards:[]};
+ const el=${ASSISTANT_ELEMENT_SCRIPT},placer=${ASSISTANT_PLACER_SCRIPT};
+ const proc={sweep(){},memory(){}},receipts={line(){}},retries={mark(){}};
+ const pack=${JSON.stringify(pack)};globalThis.t={text:k=>pack[k]||k};
+ ${ASSISTANT_CONVERSATION_PART}
+ renderRound(work,round);
+ const hostBubble=thread.querySelector('.assistant-msg--host');
+ document.querySelector('output').textContent=JSON.stringify({message:hostBubble?.innerText,phase:thread.querySelector('.assistant-round-status')?.innerText});
+ } catch(e){document.querySelector('output').textContent=String(e.stack||e)}`;
+ await writeFile(page,'<!doctype html><html lang="'+locale+'"><meta charset=utf-8><main></main><output></output><script>'+script.replace(/<\/script/gi,'<\\/script')+'<\/script></html>');
+ const dom=execFileSync(chrome,['--headless','--disable-gpu','--disable-background-networking','--disable-component-update','--disable-extensions','--no-first-run','--user-data-dir='+join(base,locale+'-profile'),'--dump-dom',pathToFileURL(page).href],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
+ const raw=/<output>([\s\S]*?)<\/output>/.exec(dom)?.[1]||'';
+ if(!raw.startsWith('{')) throw Error(raw.slice(0,800));
+ const obs=JSON.parse(raw); assert.equal(obs.phase,pack['workbench.assistant-conversation.working']);assert.equal(obs.message,prompt);assert.ok(obs.message.includes(jobName));assert.ok(obs.message.includes('请用一两句话向用户汇报结果'));assert.equal(notices.length,1);
+ console.log(JSON.stringify({locale,phase:obs.phase,job:jobName,visibleHostMessage:obs.message},null,0));
+}

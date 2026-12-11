@@ -1,0 +1,3 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+第一次普通读错，来源 ready ；恢复后通知、再查与重启仍为 0 个正文命中，标题命中 1 个，正文读取累计 1
+正对照：仅对象版本改变后恢复命中 n ；读取累计 2

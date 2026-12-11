@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const timers=new Map(), pending=[];
+let id=0;
+const win={setTimeout(f,ms){timers.set(++id,{f,ms});return id;},clearTimeout(id){timers.delete(id);}};
+vm.runInNewContext(readFileSync('packages/design-system/dist/feedback-client.js','utf8'),{window:win,document:{readyState:'loading',addEventListener(){}}});
+const advance=ms=>{for(const [key,t] of [...timers])if(t.ms===ms){timers.delete(key);t.f();}};
+const controller=()=>{let edit='',persisted='';const target={dataset:{}};
+ const h=win.molisAutosave(target,()=>{const captured=edit;return new Promise(r=>pending.push(()=>{persisted=captured;r();}));},{debounceMs:171,delayMs:19,savedHoldMs:271});
+ return {h,change(v){edit=v;h.markDirty();},snapshot(){return {edit,persisted,shown:h.state,pending:pending.length};}};
+};
+const a=controller();a.change('甲');const first=a.h.flush();a.change('乙');pending.shift()();await first;
+const during=a.snapshot();assert.deepEqual(during,{edit:'乙',persisted:'甲',shown:'saved',pending:0});
+advance(171);assert.equal(pending.length,1);pending.shift()();await Promise.resolve();console.log(JSON.stringify({scenario:'new edit waits for debounce',during,after:a.snapshot()}));a.h.dispose();
+const b=controller();b.change('甲');const old=b.h.flush();b.change('乙');const recent=b.h.flush();
+const [finishOld,finishRecent]=pending.splice(0);finishRecent();await recent;finishOld();await old;
+const result=b.snapshot();console.log(JSON.stringify({scenario:'two explicit flushes; earlier receipt finishes last',result}));assert.deepEqual(result,{edit:'乙',persisted:'甲',shown:'saved',pending:0});b.h.dispose();

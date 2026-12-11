@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const load=p=>import(pathToFileURL(resolve(p)));
+const {withGoalLocale}=await load('tests/goals-page-mount.ts');
+const {systemEventHeading}=await load('plugins/native/goals/dist/event-title.js');
+const {mapJournalHistoryItems,indexItemFromTimeline}=await load('plugins/native/goals/dist/event-history-map.js');
+const {renderGoalEventDocument}=await load('plugins/native/goals/dist/event-document-ui.js');
+const state={owner:false,agreement:{version:1},requirements:[],current_decisions:[],pending_decisions:[]};
+const format=(items,locale)=>withGoalLocale(locale,()=>renderGoalEventDocument(
+  {goal:{goal_id:'g',title:'A plan',outcome:'A receipt',acceptance_criteria:[]}},
+  {eventDocument:{timeline:{items,next_cursor:null},state,types:[],transfer:{kind:null}},coverageHtml:'',relatedWorkHtml:'',artifactHtml:''},
+  true,{translate:s=>s,escapeHtml:s=>String(s??''),icon:()=>'',formatDate:()=>'',renderVisibleGoalStatus:()=>''}));
+const fields={actor_id:'author',actor_kind:'user',received_at:'2026-12-10T00:00:00Z'};
+test('the rendered Chinese timeline displays English operation titles beside Chinese type labels',()=>{
+  const ops=['concern_resolved','concern_accepted','concern_overturned'];
+  const items=withGoalLocale('zh',()=>ops.map((op,i)=>indexItemFromTimeline({...fields,
+    event_id:'event'+i,journal_seq:i+1,kind:'system',system_operation:op,title:'',
+    heading:systemEventHeading('',{operation:op})})));
+  const html=format(items,'zh');
+  assert.deepEqual(items.map(item=>[item.title,item.type_label]),[['Concern resolved','问题已解决'],['Concern accepted','风险已接受'],['Concern overturned','问题判断已撤销']]);
+  for(const item of items){assert.ok(html.includes('<strong>'+item.title+'</strong>'));assert.ok(html.includes('class="timeline-type">'+item.type_label+'</b>'));}
+  console.log(JSON.stringify({zhTimeline:items.map(item=>[item.title,item.type_label])}));
+});
+test('journal source with supplied identical reason and source without a reason become indistinguishable for a different reader',()=>{
+  const reason='更新目标';
+  const inputs=[reason,'',reason+'一项'].map((r,i)=>({type:'goal.updated',event_id:'r'+i,seq:i+1,at:fields.received_at,actor_id:'author',object_id:'g',reason:r}));
+  const projected=withGoalLocale('zh',()=>mapJournalHistoryItems(inputs,new Set()));
+  assert.deepEqual(projected.map(i=>i.title),[reason,reason,'更新目标一项']);
+  const original=format(projected,'zh'),translated=format(projected,'ja');
+  assert.equal(original.split('<strong>更新目标</strong>').length-1,2);
+  assert.equal(translated.split('<strong>目標を更新</strong>').length-1,2);
+  assert.ok(translated.includes('<strong>更新目标一项</strong>'));
+  console.log(JSON.stringify({modelTitles:projected.map(i=>i.title),renderedInJa:['目標を更新','目標を更新','更新目标一项']}));
+});

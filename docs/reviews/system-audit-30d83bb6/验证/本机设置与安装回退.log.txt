@@ -1,0 +1,6 @@
+{"case":"package selection","available":["Test Workbench-0.1.9-macos-arm64.dmg","Test Workbench-0.1.10-macos-arm64.dmg"],"installedWithoutArguments":"Test Workbench-0.1.9-macos-arm64.dmg","installedWithExplicitPath":"Test Workbench-0.1.10-macos-arm64.dmg","isolatedDirectory":"<TMPDIR>/mwa-shellfinish-install-ArU0aw"}
+{"case":"project navigation","asked":"/settings/update","redirected":true,"landing":"/projects/project-example/?settingsPath=%2Fsettings%2Fupdate","capabilityDocument":"/settings/update"}
+{"case":"no project","asked":"/settings/update","redirected":false,"landing":"/settings/update","capabilityDocument":"/settings/update"}
+{"case":"embedded HTML fetch","asked":"/settings/update","redirected":false,"landing":"/settings/update","capabilityDocument":"/settings/update"}
+{"case":"interrupted replacement","restoreAvailable":true,"previousAppPresent":true,"filesLeft":["Test Workbench.app"],"reported":"Failed to install Test Workbench.app; restored the previous installation."}
+{"case":"interrupted replacement","restoreAvailable":false,"previousAppPresent":false,"filesLeft":[],"reported":"Failed to install Test Workbench.app; restored the previous installation."}

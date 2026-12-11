@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {startSurfaceRead} from '<AUDIT_TREE>/horizontal/surfaces/dist/index.js';
+for(const mode of ['bounded','home','slice']){
+ await test(mode,t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  return (async()=>{
+   const caller=new AbortController(), round=startSurfaceRead(caller.signal,mode);
+   const held=Promise.withResolvers();const entered=[],received=[];
+   const task=round.read([0,1,2,3,4],()=>caller.signal.throwIfAborted(),async(i,signal)=>{entered.push(i);if(i===4)return 'extra'; await held.promise;return signal.aborted?'aborted':'open';},i=>received.push(i));
+   assert.equal(entered.length,4); t.mock.timers.tick(3001);
+   const wasActive=round.active, workAborted=round.signal.aborted;
+   held.resolve();await task; await new Promise(r=>setImmediate(r));
+   console.log(JSON.stringify({mode,wasActive,workAborted,entered,received}));
+   assert.equal(entered.length,mode==='bounded'?4:5);assert.equal(wasActive,mode==='slice');assert.equal(workAborted,mode==='bounded');assert.equal(received.length,mode==='slice'?5:0);
+   round.dispose();caller.abort();
+  })()
+ });
+}

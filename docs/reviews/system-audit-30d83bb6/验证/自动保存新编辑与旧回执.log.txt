@@ -1,0 +1,3 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"scenario":"new edit waits for debounce","during":{"edit":"乙","persisted":"甲","shown":"saved","pending":0},"after":{"edit":"乙","persisted":"乙","shown":"saved","pending":0}}
+{"scenario":"two explicit flushes; earlier receipt finishes last","result":{"edit":"乙","persisted":"甲","shown":"saved","pending":0}}

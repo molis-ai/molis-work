@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+12 个普通节点全部按顺序保留
+13 个普通节点全部按顺序保留
+27 个普通节点全部按顺序保留

@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';import {pathToFileURL} from 'node:url';
+const load=p=>import(pathToFileURL(resolve(p)));
+const ui=await load('packages/plugin-sdk/dist/ui.js'),{shippedPagePack}=await load('tests/fixtures/page-text-packs.ts');
+const restore=ui.installTextForTest({locale:'ja',packs:[shippedPagePack('workbench','ja')]});globalThis.t=ui.t;globalThis.window=globalThis;
+const {mountWorkRecords}=await load('apps/workbench/src/browser/work-records/page.ts');
+class El{innerHTML='';dataset={};isConnected=true;handlers={};setAttribute(){}querySelectorAll(){return []}addEventListener(k,f){this.handlers[k]=f}closest(s){return this.match===s?this:null}}
+globalThis.Element=El;const panel=new El(),root=new El();
+root.querySelector=k=>k==='[data-wr-panel]'?panel:null;const gates=new Map();
+const cov=owner=>({entries:[{owner,kind:'user',state:'complete'}],gaps:[],versions:[],recording:{}});
+globalThis.molisWorkRequest=async(path,request)=>{
+ if(path.endsWith('/coverage')){const scope=request.body.scope_filter;if(scope==='all')return cov('全部合成来源');const g=Promise.withResolvers();gates.set(scope,g);return g.promise}
+ if(path.endsWith('/settings'))return {recording:{state:'recording'},uses:{}};
+ if(path.endsWith('/space'))return {};
+ if(path.endsWith('preferences/read'))return {values:[]};
+ throw Error(path);
+};
+const tick=()=>new Promise(r=>setImmediate(r));
+function action(selector,field,value){const target=new El();target.match=selector;target.dataset[field]=value;root.handlers.click({target})}
+try {
+ mountWorkRecords(root);await tick();action('[data-wr-tab]','wrTab','gaps');
+ action('[data-wr-filter]','wrFilter','entry');action('[data-wr-filter]','wrFilter','plugin');
+ assert.deepEqual([...gates.keys()],['entry','plugin']);
+ gates.get('plugin').resolve(cov('插件来源 B'));await tick();
+ assert.ok(panel.innerHTML.includes('插件来源 B'));
+ gates.get('entry').resolve(cov('工作台来源 A'));await tick();
+ const selected=[...panel.innerHTML.matchAll(/<button[^>]+>/g)].map(m=>m[0]).find(s=>s.includes('aria-pressed="true"'));
+ assert.ok(selected.includes('data-wr-filter="plugin"'));assert.ok(panel.innerHTML.includes('工作台来源 A'));assert.ok(!panel.innerHTML.includes('插件来源 B'));
+ console.log('ja 请求', [...gates.keys()], '先返回 B 看到插件来源 B；A 晚返后，激活按钮',selected.match(/data-wr-filter="[^"]+"/)[0],'结果来自工作台来源 A；B 的条目消失。');
+}finally{restore()}

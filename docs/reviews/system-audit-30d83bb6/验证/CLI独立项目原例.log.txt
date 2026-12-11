@@ -1,0 +1,9 @@
+✔ PG094-CLI-02 PG094-CLI-03 a Home-free project runs Goals and creates no substitute Home (795.082875ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2375.97225

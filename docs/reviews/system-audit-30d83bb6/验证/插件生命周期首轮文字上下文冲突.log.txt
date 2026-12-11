@@ -1,0 +1,33 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"at":"2026-12-11T00:37:12.722Z","level":"warn","area":"shelf","event":"start_failed","error":{"name":"ActionError","code":"ui.text_provider_conflict"}}
+{"at":"2026-12-11T00:37:12.793Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"1bb0edb2-133e-4ec8-a8aa-f6461b1ba891","partition_id":"project-3fc6daf5-5581-49b4-9561-8a09b6571857","code":"ui.text_provider_conflict"}}
+{"at":"2026-12-11T00:37:12.832Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"4bf2ba62-9fbf-4992-afb8-a439d8224336","partition_id":"project-3fc6daf5-5581-49b4-9561-8a09b6571857","code":"ui.text_provider_conflict"}}
+{"at":"2026-12-11T00:37:12.903Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"1bb0edb2-133e-4ec8-a8aa-f6461b1ba891","partition_id":"project-3fc6daf5-5581-49b4-9561-8a09b6571857","code":"ui.text_provider_conflict"}}
+{"at":"2026-12-11T00:37:12.906Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"4bf2ba62-9fbf-4992-afb8-a439d8224336","partition_id":"project-3fc6daf5-5581-49b4-9561-8a09b6571857","code":"ui.text_provider_conflict"}}
+✖ BL623-08 S-84 the project's 插件 page switches a signed plugin off and on and takes it off, as the person: each step is read back in the overview (6224.061ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7911.306583
+
+✖ failing tests:
+
+test at tests/security-invariants-plugin-trust-http.test.ts:1:5935
+✖ BL623-08 S-84 the project's 插件 page switches a signed plugin off and on and takes it off, as the person: each step is read back in the overview (6224.061ms)
+  Error [ActionError]: 这个进程已经装了另一个文字上下文：先调它的撤回函数
+      at Object.text_provider_conflict (<AUDIT_TREE>/packages/contracts/src/platform/action-errors.ts:146:8)
+      at installUiText (<AUDIT_TREE>/packages/plugin-sdk/src/ui/text.ts:146:44)
+      at installHostUiText (<AUDIT_TREE>/apps/local-host/src/ui-text-provider.ts:258:3)
+      at createMolisWorkWebServer (<AUDIT_TREE>/apps/local-host/src/web-server.ts:116:5)
+      at residentManagement (<AUDIT_TREE>/tests/fixtures/resident-management.ts:46:32)
+      at async setup (<AUDIT_TREE>/tests/security-invariants-plugin-trust-http.test.ts:22:15)
+      at async TestContext.<anonymous> (<AUDIT_TREE>/tests/security-invariants-plugin-trust-http.test.ts:95:15)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    code: 'ui.text_provider_conflict',
+    kind: 'conflict'
+  }

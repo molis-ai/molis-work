@@ -1,0 +1,14 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+<AUDIT_TREE>/apps/local-host/src/automation-adoption.ts:33
+const setupRef = { capability_id: connectorSetupAction.capability_id, provider_id: CONNECTOR_PROVIDER_ID };
+                                  ^
+
+ReferenceError: Cannot access 'connectorSetupAction' before initialization
+    at <anonymous> (<AUDIT_TREE>/apps/local-host/src/automation-adoption.ts:33:35)
+    at ModuleJob.run (node:internal/modules/esm/module_job:437:25)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async node:internal/modules/esm/loader:246:26
+    at async ModuleLoader.executeModuleJob (node:internal/modules/esm/loader:243:20)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.15.0

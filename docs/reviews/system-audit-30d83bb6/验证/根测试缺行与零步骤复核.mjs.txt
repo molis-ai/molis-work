@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+const root = process.cwd();
+const require = createRequire(join(root, "package.json"));
+const ts = require("typescript");
+const input = readFileSync(join(root, "tests/agent-review-surface.test.ts"), "utf8");
+const section = (start, end) => {
+  const p = input.indexOf(start);
+  const q = input.indexOf(end, p + start.length);
+  assert(p >= 0 && q > p);
+  return input.slice(p, q);
+};
+const fixture = section("const p: AgentReviewPrimitives", "nodeTest(") + section("function receipt(", "test(");
+const caseText = section("test('current decisions precede", "test('a plugin operation");
+const signature = "rows:[done,failed,pending]";
+assert(caseText.includes(signature));
+const { renderAgentReviewSurface } = await import(pathToFileURL(join(root,"apps/workbench/dist/index.js")).href);
+const { installHostUiText, runWithLocale } = await import(pathToFileURL(join(root,"apps/local-host/dist/index.js")).href);
+installHostUiText();
+for (const [label, testCase] of [["三行", caseText], ["遗漏待处理行", caseText.replace(signature, "rows:[done,failed]")]]) {
+  const js = ts.transpileModule(fixture + testCase, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const run = new Function("test", "assert", "renderAgentReviewSurface", js);
+  run((_, callback) => runWithLocale("zh", callback), assert, renderAgentReviewSurface);
+  console.log(label + "：固定用例中所有断言均通过");
+}
+const evaluation = readFileSync(join(root, "tests/computer-use-evaluation.test.ts"), "utf8");
+const start = evaluation.indexOf("const TEST_CONTEXT");
+const end = evaluation.indexOf('test("CU-G12');
+assert(start >= 0 && end > start);
+const fixtureModule = await import(pathToFileURL(join(root, "tests/fixtures/surface-target.ts")).href);
+const hostModule = await import(pathToFileURL(join(root, "apps/local-host/dist/index.js")).href);
+const functions = ["surfaceContext", "desktopState", "observeSurface", "performSurface", "ComputerDriver", "isRefused"];
+const functionsByName = { ...fixtureModule, ...hostModule };
+const positiveOnly = `
+return Promise.all(scenarios.filter(s => ["计算器用 OCR 读出结果", "Mail 添加附件（sheet）", "Electron 稀疏树走 OCR", "画布应用走 OCR"].includes(s.name)).map(async s => ({
+  original: await run(s),
+  noSteps: await run({ ...s, actions: [] })
+})));`;
+const plain = ts.transpileModule(evaluation.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+const result = await new Function(...functions, plain + positiveOnly)(...functions.map(name => functionsByName[name]));
+assert.equal(result.length, 4);
+for (const {original, noSteps} of result) {
+  assert.equal(original.success, true);
+  assert.equal(noSteps.steps, 0);
+  assert.equal(noSteps.complete, true);
+  assert.equal(noSteps.success, true);
+  console.log(original.name + "：原案例 " + original.steps + " 步通过；零步骤同样判为完成");
+}

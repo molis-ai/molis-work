@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ BLIND-20 extracts .xlsx with sharedStrings, inlineStr, numeric/boolean cells, entities, and multiple sheets (2.9585ms)
+✔ BLIND-20 extracts .pptx with ordered slides, line breaks, XML entities, and speaker notes (0.899958ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2334.321208

@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import test from "node:test";
+import {installHostUiText} from "<AUDIT_TREE>/apps/local-host/dist/index.js";
+import {serveHomeRuntime} from "<AUDIT_TREE>/tests/fixtures/home-runtime.ts";
+import {PLATFORM_SETTINGS_REGISTRY,MOVED_SETTINGS_ADDRESSES} from "<AUDIT_TREE>/apps/workbench/dist/platform-settings-registry.js";
+installHostUiText();
+test("compare live settings walkthrough entries with the shipped host's public pages",async t=>{
+  const env=await serveHomeRuntime(t);
+  const {project_id}=await env.project("Settings coverage fixture");
+  const input=await readFile("<AUDIT_TREE>/tests/english-walkthrough.e2e.test.ts","utf8");
+  const routes=JSON.parse(input.match(/const SECTIONS = (\[[\s\S]*?\]);/)[1]);
+  const reached=new Set(routes.map(v=>(MOVED_SETTINGS_ADDRESSES["/settings/"+v]?.path??"/settings/"+v).split("/").at(-1)));
+  const missing=PLATFORM_SETTINGS_REGISTRY.filter(s=>!reached.has(s.id)).map(s=>s.id);
+  console.info("walk length",routes.length,"missing canonical platform sections",JSON.stringify(missing));
+  assert(missing.includes("work-records")&&missing.includes("sync"));
+  const rows=[];
+  for(const route of ["appearance","work-records","sync","planning","mcp","functions","connectors"]){
+    const r=await env.request("/settings/"+route+"?project="+project_id);
+    const body=await r.text();
+    rows.push({route,selected:routes.includes(route),status:r.status,path:new URL(r.url).pathname,media:r.headers.get("content-type"),panel:body.match(/<[^>\n]*?data-settings-panel="([^"]+)"/)?.[1]??null});
+  }
+  console.info(JSON.stringify(rows));
+  assert.equal(rows.find(x=>x.route==="work-records").status,200);
+  assert.equal(rows.find(x=>x.route==="sync").status,200);
+});

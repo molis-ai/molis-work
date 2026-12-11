@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const dir='specs/visual-ui-experience/evidence/2026-10-19-click-path';
+const src=readFileSync(dir+'/click-path.mjs','utf8'), start=src.indexOf('  const m = async'),end=src.indexOf('  result.rows = rows;',start);
+assert.ok(start>0 && end>start);
+const sample=Function('return async function(ids, evaluate, command, setTimeout){const rows=[]; '+src.slice(start,end)+'; return rows}')();
+async function capture(occluded){
+ let pressed=null,landed=null;const link={getClientRects:()=>[{}],getBoundingClientRect:()=>({x:10,y:10,width:20,height:20})},overlay={};
+ const doc={querySelector:()=>link,getAnimations:()=>[],elementFromPoint:()=>occluded?overlay:link};
+ const page={document:doc,window:{__vux:{events:[]}}};
+ const cmd=async(method,p)=>{
+  if(method==='Performance.getMetrics')return {metrics:['LayoutCount','LayoutDuration','RecalcStyleCount','RecalcStyleDuration','ScriptDuration'].map(name=>({name,value:0}))};
+  if(p.type==='mousePressed')pressed=doc.elementFromPoint(p.x,p.y);
+  if(p.type==='mouseReleased'){landed=doc.elementFromPoint(p.x,p.y);assert.equal(pressed,landed);page.window.__vux.events.push({name:'click',duration:24,processing:8});}
+ };
+ const rows=await sample(['pages'],async s=>runInNewContext(s,page),cmd,fn=>fn());
+ return {landed:landed===link?'pages':'other',recorded:rows[0].id,timing:rows[0].click};
+}
+const a=await capture(false),b=await capture(true);assert.equal(a.landed,'pages');assert.equal(b.landed,'other');assert.equal(b.recorded,a.recorded);assert.deepEqual([...b.timing],[24,8]);
+const tracked=readdirSync(dir).filter(f=>f.endsWith('.json')).map(f=>{const j=JSON.parse(readFileSync(dir+'/'+f));return [f,j.commit,j.dirty,j.rows.length,j.rows.filter(r=>r.click===null).length,j.median.click]});
+console.log(JSON.stringify({unobscured:a,occluded:b,original:tracked},null,2));
+

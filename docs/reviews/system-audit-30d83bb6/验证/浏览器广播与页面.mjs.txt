@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const {ChromeHarness}=await import(pathToFileURL(resolve('packages/test-kit/dist/browser/index.js')));
+test('浏览器广播事件与目标页的专有到达证据分别观察',async t=>{
+  let transport;
+  class SyntheticTransport extends EventTarget {
+    constructor() { super(); transport=this; queueMicrotask(()=>this.dispatchEvent(new Event('open'))); }
+    send(raw) { const m=JSON.parse(raw); assert.equal(m.method,'Target.attachToTarget'); this.emit({id:m.id,result:{sessionId:m.params.targetId+'-session'}}); }
+    emit(m) { this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(m)})); }
+    close(){this.dispatchEvent(new Event('close'));}
+  }
+  const saved=Object.getOwnPropertyDescriptor(globalThis,'WebSocket');
+  Object.defineProperty(globalThis,'WebSocket',{configurable:true,writable:true,value:SyntheticTransport});
+  t.after(()=>Object.defineProperty(globalThis,'WebSocket',saved));
+  const browser=await ChromeHarness.connect('ws://example.invalid/');
+  t.after(()=>browser.close());
+  const first=await browser.page('page-A'),second=await browser.page('page-B');
+  let observed=[];
+  const off=browser.on('Page.loadEventFired',(_,id)=>observed.push(id));
+  const waiting=browser.event('Page.loadEventFired');
+  transport.emit({method:'Page.loadEventFired',sessionId:second.sessionId,params:{timestamp:7}});
+  assert.deepEqual(await waiting,{timestamp:7});
+  assert.deepEqual(observed,[second.sessionId]);
+  transport.emit({method:'Page.loadEventFired',sessionId:first.sessionId,params:{timestamp:9}});
+  assert.deepEqual(observed,[second.sessionId,first.sessionId]);
+  off();console.log(JSON.stringify({target:first.sessionId,firstArrived:observed[0],targetArrived:observed[1]}));
+});

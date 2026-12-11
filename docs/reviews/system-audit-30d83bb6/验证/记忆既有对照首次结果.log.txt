@@ -1,0 +1,30 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ MEM-15 explicit renewal preserves active identity, facts and raw state across restart (110.1785ms)
+✔ MEM-15 explicit renewal preserves disabled identity, facts and raw state across restart (89.332041ms)
+✖ QEA-51 · expired candidates release duplicate and per-work limits without requiring an earlier read or upkeep (62.2785ms)
+✔ MEM-05 recall is scoped, filtered and bounded, honours each consumer's switch, and records where each memory was used (181.916416ms)
+✔ the gate judges the text against the messages the Host saved when it gives them, and the model's quote is only a pointer: a ban cut off, a ban or an exception after the words, a project's name put in are never dropped, because what is kept is the message whole or nothing (419.675625ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 4
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5843.251459
+
+✖ failing tests:
+
+test at tests/memory-retention-roundtrip.test.ts:1:9885
+✖ QEA-51 · expired candidates release duplicate and per-work limits without requiring an earlier read or upkeep (62.2785ms)
+  Error: 独立遗忘决定缺失、损坏或不是受支持的完整格式
+      at invalid (<AUDIT_TREE>/packages/storage/src/adapters/memory-forgetting.ts:15:37)
+      at load (<AUDIT_TREE>/packages/storage/src/adapters/memory-forgetting.ts:129:21)
+      at openMemoryForgetting (<AUDIT_TREE>/packages/storage/src/adapters/memory-forgetting.ts:132:14)
+      at openMemoryLedger (<AUDIT_TREE>/packages/storage/src/adapters/memory-ledger.ts:194:41)
+      at fixture (<AUDIT_TREE>/tests/memory-retention-roundtrip.test.ts:26:16)
+      at async TestContext.<anonymous> (<AUDIT_TREE>/tests/memory-retention-roundtrip.test.ts:135:13)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    code: 'memory.forgetting_invalid'
+  }

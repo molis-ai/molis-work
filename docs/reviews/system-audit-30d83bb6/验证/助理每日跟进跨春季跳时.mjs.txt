@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import test from 'node:test';
+const moduleAt = relative => import(pathToFileURL(resolve(relative)));
+const {AssistantStore} = await moduleAt('apps/local-host/dist/assistant/assistant-store.js');
+const {AssistantFollowUps} = await moduleAt('apps/local-host/dist/assistant/assistant-followups.js');
+const zone='America/Los_Angeles';
+const formatter=new Intl.DateTimeFormat('en-GB',{timeZone:zone,dateStyle:'short',timeStyle:'short'});
+for(const [at, expectedDate, label] of [
+ ['2027-03-13T12:30:00.000Z','2027-03-15T11:30:00.000Z','04:30 control'],
+ ['2027-03-13T10:30:00.000Z','2027-03-15T09:30:00.000Z','02:30 after transition']
+]) test(label,async t=>{
+ const db=new DatabaseSync(':memory:'); t.after(()=>db.close());
+ const records=new AssistantStore(db).followUps;
+ let now=Date.parse(at)-60_000, onDue;
+ const tasks=[], sends=[], work={work_id:'review',title:'定时复核',archived:false,session_id:'isolated'};
+ const schedule={
+   handle(_kind, callback){onDue=callback; return ()=>{};},
+   async enqueue(task, control){const check=await control.beforeCommit(); check(); tasks.push(task);}
+ };
+ const follow=new AssistantFollowUps({
+   actorId:'local-person', records, work:()=>work, now:()=>new Date(now),
+   schedule:async()=>schedule, host:async()=>({}), state:async()=>'completed',
+   send:async(_work,_words,id)=>{sends.push(id);}
+ });
+ await follow.save({work_id:'review',text:'查看进度',at,repeat:'daily',label,time_zone:zone});
+ for(let i=0;i<2;i++){now=Date.parse(tasks[i].due_at);await onDue(tasks[i]);}
+ const [row]=records.list('local-person',work.work_id);
+ assert.equal(sends.length,2);
+ assert.equal(row.next_at,tasks[2].due_at);
+ console.log(JSON.stringify({label,localDue:tasks.map(task=>formatter.format(new Date(task.due_at))), stored:row.next_at, expected:expectedDate}));
+ assert.equal(row.next_at,expectedDate,'the next day with an ordinary valid local time must return to the requested hour');
+});

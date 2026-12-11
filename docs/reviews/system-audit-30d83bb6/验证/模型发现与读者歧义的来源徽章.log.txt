@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+同名只读动作：2 个 UUID 均在候选，capabilities / candidates / SDK 歧义错误三种投影均携带 official=true/false。未调用模型和业务处理器。

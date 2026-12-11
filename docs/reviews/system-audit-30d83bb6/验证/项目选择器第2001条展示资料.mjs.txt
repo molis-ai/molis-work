@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
+import {dirname,join,resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const api=await import(pathToFileURL(resolve("apps/local-host/dist/project-arrival.js")).href);
+const home=process.env.MOLIS_WORK_HOME;
+assert.match(home,/^\/private\/tmp\/mwa-rootcasesfinish-run\.[^/]+\/molis$/);
+const file=join(home, api.PROJECT_ARRIVAL_RELATIVE_PATH);
+mkdirSync(dirname(file),{recursive:true});
+const rows={};
+for(let n=0;n<1999;n++) rows["project-"+n]={last_opened_at:"2026-01-01T01:00:00.000Z",description:"旧项目 "+n};
+writeFileSync(file,JSON.stringify({schema_version:1,last_project_id:"project-1998",projects:rows}));
+for(const id of ["row-2000","row-2001"]) {
+  api.setProjectDescription(home,id,"采用时的简短原文 "+id);
+  api.markProjectOpened(home,id,new Date("2026-02-01T10:00:00-08:00"));
+  const returned=api.readProjectArrival(home),raw=JSON.parse(readFileSync(file,"utf8"));
+  console.log(JSON.stringify({id,lastId:returned.last_project_id,rawCount:Object.keys(raw.projects).length,raw:raw.projects[id],readCount:Object.keys(returned.projects).length,read:returned.projects[id]??null}));
+  assert.equal(returned.last_project_id,id);
+  if(id==="row-2000") assert.equal(returned.projects[id].description,"采用时的简短原文 row-2000");
+  else {assert.equal(raw.projects[id].description,null);assert.equal(returned.projects[id],undefined)}
+}
+const clock=join(home,"clock"),stamp=id=>api.readProjectArrival(clock).projects[id]?.last_opened_at;
+api.markProjectOpened(clock,"regular",new Date("2026-12-02T10:00:00-08:00"));
+api.markProjectOpened(clock,"regular",new Date("2026-12-01T10:00:00-08:00"));
+console.log(JSON.stringify({correctedClock:"2026-12-01T18:00:00.000Z",remembered:stamp("regular")}));
+assert.equal(stamp("regular"),"2026-12-02T18:00:00.000Z");

@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+const dir = process.cwd();
+assert.equal(execFileSync("git", ["rev-parse","HEAD"],{encoding:"utf8"}).trim(),"30d83bb6d8d9f54885dd7d20f3117787511968e1");
+const load = async path => import(pathToFileURL(resolve(dir,path)).href);
+const { mainlineRig,notesPlugin } = await import(pathToFileURL(resolve(dir,"tests/fixtures/mainline-items-plugin.ts")).href);
+const { bindActionClient, LOCAL_PERSON_ACTOR_ID } = await load("packages/contracts/dist/platform/actions.js");
+const { mainlineItemActions, MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION } = await load("packages/contracts/dist/services/mainline.js");
+
+test("two normal conversions of one lightweight work item",async t=>{
+  const notes=notesPlugin();
+  const rig=await mainlineRig(t,{notes},["case"]);
+  const project=rig.project("case");
+  const me=bindActionClient(rig.host.actionClient(project),()=>({actor_id:LOCAL_PERSON_ACTOR_ID,audience:"user",principal:{kind:"human", entry:"workbench"},project_id:project.project_id,permissions:[MAINLINE_READ_PERMISSION,MAINLINE_ARRANGE_PERMISSION,MAINLINE_PLACE_PERMISSION,"notes:read","notes:write"]}));
+  for(const mode of ["sequential","parallel_same_key","parallel_ui_keys"]){
+    const parallel = mode !== "sequential";
+    const title="Sample " + mode;
+    const {item}=await me.invoke(mainlineItemActions.create,{name:title});
+    const run=n=>me.invoke(mainlineItemActions.convert,{item_id:item.item_id,kind:"note",request_id:"sample-"+mode+"-"+(mode==="parallel_same_key"?1:n)});
+    const outcomes=parallel? await Promise.allSettled([run(1),run(2)]) : [...await Promise.allSettled([run(1)]),...await Promise.allSettled([run(2)])];
+    const marked=[...notes.state.notes.values()].filter(row=>row.title===title);
+    const current=(await me.invoke(mainlineItemActions.read,{})).mainline.items.find(i=>i.item_id===item.item_id);
+    console.log(JSON.stringify({mode,outcomes:outcomes.map(o=>o.status==="fulfilled"?"ok":o.reason.code),sourceObjects:marked.length,linked:marked.filter(g=>g.id===current.source?.id).length}));
+    assert.equal(outcomes.filter(o=>o.status==="fulfilled").length,1);
+    assert.equal(marked.filter(g=>g.id===current.source?.id).length,1);
+    assert.equal(marked.length,mode==="parallel_ui_keys"?2:1);
+  }
+});

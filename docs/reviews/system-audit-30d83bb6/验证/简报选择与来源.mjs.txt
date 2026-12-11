@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { mkdtempSync } from 'node:fs';
+const root = process.argv[2];
+const load = name => import(pathToFileURL(join(root, 'plugins/native/work-brief/dist', name + '.js')));
+const { briefStores } = await load('plugin');
+const { createBriefHandlers } = await load('briefs');
+const { createFixHandlers } = await load('fix');
+const { WORK_BRIEF_DATABASE } = await load('database');
+const { workBriefActions: actions } = await load('actions');
+const temp = mkdtempSync('<TMPDIR>/mwa-workbriefowner-db-');
+const sql = new DatabaseSync(join(temp,'sample.db'));
+sql.exec(WORK_BRIEF_DATABASE.schema);
+const tx = {
+  get: (s,p=[]) => sql.prepare(s).get(...p),
+  all: (s,p=[]) => sql.prepare(s).all(...p),
+  run: (s,p=[]) => sql.prepare(s).run(...p)
+};
+const db = { ...tx, transaction: async (before,run) => {
+  await before();
+  sql.exec('BEGIN');
+  try { const result=run(tx); sql.exec('COMMIT'); return result; }
+  catch(e) { sql.exec('ROLLBACK'); throw e; }
+} };
+let seq = 0, calls = 0, artifact;
+const ports = { ...briefStores(db,'planning'), now:()=>new Date(1893456000000+seq*1000).toISOString(),newId:prefix=>prefix+'-'+(++seq),
+  invalidate:()=>{},directory:()=>({discover:async()=>[],invoke:()=>{calls++;throw Error('unexpected');},check:()=>{calls++;throw Error('unexpected');}}) };
+const artifacts = { head:()=>null,publish:input=>{artifact={...input,payload:input.content.payload};return {artifact};} };
+const bindings = [...createBriefHandlers(ports),...createFixHandlers(ports,db,artifacts,'fixture')];
+const user={actor_id:'sample-person',audience:'user',signal:new AbortController().signal,beforeEffect:async()=>{}};
+const assistant={...user,actor_id:'sample-agent',audience:'agent'};
+const act=(key,input,who=user)=>bindings.find(b=>b.capability_id===actions[key].capability_id).handle(who,input);
+const claim=(text,id,owner=true)=>({text,...(id?{claim_id:id}:{}),...(owner?{supplied_by:'owner'}:{})});
+const step=text=>({text,why:'按访谈安排',act:{kind:'assistant'}});
+const make=await act('save',{request_id:'first',new_topic:true,title:'柑橘项目',draft:{claims:[claim('周一盘点')],next:[step('联系供应商')]}});
+const id=make.brief.brief_id,cid=make.version.claims[0].claim_id;
+const secondInput={request_id:'second',brief_id:id,draft:{claims:[claim('周一盘点',cid)],next:[step('整理报价单')]}};
+const second=await act('save',secondInput);
+const repeated=await act('save',secondInput);
+assert.equal(second.brief.current_version,2); assert.deepEqual(repeated,second);
+const comparison=await act('get',{brief_id:id,version:2,compare_with:1});
+assert.equal(comparison.compared.next[0].text,'联系供应商');
+assert.equal(comparison.version.next[0].text,'整理报价单');
+console.log('NEXT_DIFF',JSON.stringify({before:comparison.compared.next[0].text,after:comparison.version.next[0].text,reported:comparison.changes}));
+const renamed=await act('save',{request_id:'rename',brief_id:id,title:'柑橘二期',draft:secondInput.draft});
+assert.equal(renamed.brief.title,'柑橘二期');
+const edited=await act('edit',{brief_id:id,claim_id:cid,text:'我周三实地清点'});
+const prop=await act('save',{request_id:'conflicting',brief_id:id,title:'柑橘三期',draft:{claims:[claim('周五再清点',cid,false)]}},assistant);
+assert.equal(prop.proposal.conflicts.length,1);
+await act('resolve',{brief_id:id,proposal_id:prop.proposal.proposal_id,choices:[{claim_id:cid,take:'mine'}]});
+const reloaded=await act('get',{brief_id:id});
+const got=reloaded.version.claims[0],was=edited.version.claims[0];
+assert.equal(got.text,was.text); assert.equal(was.supplied_by,'owner');
+console.log('MINE',JSON.stringify({before:was,proposed:prop.proposal.body.claims[0],after:got}));
+console.log('TITLE',JSON.stringify({regular:renamed.brief.title,proposed:'柑橘三期',after:reloaded.brief.title}));
+const p2=await act('save',{request_id:'conflicting-2',brief_id:id,title:'柑橘三期',draft:{claims:[claim('周五再清点',cid,false)]}},assistant);
+const theirs=await act('resolve',{brief_id:id,proposal_id:p2.proposal.proposal_id,choices:[{claim_id:cid,take:'theirs'}]});
+console.log('THEIRS',JSON.stringify({claim:theirs.version.claims[0],title:theirs.brief.title}));
+const control=await act('save',{request_id:'control',brief_id:id,draft:{claims:[claim(got.text,cid),claim('尚未附来源',null,false)]}});
+const fixed=await act('fix',{brief_id:id,version:control.version.version});
+const preview=await bindings.find(b=>b.capability_id==='work-brief.artifacts.preview').handle(user,{artifact});
+console.log('FIX',JSON.stringify({before:control.version.claims,artifact:artifact.payload.claims,preview}));
+const fixedAgain=await act('fix',{brief_id:id,version:control.version.version});
+assert.deepEqual(fixedAgain.artifact,fixed.artifact);
+const refresh=await act('refresh',{brief_id:id});
+assert.equal(refresh.changed,false);assert.equal(calls,0);
+console.log('CONTROL',JSON.stringify({replayed_version:repeated.brief.current_version,unchanged_refresh:!refresh.changed,fixed_again:fixedAgain.artifact,invocations:calls}));
+const phrase='  林地记录 🌿\n'+'枝叶及果实'.repeat(700)+'  ';
+const long=await act('save',{request_id:'long',brief_id:id,draft:{claims:[claim(phrase,cid)]}});
+assert.equal(long.version.claims[0].text,phrase);
+assert.equal((await act('get',{brief_id:id})).version.claims[0].text,phrase);
+console.log('INPUT',JSON.stringify({units:phrase.length,prefix_and_suffix_spaces:true,interior_linebreak:true,persisted_exactly:true}));
+sql.close();

@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const local=p=>import(pathToFileURL(resolve(p)));
+const {codingSdkRuntime}=await local('tests/fixtures/coding-sdk-runtime.ts');
+const {DEMO_PROJECT_ID}=await local('apps/local-host/dist/index.js');
+const {withInteractionRepairLimit}=await local('horizontal/agent-host/dist/adapters/prologue-questions.js');
+const word='保留  these  words\nそのまま\n';
+test('Coding sends a short delegation, then a known-unsent long delegation retains only its new draft', async t=>{
+  const f=await codingSdkRuntime(t,{modelEndpoint:'https://unused.invalid'});
+  await f.create('A');
+  const config=await f.call('/sessions/A',{configuration:{intent:'execute',workspace_id:'work',provider_id:'fixture',model_id:'fixture'}},'PATCH');
+  assert.equal(config.status,200);
+  const send=task=>f.call('/sessions/A/delegations',{title:'レビュー',task});
+  const short=await send(word.repeat(10).trim());
+  assert.equal(short.status,200); assert.ok(short.body.delegation);
+  const me=f.sessions.get(DEMO_PROJECT_ID,'A').runtime_session_id;
+  const sent=await f.adapter.messages.read(DEMO_PROJECT_ID,me);
+  assert.equal(sent.length,1);assert.equal(JSON.parse(sent[0].body).task,word.repeat(10).trim());
+  const task=word.repeat(1500).trim();
+  assert.ok(task.length<100000 && JSON.stringify({title:'レビュー',task}).length>24000);
+  const larger=await send(task);
+  assert.equal(larger.status,200);assert.equal(larger.body.delegation,null);assert.equal(larger.body.delivery_unconfirmed,true);
+  assert.notEqual(larger.body.session.session_id,short.body.session.session_id);
+  assert.equal(f.sessions.inputs.read(larger.body.session.session_id).draft,task);
+  const target=f.sessions.get(DEMO_PROJECT_ID,larger.body.session.session_id).runtime_session_id;
+  assert.deepEqual(await f.adapter.messages.read(DEMO_PROJECT_ID,target),[]);
+  await assert.rejects(f.adapter.messages.sendForPeople(DEMO_PROJECT_ID,{from_session:me,to_session:target,kind:'request',body:'あ'.repeat(24001)},'web-user'),e=>e.code==='DELIVERY_LIMIT_EXCEEDED');
+  const allowed=await f.adapter.messages.sendForPeople(DEMO_PROJECT_ID,{from_session:me,to_session:target,kind:'request',body:'あ'.repeat(24000)},'web-user');
+  assert.equal(allowed.body.length,24000);
+  const note='保持\n'+ '項'.repeat(2100)+' END';
+  const logged=await f.adapter.messages.act(DEMO_PROJECT_ID,allowed.message_id,'record',{event:'person-note',note},'web-user');
+  assert.equal(logged.history.at(-1).note,note.slice(0,2000));
+  await f.reopenSdk();
+  const [after]=await f.adapter.messages.read(DEMO_PROJECT_ID,target);
+  assert.equal(after.history.at(-1).note,note.slice(0,2000));
+  console.log(JSON.stringify({shortLetters:sent.length,longTaskLength:task.length,longRequestStatus:larger.status,longDelegation:larger.body.delegation,longUnconfirmed:larger.body.delivery_unconfirmed,longLettersBeforeControl:0,allowed:allowed.body.length,noteSubmitted:note.length,noteAfterReopen:after.history.at(-1).note.length}));
+});
+test('Interaction failure receipts separated by a successful question still yield a consecutive-failure notice',()=>{
+  const seen=[],stops=[];
+  const listen=withInteractionRepairLimit(reason=>stops.push(reason), event=>seen.push(event.outcome));
+  const event=(id,ok)=>({type:'tool-result',name:'ask-user',callId:id,text:ok?'answered':'invalid fields',outcome:ok?'returned':'failed',...(!ok&&{errorCode:'TOOL_ARGUMENTS_INVALID'})});
+  listen(event('question-1',false));listen(event('question-1',false));assert.equal(stops.length,0);
+  listen(event('fixed-question-1',true));listen(event('question-2',false));
+  assert.equal(stops.length,1);console.log(JSON.stringify({seen,stoppedWith:stops[0]}));
+});
+test('Two parsed model turns with a reused ordinary call id replace the first tool receipt', async()=>{
+  const {createOpenAICompatibleParser}=await local('horizontal/agent-host/node_modules/@prologue/sdk/dist/model/plugin/openai-compatible.js');
+  const {applyRunEvent,emptyPrologueStreamState}=await local('horizontal/agent-host/dist/adapters/prologue-stream.js');
+  const testCase=(secondId)=>{
+    const state=emptyPrologueStreamState();
+    for(const [i,id] of ['call-1',secondId].entries()){
+      const frames=[];const parser=createOpenAICompatibleParser(e=>frames.push(e));
+      const data={choices:[{index:0,delta:{tool_calls:[{index:0,id,type:'function',function:{name:'read',arguments:JSON.stringify({path:'note-'+(i+1)+'.txt'})}}]},finish_reason:'tool_calls'}]};
+      parser.push('data: '+JSON.stringify(data)+'\n\n');parser.finish('completed');
+      const call=frames.find(e=>e.type==='tool-call');assert.ok(call);
+      applyRunEvent(state,call,null);
+      applyRunEvent(state,{type:'tool-result',callId:call.call.id,name:'read',outcome:'returned',text:'result '+(i+1)},null);
+    }
+    applyRunEvent(state,{type:'completed'},null);
+    return state.activity.map(({state,target,output})=>({state,target,output:output??null}));
+  };
+  const clean=testCase('call-2'),reuse=testCase('call-1');
+  assert.deepEqual(clean.map(x=>x.output),['result 1','result 2']);
+  assert.deepEqual(reuse,[{state:'completed',target:'note-1.txt',output:'result 2'},{state:'started',target:'note-2.txt',output:null}]);
+  console.log(JSON.stringify({clean,reuse}));
+});
+test('Retry of a job whose wait was refused returns an existing cancelled step without tracking the job',async t=>{
+  const {mkdtemp,rm}=await import('node:fs/promises');
+  const {join}=await import('node:path');
+  const {tmpdir}=await import('node:os');
+  const {testPermissionService}=await local('tests/fixtures/test-permissions.ts');
+  const {sameProjectBoards}=await local('tests/fixtures/board-permission.ts');
+  const {AgentReviewQueue,createPrologueNodeAdapter}=await local('horizontal/agent-host/dist/index.js');
+  const root=await mkdtemp(join(tmpdir(),'mwa-agentfinish-job-'));
+  const perms=testPermissionService(),reviews=new AgentReviewQueue({permissions:perms});
+  const adapter=await createPrologueNodeAdapter({permissions:perms,reviewQueue:reviews,boardPermission:sameProjectBoards,app:{appId:'io.molis.audit-job',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),modelConfiguration:async()=>null,checks:{workAuthority:async()=>undefined}});
+  t.after(async()=>{await adapter.close(); await rm(root,{recursive:true,force:true});});
+  const session=await adapter.createSession({project_id:'audit',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'audit',actor_id:'person',directory:{canonical_path:root,realpath_verified:true},title:'Job review'});
+  const boards=adapter.collaboration.boards, board=await boards.open({session_id:session.session_id,title:'Job review'});
+  const follow=(key,deadline_ms)=>boards.follow({taskboard_id:board.taskboard_id,key,job_id:key,title:'Check formatting',deadline_ms,every:{first_ms:100000,max_ms:100000},query:{action:{capability_id:'fixture.jobs.status',provider_id:'b3596e29-a4af-47c7-be6f-c26022b0e278'},input:{id:key},path:['status'],done:['completed'],failed:['failed']}});
+  await assert.rejects(follow('same',0),e=>e.code==='WAIT_CONDITION_INVALID');
+  const retried=await follow('same',3600000);
+  const control=await follow('fresh',3600000);
+  const steps=await boards.read(board.taskboard_id),a=steps.find(x=>x.node_id===retried.node_id),b=steps.find(x=>x.node_id===control.node_id);
+  assert.equal(a.state,'cancelled');assert.equal(a.job,undefined);
+  assert.equal(b.job?.job_id,'fresh');
+  console.log(JSON.stringify({retried:retried.node_id,retryState:a.state,retryTracksJob:Boolean(a.job),control:control.node_id,controlTracksJob:Boolean(b.job)}));
+});
+test('Code Intelligence on a symbol-free local document handles [] and null differently',async t=>{
+  const {mkdtemp,writeFile,readFile,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {createCodeIntelligence}=await local('horizontal/agent-host/dist/code-intelligence/index.js');
+  const root=await mkdtemp(join(tmpdir(),'mwa-agentfinish-symbols-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await writeFile(join(root,'empty.ts'),'// コメント Comments 注释\n');
+  const upstream=await readFile('tests/fixtures/fake-lsp-server.mjs','utf8');
+  for(const value of ['[]','null','many']){
+    const server=join(root,'symbols-'+(value==='[]'?'empty':value)+'.mjs');
+    const payload=value==='many' ? 'Array.from({length:51},(_,i)=>({name:"item-"+(i+1),kind:12,range:{start:{line:i,character:0}}}))' : value;
+    const source=upstream.replace(/    send\(\{ id, result: \[\{ name: "greet"[^\n]*/, '    send({id, result: '+payload+'});');
+    assert.notEqual(source,upstream);
+    await writeFile(server,source);
+    const ci=createCodeIntelligence({findProgram:()=>process.execPath,rootPath:root,servers:[{command:process.execPath,args:[server],extensions:['.ts'],languageId:'typescript'}]});
+    try{
+      const response=ci.symbolIndex({args:{path:'empty.ts'}});
+      if(value==='[]') assert.equal(await response,'top-level symbols in empty.ts: none');
+      else if(value==='many'){ const text=await response; assert.equal(text.split('\n').length,51);assert.match(text,/item-50:50$/);assert.doesNotMatch(text,/item-51|truncat|more/i); }
+      else await assert.rejects(response, e=>e instanceof TypeError && e.message.includes('slice'));
+    }finally{await ci.close();}
+  }
+  console.log(JSON.stringify({documentSymbol:{"[]":"none","null":"TypeError: slice","returned51":"last shown is item-50, no overflow indication"}}));
+});
+test('An interrupted owner lookup gives the same final refusal as a session that is gone',async()=>{
+  const {createCollaborationHost,createContinuationStarts}=await local('horizontal/agent-host/dist/adapters/prologue-collaboration.js');
+  const owner={project_id:'demo',plugin_id:'fixture',install_id:'fixture'};
+  const mode=['busy','absent','ready'];const started=[];
+  const starts=createContinuationStarts(async()=>{const current=mode.shift();if(current==='busy')throw new Error('local read temporarily unavailable');return current==='ready'?owner:undefined;});
+  starts.serve(async input=>{started.push(input.request_key);return {later:{code:'fixture.observed'}};});
+  const host=createCollaborationHost({forRun:()=>undefined},starts);
+  const ask=()=>host.startContinuation({continuation:{target:{session:{id:'s'}},requestKey:'one',wait:{ref:{id:'w'}}},scope:{board:'board',node:'node'}});
+  const failed=await ask(),absent=await ask(),ready=await ask();
+  assert.deepEqual(failed,absent);assert.equal(failed.refused.code,'agent.continuation_unknown');
+  assert.deepEqual(ready,{later:{code:'fixture.observed'}});assert.deepEqual(started,['one']);
+  console.log(JSON.stringify({transientRead:failed,absent,readable:ready,starterCalls:started.length}));
+});
+test('Passing over a failed step retains the failure and cannot close the plan with a later resolved step', async t => {
+  const sdk = await local('horizontal/agent-host/node_modules/@prologue/sdk/dist/index.js');
+  const {createMemoryHost} = await local('horizontal/agent-host/node_modules/@prologue/sdk/dist/testing/api/index.js');
+  const {createConfirmedPlanBoards} = await local('horizontal/agent-host/dist/adapters/prologue-confirmed-plan.js');
+  const runtime = await sdk.createRuntime({app:{appId:'io.molis.audit-plan',appVersion:'1.0.0'},host:createMemoryHost(),preset:'local-agent'});
+  const actual = await runtime.sessions.create();
+  const saved = await runtime.boards.open({key:'ordinary-plan',keepFinished:64});
+  const plan = {steps:[{id:'s1',title:'Collect references',acceptance:'Citations checked'},{id:'s2',title:'Mark done',acceptance:'List recorded'}]};
+  const run = {session_id:actual.ref.id,run_id:'audit-round'};
+  const attempt = {plan_revision:1,frozen:{execution_plan:plan},session:actual.ref,step_facts:{}};
+  const boards = createConfirmedPlanBoards(runtime,{open:async()=>saved.ref},async()=>attempt,undefined,undefined,async(_r,step,fact)=>(attempt.step_facts[step]??=[]).push(fact));
+  t.after(async()=>{boards.close();await runtime.shutdown()});
+  const place=await boards.admit(plan, actual.ref, 1);
+  const report=(id,to)=>runtime.boards.report({ref:place.ref,nodeId:'plan-1.'+id,expectedVersion:runtime.boards.get(place.ref).version,human:{kind:'human',id:'person'},override:true,note:'Manual status '+to,atMs:Date.now(),to});
+  await report('s1','running'); await report('s1','failed');
+  const before=await boards.read(run);
+  let change, error;
+  try {change=await boards.amend(run,{kind:'skip',node:'s1',reason:'Proceed with the other source'},before.version,'person',()=>[])}catch(e){error=e.message}
+  const after=await boards.read(run);
+  console.log(JSON.stringify({failedSkipBefore:before.nodes.map(n=>[n.id,n.state]),response:error||'accepted',failedSkipAfter:after.nodes.map(n=>[n.id,n.state,Boolean(n.skipped)])}));
+  assert.equal(after.nodes.find(n=>n.id==='s1').state,'failed');
+  assert.equal(after.nodes.find(n=>n.id==='s1').skipped,undefined);
+  if(change && after.nodes.find(n=>n.id==='s2').state==='ready'){
+    await report('s2','running'); await report('s2','succeeded');
+    const end=await boards.read(run); assert.equal(end.terminal,false);
+    console.log(JSON.stringify({afterFinishingSuccessor:end.nodes.map(n=>[n.id,n.state]),terminal:end.terminal}));
+  } else assert.ok(error);
+});

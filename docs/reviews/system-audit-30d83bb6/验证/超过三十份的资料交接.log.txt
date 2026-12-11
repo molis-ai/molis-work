@@ -1,0 +1,1 @@
+{"count":31,"accepted":[31],"persisted":{"open":null,"materials":31,"of":31},"showPartialScreen":false,"retryCalledAgain":false}

@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const load = p => import(pathToFileURL(resolve(p)));
+const { createCatalogProvider, readExternalDocument } = await load('plugins/official-integrations/catalog/dist/index.js');
+const { connectorControl } = await load('tests/fixtures/connector-control.ts');
+test('one Notion page has distinct titles in poll and one-off import', async () => {
+ const id='12345678123456781234567812345678', url='https://www.notion.so/'+id;
+ const json = obj => Response.json(obj);
+ const rich = (text,bold) => ({type:'text',plain_text:text,text:{content:text,link:null},annotations:{bold}});
+ const page = {object:'page',id,url,last_edited_time:'2026-06-01T00:00:00Z',properties:{display:{type:'title',title:[rich('東京 ',false),rich('旅程 🌱',true)]}}};
+ const fetchImpl=async input=>{
+   const path=new URL(input).pathname;
+   if(path==='/v1/users/me')return json({object:'user',id:'u1',name:'Example'});
+   if(path==='/v1/search')return json({results:[page],has_more:false,next_cursor:null});
+   if(path.endsWith('/markdown'))return json({object:'page_markdown',markdown:'原本文',truncated:false,unknown_block_ids:[]});
+   if(path.startsWith('/v1/pages/'))return json(page);
+   throw Error('unexpected path '+path);
+ };
+ const provider=createCatalogProvider({connectorId:'notion',token:'local-test-only',fetchImpl});
+ const synced=await provider.sync({cursor:{}},connectorControl());
+ assert.equal(synced.ok,true); assert.equal(synced.items.length,1);
+ const doc=await readExternalDocument({source:'notion',url},{fetch:fetchImpl,token:'local-test-only',locale:'ja'});
+ assert.equal(synced.items[0].url,url); assert.equal(doc.title,'東京 旅程 🌱'); assert.equal(doc.content,'原本文');
+ assert.equal(synced.items[0].title.trim(),'東京');
+ console.log(JSON.stringify({sourceTitle:'東京 旅程 🌱',poll:synced.items[0].title,documentImport:doc.title,body:doc.content}));
+});

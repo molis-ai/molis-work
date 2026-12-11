@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const from=name=>import(pathToFileURL(resolve(name)));
+const {openTestHome}=await from('tests/fixtures/test-home.ts');
+const {ChromeHarness}=await from('packages/test-kit/dist/browser/index.js');
+const {PROMPT_SETTINGS_CLIENT_SCRIPT}=await from('apps/workbench/dist/settings-prompts.js');
+test('a search keeping the prompt visible also keeps the unsaved textarea text', {timeout:65000}, async t=>{
+  const {home,origin,web}=await openTestHome(t,{host:{completeText:null}});
+  const r=await fetch(origin+'/settings/prompts');assert.equal(r.status,200);
+  const markup=await r.text();assert.ok(markup.includes('data-prompt-settings'));
+  const prompts=await web.get('/api/agent-definitions/prompts'),roles=await web.get('/api/agent-definitions/roles');
+  assert.ok(prompts.prompts.length>0);const target=prompts.prompts[0],key=target.key;
+  const browser=await ChromeHarness.start(home);assert.ok(browser);t.after(()=>browser.close());
+  const page=await browser.page();await page.command('Runtime.enable');
+  await page.evaluate(`(()=>{
+    const parsed=new DOMParser().parseFromString(${JSON.stringify(markup)},'text/html');
+    document.body.append(document.importNode(parsed.querySelector('[data-prompt-settings]'),true));
+    window.t={text:k=>k};
+    const values=${JSON.stringify({'/api/agent-definitions/prompts':prompts,'/api/agent-definitions/roles':roles})};
+    window.auditRequests=[];
+    window.molisWorkRequest=async(path,options)=>{window.auditRequests.push([path,!!options]);if(!Object.hasOwn(values,path)||options)throw Error('unexpected call');return values[path];};
+  })()`);
+  await page.evaluate(PROMPT_SETTINGS_CLIENT_SCRIPT);
+  const sel='[data-key="'+key+'"]', edit=sel+' [data-prompt-edit]';
+  await page.wait('!!document.querySelector('+JSON.stringify(edit)+')');
+  await page.evaluate('document.querySelector('+JSON.stringify(edit)+').click()');
+  const text='document.querySelector('+JSON.stringify(sel+' textarea')+')';
+  assert.equal(await page.evaluate(text+'.value'),target.body);
+  const mine='周报先按本周最重要的一项结果归纳。';
+  await page.evaluate(text+'.value='+JSON.stringify(mine)+';'+text+'.dispatchEvent(new Event("input",{bubbles:true}));window.auditBefore='+text+';');
+  await page.evaluate(`(() => {const search=document.querySelector('[data-prompt-search]'); search.focus();search.value=${JSON.stringify(target.prompt_id)};search.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  const result=await page.evaluate(`(()=>{const now=${text};return {stillVisible:!!now,sameNode:now===window.auditBefore,edited:now?.value===${JSON.stringify(mine)},restoredOld:now?.value===${JSON.stringify(target.body)},writes:window.auditRequests.filter(r=>r[1]).length};})()`);
+  console.log(JSON.stringify(result));
+  assert.deepEqual([result.stillVisible,result.edited,result.writes],[true,true,0]);
+});

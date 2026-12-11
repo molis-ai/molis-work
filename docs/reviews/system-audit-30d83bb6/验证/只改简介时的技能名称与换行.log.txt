@@ -1,0 +1,3 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"case":"description alone","sentStructured":false,"originalName":"My  Field","returnedName":"My Field","originalBody":"part1\r\n\tpart2","returnedBody":"part1\n\tpart2","description":"after","invalid":false}
+{"case":"plain","sentStructured":false,"originalName":"My  Field","returnedName":"My  Field","originalBody":"part1\r\n\tpart2","returnedBody":"part1\r\n\tpart2","description":"before","invalid":true}

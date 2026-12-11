@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+JR_LOCALE {"shell":"Levels","name":"未命名评分","levels":["低","高"],"sampleLabel":"样例 1","original":"Rate whether the delivery arrived on time."}
+✔ 英文工作台语言包配合正式创建和样本保存动作，回读自动写入的默认文字 (88.6335ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2004.373209

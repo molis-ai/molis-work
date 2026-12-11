@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+const repo = '<AUDIT_TREE>';
+const source = relative => pathToFileURL(join(repo, relative)).href;
+const { pagesTestPorts } = await import(source('tests/fixtures/pages-actions.ts'));
+const { openPagesStore } = await import(source('tests/fixtures/plugin-home-stores.ts'));
+const { pagesActions } = await import(source('plugins/native/pages/dist/index.js'));
+const { docText } = await import(source('plugins/native/pages/src/browser/dom.ts'));
+const home = await mkdtemp(join(tmpdir(),'mwa-rootcases-appendix-'));
+const project = 'appendix-test', store = openPagesStore(home, project);
+let promptData;
+const { actions } = pagesTestPorts(store, project, { complete: async prompt => {
+  promptData=prompt.data;
+  return {text:'请核对下方原始材料。', validateResult(){}};
+}});
+try {
+  for (const [key,raw] of [
+    ['control','原样保存这三个字。'],
+    ['label','两个文件名的筛选式为 *draft* 和 *review*。'],
+    ['brackets','原公式中的记号是 [甲](乙)，请逐字抄写。'],
+    ['spaces','组别 A  B；收尾。'],
+  ]) {
+    const input={entry_id:'entry',item_id:'item',revision:1,title:'来源',body:raw,url:null,source_label:'说明',captured_at:'fixed',provenance:[]};
+    const {document} = await actions.invoke(pagesActions.generate, {request_id:key,request_hash:key,title:'核对',instructions:'整理来源',inputs:[input]});
+    const saved=store.get(document.id), ledger=store.generation(key);
+    assert.equal(ledger.inputs[0].body,raw);
+    assert.ok(promptData.includes(JSON.stringify([input])));
+    const shown=docText(saved.body).split('\n').at(-1);
+    console.log(JSON.stringify({key,raw,shown,documentKeepsLiteral:shown===raw,storedInputKeepsLiteral:ledger.inputs[0].body===raw}));
+    if(key==='control') assert.equal(shown,raw);
+  }
+} finally {store.close(); await rm(home,{recursive:true,force:true});}

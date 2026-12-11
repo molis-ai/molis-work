@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ SSC-20 a new project has its default output directory: no path in the catalog, the folder under this Home's outputs, not created, never missing, before it is made (3.620208ms)
+✔ SSC-22 path to row: a project's default location is its row, here or in another project (batch 113 D-10); anywhere else in outputs is refused (4.43575ms)
+✔ SSC-03 a folder is linked once, in several projects, may be made the default, and local changes succeed across revisions (3.585792ms)
+✔ D-10 a folder's read-only switch: the catalog reads it from the stored access, the default stays read-write, and a read-only folder is not made the default (3.370292ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 198.584208

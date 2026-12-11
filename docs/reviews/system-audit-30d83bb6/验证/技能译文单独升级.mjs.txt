@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+const pick=p=>import(pathToFileURL(resolve(p)));
+const {contentDraftFromFolder}=await pick('tooling/plugin-cli/src/pack-content.ts');
+const {readBundledPackOptions}=await pick('tooling/plugin-cli/src/pack-bundled.ts');
+const {completeContentPackagePayload}=await pick('packages/plugin-sdk/dist/content-package.js');
+const {readKeptPackage}=await pick('apps/local-host/dist/plugin-package.js');
+const {skillInstallPreviews}=await pick('apps/local-host/dist/skill-install-preview.js');
+const {agentBodyIn}=await pick('packages/contracts/dist/platform/model-prompts.js');
+const dir=resolve('plugins/content/design-accessibility');
+const options=await readBundledPackOptions(dir);
+const original=await contentDraftFromFolder(resolve(dir,'skills'),options);
+const id='design-handoff';
+const host=draft=>readKeptPackage(completeContentPackagePayload(draft,{publisher_id:options.publisherId}));
+const before=host(original);
+for(const f of ['SKILL.en.md','SKILL.md']){
+ const path='skills/'+id+'/'+f;
+ const changed=structuredClone(original);
+ const body=changed.files.find(row=>row.path===path);
+ assert.ok(body);
+ const extra='\n\nFor this handoff, include a printable copy.\n';
+ body.content_base64=Buffer.from(Buffer.from(body.content_base64,'base64').toString('utf8')+extra).toString('base64');
+ const after=host(changed);
+ const preview=skillInstallPreviews(after,before).find(row=>row.skill_id===id);
+ const local=lang=>agentBodyIn(after.agentBodies.find(v=>v.entry_id===id),lang).includes(extra.trim());
+ console.log(JSON.stringify({file:f,englishBodyChanged:local('en'),defaultBodyChanged:local('zh'),previewChange:preview.change??null}));
+ if(f==='SKILL.en.md'){assert.equal(local('en'),true);assert.equal(preview.change,undefined);}
+ else {assert.equal(local('zh'),true);assert.equal(preview.change,'body_changed');}
+}
+

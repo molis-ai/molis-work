@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[{"name":"classic","task":"a\nb\n- A\r\nB","argumentRetainsCRLF":true,"bodyRetainsCR":false},{"name":"fenced","task":"a\nb\n- A\r\nB","argumentRetainsCRLF":true,"bodyRetainsCR":false},{"name":"unix","task":"a\nb\n- A\r\nB","argumentRetainsCRLF":true,"bodyRetainsCR":false},{"name":"windows","task":"a\nb\n- A\r\nB","argumentRetainsCRLF":true,"bodyRetainsCR":false}]

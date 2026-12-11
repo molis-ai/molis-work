@@ -1,0 +1,30 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ a valid list and an empty quarantine file have no problems; a repository without either file is not under the rule (2.346083ms)
+✔ CIP-20 a file runs alone only by its own header line; mentioning the words elsewhere or leaving out the reason does not count (1.174875ms)
+✔ one of the two files without the other is a problem (1.598208ms)
+✔ list lines: comments and blank lines are free; anything else must be a test path, once, that exists (5.763917ms)
+✔ a live file and a macOS-only non-browser file are refused; a browser smoke may carry the macOS words its fixtures do (5.07925ms)
+✔ a browser file is told apart by its name, its text or a fixture, and there are 3 to 5 of them (5.221958ms)
+✔ the i18n test has to be in the list (W2-16) (0.922291ms)
+✔ quarantine file: shape, fields, owner, dates, reason (20.989291ms)
+✔ a quarantine lasts at most 30 days, counted from its `since` (2.249167ms)
+✔ `since` cannot be dated ahead, so the 30 days cannot be stretched: the runner asks with today's date, with a day of slack for time zones (4.675584ms)
+✔ a quarantine entry names a file the subset runs, once, and an owner who is in CODEOWNERS (4.563542ms)
+✔ quarantine is small: at most 10 entries, and at least 3 browser smokes must still count (5.167625ms)
+✔ a quarantine holds through its last day and the file counts again the day after (0.875417ms)
+✔ the entries a file carries are its kind and marks, and a missing file is left out of what runs (0.957292ms)
+✔ a listed file that is gone is a problem of the plan, which the runner refuses before it runs anything (0.727875ms)
+✔ on this repository: the list and the quarantine file are valid, the i18n test and 3 to 5 smokes are in, and every quarantined file is listed (26.505542ms)
+✔ blockingTestFiles: follows pnpm scripts to any depth, leaves package filters, comments and other commands alone (0.204167ms)
+✔ the two test files of the subset carry none of the Linux probe's marks, so the probe runs them as the plain files they are (0.62575ms)
+✔ CIP-08 Full and product stable samples exclude failures and both retry styles (0.764334ms)
+✔ CIP-08 refreshing weights keeps unobserved existing tests and removes deleted tests (4.043583ms)
+✔ CIP-19 refreshing Linux and macOS runs writes stable timings only to their own tables (4.831334ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 222.258334

@@ -1,0 +1,37 @@
+import {mkdtemp, mkdir} from 'node:fs/promises';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {execFileSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+const repo=process.cwd();
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const load=(file)=>import(pathToFileURL(path.join(repo,file)));
+const base=await mkdtemp('<TMPDIR>/mwa-model-source-sample-');
+const home=path.join(base,'home'), user=path.join(base,'source'), folder=path.join(base,'test-project');
+await Promise.all([home,user,folder].map(dir=>mkdir(dir)));
+process.env.MOLIS_WORK_HOME=home;
+const { SessionsService,identifySessionDirectory }=await load('horizontal/sessions/dist/index.js');
+const {createHostSessionsPorts}=await load('apps/local-host/dist/sessions-ports.js');
+const {LOCAL_PERSON_ACTOR_ID}=await load('packages/contracts/dist/platform/actions.js');
+const caller={actor_id:LOCAL_PERSON_ACTOR_ID,project_id:null,audience:'user',principal:{kind:'human',entry:'workbench'},permissions:[]};
+const threads=Array.from({length:6},(_,i)=>({id:'fixture-'+i,title:'Title '+i,cwd:folder,updated_at:new Date(1700000000000+i*60000).toISOString(),activity:'idle',parent_thread_id:null}));
+const requested=[];
+let seen;
+const service=new SessionsService(home,{
+ ...createHostSessionsPorts(home,()=>undefined,()=>{},{homeRoot:user,env:{}}),projects:{read:async fn=>fn({projects:[{project_id:'one',display_name:'One'}],directories:[],bindings:[]})},directories:{identify:dir=>identifySessionDirectory(dir,{homeDir:user})},
+ protocols:{codexThreadList:async()=>({threads,next_cursor:null}),codexThreadRead:async(_ctxOrId,...other)=>{const requestedId=[_ctxOrId,...other].find(x=>typeof x==='string'&&x.startsWith('fixture-'))??'unknown';requested.push(requestedId);return {entries:[0,1,2,3].map(i=>({role:'you',position:'turn:'+i,at:new Date(1700000000000).toISOString(),text:i===0?'a'.repeat(650):'text '+i,truncated:false})),activity:'idle'};}},
+ suggester:{promptVersion:()=>1,suggest:async(input,signal,beforeDispatch)=>{await beforeDispatch?.();seen=input.groups;return {items:[{group:0,project:0,alternatives:[],reason:'Fixture',evidence:[]}]};}}
+});
+try {
+ await service.scopeSet({sources:[{entry_id:'codex',allowed:true,directories:{mode:'all'}}]},caller);
+ await service.waitForDiscoveryIdle();
+ const rows=await service.list({view:'unfiled'},caller);
+ assert.equal(rows.sessions.length,6);
+ const out=await service.attributionSuggest({session_keys:rows.sessions.map(r=>r.session_key)},caller);
+ assert.equal(out.suggestions.length,6);assert.equal(seen.length,1);
+ assert.deepEqual([...seen[0].titles].sort(),threads.map(t=>t.title));
+ assert.deepEqual(seen[0].opening,['a'.repeat(650),'text 1','text 2']);
+ assert.equal(requested.length,1);
+ console.log(JSON.stringify({version:process.version,source_sessions:6,groups:1,received_titles:seen[0].titles.length,history_calls:requested,opening_lengths:seen[0].opening.map(s=>s.length),results:out.suggestions.length}));
+} finally {await service.close();}
+

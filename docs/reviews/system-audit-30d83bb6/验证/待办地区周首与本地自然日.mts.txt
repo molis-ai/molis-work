@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import {bindActionClient} from '<AUDIT_TREE>/packages/contracts/dist/platform/actions.js';
+import {ActionService} from '<AUDIT_TREE>/packages/kernel/dist/index.js';
+import {createTodoActionHandlers, todoActions, todoOrganizeActions as org,todoDateActions,ownTodoStores,todoManifest,TODO_ACTION_PERMISSIONS} from '<AUDIT_TREE>/plugins/native/todo/dist/index.js';
+import {openTodoStore} from '<AUDIT_TREE>/tests/fixtures/plugin-home-stores.ts';
+import {simulatedPrincipal} from '<AUDIT_TREE>/tests/fixtures/principals.ts';
+function fixture(t, reply) {
+ const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'audit-')),store=openTodoStore(home,undefined,'personal');
+ const service=new ActionService(), opts={...ownTodoStores(run=>run(store)),today:()=>'2026-10-05', completeText:reply};
+ service.registerProvider({provider:{provider_id:todoManifest.plugin_uuid,plugin_id:todoManifest.plugin_uuid,title:'待办',kind:'plugin'},definitions:[...todoManifest.actions],handlers:createTodoActionHandlers(opts)});
+ const as=(audience)=>bindActionClient(service,()=>({actor_id:'audit',project_id:'personal',audience,principal:simulatedPrincipal(audience),permissions:[...TODO_ACTION_PERMISSIONS]}));
+ t.after(()=>store.close());return {me:as('user'),agent:as('agent')};
+}
+const mat=(text)=>({title:'本人选定的交接记录',text,received_at:'2026-10-05T09:00:00+08:00'});
+const row=(title,excerpt,change={})=>({ref:'c1',kind:'request',owner:{who:'你',stated:true},title,evidence:[{material:1,excerpt}],...change});
+const answer=(...candidates)=>JSON.stringify({candidates,reference_only:[]});
+const inspect=(name,a)=>console.log(name,JSON.stringify(a));
+import {firstDayOfWeek,installTextForTest,localDate} from '<AUDIT_TREE>/packages/plugin-sdk/dist/ui.js';
+import {todoFlags} from '<AUDIT_TREE>/plugins/native/todo/dist/index.js';
+test('不同地区的周日说本周五，日历和待办动作应采用同一周起点',async t=>{
+ let phrase;const {me}=fixture(t,async()=>JSON.stringify({dates:[{phrase,when:{kind:'week',weekday:5,offset:0,time:null},by:true}]}));
+ const values=[];
+ for (const [locale,selected,text] of [['zh','zh-CN','本周五'],['ja','ja-JP','今週の金曜日']]) {
+  const restore=installTextForTest({locale,intlLocale:selected,packs:[]});try{
+   phrase=text;const r=await me.invoke(todoDateActions.read,{text,now:'2026-10-04T09:00'});
+   values.push([selected,firstDayOfWeek(selected),r.parts[0]?.date??null]);
+  }finally{restore();}
+ }
+ inspect('地区、平台周首日、业务日期',values);
+ assert.deepEqual(values,[['zh-CN',1,'2026-10-02'],['ja-JP',7,'2026-10-09']]);
+});
+test('只有日号时寻找下一次存在的31日',async t=>{
+ const phrase='31号';const {me}=fixture(t,async()=>JSON.stringify({dates:[{phrase,when:{kind:'month_day',day:31},by:true}]}));
+ const dates=[];for(const now of ['2026-03-15T09:00','2026-04-15T09:00']){
+  const r=await me.invoke(todoDateActions.read,{text:'请在31号校验库存',now});dates.push(r.parts[0]?.date??null);
+ }
+ inspect('3月及4月找下一次31号',dates);assert.deepEqual(dates,['2026-03-31','2026-05-31']);
+});
+test('负时区夜间保存的待办按当地日期判断长期未动',t=>{
+ const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'stale-'));const at=new Date('2026-09-01T23:30:00-07:00');
+ const store=openTodoStore(home,()=>at);t.after(()=>store.close());const access={actor:'user',actorId:'audit'};
+ const item=store.create({title:'核对秋季采购'},access).item;
+ const r=store.get(item.id,access);const flags=todoFlags(r,'2026-09-16');
+ inspect('时区、保存值、本地日期、状态',[Intl.DateTimeFormat().resolvedOptions().timeZone,r.updated_at,localDate(new Date(r.updated_at)),flags]);
+ assert.equal(localDate(new Date(r.updated_at)),'2026-09-01');assert.ok(flags.includes('stale'));
+});

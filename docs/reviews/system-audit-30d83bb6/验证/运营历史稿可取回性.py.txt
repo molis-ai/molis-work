@@ -1,0 +1,18 @@
+from pathlib import Path
+import subprocess, re
+def git(*a): return subprocess.run(['git',*a],text=True,capture_output=True)
+assert git('rev-parse','HEAD').stdout.strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+idx=Path('docs/product-operations/archive/版本说明.md')
+rows=[]
+for line in idx.read_text().splitlines():
+ match=re.search(r'`git show ([0-9a-f]+):([^`]+)`',line)
+ if match: rows.append(match.groups())
+assert len(rows)==12
+for rev,name in rows:
+ result=git('cat-file','-t',rev+':'+name)
+ print('历史索引',rev,name,result.stdout.strip() if result.returncode==0 else '无法解析')
+print('12条中可按索引取回',sum(git('cat-file','-e',rev+':'+name).returncode==0 for rev,name in rows))
+for scope in ('specs','docs'):
+ result=git('grep','-l','-F','产品优化建议.md','--',scope)
+ print('当前提到研究锚点的不同文件',scope,len(result.stdout.splitlines()))
+

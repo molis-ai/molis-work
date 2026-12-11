@@ -1,0 +1,23 @@
+from pathlib import Path
+import re,subprocess
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+p=Path('specs/visual-ui-experience/evidence.md')
+rows={}; missing=set();allnames=set()
+tracked=set(subprocess.check_output(['git','ls-files','-z']).decode().split('\0'))
+for n,s in enumerate(p.read_text().splitlines(),1):
+ if not re.match(r'^\| VUX-\d+',s):continue
+ cells=s.strip('|').split('|')
+ names=re.findall(r'`([\w.-]+)`',cells[2])
+ for name in names:
+  if name=="113-2":continue
+  allnames.add(name)
+  if not any('tests/'+name+'.test.'+ext in tracked for ext in ('ts','mjs','mts','js')):missing.add(name)
+ rows[cells[0].strip()]=len(names)
+print('rows',len(rows),'unique_test_labels',len(allnames),'unresolved_as_tests_relative_filenames',len(missing))
+print('unresolved labels:',','.join(sorted(missing)))
+tracked_basenames={Path(f).name for f in tracked}
+elsewhere=[x for x in sorted(missing) if any(x+'.test.'+e in tracked_basenames for e in ('ts','mjs','mts','js'))]
+print('relocated under same basename:',','.join(elsewhere) or 'none')
+expected={f'VUX-{i:02d}' for i in range(1,60)}
+print('missing requirement rows:',','.join(sorted(expected-rows.keys())))
+assert expected-rows.keys()=={f'VUX-{i:02d}' for i in range(51,60)}

@@ -1,0 +1,10 @@
+{"rows":3,"legacyTargets":0,"rawMembers":["2ee4c49b-7da3-4c2b-bd14-8e8a4b089b4d","schedule"]}
+✔ RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 as only what belongs to the personal space: the Home's own surfaces, the personal partition's members and a personal Skill pack, never a package installed only in another project (1133.112125ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2732.094625

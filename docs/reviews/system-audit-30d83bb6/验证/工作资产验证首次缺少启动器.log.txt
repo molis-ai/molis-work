@@ -1,0 +1,26 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 87719, <AUDIT_TREE>, since 7:30:19 AM, 0 min); 0 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"n":100,"register":"ok","registeredProjects":1}
+{"n":101,"register":"im.continuity.invalid_scope","registeredProjects":0}
+{"key":"artifacts","n":100,"exit":1,"reason":"node:internal/modules/cjs/loader:1479\n  throw err;\n  ^\n\nError: Cannot find module '<AUDIT_TREE>/dist/cli/main.js'\n    at Module._resolveFilename (node:internal/modules/cjs/loader:1476:15)\n    at wrapResolveFilename (node:internal/modules/cjs/loader:1049:27)\n    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1073:10)\n    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1094:12)\n    at Module._load (node:internal/modules/cjs/loader:1262:25)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:255:19)\n    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)\n    at node:internal/main/run_main_module:33:47 {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: []\n}\n\nNode.js v24.15.0","destinationCreated":false}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+100 !== 101
+
+    at file://<TMPDIR>/mwa-assets46.mjs:31:10 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 100,
+  expected: 101,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

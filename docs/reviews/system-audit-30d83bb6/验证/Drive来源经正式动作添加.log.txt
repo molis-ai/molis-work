@@ -1,0 +1,10 @@
+{"first":true,"second":false,"kind":"google-drive","sync_kind":"connector","account_label":null}
+✔ a fresh project adds and reads a Google Drive Feed source through the shipped action (1063.012959ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2597.935792

@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"name":"plain","status":"ok"}
+{"name":"early example","status":"feed_parse_failed"}
+{"name":"later example","status":"ok"}
+✔ RSS article teaching HTML has the same XML root and topic irrespective of snippet position (7.598083ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9.277375

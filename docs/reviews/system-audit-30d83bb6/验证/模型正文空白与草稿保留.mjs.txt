@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+const root = '<AUDIT_TREE>';
+assert.equal(execFileSync('git', ['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(), '30d83bb6d8d9f54885dd7d20f3117787511968e1');
+process.env.MOLIS_WORK_HOME=mkdtempSync('<TMPDIR>/mwa-cogniafinish-home-');
+const src = (name) => import(pathToFileURL(join(root,'plugins/native/cognia/dist',name+'.js')));
+const { CogniaStore, ownCogniaStores }=await src('store');
+const { COGNIA_DATABASE }=await src('database');
+const { createCogniaActionHandlers }=await src('actions');
+const { cogniaCollection } = await src('replication');
+const beforeEffect = async () => {};
+const context={spaceId:'synthetic-space', authorize() {}};
+function fixture(name,complete) {
+  const db = new DatabaseSync(join(process.env.MOLIS_WORK_HOME,name+'.sqlite'));
+  db.exec(COGNIA_DATABASE.schema);
+  const statement=(method)=>(sql,args=[])=>db.prepare(sql)[method](...args);
+  const store=new CogniaStore({all:statement('all'),get:statement('get'),run:statement('run')}, run=>{
+    if(db.isTransaction)return run();
+    db.exec('BEGIN');try{const value=run();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}
+  });
+  const stores=ownCogniaStores(run=>run(store));
+  const handlers=createCogniaActionHandlers({...stores,model:()=>({complete}),ai:()=>({complete}),actions:{},scan(){}});
+  const invoke=(id,input)=>handlers.find(b=>b.capability_id==='cognia.'+id).handle({beforeEffect},input);
+  const replica=cogniaCollection.create(db,context);
+  const exportGraph=()=>replica.read(JSON.stringify(['cognia','knowledge']));
+  return {store,db,invoke,exportGraph};
+}
+
+const {createPluginModelPort}=await import(pathToFileURL(join(root,'apps/local-host/dist/plugin-model-service.js')));
+const {COGNIA_ANSWER}=await src('prompts');
+const body=[['invalid-pattern',{title:'完整待复核标题',body:'   ',cited:['S1']}],['wrong-type',{title:'完整待复核标题',body:42,cited:['S1']}],['ordinary',{title:'完整待复核标题',body:'普通正文',cited:['S1']}]];
+for(const [id,item] of body){
+ const reply=JSON.stringify(item);
+ const dispatch=createPluginModelPort({directory:process.env.MOLIS_WORK_HOME,completeText:()=>async()=>reply},()=>[COGNIA_ANSWER]);
+ let receipt; const f=fixture(id,async (prompt,opt)=>{receipt=await dispatch.complete(COGNIA_ANSWER.owner_id,prompt,{structured:opt.output,signal:new AbortController().signal,beforeDispatch:async()=>{}});return receipt;});
+ try{
+ const {material}=await f.invoke('material.create',{title:'普通资料',body:'一段记事'});
+ let err;try{await f.invoke('knowledge.synthesize',{material_ids:[material.id]});}catch(e){err=e;}
+ const drafts=f.store.drafts(); console.log(JSON.stringify({id,hostReturnedValue:receipt?.value!==undefined,invalid:receipt?.json_invalid===true,error:err?.code,draftCount:drafts.length,body:drafts[0]?.body,retainedTitleInError:err?.message?.includes(item.title)}));
+ if(id==='invalid-pattern'){assert.equal(receipt.json_invalid,undefined);assert.equal(err.code,'cognia.model_invalid');assert.equal(drafts.length,0);assert.ok(!err.message.includes(item.title));}
+ if(id==='wrong-type'){assert.equal(receipt.json_invalid,true);assert.equal(drafts[0].body,reply);}
+ if(id==='ordinary'){assert.equal(drafts[0].body,item.body);assert.equal(drafts[0].references.length,1);}
+ }finally{f.db.close();}
+}
+

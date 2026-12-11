@@ -1,0 +1,128 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { mkdtemp, mkdir, writeFile, appendFile, stat, rm, realpath } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { tmpdir } from "node:os";
+const root = process.cwd();
+const { SessionsService } = await import(pathToFileURL(path.join(root,"horizontal/sessions/dist/index.js")));
+const { createHostSessionsPorts } = await import(pathToFileURL(path.join(root,"apps/local-host/dist/sessions-ports.js")));
+const person = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+const source = "claude-code";
+const records = (id, rows) => rows.map(([at,role,content]) => JSON.stringify({sessionId:id,timestamp:at,type:role,message:{role,content}})).join("\n")+"\n";
+async function fixture(run) {
+  const dir = await realpath(await mkdtemp(path.join(tmpdir(),"mwa-sessionowner-")));
+  const home = path.join(dir,"app"), user = path.join(dir,"user"), folder=path.join(user,".claude","projects","temp");
+  await Promise.all([mkdir(home), mkdir(folder,{recursive:true})]);
+  const normal = createHostSessionsPorts(home, ()=>undefined, ()=>{}, {homeRoot:user, env:{}});
+  const state = { skipped:null, now:Date.now() };
+  const snapshot = {projects:["A","B"].map(id=>({project_id:id,display_name:id})),directories:[],bindings:[]};
+  const service = new SessionsService(home,{...normal, clock:()=>new Date(state.now), projects:{read:async read=>read(snapshot)}, suggester:null, files:{...normal.files,open: async(root,rel,signal)=>{
+    if(state.skipped===rel) throw Object.assign(new Error("transient local I/O"),{code:"EIO"});
+    return normal.files.open(root,rel,signal);
+  }}});
+  const enable = async(entry=source)=>{await service.scopeSet({sources:[{entry_id:entry,allowed:true,directories:{mode:"all"}}]},person); await service.waitForDiscoveryIdle()};
+  const scan = async()=>{await service.discoveryRun({entry_id:source},person);await service.waitForDiscoveryIdle()};
+  const list = ()=>service.list({view:"all"},person);
+  const write=(id,rows)=>writeFile(path.join(folder,id+".jsonl"),records(id,rows));
+  try {await run({home,user,folder,service,state,enable,scan,list,write})} finally {service.close();await rm(dir,{recursive:true,force:true})}
+}
+const old="2026-01-01T00:00:00.000Z", middle="2026-06-01T00:00:00.000Z", newest="2026-11-10T00:00:00.000Z";
+test("previously visible real file, transient read error, and successful rescan",()=>fixture(async({folder,service,state,enable,scan,list,write})=>{
+  await write("keep",[[old,"user","  原文  与换行\n保留  "]]);
+  await enable();
+  const before=(await list()).sessions[0]; assert.equal(before.identity.native_id,"keep");
+  state.skipped="temp/keep.jsonl";await scan();
+  const during=await list(), sourceState=during.sources.find(s=>s.entry_id===source);
+  assert.equal(during.sessions.length,0);
+  await assert.rejects(service.historyRead({session_key:before.session_key},person),err=>err.code==="sessions.not_found");
+  assert.equal(sourceState.state,"complete"); assert.equal(sourceState.skipped_count,1);
+  assert.ok((await stat(path.join(folder,"keep.jsonl"))).isFile());
+  state.skipped=null; await scan(); const recovered=(await list()).sessions[0];
+  assert.equal(recovered.session_key,before.session_key);
+  const history=await service.historyRead({session_key:before.session_key},person);
+  assert.equal(history.entries[0].text,"  原文  与换行\n保留  ");
+  console.log(JSON.stringify({before:1,during:during.sessions.length,skip:sourceState.skipped_count,state:sourceState.state,restored:recovered.identity.native_id,restoredEqual:true}));
+}));
+test("last message after the discovery prefix is readable but the list gives it its January timestamp",()=>fixture(async({folder,service,enable,list,write})=>{
+  const id="long", last="  最近的本人原话\n 保留  ";
+  await write(id,[[old,"user","问候"],...Array.from({length:34},()=>[old,"assistant","a".repeat(70*1024)]),[newest,"user",last]]);
+  await write("middle",[[middle,"user","较早的另一条会话"]]); await enable();
+  const {sessions}=await list(); const row=sessions.find(r=>r.identity.native_id===id);
+  const history=await service.historyRead({session_key:row.session_key,limit:100},person);const entry=history.entries.at(-1);
+  assert.equal(entry.text,last);assert.equal(entry.at,newest);
+  assert.equal(row.last_activity_at,old);assert.deepEqual(sessions.map(r=>r.identity.native_id),["middle",id]);
+  console.log(JSON.stringify({bytes:(await stat(path.join(folder,"long.jsonl"))).size,listedOrder:sessions.map(r=>r.identity.native_id),listedActivity:row.last_activity_at,historyLast:entry.at,exactOriginal:entry.text===last}));
+}));
+test("two views share a filing revision; second decision survives and clear returns to automatic rules",()=>fixture(async({home,service,write,enable,list})=>{
+  await write("chosen",[[old,"user","记录"]]);await enable();
+  const [one,two]=await Promise.all([list(),list()]);
+  const change=(row,decision)=>service.attributionSet({session_key:row.session_key,expected_revision:row.attribution_revision,decision},person);
+  const a=await change(one.sessions[0],{kind:"project",project_id:"A"});
+  const b=await change(two.sessions[0],{kind:"project",project_id:"B"});
+  assert.deepEqual([a.attribution_revision,b.attribution_revision],[1,2]);assert.equal(b.attribution.project.project_id,"B");
+  const {DatabaseSync}=await import("node:sqlite");
+  const db=new DatabaseSync(path.join(home,"home","home.db"),{readOnly:true});
+  try { assert.deepEqual(db.prepare("SELECT project_id FROM session_attributions WHERE session_key=?").all(b.session_key).map(x=>x.project_id),["B"]); }finally{db.close()}
+  assert.equal("previous_attribution" in b,false);
+  const c=await change(b,{kind:"clear"});
+  assert.equal(c.attribution.state,"unfiled");assert.equal(c.attribution.reason,"no_relation");
+  console.log(JSON.stringify({baseRevisions:[one.sessions[0].attribution_revision,two.sessions[0].attribution_revision],decisions:[a.attribution.project.project_id,b.attribution.project.project_id],savedRevisions:[a.attribution_revision,b.attribution_revision,c.attribution_revision],afterClear:c.attribution.reason}));
+}));
+test("Copilot CLI multiline person block with a blank paragraph in the log",async()=>{
+  const {copilotCodingAgentAdapter}=await import(pathToFileURL(path.join(root,"horizontal/sessions/dist/adapters/copilot-coding-agent.js")));
+  const raw="2026-11-10T10:00:00Z [user] 第一段\n\n第二段\n2026-11-10T10:01:00Z [assistant] 收到\n";
+  const output=await copilotCodingAgentAdapter.readHistory({entry_id:"copilot-coding-agent",connection_id:"fixture",tool:{sessions:{read:{via:"command",argv:["agent-task","view","{session_id}"]}}},ports:{connections:{command:async()=>({exit_code:0,stdout:raw,stderr:""})}}},"fixture",{reader:"person"},new AbortController().signal);
+  const entry=output.entries[0]; assert.equal(entry.role,"you");assert.equal(entry.text,"第一段\n第二段");assert.equal(entry.truncated,false);
+  console.log(JSON.stringify({source:"第一段\n\n第二段",personEntry:entry.text,truncated:entry.truncated}));
+});
+test("one valid Gemini document over 4MiB is classified as an unsupported version",()=>fixture(async({user,service,enable,list})=>{
+  const dir=path.join(user,".gemini","tmp","fixture","chats");await mkdir(dir,{recursive:true});
+  const obj={sessionId:"gem-big",summary:"分段编辑",messages:[{type:"user",content:"保留我"},{type:"gemini",content:"x".repeat(4*1024*1024)}]};
+  await writeFile(path.join(dir,"session-gem-big.json"),JSON.stringify(obj));await enable("gemini-cli");
+  const initial=await list(),state=initial.sources.find(s=>s.entry_id==="gemini-cli");
+  assert.equal(initial.sessions.length,0);assert.equal(state.state,"version_unreadable");
+  obj.messages[1].content="x";await writeFile(path.join(dir,"session-gem-big.json"),JSON.stringify(obj));
+  await service.discoveryRun({entry_id:"gemini-cli"},person);await service.waitForDiscoveryIdle();
+  const small=(await list()).sessions[0];assert.equal(small.identity.native_id,"gem-big");
+  console.log(JSON.stringify({bigCount:initial.sessions.length,bigState:state.state,bigReason:state.reason,smallId:small.identity.native_id}));
+}));
+test("Kimi fallback picks wire, and retains a stale history until the primary cache TTL",()=>fixture(async({user,service,enable,list,state})=>{
+  const id="kimi-fallback", dir=path.join(user,".kimi-code","sessions","ws",id);await mkdir(dir,{recursive:true});
+  await writeFile(path.join(dir,"context.jsonl"),"");
+  const msg=text=>JSON.stringify({role:"user",content:text,timestamp:old})+"\n";
+  const wire=path.join(dir,"wire.jsonl");await writeFile(wire,msg("第一条"));await enable("kimi-code");
+  const row=(await list()).sessions[0];assert.equal(row.identity.native_id,id);
+  const fetch=async()=>(await service.historyRead({session_key:row.session_key},person)).entries.map(e=>e.text);
+  assert.deepEqual(await fetch(),["第一条"]);await appendFile(wire,msg("补充的第二条"));
+  const immediate=await fetch();assert.deepEqual(immediate,["第一条"]);state.now+=31000;
+  const aged=await fetch();assert.deepEqual(aged,["第一条","补充的第二条"]);
+  console.log(JSON.stringify({immediate,afterExpiry:aged}));
+}));
+test("close after indexing page one then resume from disk retains a session removed from the source",async()=>{
+  const dir=await realpath(await mkdtemp(path.join(tmpdir(),"mwa-sessionowner-resume-")));
+  const home=path.join(dir,"app"),user=path.join(dir,"user");await Promise.all([mkdir(home),mkdir(user)]);
+  const base=createHostSessionsPorts(home,()=>undefined,()=>{}, {homeRoot:user,env:{}});
+  const row=id=>({id,title:id,cwd:null,updated_at:old,activity:"idle",parent_thread_id:null});
+  let phase="original";const held=Promise.withResolvers(), release=Promise.withResolvers(), requests=[];
+  const ports={...base,suggester:null,protocols:{codexThreadList:async(_root,cursor)=>{
+    requests.push([phase,cursor]);
+    if(phase==="original")return{threads:["prior","a","b"].map(row),next_cursor:null};
+    if(cursor===null)return{threads:[row("a")],next_cursor:"page2"};
+    if(phase==="closing"){held.resolve();await release.promise}
+    return {threads:[row("b")],next_cursor:null};
+  }}};
+  let svc=new SessionsService(home,ports);
+  const ids=async()=>(await svc.list({view:"all"},person)).sessions.map(r=>r.identity.native_id).sort();
+  try{
+    await svc.scopeSet({sources:[{entry_id:"codex",allowed:true,directories:{mode:"all"}}]},person);await svc.waitForDiscoveryIdle();
+    assert.deepEqual(await ids(),["a","b","prior"]);phase="closing";
+    await svc.discoveryRun({entry_id:"codex"},person);await held.promise; const drain=svc.waitForDiscoveryIdle();svc.close();release.resolve();await drain;
+    phase="reopened";svc=new SessionsService(home,ports);await svc.waitForDiscoveryIdle();
+    const after=await ids(), src=(await svc.list({view:"all"},person)).sources.find(s=>s.entry_id==="codex");
+    assert.deepEqual(after,["a","b","prior"]);assert.equal(src.state,"complete");assert.equal(src.session_count,3);
+    assert.deepEqual(requests.filter(r=>r[0]==="reopened"),[["reopened","page2"]]);
+    phase="refresh";await svc.discoveryRun({entry_id:"codex"},person);await svc.waitForDiscoveryIdle();const refreshed=await ids();assert.deepEqual(refreshed,["a","b"]);
+    console.log(JSON.stringify({requests,afterReopen:after,status:src.state,refreshed}));
+  }finally{release.resolve();svc.close();await rm(dir,{recursive:true,force:true})}
+});

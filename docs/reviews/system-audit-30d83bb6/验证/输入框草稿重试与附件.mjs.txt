@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+const root=process.cwd(),url=p=>pathToFileURL(join(root,p)).href,req=createRequire(url('package.json'));
+const {ChromeHarness}=await import(url('packages/test-kit/dist/browser/index.js'));
+const {COMPOSER_PLAIN_LABELS}=await req('tsx/esm/api').tsImport('./tests/fixtures/composer-labels.ts',url('package.json'));
+const source=await req('esbuild').build({stdin:{resolveDir:root,contents:`
+import {accountTransition} from './apps/workbench/src/browser/account-transition.ts';
+import {collectUnsavedLeave} from './apps/workbench/src/browser/unsaved-leave.ts';
+import {watchTypedInputs} from '@molis-ai/molis-work-design-system/unsaved-inputs';
+window.audit={accountTransition,collectUnsavedLeave,watchTypedInputs};`},write:false,bundle:true,platform:'browser',format:'iife'});
+const browser=await ChromeHarness.start(mkdtempSync(join(process.env.MOLIS_WORK_HOME,'composer-flight-')),{startTimeoutMs:12000});
+if(!browser) throw Error('test Chrome unavailable');
+try {
+ const page=await browser.page();const fixture=join(process.env.MOLIS_WORK_HOME,'composer-isolated.html');writeFileSync(fixture,'<!doctype html><html lang="ja"><body data-audit-fixture="local"></body></html>');await page.command('Page.navigate',{url:pathToFileURL(fixture).href});await page.wait("document.body?.dataset.auditFixture === 'local' && typeof crypto.randomUUID === 'function'");
+ await page.evaluate(source.outputFiles[0].text);
+ await page.evaluate(readFileSync(join(root,'packages/design-system/dist/composer-client.js'),'utf8'));
+ await page.evaluate(readFileSync(join(root,'packages/design-system/dist/composer-loader-client.js'),'utf8'));
+ await page.evaluate('window.auditLabels='+JSON.stringify(COMPOSER_PLAIN_LABELS));
+ const report=await page.evaluate(`(async()=>{
+  document.documentElement.lang='ja';window.audit.watchTypedInputs();
+  const transition=window.audit.accountTransition({scope:null});
+  const root=document.createElement('div');document.body.append(root);
+  let start,reject,attempts=0;
+  const started=new Promise(r=>start=r);
+  const held=new Promise((_r,j)=>reject=j);
+  const h=window.molisComposer(root,{kind:'plain',entry:'ordinary',labels:window.auditLabels,draft:{adapter:{
+    read:async()=>'',write:async text=>{attempts++;start(text);await held;}
+  }},submit:async()=>({state:'sent'})});
+  await h.ready();
+  const field=root.querySelector('textarea');field.value='新しい草稿 🌱';field.dispatchEvent(new InputEvent('input',{bubbles:true,data:'🌱'}));
+  // Wait for the actual debounced write to begin. The test controls when the asynchronous owner can finish.
+  const seen=await started;
+  const during=await window.audit.collectUnsavedLeave({purpose:'reload',transition});
+  transition.resume();reject(Error('storage temporarily unavailable'));await new Promise(r=>setTimeout(r,0));
+  const after=await window.audit.collectUnsavedLeave({purpose:'reload',transition});
+  transition.resume();h.destroy();
+  return {seen,attempts,during,after};
+ })()`);
+ assert.equal(report.seen,'新しい草稿 🌱');assert.equal(report.attempts,1);assert.equal(report.during.hasAny,false);assert.equal(report.during.late,false);assert.equal(report.after.hasAny,true);assert.equal(report.after.editedInputs,true);console.log(JSON.stringify(report));
+ const pictures=await page.evaluate(`(async()=>{
+  const root=document.createElement('div');document.body.append(root);
+  const urls=[],revoked=[];
+  const create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=f=>{const u=create(f);urls.push(u);return u;};URL.revokeObjectURL=u=>{revoked.push(u);revoke(u);};
+  let tries=0;const file=new File(['sample bytes'],'fixture.png',{type:'image/png'});
+  const h=window.molisComposer(root,{kind:'plain',entry:'picture',labels:window.auditLabels,attachments:{pictures:{label:'写真',open:'開く',close:'閉じる'},upload:async()=>{if(++tries===1)throw Error('Temporary normal failure');return {state:'attached',title:'fixture.png',ref:'local-only'};}},submit:async()=>({state:'sent'})});
+  await h.ready();h.attach([file]);await new Promise(r=>setTimeout(r,0));
+  root.querySelector('[data-composer-retry]').click();await new Promise(r=>setTimeout(r,0));
+  root.querySelector('[data-composer-remove]').click();
+  const open=await Promise.all(urls.map(async u=>{try{return await (await fetch(u)).text()==='sample bytes';}catch{return false;}}));
+  const rows=h.files().length;h.destroy();const revokedBeforeCleanup=revoked.length;for(const u of urls)revoke(u);URL.createObjectURL=create;URL.revokeObjectURL=revoke;return {tries,created:urls.length,revokedBeforeCleanup,open,rows};
+ })()`);
+ assert.deepEqual(pictures,{tries:2,created:2,revokedBeforeCleanup:1,open:[true,false],rows:0});console.log(JSON.stringify(pictures));
+ const retry=await page.evaluate(`(async()=>{
+  const run=async(way)=>{
+   const root=document.createElement('div');document.body.append(root);
+   const calls=[];const h=window.molisComposer(root,{kind:'plain',entry:way,labels:window.auditLabels,
+      submit:async input=>{calls.push({id:input.request_id,text:input.text});return calls.length===1?{state:'failed',message:'temporarily unavailable'}:{state:'sent'};}});
+   await h.ready();const field=root.querySelector('textarea');
+   field.value='A';field.dispatchEvent(new Event('input',{bubbles:true}));field.setSelectionRange(1,1);
+   const send=async()=>{root.querySelector('[data-composer-send]').click();await new Promise(r=>setTimeout(r,0));};
+   await send();
+   if(way==='public insert')h.insert('B');
+   if(way==='keyboard'){field.value='AB';field.dispatchEvent(new Event('input',{bubbles:true}));}
+   await send();h.destroy();return {way,texts:calls.map(x=>x.text),sameId:calls[0].id===calls[1].id};
+  };return [await run('public insert'),await run('keyboard'),await run('unchanged')];
+ })()`);
+ assert.deepEqual(retry,[{way:'public insert',texts:['A','AB'],sameId:true},{way:'keyboard',texts:['A','AB'],sameId:false},{way:'unchanged',texts:['A','A'],sameId:true}]);console.log(JSON.stringify(retry));
+}finally{await browser.close();}
+
+
+

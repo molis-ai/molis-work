@@ -1,0 +1,35 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+node:internal/modules/esm/resolve:310
+  return new ERR_PACKAGE_PATH_NOT_EXPORTED(
+         ^
+
+Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: No "exports" main defined in <AUDIT_TREE>/plugins/native/jelly/node_modules/@molis-ai/molis-work-plugin-sdk/package.json
+    at exportsNotFound (node:internal/modules/esm/resolve:310:10)
+    at packageExportsResolve (node:internal/modules/esm/resolve:601:13)
+    at resolveExports (node:internal/modules/cjs/loader:685:36)
+    at Module._findPath (node:internal/modules/cjs/loader:752:31)
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1461:27)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1049:27)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1094:12)
+    at require.resolve (node:internal/modules/helpers:171:31)
+    at file://<TMPDIR>/mwa-sdklocalday.mjs:7:42
+    at ModuleJob.run (node:internal/modules/esm/module_job:437:25) {
+  code: 'ERR_PACKAGE_PATH_NOT_EXPORTED'
+}
+
+Node.js v24.15.0
+✖ <TMPDIR>/mwa-sdklocalday.mjs (31.855041ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 34.680208
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-sdklocalday.mjs:1:1
+✖ <TMPDIR>/mwa-sdklocalday.mjs (31.855041ms)
+  'test failed'

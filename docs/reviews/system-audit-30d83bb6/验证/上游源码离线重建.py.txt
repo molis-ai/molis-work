@@ -1,0 +1,40 @@
+from pathlib import Path
+import tempfile,subprocess,json,hashlib,tarfile,sys
+root=Path.cwd()
+up=Path('<LOCAL_USER_DIR>/adeptify-home/repos/trick-catalog')
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+out=Path(tempfile.mkdtemp(prefix='mwa-source109-',dir='/private/tmp'))
+rows=[]
+for pkg in ('search-evidence-layer','intelligence-client'):
+ source=json.loads(next((root/'vendor'/pkg).glob('*.provenance.json')).read_text())
+ rev=source['source']['commit'];target=out/pkg
+ tree=subprocess.check_output(['git','-C',up,'rev-parse',rev+'^{tree}'],text=True).strip()
+ names=subprocess.check_output(['git','-C',up,'ls-tree','-rz','--name-only',rev+':'+pkg]).decode().strip('\0').split('\0')
+ for name in names:
+  if not (name.startswith(('src/','skills/','third-party/')) or name in ('tsconfig.json','package.json','README.md','LICENSE','CHANGELOG.md','PROVENANCE.md','sbom.cdx.json')):continue
+  dest=target/name;dest.parent.mkdir(parents=True,exist_ok=True)
+  dest.write_bytes(subprocess.check_output(['git','-C',up,'show',rev+':'+pkg+'/'+name]))
+ deps=target/'node_modules';(deps/'@types').mkdir(parents=True)
+ envlibs=up/pkg/'node_modules'
+ for n in ('typescript','@types/node'):
+  (deps/n).symlink_to((envlibs/n).resolve(),target_is_directory=True)
+ if pkg=='intelligence-client':
+  (deps/'@adeptify').mkdir();(deps/'@adeptify'/'search-evidence-layer').symlink_to(out/'search-evidence-layer',target_is_directory=True)
+ compiler=deps/'typescript/bin/tsc'
+ subprocess.run(['node',compiler,'-p',target/'tsconfig.json'],check=True,cwd=target)
+ ar=next((root/'vendor'/pkg).glob('*.tgz'))
+ matched=0;mismatch=[];kind={}
+ with tarfile.open(ar) as t:
+  for m in t:
+   if not m.isfile():continue
+   name=m.name.removeprefix('package/');p=target/name;d=t.extractfile(m).read()
+   same=p.is_file() and p.read_bytes()==d;semantic=name=='package.json' and p.is_file() and json.loads(d)==json.loads(p.read_bytes())
+   kindname='上游 TypeScript 重建' if name.startswith('dist/') else 'Git 中的上游文件'
+   if same:matched+=1
+   else:mismatch.append(name)
+   kind[kindname]=kind.get(kindname,0)+1
+   rows.append([pkg,rev,tree,name,kindname,hashlib.sha256(d).hexdigest(),hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else '',str(same),str(semantic)])
+ print(pkg,'version',source['package']['version'],'revision',rev,'tree',tree,'tsc',json.loads((deps/'typescript/package.json').read_text())['version'],'members',kind,'byte-match',matched,'mismatches',mismatch,flush=True)
+ if any(x.startswith('dist/') for x in mismatch):print('存在分发代码差异，须逐项核对',flush=True)
+Path('<TMPDIR>/mwa-109-upstream-members.tsv').write_text('包\t上游提交\t提交树\t归档成员\t对照来源\t分发SHA256\t重建SHA256\t字节一致\t清单JSON一致\n'+'\n'.join('\t'.join(row) for row in rows)+'\n')
+

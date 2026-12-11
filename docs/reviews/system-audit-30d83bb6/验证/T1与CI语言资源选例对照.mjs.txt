@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const root=process.cwd();
+const fromRoot=(f)=>import(pathToFileURL(resolve(root,f)).href);
+const {discoverPackages,listFiles}=await fromRoot("scripts/affected-tests/repository.mjs");
+const {buildTestIndex}=await fromRoot("scripts/affected-tests/index.mjs");
+const {selectAffected}=await fromRoot("scripts/affected-tests/select.mjs");
+const {readPlan}=await fromRoot("scripts/ci-product-subset/plan.mjs");
+const {decideJob}=await fromRoot("scripts/ci-test-selection.mjs");
+const files=listFiles(root), packages=discoverPackages(root,files), index=buildTestIndex(root,files,packages);
+const plan=readPlan(root);
+const target="tests/i18n.test.ts";
+for (const file of ["plugins/native/images/locales/en.json",...["en","ja","zh"].map(l=>"plugins/native/form/locales/"+l+".json")]){
+  const message=Object.entries(JSON.parse(readFileSync(file,"utf8")).messages).find(([key,val])=>typeof val==="string" && (file.includes("/form/") || key==="images.result.title"));
+  const changes=[{path:file,status:"M",added:[JSON.stringify(message[0])+":"+JSON.stringify(message[1])],removed:[JSON.stringify(message[0])+":"+JSON.stringify(message[1]+"!")]}];
+  const choose=wide=>selectAffected({root,changes,packages,index,options:{wide}});
+  const local=choose(false), wide=choose(true);
+  const ci=decideJob({job:"product",list:plan.entries,affected:{...wide,changes:changes.map(({path,status})=>({path,status}))}});
+  const l=local.tests.some(t=>t.file===target), pulled=wide.tests.some(t=>t.file===target), ciRuns=ci.mode==="whole" || (ci.mode==="some" && ci.files.includes(target));
+  console.log(JSON.stringify({file,key:message[0],localCount:local.tests.length,localI18n:l,localLocaleFileTests:local.tests.some(t=>t.file==="tests/ui-text-locale-files.test.ts"),wideCount:wide.tests.length,wideI18n:pulled,ciMode:ci.mode,ciReason:ci.reasons,ciRunsI18n:ciRuns}));
+  assert.equal(l,false); assert.equal(pulled,true); assert.equal(ciRuns,true);
+}

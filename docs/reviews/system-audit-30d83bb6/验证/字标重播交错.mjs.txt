@@ -1,0 +1,29 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const text=fs.readFileSync('packages/design-system/src/arrival-motion-client.ts','utf8');
+const code=text.split('export const ARRIVAL_MOTION_CLIENT_SCRIPT = String.raw`')[1].split('\n`;')[0];
+const window={};
+vm.runInNewContext(code,{window,document:{documentElement:{hasAttribute:()=>false}},navigator:{webdriver:false},getComputedStyle:()=>({getPropertyValue:()=>''}),matchMedia:()=>({matches:false})});
+function makeElement() {
+ const animations=[];
+ const part={
+  animate(){let complete, cancel;const finished=new Promise((resolve,reject)=>{complete=resolve;cancel=reject});
+   const anim={finished,finish:()=>complete(),cancel:()=>cancel(new Error('Animation canceled'))};animations.push(anim);return anim;}
+ };
+ return {dataset:{},querySelectorAll:()=>[part,part],querySelector:()=>part,getAnimations:()=>animations};
+}
+const mark=makeElement(),completed=[];
+const old=window.molisArrival.typeWordmark(mark,{onDone:()=>completed.push('旧')});
+const active=window.molisArrival.typeWordmark(mark,{onDone:()=>completed.push('新')});
+assert.equal(mark.dataset.state,'typing');
+await old.finish;
+assert.deepEqual(completed,['旧']);
+assert.equal(mark.dataset.state,'done');
+let currentFinished=false;
+active.finish.then(()=>{currentFinished=true});
+await Promise.resolve();assert.equal(currentFinished,false);
+console.log('重放后新动画尚未结束，旧动画的完成回调已运行；新动画期间标记为',mark.dataset.state);
+active.skip();await active.finish;assert.deepEqual(completed,['旧','新']);
+const one=makeElement(),normal=window.molisArrival.typeWordmark(one);assert.equal(one.dataset.state,'typing');normal.skip();await normal.finish;assert.equal(one.dataset.state,'done');console.log('单次播放并主动跳过按预期完成。');
+

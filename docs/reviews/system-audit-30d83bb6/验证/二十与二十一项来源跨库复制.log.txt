@@ -1,0 +1,34 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"count":20,"destinationTodos":1,"copied":20,"error":null}
+{"count":21,"destinationTodos":1,"copied":null,"error":"todo.invalid"}
+✖ 复制时能带上待办已保存的全部来源，比较20条和21条 (13.847334ms)
+✔ placement carries a todo between partitions: a move keeps its id, dates and history; a copy is a new todo; links to todos here stay behind (92.426ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2104.201917
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-todo-copy69.mts:1:557
+✖ 复制时能带上待办已保存的全部来源，比较20条和21条 (13.847334ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  undefined !== 21
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-todo-copy69.mts:18:11)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 21,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

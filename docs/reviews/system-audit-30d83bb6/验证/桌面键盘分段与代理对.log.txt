@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+prefix=14 {"matches":true,"returns":0,"segments":[16,1],"separateEventDecoded":"aaaaaaaaaaaaaa🙂!","surrogatesCrossEvents":false}
+prefix=15 {"matches":false,"returns":0,"segments":[16,2],"separateEventDecoded":"aaaaaaaaaaaaaaa��!","surrogatesCrossEvents":true}
+prefix=16 {"matches":true,"returns":0,"segments":[16,3],"separateEventDecoded":"aaaaaaaaaaaaaaaa🙂!","surrogatesCrossEvents":false}

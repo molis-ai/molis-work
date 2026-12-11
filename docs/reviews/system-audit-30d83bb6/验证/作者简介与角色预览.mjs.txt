@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+
+const production = path => import(pathToFileURL(resolve(process.cwd(), path)));
+const {skillDeclarationFromFrontmatter} = await production('packages/plugin-sdk/dist/skill-frontmatter.js');
+const {inspectSkillDeclarations} = await production('packages/plugin-sdk/dist/skill-declarations.js');
+const {readPackagedPrompts} = await production('packages/plugin-sdk/dist/agent-prompt-files.js');
+const {agentPromptInstallPreviews} = await production('apps/local-host/dist/agent-prompt-install-preview.js');
+const skill = (description, summary) => skillDeclarationFromFrontmatter(['---', 'name: notes', 'description: '+description, ...(summary ? ['summary: '+summary] : []), 'applies_to: both', '---','Body'].join('\n'));
+
+for (const [name, summary] of [['300 BMP', '字'.repeat(300)], ['301 BMP', '字'.repeat(301)], ['151 emoji', '🌱'.repeat(151)]]) {
+  let actual;
+  try { const d = skill('record a note', summary); actual = {accepted:true, kept:d.summary === summary}; }
+  catch(e) { actual = {accepted:false, code:e.code, message:e.details?.problems?.[0]?.reason}; }
+  console.log(name, JSON.stringify(actual));
+  assert.equal(actual.accepted, name === '300 BMP');
+}
+const long = '字'.repeat(300)+'终';
+const inferred = skill(long);
+assert.equal(inferred.description, long);
+assert.equal(inferred.summary.length,300);
+console.log('omitted summary', JSON.stringify({descriptionUnits:inferred.description.length, summaryUnits:inferred.summary.length, sourceIntact:inferred.description===long}));
+const methods = Array.from({length:129}, (_,i) => ({...inferred, skill_id:'s'+i, body:'skills/s'+i+'/SKILL.md'}));
+assert.deepEqual(inspectSkillDeclarations(methods),[]);
+assert.deepEqual(inspectSkillDeclarations([{...inferred, description:'x'.repeat(1025), argument_hint:'y'.repeat(81)}]),[]);
+console.log('methods, description, argument_hint accepted',129,1025,81);
+const manifest = {plugin_uuid:'abaaf23e-126a-40cd-8851-bb5442221502',name:'notes',agent:{roles:[{role_id:'reviewer',version:1,name:'Reviewer',prompts:['reviewer']}],prompts:[{prompt_id:'reviewer',version:1}]}};
+const body='Check the notes.';
+const prompts = readPackagedPrompts(manifest,new Map([['prompts/reviewer.md',new TextEncoder().encode(body)]]));
+assert.deepEqual(prompts.problems,[]);
+const rows = agentPromptInstallPreviews({manifest,agentPrompts:prompts.prompts},undefined,'en');
+assert.equal(rows[0].title,'Reviewer');
+assert.equal(rows[0].excerpt,body);
+assert.deepEqual(agentPromptInstallPreviews({manifest:{...manifest,agent:undefined}},undefined,'en'),[]);
+console.log('role preview',JSON.stringify(rows.map(({prompt_id,title,excerpt})=>({prompt_id,title,excerpt}))));

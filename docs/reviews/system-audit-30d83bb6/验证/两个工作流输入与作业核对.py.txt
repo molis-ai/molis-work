@@ -1,0 +1,34 @@
+"""Read the pinned tree and the saved job list. Never start the product runner."""
+import collections, csv, json, re, subprocess, sys
+from pathlib import Path
+
+root, jobs_file = map(Path, sys.argv[1:3])
+head = subprocess.check_output(['git','rev-parse','HEAD'], cwd=root, text=True).strip()
+assert head == '30d83bb6d8d9f54885dd7d20f3117787511968e1'
+workflow = (root/'.github/workflows/full-suite.yml').read_text().splitlines()
+# Use only the actual splitting statement, never the following runner command.
+split_statement = workflow[213].strip()
+assert split_statement == 'read -r -a files <<< "$ONLY_FILES"'
+program = 'ONLY_FILES=$1\nif [ -n "$ONLY_FILES" ]; then\n' + split_statement + '\nprintf "%s" "${#files[@]}"; else printf "default"; fi'
+print('commit', head)
+for sample,expected in [('', 'default'),('   ', '0'),('tests/ci-full-retry.test.mjs', '1'),('tests/ci-full-retry.test.mjs   tests/ci-check-selection.test.ts', '2')]:
+    result=subprocess.check_output(['/bin/bash','-c',program,'fixture',sample],text=True)
+    assert result==expected, (sample,result)
+    print('shell',repr(sample),'positional paths', result)
+
+root_files=[p for p in (root/'tests').iterdir() if re.search(r'\.test\.(ts|mjs)$',p.name)]
+print('explicit zero-path runner fallback at run-tests.mjs:137-145: root discovery count (before platform filter)', len(root_files))
+
+script=(root/'scripts/run-tests/strata.mjs').read_text()
+visual=re.findall(r'"(tests/[^"]+)"',script.split('export const VISUAL_AUDIT_TESTS = Object.freeze([',1)[1].split(']);',1)[0])
+product=(root/'tests/ci-product-subset.txt').read_text()
+pkg=json.loads((root/'package.json').read_text())
+print('visual',len(visual),'listed directly in product subset or named Linux security list', [v for v in visual if v in product or v in pkg['scripts']['test:security']])
+with jobs_file.open() as f:
+    jobs=list(csv.DictReader(f,delimiter='\t'))
+for rid in ['48596532845','48599965372']:
+    rows=[job for job in jobs if job['运行 ID']==rid]
+    print('run',rid,len(rows),dict(collections.Counter(job['结论'] for job in rows)))
+    for job in rows:
+        if job['作业'] in {'Verify','Rust and Swift checks'} or 'macOS' in job['作业'] and job['作业'].startswith('Security invariants'):
+            print(' ',job['作业'],job['结论'],job['作业 ID'])

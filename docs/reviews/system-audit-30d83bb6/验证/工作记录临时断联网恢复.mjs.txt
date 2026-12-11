@@ -1,0 +1,20 @@
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const {WORK_RECORDS_FACTORY_SCRIPT}=await import(pathToFileURL(resolve('apps/workbench/dist/scripts/client/work-records.js')));
+for(const failFirst of [false,true]){
+ let calls=0;const delivered=[],timers=new Map();let id=0;
+ const window=new EventTarget(),document=Object.assign(new EventTarget(),{visibilityState:'visible',hasFocus:()=>true});
+ const ctx=vm.createContext({document,crypto:globalThis.crypto,IntersectionObserver:class{},addEventListener:window.addEventListener.bind(window),
+   setInterval:()=>0,setTimeout:cb=>{timers.set(++id,cb);return id;},clearTimeout:key=>timers.delete(key),
+   molisWorkRequest:async(url,init)=>{assert.equal(url,'/projects/sample/api/observation/ui');if(++calls===1&&failFirst)throw Error('local host temporarily unavailable');
+     delivered.push(...init.body.facts.map(x=>[x.fact,x.stage,x.detail?.list]));return {accepted:init.body.facts.length,rejected:[]};}});
+ const records=vm.runInContext('('+WORK_RECORDS_FACTORY_SCRIPT+')({route:p=>"/projects/sample"+p,current:()=>null})',ctx);
+ for(const list of ['first','second']){records.interaction(list).dismissed();for(const cb of [...timers.values()])cb();await new Promise(r=>setImmediate(r));}
+ window.dispatchEvent(new Event('pagehide'));await new Promise(r=>setImmediate(r));
+ assert.deepEqual(delivered.map(x=>x[2]),failFirst?['second']:['first','second']);assert.equal(calls,2);
+ console.log(JSON.stringify({failFirst,calls,delivered,remainingTimers:timers.size}));
+}

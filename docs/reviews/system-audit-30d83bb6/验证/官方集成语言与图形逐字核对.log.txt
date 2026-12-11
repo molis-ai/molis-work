@@ -1,0 +1,3 @@
+图形 40 宿主键 41 比较(严格相同,去文件末换行相同) Counter({(False, True): 27, (True, True): 13}) 差异 [] 别名lark True
+所有元素 ['circle', 'defs', 'desc', 'g', 'linearGradient', 'metadata', 'path', 'radialGradient', 'rect', 'sfw', 'sliceSourceBounds', 'slices', 'stop', 'style', 'svg', 'title'] 属性 ['bottomLeftOrigin', 'class', 'clip-rule', 'cx', 'cy', 'd', 'fill', 'fill-opacity', 'fill-rule', 'fx', 'fy', 'gradientTransform', 'gradientUnits', 'height', 'id', 'offset', 'r', 'role', 'rx', 'shape-rendering', 'space', 'stop-color', 'stop-opacity', 'style', 'transform', 'type', 'version', 'viewBox', 'width', 'x', 'x1', 'x2', 'y', 'y1', 'y2'] CSS URL ['#SVGID_1_', '#SVGID_2_']
+发行清单 45 语言包 135 各语言文案数 {'en': 629, 'ja': 629, 'zh': 629} 字节差异 []

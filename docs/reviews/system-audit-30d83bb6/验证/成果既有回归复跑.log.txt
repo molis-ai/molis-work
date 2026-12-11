@@ -1,0 +1,40 @@
+run-tests: 3 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+[1/3] ok    tests/plugin-artifact-schemas.test.ts  1.9s  1/1 tests
+✔ RAC-2344 RAC-414: the module's project deletion removes the originals it wrote and preserves another project's originals (7.22275ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1838.233792
+
+[2/3] ok    tests/artifacts-module.test.ts  0.3s  3/3 tests
+✔ SUP-11 artifact registration keeps the producer's full title on the stored version (2.269ms)
+✔ a replay reports the journal cursor the Host injected, for the project it was asked about (1.740042ms)
+✔ D0264: filtered artifact pages retain later matches and stable ties without truncating complete callers (54.478667ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 263.259667
+
+[3/3] ok    tests/artifacts-replication.test.ts  0.2s  2/2 tests
+✔ portable Artifact round-trip preserves identities, all fixed versions, timestamps and archive state (5.14075ms)
+✔ P1-09 data-11 & data-12: fixed-version artifacts accept extra unknown fields, converge across differing import timestamps, and support explicit remote replace (4.443875ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 183.296708
+
+
+run-tests: 3 of 3 files passed in 0.0 min (1 at a time)
+slowest: tests/plugin-artifact-schemas.test.ts 1.9s, tests/artifacts-module.test.ts 0.3s, tests/artifacts-replication.test.ts 0.2s

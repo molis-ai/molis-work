@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import {mkdtempSync,readdirSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {ComputerRecords} from "<AUDIT_TREE>/apps/local-host/dist/computer/computer-records.js";
+const home=mkdtempSync(join(tmpdir(),"record-retention-"));
+const owner=new ComputerRecords(home);
+for(const n of [2,401]){
+ const r=owner.start({session_id:"fixture",run_id:null,project_id:null,goal:"记录保留期"});
+ for(let i=1;i<=n;i++) owner.step(r.id,{kind:"note",summary:"原步骤"+i,app:null}, Buffer.from("synthetic bytes"));
+ const folder=join(home,"computer","records",r.id);
+ const list=()=>readdirSync(folder).filter(x=>x.endsWith(".png"));
+ const completed=owner.finish(r.id,{outcome:"completed",unfinished:Array.from({length:51},(_,i)=>"待核对"+(i+1))});
+ const refs=completed.steps.flatMap(s=>s.shot?[s.shot]:[]);
+ const before=list().length;
+ const at=Date.parse(completed.ended_at)+31*86400000;
+ const removed=owner.sweep(at);
+ const state=new ComputerRecords(home).get(r.id);
+ const after=list().length;
+ const again=owner.sweep(at+86400000);
+ console.log(JSON.stringify({n,stepsKept:state.steps.length,firstStep:state.steps[0].summary,unfinishedKept:state.unfinished.length,filesBefore:before,referenced:refs.length,removed,filesAfter:after,showsCleared:!!state.shots_removed_at,secondSweep:again}));
+ assert.equal(state.steps.length,Math.min(n,400));assert.equal(after,n===2?0:1);assert.equal(again,0);
+}
+

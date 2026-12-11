@@ -1,0 +1,17 @@
+✔ W5-01-IMGPORT-02: two-job Home limit, cancellation and ignored late replies (686.053875ms)
+✔ W5-01-IMGPORT-02 RAC-329: stop writes no failure; restart interrupts once and reclaims only unreferenced files (the recovery is Images' own, outside any action) (351.404166ms)
+✔ W5-01-IMGPORT-02: provider errors are redacted and a failed request never retries (286.615916ms)
+✔ RAC-2118 ordinary text keeps its edges: padding is trimmed, an empty size means none, a blank one is refused (337.49575ms)
+{"at":"2026-12-10T19:53:35.868Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"a2fb4c22-49ef-47c4-9702-1cdc54235a7e","fields":{"owner":"9be7b865-e8f0-45b5-9a69-56d79237ad94","key":"[omitted]"}}
+{"at":"2026-12-10T19:53:35.869Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"a2fb4c22-49ef-47c4-9702-1cdc54235a7e","fields":{"owner":"9be7b865-e8f0-45b5-9a69-56d79237ad94","key":"[omitted]"}}
+{"at":"2026-12-10T19:53:35.869Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"a2fb4c22-49ef-47c4-9702-1cdc54235a7e","fields":{"owner":"9be7b865-e8f0-45b5-9a69-56d79237ad94","key":"[omitted]"}}
+{"at":"2026-12-10T19:53:35.869Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"a2fb4c22-49ef-47c4-9702-1cdc54235a7e","fields":{"owner":"9be7b865-e8f0-45b5-9a69-56d79237ad94","key":"[omitted]"}}
+✔ ARF-3 settled generations stop consuming Home capacity and disappear from active background tasks (529.813125ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3764.929416

@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import {mkdtemp} from "node:fs/promises";
+import test from "node:test";
+import {questionAnswer,instantIn,questionProblems} from "<AUDIT_TREE>/packages/plugin-sdk/dist/index.js";
+import {AgentReviewQueue,createPrologueNodeAdapter} from "<AUDIT_TREE>/horizontal/agent-host/dist/index.js";
+import {agentQuestionHtml,QUESTION_CARD_TYPES} from "<AUDIT_TREE>/apps/local-host/dist/index.js";
+import {chinesePagePacks,pageTextForPacks,withPagePacks} from "<AUDIT_TREE>/tests/fixtures/page-text-packs.ts";
+import {cogniaModelResponse,cogniaScriptedResponse} from "<AUDIT_TREE>/tests/fixtures/cognia-model-response.ts";
+import {sameProjectBoards} from "<AUDIT_TREE>/tests/fixtures/board-permission.ts";
+import {loopbackModel} from "<AUDIT_TREE>/packages/test-kit/dist/index.js";
+import {testPermissionService} from "<AUDIT_TREE>/tests/fixtures/test-permissions.ts";
+test("洛杉矶春季跳时前、中、后；检查卡上字样、Agent 接受和下一次回环模型输入",{timeout:30000},async t=>{
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;assert.equal(zone,"America/Los_Angeles");
+  const date="2027-03-14",packs=chinesePagePacks(),say=pageTextForPacks("zh",packs),bodies=[];
+  const questions=[{id:"meeting",type:"datetime",prompt:"几点开场"}];
+  const endpoint=await loopbackModel(t,async(url,init)=>{bodies.push(await new Request(url,init).json());return bodies.length===1?cogniaScriptedResponse({name:"ask-user",input:{why:"约一次会议",questions}}):cogniaModelResponse("已收到");});
+  const home=await mkdtemp("<TMPDIR>/mwa-rootcasesfinish-question-");
+  const permissions=testPermissionService(),adapter=await createPrologueNodeAdapter({permissions,boardPermission:sameProjectBoards,app:{appId:"45dd854a-6ed1-41cd-93d8-eb1b8d823079",appVersion:"1.0.0"},storageRoot:home,questionTypes:QUESTION_CARD_TYPES,reviewQueue:new AgentReviewQueue({permissions}),modelConfiguration:async()=>({protocol:"anthropic-compatible",endpoint,model:"fixture",credential_ref:"test"}),resolveCredential:()=>"synthetic"});
+  t.after(()=>adapter.close());
+  const owner={project_id:"p",plugin_id:"1f390ec9-90d4-40dc-9d14-6a9f4f341144",install_id:"i",actor_id:"person"};
+  const session=await adapter.createSession({...owner,workspace:"business",role_id:"helper",title:"开场时间"});
+  const run=await adapter.start({...owner,session,workspace:"business",role_id:"helper",role:{role_id:"helper",workspace:"business",execution:"operate",prompts:[],host_tools:["ask-user"]},task:"约一次会议"});
+  const until=async(check)=>{for(let i=0;i<500;i++){const found=await check();if(found)return found;await new Promise(r=>setTimeout(r,20));}throw Error("未抵达期望状态")};
+  const pending=await until(async()=>(await adapter.read(run.ref)).awaiting_input.find(q=>q.answerable));
+  const rows=["01:30","02:30","03:30"].map(time=>{
+    const form={w0:{date,time}},answer=questionAnswer(form),value=answer.answers[0].value;
+    const label=withPagePacks("zh",packs,()=>agentQuestionHtml(pending,say,form)).match(/class="mw-ix-zone">([^<]+)/)?.[1];
+    const local=new Intl.DateTimeFormat("en-GB",{timeZone:zone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(value));
+    return {time,value,local,label,card:instantIn(date,time,zone),problems:questionProblems(pending.questions,answer.answers)};
+  });
+  console.log(JSON.stringify(rows));assert.deepEqual(rows.map(x=>x.local),["01:30","01:30","03:30"]);assert.deepEqual(rows.map(x=>x.card),["2027-03-14T09:30:00.000Z",null,"2027-03-14T10:30:00.000Z"]);assert.match(rows[0].label,/UTC-7/);assert.match(rows[0].value,/-08:00$/);
+  await adapter.control(run.ref,{kind:"answer",pending_id:pending.pending_id,pending_revision:pending.pending_revision,answers:questionAnswer({w0:{date,time:"02:30"}}).answers});
+  await until(async()=>(await adapter.read(run.ref)).phase==="completed");assert.equal(bodies.length,2);
+  console.log("下一次回环模型请求携带",rows[1].value,JSON.stringify(bodies[1].messages).includes(rows[1].value));
+  assert.ok(JSON.stringify(bodies[1].messages).includes(rows[1].value));
+});

@@ -1,0 +1,13 @@
+{"first":{"rows":19,"sample":true,"own":false},"before":{"rows":20,"sample":true,"own":true}}
+{"second":"acceptance.invalid","after":{"rows":20,"sample":true,"own":true},"location":[]}
+✔ 重复装载样本后重新读取本次自建目标 (3543.866875ms)
+{"controlSecond":"acceptance.invalid","location":[]}
+✔ 仅含原样本的库也可按同一方式重复调用 (2856.500667ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7940.281291

@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+const root="<AUDIT_TREE>";
+const out=mkdtempSync(join(tmpdir(),"first-screen-prior-"));
+const entry=join(root,"scripts/first-screen-report.mjs");
+function run(...args){
+ const x=spawnSync(process.execPath,[entry,...args],{cwd:root,encoding:"utf8",timeout:100000});
+ if(x.error)throw x.error;
+ if(x.status!==0)throw new Error(x.stderr+" "+x.stdout);
+ return x.stdout.trim();
+}
+function sample(n) {return {requests:[{url:"/assets/a.js",wire:n,kind:"js"}],timing:{fcp:n,load:n,dcl:n},load_average:1};}
+const key="workbench-demo/en";
+const body=JSON.stringify({[key]:[10,40].map(n=>({cold:sample(n),warm:sample(n)}))});
+writeFileSync(join(out,"browser.json"),body);
+const summary=run("--summarize",out);
+console.log(summary);
+assert.match(summary,/fcp 40/);
+if(process.argv.includes("--http")){
+ console.log(run("--http-only","--pages","arrival-empty","--out",out));
+ const http=Object.keys(JSON.parse(readFileSync(join(out,"http.json"),"utf8")));
+ assert.deepEqual(http.sort(),["arrival-empty/en","arrival-empty/zh"]);
+ assert.equal(existsSync(join(out,"arrival-empty.en.html")),true);
+ assert.equal(readFileSync(join(out,"browser.json"),"utf8"),body);
+ const after=run("--summarize",out);
+ assert.equal(after,summary);
+ console.log(JSON.stringify({currentHttpPages:http,browserReportedAfter:after.split(" ")[0],priorFixtureByteIdentical:true}));
+}
+

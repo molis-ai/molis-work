@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+const cwd=process.cwd();
+const req=createRequire(join(cwd,"apps/workbench/package.json"));
+const {buildSync}=req("esbuild");
+const outfile=join(process.env.MOLIS_WORK_HOME,"editor.mjs");
+buildSync({entryPoints:[join(cwd,"apps/workbench/src/browser/kit/editor.ts")],bundle:true,outfile,platform:"node",format:"esm",logLevel:"silent"});
+const {workshopOf,placeholdersOf,applyReplacements,sentFields}=await import(pathToFileURL(outfile));
+const results=[];
+for(const [body,name] of [["Use ~~chat to send updates.","Slack"],["Open ~~chat, then continue.","Slack"],["Open ~~project tracker, then continue.","Linear"]]){
+ const original={name:"Fixture",description:"",body,applies_to:"assistant"};
+ const w=workshopOf({kind:"copy",scope:"project",name:"copy",fields:original,live:original},true);
+ const tokens=placeholdersOf(w);assert.equal(tokens.length,1);
+ applyReplacements(w,tokens[0],name);
+ results.push({original:original.body,token:tokens[0],submitted:sentFields(w.fields).body});
+}
+console.log(JSON.stringify(results));
+assert.deepEqual(results.map(x=>x.submitted),["Use Slack send updates.","Open Slack, then continue.","Open Linear, then continue."]);

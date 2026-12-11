@@ -1,0 +1,15 @@
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+const dirs=['packages/plugin-sdk/src/sync-errors.ts','packages/storage/src/project-replica-sync-errors.ts','modules/characters/src/sync-errors.ts','modules/sync-replication/src/sync-errors.ts',...['dataset','feed','form','issues','jelly','lingguang','pages','ppt','schedule','todo','workflows'].map(id=>'plugins/native/'+id+'/src/sync-errors.ts')];
+const kinds={invalid:'invalid',unsupported:'invalid',scope:'forbidden',conflict:'conflict',dependencies:'conflict',busy:'conflict',limit:'too_large',unavailable:'unavailable'};
+for(const path of dirs){
+ const {syncError}=await import(pathToFileURL(resolve(path)));
+ const outcomes=[];
+ for(const [reason,kind] of Object.entries(kinds)){
+  const e=syncError(reason,'sample.key');
+  assert.equal(e.kind,kind);assert.equal(e.details?.sync_waiting,reason==='dependencies');outcomes.push([e.code,e.kind,e.details.sync_waiting]);
+ } console.log(path,JSON.stringify(outcomes.filter((_,i)=>[3,4].includes(i))));
+}
+console.log('全部',dirs.length*Object.keys(kinds).length,'组分类、是否等待均一致，错误码保留各主人前缀。')

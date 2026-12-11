@@ -1,0 +1,11 @@
+"""Print the four statements by section, independent of Markdown wraps."""
+from pathlib import Path
+from subprocess import check_output
+assert check_output(['git','rev-parse','HEAD'],text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+base=Path('specs/post-anticorruption-roadmap/reference')
+for f,term in [('decisions.md','错过的定时任务不补跑'),('batches/117.md','离线错过的定时简报一律不补跑'),('batches/117.md','错过不补跑验证'),('batches/117.md','多日错过简报合并为 1 份')]:
+ matches=[]
+ for line,body in enumerate((base/f).read_text().splitlines(),1):
+  if term in body:matches.append(line)
+ assert matches
+ print(f,','.join(map(str,matches)),term)

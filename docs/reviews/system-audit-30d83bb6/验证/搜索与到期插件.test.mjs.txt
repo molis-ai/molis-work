@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import {AsyncLocalStorage} from 'node:async_hooks';
+import test from 'node:test';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+const load = name => import(pathToFileURL(resolve(name)));
+test('isolated Host background search is paused at owner completion while one real Todo reminder wakes its partition', {timeout:65000}, async () => {
+  const home=await mkdtemp(join(tmpdir(),'mwa-host-sleep-probe-'));
+  process.env.MOLIS_WORK_HOME=home;
+  const [{MolisWorkLocalHost,molisWorkHostProjectReference,existingPartitionPluginHost,projectActionAvailability},
+    {openMolisWorkProjectCatalog,withMolisWorkProjectCatalog},
+    {todoActions,todoManifest},{pagesActions,pagesManifest},{searchActions}]=await Promise.all([
+    load('apps/local-host/dist/index.js'),load('apps/desktop/dist/project-catalog.js'),load('plugins/native/todo/dist/index.js'),
+    load('plugins/native/pages/dist/index.js'),load('packages/contracts/dist/services/search.js')]);
+  const project=await withMolisWorkProjectCatalog({homeDirectory:home},async catalog=>{
+    const project=await catalog.createProject({display_name:'isolated wake probe',actor_id:'owner'});
+    for(const plugin_id of ['todo','pages']) catalog.addProjectPlugin({project_id:project.project_id,plugin_id,actor_id:'owner'});
+    return project;
+  });
+  const pid=project.project_id, reference=molisWorkHostProjectReference({databasePath:project.database_path,projectId:pid});
+  let withCatalog;
+  const host=new MolisWorkLocalHost({homeDirectory:home,completeText:null,
+    actionAvailability:projectActionAvailability((o,op)=>withCatalog(o,op),home)});
+  withCatalog=host.ensureWebCatalog(home,openMolisWorkProjectCatalog).withCatalog;
+  host.configurePersonalPlanning(home,withCatalog);
+  const partitionHost=existingPartitionPluginHost(home), service=host.search.service, options=service.options, index=options.index;
+  const [{onPartitionReminder}, {SCHEDULE_PLUGIN_ID}]=await Promise.all([
+    load('apps/local-host/dist/partition-reminders.js'),load('plugins/native/schedule/dist/index.js')]);
+  const reminders=[], unregister=onPartitionReminder(home,r=>{reminders.push(r);});
+  const round=new AsyncLocalStorage();
+  const gate=Promise.withResolvers(), entered=Promise.withResolvers(), finished=Promise.withResolvers();
+  const normalIndexer=options.indexer, normalBackground=options.background;
+  let waiting=false;
+  const pass=async (promise,label,ms=7500)=>{
+    let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label)),ms);})]);}
+    finally{clearTimeout(timer);}
+  };
+  const call=async (def,input)=>host.actionClient(reference).invoke(await host.localPersonContext(reference),def,input);
+  const name=id=>id===pagesManifest.plugin_uuid?'Pages':id===todoManifest.plugin_uuid?'Todo':id===SCHEDULE_PLUGIN_ID?'Schedule':id;
+  const state=()=>({open:host.projects().some(p=>p.project_id===pid),eligible:options.canBackgroundRefresh(pid),
+    instances:partitionHost.assembly.instances().filter(e=>e.partition_id===pid).map(e=>name(e.plugin_id)).sort(),
+    indexed:index.sources().filter(r=>r.project_id===pid && r.plugin_id===pagesManifest.plugin_uuid).map(r=>({state:r.state,revision:r.collection_revision,checked_at:r.checked_at}))});
+  try{
+    const time=new Date(Date.now()+120000);
+    await call(todoActions.create,{title:'isolated reminder',remind_at:time.toISOString()});
+    await call(pagesActions.create,{title:'isolated source',body:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'azuredemo'}]}]}});
+    const response=await call(searchActions.query,{query:'azuredemo',scope:'project',plugins:[pagesManifest.plugin_uuid]});
+    assert.ok(response.hits.some(x=>x.plugin_id===pagesManifest.plugin_uuid),JSON.stringify(response.sources));
+    await pass(host.search.knowledgeSettled(pid),'baseline knowledge did not settle',12000);
+    const first=state(), source=index.sources().find(r=>r.project_id===pid&&r.plugin_id===pagesManifest.plugin_uuid);
+    assert.ok(source&&first.eligible);
+    assert.ok(first.instances.includes('Pages')&&first.instances.includes('Todo'));
+    options.indexer=async projectId=>{
+      const access=await normalIndexer(projectId);
+      if(projectId===pid && waiting){waiting=false;round.getStore().observed=true;entered.resolve();await gate.promise;}
+      return access;
+    };
+    options.background=fn=>normalBackground(()=>{
+      const span={observed:false};
+      return round.run(span,async()=>{try{await fn();if(span.observed)finished.resolve();}catch(error){if(span.observed)finished.reject(error);throw error;}});
+    });
+    waiting=true;service.markChanged(source.provider_id,pid);
+    await pass(entered.promise,'background owner did not enter');
+    await host.closeProject(reference);
+    for(const plugin of [todoManifest,pagesManifest]) await partitionHost.assembly.stopPlugin(plugin.plugin_uuid,pid);
+    const asleep=state();assert.equal(asleep.open,false);assert.deepEqual(asleep.instances,[]);
+    const due=partitionHost.services.due;
+    assert.ok(due.entries({partition_id:pid}).items.some(e=>e.plugin_id===todoManifest.plugin_uuid&&e.due_at===time.toISOString()));
+    await pass(partitionHost.services.timer.fire(time),'due delivery did not finish');
+    assert.equal(reminders.filter(r=>r.partition_id===pid && r.plugin_id===todoManifest.plugin_uuid).length,1);
+    assert.ok(!due.entries({partition_id:pid}).items.some(e=>e.plugin_id===todoManifest.plugin_uuid && e.due_at===time.toISOString()));
+    const dueOnly=state();assert.deepEqual(dueOnly.instances,['Todo']);assert.equal(dueOnly.eligible,false);
+    await delay(2200);
+    const beforeRelease=state();assert.deepEqual(beforeRelease.instances,['Todo']);assert.equal(beforeRelease.eligible,false);
+    gate.resolve();await pass(finished.promise,'background round did not finish');
+    await delay(0);
+    const afterRelease=state();
+    console.log('MWA_HOST_REAL',JSON.stringify({first,asleep,dueOnly,beforeRelease,afterRelease,deliveredReminders:reminders.length}));
+    assert.deepEqual(afterRelease.instances,first.instances);
+    assert.deepEqual(first.instances,['Pages','Schedule','Todo']);
+    assert.deepEqual(afterRelease.indexed.map(i=>[i.state,i.revision]),beforeRelease.indexed.map(i=>[i.state,i.revision]));assert.equal(afterRelease.eligible,true);
+  }finally{
+    gate.resolve();options.indexer=normalIndexer;options.background=normalBackground;
+    unregister();await host.close();
+  }
+});

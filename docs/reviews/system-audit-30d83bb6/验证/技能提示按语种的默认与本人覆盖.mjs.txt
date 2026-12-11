@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {AgentDefinitions} from '<AUDIT_TREE>/apps/local-host/dist/agent-definitions/agent-definitions.js';
+import {builtinRegistrations} from '<AUDIT_TREE>/apps/local-host/dist/agent-definitions/builtin-agents.js';
+const defs=new AgentDefinitions(new DatabaseSync(':memory:'));
+try{
+ for(const r of builtinRegistrations())defs.register(r);
+ for (const locale of ['en','ja','zh']){
+  const p=defs.instruction('system:skills','skills.draft','audit',locale);
+  console.log(JSON.stringify({locale,english:p.body.includes('up to')||p.body.includes('six words'),nameLimitSix:p.body.includes('six words'),nameLimitTwelve:p.body.includes('12 字以内'),descriptionBudget:p.body.includes('300 characters')?300:200,revision:p.user_revision}));
+  assert.equal(p.body.includes('six words'),locale==='en');
+ }
+ defs.save('system:skills/skills.draft','Owner  words\n\trow','person');
+ for(const lang of ['en','ja'])assert.equal(defs.instruction('system:skills','skills.draft','audit',lang).body,'Owner  words\n\trow');
+ console.log('personal override exact across en and ja');
+}finally{defs.close();}
+

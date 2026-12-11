@@ -1,0 +1,19 @@
+run-tests: 2 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+node:fs:2414
+    return binding.writeFileUtf8(
+                   ^
+
+Error: EPERM: operation not permitted, open '<AUDIT_TREE>/node_modules/.cache/molis-work-tests/durations.json.63952.tmp'
+    at writeFileSync (node:fs:2414:20)
+    at writeDurations (file://<AUDIT_TREE>/scripts/run-tests/pool.mjs:31:3)
+    at finish (file://<AUDIT_TREE>/scripts/run-tests/pool.mjs:99:24)
+    at runParallel (file://<AUDIT_TREE>/scripts/run-tests/pool.mjs:173:5)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async file://<AUDIT_TREE>/scripts/run-tests.mjs:196:22 {
+  errno: -1,
+  code: 'EPERM',
+  syscall: 'open',
+  path: '<AUDIT_TREE>/node_modules/.cache/molis-work-tests/durations.json.63952.tmp'
+}
+
+Node.js v24.15.0

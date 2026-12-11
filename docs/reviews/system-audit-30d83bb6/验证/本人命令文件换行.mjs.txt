@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const get=p=>import(pathToFileURL(join(process.cwd(),p)));
+const {projectPromptCommands}=await get('apps/local-host/dist/prompt-commands.js');
+const {fillPromptCommand}=await get('packages/plugin-sdk/dist/prompt-commands.js');
+const root=process.env.MOLIS_WORK_HOME,dir=join(root,'.molis','commands');await mkdir(dir,{recursive:true});
+const parts=['a','b','- $ARGUMENTS'];
+for(const [name,sep,front] of [['unix','\n',false],['windows','\r\n',false],['fenced','\r\n',true],['classic','\r',false]]){
+ const doc=(front?['---','description: Note','---',...parts]:parts).join(sep);
+ await writeFile(join(dir,name+'.md'),doc);
+}
+const commands=await projectPromptCommands(root);const out=[];
+for(const cmd of commands){assert.ok('text' in cmd);const sent=fillPromptCommand(cmd,'A\r\nB');const data=sent.split('A')[0];out.push({name:cmd.name,task:sent,argumentRetainsCRLF:sent.includes('A\r\nB'),bodyRetainsCR:data.includes('\r')});}
+console.log(JSON.stringify(out));assert.deepEqual(out.map(r=>r.name),['classic','fenced','unix','windows']);assert.ok(out.every(r=>r.argumentRetainsCRLF&&!r.bodyRetainsCR));

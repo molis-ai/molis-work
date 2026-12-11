@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,rmSync,existsSync,readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+const root=process.argv[2]??'<AUDIT_TREE>';
+assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const temp=mkdtempSync('<TMPDIR>/mwa-shelf-cases-');process.env.MOLIS_WORK_HOME=join(temp,'default');mkdirSync(process.env.MOLIS_WORK_HOME);
+const base=pathToFileURL(join(root,'package.json')).href;
+const {tsImport}=createRequire(join(root,'package.json'))('tsx/esm/api');
+const {openTestShelfStore,openTestShelfFiles,directShelfActions,saveShelfSettings}=await tsImport('./tests/shelf-direct-actions.ts',base);
+const {shelfTestAi,shelfTestReceipt}=await tsImport('./tests/shelf-test-ai.ts',base);
+const surface=await import(pathToFileURL(join(root,'modules/shelf/dist/surface/index.js')).href);
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+try{
+ const dir=join(temp,'local'),store=openTestShelfStore(dir);
+ const ports=surface.shelfStorePorts(()=>store,()=>({available:false}));
+ const api=directShelfActions(ports), routes=surface.createShelfRouteHandlers({actions:api});
+ const original=Buffer.from('最初的完整正文'),entry=await store.admit({filename:'采访.md',bytes:original});
+ const edit=(text)=>api.invoke(surface.shelfActions.edit,{item_id:entry.item_id,text,expected_content_hash:hash(original)});
+ const one=await edit('甲的稿子'),two=await edit('乙的稿子');const a=join(store.root,one.item.relative_path),b=join(store.root,two.item.relative_path),old=join(store.root,entry.relative_path);
+ assert.equal(readFileSync(a,'utf8'),'甲的稿子');assert.equal(readFileSync(b,'utf8'),'乙的稿子');assert.equal(existsSync(old),true);
+ const reboot=openTestShelfStore(dir);await reboot.initialize();assert.equal(existsSync(a),false);assert.equal(existsSync(old),false);assert.equal(reboot.readFile(entry.item_id).bytes.toString(),'乙的稿子');
+ console.log('D6 同读原始 hash，甲乙经正式 edit 均成功。重新打开同一库并 initialize，甲的版本文件和导入时的材料副本均已移除，乙可读。');
+ const asFolder=async(entries)=>routes['shelf.folder']({request:{body:{name:'校对稿',entries}},params:{}});
+ const r=await asFolder([{relative:'目录/备注.txt',bytes_base64:Buffer.from('有人填写').toString('base64')},{relative:'目录/待填.txt',bytes_base64:''}]);
+ assert.equal(r.status,200);assert.deepEqual(r.body.item.children.map(row=>row.relative),['目录/备注.txt']);
+ assert.equal(reboot.readChild(r.body.item.item_id,'目录/备注.txt').bytes.toString(),'有人填写');assert.throws(()=>reboot.readChild(r.body.item.item_id,'目录/待填.txt'),{code:'shelf.item_not_found'});
+ const empty=await asFolder([{relative:'目录/待填.txt',bytes_base64:''}]);assert.equal(empty.status,400);
+ console.log('整文件夹路由：普通文件与 0 字节占位一起提交返回 200，只有普通文件进清单，重开读不到空文件；只传空文件的文件夹返回 400。');
+ const aDir=join(temp,'sample'),s=openTestShelfStore(aDir);await s.initialize();const initial=s.snapshot().materials[0];await s.deleteCopy(initial.item_id);
+ const fake=await s.admit({filename:'试用示例.pdf',bytes:Buffer.from('真实用户的不同字节')});
+ const demo=await s.seedSample();assert.equal(demo.item_id,fake.item_id);assert.equal(s.readFile(demo.item_id).bytes.toString(),'真实用户的不同字节');assert.equal(s.snapshot().materials.length,1);
+ console.log('首次示例删除后，用户导入同名普通材料，再主动放示例返回用户条目 ID 和用户字节，库内未有新的示例。');
+ const jDir=join(temp,'job'), source='原件与最初入库文字',edited='我已在副本重写';let modelInput;
+ const jStore=openTestShelfStore(jDir,{readOriginal:async()=>({bytes:Buffer.from(source)})},shelfTestAi(async input=>{modelInput=Buffer.from(input.files.read(input.root+'/'+input.sources[0].relative_path)).toString();return {text:'合成结果',execution:shelfTestReceipt}}));
+ const j=await jStore.admit({filename:'草稿.md',bytes:Buffer.from(source)});await jStore.writeCopy(j.item_id,edited);
+ const done=await jStore.runJob({recipe:'summarize',item_id:j.item_id});
+ const manifest=JSON.parse(readFileSync(join(jStore.root,'jobs',done.job.job_id,'manifest.json'),'utf8'));
+ assert.equal(modelInput,edited);assert.equal(manifest.items[0].checksum,hash(source));assert.notEqual(manifest.items[0].checksum,hash(modelInput));assert.equal(done.job.status,'succeeded');
+ console.log('编辑已登记原件的副本后执行摘要：冻结输入与受控模型读到本人编辑过的正文；该次工作区 manifest.items[0].checksum 却是原件 hash。');
+ const got=await api.invoke(surface.shelfActions.clip,{text:'  会议中  有两个空格\n下一行。  '});
+ assert.ok(got.clip);assert.equal(got.clip.body,'会议中  有两个空格\n下一行。');assert.ok(!Object.hasOwn(got.clip,'title'));
+ assert.ok(surface.shelfActions.clip.action.output_schema.properties.clip.anyOf[0].required.includes('title'));
+ console.log('剪贴板 add 的正常返回不含 title 且保存原文；公开 output_schema 对非空结果却要求 title。null 分支不受影响。');
+ const tr=k=>k;globalThis.t=Object.assign(tr,{text:tr});
+ const {flushEdit}=await tsImport('./modules/shelf/src/surface/browser/edit.ts',base);
+ const fresh=await store.admit({filename:'讨论稿.txt',bytes:Buffer.from('打开时的字')});
+ const fpage={selected:fresh,editWrites:Promise.resolve(),editBase:{id:fresh.item_id,hash:hash('打开时的字')},editing:true,editTimer:0,textCache:new Map(),preview:{querySelector:q=>q==='[data-shelf-editor]'?{value:'打开时的字'}:null},lifetime:{alive:true},api:'',loadVersion:0,textVersion:0};
+ const saved=await store.writeCopy(fresh.item_id,'另一个窗口刚写的正文');
+ let writes=0;globalThis.molisWorkRequest=async (_route,args)=>{writes++;const reply=await routes['shelf.edit']({params:{item_id:fresh.item_id},request:{body:args.body}});assert.equal(reply.status,200);return reply.body;};
+ await flushEdit(fpage);assert.equal(writes,1);assert.equal(store.readFile(fresh.item_id).bytes.toString(),'打开时的字');assert.equal(saved.size_bytes,Buffer.byteLength('另一个窗口刚写的正文'));
+ console.log('只读打开编辑框、本人没有按键，别窗已改，然后退编辑：生产 flushEdit 经真实 edit 路由发送 1 个写请求，最终正文被旧屏幕值盖回。');
+ const faultHome=join(temp,'disk-fault'),testFiles=openTestShelfFiles(faultHome);
+ let failures=0,calls=0;const writePort={...testFiles,write:run=>testFiles.write(writer=>run({...writer,replaceFileAtomic(p,b){
+   if(p==='catalog.json' && failures===0 && JSON.parse(Buffer.from(b)).jobs?.[0]?.status==='succeeded'){failures++;throw new Error('模拟一次目录替换失败');}return writer.replaceFileAtomic(p,b);
+ }}))};
+ const mod=await import(pathToFileURL(join(root,'modules/shelf/dist/index.js')).href);
+ const fault=mod.openShelfStore(testFiles.rootPath(),writePort,{},shelfTestAi(async()=>{calls++;return {text:'一次合成的成品 '+calls,execution:shelfTestReceipt}}));
+ const fi=await fault.admit({filename:'合成材料.md',bytes:Buffer.from('合成输入')});await assert.rejects(fault.runJob({recipe:'summarize',item_id:fi.item_id}),{code:'shelf.job_failed'});
+ assert.equal(fault.snapshot().results.length,1);const failed=fault.snapshot().results[0];assert.equal(failed.status,'failed');assert.throws(()=>fault.readFile(failed.item_id),{code:'shelf.missing_output'});
+ assert.equal(readFileSync(join(fault.root,'jobs',failed.job_id,'output','summary.md'),'utf8'),'一次合成的成品 1');
+ const nextRun=await fault.runJob({recipe:'summarize',item_id:fi.item_id});assert.equal(calls,2);assert.equal(fault.readFile(nextRun.result.item_id).bytes.toString(),'一次合成的成品 2');
+ console.log('模型已返回后，模拟一次目录提交失败：工作区仍有首份成品，正式结果卡仅报失败且无法读它；再次点同一任务会二次生成并得到另一份结果。');
+
+ const nameHome=join(temp,'long-names');let nameCalls=0;
+ const n=openTestShelfStore(nameHome,{},shelfTestAi(async()=>{nameCalls++;return {text:'为该动作完成的正文',execution:shelfTestReceipt}}));
+ const long='Contact notes and affiliations '.repeat(5).trim();
+ const cfg=await saveShelfSettings(n,{shortcuts:[{id:'long',name:long,prompt:'归纳联系人',kinds:['markdown']}]});
+ assert.equal(cfg.shortcuts[0].name,long);const nitem=await n.admit({filename:'Company results and contacts '.repeat(5).trim()+'.md',bytes:Buffer.from('张先生一份')});
+ const nr=await n.runJob({recipe:'shortcut',shortcut_id:'long',item_id:nitem.item_id}).then(()=>null,e=>e);
+ assert.equal(nameCalls,1);assert.equal(nr.code,'shelf.job_failed');assert.match(nr.message,/ENAMETOOLONG/);assert.equal(n.snapshot().results[0].status,'failed');assert.throws(()=>n.readFile(n.snapshot().results[0].item_id),{code:'shelf.missing_output'});console.log('长快捷动作：材料名和动作名都保存完整；合成模型已交一份结果，保存时文件名过长，结果卡失败且无法读取。',nitem.name.length,long.length);
+ const literal='a'.repeat(251)+'.txt';
+ const first=await n.admit({filename:literal,bytes:Buffer.from('第一份')}),second=await n.admit({filename:literal,bytes:Buffer.from('第二份')});
+ const callBefore=nameCalls;
+ const dup=await n.runJob({recipe:'combine',item_ids:[first.item_id,second.item_id]}).then(()=>null,e=>e);
+ assert.equal(nameCalls-callBefore,0);assert.equal(dup.code,'ENAMETOOLONG');assert.equal(n.readFile(first.item_id).bytes.toString(),'第一份');assert.equal(n.readFile(second.item_id).bytes.toString(),'第二份');console.log('合并两份同名的 255 字节普通文件名：入库成功，两份内容保留，工作目录给第二份添加 -2 后触发 ENAMETOOLONG，没有调用模型。');
+
+ const {createActionSchemaCompiler}=await import(pathToFileURL(join(root,'packages/kernel/dist/action-schema.js')).href);
+ const validate=createActionSchemaCompiler()(surface.shelfActions.admit.action.input_schema);
+ const longTitle='我给这份材料起的完整名字'.repeat(23), req={title:longTitle,text:'访谈正文'};
+ assert.equal(validate(req),false);assert.ok(validate.errors.some(e=>e.keyword==='maxLength'&&e.instancePath==='/title'));
+ const localTitle=await n.admitText(req.text,req.title,false);assert.equal(localTitle.name,longTitle+'.md');
+ console.log('同一份本人长标题可由正式 Store 完整落盘，注册动作原生校验器对 title 的第 201 个字符拒绝。输入字符数：',longTitle.length);
+ let langs;const oz=openTestShelfStore(join(temp,'ocr'),{imageTextAvailable:()=>true,extract:async (_s,opt)=>{langs=opt.ocrLanguages;return {extractor:'fixture',text:'正文',pages:[{number:1,text:'正文',method:'ocr',confidence:1,lines:[{text:'正文',confidence:1}]}],coverage:{status:'complete',processed_pages:1,total_pages:1,issues:[]}};}});
+ const picture=await oz.admit({filename:'扫描件.png',bytes:Buffer.from('示意图片')});
+ const ocr=await oz.runJob({recipe:'extract_text',option_id:'zh-en',item_id:picture.item_id});
+ assert.equal(ocr.job.option_id,'zh-en');assert.deepEqual(langs,['zh-Hans','en-US','ja-JP']);assert.equal(ocr.job.status,'succeeded');
+ console.log('点中文与英文的 OCR 选项，任务清单记录 zh-en，本机抽取端却收到三门语言：',langs.join(', '));
+
+ const {fillConfirm}=await tsImport('./modules/shelf/src/surface/browser/confirm.ts',base);
+ globalThis.t.text=(k,v)=>v?.name??k;
+ const snapStore=openTestShelfStore(join(temp,'confirm-name'),{},shelfTestAi());const sc={id:'readme',name:'摘要',prompt:'写摘要',kinds:['text','file']};
+ await saveShelfSettings(snapStore,{shortcuts:[sc]});
+ const plain=await snapStore.admit({filename:'README',mime:'text/plain',bytes:Buffer.from('原材料')});
+ const shown={textContent:''};
+ fillConfirm({selected:plain,selection:new Set([plain.item_id]),snapshot:snapStore.snapshot(),bench:{querySelector:s=>s==='[data-shelf-confirm-out]'?shown:null},pending:{recipe:'shortcut',shortcut:sc,option:null}});
+ const real=await snapStore.runJob({recipe:'shortcut',shortcut_id:sc.id,item_id:plain.item_id});
+ assert.equal(shown.textContent,'output-摘要.md');assert.equal(real.result.name,'README-摘要.md');
+ console.log('无扩展名文件 README 的快捷动作确认页显示 output-摘要.md，正式运行产物名称是 README-摘要.md。');
+
+ const {isEditable}=await tsImport('./modules/shelf/src/surface/browser/model.ts',base);
+ const big=await n.admit({filename:'长篇采访.txt',bytes:Buffer.alloc(512*1024+1,0x61)});
+ assert.equal(isEditable(big),true);assert.equal(mod.isEditableShelfItem(big),false);
+ await assert.rejects(n.writeCopy(big.item_id,'校正后的短正文'),{code:'shelf.not_text'});
+ assert.equal(n.readFile(big.item_id).bytes.byteLength,512*1024+1);
+ console.log('512 KiB 加 1 字节的普通文本正常放入，可编辑按钮条件为真，试着改成短正文也被正式保存拒绝，原件保留。');
+
+ const fullArticle='合成文章内容。'.repeat(3600)+'文末校样';
+ const ww=openTestShelfStore(join(temp,'article'),{readWebsite:async()=>({title:'采访资料',text:fullArticle,status:200,extractor:'test',pages:[],coverage:{status:'complete',truncated:false,issues:[]}})});
+ const web=(await ww.captureUrl('https://example.invalid/interview')).item;
+ const wp=directShelfActions(surface.shelfStorePorts(()=>ww,()=>({available:false})));
+ const sideRead=(item)=>wp.invoke(surface.shelfActions.fileContent,{subject:{kind:'shelf_item',id:item.item_id}});
+ const side=await sideRead(web);
+ assert.equal(side.data.length,20000);assert.equal(side.truncated,false);assert.ok(!side.data.endsWith('文末校样'));assert.ok(ww.readFile(web.item_id).bytes.toString().endsWith('文末校样\n'));
+ console.log('合成网页完整落盘后，侧栏文件正文动作仅交前20000字符却标 truncated=false；磁盘原文含文末校样。');
+ const editable=await ww.admit({filename:'拜访.md',bytes:Buffer.from('甲稿')});
+ const prev=await sideRead(editable);await ww.writeCopy(editable.item_id,'乙稿');const later=await sideRead(editable);
+ assert.equal(prev.data,'甲稿');assert.equal(later.data,'乙稿');assert.equal(prev.revision,later.revision);
+ console.log('已修改材料从甲稿变成乙稿，公有 files.content 得到对应两份不同正文，revision 却完全相同。');
+ const catalogs=['zh','en','ja'].map(locale=>JSON.parse(readFileSync(join(root,'modules','shelf','locales',locale+'.json'),'utf8')));
+ const placeholderSet=value=>[...new Set([...value.matchAll(/\{([a-zA-Z_][a-zA-Z_0-9]*)\}/g)].map(m=>m[1]))].sort();
+ assert.equal(Object.keys(catalogs[0].messages).length,430);
+ for(const catalog of catalogs){
+   assert.equal(catalog.owner,'system.shelf');assert.deepEqual(Object.keys(catalog.messages).sort(),Object.keys(catalogs[0].messages).sort());
+   for(const [key,entry] of Object.entries(catalog.messages)){
+     const forms=typeof entry==='string'?[entry]:Object.values(entry.forms);
+     for(const text of forms)assert.deepEqual(placeholderSet(text),placeholderSet(catalogs[0].messages[key]),key);
+   }
+ }
+ console.log('三语各 430 条稳定键，英文四个复数项的每个文本分支和三语占位参数均吻合。');
+}finally{rmSync(temp,{recursive:true,force:true})}

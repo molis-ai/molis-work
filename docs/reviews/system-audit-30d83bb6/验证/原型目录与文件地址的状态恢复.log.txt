@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"file":"docs/design/kit/kit-bridge.js","pathname":"/assistant-proactive-paths/","storage":{"molis-proto.assistant-proactive-paths.v1":"{\"lang\":\"en\",\"theme\":\"dark\"}","molis-work:theme":"dark"},"pageReads":"{\"lang\":\"en\",\"theme\":\"dark\"}"}
+{"file":"docs/design/kit/kit-bridge.js","pathname":"/assistant-proactive-paths/index.html","storage":{"molis-proto.index.html.v1":"{\"lang\":\"en\",\"theme\":\"dark\"}","molis-work:theme":"dark"},"pageReads":null}
+{"file":"docs/design/archive/workbench-shared-paths/kit-bridge.js","pathname":"/assistant-proactive-paths/","storage":{"molis-proto.assistant-proactive-paths.v1":"{\"lang\":\"en\",\"theme\":\"dark\"}","molis-work:theme":"dark"},"pageReads":"{\"lang\":\"en\",\"theme\":\"dark\"}"}
+{"file":"docs/design/archive/workbench-shared-paths/kit-bridge.js","pathname":"/assistant-proactive-paths/index.html","storage":{"molis-proto.index.html.v1":"{\"lang\":\"en\",\"theme\":\"dark\"}","molis-work:theme":"dark"},"pageReads":null}

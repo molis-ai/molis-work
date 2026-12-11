@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ the accepted npm-archive facts of the Feishu/Lark connector stay written in the install notes, the checklist and the decision records (12.589833ms)
+✔ a declared release file that is missing, or an entry that is not a plain path, is refused with its own code (7.433041ms)
+✔ words that read like a missing asset are not one: a package named so with an unsupported entry is an invalid source (2.334375ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2101.468709

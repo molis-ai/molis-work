@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ each hint says where to fix it with a plain link: the model settings, and the project's folder settings (1.989333ms)
+{"kind":"model","clickListeners":0}
+{"kind":"workspace","clickListeners":0}
+✔ a link in a hint leaves the form where it is: the settings open over the page, and the draft is still there after them (28.584709ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1939.512375

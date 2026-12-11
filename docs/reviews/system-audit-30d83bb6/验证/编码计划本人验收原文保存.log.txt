@@ -1,0 +1,22 @@
+{"at":"2026-12-11T02:47:17.431Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"920e5488-c8d1-41dc-a336-5bcfd3581a69","partition_id":"molis-work-v1-demo","code":"plugin.contribution_unredeemed"}}
+{"at":"2026-12-11T02:47:17.431Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+{"at":"2026-12-11T02:47:17.753Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"920e5488-c8d1-41dc-a336-5bcfd3581a69","partition_id":"molis-work-v1-demo","code":"plugin.contribution_unredeemed"}}
+{"at":"2026-12-11T02:47:17.785Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"920e5488-c8d1-41dc-a336-5bcfd3581a69","partition_id":"molis-work-v1-demo","code":"plugin.contribution_unredeemed"}}
+{"tag":"1000-CJK","codepoints":1000,"units":1000,"bytes":3000,"http":200,"persistedChars":1000}
+{"at":"2026-12-11T02:47:17.812Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"920e5488-c8d1-41dc-a336-5bcfd3581a69","partition_id":"molis-work-v1-demo","code":"plugin.contribution_unredeemed"}}
+{"at":"2026-12-11T02:47:17.817Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"022a5600-62fd-4619-96dd-84174813b71a","fields":{"owner":"4195638c-0ef3-4d89-9f95-e97baad5e8c8","key":"[omitted]"}}
+{"at":"2026-12-11T02:47:17.827Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"022a5600-62fd-4619-96dd-84174813b71a","fields":{"owner":"4195638c-0ef3-4d89-9f95-e97baad5e8c8","key":"[omitted]"}}
+{"at":"2026-12-11T02:47:17.857Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"920e5488-c8d1-41dc-a336-5bcfd3581a69","partition_id":"molis-work-v1-demo","code":"plugin.contribution_unredeemed"}}
+{"tag":"1001-CJK","codepoints":1001,"units":1001,"bytes":3003,"http":400,"reason":"完成条件不能为空，且不能超过 1000 字符","persistedChars":1000}
+{"at":"2026-12-11T02:47:17.882Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"920e5488-c8d1-41dc-a336-5bcfd3581a69","partition_id":"molis-work-v1-demo","code":"plugin.contribution_unredeemed"}}
+{"at":"2026-12-11T02:47:17.913Z","level":"warn","area":"plugins","event":"partition_plugin_start_failed","error":{"name":"ActionError","code":"actions.plugin_unavailable"},"fields":{"plugin_id":"920e5488-c8d1-41dc-a336-5bcfd3581a69","partition_id":"molis-work-v1-demo","code":"plugin.contribution_unredeemed"}}
+{"tag":"501-emoji","codepoints":501,"units":1002,"bytes":2004,"http":400,"reason":"完成条件不能为空，且不能超过 1000 字符","persistedChars":1000}
+✔ 本人保存计划的验收原文与负时区同一项目重读 (1486.704041ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3045.096167

@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import {installedStageSurface} from '<AUDIT_TREE>/apps/local-host/dist/installed-stage-section.js';
+import {installedStageSection} from '<AUDIT_TREE>/apps/local-host/dist/workbench-renderer.js';
+import {returnFrom,returnLink,createReturnOwner} from '<AUDIT_TREE>/apps/workbench/dist/browser/return-trips.js';
+for(const pluginId of ['a5c2404e-c07a-43c3-a978-37fbc6823240','15c2404e-c07a-43c3-a978-37fbc6823240']){
+ const surface=installedStageSurface({pluginId});
+ const installation={scope:'project',install_id:'i',installation_generation:'g',manifest_digest:'d'};
+ const html=installedStageSection({pluginId,surface,label:'Audit plugin',prefix:'/projects/test',installation});
+ const attr=html.match(/data-work-surface="([^"]+)"/)?.[1];assert.equal(attr,surface);
+ const from=returnFrom({kind:'page',mount:'test-mount',scope:'project-test',plugin:pluginId,surface:attr,place:{pane:'p',surface:attr}});
+ const storageMap=new Map(),storage={getItem:key=>storageMap.get(key)??null,setItem:(key,value)=>storageMap.set(key,value),removeItem:key=>storageMap.delete(key)};
+ const env={storage,window:'window-test',project:'p',newId:()=>'trip-id',now:()=>10000,setTimer:()=>1,clearTimer:()=>{},changed:()=>{},settled:()=>{},holds:()=>true,read:async()=>false};
+ const owner=createReturnOwner(env);const claim=!!from && from.kind==='page';
+ const trip=owner.open({id:'trip-id',from:from??{kind:'under-cover',place:null},need:{kind:'model'},claim,cover:'settings models',...(claim?{carry:{step:'edit'}}:{})});
+ const opened=owner.claim({return_id:'trip-id',origin:{scope:'project-test',surface:attr,place:{pane:'p',surface:attr}}});
+ const link=returnLink('/projects/test',surface,'object');
+ console.log(JSON.stringify({pluginId,surface,from:from?.kind??null,stored:trip?.from.kind,claimable:!!opened,carry:trip?.carry??null,objectLink:!!link}));
+ assert.equal(claim,pluginId.startsWith('a'));assert.equal(!!opened,claim);assert.equal(!!link,claim);
+}

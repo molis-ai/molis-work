@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 52094, <AUDIT_TREE>, since 9:38:48 AM, 0 min); 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"source":"destinations","actualLimit":8}
+{"asked":["d0","d1","d2","d3","d4","d5","d6","d7"]}
+✔ W1-05: at most eight destinations go to the judgment; the actions on the thing keep the rest of the budget (0.774875ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1610.422584

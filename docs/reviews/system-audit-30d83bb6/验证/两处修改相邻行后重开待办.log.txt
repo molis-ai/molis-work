@@ -1,0 +1,53 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"apart":true,"notes":"星期四\n说明\n南站","marks":[]}
+{"apart":false,"notes":"星期四\n北站\n星期三\n南站","marks":[{"start":2,"text":"星期三\n南站"}]}
+✖ 两边改备注的不同行，关库后重新读取，每个现值仍然只出现一次 (18.574958ms)
+✔ an item added elsewhere after the read stays, after the nearest earlier stored item that stays (0.741334ms)
+✔ an item the page read and the save leaves out is removed (0.096459ms)
+✔ an item changed elsewhere after the read and not edited by the person: the stored one (0.067875ms)
+✔ an item both changed after the read: keep_both, mine, or a combining function (0.255875ms)
+✔ an item removed elsewhere: kept when the person edited or added it, removed when not (0.051125ms)
+✔ otherwise the person's item, in the person's order (0.040917ms)
+✔ without a read version the save is taken as written; without edited, every sent item that differs counts as changed (0.071291ms)
+✔ stampItems: new items are stamped added and changed; changed items keep when they were added (0.09025ms)
+✔ a whole replacement stamped by stampItems reaches a page that read before it (0.0565ms)
+✔ 保存合并: changes to different lines merge without a mark (0.41325ms)
+✔ 保存合并: one line both changed differently keeps the person's, then the other's, marked (0.146375ms)
+✔ 保存合并: the same change on both sides is taken once (0.07375ms)
+✔ 保存合并: without the read text no line either side holds is lost (0.085042ms)
+✔ 保存合并: past the step budget both versions of the middle stay, marked, and the result says coarse (0.786ms)
+✔ 保存合并: line endings stay as they are, and a last line without one gets one once something follows (0.108625ms)
+✔ 保存合并: liveMarks keeps marks in place, follows moved ones, drops gone ones (0.1435ms)
+✔ 保存合并: mergeLine keeps the person's value in the field and the other beside it only when both changed (0.047417ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 17
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1651.369
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-merge69.mts:1:342
+✖ 两边改备注的不同行，关库后重新读取，每个现值仍然只出现一次 (18.574958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '星期四\n北站\n星期三\n南站'
+  - '星期四\n南站'
+          ^
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-merge69.mts:17:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '星期四\n北站\n星期三\n南站',
+    expected: '星期四\n南站',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

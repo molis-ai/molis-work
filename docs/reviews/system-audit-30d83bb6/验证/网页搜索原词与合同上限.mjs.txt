@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const get=p=>import(pathToFileURL(resolve(p)));
+const {webSearchActions}=await get('apps/local-host/dist/web-search-actions.js');
+const {webQuery}=await get('apps/local-host/dist/web-query-pull.js');
+const {assertActionInput}=await get('packages/kernel/dist/index.js');
+const {searchCatalogWeb}=await get('plugins/official-integrations/catalog/dist/web-search-read.js');
+test('400/401 个字的普通检索经过不同公共入口',async()=>{
+ const schema=webSearchActions.query.action.input_schema;
+ const a='文'.repeat(397)+'  书',b=a+'单';
+ assert.equal(Array.from(a).length,400);
+ assertActionInput(schema,{query:a});assert.throws(()=>assertActionInput(schema,{query:b}),{code:'actions.input_invalid'});
+ assert.equal(webQuery(b),b);
+ let delivered;
+ const results=await searchCatalogWeb('tavily',{query:b,count:1,token:'synthetic-placeholder',fetch:async(_url,init)=>{
+  delivered=JSON.parse(init.body).query;
+  return Response.json({results:[{url:'https://example.invalid/doc',title:'Example',content:'Synthetic search'}]});
+ }});
+ assert.equal(delivered,b);assert.equal(results[0].title,'Example');
+ console.log(JSON.stringify({accepted:400,publicRefused:401,sourcePluginLength:Array.from(delivered).length,internalSpacesUnchanged:true}));
+});

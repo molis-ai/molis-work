@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,readdir,symlink} from 'node:fs/promises';
+import {resolve,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {createPluginProject}=await import(pathToFileURL(resolve('tooling/plugin-cli/src/create.ts')));
+const root=await mkdtemp(join(process.env.MOLIS_WORK_HOME,'author-')),invalid=join(root,'fix-id'),good=join(root,'sample');
+await assert.rejects(createPluginProject({directory:invalid,kind:'app',plugin_id:'mistyped'}));
+console.log('错误 ID 后留下',await readdir(invalid));
+await assert.rejects(createPluginProject({directory:invalid,kind:'app'}),/目录不是空的/);
+console.log('纠正 ID 重试，仍需空目录');
+await createPluginProject({directory:good,kind:'app'});
+await symlink(resolve('node_modules'),join(good,'node_modules'),'dir');
+const {default:plugin}=await import(pathToFileURL(join(good,'index.mjs')));
+for(const available of [false,true]) {
+ const saved=new Map(),due=new Map(),instance=await plugin.start({services:{storage:{get:key=>saved.get(key)??null,set:(k,v)=>saved.set(k,v)},...(available?{due:{register:entry=>{due.set(entry.entry_key,entry);return entry;}}}:{})}});
+ const action=instance.actions.find(action=>action.capability_id.endsWith('.reminders.schedule'));
+ const input={entry_key:'daily',due_at:'2031-01-10T10:00:00Z'};
+ const answer=await action.handle({},input);
+ console.log('有到期服务',available,'公开处理器返回',answer.entry_key,'登记数',due.size);
+ assert.equal(answer.entry_key,'daily');assert.equal(due.size,available?1:0);
+}

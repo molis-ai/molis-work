@@ -1,0 +1,10 @@
+set -eu
+cd '<AUDIT_TREE>'
+bin='<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin'
+d=$(mktemp -d <TMPDIR>/mwa-names-t0.XXXXXX)
+mkdir -p "$d/home" "$d/molis"
+run_case() {
+  env HOME="$d/home" MOLIS_WORK_HOME="$d/molis" PATH="$bin:$PATH" "$bin/node" scripts/run-tests.mjs --verbose --fail-on-all-skipped "--test-name-pattern=$1" "$2"
+}
+run_case 'BL-976 the Assistant.s page messages cut each title and the passage|决定 91 the words a page hands the Assistant|决定 91 a selection the Assistant' tests/workbench-context-whole-characters.test.ts
+run_case "preview renderer is the design system.s own" tests/side-files-artifacts.test.ts

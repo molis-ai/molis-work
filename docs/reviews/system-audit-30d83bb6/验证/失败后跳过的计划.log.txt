@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"failedSkipBefore":[["s1","failed"],["s2","not-started"]],"response":"accepted","failedSkipAfter":[["s1","failed",false],["s2","ready",false]]}
+{"afterFinishingSuccessor":[["s1","failed"],["s2","succeeded"]],"terminal":false}
+✔ Passing over a failed step retains the failure and cannot close the plan with a later resolved step (103.836916ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 135.60075

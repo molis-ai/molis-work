@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"n":50,"pages":1,"upstreamCalls":1,"transferred":50}
+{"n":51,"pages":2,"upstreamCalls":4,"transferred":102}
+{"n":151,"pages":4,"upstreamCalls":16,"transferred":604}

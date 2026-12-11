@@ -1,0 +1,3 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"selected":["A1","B2","B22"],"afterEach":[["A1"],["A1"],["A1","B22"]],"afterSame":["A1"],"afterLengthChanged":[{"path":"report.txt","size":2,"modified_ms":1,"identity":"upload"},{"path":"report.txt","size":3,"modified_ms":3,"identity":"upload"}]}
+{"twoAcceptedNames":[["report.txt",2],["report.txt",3]],"actuallyStaged":["A1","A1"],"saved":[{"path":"report.txt","staged":"fixture-A1"},{"path":"report.txt","staged":"fixture-A1"}]}

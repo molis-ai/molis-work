@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {codingMentions}=await import(pathToFileURL(resolve('plugins/native/coding/src/browser/mentions.ts')));
+const files=['a-归档.md','🦊-归档.md','📄文档.md','🦊档案.md'];
+const find=codingMentions({workspace:()=>'w',translate:key=>key,files:async()=>({files}),symbols:async()=>({symbols:[]})});
+const tests=[['a档','a-归档.md',true],['🦊档','🦊-归档.md',true],['🦊档','🦊档案.md',true],['📄档','📄文档.md',true],['🐈档','🦊-归档.md',false]];
+const rows=[];
+for(const [query,path,expected] of tests){const items=await find(query,new AbortController().signal);rows.push({query,path,expected,offered:items.some(it=>it.insert==='@'+path)});}
+console.log(JSON.stringify(rows));assert.deepEqual(rows.filter(row=>row.offered!==row.expected),[]);

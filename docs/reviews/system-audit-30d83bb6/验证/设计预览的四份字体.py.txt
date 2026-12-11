@@ -1,0 +1,12 @@
+from pathlib import Path
+import re
+root=Path('docs/design')
+src=root/'kit/settings.css'
+fonts=re.findall(r'url\("(/assets/[^"]+\.woff2)"\)',src.read_text())
+assert len(set(fonts))==4
+assert all(not (root/path.lstrip('/')).exists() and (Path('packages/design-system/fonts')/Path(path).name).is_file() for path in fonts)
+assert '--directory docs/design' in (root/'kit/README.md').read_text()
+assert '../kit/settings.css' in (root/'studio-package-install/index.html').read_text()
+generator=(root/'kit/build.mjs').read_text()
+assert all(name not in generator for name in ('woff2','copyFile','cpSync'))
+print('设计静态服务的四个字体 URL 在文档根均缺失；四个同名字体都在 design-system，且生成脚本不复制它们。')

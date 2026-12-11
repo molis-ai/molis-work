@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const readBuilt=file=>import(pathToFileURL(resolve(file)));
+const {defineSubjectContextAction,SUBJECT_CONTEXT_OUTPUT_SCHEMA: schema,SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN: historical}=await readBuilt("packages/contracts/dist/platform/actions.js");
+const {inspectActionDeclarations}=await readBuilt("packages/plugin-sdk/dist/index.js");
+const action=defineSubjectContextAction("demo.notes.read","note","普通笔记",["notes:read"]);
+const check=output_schema=>inspectActionDeclarations([{...action,action:{...action.action, output_schema}}],undefined);
+const requiredOnly={...schema,properties:Object.fromEntries(schema.required.map(key=>[key,schema.properties[key]]))};
+const cases={current:check(schema),historical:check(historical),requiredOnly:check(requiredOnly),missingRequiredDefinition:check({...requiredOnly,properties:Object.fromEntries(Object.entries(requiredOnly.properties).filter(([k])=>k!=="content"))})};
+console.log(JSON.stringify(cases));
+for(const key of ["current","historical","requiredOnly"]) assert.deepEqual(cases[key],[]);
+assert.equal(cases.missingRequiredDefinition.length,1);

@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {planFromRun} from '<AUDIT_TREE>/plugins/native/coding/src/plans.ts';
+test('同一份明确提交的定稿之前有格式示例时仍读取定稿',()=>{
+ const base={phase:'completed',frozen:{role_id:'planner',directory:{canonical_path:'/temporary/example'}},ref:{run_id:'fixture'},round:{request:'帮我列出核对数字的计划'}};
+ const p=title=>JSON.stringify({title,steps:[{title:'核对账目',acceptance:'两本台账一致'}],blockers:[],change_reason:''});
+ const final=p('复核两店合计');const example=p('只核一店');
+ const title=answer=>planFromRun('temporary-session',{...base,turns:[{kind:'assistant',text:answer}]}).content.title;
+ const results=[title(final),title(['以下是之前的示例，不采用：','```json',example,'```','最终提交的计划如下：',final].join('\n'))];console.log(JSON.stringify(results));assert.deepEqual(results,['复核两店合计','复核两店合计']);
+});
+

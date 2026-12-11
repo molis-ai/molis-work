@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+import test from "node:test";
+
+const requirePage = createRequire(resolve("plugins/native/pages/package.json"));
+const { EditorState, TextSelection } = requirePage("prosemirror-state");
+const { pagesSchema } = await import(pathToFileURL(resolve("plugins/native/pages/dist/schema.js")));
+const { pagesInputRules } = await import(pathToFileURL(resolve("plugins/native/pages/dist/input-rules.js")));
+
+function typeText(input) {
+  const rules=pagesInputRules();
+  const doc=pagesSchema.node("doc",null,[pagesSchema.node("paragraph")]);
+  const view={state:EditorState.create({doc, selection:TextSelection.create(doc,1),plugins:[rules]}),composing:false,dispatch(tr){this.state=this.state.apply(tr);}};
+  for(const char of input){
+    const {from,to}=view.state.selection;
+    if(!rules.props.handleTextInput.call(rules,view,from,to,char,()=>view.state.tr.insertText(char))){
+      view.dispatch(view.state.tr.insertText(char,from,to));
+    }
+  }
+  return view.state.doc.firstChild.content.toJSON().map(({text,marks})=>[text, (marks??[]).map(m=>m.type)]);
+}
+test("逐字符输入的原文和行内标记",()=>{
+  const cases=[
+    ["文*重点*",[["文",[]],["重点",["em"]]]],
+    ["🙂*重点*",[["🙂*重点*",[]]]],
+    ["𠮷*重点*",[["𠮷*重点*",[]]]],
+    ["🙂**重点**",[["🙂",[]],["重点",["strong"]]]],
+    ["🙂 *重点*",[["🙂 ",[]],["重点",["em"]]]]
+  ];
+  for(const [input,observedAtCommit] of cases){
+    const stored=typeText(input);
+    console.log(JSON.stringify({input,stored}));
+    assert.deepEqual(stored,observedAtCommit);
+  }
+});

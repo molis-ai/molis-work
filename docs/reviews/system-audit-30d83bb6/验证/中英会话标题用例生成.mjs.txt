@@ -1,0 +1,18 @@
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const sourcePath=resolve('tests/sessions-workbench.e2e.test.ts');
+const source=readFileSync(sourcePath,'utf8');
+const prefix=source.slice(0,source.indexOf('for (const entry of ["paging"'));
+const start=source.indexOf('test("SRB-01 SRB-02');
+const end=source.indexOf('test("SRB-11',start);
+const prefixBase=prefix.replace(/from "([^"]+)"/g,(_,spec)=>{
+ if(spec.startsWith('node:'))return 'from "'+spec+'"';
+ if(spec.startsWith('.')){const path=resolve('tests',spec);return 'from "'+pathToFileURL(existsSync(path)?path:path.replace(/\.js$/,'.ts')).href+'"';}
+ return 'from "'+import.meta.resolve(spec,pathToFileURL(sourcePath).href)+'"';
+});
+for(const withChinese of [false,true]){
+ const shared=withChinese?prefixBase.replace('Fix contrast token in dark mode','Fix contrast token in dark mode 预算复核'):prefixBase;
+ const test=source.slice(start,end).replace('assert.equal(enWords.match(', 'console.log(JSON.stringify({ matched: enWords.match(/[㐀-鿿]+/gu), englishHeading: await evaluate("document.querySelector(\'[data-sessions-scope-sheet]\')?.textContent.includes(\'Read\')"), rowTitle: await evaluate("document.querySelector(\'[data-sessions-body] [data-session-key]\')?.textContent") }));\n  assert.equal(enWords.match(');
+ writeFileSync('<TMPDIR>/mwa-rootcasesfinish-sessions-locale-'+(withChinese?'mixed':'baseline')+'.test.mts',shared+'\n'+test);
+}

@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ CBC-05 a stage carries the budget it is read against, and the budget is the one the table shows (20.194875ms)
+✔ UXUP-01 the principles name the three questions; UXUP-02 each colour has one meaning and the contrast is measured on the board (0.258584ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1158.208292

@@ -1,0 +1,4 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"case":"calendar-search-input","typed":{"value":"BudgetReview","match":false},"pasted":{"value":"Budget Review","match":true},"kind":"compiled factory and emitted markup, mock host and DOM"}
+{"case":"untitled-note","listTitle":"Meeting title Agenda details","workflowTitle":"Meeting title","ownerText":"Meeting title\nAgenda details"}
+{"case":"click-A-then-B","firstRendered":"B","lastRendered":"A","order":"issued A,B; resolved B,A","kind":"compiled client and real note reads, manually released A response"}

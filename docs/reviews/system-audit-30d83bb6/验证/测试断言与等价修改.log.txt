@@ -1,0 +1,44 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"sample":"same graph; reorder declarations","first":[["a","b","c","a"]],"second":[["a","c","a"]],"acyclic":[]}
+original App edges (normal and excluded) (exit 0)
+✔ rejects an App importing another App unless the edge is listed (0.828ms)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+original pinned list (exit 0)
+✔ the layer exceptions are exactly the edges that exist today (0.5495ms)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+reordered App edges (normal and excluded) (exit 0)
+✔ rejects an App importing another App unless the edge is listed (0.833667ms)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+reordered pinned list (exit 1)
+✖ the layer exceptions are exactly the edges that exist today (0.945917ms)
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+✖ the layer exceptions are exactly the edges that exist today (0.945917ms)
+original README flags (15 flags) (exit 0)
+✔ the standard flags the README lists are exactly the ones the launcher passes (443.970708ms)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+rephrased README flags (15 flags) (exit 1)
+✖ the standard flags the README lists are exactly the ones the launcher passes (1.830833ms)
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+✖ the standard flags the README lists are exactly the ones the launcher passes (1.830833ms)
+  AssertionError [ERR_ASSERTION]: the README states the standard launch flags
+in-tree public graph behavior (exit 0)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+in-tree in-memory repeat-order behavior (exit 0)
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+node v24.15.0 temporary fixtures <TMPDIR>/mwa-kitfinish-cases.iOwm3S

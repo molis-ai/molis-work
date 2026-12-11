@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {prologueActionGateway} from './horizontal/agent-host/dist/adapters/prologue-action-gateway.js';
+import {defineSubjectContextAction} from './packages/contracts/dist/platform/action-subjects.js';
+import {resolveActionSubject} from './packages/plugin-sdk/dist/subject-pages.js';
+const ids=['41ed865e-ea45-45b3-be8d-aa29222b33bf','65a0c404-bc7c-4a8b-9efa-7448b54e3af3'];
+const reader=defineSubjectContextAction('ordinary.pages','document','Documents',[]);
+const views=ids.map((id,n)=>({...reader,provider:{provider_id:id,kind:'plugin',plugin_id:id,title:'Same documents',official:n===0},availability:{available:true}}));
+const client={discover:async()=>views};
+const gateway=prologueActionGateway({client,operate:false});
+const result=JSON.parse(String(await gateway.executors['find-capabilities']({args:{query:'documents'}})));
+for(const items of [result.capabilities,result.candidates]){
+  assert.equal(items.length,2);
+  for(const [n,id] of ids.entries()) assert.equal(items.find(item=>item.provider_id===id).official,n===0);
+}
+await assert.rejects(resolveActionSubject(client,{}, {kind:'document',id:'sample'},views), e=>{
+  if(e.code!=='actions.subject_ambiguous') return false;
+  const candidates=e.details.candidates;
+  return candidates.length===2 && ids.every((id,n)=>candidates.find(item=>item.provider_id===id)?.official===(n===0));
+});
+console.log('同名只读动作：2 个 UUID 均在候选，capabilities / candidates / SDK 歧义错误三种投影均携带 official=true/false。未调用模型和业务处理器。');

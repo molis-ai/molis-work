@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {createContext,runInContext} from 'node:vm';
+const load=file=>import(pathToFileURL(resolve(file)));
+const {createLocalImServer}=await load('apps/local-host/dist/im-server.js');
+const {authorizeLocalWebRequest,installHostUiText}=await load('apps/local-host/dist/index.js');
+const {openMolisWorkProjectCatalog}=await load('apps/desktop/dist/project-catalog.js');
+const {openServerDatabase,Identity,ServerEvents,ContinuityService}=await load('modules/local-collab/dist/index.js');
+installHostUiText();
+async function desktop(t,options={}){
+ const home=await mkdtemp(join(tmpdir(),'localcollab-audit-'));let title=options.title??'原项目名',origin='',id='p';const token=randomUUID(),keys=new Map();
+ const catalog=options.officialCatalog?await openMolisWorkProjectCatalog({homeDirectory:home}):null;
+ if(catalog){const row=await catalog.createProject({display_name:title,actor_id:'desktop'});id=row.project_id;assert.equal(catalog.getProject(id).display_name,title);}
+ const im=createLocalImServer(home,async projectId=>projectId===id?{id,title:catalog?catalog.getProject(id).display_name:title}:null);
+ const server=createServer(async(req,res)=>{const url=new URL(req.url,origin);if(!authorizeLocalWebRequest(req,res,url,token,keys))return;if(!await im.handle(req,res,url,origin)){res.writeHead(404);res.end();}});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ t.after(async()=>{im.stop();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));im.close();catalog?.close();await rm(home,{recursive:true,force:true});});
+ const res=await fetch(origin+'/im/api/session');const cookie=res.headers.get('set-cookie').split(';')[0];
+ const call=async(path,input,local=false)=>{const options=input===undefined?{headers:{cookie}}:{method:'POST',headers:{cookie,origin,'content-type':'application/json',...(local?{'x-molis-work-control-token':token,'x-molis-work-idempotency-key':randomUUID()}:{})},body:JSON.stringify(input)};const r=await fetch(origin+path,options);return {status:r.status,data:await r.json()};};
+ assert.equal((await call('/im/api/session',{client_id:randomUUID(),display_name:'本人'})).status,200);
+ const connect=()=>call('/projects/'+id+'/api/im/connect',{},true),room=()=>call('/im/api/projects/'+id+'/room',{});
+ if(!options.observeFirstConnect)assert.equal((await connect()).status,200);
+ return {home,call,room,connect,rename:s=>{if(catalog)assert.equal(catalog.renameProject(id,s,'desktop').display_name,s);else title=s;},title:()=>catalog?catalog.getProject(id).display_name:title};
+}
+test('a known project reconnects but its discussion keeps the previous catalog title',async t=>{
+ const f=await desktop(t,{officialCatalog:true}),a=await f.room();assert.equal(a.data.room.title,'原项目名');
+ f.rename('新项目名');assert.equal((await f.connect()).status,200);const b=await f.room();
+ assert.equal(b.data.room.id,a.data.room.id);assert.equal(b.data.room.title,'原项目名');
+ console.log(JSON.stringify({catalogTitle:f.title(),discussionTitle:b.data.room.title,sameRoom:true}));
+});
+test('a normal 201-unit name saved by the real project catalog prevents initial discussion setup until the owner shortens the name',async t=>{
+ const name='甲'.repeat(201);const f=await desktop(t,{officialCatalog:true,title:name,observeFirstConnect:true});
+ assert.equal(f.title(),name);const refused=await f.connect();assert.equal(refused.status,403);
+ const unavailable=await f.room();assert.equal(unavailable.status,403);
+ f.rename('较短的名称');assert.equal((await f.connect()).status,200);const room=await f.room();assert.equal(room.data.room.title,'较短的名称');
+ console.log(JSON.stringify({acceptedCatalogLength:name.length,connectWithLongTitle:refused.status,openWithLongTitle:unavailable.status,connectAfterShortening:200}));
+});
+test('IM raw words and same-key duplicate survive; the very next ASCII unit beyond 12000 is refused',async t=>{
+ const f=await desktop(t),{data:{room}}=await f.room(),path='/im/api/rooms/'+room.id+'/messages';
+ const words='词  中\n第二行',simple={client_id:randomUUID(),body:words};const one=await f.call(path,simple),twice=await f.call(path,simple);
+ assert.equal(one.data.message.body,words);assert.equal(one.data.message.id,twice.data.message.id);
+ const ok=await f.call(path,{client_id:randomUUID(),body:'x'.repeat(12000)}),payload={client_id:randomUUID(),body:'x'.repeat(12001)},no=await f.call(path,payload);
+ assert.equal(ok.status,200);assert.equal(no.status,400);assert.equal(no.data.code,'im.invalid_input');
+ const list=await f.call(path);assert.equal(list.data.messages.length,2);assert.equal(list.data.messages.at(-1).body.length,12000);
+ console.log(JSON.stringify({exact:one.data.message.body===words,sameReceipt:one.data.message.id===twice.data.message.id,accepted:12000,rejected:12001,bytes:Buffer.byteLength(JSON.stringify(payload)),persistedMessages:list.data.messages.length}));
+});
+test('a failed change of project leaves project A visible; export reads project B',async()=>{
+ const elements=new Map(),events=new Map(),requests=[];let downloaded=false;
+ const element=id=>{if(!elements.has(id))elements.set(id,{hidden:true,disabled:false,textContent:'',innerHTML:'',replaceChildren(){this.textContent='';this.innerHTML='';}});return elements.get(id);};
+ const document={activeElement:null,getElementById:element,addEventListener:(event,callback)=>events.set(event,callback),createElement:()=>({click(){downloaded=true}})};
+ const rows=new Map();const localStorage={getItem:key=>rows.get(key)??null,setItem:(k,v)=>rows.set(k,v),removeItem:k=>rows.delete(k)};
+ const A={id:'a',title:'甲项目',role:'owner'},B={id:'b',title:'乙项目',role:'owner'};
+ const answer=(data,status=200)=>({ok:status===200,status,json:async()=>data});
+ const fetch=async(path)=>{requests.push(path);if(path.endsWith('/session'))return answer({member:{id:'owner',display_name:'本人'},projects:[A,B],devices:[]});if(path.endsWith('/projects/a'))return answer({project:A,items:[],artifacts:[{title:'甲资料',version:1,content:'甲正文',availability:'available'}],members:[]});if(path.endsWith('/projects/b'))return answer({error:'普通暂时读取失败'},503);if(path.endsWith('/projects/b/assets'))return answer({source_project_id:'b'});throw Error(path);};
+ class EventSource {addEventListener(){}close(){}}
+ const ctx=createContext({window:{addEventListener(){}},document,fetch,EventSource,localStorage,URL,Blob,URLSearchParams,location:{search:''},structuredClone});
+ runInContext(await readFile('modules/local-collab/public/client.js','utf8'),ctx);await new Promise(r=>setImmediate(r));
+ const click=button=>events.get('click')({target:{closest:()=>button}});
+ assert.equal(element('project-title').textContent,'甲项目');await click({dataset:{project:'b'}});await click({id:'export',dataset:{}});
+ assert.equal(element('project-title').textContent,'甲项目');assert.match(element('artifacts').innerHTML,/甲正文/);assert.equal(element('export').disabled,false);assert.equal(requests.at(-1),'/continuity/api/projects/b/assets');assert.equal(downloaded,true);
+ console.log(JSON.stringify({visibleProject:element('project-title').textContent,exportCall:requests.at(-1),downloaded}));
+});
+test('official example scope with a work item prevents even separately working artifacts from being read or exported',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'localcollab-continuity-')),storage=openServerDatabase(dir);t.after(async()=>{storage.close();await rm(dir,{recursive:true,force:true});});
+ const identity=new Identity(storage.db),ev=new ServerEvents(storage.db),owner=identity.createMember('本人'),session=identity.connect({code:identity.code('bootstrap',owner.id).code,display_name:owner.display_name,device_label:'隔离设备'},{headers:{}},{setHeader(){}},false);
+ const ref={artifact_id:'example',version:1};let reads=0;
+ const service=new ContinuityService(storage.db,identity,ev,()=>({caller:{},client:{discover:async()=>[],invoke:async()=>{reads++;return {selected:{...ref,title:'有内容的成果',scope:'team_project',content_kind:'inline',payload:'可读正文',metadata:{},availability:'available'}};}}}));
+ const scope={id:'same-project',title:'项目接续',item_ids:['item-example'],artifacts:[ref]};service.registerProject(scope,owner.id);
+ await assert.rejects(service.read(session,scope.id),{code:'im.continuity.progress_unavailable'});await assert.rejects(service.assets(session,scope.id),{code:'im.continuity.progress_unavailable'});assert.equal(reads,1);
+ service.registerProject({...scope,item_ids:[]},owner.id);const shown=await service.read(session,scope.id),bundle=await service.assets(session,scope.id);assert.equal(shown.artifacts[0].content,'可读正文');assert.equal(bundle.artifacts[0].content.payload,'可读正文');
+ console.log(JSON.stringify({withOneItem:'im.continuity.progress_unavailable',artifactCallsBeforeFailure:1,withoutItems:shown.artifacts[0].content}));
+});
+const {DISCUSSION_UNIFIED_CLIENT_SCRIPT}=await load('apps/workbench/dist/discussion-unified.js');
+const {ShellEvents}=await load('apps/local-host/dist/shell-events.js');
+const {onPlatformChange}=await load('apps/local-host/dist/platform-changes.js');
+async function workbench(f,request,watch){
+ const tag={dataset:{}};
+ const document={body:tag,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},dispatchEvent(){}};
+ const ctx=createContext({document,window:{addEventListener(){}},CustomEvent,t:{text:k=>k},crypto,setTimeout,clearTimeout,molisWorkRequest:request,molisWorkSubscribeShellEvents:watch});
+ runInContext(DISCUSSION_UNIFIED_CLIENT_SCRIPT,ctx);
+ tag.dataset.projectId='p';
+ const controller=ctx.molisWorkDiscussion;
+ assert.equal(await controller.ensureReady(),true);return controller;
+}
+async function fromHost(f,path,options){
+ const response=await f.call(path,options?.body,path.startsWith('/projects/'));
+ if(response.status!==200)throw Error('HTTP '+response.status+' '+response.data.error);
+ return response.data;
+}
+test('the desktop composer reports a committed send as failed after refresh fails, then a normal retry adds a second message',async t=>{
+ const f=await desktop(t);
+ let armed=false;const keys=[];const request=async(path,options)=>{
+   if(armed&&path.includes('/messages?')){armed=false;throw Error('暂时读取失败');}
+   const data=await fromHost(f,path,options);
+   if(options?.body&&path.endsWith('/messages')){keys.push(options.body.client_id);if(keys.length===1)armed=true;}
+   return data;
+ };
+ const ui=await workbench(f,request,()=>({close(){}}));t.after(()=>ui.closeEvents());
+ const words='同一条  普通发送\n原文';const first=await ui.send(words),second=await ui.send(words);
+ const {data:{room}}=await f.room();const history=(await f.call('/im/api/rooms/'+room.id+'/messages')).data.messages;
+ assert.equal(first.state,'failed');assert.equal(second.state,'sent');assert.equal(new Set(keys).size,2);
+ assert.deepEqual(history.map(m=>m.body),[words,words]);assert.equal(new Set(history.map(m=>m.id)).size,2);
+ console.log(JSON.stringify({first:first.state,second:second.state,distinctClientIds:new Set(keys).size,rows:history.length}));
+});
+test('a visible already-read discussion emits more platform changes and persists receipts with no new message until the reader leaves',async t=>{
+ const f=await desktop(t),{data:{room}}=await f.room();
+ const route='/im/api/rooms/'+room.id;
+ const posted=await f.call(route+'/messages',{client_id:randomUUID(),body:'只有这一条'});
+ await f.call(route+'/read',{client_id:randomUUID(),message_id:posted.data.message.id});
+ const storage=openServerDatabase(join(f.home,'server'));const db=storage.db;
+ const counts=()=>[...['im_receipts','mw_events','im_messages','im_read_positions'].map(table=>Number(db.prepare('SELECT COUNT(*) AS n FROM '+table).get().n))];
+ const bus=new ShellEvents();let frames=0;
+ const off=onPlatformChange(f.home,topic=>{if(topic==='discussion')frames++;bus.platform(topic)});
+ let reads=0,advance;const arrived=new Promise(resolve=>{advance=resolve;});
+ const req=async(p,opts)=>{const data=await fromHost(f,p,opts);if(p===route+'/read'&&opts?.body){reads++;if(reads===4)advance();}return data;};
+ const ui=await workbench(f,req,({frame})=>{const stop=bus.subscribe(undefined,x=>frame(x));return {close:stop};});
+ let life;try{
+   const before=counts(),initial=frames;await ui.openInBottom();
+   const timeout=new Promise((_,reject)=>{life=setTimeout(()=>reject(Error('expected 4 automatic receipts')),3500);});
+   await Promise.race([arrived,timeout]);ui.leaveBottom();ui.closeEvents();
+   const after=counts(),delta=after.map((x,i)=>x-before[i]);
+   assert.ok(delta[0]>=4);assert.deepEqual(delta.slice(1),[0,0,0]);assert.ok(frames-initial>=4);
+   console.log(JSON.stringify({alreadyRead:true,noNewUserInput:true,automaticReadPosts:reads,newReceipts:delta[0],platformFrames:frames-initial,newEvents:delta[1],newMessages:delta[2],newCursorRows:delta[3]}));
+ }finally{clearTimeout(life);ui.leaveBottom();ui.closeEvents();off();bus.close();storage.close();}
+});

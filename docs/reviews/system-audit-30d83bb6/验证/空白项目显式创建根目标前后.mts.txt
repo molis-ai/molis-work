@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {existsSync} from "node:fs";
+import {randomUUID} from "node:crypto";
+import {join} from "node:path";
+import {DatabaseSync} from "node:sqlite";
+import {openTestHome} from "<AUDIT_TREE>/tests/fixtures/test-home.ts";
+import {addProjectPlugin} from "<AUDIT_TREE>/packages/test-kit/dist/local-host-http/index.js";
+import {goalsManifest} from "<AUDIT_TREE>/plugins/native/goals/dist/index.js";
+import {partitionRoot} from "<AUDIT_TREE>/modules/projects/dist/index.js";
+import {pluginLibraryFile} from "<AUDIT_TREE>/packages/storage/dist/index.js";
+test("在同一空项目新增真实根目标前后，对照旧用例观察的两处位置", {timeout:30000}, async t=>{
+  const h=await openTestHome(t), id=randomUUID(), path="/api/onboarding/context";
+  await h.web.post(path,{id});
+  const result=await h.web.post(path+"/"+id+"/adopt",{title:"合成空项目",blank:true});
+  assert.equal(result.phase,"complete");
+  const project=result.project_id, uuid=goalsManifest.plugin_uuid;
+  const root=partitionRoot(h.home,project), lib=pluginLibraryFile(root,uuid), old=join(root,"plugins",uuid,"plugin.db");
+  function inspect() {
+    const db=new DatabaseSync(join(root,"molis-work.db"),{readOnly:true});
+    try {
+      const shared=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='goals'").get();
+      let persisted: {goal_id:string,title:string}[]=[];
+      if(existsSync(lib)){
+        const reader=new DatabaseSync(lib,{readOnly:true});
+        try {if(reader.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='goals'").get()) persisted=reader.prepare("SELECT goal_id,title FROM goals ORDER BY goal_id").all();} finally {reader.close();}
+      }
+      return {sharedHasTable:!!shared,oldFileExists:existsSync(old),currentFileExists:existsSync(lib),persisted};
+    } finally {db.close();}
+  }
+  const initial=inspect();console.log("空白项目",JSON.stringify(initial));assert.equal(initial.persisted.length,0);
+  await addProjectPlugin(h.web,project,"goals");
+  const goal=await h.web.post("/projects/"+project+"/api/plugins/"+uuid+"/goals",{title:"本人明确新建的独立目标",idempotency_key:randomUUID()});
+  const final=inspect();console.log("创建根目标后",JSON.stringify(final));assert.equal(goal.goal.title,"本人明确新建的独立目标");assert.equal(final.persisted.length,1);assert.equal(final.persisted[0].goal_id,goal.goal.goal_id);
+  assert.deepEqual([initial.sharedHasTable, initial.oldFileExists, final.sharedHasTable, final.oldFileExists],[false,false,false,false]);
+});

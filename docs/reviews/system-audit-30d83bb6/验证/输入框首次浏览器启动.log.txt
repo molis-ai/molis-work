@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+<AUDIT_TREE>/packages/test-kit/src/browser/launch.ts:120
+      child.once("exit", () => setTimeout(() => fail(new Error(`Chrome exited before debugger start: ${stderr.slice(-ERROR_TAIL)}`)), EXIT_GRACE_MS));
+                                                     ^
+
+Error: Chrome exited before debugger start: 
+    at Timeout._onTimeout (<AUDIT_TREE>/packages/test-kit/src/browser/launch.ts:120:54)
+    at listOnTimeout (node:internal/timers:605:17)
+    at process.processTimers (node:internal/timers:541:7)
+
+Node.js v24.15.0

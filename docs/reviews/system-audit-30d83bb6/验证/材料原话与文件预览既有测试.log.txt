@@ -1,0 +1,32 @@
+run-tests: 1 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+[1/1] ok    tests/workbench-context-whole-characters.test.ts  1.8s  3/3 tests
+✔ 决定 91 the words a page hands the Assistant to send go whole, however long (23.449208ms)
+✔ 决定 91 a selection the Assistant takes along is kept whole, however long (0.264625ms)
+✔ BL-976 the Assistant's page messages cut each title and the passage on a whole character (1.499ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1811.143166
+
+
+run-tests: 1 of 1 files passed in 0.0 min (1 at a time)
+slowest: tests/workbench-context-whole-characters.test.ts 1.8s
+run-tests: 1 files, 1 at a time (at most 0 of the 0 browser files), each with its own MOLIS_WORK_HOME
+[1/1] ok    tests/side-files-artifacts.test.ts  1.8s  1/1 tests
+✔ the page's preview renderer is the design system's own, producing the same markup (35.586542ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1789.187041
+
+
+run-tests: 1 of 1 files passed in 0.0 min (1 at a time)
+slowest: tests/side-files-artifacts.test.ts 1.8s

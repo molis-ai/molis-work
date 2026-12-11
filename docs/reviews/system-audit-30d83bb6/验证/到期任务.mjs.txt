@@ -1,0 +1,24 @@
+import { DueTimer,openDueRegistry } from '@molis-ai/molis-work-service-scheduler';
+import { mkdtempSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+const home=mkdtempSync(join(tmpdir(),'mwa-scheduler-'));
+const now=new Date("2026-12-03T10:00:00.000Z");
+const due=openDueRegistry(home,{now:()=>now});
+const owner={plugin_id:'one',install_id:'one-install',partition_id:'p1'};
+const after=new Date(+now+86_400_000).toISOString();
+for(const key of ['a','b','c']) due.register(owner,{entry_key:key,due_at:now.toISOString()});
+const entered=Promise.withResolvers(),release=Promise.withResolvers(), delivered=[];
+const timer=new DueTimer(due,{now:()=>now,wake: async entry=>{
+  delivered.push([entry.entry_key,entry.due_at]);
+  if(entry.entry_key==='a'){entered.resolve();await release.promise;}
+}});
+const running=timer.fire();await entered.promise;
+const cancelled=due.cancel(owner,'b');timer.arm();
+due.register(owner,{entry_key:'c',due_at:after});timer.arm();
+release.resolve();await running;await timer.close();
+const remaining=due.entries().items.map(e=>[e.entry_key,e.due_at]);
+console.log(JSON.stringify({cancelled,delivered,remaining}));
+assert.equal(cancelled,true);assert.deepEqual(delivered.map(([key])=>key),['a','b','c']);assert.deepEqual(remaining,[['c',after]]);
+due.close();

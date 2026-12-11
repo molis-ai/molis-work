@@ -1,0 +1,41 @@
+from pathlib import Path
+import re,tempfile
+repo=Path('<AUDIT_TREE>')
+dest=Path(tempfile.mkdtemp(dir='/private/tmp',prefix='mwa-tests-d94-offline-'))
+(dest/'node_modules').symlink_to(repo/'node_modules',target_is_directory=True)
+def orig(name):
+ path=repo/'tests'/name
+ s=path.read_text().replace('import.meta.url',repr(path.as_uri()))
+ def sub(m):
+  f=path.parent/m[1]
+  if not f.exists(): f=f.with_suffix('.ts')
+  assert f.is_file(), f
+  return 'from '+repr(str(f))
+ return re.sub(r'from "(\./[^"]+)"',sub,s)
+def once(s,old,new):
+ assert s.count(old)==1, old
+ return s.replace(old,new)
+w=orig('web.test.ts')
+for mode in ['original','changed']:
+ s=w
+ if mode=='changed':
+  s=once(s,'<div class="tree-resizer"></div>','')
+  s=once(s,'const title = document.querySelector("#target-title");','if(document.querySelector(".tree-resizer, [data-tree-resizer]")) throw new Error("样本仍有分隔线"); const title = document.querySelector("#target-title");')
+ (dest/('tree-'+mode+'.mts')).write_text(s)
+s=orig('style-has-scope.test.ts')
+injected='''const first = "body:has(> .audit-direct, .audit-deep)";
+  const swapped = "body:has(.audit-deep, > .audit-direct)";
+  assert.equal(countHas(first),1);
+  assert.equal(countHas(swapped),1);
+  assert.deepEqual(problems(first),[]);
+  assert.equal(problems(swapped).length,1);
+  const sheets = { workbench: renderMolisWorkWorkbenchStylesheet() + first + " { color: navy }"'''
+s=once(s,'const sheets = { workbench: renderMolisWorkWorkbenchStylesheet()',injected)
+(dest/'style.mts').write_text(s)
+html='''<!doctype html><body><main><span></span></main><output></output><script>
+const a='body:has(> .audit-direct, .audit-deep)', b='body:has(.audit-deep, > .audit-direct)', check=()=>[document.body.matches(a),document.body.matches(b)];
+const before=check();document.querySelector('span').className='audit-deep'; const after=check();
+document.querySelector('output').textContent=JSON.stringify({before,after,directMatches:document.querySelectorAll('body > .audit-direct,body > .audit-deep').length});
+</script></body>'''
+(dest/'css.html').write_text(html)
+print(dest)

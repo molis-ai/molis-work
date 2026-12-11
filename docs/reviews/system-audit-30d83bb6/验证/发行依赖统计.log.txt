@@ -1,0 +1,18 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+直接引用 342 仓内文件 103 未登记子路径 0
+@adeptify/intelligence-client 类型 2
+@adeptify/intelligence-client 运行时 3
+@adeptify/intelligence-client/embedded 运行时 1
+@adeptify/search-evidence-layer 类型 4
+@adeptify/search-evidence-layer 运行时 7
+@adeptify/search-evidence-layer/feeds 运行时 1
+@adeptify/search-evidence-layer/host/node 类型 11
+@adeptify/search-evidence-layer/host/node 运行时 4
+@adeptify/search-evidence-layer/intent 类型 5
+@adeptify/search-evidence-layer/intent 运行时 1
+@adeptify/search-evidence-layer/providers/anysearch 运行时 1
+@adeptify/search-evidence-layer/providers/rss 运行时 1
+@prologue/sdk 类型 233
+@prologue/sdk 运行时 65
+@prologue/sdk/node 类型 2
+@prologue/sdk/node 运行时 1

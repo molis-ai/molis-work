@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp,mkdir,rm,realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const {openMolisWorkProjectCatalog}=await import(pathToFileURL(resolve('apps/desktop/dist/index.js')).href);
+const {runtimeSessionHostSignalsFromEnvironment}=await import(pathToFileURL(resolve('apps/local-host/dist/runtime-context.js')).href);
+const fixture=async t=>{
+ const dir=await realpath(await mkdtemp(join(tmpdir(),'mwa-private-context-'))),homeDirectory=join(dir,'sandbox-home');
+ let catalog=await openMolisWorkProjectCatalog({homeDirectory});
+ t.after(async()=>{catalog.close();await rm(dir,{recursive:true,force:true});});
+ const workspace=join(dir,'交付');await mkdir(workspace);
+ const session=(stable,path=workspace)=>({runtime_id:'codex',host_declares_stable:true,stable_work_context_id:stable,...(path?{workspace:{canonical_path:path,realpath_verified:true}}:{})});
+ const reopen=async()=>{catalog.close();catalog=await openMolisWorkProjectCatalog({homeDirectory});return catalog;};
+ return {dir,homeDirectory,catalog,session,workspace,reopen};
+};
+test('选择“只在当前会话”后，新会话也通过目录自动连到同一项目',async t=>{
+ const f=await fixture(t);let c=f.catalog;
+ const project=await c.createProject({display_name:'本周设计',actor_id:'user'});
+ const before=c.resolveRuntimeContext(f.session('new')).status;
+ c.bindRuntimeContext({context:f.session('first'),binding_scope:'session',project_id:project.project_id,actor_id:'user'});
+ c=await f.reopen();
+ const other=c.resolveRuntimeContext(f.session('unrelated')), personal=c.resolveRuntimeContext(f.session('elsewhere',null));
+ console.log('SESSION_SCOPE',JSON.stringify({before,after:other.status,same:other.project?.project_id===project.project_id,otherBindings:c.listRuntimeContextBindings().filter(r=>r.stable_work_context_id==='unrelated').length,noFolder:personal.status}));
+ assert.equal(before,'unbound');assert.equal(other.project.project_id,project.project_id);assert.equal(personal.status,'suggested');
+});
+test('显式解除后，当前会话列出的唯一 suggested 项目不能经公开拒绝入口拒绝',async t=>{
+ const f=await fixture(t);const c=f.catalog,context=f.session('picker');
+ const p=await c.createProject({display_name:'客户会',actor_id:'user'});
+ c.bindRuntimeContext({context,project_id:p.project_id,actor_id:'user'});
+ const clear=c.unbindRuntimeContext({context,actor_id:'user',binding_scope:'session'});
+ const offer=clear.resolution.suggested_projects[0];let answer;
+ try{answer=c.rejectRuntimeContextSuggestion({context,project_id:offer.project_id,actor_id:'user'});}catch(e){answer={code:e.code};}
+ const after=c.resolveRuntimeContext(context);
+ console.log('REJECT_OFFER',JSON.stringify({listed:clear.resolution.status,reason:offer.reason_code,reject:answer.code,stillListed:after.suggested_projects.some(q=>q.project_id===offer.project_id)}));
+ assert.equal(clear.resolution.status,'suggested');assert.equal(answer.code,'work.context.suggestion_not_available');assert.equal(after.suggested_projects[0].project_id,p.project_id);
+});
+test('创建请求重试在解除后显示 bound，同一时刻重开后真实解析仍 suggested',async t=>{
+ const f=await fixture(t);let c=f.catalog;const context=f.session('setup');
+ const input={context,display_name:'  客户报告\n'+' 项目🙂'.repeat(256)+'  ',actor_id:'user',idempotency_key:'normal-create'};
+ const initial=await c.createProjectAndBindRuntimeContext(input);
+ const pre=c.resolveRuntimeContext(context);
+ const cleared=c.unbindRuntimeContext({context,actor_id:'user'});
+ c=await f.reopen();
+ const replay=await c.createProjectAndBindRuntimeContext(input);
+ const after=c.resolveRuntimeContext(context);
+ console.log('REPLAY',JSON.stringify({pre:pre.status,afterUnbind:cleared.resolution.status,retryStatus:replay.status,catalogStatus:after.status,projects:c.listProjects().length,bindings:c.listRuntimeContextBindings().length,rawTitlePreserved:initial.project.display_name===input.display_name.trim()}));
+ assert.equal(cleared.resolution.status,'suggested');assert.equal(replay.status,'bound');assert.equal(after.status,'suggested');assert.equal(replay.project.project_id,initial.project.project_id);assert.equal(initial.project.display_name,input.display_name.trim());
+});
+test('确实存在的两个文件夹名称只差末尾一个空格，工作上下文把它们解析成同一路径',async t=>{
+ const f=await fixture(t);const c=f.catalog, without=f.workspace, withSpace=f.workspace+' ';await mkdir(withSpace);
+ assert.notEqual(await realpath(withSpace),await realpath(without));
+ const p=await c.createProject({display_name:'无空格文件夹项目',actor_id:'user'});
+ c.addWorkspaceProject({canonical_path:without,project_id:p.project_id,actor_id:'user'});
+ const typed=c.resolveRuntimeContext(f.session('real-folder',withSpace));
+ const viaHost=runtimeSessionHostSignalsFromEnvironment({MOLIS_WORK_RUNTIME_ID:'codex',CODEX_THREAD_ID:'real-folder',PWD:withSpace},withSpace);
+ console.log('EXACT_FOLDER',JSON.stringify({actualDifferent:true,hostPathIsSibling:viaHost.runtime_context.workspace.canonical_path===without,catalogPathIsSibling:typed.context.workspace.canonical_path===without,status:typed.status,otherProject:typed.project?.project_id===p.project_id}));
+ assert.equal(typed.context.workspace.canonical_path,without);assert.equal(viaHost.runtime_context.workspace.canonical_path,without);assert.equal(typed.project.project_id,p.project_id);
+});
+test('同毫秒的两次确认按事件实际序号比较，UUID 的字典序恰好相反',async t=>{
+  const f=await fixture(t), c=f.catalog;
+  const projects=[await c.createProject({display_name:'项目一',actor_id:'user'}),await c.createProject({display_name:'项目二',actor_id:'user'})];
+  const a=f.session('history-writer',null), b=f.session('history-reader',null);
+  const {default:crypto}=await import('node:crypto');
+  const {syncBuiltinESMExports}=await import('node:module');
+  let sequence=1_000_000;
+  const ids=t.mock.method(crypto,'randomUUID',()=>`81823aaa-20da-4527-a435-${(--sequence).toString(16).padStart(12,'0')}`);
+  syncBuiltinESMExports();
+  t.mock.timers.enable({apis:['Date'],now:new Date('2025-01-02T02:04:08.000Z').getTime()});
+  try {
+    for (const chosen of projects) c.bindRuntimeContext({context:a,project_id:chosen.project_id,actor_id:'user',binding_scope:'session'});
+    const rows=c.listRuntimeContextBindingEvents(a);
+    assert.deepEqual(rows.map(r=>r.project_id),projects.map(p=>p.project_id));
+    assert.equal(rows[0].created_at,rows[1].created_at);
+    assert.ok(rows[0].event_id>rows[1].event_id);
+    const suggestion=c.resolveRuntimeContext(b).suggested_projects[0];
+    console.log('HISTORY_TIE',JSON.stringify({count:rows.length,timestamps:1,last:projects[1].display_name,suggested:suggestion?.display_name,source:suggestion?.reason_code}));
+    assert.equal(suggestion?.reason_code,'confirmed_history');assert.equal(suggestion?.project_id,projects[0].project_id);
+  } finally { ids.mock.restore();syncBuiltinESMExports();t.mock.timers.reset(); }
+});
+test('两次正常读取交错：较早的项目摘要晚到，不覆盖后来选定的项目连接',async t=>{
+  const f=await fixture(t), c=f.catalog;
+  const projects=[await c.createProject({display_name:'一号',actor_id:'user'}),await c.createProject({display_name:'二号',actor_id:'user'})];
+  const context=f.session('delayed',null),host={homeDirectory:f.homeDirectory,runtimeContext:context};
+  const {RuntimeProjectConnection}=await import(pathToFileURL(resolve('apps/local-host/dist/runtime-project-connection.js')).href);
+  const {createMcpContextPresenter}=await import(pathToFileURL(resolve('apps/mcp/dist/context-presentation.js')).href);
+  const current=new RuntimeProjectConnection(), reached=Promise.withResolvers(),finish=Promise.withResolvers();
+  const presenter=createMcpContextPresenter({connection:current,readGuidance:async con=>{if(con.project_id===projects[0].project_id){reached.resolve();await finish.promise;}return {runtime_prompt_prefix:'当前项目说明'};},readResumeSections:async()=>[],createError:(code,msg)=>Object.assign(new Error(msg),{code})});
+  const bind=p=>c.bindRuntimeContext({context,project_id:p.project_id,actor_id:'user',binding_scope:'session'});
+  const first=presenter(bind(projects[0]),host);await reached.promise;
+  const second=JSON.parse(await presenter(bind(projects[1]),host));finish.resolve();
+  let code;try{await first;}catch(e){code=e.code;}
+  console.log('ASYNC_SUMMARY',JSON.stringify({earlier:code,later:second.project.display_name,currentIsLater:current.connection.projectId===projects[1].project_id}));
+  assert.equal(code,'mcp.context_changed');assert.equal(second.project.display_name,projects[1].display_name);assert.equal(current.connection.projectId,projects[1].project_id);
+});

@@ -1,0 +1,27 @@
+import { SearchService } from '@molis-ai/molis-work-service-search';
+import { openTextSearchIndex } from '@molis-ai/molis-work-storage';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mock } from 'node:test';
+import assert from 'node:assert/strict';
+const home=mkdtempSync(join(tmpdir(),'mwa-search-race-')),index=openTextSearchIndex({homeDirectory:home});
+const project='p', provider='test-source';
+index.saveSource({source_key:'p/test-source',project_id:project,provider_id:provider,capability_id:'items',plugin_id:provider,title:'demo',collection_revision:'1',state:'ready',error:null,synced_at:1,checked_at:1});
+const entered=Promise.withResolvers(), release=Promise.withResolvers();
+let eligible=true, run, listCalls=0, discover=[];
+const checks=[];
+const service=new SearchService({index, canBackgroundRefresh:()=>{checks.push(eligible);return eligible;},
+  indexer:async p=>{entered.resolve();await release.promise;
+    return {caller:{project_id:p},client:{discover:async()=>{discover.push(eligible);return [];},invoke:async()=>{listCalls++;}}};
+  },
+  background:fn=>{run=fn();return run;}
+});
+mock.timers.enable({apis:['setTimeout']});
+try{
+  service.markChanged(provider,project);
+  mock.timers.tick(801);await entered.promise;
+  eligible=false;release.resolve();await run;
+  console.log(JSON.stringify({checks,discoverWhileEligible:discover,listCalls}));
+  assert.deepEqual(checks,[true,false]);assert.deepEqual(discover,[false]);assert.equal(listCalls,0);
+}finally{await service.close();index.close();mock.timers.reset();}

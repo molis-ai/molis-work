@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import {resolve,join} from 'node:path';import {mkdirSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+const read=(p:string)=>import(pathToFileURL(resolve(p)).href);
+const {openPartitionPluginLibrary,partitionPluginScope,partitionOverviewLibraries,PartitionPlatformServices}=await read('apps/local-host/dist/index.js');
+const {OVERVIEW_TABLE_SQL}=await read('packages/contracts/dist/platform/plugin.js');
+const {LOCAL_PERSON_ACTOR_ID}=await read('packages/contracts/dist/platform/actions.js');
+const {overviewRows}=await read('packages/plugin-sdk/dist/index.js');
+const A={install_id:'audit-calendar-projection'};
+const TODO_PLUGIN = "6ba4e034-a3f6-4c95-ba01-e127a550907a";
+const todoDb: PluginDatabaseDeclaration = {
+  version: 1,
+  schema: `CREATE TABLE todos (id TEXT PRIMARY KEY);\n${OVERVIEW_TABLE_SQL}`,
+  read_permission: "todo:read",
+  write_permission: "todo:write",
+};
+const todoManifest = { plugin_uuid: TODO_PLUGIN, databases: { partition: todoDb }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
+const localPerson = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as ActionCallContext;
+const personalAssistant = { ...localPerson, audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:work-1" } as ActionCallContext;
+
+function ensurePartition(home: string, partitionId: string): void {
+  mkdirSync(join(home, "projects", partitionId), { recursive: true });
+}
+
+function writeOverviewTasks(home: string, partitionId: string, rows: readonly { id: string; title: string; due_at?: string | null; remind_at?: string | null }[]): void {
+  ensurePartition(home, partitionId);
+  const library = openPartitionPluginLibrary(partitionPluginScope(home, partitionId, TODO_PLUGIN, A.install_id), home, todoDb);
+  try {
+    const db = library.writer;
+    const tx = {
+      get: (sql: string, values: readonly unknown[] = []) => (db.prepare(sql).get(...(values as never[])) ?? null) as never,
+      all: (sql: string, values: readonly unknown[] = []) => db.prepare(sql).all(...(values as never[])) as never,
+      run: (sql: string, values: readonly unknown[] = []) => db.prepare(sql).run(...(values as never[])),
+      savepoint: () => { throw new Error("unused"); },
+    };
+    db.exec("BEGIN");
+    for (const row of rows) {
+      overviewRows(tx as never).upsert("task", {
+        row_id: row.id,
+        title: row.title,
+        status: "open",
+        due_at: row.due_at === undefined ? null : row.due_at,
+        remind_at: row.remind_at === undefined ? null : row.remind_at,
+        updated_at: "2026-11-24T09:00:00.000Z",
+      });
+    }
+    db.exec("COMMIT");
+  } finally { library.close(); }
+}
+
+
+const home=process.env.MOLIS_WORK_HOME!;
+const rows=[{id:'bad',title:'Calendar input',due_at:'2026-02-30T12:00:00-08:00',remind_at:'2026-02-30T12:00:00-08:00'},
+{id:'leap',title:'Leap control',due_at:'2028-02-29T12:00:00-08:00',remind_at:'2028-02-29T12:00:00-08:00'}];
+writeOverviewTasks(home,'project-a',rows);
+const libraries=partitionOverviewLibraries(home,[{partition_id:'project-a',plugins:[{install_id:A.install_id,manifest:todoManifest}]}]);
+const services=new PartitionPlatformServices({home,libraries:()=>libraries,now:()=>new Date("2026-02-01T00:00:00Z"),assembly:{acquire:async()=>{throw Error("Unexpected wake")}}});
+try {
+ await services.partitionChanged('project-a');
+ const observed=rows.map(r=>({id:r.id,index:services.overview.row(libraries[0],'task',r.id)?.fields.remind_at}));
+ const entries=services.due.entries().items.map(r=>[r.entry_key,r.due_at]);
+ console.log(JSON.stringify({observed,entries}));
+ assert.deepEqual(observed.map(r=>r.index),rows.map(r=>r.remind_at));
+ assert.deepEqual(entries.map(r=>r[1]),['2026-03-02T20:00:00.000Z','2028-02-29T20:00:00.000Z']);
+} finally {services.close()}

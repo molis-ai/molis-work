@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import test from 'node:test';
+const fromTree = p => pathToFileURL(resolve(p)).href;
+const { ChromeHarness } = await import(fromTree('packages/test-kit/dist/browser/index.js'));
+const { MATERIALS_READER_CLIENT_SCRIPT } = await import(fromTree('apps/workbench/dist/materials-reader-client.js'));
+test('一个已经完整加载的文本文件，用键盘与直接选区引用最后一段',async () => {
+  const browser = await ChromeHarness.start(mkdtempSync(join(process.env.MOLIS_WORK_HOME, 'read-')), {startTimeoutMs:12000});
+  assert.ok(browser, '专用 Chrome 已启动');
+  try {
+    const page = await browser.page();
+    await page.evaluate(MATERIALS_READER_CLIENT_SCRIPT + ';window.makeReader=materialsReader');
+    const evidence = await page.evaluate(`(async()=>{
+      window.t={text:key=>key};document.documentElement.lang='ja';
+      document.body.innerHTML='<section id="tools"><button data-side-materials="quote">引用</button></section><section id="body"></section><span id="held"></span><p id="problem"></p>';
+      const get=id=>document.getElementById(id), calls=[], subject={kind:'workspace_file',id:'ws:notes.txt'};
+      const reader=makeReader({name:'side-materials',esc:s=>s,body:get('body'),tools:get('tools'),held:get('held'),problem:get('problem'),
+        post:async(path,input)=>{calls.push({path,start:input.start,end:input.end});return {ref:{}};}});
+      const texts=Array.from({length:201},(_,i)=>'段落 '+(i+1));const outcomes=[];
+      for(const n of [3,201]){
+        const data=texts.slice(0,n).join('\\n\\n');
+        await reader.open({item:{subject},file:{encoding:'utf8',revision:'one',media_type:'text/plain',data},isCurrent:()=>true});
+        const button=get('tools').querySelector('button');
+        window.getSelection().removeAllRanges();button.click();
+        const list=document.querySelector('[role=listbox]');const options=list.querySelectorAll('[role=option]');
+        for(let i=1;i<n;i++)list.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+        list.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+        await new Promise(done=>requestAnimationFrame(done));
+        if(button.disabled)throw Error("前一次选择仍在保存");
+        const byKeys=calls.at(-1), count=calls.length;
+        const idx=data.lastIndexOf(texts[n-1]), element=get('body').querySelector('pre').firstChild;
+        const range=document.createRange();range.setStart(element,idx);range.setEnd(element,data.length);
+        window.getSelection().removeAllRanges();window.getSelection().addRange(range);button.click();
+        await new Promise(done=>requestAnimationFrame(done));
+        if(calls.length!==count+1)throw Error("直接选择没有发出独立请求");
+        const bySelection=calls.at(-1);
+        outcomes.push({n,options:options.length,byKeys:data.slice(byKeys.start,byKeys.end),bySelection:data.slice(bySelection.start,bySelection.end),bytes:new TextEncoder().encode(data).length});
+      }
+      reader.dispose();return outcomes;
+    })()`);
+    console.log(JSON.stringify(evidence));
+    assert.deepEqual(evidence.map(x=>[x.n,x.options,x.byKeys,x.bySelection]),[[3,3,'段落 3','段落 3'],[201,200,'段落 200','段落 201']]);
+  } finally {await browser.close();}
+});

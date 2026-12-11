@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+const root = '<AUDIT_TREE>';
+assert.equal(execFileSync('git', ['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(), '30d83bb6d8d9f54885dd7d20f3117787511968e1');
+process.env.MOLIS_WORK_HOME=mkdtempSync('<TMPDIR>/mwa-cogniafinish-home-');
+const src = (name) => import(pathToFileURL(join(root,'plugins/native/cognia/dist',name+'.js')));
+const { CogniaStore, ownCogniaStores }=await src('store');
+const { COGNIA_DATABASE }=await src('database');
+const { createCogniaActionHandlers }=await src('actions');
+const { cogniaCollection } = await src('replication');
+const beforeEffect = async () => {};
+const context={spaceId:'synthetic-space', authorize() {}};
+function fixture(name,complete) {
+  const db = new DatabaseSync(join(process.env.MOLIS_WORK_HOME,name+'.sqlite'));
+  db.exec(COGNIA_DATABASE.schema);
+  const statement=(method)=>(sql,args=[])=>db.prepare(sql)[method](...args);
+  const store=new CogniaStore({all:statement('all'),get:statement('get'),run:statement('run')}, run=>{
+    if(db.isTransaction)return run();
+    db.exec('BEGIN');try{const value=run();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}
+  });
+  const stores=ownCogniaStores(run=>run(store));
+  const handlers=createCogniaActionHandlers({...stores,model:()=>({complete}),ai:()=>({complete}),actions:{},scan(){}});
+  const invoke=(id,input)=>handlers.find(b=>b.capability_id==='cognia.'+id).handle({beforeEffect},input);
+  const replica=cogniaCollection.create(db,context);
+  const exportGraph=()=>replica.read(JSON.stringify(['cognia','knowledge']));
+  return {store,db,invoke,exportGraph};
+}
+function emit(check,facts){console.log(JSON.stringify({check,...facts}));}
+function errorOf(fn){try{fn();}catch(e){return {code:e.code,message:e.message};}throw Error('expected rejection');}
+
+{
+ const f=fixture('independent-edits');
+ const {material}=await f.invoke('material.create',{title:'April',body:'first paragraph'});
+ const a=await f.invoke('material.get',{id:material.id}),b=await f.invoke('material.get',{id:material.id});
+ const ra=await f.invoke('material.update',{id:material.id,etag:a.etag,title:'April revised',body:a.material.body,domain_id:null});
+ const rb=await f.invoke('material.update',{id:material.id,etag:b.etag,title:b.material.title,body:'second paragraph',domain_id:null});
+ const cur=(await f.invoke('material.get',{id:material.id})).material;
+ assert.equal(ra.material.title,'April revised');assert.equal(rb.previous.title,'April revised');assert.equal(cur.title,'April');assert.equal(cur.body,'second paragraph');
+ assert.equal((await f.invoke('material.get',{id:material.id,revision:2})).material.title,'April revised');
+ emit('two-independent-edits',{currentTitle:cur.title,currentBody:cur.body,previousTitle:rb.previous.title,revision:cur.revision});
+ f.db.close();
+}
+{
+ const draftFrom=async n=>{
+   const modelCalls=[];
+   const f=fixture('query-'+n,async (_p,r)=>{modelCalls.push(r.output.name);return {text:'',value:r.output.name==='cognia_pick'?{labels:Array.from({length:n},(_,i)=>'M'+(i+1))}:{title:'Meeting notes',body:'Summary of all six parts',cited:Array.from({length:n},(_,i)=>'S'+(i+1))}}});
+   for(let i=1;i<=6;i++)await f.invoke('material.create',{title:'Part '+i,body:'Meeting note '+i});
+   const {draft}=await f.invoke('knowledge.query',{question:'Compare all six parts of this meeting'});
+   const {draft: persisted}=await f.invoke('draft.get',{id:draft.id});
+   const err=n===5 ? null : errorOf(f.exportGraph);
+   if(n===5)assert.equal(f.exportGraph().graph.drafts.length,1);
+   assert.equal(persisted.references.length,n);if(n===6)assert.equal(err?.code,'cognia.invalid');
+   emit('question-with-'+n+'-citations',{modelCalls,storedLabels:persisted.references.map(r=>r.label),syncError:err});f.db.close();
+ }; await draftFrom(5);await draftFrom(6);
+}
+{
+ const f=fixture('long-domain');await f.invoke('domain.create',{name:'x'.repeat(120)});assert.equal(f.exportGraph().graph.domains.length,1);
+ await f.invoke('domain.create',{name:'x'.repeat(121)});const err=errorOf(f.exportGraph);assert.equal(err.code,'cognia.invalid');
+ emit('domain-name',{written:f.store.domains().map(d=>d.name.length),limitCaseSynced:120,syncError:err}); f.db.close();
+}
+{
+ let entered,release;const enteredModel=new Promise(resolve=>entered=resolve);const result=new Promise(resolve=>release=resolve);
+ const f=fixture('category-disappears',async()=>{entered();return result;});
+ const {domain}=await f.invoke('domain.create',{name:'Workshop'});
+ const {material}=await f.invoke('material.create',{title:'Notes',body:'source',domain_id:domain.id});
+ const pending=f.invoke('knowledge.synthesize',{material_ids:[material.id]});await enteredModel;
+ await f.invoke('domain.delete',{id:domain.id});release({text:'',value:{title:'Finished',body:'Completed result',cited:['S1']}});
+ const err=await pending.then(()=>null,e=>({code:e.code,message:e.message}));assert.equal(err?.code,'cognia.not_found');assert.equal(f.store.drafts().length,0);
+ assert.equal(f.store.read(material.id).domain_id,null);assert.equal(f.store.read(material.id,1).body,'source');
+ emit('domain-deleted-during-generation',{replyReceived:true,writeError:err,draftCount:f.store.drafts().length,materialStillReadable:true});f.db.close();
+}
+{
+ const f=fixture('alias');
+ const original='---\naliases: ["May, 2026", "June"]\n---\n# Actual';
+ const texts={'roadmap.md':original,'links.md':'[[May, 2026]] / [[June]] / [[May]]'};
+ const {preview}=await f.invoke('import.preview',{kind:'obsidian',name:'notes',files:Object.entries(texts).map(([path,body])=>({path,data:Buffer.from(body).toString('base64')}))});
+ await f.invoke('import.commit',{preview_id:preview.id});const ms=f.store.materials(), aliased=ms.find(m=>m.path==='roadmap.md');
+ const {data}=await f.invoke('material.download',{id:aliased.id});assert.equal(Buffer.from(data,'base64').toString(),original);
+ const links=f.store.detail(ms.find(m=>m.path==='links.md').id).outgoing.map(l=>[l.target,l.status]);
+ assert.deepEqual(links,[['May, 2026','missing'],['June','resolved'],['May','resolved']]);
+ emit('quoted-comma-alias',{aliases:aliased.aliases,links,originalUnchanged:true});f.db.close();
+}
+{
+ const f=fixture('model-title',async()=>({text:'',value:{title:'A'.repeat(501),body:'All normal source lines',cited:['S1']}}));
+ const {material}=await f.invoke('material.create',{title:'Chapter',body:'Full notes'});assert.equal(f.exportGraph().graph.materials.length,1);
+ const {draft}=await f.invoke('knowledge.synthesize',{material_ids:[material.id]});
+ const err=errorOf(f.exportGraph);assert.equal(draft.title.length,501);assert.equal(err.code,'cognia.invalid');
+ emit('model-title-501',{storedDraftTitle:draft.title.length,syncError:err});f.db.close();
+}
+{
+ const f=fixture('skip-reason');
+ const {preview}=await f.invoke('import.preview',{kind:'markdown',name:'Receipts',files:[{path:'a.txt',reason:'文件读取失败'},{path:'b.txt',reason:'无法读取文件'},{path:'c.txt',reason:'unreadable'},{path:'notes.txt',data:Buffer.from('meeting notes').toString('base64')}]});
+ const {receipt}=await f.invoke('import.commit',{preview_id:preview.id});
+ assert.deepEqual(receipt.entries.filter(r=>r.status==='skipped').map(r=>r.reason),['unreadable','无法读取文件','unreadable']);
+ emit('own-words-as-skip-code',{reasons:receipt.entries.filter(r=>r.status==='skipped').map(r=>r.reason),statuses:receipt.entries.map(r=>r.status)});f.db.close();
+}

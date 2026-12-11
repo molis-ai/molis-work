@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ 思考档：没选过是关着；打开后保存下来；没有思考字段的格式在保存时拒绝 (3.737667ms)
+✔ 思考档：关着时配置里没有这个字段；设置页只在 Anthropic 格式上可选 (23.608709ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1863.815125

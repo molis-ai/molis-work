@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';
+import {join} from 'node:path';
+import {bindActionClient} from '<AUDIT_TREE>/packages/contracts/dist/platform/actions.js';
+import {ActionService} from '<AUDIT_TREE>/packages/kernel/dist/index.js';
+import {createTodoActionHandlers, todoActions, todoOrganizeActions as org,todoDateActions,ownTodoStores,todoManifest,TODO_ACTION_PERMISSIONS} from '<AUDIT_TREE>/plugins/native/todo/dist/index.js';
+import {openTodoStore} from '<AUDIT_TREE>/tests/fixtures/plugin-home-stores.ts';
+import {simulatedPrincipal} from '<AUDIT_TREE>/tests/fixtures/principals.ts';
+function fixture(t, reply) {
+ const home=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'audit-')),store=openTodoStore(home,undefined,'personal');
+ const service=new ActionService(), opts={...ownTodoStores(run=>run(store)),today:()=>'2026-10-05', completeText:reply};
+ service.registerProvider({provider:{provider_id:todoManifest.plugin_uuid,plugin_id:todoManifest.plugin_uuid,title:'待办',kind:'plugin'},definitions:[...todoManifest.actions],handlers:createTodoActionHandlers(opts)});
+ const as=(audience)=>bindActionClient(service,()=>({actor_id:'audit',project_id:'personal',audience,principal:simulatedPrincipal(audience),permissions:[...TODO_ACTION_PERMISSIONS]}));
+ t.after(()=>store.close());return {me:as('user'),agent:as('agent')};
+}
+const mat=(text)=>({title:'本人选定的交接记录',text,received_at:'2026-10-05T09:00:00+08:00'});
+const row=(title,excerpt,change={})=>({ref:'c1',kind:'request',owner:{who:'你',stated:true},title,evidence:[{material:1,excerpt}],...change});
+const answer=(...candidates)=>JSON.stringify({candidates,reference_only:[]});
+const inspect=(name,a)=>console.log(name,JSON.stringify(a));
+test('公开动作按原样保存再读回多行标题及备注',async t=>{
+const {me}=fixture(t,async()=>{throw Error('未请求模型')});
+const text='备料  \n  交接', next='要复核  \n  账目';
+const first=await me.invoke(todoActions.create,{title:text,notes:text});
+const old=await me.invoke(todoActions.get,{id:first.item.id});
+await me.invoke(todoActions.update,{id:first.item.id,title:next,notes:next});
+const changed=await me.invoke(todoActions.get,{id:first.item.id});
+console.log(JSON.stringify([old.item.title,old.item.notes,changed.item.title,changed.item.notes]));
+assert.deepEqual([old.item.title,old.item.notes,changed.item.title,changed.item.notes],[text,text,next,next]);
+});
+

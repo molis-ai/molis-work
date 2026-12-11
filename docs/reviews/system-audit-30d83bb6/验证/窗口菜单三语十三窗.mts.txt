@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {windowMenuHint} from '<AUDIT_TREE>/apps/local-host/src/computer/computer-windows.ts';
+test('相同的普通窗口在三种界面语言下给出的候选完整且排除无关菜单项',async()=>{
+ const windows=Array.from({length:13},(_,i)=>'资料草稿-'+String(i+1).padStart(2,'0'));
+ const runs=[];
+ for(const title of ['Window','窗口','ウインドウ']){
+ let reads=0;const port={call:async()=>{reads++;return {items:[{title:'Preferences'},...windows.map(title=>({title}))]};}};
+ const shown=await windowMenuHint(port,1,[title],windows); const result={title,reads,contains:windows.filter(v=>shown.includes(v)).length,extra:shown.includes('Preferences')};runs.push(result);
+ }
+ console.log(JSON.stringify(runs));assert.deepEqual(runs.map(x=>[x.contains,x.extra]),[[13,false],[13,false],[13,false]]);
+});

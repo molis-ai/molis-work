@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { IntegrationRegistry } from "<AUDIT_TREE>/apps/local-host/dist/integration-registry.js";
+import { definePollingIntegrationPlugin } from "<AUDIT_TREE>/packages/plugin-sdk/dist/index.js";
+import { feedSourcePresentationId } from "<AUDIT_TREE>/plugins/native/feed/dist/source-presentation.js";
+const registry=new IntegrationRegistry(),id="fc230661-7596-4f61-96e2-cec22d3da8d4";
+let scopes=0,displays=0,binds=0;
+const decl={plugin_uuid:id,name:"Studio Sources",kind:"integration",publisher:{publisher_id:"io.example"},entrypoints:[{deployment:"local",entrypoint:"./dist/index.js"}],permissions:[],capabilities:{provides:["connector.driver."+id+".v1"]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},source_presentations:["study-options"]};
+await registry.enable(definePollingIntegrationPlugin({manifest:decl,createProvider(){binds++;throw Error("not needed");},presentSource(){displays++;return {scope_options:Array.from({length:scopes},(_,n)=>({value:"set-"+n,label:"資料 "+n}))};}}));
+for(const size of [32,33,32]){scopes=size;const result=await registry.presentSource("study-options",{}).then(r=>r.scope_options?.length,e=>e.code);assert.equal(result,size===33?"plugin.declaration_invalid":size);console.log(JSON.stringify({size,result,binds,displays}));}
+const selected=feedSourcePresentationId({kind:"connector",sync_kind:"connector"});
+console.log(JSON.stringify({genericFeedDisplay:selected??null,rss:feedSourcePresentationId({kind:"rss",sync_kind:"public_source"})}));
+

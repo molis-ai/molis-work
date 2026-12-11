@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {readPlan,resolvePlan} from './scripts/ci-product-subset/plan.mjs';
+const root=mkdtempSync(join(tmpdir(),'mwa-quarantine-'));
+const files=['tests/i18n.test.ts','tests/a.e2e.test.ts','tests/b.e2e.test.ts','tests/c.e2e.test.ts'];
+mkdirSync(join(root,'tests'));mkdirSync(join(root,'.github'));
+writeFileSync(join(root,'.github/CODEOWNERS'),'* @tester\n');
+for(const f of files) writeFileSync(join(root,f),'// fixture for selection, never executed\n');
+writeFileSync(join(root,'tests/ci-product-subset.txt'),files.join('\n')+'\n');
+const expires='2025-01-05';const later='2025-01-06';
+const fixture={file:files[1],owner:'@tester',since:'2025-01-04',expires,reason:'Documented transient browser issue in the deterministic example'};
+for(const [scenario,entries,day] of [['on end day',[fixture],expires],['day after',[fixture],later],['no hold',[],later]]){
+ writeFileSync(join(root,'tests/quarantine.json'),JSON.stringify({entries}));
+ const plan=readPlan(root);
+ const resolved=resolvePlan(plan,day);
+ const proc=spawnSync(process.execPath,['scripts/ci-product-subset.mjs','--list','--root',root,'--today',day],{encoding:'utf8'});
+ console.log(JSON.stringify({scenario,day,active:resolved.held.length,eligibleSmokes:resolved.counted.filter(f=>f.browser).length,cliStatus:proc.status,cli:proc.stderr.trim()||proc.stdout.split('\n').find(x=>x.includes('count,'))}));
+ if(scenario==='day after'){assert.equal(resolved.held.length,0);assert.equal(proc.status,2);}
+ if(scenario==='no hold')assert.equal(proc.status,0);
+}
+console.log('current baseline quarantine entries:',JSON.parse(readFileSync('tests/quarantine.json','utf8')).entries.length);

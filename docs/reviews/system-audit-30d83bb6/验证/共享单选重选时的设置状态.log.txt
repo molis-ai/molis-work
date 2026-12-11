@@ -1,0 +1,19 @@
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 13126, <AUDIT_TREE>, since 8:20:12 AM, 2 min); 0 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 13126, <AUDIT_TREE>, since 8:20:12 AM, 3 min); 0 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+TAP version 13
+# {"initial":"anthropic-messages","start":"","same":{"value":"anthropic-messages","events":[["input","anthropic-messages"],["change","anthropic-messages"]],"notice":"workbench.settings-models.unsaved-changes"},"different":{"value":"openai-chat-completions","events":[["input","openai-chat-completions"],["change","openai-chat-completions"]],"notice":"workbench.settings-models.unsaved-changes"}}
+# Subtest: shared select on an unchanged and a changed model provider option
+ok 1 - shared select on an unchanged and a changed model provider option
+  ---
+  duration_ms: 2012.937667
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4454.094458

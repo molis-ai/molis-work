@@ -1,0 +1,11 @@
+walk length 18 missing canonical platform sections ["update","history","sync","work-records","kit","library","judgment-rules","authorizations"]
+[{"route":"appearance","selected":true,"status":200,"path":"/settings/appearance","media":"text/html; charset=utf-8","panel":null},{"route":"work-records","selected":false,"status":200,"path":"/settings/work-records","media":"text/html; charset=utf-8","panel":null},{"route":"sync","selected":false,"status":200,"path":"/settings/sync","media":"text/html; charset=utf-8","panel":null},{"route":"planning","selected":true,"status":404,"path":"/settings/planning","media":"application/json; charset=utf-8","panel":null},{"route":"mcp","selected":true,"status":404,"path":"/settings/mcp","media":"application/json; charset=utf-8","panel":null},{"route":"functions","selected":true,"status":200,"path":"/settings/connections","media":"text/html; charset=utf-8","panel":"functions"},{"route":"connectors","selected":true,"status":200,"path":"/settings/connections","media":"text/html; charset=utf-8","panel":"functions"}]
+✔ compare live settings walkthrough entries with the shipped host's public pages (1137.262375ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2678.67325

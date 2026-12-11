@@ -1,0 +1,6 @@
+{"stillVisible":true,"sameNode":false,"edited":false,"restoredOld":true,"writes":0}
+✖ a search keeping the prompt visible also keeps the unsaved textarea text (1012.213875ms)
+
+Interrupted while running:
+
+⚠ <TMPDIR>/mwa-rootcasesfinish-prompt-search.mjs (../../../../../..<TMPDIR>/mwa-rootcasesfinish-prompt-search.mjs:1:1)

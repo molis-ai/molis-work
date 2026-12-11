@@ -1,0 +1,16 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ RES-01 12-06 §5.3 a reminder that comes up within the grace is delivered as usual; past it, it is skipped immediately with no catch-up (4.838917ms)
+✔ RISK-07 a one-off time is checked as a reminder's: with a time zone, not past, within a year; a daily task still needs its clock (3.547542ms)
+{"at":"2026-12-11T00:28:06.640Z","level":"warn","area":"ui-text","event":"text-no-context","fields":{"owner":"workbench","key":"[omitted]"}}
+✔ a failed preparation rolls back with its own write, and a failed result commit leaves unknown work, never duplicate side effects (22.491083ms)
+✔ a reminder names its job by its whole text, however long (decision 91, RAC-1675) (0.784292ms)
+✔ a timed operation names its job by the whole 「plugin：operation」, however long (decision 91, RAC-1676) (0.478083ms)
+✔ a timed operation whose result has no text keeps the first 2000 characters of its JSON, never half a character (RAC-1804) (11.214583ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2466.535958

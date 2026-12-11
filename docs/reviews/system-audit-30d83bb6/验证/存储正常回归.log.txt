@@ -1,0 +1,11 @@
+✔ PMAT-12 each read and each piece grep found lines in leaves a receipt: who, which round, which revision, how much (32.489208ms)
+✔ the evidence ledger: a body held in any partition is kept; only the platform's collection path deletes bodies nobody holds (18.255917ms)
+✔ content that was never opened is found: Chinese, short words, prefixes, full-width and mixed text (23.181667ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4187.138417

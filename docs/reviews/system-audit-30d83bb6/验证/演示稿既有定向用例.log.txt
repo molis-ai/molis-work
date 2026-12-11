@@ -1,0 +1,17 @@
+✔ a slide list saved with the version it read keeps what another writer added or changed meanwhile (decision 70) (1065.254167ms)
+✔ PPT outline: only a deck the store left unnamed takes the outline's title, whatever its title says (473.601667ms)
+✔ RAC-1617 / C14: PPT keeps full deck titles and descriptions past the former 80/2000 caps (decision 70) (466.275041ms)
+✔ RAC-1618 / C14: a slide keeps full title, bullet count, bullet text and notes without truncation (decision 70) (436.094125ms)
+✔ RAC-1619 / C14: an outline preserves full deck title, slide title, bullets and notes (decision 70) (427.711625ms)
+✔ decision 91: an outline far past 20,000 characters lands whole, and each line's text keeps its Markdown characters (438.357ms)
+✔ F-plugins-rest-w2-09 / C14: slidesFromMarkdown keeps all bullets on headed slides and only splits heading-free paragraphs every 6 bullets (0.476083ms)
+{"at":"2026-12-10T20:07:06.581Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"091a1bc0-b7c4-4ae5-b810-675034c2ad19","fields":{"owner":"a1be8c16-c50b-45ea-9235-3bc9a4df9e89","key":"[omitted]"}}
+✔ 113-6 PPT pages include tied timestamps beyond the first page after its last deck is deleted (479.175458ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5575.245208

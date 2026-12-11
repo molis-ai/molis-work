@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {mkdtemp,rm,readFile,writeFile,mkdir} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import vm from 'node:vm';
+import {pathToFileURL} from 'node:url';
+const local=async p=>import(pathToFileURL(resolve(p)));
+const {ActionService}=await local('packages/kernel/dist/index.js');
+const {registerHomeTables}=await local('packages/storage/dist/index.js');
+const studio=await local('horizontal/plugin-studio/dist/index.js');
+const {readCodePackage}=await local('apps/local-host/dist/code-package.js');
+registerHomeTables(studio.PLUGIN_STUDIO_HOME_TABLES);
+const caller={actor_id:'person',audience:'user',project_id:null,principal:{kind:'human',entry:'workbench'},permissions:[],locale:'ja'};
+async function isolated(t,ports={},clock){
+  const h=await mkdtemp(join(tmpdir(),'mwa-studio-owner-'));
+  const part=()=>join(h,'projects','personal'); const store=new studio.StudioDrafts(h,part,clock),service=new ActionService();
+  const stop=service.registerProvider(studio.pluginStudioActionProvider(h,part,ports));
+  t.after(async()=>{stop();await rm(h,{force:true,recursive:true});});
+  const call=(key,input)=>service.invoke(caller,{provider_id:studio.PLUGIN_STUDIO_PROVIDER_ID,capability_id:'plugin_builder.'+key},input);
+  return {h,store,call};
+}
+test('未经编辑的草稿骨架经 Studio 构建、打包、Host 读取',async t=>{
+  const {store,call}=await isolated(t);
+  const title='日文  手帳\n第二行';
+  const {draft}=await call('drafts.create',{title});
+  assert.equal(draft.title,title);
+  const {draft:folder}=store.folders(draft.build_uuid);
+  const source=JSON.parse(await readFile(join(folder,'manifest.json'),'utf8'));
+  assert.equal(source.name,title);
+  const built=await call('build',{build_uuid:draft.build_uuid});assert.equal(built.ok,true);
+  const packaged=await call('package',{build_uuid:draft.build_uuid});assert.equal(packaged.build_ok,true);assert.equal(packaged.bundle.payload.manifest.name,title);
+  let refused;try{readCodePackage(packaged.bundle.payload);}catch(e){refused=e.message;}
+  assert(refused,'未编辑骨架不能被当前宿主安装读取');
+  console.log('starter',JSON.stringify({buildOk:built.ok,packageOk:packaged.build_ok,refused,ownerSame:source.plugin_uuid===draft.plugin_uuid,sourceLocales:source.ui.locales}));
+});
+test('较早草稿经真实内容修改、构建后重新读取列表',async t=>{
+  let n=0;const clock=()=>new Date(Date.UTC(2026,0,1)+n*1000);
+  const {store,h}=await isolated(t,{},clock);
+  const a=await store.create('旧草稿');n++;const b=await store.create('新草稿');n++;
+  const source=join(store.folders(a.build_uuid).draft,'src/index.ts');
+  await writeFile(source,"export default { start(){ return {kind:'app',actions:[],views:[]}; } };\nexport const edited = true;\n");
+  assert.equal((await store.build(a.build_uuid)).ok,true);
+  const again=new studio.StudioDrafts(h,()=>join(h,'projects','personal'),clock);
+  const after=again.get(a.build_uuid);const names=again.list().map(x=>x.title);
+  assert.equal(after.updated_at,a.updated_at);assert.deepEqual(names,[b.title,a.title]);
+  console.log('recent',JSON.stringify({original:a.updated_at,after:after.updated_at,order:names}));
+});
+test('宽松设置的本人全文、标量及可重试保存的持久化状态',async t=>{
+  const {call,h}=await isolated(t);const raw='甲  乙\r\n  丙';
+  const good=await call('settings.save',{settings:{custom_instructions:[raw],future_note:raw}});
+  assert.equal(good.effective.custom_instructions[0],raw);assert(good.prompt.includes(raw));
+  const scalar=await call('settings.save',{settings:{custom_instructions:'先核对。'}});
+  assert.deepEqual(scalar.effective.custom_instructions,['先','核','对','。']);
+  // The public action accepts an arbitrary object, including an ordinary named map from another editor.
+  const shape={custom_instructions:{first:raw},future_note:raw};
+  for(const attempt of [1,2])await assert.rejects(call('settings.save',{settings:shape}),TypeError);
+  const disk=new studio.StudioSettingsStore(h);assert.deepEqual(disk.read().settings,shape);
+  await assert.rejects(call('settings.get',{}),TypeError);
+  const reset=await call('settings.reset',{});assert.deepEqual(reset.settings,{});
+  console.log('settings',JSON.stringify({goodOriginal:true,scalar:scalar.effective.custom_instructions,savedDespiteFailure:true,getFailed:true,resetRecovered:true}));
+});
+test('删除草稿时一次普通归档故障，随后重试',async t=>{
+  let ends=0;const active=new Set();
+  const agent={async send(){active.add('one');return {session_id:'one',run_id:'round'}},async end(id){ends++;if(ends===1)throw new Error('temporary archive I/O');active.delete(id)}};
+  const {call,store}=await isolated(t,{agent:()=>agent});
+  const {draft}=await call('drafts.create',{title:'草稿'});
+  await call('session.send',{build_uuid:draft.build_uuid,text:'写一张清单'});assert.equal(store.session(draft.build_uuid),'one');
+  assert.deepEqual(await call('drafts.delete',{build_uuid:draft.build_uuid}),{removed:true});
+  assert.equal(store.session(draft.build_uuid),null);
+  assert.deepEqual(await call('drafts.delete',{build_uuid:draft.build_uuid}),{removed:false});
+  assert.equal(ends,1);assert(active.has('one'));
+  console.log('delete',JSON.stringify({responses:[true,false],archiveAttempts:ends,portSessionActive:true,rowGone:true}));
+});
+test('两次同时首发，检查前批的会话重复场景',async t=>{
+  const both=Promise.withResolvers();const release=Promise.withResolvers();const calls=[];
+  const agent={async send(r){calls.push(r);const i=calls.length;if(i===2)both.resolve();await release.promise;return {session_id:'s'+i,run_id:'r'+i}}};
+  const {call,store}=await isolated(t,{agent:()=>agent});const {draft}=await call('drafts.create',{title:'两次首发'});
+  const same={build_uuid:draft.build_uuid,text:'写一张清单'};
+  const first=call('session.send',same),second=call('session.send',same);await both.promise;release.resolve();
+  const results=await Promise.all([first,second]);assert.deepEqual(calls.map(x=>x.session_id),[null,null]);
+  const kept=store.session(draft.build_uuid);assert.equal(new Set(results.map(x=>x.session_id)).size,2);assert(['s1','s2'].includes(kept));
+  console.log('concurrentStart',JSON.stringify({returned:results.map(x=>x.session_id),persisted:kept}));
+});
+const turn=()=>new Promise(r=>setImmediate(r));
+const packs=Object.fromEntries(await Promise.all(['zh','en','ja'].map(async k=>[k,JSON.parse(await readFile('horizontal/plugin-studio/locales/'+k+'.json','utf8')).messages])));
+class El extends EventTarget{
+ constructor(){super();this.dataset={};this.children=[];this.textContent='';this.hidden=false;}
+ append(...nodes){this.children.push(...nodes)}
+ replaceChildren(...nodes){this.children=nodes}
+ setAttribute(k,v){this[k]=v} removeAttribute(k){delete this[k]}
+ click(){this.dispatchEvent(new Event('click'))}
+}
+function surface(lang,invoke){
+ const map=new Map();const read=q=>{if(!map.has(q))map.set(q,new El());return map.get(q)};
+ const t=(k,bag={})=>(packs[lang][k]??k).replace(/\{([^}]+)\}/g,(_,p)=>bag[p]??'');
+ const html=studio.renderAgentStudio(t),shell=new El();
+ shell.querySelector=q=>html.includes(q.slice(1,-1))?read(q):null;
+ const context={document:{createElement:()=>new El(),querySelector:()=>null},location:{origin:'https://local.invalid'},t};
+ const factory=vm.runInNewContext(studio.AGENT_STUDIO_CLIENT_FACTORY_SCRIPT,context);
+ factory({root:{querySelector:()=>shell},scope:{signal:new AbortController().signal,listen:(el,type,fn)=>el.addEventListener(type,fn)},
+ invokeAction:(ref,input)=>invoke(ref.capability_id,input),showToast(){},confirm:async()=>false});
+ return name=>read('[data-studio-'+name+']');
+}
+test('草稿 A 的预览回复迟到时选择 B',async()=>{
+ const pending=Promise.withResolvers();const calls=[];
+ const rows=['A','B'].map(k=>({build_uuid:k,plugin_uuid:k+'-plugin',title:k}));
+ const node=surface('zh',(id,args)=>{calls.push([id,args]);if(id.endsWith('drafts.list'))return Promise.resolve({drafts:rows});
+ if(id.endsWith('sandbox.preview'))return pending.promise;
+ if(id.endsWith('sandbox.invoke'))return Promise.resolve({ok:true});throw Error(id)});
+ await turn();node('preview').click();node('drafts').children[1].click();assert.equal(node('title').textContent,'B');
+ pending.resolve({ok:true,build_uuid:'A',has_client:true,preview_url:'/preview/A',actions:[{capability_id:'design.show'}]});await turn();
+ assert.equal(node('open-preview').dataset.previewUrl,'/preview/A');node('preview-actions').children[0].click();await turn();
+ assert.equal(calls.at(-1)[1].build_uuid,'B');console.log('selectedDraft',JSON.stringify({title:node('title').textContent,previewUrl:node('open-preview').dataset.previewUrl,sandboxActionDraft:calls.at(-1)[1].build_uuid}));
+});
+test('列表暂不可读与真实空库的三语页面状态',async()=>{
+ for(const lang of ['zh','en','ja']){
+  const fault=surface(lang,async()=>{throw new Error('temporary DB unavailable')});
+  const empty=surface(lang,async()=>({drafts:[]}));await turn();
+  const shown=fault('drafts').children[0].textContent;
+  assert.equal(shown,empty('drafts').children[0].textContent);
+  console.log('listLoad',JSON.stringify({lang,networkErrorPage:shown,emptyIdentical:true}));
+ }
+});
+test('Builder 的标准和真实可用动作名称及本人任务保真',async t=>{
+ const {agentActionToolName}=await local('horizontal/agent-host/dist/adapters/prologue-action-tools.js');
+ let sent;
+ const agent={async send(round){sent=round;return {session_id:'s',run_id:'r'}}};
+ const {call}=await isolated(t,{agent:()=>agent});
+ const {draft}=await call('drafts.create',{title:'Reading list'});
+ const input='Plan  A\r\n    line two';await call('session.send',{build_uuid:draft.build_uuid,text:input});
+ assert.equal(sent.task,input);
+ const standard=sent.prompts.find(p=>p.prompt_id===studio.PLUGIN_STUDIO_STANDARDS_PROMPT_ID).body;
+ const declared=sent.action_tools.map(a=>a.capability_id);
+ const wired=sent.action_tools.map(a=>agentActionToolName(a,'sample'));
+ for(const alias of ['sandbox_build','sandbox_test','sandbox_invoke','sandbox_preview','sandbox_reset']){
+  assert(standard.includes(alias));assert(!declared.includes(alias));assert(!wired.includes(alias));
+ }
+ console.log('builderTools',JSON.stringify({taskIntact:sent.task===input,exampleMention:'sandbox_build',actualCapabilities:declared,actualModelSample:wired[0]}));
+});
+test('三语词包 owner、字段及参数相符',()=>{
+ const p=Object.keys(packs.zh).sort();
+ const names=s=>[...s.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).sort();
+ for(const lang of ['en','ja']){assert.deepEqual(Object.keys(packs[lang]).sort(),p);for(const k of p)assert.deepEqual(names(packs[lang][k]),names(packs.zh[k]));}
+ console.log('localeFields',JSON.stringify({languages:Object.keys(packs),keys:p.length,placeholdersMatch:true}));
+});

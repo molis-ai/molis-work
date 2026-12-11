@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdirSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {selectAffected} from './scripts/affected-tests/select.mjs';
+import {buildTestIndex} from './scripts/affected-tests/index.mjs';
+import {schemaChanged} from './scripts/affected-tests/storage.mjs';
+const root=process.env.MOLIS_WORK_HOME;
+const dir='plugins/native/sample', file=dir+'/src/label.ts', test='tests/sample-label.test.ts';
+mkdirSync(join(root,dir,'src'),{recursive:true});mkdirSync(join(root,'tests'));
+writeFileSync(join(root,test),'import "../plugins/native/sample/src/label.js";\n');
+const index=buildTestIndex(root,[test,file],[]);
+const ddl=value=>"CREATE TABLE sample_label (name TEXT NOT NULL DEFAULT '"+value+"')";
+const source=value=>'export const schema = "'+ddl(value)+'";';
+const readDefault=value=>{const db=new DatabaseSync(':memory:');db.exec(ddl(value));db.exec('INSERT INTO sample_label DEFAULT VALUES');const row=db.prepare('SELECT name FROM sample_label').get();db.close();return row.name};
+for(const after of ['in  review','reviewed']){
+ const prior='in review'; const next=source(after),before=source(prior);
+ writeFileSync(join(root,file),next);
+ const r=selectAffected({root,changes:[{path:file,status:'M',added:[next],removed:[before],before,hunks:[{start:1,count:1}]}],packages:[{dir,name:'@molis-ai/molis-work-sample',exports:{},readme:null}],index});
+ assert.equal(readDefault(prior),prior);assert.equal(readDefault(after),after);assert.notEqual(prior,after);
+ assert.equal(schemaChanged(before,next),after==='reviewed');
+ assert.equal(r.full.some(x=>x.rule==='storage'),after==='reviewed');
+ assert(r.tests.some(t=>t.file===test));console.log(JSON.stringify({prior,after,selectedTest:true,storageChange:r.storage,fullReasons:r.full.map(f=>f.rule)}));
+}

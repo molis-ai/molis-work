@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {pathToFileURL} from 'node:url';
+const repo='<AUDIT_TREE>';
+const src=p=>pathToFileURL(join(repo,p)).href;
+const {ActionService}=await import(src('packages/kernel/dist/index.js'));
+const {ObservationLayer,retentionActions,observationKeys}=await import(src('horizontal/observation/dist/index.js'));
+const {observationActions}=await import(src('packages/contracts/dist/services/observation.js'));
+const {LOCAL_PERSON_ACTOR_ID}=await import(src('packages/contracts/dist/platform/actions.js'));
+const ui=await import(src('packages/plugin-sdk/dist/ui.js'));
+const {shippedPagePack}=await import(src('tests/fixtures/page-text-packs.ts'));
+const restore=ui.installTextForTest({locale:'zh',packs:[shippedPagePack('workbench','zh')]});
+globalThis.t=ui.t;
+const {renderSpaceTab}=await import(src('apps/workbench/src/browser/work-records/views.ts'));
+const home=await mkdtemp(join(tmpdir(),'mwa-reminder-'));
+await import(src('tests/fixtures/observation-block.ts'));
+const secret=new Map();
+const layer=new ObservationLayer({home, env:{platformVersion:'0.29.0', now:()=>new Date('2026-11-14T12:00:00Z'),projectClass:()=> 'user',readableProjects:async()=>['one']},keys:has=>observationKeys({get:k=>secret.get(k)??null,createIfAbsent:(k,v)=>{if(secret.has(k))return false;secret.set(k,v);return true;}},has)});
+try {
+ const {definitions,handlers}=layer.actions(()=>{}), service=new ActionService();
+ service.registerProvider({provider:{provider_id:'system.observation',title:'工作记录',kind:'system'},definitions,handlers});
+ const caller={actor_id:LOCAL_PERSON_ACTOR_ID,project_id:'one',audience:'user',principal:{kind:'human',entry:'workbench'},permissions:[]};
+ const call=(def,input)=>service.invoke(caller,def,input);
+ const key='observation.space_reminder';
+ for(const bytes of [0,1000,125000000,2000000000]) {
+  const before=(await call(retentionActions.read,{keys:[key]})).values[0];
+  await call(retentionActions.write,{key,layer:'personal',change:{set:{bytes}},expected_revision:before.revision,request_id:crypto.randomUUID()});
+  const settings=await call(observationActions.settingsGet,{}),space=await call(observationActions.spaceGet,{});
+  assert.equal(settings.space_reminder_bytes,bytes);
+  const html=renderSpaceTab({settings,space,editingRem:false,busy:false},[]);
+  const displayedGb=Number(/data-wr-rem-input value="([\d.]+)"/.exec(html)?.[1]);
+  const banner=/<div class="mw-alert[^>]*><strong>([^<]*)<\/strong>/.exec(html)?.[1]??null;
+  const meter=/<meter [^>]* max="([\d.]+)"/.exec(html)?.[1]??null;
+  console.log(JSON.stringify({ownerBytes:bytes,status:space.reminder_status,displayedGb,meterMax:meter,banner}));
+  assert.equal(displayedGb,bytes<500000000?0.5:2); assert.equal(Number(meter),bytes);
+  if(bytes===0){assert.equal(space.reminder_status,'exceeded');assert.match(banner,/0\.5 GB/);}
+ }
+} finally {layer.close();restore();await rm(home,{recursive:true,force:true});}

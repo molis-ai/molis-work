@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+theme.ts [
+  'Could not resolve "../../../packages/design-system/src/visual-foundation"',
+  'Could not resolve "../../../packages/design-system/src/typeface"',
+  'Could not resolve "../../../packages/design-system/src/icons"'
+]
+app.ts [
+  'Could not resolve "../../../packages/design-system/src/icons"',
+  'Could not resolve "../../../packages/design-system/src/primitives/index"',
+  'Could not resolve "../../../packages/design-system/src/icons.ts"',
+  'Could not resolve "../../../packages/design-system/src/primitives/index.ts"'
+]

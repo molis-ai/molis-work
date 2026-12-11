@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {streamErrorFrame} from '<AUDIT_TREE>/horizontal/agent-host/node_modules/@prologue/sdk/dist/model/plugin/wire-shared.js';
+import {emptyPrologueStreamState,applyRunEvent} from '<AUDIT_TREE>/horizontal/agent-host/dist/adapters/prologue-stream.js';
+import {summaryCache} from '<AUDIT_TREE>/plugins/native/coding/src/session-window.ts';
+const hash=createHash('sha256').update(readFileSync('<AUDIT_TREE>/horizontal/agent-host/node_modules/@prologue/sdk/dist/model/plugin/wire-shared.js')).digest('hex');
+console.log('wire-shared sha256',hash);
+for(const name of ['authentication_error','context_length_exceeded','rate_limit_error']){
+ const body={type:'error',error:{type:name}},e=streamErrorFrame(body,JSON.stringify(body));
+ const state=emptyPrologueStreamState();applyRunEvent(state,{type:'failed',error:e} as any,null);
+ console.log(JSON.stringify({frame:name,code:e.code,safeMessage:e.safeMessage,status:e.status,providerReason:e.providerReason,retryable:e.retryable,category:state.stop_category}));
+ assert.equal(state.stop_category,'model-error');
+}
+const state=emptyPrologueStreamState(),ref={run_id:'old',session_id:'s'};
+applyRunEvent(state,{type:'completed'},null);
+const read=async()=>({ref,turns:[],round:{request:'work',origin_task:'work'},frozen:{model_id:'m',role_id:'r',text_materials:[]},activity:[],phase:state.phase,usage:state.usage});
+const cache=summaryCache(),first=(await cache.read('s',[ref],read as any))[0]!;
+const receipt={input:{tokens:12,source:'reported'},output:{tokens:9,source:'reported'},cacheRead:{source:'unknown'},cacheWrite:{source:'unknown'},cost:{source:'unknown'}};
+assert.equal(applyRunEvent(state,{type:'usage-recorded',callId:'late',receipt} as any,null),true);
+const second=(await cache.read('s',[ref],read as any))[0]!;
+console.log(JSON.stringify({cachedBefore:first.usage.tokens,cachedAfter:second.usage.tokens,hostAfter:state.usage.tokens}));
+assert.equal(second.usage.tokens.output,0);assert.equal(state.usage.tokens.output,9);

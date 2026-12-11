@@ -1,0 +1,16 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ 决定 91: a file's name is stored whole, however long, and its copy on disk still fits the filesystem (3.564833ms)
+✔ 决定 91: a typed title becomes the item's name as typed, slashes included; only the disk copy is renamed (1.403791ms)
+✔ 决定 91: a folder keeps its whole name, its children stay readable, and a name is still never a path (C-03) (2.250542ms)
+✔ a failed model response retains its reason and receipt without a fake deliverable (9.688167ms)
+✔ 决定 91: a saved action keeps every action, its whole name and its whole instruction (0.789584ms)
+✔ a saved shortcut action runs on the copy and writes 原名-动作.md (9.693208ms)
+✔ a folder comes in whole: children stay in place and a recipe gets the tree (5.551042ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2736.311

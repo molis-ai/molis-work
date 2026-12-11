@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+ja 请求 [ 'entry', 'plugin' ] 先返回 B 看到插件来源 B；A 晚返后，激活按钮 data-wr-filter="plugin" 结果来自工作台来源 A；B 的条目消失。

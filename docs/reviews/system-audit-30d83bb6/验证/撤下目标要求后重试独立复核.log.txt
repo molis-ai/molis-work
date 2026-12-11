@@ -1,0 +1,13 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"baseline":4,"newerFact":5,"returned":false,"readImmediately":true,"readAfterReopen":true,"savedReceiptAfterReopen":false,"sameEvent":true,"exactNote":true,"exactSummary":true,"currentBasisControl":false}
+{"original":["r1","r2"],"afterPersonWithdrew":["r1"],"afterOriginalCreateReplay":[["r1",2,"A revised rail itinerary"],["r2",3,"An overnight hotel"]],"afterReopen":["r1","r2"],"sameGoal":true}
+✔ Progress based on an old fact already reads stale at commit; ordinary notes remain intact after reopen (22.773166ms)
+✔ replaying the original creation before first delivery restores a requirement the person withdrew (33.651833ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 59.60825

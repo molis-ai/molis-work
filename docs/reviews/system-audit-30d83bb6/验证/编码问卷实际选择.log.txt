@@ -1,0 +1,11 @@
+{"at":"2026-12-10T21:42:47.342Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"907d8da0-1ab6-4f92-b27f-010f50041ffc","fields":{"owner":"workbench","key":"[omitted]"}}
+{"chosen":["登录","写说明"],"originalWholeMessageMatches":[true,true],"result":"{\"kind\":\"questionnaire\",\"picked\":[{\"question\":0,\"labels\":[\"登录\"]},{\"question\":1,\"labels\":[\"写说明\"]}],\"answered\":\"a-9nyr7\"}"}
+✔ ordinary Coding asks two choices and records only the selected answers in the result (1932.983833ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3535.565166

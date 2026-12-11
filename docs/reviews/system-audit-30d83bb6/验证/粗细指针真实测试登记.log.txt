@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"actualRegistrations":["touch windows: the shell's controls are 44px and the Assistant line stays inside its pill · light","touch windows: the shell's controls are 44px and the Assistant line stays inside its pill · dark"]}

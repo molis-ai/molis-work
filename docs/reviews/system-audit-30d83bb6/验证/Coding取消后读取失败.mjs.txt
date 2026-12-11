@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {codingWakeLoop} from './plugins/native/coding/dist/wake-loop.js';
+import {agentHostCapabilities as agent} from '@molis-ai/molis-work-contracts/services/agent-host';
+import {agentCollaborationActions as collaboration} from '@molis-ai/molis-work-contracts/services/agent-collaboration';
+const view={session_id:'s',wait:{wait_id:'task',state:'waiting',by:'app',conditions:[]}};
+const record={runtime_id:'rt',runtime_session_id:'s',session_id:'s'};
+for(const scenario of ['normal','read-back-fails','read-back-works']){
+  const storage=new Map();let exists=true,controlCalls=0;
+  const actions={invoke:async(key)=>{
+    if(key===agent.releaseProjectRound){if(scenario!=='normal')throw Error('service temporarily unavailable');exists=false;return;}
+    if(key===collaboration.read){if(scenario==='read-back-fails')throw Error('service temporarily unavailable');return {sessions:exists?[view]:[]};}
+    if(key===collaboration.control){controlCalls++;exists=false;return {};}
+    throw Error('unexpected port');
+  }};
+  const owner=codingWakeLoop({context:{services:{storage,actions}},busy:new Set()});
+  owner.keepQueued('task',{task:'保留这项排队任务'});
+  const fence=Object.assign(async()=>{}, {assert_current(){}});
+  const result=await owner.cancel(record,view,fence);
+  assert.equal(result,undefined);assert.equal(storage.has('queued:task'),false);
+  assert.equal(exists,scenario==='read-back-fails');
+  assert.equal(controlCalls,scenario==='read-back-works'?1:0);
+  console.log(JSON.stringify({scenario,remoteWaitStillExists:exists,queuedTextKept:storage.has('queued:task'),controlCalls}));
+}

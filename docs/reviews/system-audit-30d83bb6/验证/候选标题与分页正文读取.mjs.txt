@@ -1,0 +1,29 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+const local = path => import(pathToFileURL(resolve(path)));
+const {referenceOwners,person}=await local('tests/fixtures/reference-owners.ts');
+const {readReferences,findReferenceCandidates}=await local('horizontal/search/dist/index.js');
+const {questionAnswer}=await local('packages/plugin-sdk/dist/index.js');
+const {ownedReferences,answerProblems}=await local('horizontal/agent-host/dist/adapters/prologue-questions.js');
+test('选择器读现有分页主人，逐项记录 read 次数；选择的长标题能否再交给 Agent',async t=>{
+ const f=await referenceOwners(t);const a=f.access(person('a'));
+ const sizes=[],current={};
+ const client={discover:a.client.discover.bind(a.client),invoke:async(...args)=>{
+   const result=await a.client.invoke(...args); if(args[1].capability_id==='pages.subject.read') sizes.push(result.content.length); return result;
+ }};
+ const access={...a,client};
+ for(const n of [5,32001,96001]){
+   const title='试用'+'書'.repeat(198)+'終';f.pages.set('p1',{...f.pages.get('p1'),title,body:'a'.repeat(n),version:n});
+   sizes.length=0;
+   const found=await findReferenceCandidates(f.search,access,{kinds:['page'],query:'试用'});assert.equal(found.candidates.length,1);const row=found.candidates[0];assert.equal(row.label,title);
+   const candidateReads=[...sizes];sizes.length=0;
+   const q={index:0,type:'reference',prompt:'Choose',refKinds:['page'],options:[]};
+   const submitted=questionAnswer({r0:[{value:'page p1',label:row.label}]});
+   const owned=await ownedReferences(async(_owner,picked,kinds)=>readReferences(access,picked,kinds),{project_id:'a',actor_id:'web-user'},[q],submitted.answers);
+   const reasons=answerProblems([q],owned.answers).map(p=>p.reason);
+   console.log(JSON.stringify({n,candidateReads,submitReads:sizes,ownerTitle:owned.answers[0].value[0].label.length,returnedFields:Object.keys(row),reasons}));
+   assert.deepEqual(candidateReads,sizes);assert.equal(candidateReads.length,Math.ceil(n/32000));assert.equal(sizes.reduce((x,y)=>x+y,0),n);assert.deepEqual(reasons,['wrong-shape']);
+ }
+});

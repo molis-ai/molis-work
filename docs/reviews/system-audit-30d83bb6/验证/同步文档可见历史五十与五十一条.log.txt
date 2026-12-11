@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"at50":{"visible":1},"at51":{"allListed":50,"visible":0,"earlierAfterReopen":"first text"}}

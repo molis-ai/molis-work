@@ -1,0 +1,15 @@
+import {EventEmitter} from 'node:events';
+import assert from 'node:assert/strict';
+import {ServerEvents} from '<AUDIT_TREE>/modules/local-collab/dist/events.js';
+class Response extends EventEmitter {chunks=[]; writableEnded=false; destroyed=false; writeHead(status){this.status=status;} write(chunk){this.chunks.push(chunk);return true;} end(){this.writableEnded=true;} }
+for(const failRead of [false,true]){
+  let checks=0,reads=0;
+  const events=new ServerEvents({prepare(){return {all(){reads++;if(failRead)throw Error('test read temporarily unavailable');return [];}};}});
+  const response=new Response();
+  try {
+    events.open(response,'project','test',0,()=>{checks++;},'synthetic-member');
+    const observed={failRead,checks,reads,http:response.status,revoked:response.chunks.some(line=>line.startsWith('event: revoked')),closed:response.writableEnded};
+    console.log(JSON.stringify(observed));
+    assert.deepEqual(observed,{failRead,checks:2,reads:1,http:200,revoked:failRead,closed:failRead});
+  } finally {events.close();}
+}

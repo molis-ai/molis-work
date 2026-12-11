@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"canWrite":true,"afterClick":"dark","publicValue":"dark","afterSwitch":"dark"}
+{"canWrite":false,"afterClick":"dark","publicValue":"system","afterSwitch":"system"}
+{"specifier":"@molis-ai/molis-work-design-system/floating","code":"ERR_PACKAGE_PATH_NOT_EXPORTED"}
+{"specifier":"@molis-ai/molis-work-plugin-sdk/browser","placeFloating":"function"}

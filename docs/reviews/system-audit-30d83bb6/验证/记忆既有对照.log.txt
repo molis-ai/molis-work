@@ -1,0 +1,14 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ MEM-15 explicit renewal preserves active identity, facts and raw state across restart (121.69375ms)
+✔ MEM-15 explicit renewal preserves disabled identity, facts and raw state across restart (86.437334ms)
+✔ QEA-51 · expired candidates release duplicate and per-work limits without requiring an earlier read or upkeep (111.118709ms)
+✔ MEM-05 recall is scoped, filtered and bounded, honours each consumer's switch, and records where each memory was used (159.335875ms)
+✔ the gate judges the text against the messages the Host saved when it gives them, and the model's quote is only a pointer: a ban cut off, a ban or an exception after the words, a project's name put in are never dropped, because what is kept is the message whole or nothing (376.802792ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6000.793375

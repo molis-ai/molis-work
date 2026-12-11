@@ -1,0 +1,34 @@
+{"edit":false,"status":"","before":"saved provider name","afterRemoving":null,"afterUndo":"saved provider name","expected":"saved provider name"}
+✔ undo exactly the removed provider in the settings component; unsaved edit false (2072.889959ms)
+{"edit":true,"status":"workbench.settings-models.unsaved-changes","before":"saved provider name","afterRemoving":null,"afterUndo":"draft provider name","expected":"saved provider name"}
+✖ undo exactly the removed provider in the settings component; unsaved edit true (1648.098416ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5388.108833
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-undo-component.mjs:9:35
+✖ undo exactly the removed provider in the settings component; unsaved edit true (1648.098416ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'draft provider name'
+  - 'saved provider name'
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-undo-component.mjs:64:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'draft provider name',
+    expected: 'saved provider name',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,24 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"label":"single","declared":[["workshop.review",3]],"state":"running","error":null,"diagnostic":null,"projections":[[["workshop.review",3]]]}
+{"label":"single","declared":[["workshop.review",7]],"state":"running","error":null,"diagnostic":null,"projections":[[["workshop.review",7]]]}
+{"label":"distinct ids","declared":[["workshop.review",3],["workshop.delivery",7]],"state":"running","error":null,"diagnostic":null,"projections":[[["workshop.review",3]],[["workshop.delivery",7]]]}
+{"label":"same id without synthesized actions","declared":[["workshop.review",3],["workshop.review",7]],"state":"running","error":null,"diagnostic":null,"projections":[]}
+{"label":"same id both configurable","declared":[["workshop.review",3],["workshop.review",7]],"state":"crashed","error":"plugin.contribution_unredeemed","diagnostic":{"code":"actions.definition_invalid","message":"能力重复：scenes.targets:workshop.review；能力重复：scenes.enable:workshop.review；能力重复：scenes.disable:workshop.review"},"projections":[]}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: 同一 owner 的两个可配置场景版本应能启动
+
+false !== true
+
+    at <anonymous> (<TMPDIR>/mwa-rootcasesfinish-sceneversions.mjs:58:10) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

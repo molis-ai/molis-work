@@ -1,0 +1,4 @@
+{"file": ".github/workflows/ci.yml", "jobs": ["queue-check", "build", "checks", "native-checks", "account-login", "verify", "test-selection", "security-invariants", "security-invariants-macos", "product-subset", "nightly-security-report"], "dispatch_options": []}
+{"file": ".github/workflows/full-suite.yml", "jobs": ["build", "shard", "sync-worker", "result", "nightly-report"], "dispatch_options": ["only_files"]}
+{"file": ".github/workflows/release-macos.yml", "jobs": ["build", "release"], "dispatch_options": []}
+{"file": ".github/workflows/roadmap-board-sync.yml", "jobs": ["build", "publish"], "dispatch_options": []}

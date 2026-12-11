@@ -1,0 +1,66 @@
+"""Compact all four snapshots' INSERT operands by value and offer original SQL line locations."""
+import collections,json,re,runpy,sqlite3
+from pathlib import Path
+history=runpy.run_path('<TMPDIR>/mwa-rootcasesfinish-history-read.py')
+bytable=collections.defaultdict(dict)
+def packed(x):return json.dumps(x,ensure_ascii=False,separators=(',',':'))
+db=sqlite3.connect(':memory:')
+def unpack(v):
+    if isinstance(v,str) and v[:1] in ('[','{'):
+        try:return {'!json':json.loads(v)}
+        except ValueError:return v
+    return v
+for sql,locations in history['dml'].items():
+    if not sql.startswith('INSERT'):continue
+    m=re.fullmatch(r'INSERT INTO (\w+) VALUES\((.*)\);',sql,re.S)
+    assert m
+    name,vals=m.groups()
+    fields=[unpack(x) for x in db.execute('SELECT '+vals).fetchone()]
+    bytable[name].setdefault(packed(fields),[]).extend(locations)
+bytable=dict(bytable)
+def roots():
+ for tab,rows in bytable.items():
+    for vals,locs in rows.items():
+        yield tab,locs,json.loads(vals)
+def traverse(v):
+ yield v
+ if isinstance(v,dict):
+    for x in v.values():yield from traverse(x)
+ if isinstance(v,list):
+    for x in v:yield from traverse(x)
+counts=collections.Counter(packed(x) for _,_,r in roots() for x in traverse(r))
+defs={}; records=[];schemas={}
+def tidy(v,inline=False):
+ sig=packed(v)
+ if counts[sig]>1 and len(sig)>9 and not inline:
+    if sig not in defs:
+        view=tidy(v,True)
+        defs[sig]=len(records)
+        records.append(view)
+    return '#'+str(defs[sig])
+ if isinstance(v,dict):
+    fields=tuple(v)
+    if fields not in schemas:schemas[fields]=len(schemas)
+    return ['@'+str(schemas[fields]),*(tidy(x) for x in v.values())]
+ if isinstance(v,list):return ['=',*(tidy(x) for x in v)]
+ return v
+tablelines=[]
+for tab,l,v in roots():
+    c=tidy(v)
+    tablelines.append((tab,' '.join(l)+' '+packed(c),v,c))
+schema=list(schemas)
+def expand(v):
+ if isinstance(v,list):
+    if v[0]=='=':return [expand(x) for x in v[1:]]
+    return dict(zip(schema[int(v[0][1:])],map(expand,v[1:])))
+ if isinstance(v,str) and v.startswith('#') and v[1:].isdigit():return expand(records[int(v[1:])])
+ return v
+assert all(expand(c)==v for _,_,v,c in tablelines)
+out=['@'+str(i)+' '+packed(names) for i,names in enumerate(schema)]+['#'+str(i)+' '+packed(v) for i,v in enumerate(records)]
+prev=None
+for tab,line,v,c in tablelines:
+    if prev!=tab:
+        out.append('TABLE '+tab);prev=tab
+    out.append(line)
+Path('<TMPDIR>/mwa-rootcasesfinish-history-compact.txt').write_text('\n'.join(out)+'\n')
+print('schemas',len(schema),'values',len(records),'rows',len(tablelines),'txt',len(out),len('\n'.join(out)), 'maxrow',max(map(len,out)))

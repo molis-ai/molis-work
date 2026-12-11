@@ -1,0 +1,126 @@
+编号	Git 路径	blob	格式	像素	字体目录与命名	包含同文件名的跟踪文本位置（含同名及历史提及，非全部为装载）
+1	docs/qa/bug-revalidation/2026-08-30/gb01-current-runtime-incomplete.jpeg	16432634d36e5f6692bb14850577ede3600b3236	JPEG	1180x760		docs/archive/bug-cards/cards-01-10.md:27 | docs/archive/bug-cards/cards-01-10.md:314 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:180
+2	docs/qa/bug-revalidation/2026-08-30/gb02-completion-blocked.jpeg	7d003d4d6d483ab5b16692b713d88ba52f3f7068	JPEG	1539x768		docs/archive/bug-cards/cards-01-10.md:83 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:181
+3	docs/qa/bug-revalidation/2026-08-30/gb02-completion-pending.jpeg	0282e8a37cf582ff1d221d190b92b13c4c7a9a70	JPEG	1539x768		docs/archive/bug-cards/cards-01-10.md:83 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:182
+4	docs/qa/bug-revalidation/2026-08-30/gb03-absolute-evidence-verified.jpeg	a4a16bd1a117cabab62f87c35b5a6f20c7dc58fe	JPEG	1539x768		docs/archive/bug-cards/cards-01-10.md:139 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:183
+5	docs/qa/bug-revalidation/2026-08-30/gb04-installed-app-opens.jpeg	5fbe5004b8a10e19f68a7bc1763d454027a5d057	JPEG	1180x760		docs/archive/bug-cards/cards-01-10.md:195 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:184
+6	docs/qa/bug-revalidation/2026-08-30/gb05-final-installed-unique-ids.png	7740db4a321d6609be962b41ba2777392dd56bcf	JPEG	1180x760		docs/archive/bug-cards/cards-01-10.md:249 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:185
+7	docs/qa/bug-revalidation/2026-08-30/gb05-installed-full-ids-fail.jpeg	f9b5958c35fac913ed64681777ceeaf5c0cecf17	JPEG	1180x760		docs/archive/bug-cards/cards-01-10.md:251 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:186
+8	docs/qa/bug-revalidation/2026-08-30/gb05-source-short-ids-pass.jpeg	665d3dfb4531349829b368c6b31a379c17a258b5	JPEG	1539x768		docs/archive/bug-cards/cards-01-10.md:251 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:187
+9	docs/qa/bug-revalidation/2026-08-30/gb08-expired-lifecycle-normalized.jpeg	29cf9f402d1529de936d12f1bcbf10997c89832f	JPEG	1539x768		docs/archive/bug-cards/cards-01-10.md:468 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:188
+10	docs/qa/bug-revalidation/2026-08-30/gb09-repo-locator-verified.jpeg	74a1858fad9bbf9da8accb52a64d8c9fec2bdd29	JPEG	1539x768		docs/archive/bug-cards/cards-01-10.md:522 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:189
+11	docs/qa/bug-revalidation/2026-08-30/gb10-repair-completed.jpeg	79f9c2591923bd25fc8e087e8a70d08a1d004ac6	JPEG	1325x768		docs/archive/bug-cards/cards-01-10.md:576 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:190
+12	docs/qa/bug-revalidation/2026-08-30/gb10-repair-preview.jpeg	2fc0ca3568ab8218b5eaba0a70d3cde40eb58170	JPEG	1325x768		docs/archive/bug-cards/cards-01-10.md:576 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:191
+13	docs/qa/bug-revalidation/2026-08-30/gb11-after-renew.jpeg	7e6a6c1ee69a79e389a98642d84d209845ab5b2f	JPEG	1325x768		docs/archive/bug-cards/cards-11-20.md:70 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:192
+14	docs/qa/bug-revalidation/2026-08-30/gb11-before-renew.jpeg	4c6feedf6023a6fccb06eb4e8bc34db6fdb1dd17	JPEG	1325x768		docs/archive/bug-cards/cards-11-20.md:70 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:193
+15	docs/qa/bug-revalidation/2026-08-30/gb11-renew-event.jpeg	595c941d2846283e76e2b390fdc07a4cf8ced35a	JPEG	1325x768		docs/archive/bug-cards/cards-11-20.md:70 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:194
+16	docs/qa/bug-revalidation/2026-08-30/gb12-runtime-review-role.jpeg	31e8426b14fbebdb435e6b3e5d124d8b3f3fe3dd	JPEG	1325x768		docs/archive/bug-cards/cards-11-20.md:129 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:195
+17	docs/qa/bug-revalidation/2026-08-30/gb12-waiting-for-human.jpeg	7f67b94154d7511bac609deefa9709bdaf71149a	JPEG	1325x768		docs/archive/bug-cards/cards-11-20.md:129 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:196
+18	docs/qa/bug-revalidation/2026-08-30/gb13-cgs-opportunity-no-provenance.jpeg	f87990113624fd667a4defff8d71f7d8654573dc	JPEG	1325x768		docs/archive/bug-cards/cards-11-20.md:183 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:197
+19	docs/qa/bug-revalidation/2026-08-30/gb15-child-local-satisfaction.jpeg	151edcbe81992115414fa3f1a89ac41414ec7cc5	JPEG	1223x768		docs/archive/bug-cards/cards-11-20.md:300 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:198
+20	docs/qa/bug-revalidation/2026-08-30/gb15-parent-coverage-gap.jpeg	b855503c4a757ed1b7ec56498c545beec1cfa9ae	JPEG	1223x768		docs/archive/bug-cards/cards-11-20.md:300 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:199
+21	docs/qa/bug-revalidation/2026-08-30/gb16-installed-runtime-needs-repair.jpeg	4817e5c0519b4172064804a333b33cdcab8ef7fa	JPEG	1180x760		docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:200
+22	docs/qa/bug-revalidation/2026-08-30/gb18-preflight-blocked.jpeg	d0999e6a49d287d6b38b3929bc64bd7b52f39683	JPEG	1223x768		docs/archive/bug-cards/cards-11-20.md:464 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:201
+23	docs/qa/bug-revalidation/2026-08-30/gb18-preflight-summary.jpeg	ef3296cca9b1d500e40eaf793bf600b9e218d300	JPEG	1223x768		docs/archive/bug-cards/cards-11-20.md:464 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:202
+24	docs/qa/bug-revalidation/2026-08-30/gb19-managed-restart.jpeg	4817e5c0519b4172064804a333b33cdcab8ef7fa	JPEG	1180x760		docs/archive/bug-cards/cards-11-20.md:518 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:203
+25	docs/qa/bug-revalidation/2026-08-30/gb21-large-evidence-unverified.jpeg	7cb813be89f481fb27235e7cdfe49cae54a497cd	JPEG	1223x768		docs/archive/bug-cards/cards-21-30.md:69 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:204
+26	docs/qa/bug-revalidation/2026-08-30/gb22-legacy-rewire-applied.jpeg	029035d604eb3a444c8e576eb60c13c52f96ac65	JPEG	1539x768		docs/archive/bug-cards/cards-21-30.md:127 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:205
+27	docs/qa/bug-revalidation/2026-08-30/gb22-legacy-rewire-pending.jpeg	029035d604eb3a444c8e576eb60c13c52f96ac65	JPEG	1539x768		docs/archive/bug-cards/cards-21-30.md:127 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:206
+28	docs/qa/bug-revalidation/2026-08-30/gb24-after-one-confirm.png	ba58c41f0e76d0aef2767fe77c22204fe1305f1f	JPEG	1328x768		docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:207
+29	docs/qa/bug-revalidation/2026-08-30/gb24-deep-link-prefilled.png	e7f70bfad67ec4db1996201e1ffa0125d14b7a3a	JPEG	1328x768		docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:208
+30	docs/qa/bug-revalidation/2026-08-30/gb25-historical-blocker.png	178cde0ccd671444e1331c542dacc1f8fbde31de	JPEG	1328x768		docs/archive/bug-cards/cards-21-30.md:295 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:209
+31	docs/qa/bug-revalidation/2026-08-30/gb27-rework-execution-pending.png	63eac8c50b823a1b20d127232ba8ccc74ba2effc	JPEG	1328x768		docs/archive/bug-cards/cards-21-30.md:407 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:210
+32	docs/qa/bug-revalidation/2026-08-30/gb31-replaced-goal-retired.png	76632df2d44a084d8ba630b2094442867e153405	JPEG	1328x768		docs/archive/bug-cards/cards-31-40.md:69 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:211
+33	docs/qa/bug-revalidation/2026-08-30/gb31-replacement-relation.png	7bcbf54dca559077cfab0c1fe579789c4ff808af	JPEG	1328x768		docs/archive/bug-cards/cards-31-40.md:69 | docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:212
+34	docs/qa/bug-revalidation/2026-08-30/gb43-source-desktop-shell-wide.jpeg	9676b58f057b72e8d435accb720cfd13dbc5433c	JPEG	1329x768		docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:213
+35	docs/qa/bug-revalidation/2026-08-30/gb43-source-web-default.jpeg	1e92883c58e7862b4e1076cd8191429aac0cd5eb	JPEG	1539x768		docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:214
+36	docs/qa/bug-revalidation/2026-08-30/gb43-source-web-wide.jpeg	de4839912f5f1ae604d92ef27060d079393c9460	JPEG	1329x768		docs/product-operations/archive/research-2026-10-18/2026-10-18-分支盘点.md:215
+37	docs/screenshots/desktop.jpg	a373acc1b69ff400d6582cdedc5bb4a700d7fe5c	JPEG	3274x2336		specs/archive/pages-assistant-surfaces/spec.md:169
+38	docs/screenshots/desktop2.jpg	d436d51052978d196c0d33410875e1f0107a94f8	JPEG	3308x2336		
+39	docs/screenshots/goalboard-decisions-en.png	9810afe52a02df569ce1a245dd840f41666009b6	PNG	1440x900		
+40	docs/screenshots/goalboard-decisions-zh.png	5ff33c1e74215b26b5dc7cc27249c63ebfc7a72b	PNG	1440x900		
+41	docs/screenshots/goalboard-decisions.png	70db05e3620b88d6beb2cb7579e1724610d7eff9	PNG	1440x1000		
+42	docs/screenshots/goalboard-document.png	35901bad6b4473d7c50c7a04ac424a043759f807	PNG	1440x900		
+43	docs/screenshots/goalboard-draft.png	17530896ee1cab80be3932b4ff45013788a8c1be	PNG	1440x900		
+44	docs/screenshots/goalboard-runtime-en.png	329cffa9041a84862d7947deb43cb61222d3d7a1	PNG	1600x900		
+45	docs/screenshots/goalboard-runtime-zh.png	7d2aed7d5c10b04be5ab0e80173995bf755d686c	PNG	1600x900		
+46	docs/screenshots/goalboard-settings.png	ed118e68d58505acaa50bb2902c9f7cce421da40	PNG	1440x1000		
+47	docs/screenshots/goalboard-tree.png	545ea2114d8b61412bd9aaed8cae2edf4b59c8ce	PNG	1440x1000		
+48	docs/screenshots/goalboard-tui-en.png	53e396bef2d6be3a75c60f25df4c594242afb39f	PNG	1440x900		
+49	docs/screenshots/goalboard-tui-zh.png	24485c56da35cd2301499c43926e2860c762ff53	PNG	1440x900		
+50	docs/screenshots/goalboard-web.png	3ba9210f67cddf704255b9a02450dd6356412a0d	PNG	1440x900		
+51	docs/screenshots/pet-boarding.png	a68840596b14099c34f265997b6e1f49192b1883	PNG	1440x900		
+52	docs/screenshots/projects-en.png	e6d5bb0b0f2d8d6b465aa2b16ebb39db9054c6e2	PNG	1440x900		
+53	docs/screenshots/projects-zh.png	be7a22ae40759a1aceca241f83b35cc035d29f31	PNG	1440x900		
+54	docs/screenshots/projects.png	681d30af212d41ea2bd00a3a82ca2493a2118e51	PNG	1440x1000		
+55	docs/screenshots/showcase/codex-companion-privacy.png	a467a2c6d85d0794046be191beb5b20074b3c3a2	PNG	1602x982		specs/archive/readme-current-product/spec.md:13
+56	docs/screenshots/showcase/codex-embedded-en.jpg	48ef880d1f6f7fbbae669744c3fd28710b0076e9	JPEG	1280x720		
+57	docs/screenshots/showcase/codex-embedded-zh.jpg	5261e647aecb141b380f911bbe2e0a769eb9df21	JPEG	1280x720		
+58	docs/screenshots/showcase/codex-internal-focus-en.png	72af6c23198dcbf0480dbf68bfe700fedbb2809d	PNG	1582x994		
+59	docs/screenshots/showcase/codex-internal-focus-main-en.png	a332f49a1ec87d72470455899ee92f9709320d0a	PNG	1583x994		
+60	docs/screenshots/showcase/codex-internal-goals-en.png	468bf8db1e46d593bb4957b615554fd89aa73992	PNG	1583x994		
+61	docs/screenshots/showcase/codex-internal-navigator-focus-en.png	cc08f181fcd72760cbc905e9e1142c29929a8094	PNG	1583x993		
+62	docs/screenshots/showcase/codex-internal-navigator-runtime-en.png	561cb14ff5c0f703b019356394361b8ad40fa308	PNG	1583x994		
+63	docs/screenshots/showcase/codex-internal-runtime-en.png	428f62bd25ab78ab98a153d5965a412ac43874e8	PNG	1583x994		
+64	docs/screenshots/showcase/codex-internal-runtime-picker-en.png	20b9e56d06f3e9e2ea7e0ba2d1826ea0931a1f9c	PNG	1166x1349		
+65	docs/screenshots/showcase/companion-focus-dark.jpg	5a21058b5c154b8398e01286e3aefaf0b59a3857	JPEG	540x940		
+66	docs/screenshots/showcase/companion-goals-dark.jpg	c90d2c27de705e85477ec1af2de2e3b1198654dd	JPEG	540x940		
+67	docs/screenshots/showcase/companion-runtime-dark.jpg	44617187761ce13619d53ec1206db5e2b372a5e4	JPEG	540x940		
+68	docs/screenshots/showcase/decisions-en.jpg	a9b4bd8f303e5e225f0d0dbdd89316db448c9c99	JPEG	1280x720		
+69	docs/screenshots/showcase/decisions-zh.jpg	8ffae3735cba406676470d0a8b1078ae763e298c	JPEG	1280x720		
+70	docs/screenshots/showcase/desktop-focus-en-dark.jpg	4b107fd3e4fe52335d25a78a0ec7f57b50a4b2bb	JPEG	1180x760		README.md:26
+71	docs/screenshots/showcase/desktop-focus-zh-dark.jpg	3f108883be3577173456e43c43f43b1e197f0252	JPEG	1180x760		README.zh.md:26
+72	docs/screenshots/showcase/desktop-runtime-dark.jpg	af6e66b2e72f9ae3bdcdf8cc0a239ef3adf4ca10	JPEG	1180x760		
+73	docs/screenshots/showcase/desktop-runtime-en-dark.png	362bfeb3634fd5f2760abac4271474b75903e46b	JPEG	1180x760		
+74	docs/screenshots/showcase/desktop-runtime-zh-dark.png	78de23cdd3db90ffb976251a0657084f3c7c899f	JPEG	1180x760		
+75	docs/screenshots/showcase/desktop-workstation-dark.jpg	e468d6e7e7f7af9e3f732c59e06c15344f30126a	JPEG	1180x760		
+76	docs/screenshots/showcase/evidence-review-en.jpg	5ddf83744e8aef837605e84903fb4f2a6ed9f15a	JPEG	1280x720		
+77	docs/screenshots/showcase/evidence-review-zh.jpg	bad4510ba3241b9e0e7c271e4aa26d2f3f51c731	JPEG	1280x720		
+78	docs/screenshots/showcase/goal-bound-tui-en.jpg	784090ba6e985efb00c621214e09a650fa681393	JPEG	1280x720		
+79	docs/screenshots/showcase/goal-bound-tui-zh.jpg	be4be483721f3b224c7c91b84d4661e22ec7fda0	JPEG	1280x720		
+80	docs/screenshots/showcase/goal-graph-dark.jpg	d46832a95f6f577c192af703a0792cbaa3172172	JPEG	1180x760		
+81	docs/screenshots/showcase/goal-graph-en.jpg	e36f3fc1851c33379a0f6400bffb31617a71f4ea	JPEG	1280x720		
+82	docs/screenshots/showcase/goal-graph-zh.jpg	393153aecd4b74d35e9192dc30c2500d943c8d83	JPEG	1280x720		
+83	docs/screenshots/showcase/harness-narrow-en-dark.jpg	e305b7c0279b870b409fb68516d2d55577b4a907	JPEG	720x1440		README.md:39
+84	docs/screenshots/showcase/harness-narrow-zh-dark.jpg	ae50045d1c84bdd9bdae31ebd371db62c32242eb	JPEG	720x1440		README.zh.md:39
+85	docs/screenshots/showcase/harness-runtime-en-dark.jpg	15b845b7c1bc372198be00a03d171609b0ae63e8	JPEG	1280x720		README.md:27 | README.md:40
+86	docs/screenshots/showcase/harness-runtime-zh-dark.jpg	16b0e81cd5da80a500ff52f6aed651e917480709	JPEG	1280x720		README.zh.md:27 | README.zh.md:40
+87	docs/screenshots/showcase/planning-composition-en.jpg	eb6303f15943cbce07478ff4d76f427b77af1325	JPEG	1280x720		
+88	docs/screenshots/showcase/planning-composition-zh.jpg	47821045bc65d55aaffcb4fd3ee90abe72b9f0ca	JPEG	1280x720		
+89	docs/screenshots/showcase/planning-logic-en.jpg	f289ca29feafd50ef24d4f0cb73c3e82a4ac9674	JPEG	1280x720		
+90	docs/screenshots/showcase/planning-logic-zh.jpg	0bb8dc76c85b91d4dcfefa5b0d557b8a8e41964c	JPEG	1280x720		
+91	docs/screenshots/showcase/quick-capture-en.jpg	4220088644f14399ba2f0d1ee0f0bc55126aa034	JPEG	1280x720		
+92	docs/screenshots/showcase/quick-capture-zh.jpg	5d08e630bd3311766ace6547856724a03ea7eb8b	JPEG	1280x720		
+93	docs/screenshots/showcase/runtime-settings-en.jpg	fd432c5f88054f6819e3c1c9a1b78e8914b501ac	JPEG	1280x720		
+94	docs/screenshots/showcase/runtime-settings-zh.jpg	d42c4b2d5c76ebb5a9fbeb7ddc15300f25a33dcf	JPEG	1280x720		
+95	docs/screenshots/showcase/web-workspace-en-dark.jpg	d60f7df6cc81373ab056fdc90578197967e56fa8	JPEG	1280x720		README.md:51
+96	docs/screenshots/showcase/web-workspace-en-dark.png	1f0b59a6737694712ef985db23a2503ce74b4dc0	JPEG	1280x720		
+97	docs/screenshots/showcase/web-workspace-light.jpg	f69d7f04971cf1f6cb3018613fe440e6c306850c	JPEG	1280x720		specs/archive/macos-capsule-localization-and-readme-media/spec.md:51
+98	docs/screenshots/showcase/web-workspace-zh-dark.jpg	238c1610d725f1403590dce4e3875971dcf30646	JPEG	1280x720		README.zh.md:51
+99	docs/screenshots/soft-workbench/feed-en.jpg	b260f9319b063b564fe0881023867e9899f95d7b	JPEG	1440x1000		README.md:64
+100	docs/screenshots/soft-workbench/feed-zh.jpg	7fcf94ccc28dcde3acc660d44ad5146ca5d4ee51	JPEG	1440x1000		README.zh.md:64
+101	docs/screenshots/soft-workbench/goals-en.jpg	70ea805a66518f804cfb2516e8257be60285c733	JPEG	1440x1000		README.md:61
+102	docs/screenshots/soft-workbench/goals-zh.jpg	1624e616cfa7f46a459b2b7abcb47bcf9f3d4250	JPEG	1440x1000		README.zh.md:61
+103	docs/screenshots/soft-workbench/home-dark-en.jpg	54a52589adeb94ac5cff0b0a4bda6770497a761e	JPEG	1440x1000		README.md:68
+104	docs/screenshots/soft-workbench/home-dark-zh.jpg	7afef663b25a3ba8c14da4985a11cce198041295	JPEG	1440x1000		README.zh.md:68
+105	docs/screenshots/soft-workbench/home-en.jpg	bc0fd6235b95cc1632255e96e46d943ff38db0c9	JPEG	1440x1000		README.md:60
+106	docs/screenshots/soft-workbench/home-zh.jpg	517395750550ebe36fd89a4425276dac09f5273a	JPEG	1440x1000		README.zh.md:60
+107	docs/screenshots/soft-workbench/onboarding-en.jpg	7f3c296b668373f1503edbbbfec52d2e2185ca0b	JPEG	1440x1000		README.md:65
+108	docs/screenshots/soft-workbench/onboarding-zh.jpg	99dc18b2a5b494291985f82a1e708ccb6ba8440e	JPEG	1440x1000		README.zh.md:65
+109	docs/screenshots/soft-workbench/phone-en.jpg	0f29bf98a2cfb84710a5c6f7056dcb5deea25d74	JPEG	390x844		README.md:69
+110	docs/screenshots/soft-workbench/phone-zh.jpg	0d7602fcf9def4b0e27306e14a10d0a350e44c25	JPEG	390x844		README.zh.md:69
+111	specs/ai-interaction-experience/references/01-options-composer.jpg	c6dcd6e572205f18730fe1574f1f0390aa9f4f85	JPEG	742x209		specs/ai-interaction-experience/spec.md:95
+112	specs/ai-interaction-experience/references/03-conversation.jpg	a14dd8a888a1497bcc18405b880742587aded206	JPEG	702x550		specs/ai-interaction-experience/spec.md:103
+113	specs/ai-interaction-experience/references/04-inline-form.jpg	65a009ccb53f7c225411698da9305c32c76dd450	JPEG	596x400		specs/ai-interaction-experience/spec.md:109
+0	specs/archive/goalboard-onboarding/artifacts/fonts/Manrope-Variable.ttf	23dcf5e05a97f19a3567d40ebb3765580a4325f7	字体		DSIG,GDEF,GPOS,GSUB,HVAR,OS/2,STAT,cmap,fvar,gasp,glyf,gvar,head,hhea,hmtx,loca,maxp,name,post,prep; Manrope ExtraLight | Manrope-ExtraLight | Regular | This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: http://scripts.sil.org/OFL | http://scripts.sil.org/OFL	specs/archive/goalboard-onboarding/artifacts/prototype.html:12 | specs/archive/goalboard-onboarding/artifacts/qa.md:64
+114	specs/bl-product-followups/evidence/coding-dirty-removal-review.png	bbd7ed5b7856af5ec44e80b8f22a4ef15af6b5b8	PNG	1440x1000		specs/bl-product-followups/validation.md:25
+115	specs/bl-product-followups/evidence/coding-worktree-en-dark-390.png	bcfc4bdd599a60ce983027579160f72c379e18dd	PNG	390x1000		specs/bl-product-followups/validation.md:24
+116	specs/bl-product-followups/evidence/goals-citation-name.png	1f86743b7d4fc4fad6e7c85dffd32546eaffc18e	PNG	1440x1000		specs/bl-product-followups/validation.md:22
+117	specs/bl-product-followups/evidence/goals-picker-en-dark-390.png	8428140b60fdfd5527e30c2756d2b44b30f94adc	PNG	390x1000		specs/bl-product-followups/validation.md:23
+118	specs/bl-product-followups/evidence/skills-preview-en-light-1440.png	2cbf59fbda611b91c79212c3e4ed175eb68a9fb4	PNG	1440x1000		specs/bl-product-followups/validation.md:26
+119	specs/workbench-experience-upgrade/img/assistant.jpg	7c435d16204532810bbadce42b187db47791228e	JPEG	1080x675		specs/workbench-experience-upgrade/index.html:282
+120	specs/workbench-experience-upgrade/img/catalog.jpg	adb86f3cc3056086c919a4eb3506ca56a9119a90	JPEG	800x500		specs/workbench-experience-upgrade/index.html:556
+121	specs/workbench-experience-upgrade/img/goal-detail.jpg	77d2a587a602d3c8a343682f389d281d42854e0a	JPEG	800x500		specs/workbench-experience-upgrade/index.html:259
+122	specs/workbench-experience-upgrade/img/goals-list.jpg	b54a9a5a5b59f9d8d3cf770ef99f3df61849062e	JPEG	1080x675		specs/workbench-experience-upgrade/index.html:244
+123	specs/workbench-experience-upgrade/img/home.jpg	681030d2fa2fbcda92123bad71cce76dcf1097c7	JPEG	1080x675		specs/archive/repository-anti-corruption/frontend-flow-walk.md:38 | specs/archive/soft-workbench-rollout/spec.md:87 | specs/archive/soft-workbench-rollout/visual-refinement-checklist.md:5 | specs/workbench-experience-upgrade/index.html:225
+124	specs/workbench-experience-upgrade/img/plugin-picker.jpg	d26dd7d6d5df6406d1575149a0b132c4326a108d	JPEG	1080x675		specs/archive/repository-anti-corruption/frontend-flow-walk.md:42 | specs/workbench-experience-upgrade/index.html:270

@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const { createDirectoryPicker } = await import(pathToFileURL(resolve('apps/local-host/dist/directory-picker.js')));
+const base = await mkdtemp("<TMPDIR>/mwa-rootcasesfinish-folders.");
+const fixtures = ["排期", "排期 ", "排期\n十二月"];
+for (const f of fixtures) await mkdir(join(base,f));
+for (const name of fixtures) for (const slash of [false,true]) {
+  const expected = join(base,name);
+  const picker = createDirectoryPicker(async () => ({stdout: expected + (slash ? "/" : "") + "\n", stderr:"",code:0}));
+  const selected = await picker.pick();
+  const matches = selected.status === "picked" && selected.path === expected;
+  console.log(JSON.stringify({name,slash,status:selected.status,observed:selected.path?.slice(base.length+1), matches}));
+  assert.equal(matches, name === "排期" || (name === "排期 " && slash));
+}

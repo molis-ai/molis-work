@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const local = path => import(pathToFileURL(resolve(path)));
+const {createPrologueNodeAdapter,AgentReviewQueue}=await local('horizontal/agent-host/dist/index.js');
+const {QUESTION_CARD_TYPES,hostReferenceKinds}=await local('apps/local-host/dist/index.js');
+const {sameProjectBoards}=await local('tests/fixtures/board-permission.ts');
+const {testPermissionService}=await local('tests/fixtures/test-permissions.ts');
+const {loopbackModel}=await local('packages/test-kit/dist/index.js');
+const {cogniaModelResponse,cogniaScriptedResponse}=await local('tests/fixtures/cognia-model-response.ts');
+test('一张表问错、改对并由本人答复后，另一张表仍能向模型退回错误', {timeout:30000}, async t=>{
+ const home=await mkdtemp(join(tmpdir(),'mwa-independent-form-'));
+ const invalidA={why:'Select the recording format.', questions:[{type:'text',prompt:'What format?',placeholder:'WAV'}]};
+ const valid={why:'What recording format did you choose?'};
+ const invalidB={why:'Select a project name.', questions:[{type:'text',prompt:'What name?',placeholder:'March'}]};
+ const bodies=[];
+ const endpoint=await loopbackModel(t,async(input,init)=>{
+   const req=JSON.parse(await new Request(input,init).text());bodies.push(req);
+   const q=[invalidA,valid,invalidB][bodies.length-1];
+   if(bodies.length===1){ const ask=req.tools?.find(t=>t.name==='ask-user');console.log(JSON.stringify({advertisedTextLimit:ask?.input_schema?.properties?.questions?.items?.properties?.maxLength??null}));}
+   return q?cogniaScriptedResponse({name:'ask-user',input:q}):cogniaModelResponse('Done.'); });
+ const owner={project_id:'audit',plugin_id:'1f390ec9-90d4-40dc-9d14-6a9f4f341144',install_id:'fixture',actor_id:'person'};
+ const role={role_id:'helper',workspace:'business',execution:'operate',prompts:[],host_tools:['ask-user']};
+ const p=testPermissionService();
+ const adapter=await createPrologueNodeAdapter({permissions:p, boardPermission:sameProjectBoards,app:{appId:'5a7801ff-aa81-4dab-b500-e67ac7548f3e',appVersion:'1.0.0'},storageRoot:join(home,'sdk'),questionTypes:QUESTION_CARD_TYPES,referenceKinds:hostReferenceKinds(),reviewQueue:new AgentReviewQueue({permissions:p}),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=>'fixture-only'});
+ t.after(async()=>{await adapter.close();await rm(home,{recursive:true,force:true});});
+ const session=await adapter.createSession({...owner, workspace:'business',role_id:'helper',title:'Two distinct questions'});
+ const handle=await adapter.start({...owner,session,workspace:'business',role_id:'helper',role,task:'First ask for the recording format, then the project name.'});
+ let answered=0;
+ const deadline=Date.now()+18000;
+ for(;;){
+   const run=await adapter.read(handle.ref);
+   const q=run.awaiting_input.find(q=>q.answerable);
+   if(q&&!answered){console.log(JSON.stringify({pending:q.kind,prompt:q.prompt}));await adapter.control(handle.ref,{kind:'answer',pending_id:q.pending_id,pending_revision:q.pending_revision,text:'WAV'});answered++;}
+   if(['completed','failed','cancelled','stopped'].includes(run.phase)){
+     console.log(JSON.stringify({answered,requests:bodies.length,phase:run.phase,stopReason:run.stop_reason??null,results:run.activity.filter(e=>e.name==='ask-user').map(e=>e.state)}));
+     assert.equal(answered,1);assert.equal(run.phase,'completed');assert.equal(bodies.length,4);break;
+   }
+   assert.ok(Date.now()<deadline,'fixture did not settle');
+   await new Promise(r=>setTimeout(r,10));
+ }
+});

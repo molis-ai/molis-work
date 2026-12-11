@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {startOfToday} from '<AUDIT_TREE>/apps/local-host/dist/assistant/assistant-usage-ledger.js';
+function dateKey(day,zone) {
+ const f=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'});
+ return f.format(day);
+}
+for(const [zone,now] of [['Africa/Cairo','2026-04-24T10:00Z'],['America/Santiago','2026-09-06T15:00Z'],['America/Los_Angeles','2026-03-08T19:00Z']]){
+ const target=new Date(now),key=dateKey(target,zone),cut=new Date(startOfToday(target,zone));
+ let expected;
+ for(let stamp=target.valueOf()-36*3600000;stamp<=target.valueOf();stamp+=60000){
+   const probe=new Date(stamp);if(dateKey(probe,zone)===key){expected=probe;break;}
+ }
+ console.log(JSON.stringify({zone,localDay:key,cut:cut.toISOString(),cutLocalDay:dateKey(cut,zone),firstMinute:expected.toISOString(),extraMinutes:(expected-cut)/60000,icu:process.versions.icu,tz:process.versions.tz}));
+ if(zone==='Africa/Cairo')assert.notEqual(cut.valueOf(),expected.valueOf());else assert.equal(cut.valueOf(),expected.valueOf());
+}

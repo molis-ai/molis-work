@@ -1,0 +1,9 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"fixture":"RolePolicyView:variant-1","scope":"team-management","shownRows":6,"distinctCodes":1,"codesOfThisScope":1,"grantKeys":6}
+{"fixture":"RolePolicyView:variant-2","scope":"subscription-management","shownRows":8,"distinctCodes":1,"codesOfThisScope":0,"grantKeys":8}
+{"fixture":"RolePolicyView:variant-3","scope":"molis-work","shownRows":13,"distinctCodes":1,"codesOfThisScope":0,"grantKeys":13}
+{"fixture":"PlatformRolePolicyView:variant-1","scope":"team-management","shownRows":6,"distinctCodes":1,"codesOfThisScope":1,"grantKeys":6}
+{"fixture":"PlatformRolePolicyView:variant-2","scope":"subscription-management","shownRows":8,"distinctCodes":1,"codesOfThisScope":0,"grantKeys":8}
+{"fixture":"PlatformRolePolicyView:variant-3","scope":"molis-work","shownRows":13,"distinctCodes":1,"codesOfThisScope":0,"grantKeys":13}
+{"fixture":"RolePolicyList:minimal-valid","scopes":["team-management","team-management","team-management"]}
+{"fixture":"PlatformRolePolicyList:minimal-valid","scopes":["team-management","team-management","team-management"]}

@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ IMETA-03 repair replaces a broken current release without changing its current version (120.799083ms)
+✔ F-host-subsystems-w2-02 rolling back launcher mutations preserves 0o755 executable mode (361.400958ms)
+✔ F-host-subsystems-w2-10 OpenCode JSONC connect and remove preserve comments and handle brace/quote tokens inside comments (501.5305ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2252.831917

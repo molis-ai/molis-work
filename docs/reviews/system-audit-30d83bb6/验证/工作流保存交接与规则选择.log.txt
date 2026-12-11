@@ -1,0 +1,10 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"initial":1,"afterTitle":2,"chainSave":"workflows.conflict","reloadedTitle":"新标题","reloadedStations":2}
+{"input":"甲🙂\n\n\n\n乙","output":"甲🙂\n\n乙","received":["甲🙂\n\n乙"]}
+{"size":1,"queries":2,"more":true}
+{"size":8,"queries":9,"more":true}
+{"size":32,"queries":33,"more":true}
+{"directory":9,"selected":9,"stored":8,"choice":"option_8","result":"stopped"}
+{"directory":9,"selected":9,"stored":8,"choice":"option_7","result":"done"}
+{"stations":12,"result":12}
+{"stations":13,"result":"workflows.invalid"}

@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
+import { setImmediate as settle } from 'node:timers/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const entry = async path => await import(pathToFileURL(resolve(path)).href);
+const {ShellEvents}=await entry('apps/local-host/dist/shell-events.js');
+const {subscribeShellEvents}=await entry('apps/workbench/dist/browser/shell-event-stream.js');
+const {createFeedWriter}=await entry('plugins/native/feed/dist/runtime-writes.js');
+const {FeedRecords}=await entry('plugins/native/feed/dist/store/items/records.js');
+const {fromProjectConnection}=await entry('plugins/native/feed/dist/store/sql.js');
+function workbench(cursor) {
+  const win=new EventTarget(), doc=Object.assign(new EventTarget(),{body:{dataset:{}},querySelector:s=>s.includes('event-cursor')?{content:cursor}:null});
+  const bodies=[];
+  const open=runInNewContext('('+subscribeShellEvents.toString()+')',{window:win,document:doc,AbortController,AbortSignal,TextDecoder,clearTimeout,setTimeout,
+    molisWorkRequest:async(_path,options)=>{const stream=new TransformStream();bodies.push({out:stream.writable.getWriter(),signal:options.signal});return new Response(stream.readable)}});
+  const send=async (index,record)=>{
+    const {id,frame}=record;
+    await bodies[index].out.write(new TextEncoder().encode('id: '+id+'\nevent: '+frame.kind+'\ndata: '+JSON.stringify(frame)+'\n\n'));
+    await settle();
+  };
+  const close=async()=>{await Promise.allSettled(bodies.map(b=>b.out.close()));};
+  return {open,send,bodies,close};
+}
+test('平台外观在渲染与晚订阅之间发生：宿主已发、先注册收到，晚注册未补，后来的同类正常到达',async()=>{
+  const host=new ShellEvents(), wb=workbench(host.cursor), published=[],early=[], late=[];
+  const h=host.subscribe(host.cursor,(frame,_,id)=>published.push({frame,id}));
+  const a=wb.open({frame:f=>early.push(f.kind+':'+(f.topic??'-'))});
+  host.platform('appearance'); await wb.send(0,published.at(-1));
+  const owner={partition_id:'p',plugin_uuid:'ordinary',current:()=>true};
+  host.invalidate(owner,{topics:['self']});await host.settledCursor('p');await wb.send(0,published.at(-1));
+  const reader=wb.open({frame:f=>late.push(f.kind+':'+(f.topic??'-'))},true);
+  const atAttach=[...late];
+  host.platform('appearance');await wb.send(0,published.at(-1));
+  console.log('LATE',JSON.stringify({early,atAttach,after:[...late]}));
+  assert.deepEqual(early,['platform:appearance','invalidate:-','platform:appearance']);
+  assert.deepEqual(atAttach,['invalidate:-']);assert.deepEqual(late,['invalidate:-','platform:appearance']);
+  reader.close();a.close();await wb.close();h();host.close();
+});
+test('隔离的 Feed 新条目在 self 刷条目与来源，其他三个主题原只涉及条目',async()=>{
+  const sqlite=new DatabaseSync(':memory:');
+  sqlite.exec("CREATE TABLE feed_item_events(event_id TEXT PRIMARY KEY,item_id TEXT,type TEXT,payload_json TEXT,at TEXT); CREATE TABLE feed_items(item_id TEXT PRIMARY KEY,source_id TEXT,disposition TEXT); INSERT INTO feed_items VALUES('bulletin','journal','inbox')");
+  const host=new ShellEvents(), owner={partition_id:'p',plugin_uuid:'feed',current:()=>true};
+  const read=host.bindSubjectReader(async frame=>frame.subjects), frames=[], inputs=[];
+  const off=host.subscribe(host.cursor,frame=>frames.push(frame));
+  let change;
+  const sql=fromProjectConnection(sqlite);
+  const adapter={async transaction(before,fn){await before();sqlite.exec('BEGIN');try{const r=fn(sql);sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
+  const writer=createFeedWriter(adapter,{within:(_txn,_actor,body,changes)=>{change=changes;return body();},artifactWriter:()=>undefined},
+    {invalidate:target=>{inputs.push(target);host.invalidate(owner,target);}});
+  const repo=new FeedRecords({...sql,changed:(...args)=>change(...args)},null,{});
+  await writer.commitAs({beforeEffect:async()=>{}},'fixture',()=>repo.appendEvent('p','bulletin','feed_item.created','feed.created','capture',{},'2026-12-10T01:01:51Z'));
+  await host.settledCursor('p');
+  const byTopic=items=>Object.fromEntries(['self','search','home','mainline'].map(topic=>[topic,[...new Set(items.filter(f=>f.topics?.includes(topic)).flatMap(f=>f.subjects.map(s=>s.kind+':'+s.id)))].sort()]));
+  const issued=byTopic(inputs),received=byTopic(frames);
+  console.log('FEED_SCOPE',JSON.stringify({issued,received,committed:sqlite.prepare('SELECT count(*) AS n FROM feed_item_events').get().n}));
+  assert.deepEqual(issued.self,['feed_item:bulletin','source:journal']);assert.deepEqual(issued.home,['feed_item:bulletin']);
+  assert.deepEqual(received.home,['feed_item:bulletin','source:journal']);assert.deepEqual(received.self,issued.self);
+  read();off();host.close();sqlite.close();
+});
+test('退订句柄关闭两次，第二次会移除一个新订阅所在的共享流索引',async()=>{
+  const host=new ShellEvents(), wb=workbench(host.cursor);
+  const old=wb.open({frame(){}});
+  old.close();
+  const a=wb.open({frame(){}});const before=wb.bodies.length;
+  old.close();const b=wb.open({frame(){}});
+  const active=wb.bodies.filter(b=>!b.signal.aborted).length;
+  console.log('STALE_CLOSE',JSON.stringify({beforeSecondClose:before,connections:wb.bodies.length,active}));
+  assert.equal(before,2);assert.equal(active,2);
+  a.close();b.close();await wb.close();host.close();
+});

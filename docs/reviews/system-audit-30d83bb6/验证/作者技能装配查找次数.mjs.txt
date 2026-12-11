@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';import {pathToFileURL} from 'node:url';import {resolve} from 'node:path';
+const imp=f=>import(pathToFileURL(resolve(f)));
+const {packagedMethodBodies}=await imp('apps/local-host/dist/packaged-method-bodies.js');
+const {readCodePackage}=await imp('apps/local-host/dist/code-package.js');
+const {methodBundle,packageMethod}=await imp('tests/fixtures/code-package.ts');
+for(const n of [8,32,64]){
+ const declarations=Array.from({length:n},(_,i)=>packageMethod('skill-'+i,'普通方法 '+i,'说明 '+i));
+ const values=Object.fromEntries(declarations.map((it,i)=>[it.body,'普通正文 '+i]));
+ const real=readCodePackage(methodBundle(undefined,{methods:declarations,bodies:values}).payload);
+ assert.equal(real.agentBodies.length,n);assert.deepEqual(real.agentBodies.map(x=>x.body),Object.values(values));
+ let comparisons=0;
+ const bodies=declarations.map((v,i)=>({get skill_id(){comparisons++;return v.skill_id;},body:values[v.body]}));
+ const out=packagedMethodBodies(declarations,bodies);
+ assert.deepEqual(out.map(x=>[x.entry_id,x.body]),real.agentBodies.map(x=>[x.entry_id,x.body]));
+ assert.equal(comparisons,n*(n+1)/2);console.log('正式代码包方法数',n,'全部正文按原序返回；同一个生产投影读取 skill_id 次数',comparisons)
+}

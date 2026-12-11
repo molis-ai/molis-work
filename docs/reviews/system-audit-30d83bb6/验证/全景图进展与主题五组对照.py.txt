@@ -1,0 +1,36 @@
+import json, sys, tempfile, unittest
+from pathlib import Path
+from collections import Counter
+sys.path.insert(0,str(Path.cwd()/'tooling/roadmap-panorama'))
+from progress import STATUS_FILE, progress_for
+from topics import workstream
+
+class Panorama(unittest.TestCase):
+    def row(self, prs, merged, opened):
+        anchor='batch-31-item-1'
+        batch={'id':'31','items':[{'anchor':anchor,'id':'1','t':'资料验收'}]}
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            status=root/STATUS_FILE
+            status.parent.mkdir()
+            status.write_text(json.dumps({anchor:{'s':'已合入','prs':prs}}))
+            result=progress_for(root,[batch],opened,merged)[anchor]
+            print(json.dumps({'prs':prs,'merged':merged,'openCount':len(opened),'returned':result},ensure_ascii=False),flush=True)
+            return result
+    def test_normal_number(self):
+        self.assertEqual(self.row([15],[15],[])['s'],'已合入')
+    def test_missing_no_open(self):
+        self.assertEqual(self.row([15],[],[])['s'],'待核实')
+    def test_missing_with_open(self):
+        row=self.row([15],[],[dict(number=27,branch='lane/31-1',title='补进展',isDraft=True,login='sample')])
+        self.assertTrue(row['s']=='待核实' or ('#15' in row['note'] and '没有合入' in row['note']))
+    def test_boolean_instead_of_pr(self):
+        with self.assertRaises(ValueError): self.row([True],[1],[])
+    def test_topic_entry_identity(self):
+        votes=Counter({'core':3});batch={'id':'106','items':[{}]}
+        groups=[]
+        for label in ['统一工作分区：分区根','分区根（统一工作分区）']:
+            groups.append(workstream(dict(batch,title=label),votes))
+        print(json.dumps({'sameBatch':106,'topics':groups},ensure_ascii=False),flush=True)
+        self.assertEqual(groups[0],groups[1])
+unittest.main(verbosity=2)

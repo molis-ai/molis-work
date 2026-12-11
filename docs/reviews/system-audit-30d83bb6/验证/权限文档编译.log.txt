@@ -1,0 +1,8 @@
+../../../../../..<TMPDIR>/mwa-ups-readme.mts(5,36): error TS2345: Argument of type '{ caller: PermissionCaller; scope: { kind: "partition"; partitionId: string; }; capability: string; effect: "read" | "local_write" | "exec" | "external_send" | "destructive"; }' is not assignable to parameter of type 'PermissionCheckRequest'.
+  Property 'subject' is missing in type '{ caller: PermissionCaller; scope: { kind: "partition"; partitionId: string; }; capability: string; effect: "read" | "local_write" | "exec" | "external_send" | "destructive"; }' but required in type 'PermissionCheckRequest'.
+../../../../../..<TMPDIR>/mwa-ups-readme.mts(11,15): error TS2339: Property 'allowed' does not exist on type 'PermissionDecision'.
+  Property 'allowed' does not exist on type '{ readonly verdict: "allow"; readonly grantId?: string; readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default" | "manage_permission" | "assistant_on_request"; }'.
+../../../../../..<TMPDIR>/mwa-ups-readme.mts(11,63): error TS2339: Property 'reason' does not exist on type 'PermissionDecision'.
+  Property 'reason' does not exist on type '{ readonly verdict: "allow"; readonly grantId?: string; readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default" | "manage_permission" | "assistant_on_request"; }'.
+../../../../../..<TMPDIR>/mwa-ups-readme.mts(18,3): error TS2322: Type '"lasting"' is not assignable to type '"once" | "permanent"'.
+../../../../../..<TMPDIR>/mwa-ups-readme.mts(23,5): error TS2353: Object literal may only specify known properties, and 'scope' does not exist in type 'PermissionRevocationFilter'.

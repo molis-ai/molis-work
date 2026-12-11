@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import path from 'node:path';
+const {serveHomeRuntime}=await import(pathToFileURL(path.resolve('tests/fixtures/home-runtime.ts')));
+test('先搜索再打开同一个云话题，比较返回消息和服务端历史',async t=>{
+ process.env.MOLIS_WORK_SYNC_LOCAL='1';
+ const runtime=await serveHomeRuntime(t,{}, {cloudImLease:{userId:'reader',authOrigin:'https://auth.invalid',applicationId:'work',signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'isolated-fixture';}}});
+ const p=await runtime.project('讨论缓存审查'), base='/projects/'+p.project_id+'/api/cloud-im';
+ const room={id:'room',projectId:'remote',tenantId:'team',title:'讨论',lastSequence:3},thread={id:'topic',title:'三条消息',sourceMessageId:null,createdAt:1800000000};
+ const messages=['甲','命中词','丙'].map((body,i)=>({id:'m'+(i+1),roomId:'room',sequence:i+1,threadId:'topic',body,clientId:'c'+i,authorUserId:'reader',authorDisplayName:'reader',createdAt:1800000000,quoteId:null,sharedMessageId:null,subjects:[]}));
+ let history=0;
+ const realFetch=globalThis.fetch;
+ t.mock.method(globalThis,'fetch',async (arg,init)=>{
+  if(typeof arg!=='string'||!arg.startsWith('http://127.0.0.1:8788/'))return realFetch(arg,init);
+  const u=new URL(arg);
+  if(u.pathname.endsWith('/shares'))return Response.json({projectId:'remote'});
+  if(u.pathname.endsWith('/ensure'))return Response.json(room);
+  if(u.pathname.endsWith('/bootstrap'))return Response.json({room,threads:[thread],messages:[],reads:[]});
+  if(u.pathname.endsWith('/search'))return Response.json({messages:[messages[1]],nextBeforeSequence:null});
+  if(u.pathname.endsWith('/changes'))return Response.json({messages:[],threads:[],afterSequence:3,lastSequence:3});
+  if(u.pathname.endsWith('/messages')){history++;return Response.json({messages:[...messages].reverse()})}
+  throw Error('unexpected fixture route '+u.pathname);
+ });
+ assert.equal((await runtime.request(base+'/publish',{method:'POST',body:{tenantId:'team'}})).status,200);
+ assert.equal((await runtime.request(base+'/rooms/room/search?q=命中词')).status,200);
+ const r=await runtime.request(base+'/rooms/room/threads/topic/messages?limit=50');assert.equal(r.status,200);const page=await r.json();
+ console.log(JSON.stringify({remoteCount:3,returned:page.messages.map(m=>m.id),has_more:page.has_more,historyRequests:history}));
+ assert.deepEqual(page.messages.map(m=>m.id),messages.map(m=>m.id),'首屏应返回服务端同话题的全部三条');
+});

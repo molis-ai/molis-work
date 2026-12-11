@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {join,resolve,relative} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const load = file=>import(pathToFileURL(resolve(file)).href);
+const {materializeGoalEventHistory} = await load('tests/goal-event-history-fixture.ts');
+const {GoalProjectApplication} = await load('tests/fixtures/goal-application.ts');
+const {LocalProjectDatabase} = await load('apps/local-host/dist/index.js');
+const path=mkdtempSync(join(process.env.MOLIS_WORK_HOME,'case-'));
+try {
+  const {path:file}=materializeGoalEventHistory('approved',path);
+  const main=new LocalProjectDatabase(file);
+  try {
+    const app=new GoalProjectApplication(main);
+    const plugin=app.goalsStore;
+    assert.notEqual(main.db.name,plugin.db.name);
+    const sample=db=>({file:relative(path,db.name),applied:db.prepare('SELECT count(*) n FROM goal_event_applied_decisions').get().n,events:db.prepare('SELECT count(*) n FROM goal_work_events').get().n});
+    const before=[sample(main.db),sample(plugin.db)];
+    const note=app.goalEvents.recordNote({project_id:'goalboard-v1-demo',goal_id:'MIXED-OWNER',actor_id:'test-actor',actor_kind:'user',body:'仅核对历史测试的记录写到哪份库',idempotency_key:'test-normal-note-1'});
+    assert.equal(note.recorded,true);
+    const after=[sample(main.db),sample(plugin.db)];
+    assert.equal(after[0].events,before[0].events); assert.equal(after[1].events,before[1].events+1);
+    console.log(JSON.stringify({before,after}));
+    const actual=app.goalEvents.readState('goalboard-v1-demo','MIXED-OWNER').current_decisions;
+    assert.equal(actual.length,1);
+    assert.ok(plugin.db.prepare('SELECT 1 FROM goal_event_applied_decisions WHERE decision_id=?').get(actual[0].decision_id));
+  } finally {main.close()}
+} finally {rmSync(path,{recursive:true,force:true})}

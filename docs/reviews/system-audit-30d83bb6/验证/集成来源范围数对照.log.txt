@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"size":32,"result":32,"binds":0,"displays":1}
+{"size":33,"result":"plugin.declaration_invalid","binds":0,"displays":2}
+{"size":32,"result":32,"binds":0,"displays":3}
+{"genericFeedDisplay":null,"rss":"rss-http"}

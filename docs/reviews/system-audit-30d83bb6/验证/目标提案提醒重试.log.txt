@@ -1,0 +1,10 @@
+{"first":"open","revision":1,"personDisposition":"dismissed","afterCatchUp":"dismissed","replay":true,"proposalCount":1,"afterReplay":"open","replayedRevision":2,"sameEntry":true}
+✔ an exact replay of a pending proposal raises the person's dismissed reminder over the same proposal (149.60525ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1689.164917

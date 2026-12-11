@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const moduleUrl = pathToFileURL(resolve('apps/local-host/dist/plugin-stop-hook.js')).href;
+registerHooks({
+  load(url, context, nextLoad) {
+    const found = nextLoad(url, context);
+    if (url !== moduleUrl) return found;
+    const source = Buffer.from(found.source).toString('utf8');
+    const literal = 'export const PLUGIN_STOP_HOOK_MS = 2_000;';
+    assert.equal(source.split(literal).length, 2);
+    process.stderr.write('Synthetic four-second cleanup budget applied to the selected module in this process.\n');
+    return { ...found, source: source.replace(literal, 'export const PLUGIN_STOP_HOOK_MS = 4_000;') };
+  }
+});

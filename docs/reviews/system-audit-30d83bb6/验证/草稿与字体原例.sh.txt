@@ -1,0 +1,10 @@
+set -eu
+cd '<AUDIT_TREE>'
+r=$(mktemp -d <TMPDIR>/mwa-design-t0.XXXXXX)
+mkdir -p "$r/home" "$r/molis"
+nodebin='<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin'
+run_test() {
+  env HOME="$r/home" MOLIS_WORK_HOME="$r/molis" PATH="$nodebin:$PATH" "$nodebin/node" scripts/run-tests.mjs "--test-name-pattern=$1" "$2"
+}
+run_test 'Local Host serves each row' tests/ui-resources.test.ts
+run_test 'leaving the page saves the pending local draft before the debounce fires' tests/composer.e2e.test.ts

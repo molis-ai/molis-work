@@ -1,0 +1,16 @@
+from pathlib import Path
+import re
+root=Path('<AUDIT_TREE>')
+source=(root/'tests/schedule-readiness.test.ts').read_text()
+pkgs={'contracts/platform/actions':'packages/contracts/dist/platform/actions.js','contracts/modules/projects':'packages/contracts/dist/modules/projects.js','storage':'packages/storage/dist/index.js','app-desktop':'apps/desktop/dist/index.js','app-local-host':'apps/local-host/dist/index.js','plugin-schedule':'plugins/native/schedule/dist/index.js','plugin-sdk':'packages/plugin-sdk/dist/index.js'}
+def expand(m):
+    name=m[1]
+    if name.startswith('node:'): return m[0]
+    file=(root/'tests'/name).with_suffix('.ts') if name.startswith('./') else root/pkgs[name.removeprefix('@molis-ai/molis-work-')]
+    assert file.is_file(),file
+    return 'from "'+file.as_uri()+'"'
+source=re.sub(r'from "([^"]+)"',expand,source)
+at='    clickHint: async (kind: string, link: boolean) => {'
+assert source.count(at)==1
+source=source.replace(at,at+'\n      console.log(JSON.stringify({kind, clickListeners:hints.get(kind)!.listeners.click?.length ?? 0}));')
+Path('<TMPDIR>/mwa-rootcasesfinish-schedulehint.test.mts').write_text(source)

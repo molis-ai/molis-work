@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {parsePluginManifest} from '<AUDIT_TREE>/packages/plugin-sdk/dist/index.js';
+import {assertActionInput} from '<AUDIT_TREE>/packages/kernel/dist/action-schema.js';
+import {declarationManifest} from '<AUDIT_TREE>/tests/fixtures/declaration-manifest.ts';
+const prop={type:'string'};
+const base=(id:string,over:object)=>({capability_id:id,operation:'command',action:{title:'Notes',description:'Notes',kind:'operation',scope:'project',effect:'local_write',permissions:[],subject_kinds:[],audiences:['user'],input_schema:{type:'object'},...over}});
+for(const optionalFirst of [true,false]){
+ const ref={$ref:'#/definitions/reason'};
+ const maybe={anyOf:[{...ref},{type:'object'}]};
+ const schema={type:'object',properties:{note_id:prop,reason:prop},required:['note_id'],definitions:{reason:{type:'object',properties:{reason:prop},required:['reason']}},allOf:optionalFirst?[maybe,ref]:[ref,maybe]};
+ for(const complete of [false,true]){
+  const input=complete?{note_id:'id',reason:'reason'}:{note_id:'id'};
+  const add=base('notes.add',{output_schema:{type:'object',properties:{id:prop,reason:prop}},undo:{capability_id:'notes.remove',input}});
+  const remove=base('notes.remove',{input_schema:schema});
+  let declared='accepted',invoked='accepted';
+  try{parsePluginManifest(declarationManifest({actions:[add,remove] }));}catch(err){declared=err.code+':'+err.message;}
+  try{assertActionInput(schema,complete?{note_id:'n',reason:'r'}:{note_id:'n'});}catch(err){invoked=err.code;}
+  console.log(JSON.stringify({optionalFirst,complete,declared,undoInput:invoked}));
+  assert.equal(declared==='accepted',optionalFirst||complete);
+  assert.equal(invoked==='accepted',complete);
+ }
+}

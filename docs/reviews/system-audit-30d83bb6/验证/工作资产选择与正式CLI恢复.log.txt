@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (1/6 held, 18 cores, 48 GB), held by rootcases-behavior (pid 88663, <AUDIT_TREE>, since 7:31:57 AM, 0 min); 0 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"n":100,"register":"ok","registeredProjects":1}
+{"n":101,"register":"im.continuity.invalid_scope","registeredProjects":0}
+{"key":"artifacts","n":100,"exit":0,"roundTripRecords":100}
+{"key":"artifacts","n":101,"exit":1,"reason":"{\"at\":\"2026-12-10T23:32:03.999Z\",\"level\":\"error\",\"area\":\"cli\",\"event\":\"entry_failed\",\"error\":{\"name\":\"Error\",\"code\":\"assets.invalid\"}}","destinationCreated":false}
+{"key":"items","n":100,"exit":0,"roundTripRecords":100}
+{"key":"items","n":101,"exit":1,"reason":"{\"at\":\"2026-12-10T23:32:07.070Z\",\"level\":\"error\",\"area\":\"cli\",\"event\":\"entry_failed\",\"error\":{\"name\":\"Error\",\"code\":\"assets.invalid\"}}","destinationCreated":false}

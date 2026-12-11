@@ -1,0 +1,21 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+SESSION_SCOPE {"before":"unbound","after":"bound","same":true,"otherBindings":0,"noFolder":"suggested"}
+✔ 选择“只在当前会话”后，新会话也通过目录自动连到同一项目 (117.993208ms)
+REJECT_OFFER {"listed":"suggested","reason":"linked_exact","reject":"work.context.suggestion_not_available","stillListed":true}
+✔ 显式解除后，当前会话列出的唯一 suggested 项目不能经公开拒绝入口拒绝 (89.859ms)
+REPLAY {"pre":"bound","afterUnbind":"suggested","retryStatus":"bound","catalogStatus":"suggested","projects":1,"bindings":0,"rawTitlePreserved":true}
+✔ 创建请求重试在解除后显示 bound，同一时刻重开后真实解析仍 suggested (95.553625ms)
+EXACT_FOLDER {"actualDifferent":true,"hostPathIsSibling":true,"catalogPathIsSibling":true,"status":"bound","otherProject":true}
+✔ 确实存在的两个文件夹名称只差末尾一个空格，工作上下文把它们解析成同一路径 (93.987084ms)
+HISTORY_TIE {"count":3,"timestamps":1,"last":"先前项目","suggested":"稍后项目","source":"confirmed_history"}
+✔ 同毫秒下两个先后确认，有序事件账本的最后一条与对新会话的历史建议比较 (108.336916ms)
+ASYNC_SUMMARY {"earlier":"mcp.context_changed","later":"二号","currentIsLater":true}
+✔ 两次正常读取交错：较早的项目摘要晚到，不覆盖后来选定的项目连接 (105.200208ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1639.107292

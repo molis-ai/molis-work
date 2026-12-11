@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import test from 'node:test';
+const {missingProfileValues}=await import(pathToFileURL(resolve('tooling/release/profile.mjs')));
+const profile=JSON.parse(readFileSync('apps/local-host/src/release-profiles.json','utf8')).profiles.release;
+const tests=readFileSync('tests/release-profile.test.mjs','utf8');
+const at=tests.indexOf('  assert.deepEqual(missingProfileValues("release"), [');
+const end=tests.indexOf(']);',at)+3;
+assert.ok(at>0 && end>at);
+const original=new Function('assert','missingProfileValues',tests.slice(at,end));
+for(const [name,data] of [['current',profile],['only-symbol-upload-target',{...profile,symbolUploadTarget:'fixture-symbols'}]]){
+ test(name,()=>{
+  const missing=missingProfileValues('release',data);
+  console.log(JSON.stringify({name,missing}));
+  original(assert,n=>missingProfileValues(n,data));
+ });
+}

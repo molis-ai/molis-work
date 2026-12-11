@@ -1,0 +1,35 @@
+{"at":"2026-12-11T00:35:11.507Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"467d94fd-bea3-46b7-b612-b06909f89a28","fields":{"owner":"workbench","key":"[omitted]"}}
+{"addCodePoints":4,"status":200,"stored":true,"error":null}
+{"addCodePoints":1000,"status":200,"stored":true,"error":null}
+{"sameQueryBefore":200,"itemsBefore":2,"receivedFullTitle":true,"codingSave":400,"reason":"材料无效，请重新选择"}
+{"addCodePoints":1001,"status":200,"stored":true,"error":null}
+{"longestPicked":1001,"outputMatches":false,"sameQueryAfter":200,"matchesAfter":3,"codeAfter":null,"separateQuery":200,"separateItems":1,"requests":0}
+✖ public Todo source can feed Coding the picked title and another saved long todo leaves other matches available (1278.116875ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2833.476166
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-coding-todopick.mjs:11:1
+✖ public Todo source can feed Coding the picked title and another saved long todo leaves other matches available (1278.116875ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(saved.status===200 && after.status===200 && (after.body.items??[]).some(r=>r.title===titleA) && separate.status===200)
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-coding-todopick.mjs:31:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

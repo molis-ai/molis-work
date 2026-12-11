@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {DatabaseSync} from 'node:sqlite';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+const manifest=join(process.cwd(),'package.json');
+const {FormStore,FORM_DATABASE,formActions,createFormActionHandlers,ownFormStores}=await import(pathToFileURL(join(process.cwd(),'plugins/native/form/dist/index.js')));
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const db=new DatabaseSync(':memory:');
+db.exec(FORM_DATABASE.schema);
+const bridge=Object.fromEntries(['get','all','run'].map(name=>[name,(sql,args=[])=>db.prepare(sql)[name](...args)]));
+const forms=new FormStore(bridge,'project-ordinary',job=>{db.exec('BEGIN');try{const value=job();db.exec('COMMIT');return value;}catch(e){db.exec('ROLLBACK');throw e;}},()=>db.close());
+const caller={actor_id:'person',project_id:'project-ordinary',audience:'user',principal:{kind:'human',entry:'workbench'},permissions:[],beforeEffect:async()=>{}};
+const firstTitle='你希望下次讨论哪些议题？';
+const secondTitle='这次会议需要跟进哪项决定？';
+const ask={status:'needs_input',why:'确定参与人',questions:[{id:'aud',prompt:'发给谁？',options:[{label:'同事'},{label:'伙伴'}]}]};
+const rows=title=>({status:'done',questions:[{title,type:'text'}]});
+const scripted=[ask,rows(firstTitle),rows(secondTitle)];
+const modelCalls=[];
+const handlers=createFormActionHandlers({...ownFormStores(job=>job(forms)),modelAvailability:()=>({available:true}),
+  complete:async(...args)=>{modelCalls.push(args[0]);const result=scripted.shift();assert.ok(result);return {text:JSON.stringify(result),value:result};}});
+const handle=handlers.find(item=>item.capability_id===formActions.draft.capability_id).handle;
+try{
+  const {id}=forms.create({title:'周会反馈'});
+  const first=await handle(caller,{id,prompt:'麻烦拟一道会后问题'});
+  assert.equal(first.status,'needs_input');
+  const answer={id,prompt:'麻烦拟一道会后问题',interaction:{interaction_id:first.interaction.interaction_id,values:{q0:['0']}}};
+  db.exec('PRAGMA query_only = ON');
+  await assert.rejects(handle(caller,answer),/readonly/u);
+  const afterFailure=forms.get(id);
+  assert.equal(afterFailure.questions.length,0);
+  console.log('模型已返回有效题目，原库暂时只读',JSON.stringify({generated:firstTitle,stored:afterFailure.questions.length,modelCalls:modelCalls.length}));
+  db.exec('PRAGMA query_only = OFF');
+  const retried=await handle(caller,answer);
+  assert.equal(retried.status,'done');
+  const saved=forms.get(id).questions.map(q=>q.title);
+  console.log('同一 interaction、同一答案重试',JSON.stringify({original:firstTitle,saved,modelCalls:modelCalls.length}));
+  assert.deepEqual({saved,modelCalls:modelCalls.length},{saved:[firstTitle],modelCalls:2},'已生成的题目在暂时保存失败后应可恢复，重试只需保存原结果');
+}finally{forms.close();}

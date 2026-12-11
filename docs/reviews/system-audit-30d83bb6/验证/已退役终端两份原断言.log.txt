@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ RAC-215 the Sessions routes are gone while workspace settings and Goal terminals keep their routes (0.669625ms)
+✔ RAC-2561 decision 77 retired panel, Goals terminal and object work-terminal routes are gone (0.636125ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3201.049833

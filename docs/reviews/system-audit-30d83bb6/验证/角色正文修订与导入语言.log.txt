@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"original":"ABCD","stored":"WXYZ","paged":"ABYZ","sameCollection":true,"nextMillisecondInvalidates":true}
+{"locale":"ja","title":"Codex 角色","insertedInstructions":"遵循已导入规则的适用范围，按选定技能的方法完成任务。可在这里补充个人要求。","original":"日付を確認する。"}
+{"sameIdentity":false,"currentMemberInstructions":"Original","defaultAfterUndo":"assistant"}
+✔ two different saved texts in one clock tick allow a mixed subject page and leave the collection revision unchanged (11.502375ms)
+✔ ordinary import inside Japanese workbench context persists Chinese generated instructions (673.601625ms)
+✔ remove and add used by Undo gives the member a different identity, loses its override and stops its default (7.726667ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 857.331416

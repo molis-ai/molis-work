@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ RAC-2170 every paragraph of a long selection goes on, each whole (24.532667ms)
+✔ RAC-2172 a card carries the passage whole past one material's text, and the Assistant holds it whole, unmarked: unit 60000 is the first half of a pair (20.393791ms)
+✔ RAC-2172 a card carries the passage whole past one material's text, and the Assistant holds it whole, unmarked: a pair ends exactly at unit 60000 (6.821292ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2271.65225

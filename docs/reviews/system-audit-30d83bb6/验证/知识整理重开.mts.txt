@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { mkdtemp } from "node:fs/promises";
+import { KNOWLEDGE_HOME_TABLES, registerHomeTables, openKnowledgeCards } from "<AUDIT_TREE>/packages/storage/dist/index.js";
+import { KnowledgeOrganizer } from "<AUDIT_TREE>/horizontal/knowledge/dist/index.js";
+registerHomeTables(KNOWLEDGE_HOME_TABLES);
+test("后台整理关闭后保留待整理项，重新打开后才接受新结果",async()=>{
+ const home=await mkdtemp("<TMPDIR>/mwa-knowledge-life-");
+ const subject={kind:"page",id:"travel"};
+ const piece={subject,source_key:"pages",provider_id:"pages",plugin_id:"pages",plugin_title:"资料",revision:"r1",title:"出发准备",summary:"",content:"保留材料正文",has_content:true,content_policy:"context",updated_at:"2026-11-14T10:00:00Z",open:null};
+ const catalog=async()=>({pieces:[piece],unsettled:new Set()});
+ const store=openKnowledgeCards({homeDirectory:home}), began=Promise.withResolvers(), held=Promise.withResolvers();
+ const controller=new KnowledgeOrganizer({store,catalog,writer:()=>async(_input,signal)=>{began.resolve(signal);await held.promise;return {title:"晚到的标题",brief:"晚到的回答"}},clock:()=>new Date("2026-11-14T05:00:00Z")});
+ const run=controller.kick("p");const signal=await began.promise;
+ const pendingState=store.get("p",subject).state;
+ const closing=controller.close(); const aborted=signal.aborted; held.resolve(); await Promise.all([run,closing]); const after=store.get("p",subject); const day=controller.quota("p").day;
+ await controller.kick("p");store.close();
+ const reopened=openKnowledgeCards({homeDirectory:home});const again=new KnowledgeOrganizer({store:reopened,catalog,writer:()=>async()=>({title:"新整理",brief:"恢复后的回答"})});
+ const beforeReopen=reopened.get("p",subject);await again.kick("p");const ready=reopened.get("p",subject);
+ assert.deepEqual([pendingState,aborted,after.state,after.title, beforeReopen.state,ready.state,ready.title,day],["pending",true,"pending","出发准备","pending","ready","新整理","2026-11-13"]);
+ console.log("KN_LIFE",JSON.stringify({pendingState,aborted,after:after.state,lateTitleStored:after.title==="晚到的标题",reopened:beforeReopen.state,afterKick:ready.title,day}));await again.close();reopened.close();
+});

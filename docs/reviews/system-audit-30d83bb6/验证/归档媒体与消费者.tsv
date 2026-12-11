@@ -1,0 +1,294 @@
+受检媒体	引用文件	行	引用材料类型	路径已解析	引用字串
+docs/design/archive/immersive-workbench/review/aligned-titlebar-light.png	docs/design/archive/immersive-workbench/README.md	43	说明或证据	True	review/aligned-titlebar-light.png
+docs/design/archive/immersive-workbench/review/aligned-titlebar-light.png	specs/archive/immersive-workbench-design/spec.md	66	说明或证据	False	aligned-titlebar-light.png
+docs/design/archive/immersive-workbench/review/aligned-titlebar-mobile.png	docs/design/archive/immersive-workbench/README.md	43	说明或证据	True	review/aligned-titlebar-mobile.png
+docs/design/archive/immersive-workbench/review/aligned-titlebar-mobile.png	specs/archive/immersive-workbench-design/spec.md	66	说明或证据	False	aligned-titlebar-mobile.png
+docs/design/archive/immersive-workbench/review/aligned-titlebar-user.png	docs/design/archive/immersive-workbench/README.md	43	说明或证据	True	review/aligned-titlebar-user.png
+docs/design/archive/immersive-workbench/review/aligned-titlebar-user.png	specs/archive/immersive-workbench-design/spec.md	66	说明或证据	False	review/aligned-titlebar-user.png
+docs/design/archive/immersive-workbench/review/artifacts.png	specs/archive/immersive-workbench-design/spec.md	106	说明或证据	False	artifacts.png
+docs/design/archive/immersive-workbench/review/canvas-dark.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/canvas.png	specs/archive/immersive-workbench-design/spec.md	105	说明或证据	False	canvas.png
+docs/design/archive/immersive-workbench/review/expanded-dark.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/expanded.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/keyboard-expanded.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/linear-desktop-canvas.png	docs/design/archive/immersive-workbench/README.md	53	说明或证据	True	review/linear-desktop-canvas.png
+docs/design/archive/immersive-workbench/review/linear-desktop-canvas.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	27	说明或证据	True	linear-desktop-canvas.png
+docs/design/archive/immersive-workbench/review/linear-desktop-canvas.png	specs/archive/immersive-workbench-design/spec.md	88	说明或证据	False	linear-desktop-canvas.png
+docs/design/archive/immersive-workbench/review/linear-desktop-expanded.png	docs/design/archive/immersive-workbench/README.md	53	说明或证据	True	review/linear-desktop-expanded.png
+docs/design/archive/immersive-workbench/review/linear-desktop-expanded.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	28	说明或证据	True	linear-desktop-expanded.png
+docs/design/archive/immersive-workbench/review/linear-desktop-expanded.png	specs/archive/immersive-workbench-design/spec.md	88	说明或证据	False	linear-desktop-expanded.png
+docs/design/archive/immersive-workbench/review/linear-desktop-market.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/linear-desktop-tree.png	docs/design/archive/immersive-workbench/README.md	53	说明或证据	True	review/linear-desktop-tree.png
+docs/design/archive/immersive-workbench/review/linear-desktop-tree.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	29	说明或证据	True	linear-desktop-tree.png
+docs/design/archive/immersive-workbench/review/linear-desktop-tree.png	specs/archive/immersive-workbench-design/spec.md	88	说明或证据	False	linear-desktop-tree.png
+docs/design/archive/immersive-workbench/review/linear-empty-project.png	docs/design/archive/immersive-workbench/README.md	54	说明或证据	True	review/linear-empty-project.png
+docs/design/archive/immersive-workbench/review/linear-empty-project.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	32	说明或证据	True	linear-empty-project.png
+docs/design/archive/immersive-workbench/review/linear-empty-project.png	specs/archive/immersive-workbench-design/spec.md	91	说明或证据	False	linear-empty-project.png
+docs/design/archive/immersive-workbench/review/linear-fresh-goal.png	docs/design/archive/immersive-workbench/README.md	54	说明或证据	True	review/linear-fresh-goal.png
+docs/design/archive/immersive-workbench/review/linear-fresh-goal.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	32	说明或证据	True	linear-fresh-goal.png
+docs/design/archive/immersive-workbench/review/linear-fresh-goal.png	specs/archive/immersive-workbench-design/spec.md	91	说明或证据	False	linear-fresh-goal.png
+docs/design/archive/immersive-workbench/review/linear-install-project.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/linear-install.png	docs/design/archive/immersive-workbench/README.md	54	说明或证据	True	review/linear-install.png
+docs/design/archive/immersive-workbench/review/linear-install.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	31	说明或证据	True	linear-install.png
+docs/design/archive/immersive-workbench/review/linear-install.png	specs/archive/immersive-workbench-design/spec.md	90	说明或证据	False	linear-install.png
+docs/design/archive/immersive-workbench/review/linear-installed-empty-canvas.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/linear-light-canvas.png	docs/design/archive/immersive-workbench/README.md	56	说明或证据	True	review/linear-light-canvas.png
+docs/design/archive/immersive-workbench/review/linear-light-canvas.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	30	说明或证据	True	linear-light-canvas.png
+docs/design/archive/immersive-workbench/review/linear-light-canvas.png	specs/archive/immersive-workbench-design/spec.md	94	说明或证据	False	linear-light-canvas.png
+docs/design/archive/immersive-workbench/review/linear-market.png	docs/design/archive/immersive-workbench/README.md	54	说明或证据	True	review/linear-market.png
+docs/design/archive/immersive-workbench/review/linear-market.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	31	说明或证据	True	linear-market.png
+docs/design/archive/immersive-workbench/review/linear-market.png	specs/archive/immersive-workbench-design/spec.md	90	说明或证据	False	linear-market.png
+docs/design/archive/immersive-workbench/review/linear-mobile-directory.png	docs/design/archive/immersive-workbench/README.md	55	说明或证据	True	review/linear-mobile-directory.png
+docs/design/archive/immersive-workbench/review/linear-mobile-directory.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	34	说明或证据	True	linear-mobile-directory.png
+docs/design/archive/immersive-workbench/review/linear-mobile-directory.png	specs/archive/immersive-workbench-design/spec.md	93	说明或证据	False	linear-mobile-directory.png
+docs/design/archive/immersive-workbench/review/linear-mobile-install.png	docs/design/archive/immersive-workbench/README.md	55	说明或证据	True	review/linear-mobile-install.png
+docs/design/archive/immersive-workbench/review/linear-mobile-install.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	34	说明或证据	True	linear-mobile-install.png
+docs/design/archive/immersive-workbench/review/linear-mobile-install.png	specs/archive/immersive-workbench-design/spec.md	93	说明或证据	False	linear-mobile-install.png
+docs/design/archive/immersive-workbench/review/linear-mobile-market.png	docs/design/archive/immersive-workbench/README.md	55	说明或证据	True	review/linear-mobile-market.png
+docs/design/archive/immersive-workbench/review/linear-mobile-market.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	34	说明或证据	True	linear-mobile-market.png
+docs/design/archive/immersive-workbench/review/linear-project-menu.png	docs/design/archive/immersive-workbench/README.md	53	说明或证据	True	review/linear-project-menu.png
+docs/design/archive/immersive-workbench/review/linear-project-menu.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	33	说明或证据	True	linear-project-menu.png
+docs/design/archive/immersive-workbench/review/linear-project-menu.png	specs/archive/immersive-workbench-design/spec.md	89	说明或证据	False	linear-project-menu.png
+docs/design/archive/immersive-workbench/review/linear-user-529-directory.png	docs/design/archive/immersive-workbench/README.md	56	说明或证据	True	review/linear-user-529-directory.png
+docs/design/archive/immersive-workbench/review/linear-user-529-directory.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	35	说明或证据	True	linear-user-529-directory.png
+docs/design/archive/immersive-workbench/review/linear-user-529-directory.png	specs/archive/immersive-workbench-design/spec.md	94	说明或证据	False	linear-user-529-directory.png
+docs/design/archive/immersive-workbench/review/linear-user-529-market.png	docs/design/archive/immersive-workbench/README.md	56	说明或证据	True	review/linear-user-529-market.png
+docs/design/archive/immersive-workbench/review/linear-user-529-market.png	docs/design/archive/immersive-workbench/review/linear-navigation-qa.txt	35	说明或证据	True	linear-user-529-market.png
+docs/design/archive/immersive-workbench/review/linear-user-529-market.png	specs/archive/immersive-workbench-design/spec.md	94	说明或证据	False	linear-user-529-market.png
+docs/design/archive/immersive-workbench/review/linear-user-619-canvas.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/linear-user-619-expanded.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/linear-user-619-tree.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/mobile-canvas.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/mobile-context.png	specs/molis-work-architecture-reorganization/ar3-embed-validation.md	34	说明或证据	False	mobile-context.png
+docs/design/archive/immersive-workbench/review/mobile-directory.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/mobile-expanded.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/mobile-project-selector.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/mobile-requirements-editor.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/mobile-terminal.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/plugin-strip-desktop-goals.png	docs/design/archive/immersive-workbench/review/plugin-strip-qa.txt	18	说明或证据	False	截图：plugin-strip-user-657.png、plugin-strip-desktop-goals.png
+docs/design/archive/immersive-workbench/review/plugin-strip-desktop-goals.png	specs/archive/immersive-workbench-design/spec.md	86	说明或证据	False	plugin-strip-desktop-goals.png
+docs/design/archive/immersive-workbench/review/plugin-strip-desktop-last.png	docs/design/archive/immersive-workbench/review/plugin-strip-qa.txt	18	说明或证据	False	截图：plugin-strip-user-657.png、plugin-strip-desktop-goals.png、plugin-strip-mobile.png、plugin-strip-desktop-last.png
+docs/design/archive/immersive-workbench/review/plugin-strip-desktop-last.png	specs/archive/immersive-workbench-design/spec.md	87	说明或证据	False	plugin-strip-desktop-last.png
+docs/design/archive/immersive-workbench/review/plugin-strip-mobile-last.png	docs/design/archive/immersive-workbench/review/plugin-strip-qa.txt	18	说明或证据	False	截图：plugin-strip-user-657.png、plugin-strip-desktop-goals.png、plugin-strip-mobile.png、plugin-strip-desktop-last.png、plugin-strip-mobile-last.png
+docs/design/archive/immersive-workbench/review/plugin-strip-mobile-last.png	specs/archive/immersive-workbench-design/spec.md	87	说明或证据	False	plugin-strip-mobile-last.png
+docs/design/archive/immersive-workbench/review/plugin-strip-mobile.png	docs/design/archive/immersive-workbench/review/plugin-strip-qa.txt	18	说明或证据	False	截图：plugin-strip-user-657.png、plugin-strip-desktop-goals.png、plugin-strip-mobile.png
+docs/design/archive/immersive-workbench/review/plugin-strip-mobile.png	specs/archive/immersive-workbench-design/spec.md	87	说明或证据	False	plugin-strip-mobile.png
+docs/design/archive/immersive-workbench/review/plugin-strip-user-657.png	docs/design/archive/immersive-workbench/review/plugin-strip-qa.txt	18	说明或证据	False	截图：plugin-strip-user-657.png
+docs/design/archive/immersive-workbench/review/plugin-strip-user-657.png	specs/archive/immersive-workbench-design/spec.md	86	说明或证据	False	plugin-strip-user-657.png
+docs/design/archive/immersive-workbench/review/plugin-strip-user-light.png	docs/design/archive/immersive-workbench/review/plugin-strip-qa.txt	18	说明或证据	False	png、plugin-strip-desktop-goals.png、plugin-strip-mobile.png、plugin-strip-desktop-last.png、plugin-strip-mobile-last.png、plugin-strip-user-light.png
+docs/design/archive/immersive-workbench/review/project-ideas.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/project-selector-692.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/project-selector-dark.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/project-selector.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/quiet-plugin-strip-desktop.png	specs/archive/immersive-workbench-design/spec.md	46	说明或证据	False	quiet-plugin-strip-desktop.png
+docs/design/archive/immersive-workbench/review/quiet-plugin-strip-light.png	specs/archive/immersive-workbench-design/spec.md	46	说明或证据	False	quiet-plugin-strip-light.png
+docs/design/archive/immersive-workbench/review/quiet-plugin-strip-mobile.png	specs/archive/immersive-workbench-design/spec.md	46	说明或证据	False	quiet-plugin-strip-mobile.png
+docs/design/archive/immersive-workbench/review/quiet-plugin-strip-user.png	specs/archive/immersive-workbench-design/spec.md	46	说明或证据	False	review/quiet-plugin-strip-user.png
+docs/design/archive/immersive-workbench/review/raised-plugin-strip-light.png	specs/archive/immersive-workbench-design/spec.md	56	说明或证据	False	raised-plugin-strip-light.png
+docs/design/archive/immersive-workbench/review/raised-plugin-strip-mobile.png	specs/archive/immersive-workbench-design/spec.md	56	说明或证据	False	raised-plugin-strip-mobile.png
+docs/design/archive/immersive-workbench/review/raised-plugin-strip-user.png	specs/archive/immersive-workbench-design/spec.md	56	说明或证据	False	review/raised-plugin-strip-user.png
+docs/design/archive/immersive-workbench/review/requirements-editor.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/sessions.png	specs/archive/immersive-workbench-design/spec.md	106	说明或证据	False	sessions.png
+docs/design/archive/immersive-workbench/review/terminal.png		0	未检出同名引用	False	
+docs/design/archive/immersive-workbench/review/user-692-canvas.png	specs/archive/immersive-workbench-design/spec.md	105	说明或证据	False	user-692-canvas.png
+docs/design/archive/immersive-workbench/review/user-692-expanded.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/oauth-redesign/checklist.png	docs/design/archive/molis-work-onboarding/oauth-redesign/README.md	5	说明或证据	True	checklist.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/checklist.png	docs/design/archive/molis-work-onboarding/oauth-redesign/review/contract.md	5	说明或证据	False	checklist.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/checklist-comp-size.png	docs/design/archive/molis-work-onboarding/oauth-redesign/README.md	6	说明或证据	True	review/checklist-comp-size.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/checklist-comp-size.png	docs/design/archive/molis-work-onboarding/oauth-redesign/review/contract.md	19	说明或证据	False	指定证据：review/checklist-comp-size.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/checklist-mobile-dark.png	docs/design/archive/molis-work-onboarding/oauth-redesign/README.md	6	说明或证据	True	review/checklist-mobile-dark.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/checklist-mobile-dark.png	docs/design/archive/molis-work-onboarding/oauth-redesign/review/contract.md	19	说明或证据	False	全页）、review/checklist-mobile-dark.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/checklist-mobile.png	docs/design/archive/molis-work-onboarding/oauth-redesign/README.md	6	说明或证据	True	review/checklist-mobile.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/checklist-mobile.png	docs/design/archive/molis-work-onboarding/oauth-redesign/review/contract.md	19	说明或证据	False	reproduction）、review/checklist-mobile.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/native-imported-source.png	docs/design/archive/molis-work-onboarding/oauth-redesign/verification.md	59	说明或证据	False	native-imported-source.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/native-imported-source.png	docs/design/archive/molis-work-onboarding/oauth-redesign/verification.md	59	说明或证据	True	review/native-imported-source.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/native-oauth-expired.png	docs/design/archive/molis-work-onboarding/oauth-redesign/verification.md	60	说明或证据	False	native-oauth-expired.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/native-oauth-expired.png	docs/design/archive/molis-work-onboarding/oauth-redesign/verification.md	60	说明或证据	True	review/native-oauth-expired.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/native-provider-return.png	docs/design/archive/molis-work-onboarding/oauth-redesign/verification.md	62	说明或证据	False	native-provider-return.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/native-provider-return.png	docs/design/archive/molis-work-onboarding/oauth-redesign/verification.md	62	说明或证据	True	review/native-provider-return.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/production-adopted-summary.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/production-checklist-desktop.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/production-model-recovery.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/production-project-source.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/review-desktop.png	docs/design/archive/molis-work-onboarding/oauth-redesign/README.md	6	说明或证据	True	review/review-desktop.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/review-desktop.png	docs/design/archive/molis-work-onboarding/oauth-redesign/review/contract.md	19	说明或证据	False	全页）、review/review-desktop.png
+docs/design/archive/molis-work-onboarding/oauth-redesign/review/review-mobile.png	docs/design/archive/molis-work-onboarding/oauth-redesign/review/contract.md	19	说明或证据	False	px，全页）、review/review-mobile.png
+docs/design/archive/molis-work-onboarding/prototype/review/citation-mobile.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/connection-error-desktop.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/connection-mobile.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/new-project-mobile.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/project-switch-mobile-dark.png	docs/design/archive/molis-work-onboarding/prototype/DESIGN.md	190	说明或证据	True	review/project-switch-mobile-dark.png
+docs/design/archive/molis-work-onboarding/prototype/review/project-switch-mobile.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/sources-desktop-dark.png	docs/design/archive/molis-work-onboarding/prototype/DESIGN.md	190	说明或证据	True	review/sources-desktop-dark.png
+docs/design/archive/molis-work-onboarding/prototype/review/sources-desktop.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/sources-mobile-dark.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/sources-mobile.png	docs/design/archive/molis-work-onboarding/prototype/DESIGN.md	190	说明或证据	True	review/sources-mobile.png
+docs/design/archive/molis-work-onboarding/prototype/review/sources-selected-desktop.png	docs/design/archive/molis-work-onboarding/prototype/DESIGN.md	190	说明或证据	True	review/sources-selected-desktop.png
+docs/design/archive/molis-work-onboarding/prototype/review/summary-desktop.png	docs/design/archive/molis-work-onboarding/prototype/DESIGN.md	190	说明或证据	True	review/summary-desktop.png
+docs/design/archive/molis-work-onboarding/prototype/review/summary-mobile.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/workspace-desktop-dark.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/workspace-desktop.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/workspace-mobile-dark.png		0	未检出同名引用	False	
+docs/design/archive/molis-work-onboarding/prototype/review/workspace-mobile.png	docs/design/archive/molis-work-onboarding/prototype/DESIGN.md	190	说明或证据	True	review/workspace-mobile.png
+docs/design/archive/project-arrival-flow/images/01-opening.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/02-welcome-language.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/03-welcome-appearance.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/04-chooser.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/05-new-sources-empty.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/06-new-sources-added.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/07-new-scope.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/08-new-organize.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/09-new-result.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/10-new-blank.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/11-workspace-stub.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/dark-01-opening.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/dark-04-chooser.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/dark-06-new-sources-added.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/dark-07-new-scope.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/dark-09-new-result.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/motion-1-first-run.mp4	docs/design/archive/project-arrival-flow/README.md	12	说明或证据	False	motion-1-first-run.mp4
+docs/design/archive/project-arrival-flow/images/motion-1-first-run.mp4	docs/design/archive/project-arrival-flow/README.md	12	说明或证据	True	images/motion-1-first-run.mp4
+docs/design/archive/project-arrival-flow/images/motion-2-returning.mp4	docs/design/archive/project-arrival-flow/README.md	12	说明或证据	False	motion-2-returning.mp4
+docs/design/archive/project-arrival-flow/images/motion-2-returning.mp4	docs/design/archive/project-arrival-flow/README.md	12	说明或证据	True	images/motion-2-returning.mp4
+docs/design/archive/project-arrival-flow/images/motion-3-new-project.mp4	docs/design/archive/project-arrival-flow/README.md	12	说明或证据	False	motion-3-new-project.mp4
+docs/design/archive/project-arrival-flow/images/motion-3-new-project.mp4	docs/design/archive/project-arrival-flow/README.md	12	说明或证据	True	images/motion-3-new-project.mp4
+docs/design/archive/project-arrival-flow/images/narrow-01-opening.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/narrow-04-chooser.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/narrow-06-new-sources-added.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/narrow-09-new-result.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-chooser-all-done.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-chooser-load-failed.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-chooser-long-name.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-chooser-no-description-no-goals.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-chooser-no-goals.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-chooser-no-projects.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-chooser-personal.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-chooser-search-none.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-chooser-search.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-new-scope-no-model.png		0	未检出同名引用	False	
+docs/design/archive/project-arrival-flow/images/state-new-sources-web-paste.png		0	未检出同名引用	False	
+specs/archive/alchemist-plugin/verification/native-desktop-dark.png	specs/archive/alchemist-plugin/spec.md	79	说明或证据	True	verification/native-desktop-dark.png
+specs/archive/alchemist-plugin/verification/native-desktop-light.png	specs/archive/alchemist-plugin/spec.md	79	说明或证据	True	verification/native-desktop-light.png
+specs/archive/alchemist-plugin/verification/native-mobile-dark.png	specs/archive/alchemist-plugin/spec.md	79	说明或证据	True	verification/native-mobile-dark.png
+specs/archive/alchemist-plugin/verification/native-mobile-light.png	specs/archive/alchemist-plugin/spec.md	79	说明或证据	True	verification/native-mobile-light.png
+specs/archive/alchemist-plugin/verification/workbench-desktop.png	specs/archive/alchemist-plugin/spec.md	70	说明或证据	True	verification/workbench-desktop.png
+specs/archive/alchemist-plugin/verification/workbench-mobile.png	specs/archive/alchemist-plugin/spec.md	70	说明或证据	True	verification/workbench-mobile.png
+specs/archive/bp-delivery-parallel/work-items/personal-assistant/evidence/desktop-final.png	specs/archive/bp-delivery-parallel/work-items/personal-assistant/verification.md	29	说明或证据	True	evidence/desktop-final.png
+specs/archive/bp-delivery-parallel/work-items/personal-assistant/evidence/desktop.png	specs/archive/bp-delivery-parallel/work-items/personal-assistant/spec.md	47	说明或证据	True	evidence/desktop.png
+specs/archive/bp-delivery-parallel/work-items/personal-assistant/evidence/mobile-final.png	specs/archive/bp-delivery-parallel/work-items/personal-assistant/verification.md	29	说明或证据	True	evidence/mobile-final.png
+specs/archive/bp-delivery-parallel/work-items/personal-assistant/evidence/mobile.png	specs/archive/bp-delivery-parallel/work-items/personal-assistant/spec.md	47	说明或证据	True	evidence/mobile.png
+specs/archive/bp-delivery-parallel/work-items/work-reuse/desktop-selection.png	specs/archive/bp-delivery-parallel/work-items/work-reuse/verification.md	28	说明或证据	True	desktop-selection.png
+specs/archive/bp-delivery-parallel/work-items/work-reuse/mobile-receipt.png	specs/archive/bp-delivery-parallel/work-items/work-reuse/verification.md	28	说明或证据	True	mobile-receipt.png
+specs/archive/molis-work-im/concept.png	specs/archive/molis-work-im/spec.md	7	说明或证据	True	concept.png
+specs/archive/molis-work-im/redesign-v2/default.png	specs/archive/molis-work-im/redesign-v2/spec.md	181	说明或证据	True	default.png
+specs/archive/molis-work-im/redesign-v2/default.png	specs/archive/molis-work-im/redesign-v2/spec.md	181	说明或证据	True	default.png
+specs/archive/molis-work-im/redesign-v2/dock.png	specs/archive/molis-work-im/redesign-v2/spec.md	182	说明或证据	True	dock.png
+specs/archive/molis-work-im/redesign-v2/dock.png	specs/archive/molis-work-im/redesign-v2/spec.md	182	说明或证据	True	dock.png
+specs/archive/molis-work-im/redesign-v2/quiet-index.png	specs/archive/molis-work-im/redesign-v2/spec.md	177	说明或证据	True	quiet-index.png
+specs/archive/molis-work-im/redesign-v2/quiet-index.png	specs/archive/molis-work-im/redesign-v2/spec.md	177	说明或证据	True	quiet-index.png
+specs/archive/molis-work-im/redesign-v2/review/desktop-dark-thread.png	specs/archive/molis-work-im/redesign-v2/spec.md	154	说明或证据	True	review/desktop-dark-thread.png
+specs/archive/molis-work-im/redesign-v2/review/desktop-light.png	specs/archive/molis-work-im/redesign-v2/spec.md	154	说明或证据	True	review/desktop-light.png
+specs/archive/molis-work-im/redesign-v2/review/desktop-light.png	specs/archive/molis-work-im/spec.md	81	说明或证据	False	review/desktop-light.png
+specs/archive/molis-work-im/redesign-v2/review/e2e-audit/fixed-390x400.png	specs/archive/molis-work-im/redesign-v2/review/e2e-audit/fixes.md	27	说明或证据	True	fixed-390x400.png
+specs/archive/molis-work-im/redesign-v2/review/e2e-audit/fixed-desktop-dark.png	specs/archive/molis-work-im/redesign-v2/review/e2e-audit/fixes.md	27	说明或证据	True	fixed-desktop-dark.png
+specs/archive/molis-work-im/redesign-v2/review/e2e-audit/fixed-desktop-light.png	specs/archive/molis-work-im/redesign-v2/review/e2e-audit/fixes.md	27	说明或证据	True	fixed-desktop-light.png
+specs/archive/molis-work-im/redesign-v2/review/e2e-audit/fixed-mobile-light.png	specs/archive/molis-work-im/redesign-v2/review/e2e-audit/fixes.md	27	说明或证据	True	fixed-mobile-light.png
+specs/archive/molis-work-im/redesign-v2/review/e2e-audit/narrow-390x843.png	specs/archive/molis-work-im/redesign-v2/review/e2e-audit/report.md	47	说明或证据	True	narrow-390x843.png
+specs/archive/molis-work-im/redesign-v2/review/e2e-audit/short-screen-390x400.png	specs/archive/molis-work-im/redesign-v2/review/e2e-audit/report.md	47	说明或证据	True	short-screen-390x400.png
+specs/archive/molis-work-im/redesign-v2/review/mobile-light.png	specs/archive/molis-work-im/redesign-v2/spec.md	154	说明或证据	True	review/mobile-light.png
+specs/archive/molis-work-im/redesign-v2/review/mobile-light.png	specs/archive/molis-work-im/spec.md	81	说明或证据	False	review/mobile-light.png
+specs/archive/molis-work-im/redesign-v2/split-hifi.png	specs/archive/molis-work-im/redesign-v2/spec.md	179	说明或证据	True	split-hifi.png
+specs/archive/molis-work-im/redesign-v2/split-hifi.png	specs/archive/molis-work-im/redesign-v2/spec.md	179	说明或证据	True	split-hifi.png
+specs/archive/molis-work-im/redesign-v2/split.png	specs/archive/molis-work-im/redesign-v2/spec.md	180	说明或证据	True	split.png
+specs/archive/molis-work-im/redesign-v2/split.png	specs/archive/molis-work-im/redesign-v2/spec.md	180	说明或证据	True	split.png
+specs/archive/molis-work-im/redesign-v2/thread-directory.png	specs/archive/molis-work-im/redesign-v2/spec.md	178	说明或证据	True	thread-directory.png
+specs/archive/molis-work-im/redesign-v2/thread-directory.png	specs/archive/molis-work-im/redesign-v2/spec.md	178	说明或证据	True	thread-directory.png
+specs/archive/molis-work-im/redesign-v2/topic-tags.png	specs/archive/molis-work-im/redesign-v2/spec.md	176	说明或证据	True	topic-tags.png
+specs/archive/molis-work-im/redesign-v2/topic-tags.png	specs/archive/molis-work-im/redesign-v2/spec.md	176	说明或证据	True	topic-tags.png
+specs/archive/molis-work-im/redesign-v2/workstation.png	specs/archive/molis-work-im/redesign-v2/spec.md	183	说明或证据	True	workstation.png
+specs/archive/molis-work-im/redesign-v2/workstation.png	specs/archive/molis-work-im/redesign-v2/spec.md	183	说明或证据	True	workstation.png
+specs/archive/molis-work-im/review/desktop-dark.png	specs/archive/goal-canvas-workspace/spec.md	72	说明或证据	False	desktop-dark.png
+specs/archive/molis-work-im/review/desktop-dark.png	specs/archive/goal-timeline-redesign/work-items/04-goal-detail/review-2.md	53	说明或证据	False	desktop-dark.png
+specs/archive/molis-work-im/review/desktop-dark.png	specs/archive/molis-work-im/spec.md	81	说明或证据	True	review/desktop-dark.png
+specs/archive/molis-work-im/review/desktop-light.png	specs/archive/molis-work-im/redesign-v2/spec.md	154	说明或证据	False	review/desktop-light.png
+specs/archive/molis-work-im/review/desktop-light.png	specs/archive/molis-work-im/spec.md	81	说明或证据	True	review/desktop-light.png
+specs/archive/molis-work-im/review/mobile-light.png	specs/archive/molis-work-im/redesign-v2/spec.md	154	说明或证据	False	review/mobile-light.png
+specs/archive/molis-work-im/review/mobile-light.png	specs/archive/molis-work-im/spec.md	81	说明或证据	True	review/mobile-light.png
+specs/archive/molis-work-im/review/workbench-dark.png		0	未检出同名引用	False	
+specs/archive/plugin-builder/ui/assets/inspiration-atlas.png	specs/archive/plugin-builder/ui/assets/inspiration-atlas.prompt.json	2	代码/配置/可浏览材料	True	inspiration-atlas.png
+specs/archive/plugin-builder/ui/assets/inspiration-atlas.png	specs/archive/plugin-builder/ui/builder.css	12	代码/配置/可浏览材料	False	/assets/inspiration-atlas.png
+specs/archive/plugin-builder/ui/assets/inspiration-atlas.png	specs/archive/plugin-builder/ui/material-preview.css	109	代码/配置/可浏览材料	False	/assets/inspiration-atlas.png
+specs/archive/plugin-builder/ui/assets/inspiration-atlas.png	specs/archive/plugin-builder/ui/serve.mjs	20	代码/配置/可浏览材料	False	/assets/inspiration-atlas.png
+specs/archive/plugin-builder/ui/assets/inspiration-atlas.png	specs/archive/plugin-builder/ui/serve.mjs	20	代码/配置/可浏览材料	True	assets/inspiration-atlas.png
+specs/archive/plugin-builder/ui/assets/inspiration-atlas.png	specs/archive/plugin-builder/work-items/prologue-runtime/visual-direction.md	34	说明或证据	True	../../ui/assets/inspiration-atlas.png
+specs/archive/plugin-builder/ui/design/approved-comp.png	horizontal/plugin-studio/DESIGN.md	136	说明或证据	True	../../specs/archive/plugin-builder/ui/design/approved-comp.png
+specs/archive/plugin-builder/ui/design/approved-comp.png	specs/archive/plugin-builder/design.md	3	说明或证据	True	ui/design/approved-comp.png
+specs/archive/plugin-builder/ui/design/approved-comp.png	specs/archive/plugin-builder/spec.md	31	说明或证据	True	ui/design/approved-comp.png
+specs/archive/plugin-builder/ui/design/approved-comp.png	specs/archive/plugin-builder/ui/README.md	3	说明或证据	True	design/approved-comp.png
+specs/archive/plugin-builder/ui/design/approved-comp.png	specs/archive/plugin-builder/ui/design/视觉基准.md	3	说明或证据	True	approved-comp.png
+specs/archive/plugin-builder/ui/design/approved-comp.png	specs/archive/plugin-builder/work-items/live-collaboration/spec.md	3	说明或证据	True	../../ui/design/approved-comp.png
+specs/archive/plugin-builder/ui/design/approved-comp.png	specs/archive/plugin-builder/work-items/prologue-runtime/spec.md	58	说明或证据	True	../../ui/design/approved-comp.png
+specs/archive/plugin-builder/ui/design/approved-comp.png	specs/archive/plugin-builder/work-items/prologue-runtime/visual-direction.md	3	说明或证据	True	../../ui/design/approved-comp.png
+specs/archive/plugin-builder/ui/screenshots/builder.png		0	未检出同名引用	False	
+specs/archive/plugin-builder/ui/screenshots/desktop-review.png		0	未检出同名引用	False	
+specs/archive/plugin-builder/ui/screenshots/directions.png		0	未检出同名引用	False	
+specs/archive/plugin-builder/ui/screenshots/mobile-review.png		0	未检出同名引用	False	
+specs/archive/plugin-builder/ui/screenshots/standalone.png		0	未检出同名引用	False	
+specs/archive/plugin-builder/ui/screenshots/v2/building.png	specs/archive/plugin-builder/work-items/live-collaboration/spec.md	91	说明或证据	False	screenshots/building.png
+specs/archive/plugin-builder/ui/screenshots/v2/directions.png		0	未检出同名引用	False	
+specs/archive/plugin-builder/ui/screenshots/v2/mobile.png	specs/archive/plugin-builder/work-items/prologue-runtime/spec.md	51	说明或证据	False	screenshots/mobile.png
+specs/archive/plugin-builder/ui/screenshots/v3/desktop.png	specs/archive/plugin-builder/ui/README.md	46	说明或证据	True	screenshots/v3/desktop.png
+specs/archive/plugin-builder/ui/screenshots/v3/desktop.png	specs/archive/plugin-builder/work-items/prologue-runtime/spec.md	51	说明或证据	False	screenshots/desktop.png
+specs/archive/plugin-builder/ui/screenshots/v3/desktop.png	specs/archive/plugin-builder/work-items/prologue-runtime/visual-direction.md	3	说明或证据	False	screenshots/desktop.png
+specs/archive/plugin-builder/work-items/live-collaboration/screenshots/building.png	specs/archive/plugin-builder/work-items/live-collaboration/spec.md	91	说明或证据	True	screenshots/building.png
+specs/archive/plugin-builder/work-items/live-collaboration/screenshots/choosing.png	specs/archive/plugin-builder/work-items/live-collaboration/spec.md	91	说明或证据	True	screenshots/choosing.png
+specs/archive/plugin-builder/work-items/live-collaboration/screenshots/decision.png	specs/archive/goal-timeline-redesign/validation.md	47	说明或证据	False	.impeccable/review/decision.png
+specs/archive/plugin-builder/work-items/live-collaboration/screenshots/decision.png	specs/archive/plugin-builder/work-items/live-collaboration/spec.md	91	说明或证据	True	screenshots/decision.png
+specs/archive/plugin-builder/work-items/live-collaboration/screenshots/ready.png	specs/archive/plugin-builder/work-items/live-collaboration/spec.md	91	说明或证据	True	screenshots/ready.png
+specs/archive/plugin-builder/work-items/live-collaboration/screenshots/real-inventory-revised.png	specs/archive/plugin-builder/work-items/live-collaboration/spec.md	109	说明或证据	True	screenshots/real-inventory-revised.png
+specs/archive/plugin-builder/work-items/live-collaboration/screenshots/thinking.png	specs/archive/plugin-builder/work-items/live-collaboration/spec.md	91	说明或证据	True	screenshots/thinking.png
+specs/archive/plugin-builder/work-items/prologue-runtime/screenshots/desktop.png	specs/archive/plugin-builder/ui/README.md	46	说明或证据	False	screenshots/v3/desktop.png
+specs/archive/plugin-builder/work-items/prologue-runtime/screenshots/desktop.png	specs/archive/plugin-builder/work-items/prologue-runtime/spec.md	51	说明或证据	True	screenshots/desktop.png
+specs/archive/plugin-builder/work-items/prologue-runtime/screenshots/desktop.png	specs/archive/plugin-builder/work-items/prologue-runtime/visual-direction.md	3	说明或证据	True	screenshots/desktop.png
+specs/archive/plugin-builder/work-items/prologue-runtime/screenshots/installed.png		0	未检出同名引用	False	
+specs/archive/plugin-builder/work-items/prologue-runtime/screenshots/mobile-chat.png		0	未检出同名引用	False	
+specs/archive/plugin-builder/work-items/prologue-runtime/screenshots/mobile-installed.png	specs/archive/plugin-builder/work-items/prologue-runtime/spec.md	51	说明或证据	True	screenshots/mobile-installed.png
+specs/archive/plugin-builder/work-items/prologue-runtime/screenshots/mobile.png	specs/archive/plugin-builder/work-items/prologue-runtime/spec.md	51	说明或证据	True	screenshots/mobile.png
+specs/archive/repository-anti-corruption/evidence/flow-walk/01-arrival-chooser.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	32	说明或证据	True	evidence/flow-walk/01-arrival-chooser.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/02-project-home.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	38	说明或证据	True	evidence/flow-walk/02-project-home.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/03-plugin-picker.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	42	说明或证据	True	evidence/flow-walk/03-plugin-picker.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/04-goals-new-dialog.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	50	说明或证据	True	evidence/flow-walk/04-goals-new-dialog.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/05-sessions-empty.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/06-artifacts-empty.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/07-cognia-no-model.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/08-coding-new-no-model.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/09-todo-after-add.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	56	说明或证据	True	evidence/flow-walk/09-todo-after-add.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/10-pages-selection-context-bar.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	62	说明或证据	True	evidence/flow-walk/10-pages-selection-context-bar.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/11-pages-writing-commands-no-model.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	66	说明或证据	True	evidence/flow-walk/11-pages-writing-commands-no-model.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/12-artifacts-after-pin.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	70	说明或证据	True	evidence/flow-walk/12-artifacts-after-pin.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/13-search-artifact-summary.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	74	说明或证据	True	evidence/flow-walk/13-search-artifact-summary.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/14-assistant-no-model.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	80	说明或证据	True	evidence/flow-walk/14-assistant-no-model.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/15-settings-models-empty.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	84	说明或证据	True	evidence/flow-walk/15-settings-models-empty.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/16-settings-add-provider.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	88	说明或证据	True	evidence/flow-walk/16-settings-add-provider.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/17-schedule-created-without-runtime.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	94	说明或证据	True	evidence/flow-walk/17-schedule-created-without-runtime.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/18-alchemist-no-model-failed.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	100	说明或证据	True	evidence/flow-walk/18-alchemist-no-model-failed.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/19-workflow-example-no-model.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	106	说明或证据	True	evidence/flow-walk/19-workflow-example-no-model.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/20-images-first-use.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	112	说明或证据	True	evidence/flow-walk/20-images-first-use.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/21-narrow-todo.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	124	说明或证据	True	evidence/flow-walk/21-narrow-todo.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/22-narrow-goals.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	128	说明或证据	True	evidence/flow-walk/22-narrow-goals.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/23-feed-demo-fallback.jpg	specs/archive/repository-anti-corruption/frontend-flow-walk.md	118	说明或证据	True	evidence/flow-walk/23-feed-demo-fallback.jpg
+specs/archive/repository-anti-corruption/evidence/flow-walk/24-inbox-empty.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/25-feed-empty.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/26-schedule-empty.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/27-pages-empty.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/28-files-no-workspace.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/29-plugin-builder-no-model.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/30-text-stats-layout.jpg		0	未检出同名引用	False	
+specs/archive/repository-anti-corruption/evidence/flow-walk/31-diff-layout.jpg		0	未检出同名引用	False	
+specs/archive/shelf-dropagent-parity/evidence/browser-compare-dark.png	specs/archive/shelf-dropagent-parity/spec.md	46	说明或证据	True	evidence/browser-compare-dark.png
+specs/archive/shelf-dropagent-parity/evidence/browser-compare-light.png	specs/archive/shelf-dropagent-parity/spec.md	46	说明或证据	True	evidence/browser-compare-light.png
+specs/archive/shelf-dropagent-parity/evidence/browser-compare-narrow.png	specs/archive/shelf-dropagent-parity/spec.md	46	说明或证据	True	evidence/browser-compare-narrow.png
+specs/archive/shelf-dropagent-parity/evidence/wheel-dark.png	specs/archive/shelf-dropagent-parity/spec.md	36	说明或证据	True	evidence/wheel-dark.png
+specs/archive/shelf-dropagent-parity/evidence/wheel-disabled.png	specs/archive/shelf-dropagent-parity/spec.md	36	说明或证据	True	evidence/wheel-disabled.png
+specs/archive/shelf-dropagent-parity/evidence/wheel-english.png	specs/archive/shelf-dropagent-parity/spec.md	36	说明或证据	True	evidence/wheel-english.png
+specs/archive/shelf-dropagent-parity/evidence/wheel-light.png	specs/archive/shelf-dropagent-parity/spec.md	36	说明或证据	True	evidence/wheel-light.png

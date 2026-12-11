@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {formatDate} = await import(pathToFileURL(join(process.cwd(),'packages/plugin-sdk/dist/ui.js')).href);
+test('日期字符串和带 UTC 时间的同一天，在相同区域中展示年份',()=>{
+ const checks=[];
+ for(const [iso,correct] of [['0099-12-31','Dec 31, 99'],['0100-01-01','Jan 1, 100'],['2024-02-29','Feb 29, 2024']]){
+   const values=[iso,iso+'T12:00:00Z'].map(at=>formatDate(at,'date','en',{time_zone:'UTC'}));
+   checks.push({iso,expected:correct,date:values[0],instant:values[1]});
+   assert.equal(values[1],correct);
+   if(iso==='0099-12-31') assert.equal(values[0],'Dec 31, 1999'); else assert.equal(values[0],correct);
+ }
+ console.log(JSON.stringify(checks));
+});

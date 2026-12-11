@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+const local = path => import(pathToFileURL(resolve(path)));
+const {questionAnswer,questionProblems,questionSetFlaw}=await local('packages/plugin-sdk/dist/index.js');
+const {createFormDrafting}=await local('plugins/native/form/dist/drafting.js');
+const {ownedReferences,answerProblems,projectQuestion,QUESTIONNAIRE_ANSWER_LIMITS}=await local('horizontal/agent-host/dist/adapters/prologue-questions.js');
+const {assertQuestionsAreBounded}=await local('horizontal/agent-host/node_modules/@prologue/sdk/dist/effect-policy/core/questionnaire.js');
+const {questionAnswer:codingAnswer,controlInput}=await local('plugins/native/coding/dist/run-inputs.js');
+const form={id:'form',project_id:'audit'}, request={id:'form',prompt:'Which plan should the project adopt?'}, call={beforeEffect:async()=>{}};
+const row=id=>({id,prompt:'Which choice fits?',options:[{label:'one'},{label:'two'}]});
+const draft=(questions)=>createFormDrafting({complete:async()=>({value:{status:'needs_input',questions},text:''})});
+test('对象选择到主人改名后的答案，两边的实际判定', async()=>{
+ const q={index:0,type:'reference',prompt:'Choose a page',options:[],refKinds:['page']};
+ for(const size of [199,200,201]) {
+  const label='文'.repeat(size-1)+'尾', raw={r0:[{value:'page page1',label}]};
+  const page=questionAnswer(raw);
+  const coded=codingAnswer(controlInput({kind:'answer',pending_id:'x',pending_revision:1,values:raw}));
+  assert.deepEqual(coded.answers,page.answers);
+  const restored=await ownedReferences(async(owner,refs,kinds)=>{assert.equal(owner.project_id,'audit');assert.deepEqual(refs,[{kind:'page',id:'page1'}]);assert.deepEqual(kinds,['page']);return [{label}];},{project_id:'audit',actor_id:'person'},[q],coded.answers);
+  assert.deepEqual(restored.refused,[]);
+  const runtime=answerProblems([q],restored.answers).map(x=>x.reason);
+  const plugin=questionProblems([projectQuestion(q)],restored.answers).map(x=>x.reason);
+  console.log(JSON.stringify({size,pageLabel:page.answers[0].value[0].label.length,ownerLabel:restored.answers[0].value[0].label.length,runtime,plugin}));
+  assert.equal(restored.answers[0].value[0].label,label);assert.deepEqual(runtime,size<=200?[]:['wrong-shape']);assert.deepEqual(plugin,[]);
+ }
+});
+test('真实 Form 追问路径和锁定 SDK 读取同一题的 ID',async()=>{
+ for(const id of ['due_date','dueDate','repeat-count','2nd']) {
+   const question={index:0,id,prompt:'Which choice fits?',options:[{index:0,label:'one'},{index:1,label:'two'}]};
+   assert.doesNotThrow(()=>assertQuestionsAreBounded([question],QUESTIONNAIRE_ANSWER_LIMITS));
+   const detected=questionSetFlaw([projectQuestion(question)]);
+   let status;try{status=(await draft([row(id)]).draft(request,form,call)).status;}catch(e){status=e.code;}
+   console.log(JSON.stringify({id,form:status,pluginFlaw:!!detected,vendor:'accepted'}));
+   assert.equal(status==='needs_input',id==='due_date');assert.equal(!detected,id==='due_date');
+ }
+});
+test('Form追问的同前缀选项与第五题',async()=>{
+ const head='春'.repeat(120);const complete=[];
+ const q={...row('first'),options:[{label:head+'甲'},{label:head+'乙'}]};
+ const handler=createFormDrafting({complete:async(prompt)=>{complete.push(prompt);return complete.length===1?{value:{status:'needs_input',questions:[q,...['next','third','fourth','last'].map(row)]},text:''}:{value:{status:'done',questions:[{type:'text',title:'Final'}]},text:''};}});
+ const out=await handler.draft(request,form,call), qs=out.interaction.questions;
+ const second=await handler.draft({...request,interaction:{interaction_id:out.interaction.interaction_id,values:{q0:['1'],q1:['0'],q2:['0'],q3:['0']}}},form,call);
+ console.log(JSON.stringify({questions:qs.map(q=>q.id),sameLabels:qs[0].options[0].label===qs[0].options[1].label,responseIncludesOriginal:JSON.stringify(complete[1]).includes(head+'乙'),second:second.status}));
+ assert.equal(qs.length,4);assert.equal(qs[0].options[1].label,qs[0].options[0].label);
+ assert.ok(JSON.stringify(complete[1]).includes(head));assert.ok(!JSON.stringify(complete[1]).includes(head+'乙'));assert.equal(second.status,'drafted');
+});

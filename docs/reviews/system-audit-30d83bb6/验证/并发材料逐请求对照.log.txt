@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"sameInput":["same concurrent content","same concurrent content","same concurrent content","same concurrent content","same concurrent content","same concurrent content","same concurrent content","same concurrent content"],"distinctInput":["第1号门店的早班交接","第2号门店的早班交接","第3号门店的早班交接","第4号门店的早班交接","第5号门店的早班交接","第6号门店的早班交接","第7号门店的早班交接","第8号门店的早班交接"],"originalExpectationRejectsSwap":false,"distinctExpectationRejectsSwap":true}

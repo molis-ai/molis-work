@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import test from 'node:test';
+const mod=await import(pathToFileURL(resolve('plugins/official-integrations/catalog/dist/index.js')));
+const {connectorControl}=await import(pathToFileURL(resolve('tests/fixtures/connector-control.ts')));
+for(const service of ['stripe','gitlab']){
+  test(service+' two ordinary pages across three polls',async()=>{
+    let start=Date.now(), generation=0;
+    const pages=[], deliveries=[];
+    const provider=mod.createCatalogProvider({connectorId:service, token:'fixture', now:()=>new Date(start), fetchImpl:async input=>{
+      const u=new URL(input);
+      if(u.pathname.endsWith('/account')||u.pathname.endsWith('/user'))return Response.json({id:'fixture',username:'fixture'});
+      const ids=generation===0?[0]:Array.from({length:22},(_,i)=>21-i);
+      const second=u.searchParams.has('starting_after')||u.searchParams.get('page')==='2';
+      const limit=Number(u.searchParams.get('limit')??u.searchParams.get('per_page'));
+      const group=second?ids.slice(limit):ids.slice(0,limit);
+      pages.push([generation,second,group.length]);
+      if(service==='stripe')return Response.json({has_more:!second&&ids.length>group.length,data:group.map(id=>({id:'evt'+id,type:'ordinary.event',created:Math.floor(start/1000)}))});
+      return Response.json(group.map(id=>({id,action_name:'updated',created_at:new Date(start).toISOString()})),{headers:{'x-next-page':!second&&ids.length>group.length?'2':''}});
+    }});
+    let cursor=null;
+    for(const g of [0,1,2]){
+      generation=g;start+=120000;
+      const result=await provider.sync({cursor,mode:'normal'},connectorControl());
+      assert.equal(result.ok,true);cursor=result.cursor;deliveries.push(result.items.map(i=>i.externalId));
+    }
+    const missing=service==='stripe'?'stripe-evt1':'gitlab-1';
+    assert.deepEqual(deliveries.map(v=>v.length),[1,20,20]);
+    assert.ok(!deliveries.flat().includes(missing));assert.equal(pages.some(x=>x[1]),false);
+    console.log(JSON.stringify({service,pages,reported:'success',received:deliveries.map(v=>v.length),distinctDelivered:new Set(deliveries.flat()).size,distinctAvailable:22,missed:missing}));
+  });
+}
+test('published research title and claim at a non-BMP boundary',async()=>{
+  const claim='字'.repeat(119)+'🌱 新材料',sha=s=>createHash('sha256').update(s).digest('hex');
+  const prefix='packages/source/item';
+  const research=JSON.stringify({source_records:[],findings:[{id:'first',claim,source_ids:[]}]});
+  const report='資料', manifest=JSON.stringify({id:'item',source_id:'source',files:[{path:'research.json',sha256:sha(research)},{path:'report.md',sha256:sha(report)}]});
+  const files=new Map([['sources.json',JSON.stringify({sources:[{id:'source',name:'資料',publication_state:'ENABLED'}]})],['catalog.json',JSON.stringify({packages:[{id:'item',source_id:'source',path:prefix,published_at:new Date().toISOString(),manifest_sha256:sha(manifest)}]})],[prefix+'/research.json',research],[prefix+'/report.md',report],[prefix+'/manifest.json',manifest]]);
+  const [entry]=await mod.readResearchLibrary({source_id:'source',repository:'example/synthetic',revision:'a'.repeat(40),readText:async name=>files.get(name)});
+  assert.ok(entry.body.includes(claim));assert.equal(entry.summary,claim);assert.equal(entry.title.isWellFormed(),false);
+  console.log(JSON.stringify({titleUtf16Units:entry.title.length,lastUnit:entry.title.charCodeAt(entry.title.length-1).toString(16),summaryExact:entry.summary===claim,bodyIncludesWhole:true}));
+});

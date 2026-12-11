@@ -1,0 +1,36 @@
+{"browserSelection":"交班检查","targets":[{"kind":"text_range","role":"code","text":"交班检查"}]}
+{"name":"single","handed":"交班检查","exact":true}
+✔ 选中的排班原样交给助理-single (742.693458ms)
+{"browserSelection":"今日交班\n  红组：早班\n    小宁：开门\n\n\n  蓝组：晚班","targets":[{"kind":"text_range","role":"paragraph","text":"今日交班"},{"kind":"text_range","role":"paragraph","text":"红组：早班"},{"kind":"text_range","role":"paragraph","text":"小宁：开门"},{"kind":"text_range","role":"paragraph","text":"蓝组：晚班"}]}
+{"name":"hierarchy","handed":"今日交班\n\n红组：早班\n\n小宁：开门\n\n蓝组：晚班","exact":false}
+✖ 选中的排班原样交给助理-hierarchy (286.427958ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3131.602791
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-selection.test.mts:12:919
+✖ 选中的排班原样交给助理-hierarchy (286.427958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '今日交班\n\n红组：早班\n\n小宁：开门\n\n蓝组：晚班'
+  - '今日交班\n  红组：早班\n    小宁：开门\n\n\n  蓝组：晚班'
+           ^
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-selection.test.mts:158:73)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '今日交班\n\n红组：早班\n\n小宁：开门\n\n蓝组：晚班',
+    expected: '今日交班\n  红组：早班\n    小宁：开门\n\n\n  蓝组：晚班',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,37 @@
+{"at":"2026-12-10T21:48:39.371Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"b886421b-97aa-46cd-be66-8ec3bd535756","fields":{"owner":"workbench","key":"[omitted]"}}
+{"kinds":["editing","editing","editing","coding.session-title"],"turns":3}
+✔ S6 Coding writes the actual workspace through the installed SDK, Git stages only its approved revision, and Diff reads the same fixed bytes (3424.209417ms)
+{"at":"2026-12-10T21:48:44.352Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"89a50489-7a91-48f3-90a1-0091c413d428","fields":{"owner":"workbench","key":"[omitted]"}}
+{"turn":1,"kind":"editing"}
+{"turn":2,"kind":"editing"}
+{"turn":3,"kind":"editing"}
+{"turn":4,"kind":"coding.session-title"}
+✖ S6 Coding writes the actual workspace through the installed SDK, Git stages only its approved revision, and Diff reads the same fixed bytes (2016.005958ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8637.106708
+
+✖ failing tests:
+
+test at ../../../../../..<TMPDIR>/mwa-rootcasesfinish-coding-git-diff-observe-ordered.test.mts:1:1149
+✖ S6 Coding writes the actual workspace through the installed SDK, Git stages only its approved revision, and Diff reads the same fixed bytes (2016.005958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  4 !== 3
+  
+      at TestContext.<anonymous> (<TMPDIR>/mwa-rootcasesfinish-coding-git-diff-observe-ordered.test.mts:54:168)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 4,
+    expected: 3,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

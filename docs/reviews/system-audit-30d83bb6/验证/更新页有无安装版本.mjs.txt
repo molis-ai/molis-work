@@ -1,0 +1,26 @@
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {resolve,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+const {openGoalBrowser,sharedGoalChrome}=await import(pathToFileURL(resolve('tests/fixtures/goal-browser.ts')));
+const chrome=sharedGoalChrome();
+const source=readFileSync(resolve('tests/web.test.ts'),'utf8');
+const lines=source.slice(source.indexOf('  const release = join(homeDirectory, "releases"'),source.indexOf('\n}',source.indexOf('  const release = join(homeDirectory, "releases"')));
+assert.ok(lines.includes('"installation.json"'));
+const seed=new Function('homeDirectory','version','join','mkdirSync','writeFileSync',lines);
+for(const installed of [false,true]){
+ test('更新页确认版本 '+installed,{timeout:65000},async t=>{
+  const version="0.8.2";
+  const b=await openGoalBrowser(t,true,undefined,async()=>{throw Error('no model used')},undefined,undefined,{chrome,prepareHome:directory=>{if(installed)seed(directory,version,join,mkdirSync,writeFileSync)}});
+  assert.ok(b);
+  const status=async()=>{const r=await fetch(b.origin+'/api/onboarding/status');assert.equal(r.status,200);const d=await r.json();return [d.current_version,d.state.last_seen_app_version,d.update_required]};
+  const before=await status();
+  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/onboarding?mode=update'},b.sessionId));
+  await b.waitFor('document.querySelector("[data-onboarding-dismiss=update]")?.checkVisibility()');
+  await b.navigate(()=>b.click('[data-onboarding-dismiss=update]'));
+  const after=await status();
+  console.log(JSON.stringify({installed,before,after,chooser:await b.evaluate('location.pathname')}));
+  assert.deepEqual({before,after},installed?{before:[version,null,true],after:[version,version,false]}:{before:[null,null,false],after:[null,null,false]});
+ });
+}

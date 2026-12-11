@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
+import {knowledgeModelWriter} from '<AUDIT_TREE>/apps/local-host/dist/knowledge-actions.js';
+import {installHostUiText,runWithLocale} from '<AUDIT_TREE>/apps/local-host/dist/index.js';
+import {isKnowledgeOrganize} from '<AUDIT_TREE>/tests/fixtures/knowledge-organize.ts';
+const dir=mkdtempSync(join(tmpdir(),'k-review-'));installHostUiText();
+const input={title:'資料',summary:'要点',text:'本文',sections:[]};
+for(const language of ['zh','en','ja'] as const){
+ const calls:any[]=[];const writer=knowledgeModelWriter(dir,(async (prompt:string,options:any)=>{calls.push({prompt,options});return {value:'plain body, not a card',validateResult(){}};}) as any);
+ const draft=await runWithLocale(language,()=>writer!(input));
+ const {prompt,options}=calls[0];const matched=isKnowledgeOrganize(JSON.stringify({messages:[{role:'user',content:prompt}]}));
+ console.log(JSON.stringify({language,promptStart:prompt.slice(0,30),asksForJson:prompt.includes('JSON'),schema:options.structured.name,modelValueKind:'ordinary prose',brief:draft.brief,fixtureMatched:matched}));
+ assert.equal(draft.brief,'plain body, not a card');
+}

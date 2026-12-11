@@ -1,0 +1,17 @@
+import subprocess,re
+def section(rev):
+    path='specs/architecture-convergence/dependencies.md'
+    report=subprocess.check_output(['git','show',rev+':'+path],text=True).split('## 包声明')[0]
+    rows=[line.split('|') for line in report.splitlines() if line.startswith('|')][2:]
+    calls={}
+    for row in rows:
+        node=re.search(r'(?:apps|horizontal|modules|packages|plugins|server|tooling)(?:/[\w-]+)*',row[1]).group(0)
+        calls[node]=set(re.findall(r'`([^`]+)`',row[2]))
+    return set(calls),{(node,dep) for node,deps in calls.items() for dep in deps}
+old, old_edges=section('7efe99e85a')
+new, new_edges=section('30d83bb6d8d9f54885dd7d20f3117787511968e1')
+print('AC-24 original rows, edges',len(old),len(old_edges))
+print('reviewed HEAD rows, edges',len(new),len(new_edges))
+print('removed rows',sorted(old-new))
+print('removed edges',sorted(old_edges-new_edges))
+assert (len(old),len(old_edges),len(new),len(new_edges))==(75,264,72,255)

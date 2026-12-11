@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ C14: PPT store and sync replication preserve content past the former 80/2000/12/200 caps (24.363459ms)
+✔ F-plugins-rest-01: Schedule sync counts Unicode code points and transfers >1000 turns without unilateral turn or SQL variable limits (117.244375ms)
+✔ RAC-1964 the texts of a hand-over in a saved flow are kept whole: the title template, the body template and the instructions (14.024958ms)
+✔ RAC-1965 a template is kept exactly as written, blanks included; what is not a string is an empty text (0.346833ms)
+✔ RAC-1966 the label of an action's input field is cut to 120 whole characters, whether it comes from the field's title or from its description (4.638042ms)
+✔ RAC-1967 a field label that fits is kept as it was, one character over is cut, and a field without a title or a description has no label (3.914625ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5050.912792

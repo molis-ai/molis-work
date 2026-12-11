@@ -1,0 +1,27 @@
+✔ W2-18-GITHUB-PAGES-01: all pages reach Signals and Feed; a later page failure leaves the old cursor and recovers once (113.552334ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1778.056167
+✔ research adapter verifies publication hashes and retains reading boundaries (0.837417ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1771.719917
+✔ Notion search poll uses the official versioned API (7.805792ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 408.835375

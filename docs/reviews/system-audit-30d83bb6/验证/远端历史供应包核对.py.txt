@@ -1,0 +1,18 @@
+# coding: utf-8
+import subprocess,base64,json,hashlib
+from pathlib import Path
+history=json.loads(Path('vendor/prologue-sdk/patch-history.json').read_text())
+want={'a1a3eda65c30cfe1723254ac0e69ee5cc4ae45fb','48864d26111c8062f83f5e57bdc01e70ff9250e0'}
+for x in history['packagesWithoutPatch']:
+ h=x['gitBlob']
+ if h not in want:continue
+ p=subprocess.run(['gh','api','repos/molis-ai/molis-work/git/blobs/'+h],capture_output=True)
+ if p.returncode:
+  err=p.stderr.decode(errors='replace')
+  if '404' in err: print(x['file'],h,'HTTP 404');continue
+  print('GitHub read failed',err[:230]);raise SystemExit(1)
+ j=json.loads(p.stdout)
+ raw=base64.b64decode(j['content'])
+ assert len(raw)==x['bytes'] and hashlib.sha256(raw).hexdigest()==x['sha256'] and j['sha']==h
+ print(x['file'],h,len(raw),hashlib.sha256(raw).hexdigest(),'matches historical record')
+

@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"label":"twenty","n":20,"readBatchSizes":[20],"works":1,"rounds":1,"totalPromptChars":723,"notices":20,"resultMarkers":["审批通过","审批驳回"],"eachTaskTitlePresent":true}
+{"label":"twenty-one","n":21,"readBatchSizes":[20,1],"works":2,"rounds":2,"totalPromptChars":842,"notices":21,"resultMarkers":["审批通过","审批驳回"],"eachTaskTitlePresent":true}
+{"label":"two-long","n":2,"readBatchSizes":[2],"works":1,"rounds":1,"totalPromptChars":1149,"notices":2,"resultMarkers":[],"eachTaskTitlePresent":false}
+{"label":"two-short","n":2,"readBatchSizes":[2],"works":1,"rounds":1,"totalPromptChars":171,"notices":2,"resultMarkers":["审批通过","审批驳回"],"eachTaskTitlePresent":true}

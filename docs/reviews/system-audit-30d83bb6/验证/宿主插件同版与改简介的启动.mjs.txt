@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const at=file=>pathToFileURL(resolve(file)).href;
+const rule=at('packages/plugin-runtime/dist/install-rules.js');
+let branch=0;
+registerHooks({load(url,context,next){
+ const result=next(url,context);if(url!==rule)return result;
+ const src=String(result.source);
+ const sig='export function followHostBuild(current, deployment, manifest, digest, entrypoint, at) {';
+ assert.ok(src.includes(sig));
+ return {...result,source:src.replace(sig,sig+'globalThis.__auditOrdinaryBoot(current.manifest_digest,digest);')};
+}});
+globalThis.__auditOrdinaryBoot=(before,after)=>{branch++;console.log(JSON.stringify({event:'followHostBuild',changed:before!==after}));};
+const {PluginRuntime,PluginSupervisor,pluginManifestDigest,MemoryPluginRuntimeRepository}=await import(at('packages/plugin-runtime/dist/index.js'));
+const {registerHostCode,HOST_CODE_OWNERS}=await import(at('apps/local-host/dist/index.js'));
+const {createGithubIntegrationPlugin}=await import(at('plugins/official-integrations/catalog/dist/index.js'));
+const provider={type:'x',async health(){return {ok:true,status:'connected',message:'ready'};},async sync(){return {ok:true,mode:'fixture',items:[],cursor:null};}};
+const original=createGithubIntegrationPlugin({providerFor:()=>provider});
+const repository=new MemoryPluginRuntimeRepository();
+async function boot(definition){
+ const runtime=new PluginRuntime(repository,undefined,{owners:HOST_CODE_OWNERS});
+ const report=await new PluginSupervisor(runtime).start([{definition:registerHostCode(definition)}]);
+ assert.deepEqual(report.running,[original.manifest.plugin_uuid]);
+ for(const record of runtime.list())if(record.state==='running')await runtime.stop(record.install_id,{preserve_enabled:true});
+ return repository.list()[0].manifest_digest;
+}
+const old={...original,manifest:{...original.manifest}};
+const same={...original,manifest:{...original.manifest}};
+const changed={...original,manifest:{...original.manifest,summary:original.manifest.summary+' · 第二次宿主构建'}};
+for(const [label,definition] of [['original',old],['clone',same],['changed-summary',changed],['same-restart',changed]]){
+ const prior=branch, digest=await boot(definition);
+ console.log(JSON.stringify({label,addedTransitions:branch-prior,input:pluginManifestDigest(definition.manifest),persisted:digest}));
+ assert.equal(digest,pluginManifestDigest(definition.manifest));
+}
+console.log(JSON.stringify({part:'original-repository-test',beginCount:branch}));
+await import(at('tests/plugin-lifecycle-states.test.ts'));
+process.once('beforeExit',()=>console.log(JSON.stringify({part:'after-original',branch})));

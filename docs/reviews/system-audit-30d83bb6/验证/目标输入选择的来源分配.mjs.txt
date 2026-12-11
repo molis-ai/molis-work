@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {PLACEMENT_FACTORY_SCRIPT} from '<AUDIT_TREE>/apps/workbench/dist/scripts/client/placement.js';
+class Elem { children=[];dataset={};constructor(tag){this.tag=tag;}setAttribute(){} append(...c){this.children.push(...c);}addEventListener(){} querySelector(){return null;}querySelectorAll(){return [];}showModal(){this.open=true;} all(p){return [...(p(this)?[this]:[]),...this.children.flatMap(c=>c.all?.(p)??[])];}}
+for (const counts of [[81],[81,1],[81,0],[2,1]]) {
+const body=new Elem('body'),doc={body,createElement:t=>new Elem(t),querySelector:()=>null,querySelectorAll:()=>[],getElementById:()=>null,addEventListener(){}};
+body.dataset.projectId='test';const paths=[];
+const page=vm.createContext({document:doc,window:{addEventListener(){}},requestAnimationFrame(){},setTimeout(){},clearTimeout(){},MutationObserver:class{observe(){}},t:{text:s=>s},molisWorkRequest:async path=>{
+ paths.push(path);return {sources:counts.map((n,i)=>({id:'src'+i,title:'source'+i,state:'ready',page:{entries:Array.from({length:n},(_,j)=>({subject:{kind:'custom',id:'file-'+i+'-'+j},title:'材料'+j})),next_cursor:i===0?'next-page':null}}))};}});
+const port=vm.runInContext('('+PLACEMENT_FACTORY_SCRIPT+')',page)({translate:s=>s,route:s=>s,itemTabs:[],headers:{}});
+await port.addTargetInput('goal','goal');const options=body.all(e=>e.tag==='input'&&e.name==='object').map(e=>JSON.parse(e.value).id);
+console.log(JSON.stringify({counts,rendered:options.length,firstSource:options.filter(x=>x.startsWith('file-0')).length,lastSource:options.at(-1),requests:paths}));
+assert.equal(paths.length,1);assert.equal(options.length,counts.length===1?80:counts[0]===2?3:40+counts[1]);
+}

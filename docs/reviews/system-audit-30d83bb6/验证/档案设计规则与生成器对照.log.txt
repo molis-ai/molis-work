@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+264 3079 2881 198 dupe 55 [["design-system/CRAFT_FINISH_STYLES",1130],["design-system/VISUAL_FOUNDATION_PAGE_STYLES",310],["design-system/PRIMITIVE_PLUGIN_STYLES",305],["design-system/PRIMITIVE_STYLES",284],["design-system/ARRIVAL_COMPONENT_STYLES",118]]
+266 4912 4582 330 dupe 8 [["workbench/renderMolisWorkWorkbenchStylesheet",1780],["design-system/CRAFT_FINISH_STYLES",1130],["design-system/VISUAL_FOUNDATION_PAGE_STYLES",314],["design-system/PRIMITIVE_PLUGIN_STYLES",305],["design-system/PRIMITIVE_STYLES",284]]
+158 6701 3026 3675 dupe 8 [["workbench/renderMolisWorkWorkbenchStylesheet",1196],["design-system/CRAFT_FINISH_STYLES",743],["design-system/VISUAL_FOUNDATION_PAGE_STYLES",258],["design-system/PRIMITIVE_STYLES",250],["design-system/ARRIVAL_COMPONENT_STYLES",104]]
+228 6701 6701 0 dupe 8 [["same historical workbench asset 158",3675],["workbench/renderMolisWorkWorkbenchStylesheet",1196],["design-system/CRAFT_FINISH_STYLES",743],["design-system/VISUAL_FOUNDATION_PAGE_STYLES",258],["design-system/PRIMITIVE_STYLES",250]]
+140 722 675 47 dupe 1 [["same historical workbench asset 158",284],["workbench/renderMolisWorkWorkbenchStylesheet",132],["design-system/CRAFT_FINISH_STYLES",80],["design-system/PRIMITIVE_PLUGIN_STYLES",45],["design-system/VISUAL_FOUNDATION_PAGE_STYLES",21]]
+sprite 27341 27341 true
+sprite symbols 129 129 exact 129
+bootstrap 1495 1496 true
+foundation 97694 92210 false
+dropZone 2223 2223 true
+anchoredMenu 1982 1982 false

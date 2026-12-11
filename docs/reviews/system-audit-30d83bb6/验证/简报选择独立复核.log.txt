@@ -1,0 +1,8 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+NEXT_DIFF {"before":"联系供应商","after":"整理报价单","reported":[]}
+MINE {"before":{"claim_id":"c-1","text":"我周三实地清点","cites":[],"supplied_by":"owner","edited":true},"proposed":{"claim_id":"c-1","text":"周五再清点","cites":[],"no_basis":true},"after":{"claim_id":"c-1","text":"我周三实地清点","cites":[],"no_basis":true,"edited":true}}
+TITLE {"regular":"柑橘二期","proposed":"柑橘三期","after":"柑橘二期"}
+THEIRS {"claim":{"claim_id":"c-1","text":"周五再清点","cites":[],"no_basis":true},"title":"柑橘二期"}
+FIX {"before":[{"claim_id":"c-1","text":"我周三实地清点","cites":[],"supplied_by":"owner"},{"claim_id":"c-9","text":"尚未附来源","cites":[],"no_basis":true}],"artifact":[{"text":"我周三实地清点","cites":[],"supplied_by":"owner"},{"text":"尚未附来源","cites":[]}],"preview":{"subject":{"kind":"artifact","id":"[\"work-brief-brief-3\",1]"},"revision":"1","title":"柑橘二期","media_type":"text/markdown","encoding":"utf8","data":"# 柑橘二期\n\nas of 2030-01-01T00:00:08.000Z · v7\n\n- 我周三实地清点\n- 尚未附来源\n","truncated":false}}
+CONTROL {"replayed_version":2,"unchanged_refresh":true,"fixed_again":{"artifact_id":"work-brief-brief-3","version":1},"invocations":0}
+INPUT {"units":3512,"prefix_and_suffix_spaces":true,"interior_linebreak":true,"persisted_exactly":true}

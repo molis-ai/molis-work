@@ -1,0 +1,37 @@
+import csv,subprocess,json,re,sys,collections
+from pathlib import Path
+from urllib.parse import unquote
+root=Path.cwd(); rows=json.loads(Path('<TMPDIR>/mwa-tree.json').read_text())
+media={r['p'] for r in rows if r.get('bin') and Path(r['p']).suffix in ('.jpg','.jpeg','.png','.mp4') and r['p'].startswith(('docs/','specs/')) and '/archive/' in r['p']}
+assert len(media)==216
+names=collections.defaultdict(set)
+for p in media:names[Path(p).name].add(p)
+expr=re.compile(r'(?<![\w.-])(?:'+'|'.join(map(re.escape,sorted(names,key=len,reverse=True)))+r')(?![\w.-])')
+ref=collections.defaultdict(list)
+def origin(s):return '说明或证据' if Path(s).suffix in ('.md','.prompt','.txt') else '代码/配置/可浏览材料'
+for row in rows:
+ if row.get('bin') or row['bytes']>40_000_000:continue
+ p=row['p'];path=root/p
+ try:s=path.read_text()
+ except (UnicodeError,IsADirectoryError):continue
+ for n,line in enumerate(s.split('\n'),1):
+  for hit in expr.finditer(line):
+   for dest in names[hit[0]]:
+    local=Path(dest).parent; parents=Path(p).parents
+    prefix=line[max(0,hit.start()-220):hit.start()]
+    token=re.search(r'''[^\s"'<>\x60()\[\]]*$''',prefix).group()+hit[0]
+    raw=unquote(token).split('#')[0]
+    relative=(path.parent/raw).resolve() if raw and not raw.startswith(('/','http:','https:','~','$')) else None
+    resolved=relative==root/dest or token.endswith(dest)
+    same=(Path(p).parts[:3]==Path(dest).parts[:3] or Path(p).parts[:4]==Path(dest).parts[:4])
+    if resolved or same or (hit[0] not in ('default.png','desktop.png','standalone.png','builder.png','mobile.png') and len(names[hit[0]])==1):
+     ref[dest].append((p,n,origin(p),bool(resolved),token[-145:]))
+with Path('<TMPDIR>/mwa-99-media.tsv').open('w') as f:
+ w=csv.writer(f,delimiter='\t');w.writerow(['受检媒体','引用文件','行','引用材料类型','路径已解析','引用字串'])
+ for p in sorted(media):
+  for evidence in ref[p] or [('',0,'未检出同名引用',False,'')]:w.writerow((p,*evidence))
+for p in sorted(media):
+ near=[(a,b,r,t) for a,b,k,r,t in ref[p] if k.startswith('代码') and (r or a.split('/')[:3]==p.split('/')[:3])]
+ if near:print(p,near[:5])
+print('total',len(media),'refs',sum(map(len,ref.values())),'resolved',sum(any(r for _,_,_,r,_ in ref[p]) for p in media))
+

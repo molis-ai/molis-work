@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const {assertSurfaceDescription}=await import(pathToFileURL(resolve('packages/plugin-sdk/dist/surface-description.js')));
+const owner='3fa81c26-b3c3-4aa7-acca-772ed57b1d6c';
+for(const size of [12,13,27]){
+ const subjects=Array.from({length:size},(_,i)=>({kind:'note',id:'note-'+i}));
+ const items=subjects.map(subject=>({subject,owner_plugin_id:owner,form:'row',state:'ok',fields:[{key:'title',role:'title'}],actions:[]}));
+ const outline=subjects.map((subject,index)=>({subject,depth:index===0?0:1,progress:{done:0,total:1}}));
+ const group={kind:'outline',owner_plugin_id:owner,state:'ok',title:{owner,key:'notes.home.outline'},items,outline};
+ const d={composed_by:'rules',revision:'home-r1',corrections_revision:'0',groups:[group]};
+ const out=assertSurfaceDescription(d,d);
+ assert.deepEqual(out.dropped,[]);
+ assert.deepEqual(out.description.groups[0].outline.map(n=>n.subject.id),subjects.map(n=>n.id));
+ console.log(size,'个普通节点全部按顺序保留');
+}

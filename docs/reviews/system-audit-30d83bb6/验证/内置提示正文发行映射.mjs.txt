@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, cp, readFile, readdir, rm } from "node:fs/promises";
+import { resolve, join, dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+const root=process.cwd(), sha="30d83bb6d8d9f54885dd7d20f3117787511968e1";
+assert.equal(execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),sha);
+const tracked=execFileSync("git",["ls-files","-z"],{encoding:"utf8"}).split("\0").filter(Boolean);
+const gen=resolve(root,"packages/plugin-sdk/tooling/build-native-markdown.mjs");
+let count=0, packs=0;
+for (const file of tracked.filter(p=>p.endsWith("/package.json"))) {
+  const {scripts}=JSON.parse(await readFile(file,"utf8"));
+  const use=scripts?.build?.match(/build-native-markdown\.mjs\s+([a-z ]+)$/);
+  if(!use)continue;
+  const dirs=use[1].trim().split(/\s+/), src=dirname(file), temp=await mkdtemp(join(tmpdir(),"mwa-prompt-map-"));
+  try {
+    await mkdir(join(temp,"dist"));
+    const expected={};
+    for(const directory of dirs) {
+      const names=tracked.filter(p=>p.startsWith(src+"/"+directory+"/") && p.endsWith(".md") && dirname(p)===src+"/"+directory);
+      await mkdir(join(temp,directory));
+      for(const p of names) {const rel=p.slice(src.length+1);await cp(p,join(temp,rel));expected["/"+rel]=await readFile(p,"utf8");}
+    }
+    execFileSync(process.execPath,[gen,...dirs],{cwd:temp});
+    const bundle=await readFile(join(temp,"dist/native-markdown.js"),"utf8");
+    const bytes=JSON.parse(bundle.match(/^const files = (.*);$/m)[1]);
+    assert.deepEqual(bytes,expected);
+    assert.ok(tracked.includes(src+"/src/native-markdown.d.ts"));
+    const consumers=[];
+    for(const p of tracked.filter(p=>p.startsWith(src+"/src/") && p.endsWith(".ts") && !p.endsWith(".d.ts"))) {
+      if((await readFile(p,"utf8")).includes("native-markdown.js"))consumers.push(p.slice(src.length+1));
+    }
+    assert.ok(consumers.length>0);
+    console.log(src,Object.keys(bytes).length,consumers.join(" "));
+    count+=Object.keys(bytes).length;packs++;
+  } finally {await rm(temp,{recursive:true,force:true});}
+}
+assert.equal(packs,14);
+console.log("包",packs,"归档中逐字节对上的 Markdown 输入",count);

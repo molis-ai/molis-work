@@ -1,0 +1,3 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+control {"stored":"running","supervised":"running","direct":true,"visible":true,"laterCalls":1}
+observer failure {"stored":"running","supervised":"failed","direct":true,"visible":false,"laterCalls":0}

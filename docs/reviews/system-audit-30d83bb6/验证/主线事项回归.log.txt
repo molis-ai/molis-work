@@ -1,0 +1,30 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+MWA_WAITING {"rows":[{"subject":{"kind":"homebg_item","id":"same"},"since":"2026-11-14T08:45:00Z"},{"subject":{"kind":"homebg_item","id":"same"},"since":"2026-11-14T01:30:00-08:00"}],"distinctSubjects":1,"counts":{"total":2},"issues":[]}
+MWA_RANK {"ranked":[["earlier",0,"2026-11-14T08:45:00Z"],["later",1,"2026-11-14T01:30:00-08:00"]],"utc":["2026-11-14T09:30:00.000Z","2026-11-14T08:45:00.000Z"],"issues":[]}
+MWA_ID {"upstreamLengths":[200,201],"tableLengths":[200],"issues":[]}
+✔ 同一注册项目观察主线聚合 (1173.587875ms)
+✔ SUP-09 a task waiting on more than ten held reviews keeps every one of them on its row (0.698458ms)
+✔ SUP-09 the task table keeps every decision, change and detail in the provider’s own words (0.489208ms)
+✔ D8 readBackgroundTasks does not cut off a slow healthy provider at 2s and still propagates caller AbortSignal (3.64625ms)
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+✔ WLN-37, WLN-38 mainline.line.read puts an installed plugin's events on the line by its registration: each is placed by its owner, moved beside now while a task behind it is under way or waits, and ordered within its wing (1253.295791ms)
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+[extension-host] sandbox-exec: sandbox_apply: Operation not permitted
+✔ WLN-39 attention.waiting.read counts what waits on the person once per object, from the same line and task table: the number at the head of the line, the marks on events and the panel's waiting rows agree (660.684917ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8302.493

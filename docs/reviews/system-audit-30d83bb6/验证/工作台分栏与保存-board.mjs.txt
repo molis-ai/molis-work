@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+const local=createRequire(resolve('package.json'));const ts=local('typescript');
+const source=readFileSync(resolve('apps/workbench/src/board/browser/assistant-frame.ts'),'utf8');
+function cut(a,b){const lo=source.indexOf(a),hi=source.indexOf(b,lo);assert.ok(lo>=0&&hi>lo);return source.slice(lo,hi)}
+const fragment=cut('const versions =','// The same float')+cut('one("[data-asst-advance]").addEventListener','const PNG =');
+const board=ts.transpileModule(fragment,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+const {ASSISTANT_FOLLOW_FACTORY_SCRIPT:follower}=await import(pathToFileURL(resolve('apps/workbench/src/scripts/client/assistant-follow.ts')));
+const before={work:{work_id:'w',state:'running'},phase:'一'},after={work:{work_id:'w',state:'completed'},phase:'二'};
+const S={works:[before.work],project:{id:'p'},views:{w:structuredClone(before)},next:{w:[structuredClone(after)]},notices:[]};
+const win={},status={},events=[],wire=[],reads=[],drawn=[];
+const doc={hidden:false,addEventListener(){},removeEventListener(){},querySelector:()=>null};
+class FakeStream {constructor(h){h.start({enqueue:data=>wire.push(new TextDecoder().decode(data)),close(){}})}}
+const entry={addEventListener:(name,fn)=>events.push(fn)};
+new Function('S','PREFIX','epoch','window','document','location','ReadableStream','one','status','uiText','simulated',board)(S,'/projects/p','generation',win,doc,{origin:'http://localhost',href:'http://localhost/'},FakeStream,()=>entry,status,{text:x=>x},()=>'mock');
+let subscribed;
+globalThis.molisWorkSubscribeShellEvents=callbacks=>{subscribed=callbacks;return {close(){}}};
+const localReads=async path=>{reads.push(path);return (await win.molisWorkUiTransport(path,{method:'GET'})).json()};
+let scheduled=null;
+const watcher=new Function('document','molisWorkRequest','setTimeout','return '+follower)(doc,localReads,fn=>{scheduled=fn;return 1})({route:p=>'/projects/p'+p,current:()=>'w',show:view=>drawn.push(view.phase),followed:()=>true});
+watcher.follow('w');await win.molisWorkUiTransport('/api/events',{method:'GET'});
+function lastFrame(){return JSON.parse(/^data: (.+)$/m.exec(wire.at(-1))[1])}
+subscribed.frame(lastFrame());assert.equal(scheduled,null);
+events[0]();assert.equal(status.textContent,'workbench.assistant-frame.moved-one-step');assert.equal(S.views.w.phase,'二');assert.equal(wire.length,1);assert.equal(scheduled,null);assert.deepEqual(drawn,[]);
+const shownAfterClick=[...drawn],kind=lastFrame();
+subscribed.frame({kind:'platform',topic:'assistant'});assert.equal(typeof scheduled,'function');scheduled();await new Promise(r=>setImmediate(r));assert.deepEqual(drawn,['二']);
+console.log(JSON.stringify({boardData:S.views.w.phase,shownAfterClick,initialFrame:kind,framesAfterClick:wire.length,shownAfterControlSignal:drawn,reads}));watcher.stop();

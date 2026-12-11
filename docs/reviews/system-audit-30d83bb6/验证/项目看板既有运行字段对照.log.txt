@@ -1,0 +1,2 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"keys":["board","cursor","goals","relations","goal_tree_proposals"],"beforeRuns":false,"afterRuns":false,"oldAssertionEqual":true,"cursor":[57,58],"rawGoalEvents":[6,7]}

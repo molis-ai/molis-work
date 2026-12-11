@@ -1,0 +1,39 @@
+from pathlib import Path
+repo=Path('<AUDIT_TREE>')
+test=(repo/'tests/prologue-model-retry.test.ts').read_text()
+replace={
+ '"@molis-ai/molis-work-service-agent-host"':(repo/'node_modules/@molis-ai/molis-work-service-agent-host/dist/index.js').as_uri(),
+ '"@molis-ai/molis-work-plugin-coding"':(repo/'node_modules/@molis-ai/molis-work-plugin-coding/dist/index.js').as_uri(),
+ '"./fixtures/board-permission.js"':(repo/'tests/fixtures/board-permission.ts').as_uri(),
+ '"./fixtures/test-permissions.js"':(repo/'tests/fixtures/test-permissions.ts').as_uri(),
+ '"@molis-ai/molis-work-test-kit"':(repo/'packages/test-kit/dist/loopback-model.js').as_uri(),
+}
+for source,target in replace.items():
+ assert test.count(source)==1
+ test=test.replace(source,'"'+target+'"')
+old='import { loopbackModel } from "'+replace['"@molis-ai/molis-work-test-kit"']+'";'
+assert test.count(old)==1
+new='''
+import { createServer } from "node:http";
+async function loopbackModel(t, answer) {
+  const server = createServer(async (request,response) => {
+    const incoming = [];
+    for await(const piece of request) incoming.push(piece);
+    try {
+      const reply = await answer();
+      response.writeHead(reply.status, Object.fromEntries(reply.headers));
+      response.end(Buffer.from(await reply.arrayBuffer()));
+      console.log(JSON.stringify({server:"returned",status:reply.status}));
+    } catch(error) {
+      assert.equal(error.cause?.code, "ECONNRESET");
+      assert.equal(response.headersSent,false);
+      console.log(JSON.stringify({server:"closed-before-headers",headerSent:response.headersSent}));
+      request.socket.destroy();
+    }
+  });
+  await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections();server.close(resolve); }));
+  return "http://127.0.0.1:"+server.address().port+"/v1/messages";
+}
+'''
+Path('<TMPDIR>/mwa-rootcasesfinish-retry-reset.test.mts').write_text(test.replace(old,new))

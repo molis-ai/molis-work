@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+assert.match(process.env.MOLIS_WORK_HOME,/^\/(?:private\/)?tmp\//);
+const base=process.cwd();
+const mod=path=>import(pathToFileURL(join(base,path)));
+const { writeCheckerFromFields }=await mod('apps/workbench/dist/scripts/write-checkers.js');
+const { renderConnectionAccount }=await mod('apps/workbench/dist/settings-connector-account.js');
+const {runWithLocale}=await mod('apps/local-host/dist/web-locale.js');
+(await mod('apps/local-host/dist/ui-text-provider.js')).installHostUiText();
+const fields={display_name:'Text',executable:'example',applies_to:'.txt',cwd:'',timeout_seconds:''};
+const source={connection_id:'original',service_id:'example',display_name:'Original',auth_method:'oauth',source:'user',enabled:true,state:'reauth_required'};
+const next={...source,connection_id:'next',display_name:'Next',state:'connected'};
+const capabilities=['Alpha','Beta','Gamma','Delta'].map(label=>({label,fulfillment:'live'}));
+const card={connector_id:'example',title:'Example',group_id:'work',availability:'live',auth_kind:'token',capabilities,method_options:[{kind:'oauth',oauth:{device:{login_ready:true}}}]};
+const primitives={readText:s=>s,escapeHtml:v=>String(v??''),icon:()=>''};
+for(const lang of ['en','zh','ja']){
+  const {messages:m}=JSON.parse(await readFile(join(base,'apps/workbench/resources/locales',lang+'.json'),'utf8'));
+  const guide=m['workbench.write-checkers-section.separate-spaces-quote-arguments-containing-spaces-inside-quotes'];
+  const advertised=guide.match(/\\[”"]/u)[0];
+  const parse=x=>writeCheckerFromFields({...fields,args:'"A'+x+'B" {file}'},[],null).args;
+  assert.deepEqual(parse(String.fromCharCode(92,34)),['A"B','{file}']);
+  assert.deepEqual(parse(advertised),['A'+String.fromCharCode(92,8221)+'B','{file}']);
+  const html=runWithLocale(lang,()=>renderConnectionAccount(source,card,primitives,[next]));
+  const signedOut=m['workbench.settings-connector-account.signed-out-sign-again'];
+  const promises=m['workbench.settings-connector-account.account-stays-keeps-working-what-uses-switches-over'].replace('{account}','Original');
+  assert.ok(html.includes(signedOut),lang+' missing signed-out word');
+  assert.ok(html.includes(promises),lang+' missing original remains functional');
+  assert.ok(html.includes('data-connection-switch-panel'));assert.ok(html.includes('value="next"'));
+  if(lang==='ja')assert.ok(html.includes('Alpha、Beta、Gammaほか4件'));
+  console.log(lang,JSON.stringify(parse(advertised)),JSON.stringify(signedOut),JSON.stringify(promises),lang==='ja'?'4 capabilities show Alpha、Beta、Gammaほか4件':'');
+}

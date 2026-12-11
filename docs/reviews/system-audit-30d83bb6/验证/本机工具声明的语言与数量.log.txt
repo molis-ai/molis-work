@@ -1,0 +1,7 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"name":"baseline","got":true,"want":true}
+locale-directory local_tools.directories 每个是以 ~/ 或 / 开头、不含 .. 的路径
+{"name":"locale-directory","got":false,"want":false}
+locale-file local_tools.tools[].binaries 必须是 非空的文件名数组，文件名不能含路径
+{"name":"locale-file","got":false,"want":false}
+{"name":"expanded","got":true,"want":true}

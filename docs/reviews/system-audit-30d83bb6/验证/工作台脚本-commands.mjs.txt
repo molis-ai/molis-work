@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';import{resolve}from'node:path';import{pathToFileURL}from'node:url';
+const load=p=>import(pathToFileURL(resolve(p)));
+const {ASSISTANT_ISLAND_FACTORY_SCRIPT:src}=await load('apps/workbench/src/scripts/client/assistant-island.ts');
+const {assistantActionPolicies}=await load('apps/local-host/src/assistant/assistant-action-policy.ts');
+const {randomUUID}=await import('node:crypto');const views=['A','B','C'].map((id,i)=>({provider:{provider_id:id,title:'Studio '+id},capability_id:i===2?'notes.list':'notes.read',action:{title:'Reader',description:'read',scope:'project',effect:'none'},operation:'query'}));
+const caps=await assistantActionPolicies({inspectPreparedActionMetadata:async()=>views},{policies:{read:()=>({forAction:()=>({enabled:true})})}});assert.equal(caps.length,3);
+const cut=(a,b)=>{const start=src.indexOf(a),end=src.indexOf(b,start+1);assert.ok(start>=0&&end>start,a);return src.slice(start,end)};
+const choose=cut('const choose = (material, same)','function enterDiscussion(');
+const set=cut('setProject: (next)',',\n    dispose:');
+const show=cut('const showWork = async (id','const { bindMore, growCode');
+const collect=cut('const sendMaterials = ()','const takeMaterials =');
+const factory=new Function('caps','uuid',`let project={id:'A'},files=[],rows={methods:[],capabilities:caps},eventTabs=[],nextChar,talkDraft,nextScope,executors,nextExec,nextMode,executorRequest=0,executorsFor,executorsLoaded,catalogSeq=0,catalog,rowsIn,curEvent,curId,problem,view,pendingChar,drawerOpen;
+const startersFor=()=>[],readText=(k,v)=>v?.title||k,paintMats=()=>{},input={focus(){}},document={querySelectorAll:()=>[],documentElement:{dataset:{}}},scoped=x=>x,store={get:()=>null},spacious=()=>true,thread={querySelectorAll:()=>[]},removeReview=()=>{},panel=null,remember=()=>{},follower={stop(){}},render=()=>{},paintLayout=()=>{},closeSubtask=()=>{},characterCache=new Map(),pageCtx=()=>null,pageObject=()=>null;
+${choose}
+${show}
+${collect}
+return {commands,sendMaterials,${set},project:()=>project};`);
+const gui=factory(caps,randomUUID);const actions=gui.commands();actions[0].run();actions[1].run();const files=gui.sendMaterials().map(x=>x.capability.provider_id);assert.deepEqual(files,['A']);actions[2].run();actions[0].run();assert.deepEqual(gui.sendMaterials().map(x=>x.capability.provider_id),['A','C']);gui.setProject({id:'B'});const after=gui.sendMaterials().map(x=>x.capability.provider_id);assert.equal(gui.project().id,'B');assert.deepEqual(after,['A','C']);console.log(JSON.stringify({catalog:caps.map(x=>[x.provider_id,x.capability_id]),afterSelectingAandB:files,afterDistinctCapability:['A','C'],destination:gui.project().id,carriedAfterProjectSwitch:after}));

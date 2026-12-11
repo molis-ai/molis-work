@@ -1,0 +1,14 @@
+from pathlib import Path
+import json,subprocess,tempfile,os
+r=Path.cwd()
+node='<TMPDIR>/molis-work-sdk244.sHzeAK/node-v24.15.0-darwin-arm64/bin/node'
+assert 'node scripts/gates/backlog-rows.mjs --report' in Path('specs/BACKLOG.md').read_text()
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+with tempfile.TemporaryDirectory(dir='/private/tmp') as t:
+ home=Path(t)/'home'; m=Path(t)/'molis';home.mkdir();m.mkdir()
+ e={**os.environ,'HOME':str(home),'MOLIS_WORK_HOME':str(m)}
+ a=subprocess.run([node,'scripts/gates/backlog-rows.mjs','--report'],env=e,capture_output=True);assert a.returncode!=0 and b'MODULE_NOT_FOUND' in a.stderr
+ b=subprocess.run([node,'scripts/backlog-index.mjs','--json'],env=e,check=True,capture_output=True)
+ data=json.loads(b.stdout)
+ assert len(data)==len(list(Path('specs/backlog').glob('BL-*.md'))) and all(set(['id','group','title','source','type','why','dependency','priority','owner','file'])<=x.keys() for x in data)
+ print('文档命令退出',a.returncode,'MODULE_NOT_FOUND；当前索引 JSON 返回',len(data),'条且包含全部字段；逐条对应独立文件。')

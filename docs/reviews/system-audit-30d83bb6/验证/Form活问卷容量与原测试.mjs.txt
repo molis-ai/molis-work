@@ -1,0 +1,23 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {mkdtemp} from 'node:fs/promises';
+import {resolve,join} from 'node:path';
+const local = path => import(pathToFileURL(resolve(path)));
+const {openFormStore}=await local('tests/fixtures/plugin-home-stores.ts');
+const {createFormActionHandlers,formActions,ownFormStores}=await local('plugins/native/form/dist/index.js');
+for(const count of [32,33])test('在'+count+'份未作答问卷中提交第一份',async t=>{
+ const dir=await mkdtemp(join(process.env.MOLIS_WORK_HOME,'form-')), forms=openFormStore(dir,'p');t.after(()=>forms.close());
+ let calls=0;
+ const hs=createFormActionHandlers({...ownFormStores(run=>run(forms)),modelAvailability:()=>({available:true}),complete:async()=>{
+  calls++;return {value:calls<=count?{status:'needs_input',questions:[{id:'team',prompt:'Which team?',options:[{label:'A'},{label:'B'}]}]}:{status:'done',questions:[{type:'text',title:'Where shall we meet?'}]},text:''};
+ }});
+ const handler=hs.find(h=>h.capability_id===formActions.draft.capability_id);
+ const caller={actor_id:'local',project_id:'p',audience:'user',principal:{kind:'human',entry:'workbench'},permissions:formActions.draft.action.permissions,beforeEffect:async()=>{}};
+ let first;
+ for(let i=0;i<count;i++){const form=forms.create({title:'第'+(i+1)+'组'});const ask=await handler.handle(caller,{id:form.id,prompt:'准备这组的问题'});assert.equal(ask.status,'needs_input');if(!first)first={id:form.id,interaction_id:ask.interaction.interaction_id};}
+ let status;try{status=(await handler.handle(caller,{id:first.id,prompt:'准备这组的问题',interaction:{interaction_id:first.interaction_id,values:{q0:['1']}}})).status;}catch(e){status=e.code;}
+ const stored=forms.get(first.id).questions.map(row=>row.title);
+ console.log(JSON.stringify({count,status,calls,stored}));
+ assert.equal(status,count===32?'done':'form.invalid');assert.equal(stored.length,count===32?1:0);
+});

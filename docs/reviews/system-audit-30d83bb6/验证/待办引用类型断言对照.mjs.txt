@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const {todoPicks} = await import(pathToFileURL(resolve("plugins/native/todo/dist/index.js")));
+const source = readFileSync("tests/todo-composer-pick.test.ts", "utf8");
+const expr = source.match(/assert\.deepEqual\(found\[1\], ([\s\S]+?\n  \})\);/);
+assert.ok(expr);
+const expected = Function("found", "return (" + expr[1].replace("found[1]!", "found[1]") + ");");
+const samples = [
+  {id: "sooner", title:"Review plan", status:"doing", due_date:"2026-11-11", revision:1},
+  {id:"soon", title:"review budget", status:"open", due_date:"2026-11-12", due_time:"09:30",revision:4},
+  {id:"later", title:"Review notes", status:"open", revision:1},
+].map(r => ({archived_at:null, due_date:null, due_time:null, updated_at:"2026-11-05T00:00:00Z", ...r}));
+const actual = todoPicks(samples, {query:"review", limit:10}).items;
+assert.equal(actual[1].ref.subject.kind,"todo_item");
+for(const kind of ["todo_item", "synthetic_other_kind"]){
+ const observed=structuredClone(actual);
+ observed[1].ref.subject.kind=kind;
+ assert.deepEqual(observed[1],expected(observed));
+ console.log(JSON.stringify({kind,currentAssertion:"pass",declaredKindMatches:kind==="todo_item"}));
+}

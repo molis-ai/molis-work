@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"scenario":"on end day","day":"2025-01-05","active":1,"eligibleSmokes":2,"cliStatus":2,"cli":"ci-product-subset: the product subset's files break a rule, nothing was run:\n- tests/quarantine.json: 1 of 3 browser smokes are quarantined, which leaves 2 that count; at least 3 must (add a smoke, or fix the quarantined one)"}
+{"scenario":"day after","day":"2025-01-06","active":0,"eligibleSmokes":3,"cliStatus":2,"cli":"ci-product-subset: the product subset's files break a rule, nothing was run:\n- tests/quarantine.json: 1 of 3 browser smokes are quarantined, which leaves 2 that count; at least 3 must (add a smoke, or fix the quarantined one)"}
+{"scenario":"no hold","day":"2025-01-06","active":0,"eligibleSmokes":3,"cliStatus":0,"cli":"4 files in tests/ci-product-subset.txt: 3 browser smokes and 1 other files count, 0 quarantined"}
+current baseline quarantine entries: 0

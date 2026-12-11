@@ -1,0 +1,12 @@
+{"at":"2026-12-11T02:28:52.745Z","level":"warn","area":"ui-text","event":"text-no-context","call_id":"79070126-43e7-4e87-bed0-a6e305b26411","fields":{"owner":"072ad8de-ad8e-47cc-aed1-c498d7817487","key":"[omitted]"}}
+{"listed":"Doc import fixture","connected":true,"read":{"code":"actions.input_invalid","message":"输入不符合能力合同：/source enum"}}
+{"http":400,"code":"artifacts.document.source_invalid","detail":"请选择支持的文档来源"}
+✔ RAC-2426 the document import reads the Home registry's document_import integrations through the action, and a detached package leaves (4224.745458ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5803.229208

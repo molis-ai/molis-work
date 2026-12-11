@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), '30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const fromTree = file => import(pathToFileURL(resolve(file)));
+const { PluginRuntime, MemoryPluginRuntimeRepository } = await fromTree('packages/plugin-runtime/dist/index.js');
+const { registerHostCode } = await fromTree('apps/local-host/dist/native-plugin-release-artifact.js');
+const { HOST_CODE_OWNERS } = await fromTree('apps/local-host/dist/host-code-owners.js');
+const cases = [
+  { id: '7157b63e-3ec5-4afb-b040-8960e25b2571', declare: false },
+  { id: 'a62a3bf8-1444-4b42-bcf7-95eb38018028', declare: true },
+];
+for (const { id, declare } of cases) {
+  const notices = [];
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, notice: notice => notices.push(notice) });
+  const manifest = {
+    plugin_uuid: id, name: 'Calendar lists', kind: 'app', publisher: { publisher_id: 'fixture' },
+    entrypoints: [{ deployment: 'local', entrypoint: './entry.mjs' }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    ...(declare ? { state_machines: [{ machine_id: id + '.list', version: 1, states: { open: 'idle', closed: 'done' }, initial: 'open', terminal: ['closed'] }] } : {}),
+  };
+  const definition = registerHostCode({ manifest, async start() { return { kind: 'app', views: [] }; }, async stop() {} });
+  const installId = runtime.install({ definition, deployment: 'local' }).install.install_id;
+  await runtime.start(installId);
+  assert.equal(runtime.get(installId).state, 'running');
+  assert.deepEqual(notices.map(n => n.code), declare ? ['plugin.state_machines_undelivered'] : []);
+  console.log(declare ? '清单报一台、代码未交机器：启动 running，收到一次提示' : '清单与代码均不报机器：启动 running，无提示');
+}

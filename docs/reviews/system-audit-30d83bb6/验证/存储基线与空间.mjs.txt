@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { openPartitionPluginLibrary, standalonePartitionPluginScope } from '@molis-ai/molis-work-app-local-host';
+import { inspectPluginHomeSchema } from '@molis-ai/molis-work-plugin-runtime';
+import { describeSqliteSchema, listSqliteObjects, registerHomeTables, openHomeDatabase, personalStorageSpace, ensureStorageSpace, readStorageSpace } from '@molis-ai/molis-work-storage';
+const home = mkdtempSync(join(tmpdir(), 'mwa-storage-ddl-'));
+const table = 'editor_examples', literal = 'CREATE TABLE sample';
+const schema = "CREATE TABLE IF NOT EXISTS editor_examples(id INTEGER PRIMARY KEY, example TEXT NOT NULL DEFAULT 'CREATE TABLE sample');";
+const decl = {version:1,schema,read_permission:'examples.read',write_permission:'examples.write'};
+const accepted = inspectPluginHomeSchema(decl,{scratch:()=>new DatabaseSync(':memory:'),objects:listSqliteObjects,shape:describeSqliteSchema});
+assert.deepEqual(accepted.tables,[table]);
+const scope = standalonePartitionPluginScope(home,'test-project','11111111-2222-4333-8444-555555555555','audit');
+let result;
+for (let i=0;i<2;i++) {
+  const library = openPartitionPluginLibrary(scope,home,decl);
+  try {
+    if (!i) library.writer.exec('INSERT INTO editor_examples DEFAULT VALUES');
+    result = library.reader.prepare('SELECT example FROM editor_examples').get().example;
+  } finally { library.close(); }
+}
+const native = new DatabaseSync(':memory:');
+try { native.exec(schema); native.exec('INSERT INTO editor_examples DEFAULT VALUES'); assert.equal(native.prepare('SELECT example FROM editor_examples').get().example,literal); } finally {native.close();}
+console.log(JSON.stringify({declarationAccepted:true,expected:literal,actualAfterReopen:result}));
+assert.equal(result,'CREATE TABLE IF NOT EXISTS sample');
+const tables = {block:'home',owner:'audit.examples',schema};
+registerHomeTables(tables);
+let refused;
+try { const lease=openHomeDatabase(home,tables); lease.release(); } catch(error) {refused=error.code;}
+console.log(JSON.stringify({platformOwnerRegistration:refused}));
+assert.equal(refused,'actions.input_invalid');
+const isolated=mkdtempSync(join(tmpdir(),'mwa-storage-identity-'));
+const space=personalStorageSpace('https://id.example.test','desktop','u'.repeat(4050));
+assert.throws(()=>ensureStorageSpace(isolated,space),/SPACE_METADATA_INVALID/);
+const bytes=statSync(join(isolated,'storage-space.json')).size;
+assert.throws(()=>readStorageSpace(isolated),/SPACE_METADATA_INVALID/);
+assert.throws(()=>ensureStorageSpace(isolated),/SPACE_METADATA_INVALID/);
+console.log(JSON.stringify({descriptorBytes:bytes,firstOpen:'SPACE_METADATA_INVALID',nextOpen:'SPACE_METADATA_INVALID'}));

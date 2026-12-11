@@ -1,0 +1,18 @@
+from pathlib import Path
+from collections import Counter,defaultdict
+import csv, hashlib, re
+p=Path('specs/archive/post-merge-review/capability-snapshot.tsv')
+lines=p.read_text().splitlines()
+assert lines[0].startswith('# 能力快照：main 62cbc14d')
+r=csv.DictReader(lines[1:-1],delimiter='\t')
+aud=r.fieldnames[5:];assert len(aud)==10 and aud==[f'{scope}:{name}' for scope in ['home','project'] for name in ['user','agent','workflow','plugin','mcp']]
+rows=list(r);seen=set();coverage=Counter(); kinds=Counter(); roles=defaultdict(Counter)
+for x in rows:
+ key=(x['capability_id'],x['version'],x['provider']);assert x['capability_id'] and x['provider'] and x['version']=='1' and key not in seen;seen.add(key)
+ assert set(x[a] for a in aud)<={'','1'} and x['kind'] in ('operation','query','judgment') and x['scheduling'] in ('','concurrent')
+ kinds[x['kind']]+=1
+ for a in aud:
+  if x[a]=='1':coverage[a]+=1;roles[x['provider']][a]+=1
+tools=lines[-1].split('：',1)[1].split(', ');assert len(rows)==663 and len(tools)==len(set(tools))==12
+print('基线 62cbc14d，动作 × 受众格',len(rows),'×',len(aud),'字段',r.fieldnames,'类型',dict(kinds),'提供方',len(roles),'分端可见数',dict(coverage),'默认 MCP 工具',len(tools))
+for who,group in sorted(roles.items()):print(who,dict(group))

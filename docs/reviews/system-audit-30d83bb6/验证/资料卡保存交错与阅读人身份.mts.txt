@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+class Elem {
+ children:any[]=[]; handlers:any={}; dataset:any={}; textContent='';value='';attrs:any={};
+ constructor(public tag:string){} append(...x:any[]){this.children.push(...x);}
+ addEventListener(type:string,f:any){this.handlers[type]=f;}setAttribute(k:string,v:string){this.attrs[k]=v;}
+ find(p:any):any{if(p(this))return this;for(const c of this.children)if(c?.find){const x=c.find(p);if(x)return x;}return null;}
+}
+class Textarea extends Elem {}
+Object.assign(globalThis,{HTMLTextAreaElement:Textarea,document:{createElement:(tag:string)=>tag==='textarea'?new Textarea(tag):new Elem(tag)},t:{text:(key:string)=>key==='common.list.separator'?'、':key},format:{number:String}});
+const {renderDetail}=await import('<AUDIT_TREE>/apps/workbench/src/browser/knowledge/detail.ts');
+const {readerOf}=await import('<AUDIT_TREE>/apps/workbench/src/browser/knowledge/common.ts');
+const card={project_id:'fixture',subject:{kind:'page',id:'q'},title:'旧标题',brief:'原说明',keywords:['ACME, Inc.','税'],state:'ready',outline:[],edited:[],suggestion:null,excluded:false};
+let release:any,last:any,rebuilt:any;const sent:any[]=[];
+const host={toast(){},fail(e:any){throw e;},api:async (p:string,b:any)=>{
+ if(p.startsWith('/receipts?'))return {receipts:[],total:0};
+ if(p==='/edit'){sent.push(b);await new Promise(r=>release=r);return {...card,...b};}
+ throw Error(p);},replaced(v:any){last=v;rebuilt=renderDetail(v,host as any);},organize(){}};
+const tag=(ui:any,k:string)=>ui.find((e:any)=>e.tag===k),field=(ui:any,k:string)=>ui.find((e:any)=>e.dataset.knowledgeField===k);
+const doc=renderDetail(card as any,host as any);
+function type(k:string,t:string){const n=field(doc,k);n.value=t;n.handlers.input();}
+type('title','已按保存');tag(doc,'form').handlers.submit({preventDefault(){}});assert.ok(release);
+type('title','保存后继续写');type('brief','另一字段的草稿');release();
+await new Promise(r=>setImmediate(r));
+const result={sent,savedTitle:last.title,rebuiltTitle:field(rebuilt,'title').value,rebuiltBrief:field(rebuilt,'brief').value};
+assert.equal(result.rebuiltTitle,'已按保存');assert.equal(result.rebuiltBrief,'另一字段的草稿');assert.ok(!('keywords' in sent[0]));
+console.log(JSON.stringify(result));
+const results=['reader-alpha','transcoding-plugin','assistant-personal-archive'].map(actor_id=>({actor_id,shown:readerOf({actor_id,audience:'mcp',agent:null} as any)}));
+console.log(JSON.stringify(results));assert.equal(results[1].shown,'Coding');assert.equal(results[2].shown,'workbench.common.assistant');
+

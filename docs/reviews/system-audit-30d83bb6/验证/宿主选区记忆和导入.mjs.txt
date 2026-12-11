@@ -1,0 +1,90 @@
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const pkg=p=>import(pathToFileURL(join(process.cwd(),p)));
+const {objectTitles,memoryObjectKey}=await pkg('apps/local-host/dist/memory/memory-upkeep.js');
+const {defineSubjectContextAction}=await pkg('packages/contracts/dist/platform/action-subjects.js');
+const view={...defineSubjectContextAction('docs.read','document','Documents',[]),provider:{provider_id:'docs',plugin_id:'docs',title:'Docs'},availability:{available:true}};
+const names=new Map();const ids=Array.from({length:41},(_,i)=>({plugin_id:'docs',kind:'document',id:String(i+1)}));for(const id of ids) names.set(id.id,'Title '+id.id);names.set('3','a'.repeat(79)+'😀 ending');
+const client={discover:()=>[view],invoke:(_c,_r,q)=>({title:names.get(q.subject_id)})}, host={homeActionClient:()=>client};
+for (const [arr,label] of [[ids,'all'],[[ids[40]],'last alone']]){
+ const labels=await objectTitles(host,undefined,arr,{}), third=labels[memoryObjectKey(ids[2])];
+ console.log(JSON.stringify({case:'memory-labels',label,requested:arr.length,listed:Object.keys(labels).length,last:labels[memoryObjectKey(ids[40])],thirdUnits:third?.title.length,validUnicode:third?.title.isWellFormed()}));
+}
+const {activeSkillScenePlugins,skillAudienceActive}=await pkg('apps/local-host/dist/memory/memory-plugin-scene.js');
+const {shippedParts}=await pkg('apps/local-host/dist/plugin-registry.js');
+const builtin=shippedParts().find(p=>p.manifest.memory_scene),external={...builtin.manifest,name:'Example Field',plugin_uuid:'c7f92808-03ce-4df9-9958-72c19ce0b24a',memory_scene:'field-check'},row=(m,state)=>({scope:'project',record:{state,plugin_id:m.plugin_uuid,install_id:'install-'+m.plugin_uuid},manifest:m});
+for (const state of ['running','disabled','uninstalled','absent']){
+ const choices=activeSkillScenePlugins(state==='absent'?[]:[row(builtin.manifest,state),row(external,state)],'en');
+ console.log(JSON.stringify({case:'scene-list',state,builtin:builtin.manifest.memory_scene,builtinListed:choices.get(builtin.manifest.memory_scene),externalListed:choices.get('field-check'),builtinAudienceAccepted:skillAudienceActive(builtin.manifest.memory_scene,choices),externalAudienceAccepted:skillAudienceActive('field-check',choices)}));
+}
+const {BrowserPage}=await pkg('apps/local-host/dist/browser/browser-page.js');
+const page=new BrowserPage('isolated',{});
+let selected='';const context={getSelection:()=>selected,document:{title:'Example',body:{innerText:'Document'},querySelector:()=>null}};
+page.evaluate=async script=>vm.runInNewContext(script,context);
+for(const input of ['项一\n\n\n\n项二','a'.repeat(199999)+'😀'+' final-marker','Hello short']){
+ selected=input;const copied=await page.selectedText(),captured=await page.capture();
+ console.log(JSON.stringify({case:'public-page-selection',inputLength:input.length,copyLength:copied.length,copyMatches:copied===input,tail:copied.slice(-8),copyIsWellFormed:copied.isWellFormed(),captureText:input.length<60?captured.text:undefined,captureMatches:input===captured.text,captureTruncated:captured.truncated}));
+}
+const {SIDE_BROWSER_SCRIPT}=await pkg('apps/workbench/dist/side-panel-browser.js');
+const nodes=new Map();
+class Node {
+ handlers=new Map();dataset={};value='';classList={contains:()=>false};getContext(){return {}}
+ hasAttribute(){return false} querySelector(s){if(!nodes.has(s))nodes.set(s,new Node());return nodes.get(s)}
+ addEventListener(k,f){const a=this.handlers.get(k)??[];a.push(f);this.handlers.set(k,a)}
+ fire(k,e){for(const f of this.handlers.get(k)??[])f(e)}
+}
+const doc=new Node();doc.body=new Node();doc.body.dataset={projectId:'proj'};const root=doc.querySelector('[data-browser]');
+let ws;const messages=[];class WS extends Node {constructor(){super();ws=this;this.readyState=1}send(raw){messages.push(JSON.parse(raw))}}
+vm.runInNewContext(SIDE_BROWSER_SCRIPT,{document:doc,window:new Node(),t:{text:x=>x},WebSocket:WS,location:{protocol:'http:',host:'fixture.invalid'},clearTimeout,ResizeObserver:class{observe(){}},ArrayBuffer,console});
+const send=o=>ws.fire('message',{data:JSON.stringify(o)}),keyboard=root.querySelector('[data-browser-keys]'); send({type:'ready'});
+const key=(type,key,code)=>keyboard.fire(type,{key,code,keyCode:key.toUpperCase().charCodeAt(0),metaKey:true,preventDefault(){},stopPropagation(){}});
+send({type:'copied',text:'Previous subset'});
+for(const [keyname,code] of [['a','KeyA'],['c','KeyC']]) {key('keydown',keyname,code);key('keyup',keyname,code);}
+const writes=[];keyboard.fire('copy',{preventDefault(){},clipboardData:{setData:(_k,v)=>writes.push(v)}});
+const {shortcutCommands}=await pkg('apps/local-host/dist/browser/browser-page.js');
+console.log(JSON.stringify({case:'panel-select-all-copy',readSelectionRequests:messages.filter(m=>m.type==='copy').length,keys:messages.filter(m=>m.type==='key').map(m=>[m.key,m.event]),selectCommand:shortcutCommands('KeyA',4,4),clipboard:writes}));
+send({type:'copied',text:'Complete new selection'});keyboard.fire('copy',{preventDefault(){},clipboardData:{setData:(_k,v)=>writes.push(v)}});
+assert.equal(writes.at(-1),'Complete new selection');
+key('keydown','x','KeyX'); key('keyup','x','KeyX');
+keyboard.fire('cut',{preventDefault(){},clipboardData:{setData:(_k,v)=>writes.push(v)}});
+console.log(JSON.stringify({case:'panel-cut',cutCommand:shortcutCommands('KeyX',4,4),clipboardAtCut:writes.at(-1),requests:messages.filter(m=>m.type==='copy').length}));
+const {mcpToolDescription,mcpInputFingerprint}=await pkg('apps/local-host/dist/connectors/outbound-mcp.js');
+const desc='A'.repeat(399)+'😀; model must interpret time in seconds.';
+const projected=mcpToolDescription('Service',desc), key1={type:'object',properties:{start:{type:'string'},stop:{type:'integer'}}}, key2={properties:{stop:{type:'integer'},start:{type:'string'}},type:'object'};
+assert.deepEqual(key1,key2);
+assert.notEqual(mcpInputFingerprint(key1),mcpInputFingerprint(key2));
+assert(!projected.isWellFormed() && !projected.includes('in seconds'));
+assert(mcpToolDescription('Service','short description').includes('short description'));
+console.log(JSON.stringify({case:'external-mcp-descriptor',originalUnits:desc.length,resultWellFormed:projected.isWellFormed(),fullSuffixPresent:projected.includes('in seconds'),marker:projected.includes('…'),structurallyEqual: true,fingerprintEqual:mcpInputFingerprint(key1)===mcpInputFingerprint(key2)}));
+const {DatabaseSync}=await import('node:sqlite');
+const {AgentDefinitions}=await pkg('apps/local-host/dist/agent-definitions/agent-definitions.js');
+const {promptOverrideHandlers}=await pkg('apps/local-host/dist/agent-definitions/prompt-overrides.js');
+const dbfile=join(process.env.MOLIS_WORK_HOME,'prompts.sqlite'), db=new DatabaseSync(dbfile), register=new AgentDefinitions(db);
+const prompt={prompt_id:'normal',kind:'instruction',version:1,body:'Base',title:'Prompt',purpose:'Test',used_by:[]};
+register.register({owner_id:'system:example',source:{kind:'system',title:'Test',module:'example'},roles:[],prompts:[prompt]});
+const [show,preview,confirm]=promptOverrideHandlers(()=>register), actor={actor_id:'user',project_id:'project',user_action:true,beforeEffect:async()=>{}};
+const importedRow=body=>({owner_id:'system:example',prompt_id:'normal',title:'Prompt',base_version:1,body});
+const file={format:'molis.prompt-overrides',format_version:1,exported_at:'2026-01-01',overrides:[importedRow('first body'),importedRow('second body')]};
+const check=await preview.handle(actor,{file});
+const done=await confirm.handle(actor,{preview_id:check.preview_id,row_ids:check.rows.filter(r=>r.status==='applicable').map(r=>r.row_id)});
+const exported=await show.handle(actor,{});register.close();
+const reopened=new DatabaseSync(dbfile,{readOnly:true});
+const history=reopened.prepare('SELECT revision,body FROM prompt_history ORDER BY revision').all();
+reopened.close();
+console.log(JSON.stringify({case:'duplicate-import-target',preview:check.rows.map(r=>r.status),reported:done.applied,history,exported:exported.overrides.map(r=>r.body)}));
+assert.deepEqual(history.map(x=>x.body),['first body','second body']);assert.deepEqual(exported.overrides.map(r=>r.body),['second body']);
+const mixedPath=join(process.env.MOLIS_WORK_HOME,'mixed.sqlite'), mixedDb=new DatabaseSync(mixedPath), mixedRegister=new AgentDefinitions(mixedDb);
+const reg=version=>mixedRegister.register({owner_id:'system:example',source:{kind:'system',title:'Test',module:'example'},roles:[],prompts:[prompt,{...prompt,prompt_id:'newer',version,body:'New default '+version}]});
+reg(1);
+const [,mixedPreview,mixedConfirm]=promptOverrideHandlers(()=>mixedRegister);
+const bundle={...file,overrides:[importedRow('Saved'),{...importedRow('Replaced old default'),prompt_id:'newer'}]};
+const mixed=await mixedPreview.handle(actor,{file:bundle});
+reg(2);
+const result=await mixedConfirm.handle(actor,{preview_id:mixed.preview_id,row_ids:mixed.rows.map(r=>r.row_id)});
+const effective=mixedRegister.prompt('system:example/newer').body;
+mixedRegister.close(); const mread=new DatabaseSync(mixedPath,{readOnly:true});
+const saved=mread.prepare('SELECT key,body FROM prompt_history ORDER BY revision').all(); mread.close();
+assert.equal(result.skipped[0].reason,'base_mismatch');assert.equal(result.applied.length,1); assert.equal(saved.length,1);
+console.log(JSON.stringify({case:'prompt-updated-after-preview',selected:mixed.rows.length,applied:result.applied.length,skipped:result.skipped.map(r=>r.reason),saved,effective,workbenchCount:result.applied.length}));

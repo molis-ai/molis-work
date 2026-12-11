@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {DatabaseSync} from 'node:sqlite';
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const home=mkdtempSync('<TMPDIR>/mwa-96-fresh-memory-');process.env.MOLIS_WORK_HOME=home;
+const {prepareMemoryHome}=await import(pathToFileURL(resolve('apps/local-host/dist/memory/memory-initialization.js')));
+const {homeSqlitePath}=await import(pathToFileURL(resolve('packages/storage/dist/home-sqlite.js')));
+const file=homeSqlitePath(home,'home'); const expected=['memory_candidates','memory_changes','memory_markers','memory_owners','memory_pairs','memory_prefs','memory_revisions','memory_signal_events','memory_uses'];
+for(const expectedInit of [true,false]){
+ const initialized=prepareMemoryHome(home);
+ const db=new DatabaseSync(file,{readOnly:true});
+ try {
+  const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'memory_*' ORDER BY name").all().map(x=>x.name);
+  const prefs=db.prepare('SELECT count(*) n FROM memory_prefs').get().n;
+  assert.equal(initialized,expectedInit);assert.deepEqual(tables,expected);assert.ok(prefs>0);
+  console.log(JSON.stringify({initialized,tables:tables.length,names:tables,prefs}));
+ } finally{db.close();}
+}

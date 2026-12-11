@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { DatabaseSync } from "node:sqlite";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+const root=resolve(process.argv[2]??"<AUDIT_TREE>"), manifest=join(root,"package.json");
+assert.equal(execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),"30d83bb6d8d9f54885dd7d20f3117787511968e1");
+assert.match(process.version,/^v24\.15\.\d+$/u);
+const {tsImport}=createRequire(manifest)("tsx/esm/api");
+const read=path=>tsImport("./plugins/native/form/src/"+path+".ts",pathToFileURL(manifest).href);
+const {FormStore,FORM_DATABASE}=await read("store"), {formResultsCsv,formFillPageHtml,FORM_ANSWER_FORMAT}=await read("fillpage");
+function open(partition) {
+  const db=new DatabaseSync(":memory:"); db.exec(FORM_DATABASE.schema);
+  const bridge=Object.fromEntries(["get","all","run"].map(name=>[name,(sql,args=[])=>db.prepare(sql)[name](...args)]));
+  return new FormStore(bridge,partition,job=>{db.exec("BEGIN");try{const r=job(); db.exec("COMMIT"); return r;}catch(e){db.exec("ROLLBACK");throw e;}},()=>db.close());
+}
+const a=open("form-source"), b=open("form-target");
+try {
+  const original={id:"q",type:"text",title:"出发城市",required:true};
+  const made=a.create({title:"小问卷"});
+  a.update(made.id,{questions:[original]}); const shown=a.publish(made.id);
+  const old=a.submit(shown.id,{q:"杭州"},{source:"fill",requestId:"before"});
+  assert.equal(a.submit(shown.id,{q:"杭州"},{source:"fill",requestId:"before"}).id,old.id);
+  const revised=a.update(shown.id,{questions:[{...original,title:"目的城市"}]});
+  const later=a.submit(shown.id,{q:"杭州"},{source:"fill",requestId:"finishing-old-view"});
+  assert.equal(later.questions[0].title,"目的城市");assert.equal(later.form_version,revised.version);
+  const csv=formResultsCsv(revised,a.listSubmissions(shown.id));
+  assert.equal(old.questions[0].title,"出发城市");assert.equal(csv.includes("出发城市"),false);
+  console.log("在旧题页填完后：提交快照",later.questions[0].title,"；改题前答卷快照",old.questions[0].title,"；CSV 表头",csv.split("\r\n")[0]);
+  const carry=a.exportRecord(shown.id);
+  b.putRecord(carry.record,"synthetic-move",shown.id);
+  const admitted=a.submit(shown.id,{q:"宁波"},{source:"fill",requestId:"while-handling"});
+  assert.equal(a.exportRecord(shown.id).revision,carry.revision);
+  assert.equal(a.removeCarried(shown.id,carry.revision),true);
+  assert.equal(a.list().some(form=>form.id===shown.id),false);
+  assert.equal(b.listSubmissions(shown.id).some(s=>s.id===admitted.id),false);
+  console.log("移动读取与源移除之间正常收答，已给收据的答卷只在源移除前存在；两库剩余份数",a.list().length,b.listSubmissions(shown.id).length);
+  const { id }=b.create({title:"格式保真"}); b.update(id,{questions:[{id:"f",type:"text",title:"说明"}]});const current=b.publish(id);
+  const raw="第一段  有空格\r\n第二段，保留\n末尾";
+  const saved=b.submit(id,{f:raw},{source:"fill",requestId:"text-proof"});
+  assert.equal(b.listSubmissions(id)[0].answers.f,raw);assert.ok(formResultsCsv(current,[saved]).includes(raw));
+  assert.equal(b.submit(id,{f:raw},{source:"fill",requestId:"text-proof"}).id,saved.id);
+  b.closeCollection(id);assert.throws(()=>b.submit(id,{f:raw},{source:"fill",requestId:"text-proof"}),e=>e.code==="form.closed");
+  assert.equal(b.listSubmissions(id).length,1);
+  console.log("普通多行回答在存储和 CSV 完整；收集中重试同一收据，停止收集后同次重试被拒，记录仍为 1。");
+  const file=JSON.stringify({format:FORM_ANSWER_FORMAT,form_id:id,form_version:current.version,answer_id:"sample-answer-001",submitted_at:"2026-01-01T00:00:00Z",questions:current.questions,answers:{f:raw}});
+  assert.equal(b.importAnswers(id,[{name:"reply.json",content:file}]).imported,1);
+  assert.equal(b.importAnswers(id,[{name:"reply.json",content:file}]).skipped,1);
+  const html=formFillPageHtml(current,"ja");assert.ok(html.includes('lang="ja"'));
+  console.log("本人可在关闭后导入离线文件，原文件重新导入跳过；独立 HTML 标记 ja。");
+} finally {a.close();b.close();}
+
+const uiSeparator="、";
+globalThis.t={text:(key,args)=> key==="common.list.separator"?uiSeparator:args?.score!==undefined?String(args.score):key};
+class ElementDouble {
+  children=[];textContent="";style={};
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+}
+globalThis.document={createElement:()=>new ElementDouble(),createDocumentFragment:()=>new ElementDouble()};
+const {loadResults}=await read("browser/results");
+const d=open("ui-check");
+try {
+  const {id}=d.create({title:"原话与历史"});
+  d.update(id,{questions:[{id:"q",type:"text",title:"记下当天安排"}]});
+  const literal="上午读书\n下午看展";
+  d.submit(id,{q:literal}); const before=d.submissionPage(id,{page_size:20});
+  const current=d.update(id,{questions:[{id:"q",type:"rating",title:"当天评分"}]});
+  d.submit(id,{q:"5"});
+  const controls={one:()=>new ElementDouble(),host:{scope:{signal:new AbortController().signal}},sel:current,resultsSeq:0,resultRead:Promise.resolve(),
+    resultDepth:20,resultCursor:null,statistics:null,submissions:[],workspace:{scrollTop:0},summaryEl:new ElementDouble(),resultListEl:new ElementDouble(),statsEl:new ElementDouble(),
+    request:async()=>d.submissionPage(id,{page_size:20})};
+  await loadResults(controls);
+  const strings=(root)=>[root.textContent,...root.children.flatMap(strings)];
+  const answers=strings(controls.resultListEl), stats=strings(controls.statsEl);
+  assert.equal(before.items[0].answers.q,literal);
+  assert.ok(answers.includes(literal.replace("\n",uiSeparator)));assert.ok(!answers.includes(literal));
+  assert.ok(stats.some(value=>value.includes("NaN")));
+  console.log("显示层复验：单份文本答卷显示",literal.replace("\n",uiSeparator),"；同题由文本改评分之后，统计字段出现 NaN；原回答仍在。");
+} finally { d.close(); }
+
+const {formAggregates}=await read("replication");
+const replica=open("sync-validator");
+try {
+  const check=length=>{
+    const rec=replica.create({title:"问卷同步标识边界"});
+    const questionId="q".repeat(length);
+    const result=replica.update(rec.id,{questions:[{id:questionId,type:"text",title:"填写说明"}]});
+    assert.equal(result.questions[0].id,questionId);
+    const record={...result,questions_json:JSON.stringify(result.questions)};
+    return ()=>formAggregates[0].validate({record,children:{submissions:[]}});
+  };
+  assert.doesNotThrow(check(80));
+  assert.throws(check(81),e=>e.code==="form.sync_invalid");
+  console.log("稳定题号长度 80、81 的两份普通表单都能本地保存，复制/同步共用的源验证器分别接受、拒绝。");
+} finally {replica.close();}
+
+const actionsApi=await import(pathToFileURL(join(root,"plugins/native/form/dist/index.js")).href);
+const draftStore=open("p");
+try {
+  const {id}=draftStore.create({title:"活动反馈"});
+  const first={status:"needs_input",why:"需要确定填写者",questions:[{prompt:"给谁填？",options:[{label:"参与者"},{label:"组织者"}]}]};
+  const finished={status:"done",questions:[{type:"text",title:"你希望下次在哪里举办？"}]};
+  let count=0;
+  const sent=[];
+  const waits=[Promise.withResolvers(),Promise.withResolvers()];
+  let enableSubmitted;
+  const dispatched=new Promise(resolve=>{enableSubmitted=resolve});
+  const all=actionsApi.createFormActionHandlers({...actionsApi.ownFormStores(run=>run(draftStore)),modelAvailability:()=>({available:true}),complete:async()=>{
+    count++;
+    if(count===1)return {text:JSON.stringify(first),value:first};
+    const index=sent.length;sent.push(index);if(sent.length===2)enableSubmitted();
+    await waits[index].promise;
+    return {text:JSON.stringify(finished),value:finished};
+  }});
+  const draft=all.find(h=>h.capability_id===actionsApi.formActions.draft.capability_id);
+  const ctx={actor_id:"local-owner",project_id:"p",audience:"user",principal:{kind:"human",entry:"workbench"},permissions:[],beforeEffect:async()=>{}};
+  const pre={id,prompt:"做一份活动反馈问卷"};
+  const {interaction}=await draft.handle(ctx,pre);
+  const follow={...pre,interaction:{interaction_id:interaction.interaction_id,values:{q0:["0"]}}};
+  const x=draft.handle(ctx,follow),y=draft.handle(ctx,follow);
+  await dispatched;
+  waits[0].resolve();assert.equal((await x).form.questions.length,1);
+  waits[1].resolve();assert.equal((await y).form.questions.length,2);
+  assert.deepEqual(draftStore.get(id).questions.map(q=>q.title),[finished.questions[0].title,finished.questions[0].title]);
+  await assert.rejects(draft.handle(ctx,follow),e=>e.code==="form.invalid");
+  console.log("同一补问在第一份生成落库前重试，两次结构化调用均获准并各追加一题；完成后再次串行重试被拒。");
+} finally {draftStore.close();}
+
+const {withPageText}=await tsImport("./tests/fixtures/page-text.ts",pathToFileURL(manifest).href);
+const langStore=open("locale-proof");
+try {
+  const {id}=langStore.create({title:"我写的标题"});
+  langStore.update(id,{questions:[{id:"q",title:"我写的题目",type:"text"}]});
+  const rec=langStore.get(id);
+  const answer=langStore.submit(id,{q:"本人回答，不替换"});
+  for(const [locale,button] of [["zh","生成答卷文件"],["en","Save my answers"],["ja","回答ファイルを保存"]]){
+    const [html,csv]=withPageText(locale,["form"],()=>[formFillPageHtml(rec),formResultsCsv(rec,[answer])]);
+    assert.ok(html.includes(button));assert.ok(html.includes("我写的题目"));
+    assert.ok(csv.includes("本人回答，不替换"));assert.ok(csv.includes("我写的题目"));
+  }
+  console.log("通过真实中英日出厂词包生成离线填写页并导出 CSV，三种按钮分别翻译，三次题干与中文回答一致。");
+} finally {langStore.close();}

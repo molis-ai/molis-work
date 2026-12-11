@@ -1,0 +1,32 @@
+"""仅编译固定树网页转换的无 IO 函数，输入静态合成 HTML。"""
+from pathlib import Path
+import subprocess, tempfile, json
+root = Path('<AUDIT_TREE>')
+sha = subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
+assert sha == '30d83bb6d8d9f54885dd7d20f3117787511968e1'
+source = (root / 'apps/desktop/adapters/tauri/src/shelf_hotkeys.rs').read_text()
+def block(start, stop):
+    i = source.index(start)
+    return source[i:source.index(stop,i)]
+code = block('pub fn html_to_markdown(', 'pub fn website_markdown(') + block('fn find_ignore_ascii_case(', '#[allow(dead_code)]')
+code += r'''
+fn main() {
+    let input = std::env::args().nth(1).unwrap();
+    println!("{}",html_to_markdown(&input));
+}
+'''
+with tempfile.TemporaryDirectory(prefix='mwa-shellfinish-capture-',dir='/private/tmp') as folder:
+    directory = Path(folder)
+    path = directory / 'main.rs'
+    out = directory / 'convert'
+    path.write_text(code)
+    subprocess.run(['rustc','-A','dead_code','--edition=2021',str(path),'-o',str(out)],check=True)
+    cases = [
+        ('ordinary anchor','<p><a href="https://example.invalid/article">Read</a></p>','[Read](https://example.invalid/article)'),
+        ('code indentation','<pre><code>def answer():\n    return 42</code></pre>','```\ndef answer():\nreturn 42\n```'),
+        ('data and destination','<p><a data-href="preview" href="article">Read</a></p>','[Read](preview)'),
+    ]
+    for name, html, expected in cases:
+        actual = subprocess.check_output([str(out),html],text=True).rstrip('\n')
+        assert actual == expected, (name,actual)
+        print(json.dumps({'case':name,'input':html,'output':actual},ensure_ascii=False))

@@ -1,0 +1,15 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 2 ahead in the queue; 2 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+machine-slot: waiting for a heavy slot (0/6 held, 18 cores, 48 GB), held by nobody, 1 ahead in the queue; 1 other(s) queued; `node scripts/machine-slot.mjs status` shows everyone
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+首次模式并发 {"kept":"edit-session","linked":["edit-session","plan-session"]}
+当前轮成果归属 {"latest":"second","predatesLatest":true,"shown":{"id":"open:page:old-result","label":"workbench.assistant-outcome.open-title","source":"workbench.assistant-outcome.what-this-turn-made"}}
+后台任务回报断点 {"healthyBefore":"job-1","whenUnreadable":"empty-view/no-material","recoveredCard":"completed","nextPromptMaterial":null}
+两道连续文字题 {"shownAtClick":"shipping-weekday","deliveredTo":"document-title","revision":2,"text":"星期三","noQuestionRefuses":true}
+问卷自动保存 {"inputLength":10000,"savedPlain":true,"encodedLength":20009,"rejectedQuotes":true,"previousPersisted":true}
+变更预览 {"originalWellFormed":true,"rawSummaryWellFormed":true,"localizedPreviewWellFormed":false,"splitCodeUnit":"d83d"}
+项目事项线 {"before":1,"newerInOtherProject":500,"after":0,"originalStillExists":true}
+交接原作者 {"saved":["person","host","page","assistant"],"underUserHeading":4,"markedData":true}
+附件标题 {"en":"Paper.pdf（2 页, 只取了前面一部分）","ja":"Paper.pdf（2 页、只取了前面一部分）"}
+规则可选页面 {"externalTabExists":true,"memberOfProject":true,"builtinRuleChoice":true,"externalRuleChoice":false}

@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"optionalFirst":true,"complete":false,"declared":"accepted","undoInput":"actions.input_invalid"}
+{"optionalFirst":true,"complete":true,"declared":"accepted","undoInput":"accepted"}
+{"optionalFirst":false,"complete":false,"declared":"plugin.declaration_invalid:能力 notes.add 的撤销输入缺少 notes.remove 的必填输入 reason","undoInput":"actions.input_invalid"}
+{"optionalFirst":false,"complete":true,"declared":"accepted","undoInput":"accepted"}

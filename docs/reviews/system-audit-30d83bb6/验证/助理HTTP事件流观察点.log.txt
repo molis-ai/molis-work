@@ -1,0 +1,10 @@
+{"source":"http-event-stream","status":200,"quiet":2,"afterRun":3,"beforeDraft":3,"afterDraft":4}
+✔ Assistant work updates flow over /api/events SSE (`assistant` topic), retire /wait long-polling, and stay silent when idle (1702.988042ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3262.077959

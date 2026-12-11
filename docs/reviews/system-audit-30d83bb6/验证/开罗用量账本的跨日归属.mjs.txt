@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {AssistantStore} from '<AUDIT_TREE>/apps/local-host/dist/assistant/assistant-store.js';
+import {AssistantUsageStats} from '<AUDIT_TREE>/apps/local-host/dist/assistant/assistant-budget.js';
+const db=new DatabaseSync(':memory:');try{
+ const store=new AssistantStore(db);
+ for(const [run,at,input] of [['prev','2026-04-23T21:30:00.000Z',11],['today','2026-04-23T22:05:00.000Z',17]]) {
+ store.usage.record('actor',{work_id:'work',run_id:run,ended_at:at,input,output:0,cached:null,complete:true});
+ }
+ const stats=new AssistantUsageStats(store,{timeZone:'Africa/Cairo'},'actor',()=>new Date('2026-04-24T10:00Z'),{});
+ const measured=await stats.today();console.log(JSON.stringify({knownTodayOnly:17,previousDay:11,returned:measured}));
+ assert.equal(measured.rounds,2);assert.equal(measured.input,28);
+}finally{db.close();}

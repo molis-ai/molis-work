@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtemp} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {execFileSync} from 'node:child_process';
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const load=p=>import(pathToFileURL(resolve(p)));
+const {AssistantStore}=await load('apps/local-host/dist/assistant/assistant-store.js');
+const {AssistantReportRounds,AssistantTaskReports,REPORT_SURFACE}=await load('apps/local-host/dist/assistant/assistant-task-reports.js');
+const {backgroundTaskRow}=await load('horizontal/mainline/dist/index.js');
+const base=await mkdtemp('<TMPDIR>/mwa96-batch-');
+const actor='operator',project={project_id:'project-a',storage_key:'sample-project-a'};
+for(const [label,n] of [['twenty',20],['twenty-one',21],['two-long',2],['two-short',2]]){
+ const file=join(base,label+'.sqlite');const db=new DatabaseSync(file),store=new AssistantStore(db);
+ const title='线下交接图表有一张底稿待重新核对。'.repeat(14),step='请核对这些交接材料的标签、日期和制表人，完成后查看最后一行。'.repeat(14);
+ const tasks=Array.from({length:n},(_,i)=>{
+  const name=label==='two-long'?title+(i?'乙稿':'甲稿'):'Chart-'+(i+1);
+  const detail=label==='two-long'?step+(i?'审批驳回':'审批通过'):(i?'审批驳回':'审批通过');
+  const row=backgroundTaskRow({subject:{kind:'sample',id:'doc-'+i},title:name,state:'done',step:{text:detail},details:[],waiting:false,updated_at:'2026-12-08T00:00:00.000Z',executor:{kind:'plugin',label:'sample'},serves:[],scope:'project',commands:[],decisions:[],open:null,reports_to:'assistant'},{capability_id:'sample.tasks',provider_id:'plugin:sample'},{surface:'sample',title:'样本',icon:'list'},['sample']);
+  assert.equal(row.title,name);assert.equal(row.step.text,detail);return row;
+ });
+ const core=new AssistantReportRounds({store,actorId:actor,followed:async()=>new Set(),
+  open:async(proj,title)=>store.create({actor_id:actor,title,scope:{kind:'project',project_id:proj.project_id},project_ref:proj,origin:{surface:REPORT_SURFACE,title:'Report'}}),
+  start:async(w,text)=>store.addRound(w.work_id,{run_id:'round-'+w.work_id,text,materials:[],context:null,started_at:'2026-12-08T00:02:00.000Z',written_by:'host',report_only:true})});
+ let change;const reads=[];const watcher=new AssistantTaskReports({changes:fn=>{change=fn;return ()=>{}},table:async()=>({tasks,issues:[]}),report:batch=>{reads.push(batch.tasks.length);return core.report(batch,project)},lookMs:0});
+ watcher.start();change(project.project_id);await watcher.idle();change(null);await watcher.idle();watcher.close();db.close();
+ const reopened=new DatabaseSync(file),saved=new AssistantStore(reopened),works=saved.list(actor);
+ const texts=works.flatMap(w=>saved.rounds(w.work_id).map(r=>r.text));
+ const notices=reopened.prepare('SELECT count(*) AS n FROM assistant_notices').get().n;
+ console.log(JSON.stringify({label,n,readBatchSizes:reads,works:works.length,rounds:texts.length,totalPromptChars:texts.join('').length,notices,resultMarkers:['审批通过','审批驳回'].filter(x=>texts.some(t=>t.includes(x))),eachTaskTitlePresent:tasks.every(x=>texts.some(t=>t.includes(x.title)))}));
+ assert.equal(works.length,n===21?2:1);assert.equal(texts.length,works.length);assert.equal(notices,n);
+ if(label==='two-long') {assert.equal(texts[0].includes('审批驳回'),false);assert.equal(texts[0].includes('甲稿'),false);assert.equal(texts[0].includes('乙稿'),false)}
+ else if(n===2) for(const word of ['审批通过','审批驳回']) assert.ok(texts[0].includes(word));
+ reopened.close();
+}

@@ -1,0 +1,22 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"locale":"ja-JP","wording":{"next":"比較","surface":"選択"},"opening":"用户在文档里选中了一段内容，想对它做一件事。比較","surfaceCriteria":"不打扰：用户只是浏览或动作已经很明确，只在底栏给出动作"}
+{"locale":"ja-JP","wording":{"next":"比較する","surface":"選択"},"opening":"ユーザーはドキュメント内で1か所を選択し、それに対して操作を行おうとしています。比較する","surfaceCriteria":"邪魔しない：ユーザーは閲覧中か操作が明確なため、バーに操作のみ表示する"}
+{"locale":"ja-JP","wording":{"next":"Compare","surface":"Form"},"opening":"The user selected a passage in the document and wants to act on it. Compare","surfaceCriteria":"Do not interrupt: the user is only browsing or the action is already clear; offer actions only in the bar."}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: 本人改提示词不应改变平台的说明语言
+
+3 !== 1
+
+    at <anonymous> (<TMPDIR>/mwa-language64.mjs:11:8) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 3,
+  expected: 1,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.15.0

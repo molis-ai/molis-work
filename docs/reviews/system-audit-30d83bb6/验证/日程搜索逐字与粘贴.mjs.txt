@@ -1,0 +1,60 @@
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+const rootdir=process.argv[2];
+const {pageTextScript}=await import(pathToFileURL(join(rootdir,"tests/fixtures/page-text.ts")));
+const bundle=readFileSync(join(rootdir,"plugins/native/jelly/dist/jelly-client.js"),"utf8");
+let html="",listeners=new Map();
+class Elem{}
+class Input extends Elem{}
+class Textarea extends Elem{}
+const view={get innerHTML(){return html},set innerHTML(v){html=v},contains:()=>false,querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(name,f)=>listeners.set(name,f)};
+const root={dataset:{},querySelector:()=>view,getAttribute:()=>null,setAttribute(){},removeAttribute(){},addEventListener(){}};
+const ctxt=vm.createContext({window:new EventTarget(),document:{documentElement:{lang:"en"},querySelector:()=>root,activeElement:null},HTMLElement:Elem,HTMLInputElement:Input,HTMLTextAreaElement:Textarea,Event,CustomEvent,AbortController,Intl,Date,console,clearTimeout,setTimeout});
+const day=new Date().toLocaleDateString("en-CA");
+const event={id:"normal-event",kind:"event",category_id:"uncategorized",title:"Budget Review",notes:"",start_date:day,end_date:day,start_time:null,end_time:null,completed_at:null,series_id:null};
+const {DatabaseSync}=await import("node:sqlite");
+const imp=name=>import(pathToFileURL(join(rootdir,"plugins/native/jelly/dist",name+".js")));
+const {JellyStore,JELLY_DATABASE}=await imp("store");
+const {createJellyActionHandlers}=await imp("actions");
+const db=new DatabaseSync(":memory:");db.exec(JELLY_DATABASE.schema);
+const tx=Object.fromEntries(["get","run","all"].map(m=>[m,(q,p=[])=>db.prepare(q)[m](...p)]));
+const action=createJellyActionHandlers({read:f=>f(new JellyStore(tx)),write:async(c,f)=>f(new JellyStore(tx))},{invalidate(){}});
+const invoke=(cap,input)=>action.find(a=>a.capability_id===cap).handle({beforeEffect:()=>{}},input);
+const a=(await invoke("jelly.note.save",{title:"First selection",body:"Content of first selection."})).note;
+const b=(await invoke("jelly.note.save",{title:"Last selection",body:"Content of last selection."})).note;
+const nameless=(await invoke("jelly.note.save",{title:"",body:"Meeting title\nAgenda details"})).note;
+let holdFirst=false,release,firstSeen;
+const firstRequested=new Promise(r=>{firstSeen=r});
+const gate=new Promise(r=>{release=r});
+const host={invokeAction:async(ref,input)=>{
+ if(ref.capability_id==="jelly.calendar.list")return {items:[event],next_cursor:null,categories:[]};
+ if(holdFirst&&ref.capability_id==="jelly.note.get"&&input.id===a.id){firstSeen();await gate;}
+ return invoke(ref.capability_id,input)
+},showToast(msg){throw Error(msg)},onRefresh:()=>()=>{},readRefusal:()=>null};
+vm.runInContext(pageTextScript("en","jelly"),ctxt);
+vm.runInContext("("+bundle+")",ctxt)(host);
+await new Promise(resolve=>setImmediate(resolve));
+const value=()=>/data-jelly-search value="([^"]*)"/.exec(html)[1];
+const shown=()=>html.includes('data-jelly-open="normal-event"');
+const input=v=>listeners.get("input")({target:{value:v,closest:()=>null,matches:q=>q==="[data-jelly-search]"}});
+assert.equal(shown(),true);
+for(const ch of "Budget Review")input(value()+ch);
+const typed={value:value(),match:shown()}; assert.deepEqual(typed,{value:"BudgetReview",match:false});
+input("Budget Review");const pasted={value:value(),match:shown()};assert.deepEqual(pasted,{value:"Budget Review",match:true});
+console.log(JSON.stringify({case:"calendar-search-input",typed,pasted,kind:"compiled factory and emitted markup, mock host and DOM"}));
+
+const idle=()=>new Promise(r=>setImmediate(r));
+const click=(selector,dataset)=>listeners.get("click")({target:{closest:q=>q===selector?{dataset}:null}});
+click("[data-jelly-tab]",{jellyTab:"notes"});await idle();
+const nameOf=id=>html.split('data-jelly-note="'+id+'"><b class="jelly-cut">')[1].split('</b>')[0];
+assert.equal(nameOf(nameless.id),"Meeting title Agenda details");
+const content=(await invoke("jelly.content.read",{item_id:nameless.id}));assert.equal(content.title,"Meeting title");assert.equal(content.body,nameless.body);
+console.log(JSON.stringify({case:"untitled-note",listTitle:nameOf(nameless.id),workflowTitle:content.title,ownerText:content.body}));
+holdFirst=true;click("[data-jelly-note]",{jellyNote:a.id});await firstRequested;click("[data-jelly-note]",{jellyNote:b.id});await idle();
+assert.ok(html.includes('<p>Content of last selection.</p>'));release();await idle();
+assert.ok(html.includes('<p>Content of first selection.</p>'));
+console.log(JSON.stringify({case:"click-A-then-B",firstRendered:"B",lastRendered:"A",order:"issued A,B; resolved B,A",kind:"compiled client and real note reads, manually released A response"}));
+db.close();

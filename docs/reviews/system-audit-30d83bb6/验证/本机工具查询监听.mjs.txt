@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const { pluginLocalToolsFor } = await import(pathToFileURL(resolve('apps/local-host/dist/plugin-local-tools-service.js')));
+const directory = await mkdtemp(join(process.env.MOLIS_WORK_HOME, 'tools-'));
+const expected = join(directory, 'example-cli');
+await writeFile(expected, 'sample fixture', {mode: 0o700});
+process.env.MOLIS_WORK_LOCAL_TOOLS_PATH = directory;
+const permission = 'local-tools:read';
+let grantChecks = 0;
+const client = pluginLocalToolsFor({manifest: {permissions: [{permission}], local_tools: {tools: [{tool_id: 'sample', binaries: ['example-cli']}]}}}, {requireGrant(request) {assert.equal(request,permission); grantChecks++;}}, () => {});
+const controller = new AbortController();
+const listeners = () => getEventListeners(controller.signal, 'abort').length;
+const completed = [listeners()];
+for (let round = 0; round < 3; round++) {
+  assert.deepEqual(await client.find({signal: controller.signal}), [{tool_id:'sample', executable:expected}]);
+  completed.push(listeners());
+}
+controller.abort();
+console.log(JSON.stringify({afterCompletedFind: completed, afterSignalAbort:listeners(), grantChecks}));
+assert.equal(grantChecks, 6);

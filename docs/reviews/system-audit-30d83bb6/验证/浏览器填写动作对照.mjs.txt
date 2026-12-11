@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile, mkdtemp, copyFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
+const kit=path.resolve('packages/test-kit');
+const root=await mkdtemp('<TMPDIR>/mwa-kitfinish-fill.');
+const raw=await readFile(path.join(kit,'tests/browser.test.mjs'),'utf8');
+const chunk=(first,end)=>raw.split('\n').slice(first-1,end).join('\n');
+const prod=await readFile(path.join(kit,'dist/browser/page.js'),'utf8');
+await writeFile(path.join(root,'package.json'),'{"type":"module"}');
+await copyFile(path.join(kit,'dist/browser/press.js'),path.join(root,'press.js'));
+const drop=prod.split('\n').filter(x=>x.includes('await this.command(')&&x.includes('commands: ["selectAll"]'));
+assert.equal(drop.length,1);
+const adapter=`
+async function withHarness(handle, options, run) {
+  const page = new ChromePage({
+    commandTimeoutMs: 20000,
+    command(method, params = {}, sessionId) {
+      return new Promise((resolve,reject)=>handle({method,params,sessionId},message=>{
+        if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
+      }));
+    }
+  },'s','t');
+  return run({page: async ()=>page});
+}`;
+for (const [tag,source] of [['original',prod],['without-select-all',prod.replace(drop[0],'')]]) {
+ const mod=path.join(root,tag+'.js');
+ const testFile=path.join(root,tag+'.test.mjs');
+ await writeFile(mod,source);
+ const imports='import test from "node:test";import assert from "node:assert/strict";import vm from "node:vm";import {ChromePage} from '+JSON.stringify(pathToFileURL(mod).href)+';\n';
+ await writeFile(testFile,[imports,chunk(768,779),adapter,chunk(833,865)].join('\n'));
+ const run=spawnSync(process.execPath,['--test',testFile],{encoding:'utf8'});
+ assert.equal(run.status,0,run.stdout+run.stderr);
+ const {ChromePage}=await import(pathToFileURL(mod).href);
+ let value='旧标题', start=value.length, end=value.length;
+ const emitted=[];
+ const page=new ChromePage({command:async(method,params)=>{
+   emitted.push(method);
+   if (method==='Input.dispatchKeyEvent'&&params.commands?.includes('selectAll')) {start=0;end=value.length;}
+   if(method==='Input.insertText') {value=value.slice(0,start)+params.text+value.slice(end);}
+ }},'s','t');
+ // This second check isolates replacement after focus. Click mechanics are covered by the unchanged first case.
+ page.click=async()=>{};
+ await page.fill('#title','新标题');
+ assert.equal(value,tag==='original'?'新标题':'旧标题新标题');
+ console.log(JSON.stringify({tag,originalCaseBody:'passed',protocol:'in-process',prefilledValue:'旧标题',observed:value,commands:emitted}));
+}

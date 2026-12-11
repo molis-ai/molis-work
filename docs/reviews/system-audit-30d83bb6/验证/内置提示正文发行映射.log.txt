@@ -1,0 +1,16 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+modules/shelf 42 src/surface/prompts.ts
+plugins/native/coding 38 src/prompts.ts src/roles.ts src/skills.ts
+plugins/native/cognia 6 src/prompts.ts
+plugins/native/dataset 2 src/prompts.ts
+plugins/native/feed 2 src/prompts.ts
+plugins/native/form 2 src/prompts.ts
+plugins/native/issues 4 src/prompts.ts src/skills.ts
+plugins/native/lingguang 2 src/prompts.ts
+plugins/native/pages 6 src/prompts.ts src/skills.ts
+plugins/native/ppt 2 src/prompts.ts
+plugins/native/risk 2 src/methods.ts
+plugins/native/schedule 4 src/roles.ts
+plugins/native/todo 11 src/prompts.ts src/roles.ts
+plugins/native/workflows 2 src/prompts.ts
+包 14 归档中逐字节对上的 Markdown 输入 125

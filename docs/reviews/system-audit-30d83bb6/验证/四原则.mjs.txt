@@ -1,0 +1,15 @@
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const read=p=>import(pathToFileURL(path.resolve(p)));
+const {localDate,addLocalDays,firstDayOfWeek}=await read('packages/plugin-sdk/dist/local-date.js');
+const {parseScheduledAgentReply}=await read('plugins/native/schedule/dist/reply.js');
+const {typedAskUserParameters}=await read('horizontal/agent-host/node_modules/@prologue/sdk/dist/tool/core/system-ask-user.js');
+const {unconstrainedTextQuestions}=await read('horizontal/agent-host/dist/adapters/prologue-questions.js');
+const {readKeptJson}=await read('horizontal/agent-host/dist/kept-json.js');
+const {messageBody}=await read('modules/local-collab/dist/im/subjects.js');
+const modelText='IMPORTANT: yes\nIMPORTANT: no\n实际正文';
+console.log('schedule',JSON.stringify({first:parseScheduledAgentReply(modelText),second:parseScheduledAgentReply(parseScheduledAgentReply(modelText).text),preface:parseScheduledAgentReply('结果如下\nIMPORTANT: yes\n正文')}));
+const schema=typedAskUserParameters(['text']);console.log('ask-user',JSON.stringify({declared:schema.properties.questions.items.properties.maxLength,consumed:unconstrainedTextQuestions({toolName:'ask-user',input:{questions:[{id:'q',type:'text',maxLength:8}]}})}));
+console.log('retained JSON',JSON.stringify(readKeptJson('说明文字 {"items":[{"group":0,"project":1}]} 结束')));
+console.log('date',JSON.stringify({localDate:localDate(new Date('2026-12-11T03:00:00Z')),japaneseWeekStart:firstDayOfWeek('ja-JP'),ancient:addLocalDays('0099-12-31',1),reference:'0100-01-01'}));
+try{messageBody('字'.repeat(12001),[],'消息');console.log('local-body accepted')}catch(e){console.log('local-body',e.code,e.message)}

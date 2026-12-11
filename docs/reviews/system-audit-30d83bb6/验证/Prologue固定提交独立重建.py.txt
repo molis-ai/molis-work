@@ -1,0 +1,62 @@
+from pathlib import Path, PurePosixPath
+import tarfile, hashlib, subprocess, os, sys, json, tempfile
+from collections import defaultdict
+work=Path.cwd()
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+source=Path(sys.argv[1]).resolve()
+area=Path(tempfile.mkdtemp(prefix='mwa-audit-sdk-build-',dir='/private/tmp'))
+root=area/'src'
+root.mkdir()
+held=defaultdict(dict)
+def sha(obj,data):
+ return hashlib.sha1(obj+b' '+str(len(data)).encode()+b'\0'+data).digest()
+with tarfile.open(source) as tar:
+ for m in tar:
+  parts=PurePosixPath(m.name).parts
+  assert parts[0]=='molis-ai-molis-prologue-8c2d293' and '..' not in parts and (m.isdir() or m.isfile())
+  if not m.isfile(): continue
+  sub=Path(*parts[1:]); dst=root/sub
+  dst.parent.mkdir(parents=True,exist_ok=True)
+  data=tar.extractfile(m).read()
+  dst.write_bytes(data)
+  executable=bool(m.mode&0o111)
+  dst.chmod(0o755 if executable else 0o644)
+  held[sub.parent][sub.name]=('100755' if executable else '100644',sha(b'blob',data))
+  for anc in sub.parents:
+   if anc!=Path('.'):held[anc.parent][anc.name]=('40000',None)
+def tree(d):
+ body=b''
+ for n,(mode,val) in sorted(held[d].items(),key=lambda kv:(kv[0]+('/' if kv[1][0]=='40000' else '')).encode()):
+  body+=mode.encode()+b' '+n.encode()+b'\0'+(tree(d/n) if val is None else val)
+ return sha(b'tree',body)
+actual=tree(Path('.')).hex()
+print('tree',actual,flush=True)
+assert actual=='a96ba815878018e88b2a911f4ffb750e4d88947f'
+# Link only the compiler and its declared input types. These build-time packages are version checked against the fixed manifest.
+prior=Path('<TMPDIR>/molis-work-sdk244.sHzeAK')
+decl=json.loads((root/'package.json').read_text())['devDependencies']
+mods=root/'node_modules'
+for name in ['typescript','@types/node','@tauri-apps/api']:
+ pkg=(prior/'source/node_modules'/name).resolve()
+ ver=json.loads((pkg/'package.json').read_text())['version']
+ assert ver==decl[name]
+ dest=mods/name;dest.parent.mkdir(parents=True,exist_ok=True);dest.symlink_to(pkg,target_is_directory=True)
+ print('build input',name,ver)
+bin=prior/'bin'
+env=dict(os.environ,PATH=str(bin)+':'+os.environ['PATH'],npm_config_engine_strict='false',CI='true')
+def run(args,cwd):
+ subprocess.run([str(v) for v in args],env=env,cwd=cwd,check=True)
+tools=mods/'typescript/bin/tsc'
+run([bin/'node',tools,'-p','tsconfig.build.json'], root/'packages/sdk')
+out=area/'pack';out.mkdir()
+run([bin/'node',bin/'pnpm','--config.engine-strict=false','pack','--pack-destination',out],root/'packages/sdk')
+got=next(out.glob('*.tgz'));want=next((work/'vendor/prologue-sdk').glob('*.tgz'))
+def members(fn):
+ with tarfile.open(fn) as tar:
+  return {m.name:hashlib.sha256(tar.extractfile(m).read()).hexdigest() for m in tar if m.isfile()}
+a,b=members(got),members(want)
+diff=[n for n in sorted(set(a)|set(b)) if a.get(n)!=b.get(n)]
+dig=lambda file:hashlib.sha256(file.read_bytes()).hexdigest()
+print(json.dumps({'node':subprocess.check_output([bin/'node','-v'],text=True).strip(),'packed_members':len(a),'vendor_members':len(b),'member_diff':diff,'packed_sha256':dig(got),'vendor_sha256':dig(want),'byte_identical':got.read_bytes()==want.read_bytes()},ensure_ascii=False))
+assert not diff
+

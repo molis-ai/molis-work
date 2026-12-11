@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {runInNewContext} from 'node:vm';
+const root=process.cwd();
+const {createTestReader}=await import(pathToFileURL(resolve(root,'scripts/ci-linux-probe/select.mjs')).href);
+const reader=createTestReader(root);
+const name='const isLightweightT0 = ', runner=readFileSync('scripts/run-tests.mjs','utf8');
+const start=runner.indexOf(name), end=runner.indexOf(';\nif (isLightweightT0)',start);
+assert.ok(start>=0 && end>start);
+const expr=runner.slice(start+name.length,end);
+for(const file of ['schedule-operation-recovery.test.ts','schedule-reminder-recovery.test.ts','mcp-access-browser.test.ts','artifacts-actions-browser.test.ts','runtime-plugin-http-discovery.test.ts','goal-relation-http.test.ts','onboarding-journey.e2e.test.ts','pages-input-rules.test.ts']){
+  const path='tests/'+file;
+  const marked=reader.classify(path).marks.includes('browser');
+  const light=runInNewContext(expr,{targets:[path],options:{}});
+  console.log(JSON.stringify({file,browser:marked,singleLocal:light?'light':'heavy'}));
+  assert.equal(marked,file!=='pages-input-rules.test.ts');
+  assert.equal(light,file!=='onboarding-journey.e2e.test.ts');
+}

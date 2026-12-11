@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+const fromTree = (path:string) => import(pathToFileURL(resolve(path)).href);
+const {openFormStore,openDatasetStore}=await fromTree("tests/fixtures/plugin-home-stores.ts");
+const {withPageText}=await fromTree("tests/fixtures/page-text.ts");
+const {formResultsCsv}=await fromTree("plugins/native/form/dist/index.js");
+const {ActionService}=await fromTree("packages/kernel/dist/index.js");
+const {datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, createDatasetContentHandlers, createDatasetActionHandlers, ownDatasetStores}=await fromTree("plugins/native/dataset/dist/index.js");
+test("比较同一来源两批交付的列与当时的答卷", async t=>{
+  const home=mkdtempSync(join(tmpdir(),"mwa-isolated-form-append-"));
+  const forms=openFormStore(home,"audit"), tables=openDatasetStore(home,"audit");
+  t.after(()=>{ forms.close(); tables.close(); });
+  const service=new ActionService(), ports=ownDatasetStores((run:any)=>run(tables));
+  const actor={actor_id:"person",audience:"user",principal:{kind:"human",entry:"workbench"},project_id:"audit",permissions:DATASET_ACTION_PERMISSIONS};
+  service.registerProvider({provider:{provider_id:datasetManifest.plugin_uuid, title:datasetManifest.name,kind:"plugin",project_id:"audit"}, definitions:datasetManifest.actions,
+    handlers:[...createDatasetActionHandlers(ports),...createDatasetContentHandlers(ports)]});
+  async function scenario(name:string, switched:boolean, reordered:boolean) {
+    const q=(id:string)=>({id,title:"具体评价",type:"text"});
+    const form=forms.receive(name,name,[q("service"),q("product")]);
+    const newAnswer=(seq:number)=>forms.submit(form.id,{service:"服务"+seq,product:"商品"+seq},{source:"preview",requestId:name+"-r"+seq});
+    const send=async (lang:string,key:string)=>{
+      const csv=withPageText(lang,["form"],()=>formResultsCsv(forms.get(form.id),forms.listSubmissions(form.id)));
+      const receipt=await service.invoke(actor,datasetContentActions.receive,{request_id:key,title:name,body:csv,url:"molis-source://form/"+form.id});
+      return tables.get(receipt.subject.id);
+    };
+    newAnswer(1);
+    const first=await send("zh",name+"-batch-1");
+    const colIds=first.columns.map((col:any)=>col.id);
+    assert.deepEqual(first.rows.map((row:any)=>colIds.slice(3).map((id:string)=>row.cells[id])),[["服务1","商品1"]]);
+    if(reordered) forms.update(form.id,{questions:[q("product"),q("service")]});
+    const a2=newAnswer(2);
+    const second=await send(switched?"en":"zh",name+"-batch-2");
+    assert.equal(second.id,first.id);
+    const newer=second.rows.find((row:any)=>row.cells[colIds[0]]===name+"-r2");
+    const result={titles:second.columns.map((col:any)=>col.name),
+      originalMetadataColumns:colIds.slice(1,3).map((id:string)=>newer.cells[id]||null),
+      originalQuestionColumns:colIds.slice(3).map((id:string)=>newer.cells[id]),sourceAnswers:a2.answers};
+    console.log(name,JSON.stringify(result));
+    return result;
+  }
+  const control=await scenario("control",false,false);
+  assert.equal(control.titles.length,5);
+  assert.ok(control.originalMetadataColumns.every(Boolean));
+  assert.deepEqual(control.originalQuestionColumns,["服务2","商品2"]);
+  const switched=await scenario("locale",true,false);
+  assert.deepEqual(switched.originalMetadataColumns,[null,null]);
+  assert.equal(switched.titles.length,7);
+  const reordered=await scenario("order",false,true);
+  assert.deepEqual(reordered.sourceAnswers,{product:"商品2",service:"服务2"});
+  assert.deepEqual(reordered.originalQuestionColumns,["商品2","服务2"]);
+});

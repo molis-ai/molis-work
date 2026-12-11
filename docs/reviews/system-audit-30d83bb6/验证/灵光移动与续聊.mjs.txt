@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const root=process.argv[2] ?? '<AUDIT_TREE>';
+assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const temp=mkdtempSync('<TMPDIR>/mwa-ideas-case-');
+process.env.MOLIS_WORK_HOME=join(temp,'sandbox');mkdirSync(process.env.MOLIS_WORK_HOME);
+const a=p=>pathToFileURL(join(root,p)).href;
+const req=createRequire(join(root,'package.json'));
+const {tsImport}=req('tsx/esm/api');
+const {openLingguangStore}=await tsImport('./tests/fixtures/plugin-sync-stores.ts',a('package.json'));
+const {ensureStorageSpace,personalStorageSpace}=await import(a('packages/storage/dist/index.js'));
+const plugin=await import(a('plugins/native/lingguang/dist/index.js'));
+const space=personalStorageSpace('http://127.0.0.1:8787','fixture','ideas-owner-audit');
+const opened=[];
+const open=(id,partition)=>{const home=join(temp,id);ensureStorageSpace(home,space);const s=openLingguangStore(home,partition);opened.push(s);return s;};
+const scope={spaceId:space.spaceId,authorize(){},canUploadProject:p=>p==='project',project:()=>({title:'同一项目'}),hasArtifact:()=>true};
+const local=open('move','project'), dest=open('move','personal');
+const caller={actor_id:'person',audience:'user',principal:{kind:'human',entry:'workbench'},beforeEffect:async()=>{}};
+function actions(store){const handlers=plugin.createLingguangActionHandlers({...plugin.ownLingguangStores(f=>f(store)),modelAvailability:()=>({available:true}),completeText:async()=> '记录里已返回的合成答复'});return (id,input)=>handlers.find(h=>h.capability_id==='lingguang.'+id).handle(caller,input);}
+const A=actions(local),B=actions(dest);
+try {
+const body='  第一处   两个词\n\n第二行\t末尾完整。  ';
+const title='原样 标 题';const request={title,body,request_id:'recv:1'};
+const spark=(await A('create',request)).spark;
+assert.equal(spark.body,body);assert.equal(spark.title,title);
+const subject={kind:'lingguang_spark',id:spark.id};
+const talk=(await A('conversation.open',{spark_ids:[spark.id]})).conversation;
+await A('conversation.message',{id:talk.id,body:'第一轮原话'});
+const snapshot=await A('placement.export',{subject});
+await B('placement.put',{kind:subject.kind,record:snapshot.record,request_id:'move:1',target_id:spark.id});
+await A('conversation.message',{id:talk.id,body:'新增轮里  保留两个空格\n还要下一行'});
+const next=await A('placement.export',{subject});
+assert.equal(next.revision,snapshot.revision); assert.notDeepEqual(next.record,snapshot.record);
+assert.equal((await A('conversation.get',{id:talk.id})).messages.length,4);
+assert.equal((await A('placement.remove',{subject,revision:snapshot.revision})).removed,true);
+await assert.rejects(async()=>A('conversation.get',{id:talk.id}),{code:'lingguang.not_found'});
+const kept=(await B('conversation.get',{id:talk.id})).messages;
+assert.deepEqual(kept.map(m=>m.body),['第一轮原话','记录里已返回的合成答复']);
+console.log('移动期间单条灵光已提交的第二轮 2 条消息消失：删源前 4 条，删源后源对话不存在，目标仍只有第一轮的 2 条。导出令牌未变，删源返回成功。');
+assert.equal((await B('get',{id:spark.id})).spark.body,body);
+await assert.rejects(async()=>A('create',request),{code:'lingguang.not_found'});
+await assert.rejects(async()=>A('create',{...request,body:'另一些话'}),{code:'lingguang.request_conflict'});
+assert.equal((await A('list',{})).items.length,0);
+console.log('同一请求交付后移动：目标原文完整，回到原分区按旧请求重放得到 lingguang.not_found；换正文为 request_conflict，原分区不增行。');
+const x=local.create({title:'改正文反例'});const rec=local.exportRecord(x.id);local.update(x.id,{body:'后来写入'});assert.throws(()=>local.removeCarried(x.id,rec.revision),{code:'lingguang.conflict'});assert.equal(local.get(x.id).body,'后来写入');
+const y=local.create({title:'共享'});local.openConversation([x.id,y.id]);const shared=local.exportRecord(x.id);assert.throws(()=>dest.putRecord(shared.record,'shared',x.id),{code:'lingguang.invalid'});assert.throws(()=>local.removeCarried(x.id,shared.revision),{code:'lingguang.invalid'});
+console.log('反例：灵光正文改后按旧版本移除得到 conflict，保存的新正文仍在；两个灵光的共享会话移动被拒，仍能在源读到。');
+for(const size of [80,81]){
+const one=open('sync'+size+'a','project'),two=open('sync'+size+'b','project');
+const long='想'.repeat(size);const orig=one.create({body:long+'\n另起一段'});assert.equal(orig.title,long);
+const source=one.replica(scope),target=two.replica(scope);
+let delivered,err;
+try {const v=source.next();assert.ok(v); delivered={...v,revision:1};source.receive(delivered);target.receive(delivered);}catch(e){err=e}
+if(size===80){assert.equal(two.get(orig.id).title,long);console.log('80 字默认标题从正文第一行推导，同步接收后标题及正文可读。');}
+else {assert.throws(()=>two.get(orig.id),{code:'lingguang.not_found'});assert.equal(one.get(orig.id).title,long);console.log('81 字默认标题完整保存在源，目标读不到。发送阶段异常：'+(err?.message??'无')+'；目标冲突：'+JSON.stringify(target.conflicts().map(c=>({reason:c.reason,waiting:c.waiting}))));}
+}
+const sq=open('queue-src','project'),tq=open('queue-dst','project');
+const rsa=sq.replica(scope),rsb=tq.replica(scope);
+const blocked=sq.create({title:'长'.repeat(81),body:'这里是长标题条目'});const later=sq.create({title:'正常下一条',body:'应当随后同步'});
+const copy=sq.copy({...scope,direction:'source'});
+assert.throws(()=>copy.snapshot('project'),{code:'lingguang.sync_invalid'});
+for(let attempt=0;attempt<2;attempt++)assert.throws(()=>rsa.next(),{code:'storage.sync_invalid'});
+assert.equal(tq.list().length,0);assert.equal(rsb.counts().conflicts,0);
+sq.update(blocked.id,{title:'短标题'});const copied=copy.snapshot('project');assert.equal(copied.length,2);
+for(let revision=1;revision<=5;revision++){const entry=rsa.next();if(!entry)break;const value={...entry,revision};rsa.receive(value);rsb.receive(value);}
+assert.equal(tq.get(blocked.id).title,'短标题');assert.equal(tq.get(later.id).body,'应当随后同步');
+console.log('81 字标题在队首时两次取发送事件都失败，随后正常条目仍未到，整项目 owner 快照也失败。本人将标题改短后，快照有两项，两项都同步至目标。');
+assert.equal(typeof plugin.openLingguangStore,'undefined');assert.equal(typeof plugin.openLingguangCopyOwner,'undefined');assert.equal(typeof plugin.createLingguangSyncBindings,'function');
+console.log('公开包有 createLingguangPlugin、createLingguangSyncBindings；README 指示的两个 open* 命名导出均不存在。');
+const blank=local.create({});assert.equal(blank.title,'未命名灵光');console.log('空白捕捉后 SQLite 回读 title 为「未命名灵光」。');
+// Minimal in-memory DOM for normal list rendering and the real editor's save. No network or Assistant receiver.
+const tr=(k)=>k==='lingguang.list.no-body'?'还没有正文':k;
+globalThis.t=Object.assign(tr,{text:tr});
+function element(){return {children:[],dataset:{},classList:{toggle(){}},hidden:false,value:'',textContent:'',addEventListener(){},setAttribute(){},querySelector(){return null},querySelectorAll(){return []},replaceChildren(...items){this.children=items},append(...items){this.children.push(...items)}}}
+globalThis.document={createElement:element,addEventListener(){}};
+const browse=p=>tsImport('./plugins/native/lingguang/src/browser/'+p+'.ts',a('package.json'));
+const {installList}=await browse('list'),{installEditor}=await browse('editor');
+const ordinary=local.create({body:'我想先记在这里。\n这是第二行的完整正文。'});
+const projection=local.list().find(r=>r.id===ordinary.id);
+const rows=element(), page={s:{records:[projection],picks:new Set(),fates:new Map()},el:{rowsEl:rows,empty:element(),list:element(),selectedCountEl:element(),selectionBar:element()},life:{alive:false}};
+installList(page);page.renderList();assert.equal(rows.children[0].children[0].children[1].textContent,'还没有正文');assert.ok(local.get(ordinary.id).body.includes('第二行'));
+console.log('真实浏览器列表渲染：有两行正文，首行自动命名标题，行摘要写「还没有正文」。打开 owner 仍可读第二行。');
+const original=local.create({title:'第一版标题',body:'第一版正文'});
+const makeEditor=()=>{const titleInput=element(),bodyInput=element();titleInput.value=original.title;bodyInput.value=original.body;
+ const z={host:{},life:{signal:new AbortController().signal},s:{selected:original,editorBase:{record:original},conversation:null,saveQueue:Promise.resolve()},el:{titleInput,bodyInput},api:'/sparks',request:async(_m,_u,data)=>A('update',{...data,id:original.id}),remember(){},showNote(){}};
+ installEditor(z);z.showSave=()=>{};return z;};
+const editorA=makeEditor(),editorB=makeEditor();
+editorA.el.titleInput.value='甲的新标题';await editorA.save();assert.equal(local.get(original.id).title,'甲的新标题');
+editorB.el.bodyInput.value='乙的新正文';await editorB.save();assert.deepEqual([local.get(original.id).title,local.get(original.id).body],['第一版标题','乙的新正文']);
+console.log('两个编辑视图读取同一版；甲只改标题，乙只改正文，双方真实编辑器保存都成功，最后标题退回第一版、正文为乙的新正文。');
+} finally {for (const obj of opened) obj.close();rmSync(temp,{recursive:true,force:true});}

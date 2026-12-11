@@ -1,0 +1,59 @@
+# coding: utf-8
+import base64, hashlib, json, subprocess, tarfile
+from collections import Counter
+from pathlib import Path
+from urllib.parse import urlsplit
+root=Path.cwd()
+def git(*args):
+    return subprocess.check_output(['git',*args],cwd=root)
+assert git('rev-parse','HEAD').decode().strip()=='30d83bb6d8d9f54885dd7d20f3117787511968e1'
+lock=(root/'pnpm-lock.yaml').read_text()
+for archive in sorted(Path('vendor').glob('*/*.tgz')):
+    provenance=json.loads(Path(str(archive)+'.provenance.json').read_text())
+    data=archive.read_bytes()
+    digest=hashlib.sha256(data).hexdigest()
+    integrity='sha512-'+base64.b64encode(hashlib.sha512(data).digest()).decode()
+    assert provenance['artifact']==dict(file=archive.name,bytes=len(data),sha256=digest,integrity=integrity)
+    assert Path(str(archive)+'.sha256').read_text().strip()==f'{digest}  {archive.name}'
+    assert f'integrity: {integrity}, tarball: file:{archive}' in lock
+    with tarfile.open(archive) as tf:
+        manifest=json.load(tf.extractfile('package/package.json'))
+        assert (manifest['name'],manifest['version'])==(provenance['package']['name'],provenance['package']['version'])
+        sbom=archive.parent/'sbom.cdx.json'
+        if sbom.is_file():
+            bom=json.loads(sbom.read_text())
+            owner=bom['metadata']['component']
+            assert (owner['name'],owner['version'])==(manifest['name'],manifest['version'])
+            refs={x['bom-ref'] for x in [owner,*bom['components']]}
+            assert all(row['ref'] in refs and set(row['dependsOn'])<=refs for row in bom['dependencies'])
+        print(manifest['name'],manifest['version'],len(data),'bytes',len(tf.getmembers()),'archive members', 'sha256, SHA512, package.json, lock OK')
+history=json.loads(Path('vendor/prologue-sdk/patch-history.json').read_text())
+groups={'patch':history['patches'],'patch-built':[p['package'] for p in history['patches']],'official':history['packagesWithoutPatch']}
+for label,rows in groups.items():
+    counts=Counter()
+    for row in rows:
+        p=subprocess.run(['git','cat-file','blob',row['gitBlob']],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        if p.returncode: counts['unavailable']+=1;continue
+        same=len(p.stdout)==row['bytes'] and hashlib.sha256(p.stdout).hexdigest()==row['sha256']
+        counts['match' if same else 'mismatch']+=1
+        if not same:print('mismatch',label,row['file'])
+    print(label,dict(counts))
+registry=json.loads(Path('examples/personal-sync-tools/package-lock.json').read_text())
+assert registry['lockfileVersion']==3
+records=registry['packages']
+standalone=json.loads(Path('examples/personal-sync-tools/package.json').read_text())
+assert standalone['devDependencies']==records['']['devDependencies']
+for key,ver in standalone['overrides'].items():assert records['node_modules/'+key]['version']==ver
+for name,v in records.items():
+    if not name:continue
+    u=urlsplit(v['resolved'])
+    assert u.scheme=='https' and u.hostname=='registry.npmjs.org'
+    assert v['integrity'].startswith('sha512-') and len(base64.b64decode(v['integrity'][7:],validate=True))==64
+    assert v.get('dev') is True
+    for k in ['dependencies','optionalDependencies']:
+        for dep in v.get(k,{}):
+            assert 'node_modules/'+dep in records
+print('standalone example:',len(records)-1,'locked tarball URLs, all dev, registry and SRI shape OK; declared overrides',standalone['overrides'])
+print('install scripts:',[k for k,v in records.items() if v.get('hasInstallScript')])
+print('official source long id',history['upstream']['mainHead'],'prefix',history['upstream']['mainHead'][:10])
+print('No repository files were modified. Historical digests cover available Git blobs only, without rebuilding upstream.')

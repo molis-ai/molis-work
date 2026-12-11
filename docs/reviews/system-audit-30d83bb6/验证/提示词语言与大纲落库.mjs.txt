@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const root = process.cwd();
+assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),'30d83bb6d8d9f54885dd7d20f3117787511968e1');
+const imp = name => import(pathToFileURL(resolve(root,name)));
+const { declaredInstructionBody } = await imp('apps/local-host/dist/agent-definitions/instructions.js');
+const { openPptStore } = await imp('tests/fixtures/plugin-home-stores.ts');
+const { pptTestPorts } = await imp('tests/fixtures/ppt-actions.ts');
+const { PPT_DRAFT_OUTLINE, pptActions } = await imp('plugins/native/ppt/dist/index.js');
+const home = await mkdtemp(join(tmpdir(),'mwa-ppt-local-'));
+const bodyFor = locale => declaredInstructionBody(home,PPT_DRAFT_OUTLINE,PPT_DRAFT_OUTLINE.owner_id,locale);
+const asShipped = async name => (await readFile(resolve(root,'plugins/native/ppt/prompts',name),'utf8')).trimEnd();
+assert.equal(bodyFor('en'),await asShipped('ppt.draft-outline.en.md'));
+assert.equal(bodyFor('ja'),await asShipped('ppt.draft-outline.md'));
+assert.notEqual(bodyFor('en'),bodyFor('ja'));
+console.log('同一条正式注册指令：en 选英语，ja 回落中文基础正文');
+const store = openPptStore(home,'audit-project');
+try {
+  let output = '# Given deck\n## Given slide\n- Confirmed point';
+  let validated = 0;
+  const options = {complete:async (_prompt, dispatch) => {
+    assert.equal(dispatch.output,undefined);
+    return {text:output,validateResult:()=>{validated++}};
+  }};
+  const api = pptTestPorts(store,'audit-project',options).actions;
+  const deck = store.create({title:'Original title'});
+  const normal = await api.invoke(pptActions.outlineAi,{id:deck.id,text:'ordinary material',replace:true});
+  assert.equal(normal.presentation.slides[0].title,'Given slide');
+  output='I could not prepare the requested outline.';
+  const result = await api.invoke(pptActions.outlineAi,{id:deck.id,text:'ordinary material',replace:true});
+  const persisted=store.get(deck.id);
+  assert.ok(JSON.stringify(persisted.slides).includes(output));
+  assert.equal(validated,2);
+  console.log('标准 Markdown 正常入库；没有交大纲的普通说明同样成功并成为幻灯片；slide_count',result.slide_count);
+} finally {store.close();}

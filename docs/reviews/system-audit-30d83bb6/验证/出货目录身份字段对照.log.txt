@@ -1,0 +1,5 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+{"sample":"shipped Coding","key":"coding","expected":true,"retiredTestPredicate":false,"declaredField":true}
+{"sample":"retired Sessions absent","key":"sessions","expected":false,"retiredTestPredicate":false,"declaredField":false}
+{"sample":"Sessions present, in-memory control","key":"sessions","expected":true,"retiredTestPredicate":false,"declaredField":true}
+{"catalogSize":20,"withId":0,"manifest":"4195638c-0ef3-4d89-9f95-e97baad5e8c8"}

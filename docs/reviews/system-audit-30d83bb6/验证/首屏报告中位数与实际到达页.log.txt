@@ -1,0 +1,15 @@
+workbench-demo/en cold: total 40/1 | page-assets 100.0% | html 0/0 css 0/0 js 40/1 font 0/0 api 0/0 | dcl 40 fcp 40 load 40 ms | load average 1.0
+workbench-demo/en warm: total 40/1 | page-assets 100.0% | html 0/0 css 0/0 js 40/1 font 0/0 api 0/0 | dcl 40 fcp 40 load 40 ms | load average 1.0
+file://<TMPDIR>/mwa-73-metric.mjs:12
+ if(x.status!==0)throw new Error(x.stderr+" "+x.stdout);
+                       ^
+
+Error: arrival-empty/zh: expected a single page-session proof from /onboarding
+ 
+    at run (file://<TMPDIR>/mwa-73-metric.mjs:12:24)
+    at file://<TMPDIR>/mwa-73-metric.mjs:23:14
+    at ModuleJob.run (node:internal/modules/esm/module_job:437:25)
+    at async node:internal/modules/esm/loader:639:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.15.0

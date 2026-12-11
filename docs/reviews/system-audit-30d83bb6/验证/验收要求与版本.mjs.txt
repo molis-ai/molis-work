@@ -1,0 +1,118 @@
+// 只读复验这三项在固定提交上的实际行为。断言通过表示复现报告中的缺陷。
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
+
+const root = resolve(process.argv[2] ?? "<AUDIT_TREE>");
+const sha = "30d83bb6d8d9f54885dd7d20f3117787511968e1";
+assert.equal(execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), sha);
+assert.match(process.version, /^v24\.15\.\d+$/u, "请使用 Node 24.15.x。");
+const manifest = join(root, "package.json");
+const requireFromTree = createRequire(manifest);
+const { tsImport } = requireFromTree("tsx/esm/api");
+const isolatedHome = mkdtempSync(join(tmpdir(), "mwa-acceptance-cases-"));
+process.env.MOLIS_WORK_HOME = isolatedHome;
+
+const person = { project_id: "test-project", actor_id: "本地测试人", person: true, session: null };
+const reporter = { ...person, actor_id: "报告员", person: false };
+const subject = { provider_id: "test.owner", subject: { kind: "task", id: "review-task" } };
+const req = (id, statement) => ({ id, statement, requires_person: false });
+const ports = { artifactReadable: async () => true, checkRun: async () => "none", stopped: () => false };
+const set = (service, requirements) => service.set(person, { subject, requirements });
+const deliver = (service, version, touches) =>
+  service.deliver(reporter, { subject, version, ...(touches ? { touches } : {}) }, ports);
+const report = (service, id, version, overrides) => service.report(reporter, { subject, reports: [{
+  requirement_id: id, verdict: "supports", kind: "engineering", checked: { version },
+  method: "核对当时所见说明", observed: "当时所见说明通过",
+  evidence: [{ kind: "artifact_version", artifact_id: "本地测试证据", version: 1 }],
+}] }, { ...ports, ...overrides });
+const one = (view, id) => {
+  const found = view.requirements.find(row => row.id === id);
+  assert.ok(found, "要求应当仍可读");
+  return found;
+};
+
+async function reportAcrossRequirementEdit(service, db) {
+  set(service, [req("A", "按旧标准核算")]);
+  await deliver(service, "V1");
+  const entered = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const pending = report(service, "A", "V1", {
+    artifactReadable: async () => { entered.resolve(); await resume.promise; return true; },
+  });
+  await Promise.race([entered.promise, pending.then(() => { throw Error("本次报告没有等待证据查证"); })]);
+  try {
+    const revised = set(service, [req("A", "改按新标准核算")]);
+    assert.equal(one(revised, "A").version, 2);
+  } finally {
+    resume.resolve();
+  }
+  const after = one(await pending, "A");
+  const saved = db.prepare("SELECT requirement_version, observed FROM acceptance_checks").all().map(row => ({ ...row }));
+  assert.equal(after.check.requirement_version, 2);
+  assert.equal(after.verified, true);
+  assert.equal(after.satisfied, true);
+  assert.deepEqual(saved, [{ requirement_version: 2, observed: "当时所见说明通过" }]);
+  return { 要求版本: after.version, 旧报告落盘版本: saved[0].requirement_version, 核验: after.verified, 满足: after.satisfied };
+}
+
+async function requirementAddedAfterSecondDelivery(service, db) {
+  const original = req("A", "第一项");
+  set(service, [original]);
+  await deliver(service, "V1");
+  await deliver(service, "V2", ["A"]);
+  const added = set(service, [original, req("B", "现在新增的要求")]);
+  assert.equal(added.version, "V2");
+  assert.equal(one(added, "B").stands_on, "V1");
+  const checked = one(await report(service, "B", "V2"), "B");
+  const saved = db.prepare("SELECT requirement_id, checked_version, gap FROM acceptance_checks").all().map(row => ({ ...row }));
+  assert.equal(checked.verified, false);
+  assert.equal(checked.gap, "evidence_stale");
+  assert.deepEqual(saved, [{ requirement_id: "B", checked_version: "V2", gap: "evidence_stale" }]);
+  return { 当前交付: added.version, 新项所据版本: checked.stands_on, 检查版本: saved[0].checked_version, 缺口: checked.gap };
+}
+
+// 保留两个独立读到的快照。追加动作只改变本窗看到的清单，模拟 work-acceptance.ts:144 的实际请求体。
+async function twoWindowAdd(service, db) {
+  set(service, [req("A", "先有的要求")]);
+  await deliver(service, "V1");
+  const readWindow = () => service.read(person, { subjects: [subject] }).views[0].requirements
+    .map(({ id, statement, requires_person }) => ({ id, statement, requires_person }));
+  const left = readWindow(), right = readWindow();
+  set(service, [...left, req("B", "甲窗增加")]);
+  set(service, [...right, req("C", "乙窗增加")]);
+  const ids = readWindow().map(item => item.id);
+  const history = db.prepare("SELECT version, withdrawn, by_person FROM acceptance_requirements WHERE requirement_id='B' ORDER BY seq")
+    .all().map(row => ({ ...row }));
+  assert.deepEqual(ids, ["A", "C"]);
+  assert.deepEqual(history, [{ version: 1, withdrawn: 0, by_person: 1 }, { version: 2, withdrawn: 1, by_person: 1 }]);
+  return { 两窗保存后: ids, 甲窗所加要求的持久历史: history };
+}
+
+try {
+  const { openAcceptance, ACCEPTANCE_SCHEMA_SQL } = await tsImport("./modules/acceptance/src/index.ts", pathToFileURL(manifest).href);
+  console.log(JSON.stringify({ node: process.version, source: root, sha }));
+  for (const [name, run] of [
+    ["1. 核查期间修改要求", reportAcrossRequirementEdit],
+    ["2. 两次交付后新增要求", requirementAddedAfterSecondDelivery],
+    ["3. 两窗从相同快照分别追加", twoWindowAdd],
+  ]) {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('test-project');");
+      db.exec(ACCEPTANCE_SCHEMA_SQL);
+      const evidence = await run(openAcceptance(db, person.project_id), db);
+      console.log(name, JSON.stringify(evidence));
+    } finally {
+      db.close();
+    }
+  }
+  console.log("三个案例均复现固定提交中的审查结论。");
+} finally {
+  rmdirSync(isolatedHome);
+}

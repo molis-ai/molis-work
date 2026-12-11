@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const pkg=JSON.parse(readFileSync('packages/plugin-sdk/package.json','utf8'));
+const load=key=>import(pathToFileURL(resolve('packages/plugin-sdk',pkg.exports[key].import)));
+const {presentationText}=await load('./presentation'),{installTextForTest,pluginTextOwner}=await load('./ui');
+test('外部作者导出的英文回执使用英文包的标签分隔符',()=>{
+ const owner='22acc289-0520-4471-98cc-fffd3ca01726';
+ const object={owner,owner_prefix:'paper',fields:[{key:'title',role:'title',label:{key:'paper.row.title'}},{key:'rating',role:'judgment'}],text:{lines:['title','rating']}};
+ for (const [locale,title,note] of [['zh','标题','保留'],['ja','件名','保存'],['en','Title','Keep']]) {
+  const platform=JSON.parse(readFileSync('apps/workbench/resources/locales/'+locale+'.json','utf8'));
+  const packs=[{format_version:1,owner,locale,messages:{'paper.row.title':title}},platform];
+  const stop=installTextForTest({locale,packs,owners:[pluginTextOwner({plugin_uuid:owner,ui:{locales:{text_prefix:'paper'}}})]});
+  try{
+    const rendered=presentationText(object,{subject:{kind:'paper',id:'a'},state:'ok',revision:'1',values:{title:'Paper',rating:{label:{literal:note},reason:{literal:'OK'}}}},locale);
+    const separator=platform.messages['common.punctuation.label-separator'];
+    console.log(JSON.stringify({locale,separator,rendered}));
+    assert.equal(rendered.split('\n')[0],title+separator+'Paper');
+  } finally{stop();}
+ }
+});

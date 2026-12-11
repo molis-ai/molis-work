@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { feedRuleCollection } from './plugins/native/feed/src/replication.ts';
+import { FEED_OUT_RULES_SCHEMA_SQL, FeedOutRuleStore } from './plugins/native/feed/src/out-rules.ts';
+import { LocalProjectDatabase, seedDemoBoard } from '@molis-ai/molis-work-app-local-host';
+import { createDemoFeedSourceService } from './tests/fixtures/feed-assembly.ts';
+import { createFeedItemHandlers } from './plugins/native/feed/src/item-actions.ts';
+import { createFeedInboxHandlers } from './plugins/native/feed/src/inbox-actions.ts';
+import { feedPageSelection } from './plugins/native/feed/src/store/items/page.ts';
+import { join } from 'node:path';
+
+const board = 'test-feed77', path = join(process.env.MOLIS_WORK_HOME,'feed77.db');
+seedDemoBoard(path,board); const db = new LocalProjectDatabase(path);
+const service = createDemoFeedSourceService(db.db,board), feed = service.feed;
+const A = 'https://feed-a.example.org/atom.xml', B = 'https://feed-b.example.org/rss.xml';
+const add = () => service.register({kind:'custom_rss', feed_url:A, name:'A'});
+const initial=add(); assert.equal(add().registered,false);
+const former=service.update(initial.source.source_id,{feed_url:B,name:'B 已命名'});
+service.configureSchedule(former.source_id,{mode:'interval',enabled:true,interval_minutes:60});
+const reregister=add(), current=feed.sources.get(board,former.source_id);
+console.log('重新添加 A',JSON.stringify({same:reregister.source.source_id===former.source_id,registered:reregister.registered,address:current.config.feed_url,name:current.name,schedule:current.schedule}));
+assert.equal(current.config.feed_url,A);assert.equal(current.schedule.mode,'manual');
+
+const full='正文段落'.repeat(620)+'结尾依据77', short='预览条目';
+const material = {material_id:'material77', canonical_url:A,title:'文章',source_name:'来源',published_at:null,preview:short,content_hash:null,content_ref:null,content_available:true,content_type:'text/plain',character_count:full.length,captured_at:null,provenance:{}};
+const item=feed.ingestItem({source:current,externalId:'article-a',title:'文章 A',summary:short,body:short,material,occurredAt:new Date().toISOString(),attention:false}).item;
+const caller={audience:'workflow',actor_id:'workflow-test',project_id:board,permissions:[],current_action:{capability_id:'feed.items.inbox',provider_id:'04e96c4f-993a-405f-8b01-d65d1b47ef51'},beforeEffect:async()=>{}};
+const bound=createFeedItemHandlers(feed,board,{inboxActive:()=>false});
+await bound.find(h=>h.capability_id==='feed.items.inbox').handle(caller,{item_id:item.item_id});
+const entry=feed.listInboxEntries(board).find(e=>e.subject_id===item.item_id);
+console.log('工作流加入 Inbox',JSON.stringify({actor:caller.audience,added_by:entry.detail.added_by}));assert.equal(entry.detail.added_by,'web_user');
+const second=feed.ingestItem({source:current,externalId:'article-b',title:'文章 B',summary:'b',occurredAt:new Date().toISOString(),attention:false}).item;
+const hydrate=async item=>({...item,materials:item.materials.map(m=>({...m,content:full}))});
+const inbox=createFeedInboxHandlers(feed,board,{hydrate,authorize:async()=>({authorized:true})});
+await inbox.find(h=>h.capability_id==='feed.items.admit').handle({...caller,current_action:{...caller.current_action,capability_id:'feed.items.admit'}},{item_id:second.item_id});
+assert.equal(feed.listInboxEntries(board).find(e=>e.subject_id===second.item_id).detail.added_by,'workflow');
+const mat=await inbox.find(h=>h.capability_id==='feed.items.material').handle(caller,{item_id:item.item_id});
+console.log('Inbox 材料',JSON.stringify({decrypted:full.length,returned:mat.body.length,tail:mat.body.endsWith('结尾依据77')}));assert.equal(mat.body,short);
+
+const sq=new DatabaseSync(':memory:');sq.exec(FEED_OUT_RULES_SCHEMA_SQL);const sql={get:(q,...x)=>sq.prepare(q).get(...x),run:(q,...x)=>sq.prepare(q).run(...x),all:(q,...x)=>sq.prepare(q).all(...x)};
+const coll=feedRuleCollection(board).create(sq,{spaceId:'iso',project:()=>({title:'one'}),canUploadProject:()=>true,authorize:()=>{}});const rules=new FeedOutRuleStore(sql);
+const first=rules.create(board,{name:'关键词',match:{contains:'上线'}}),judged=rules.create(board,{name:'有判断',match:{contains:'上线'},judgment:{capability_id:'customer.classify',provider_id:'fixture'}});
+const key=r=>JSON.stringify([board,'feed_rule',r.rule_id]);
+assert.ok(coll.read(key(first)));let err;try{coll.read(key(judged));}catch(e){err=e.code}assert.equal(err,'feed.sync_invalid');
+console.log('捕捉规则同步',JSON.stringify({plain:true,judged:err}));
+
+const before='2026-12-10T11:00:00+08:00',after='2026-12-10T05:00:00Z';
+for(const [idx,stamp] of [before,after].entries()) feed.ingestItem({source:current,externalId:'clock'+idx,title:'clock'+idx,summary:'',occurredAt:stamp,attention:false});
+const page=feed.reads.page(board,{source_id:current.source_id,limit:10,offset:0,sort:'newest',search:'clock'}).map(i=>i.title);
+const since=feed.reads.page(board,{source_id:current.source_id,limit:10,offset:0,search:'clock',since:'2026-12-10T04:00:00Z'}).map(i=>i.title);
+console.log('两个带时区的时间',JSON.stringify({newest:page,expectedNewest:'clock1',since,expectedSince:['clock1']}));assert.deepEqual(page,['clock0','clock1']);assert.ok(since.includes('clock0'));
+
+const renamed=service.update(current.source_id,{name:'Gmail 每周读书'});
+const labeled=feed.ingestItem({source:renamed,externalId:'rss-label',title:'仅一篇',summary:'',occurredAt:after,attention:false}).item;
+const filterCount=(provider)=>feed.reads.page(board,{item_id:labeled.item_id,provider,limit:5,offset:0}).length;
+assert.equal(filterCount('rss'),0);assert.equal(filterCount('gmail'),1);console.log('按提供方筛选',JSON.stringify({source_kind:renamed.kind,rss:filterCount('rss'),gmail:filterCount('gmail')}));
+const { syncResearchLibrary }=await import('./plugins/native/feed/src/research-library-sync.ts');const { feedContentReplicationDefinition }=await import('./plugins/native/feed/src/store/items/replication.ts');
+const rs=service.register({kind:'research_library',repository:'sample/research',research_source:'science'}).source;
+const result=await syncResearchLibrary({feed,commit:async f=>f(),read:async()=>({revision:'fixture',entries:[{id:'p0001',title:'条目',summary:'摘要',body:'研究原文',url:'https://example.org/p',published_at:after,tags:[],provenance:{manifest_sha256:'b'.repeat(64)}}]})},rs,{idempotencyKey:'research77'});
+assert.equal(result.run.outcome,'completed');const readSql=new DatabaseSync(path);const rep=feedContentReplicationDefinition();
+const rows=Object.fromEntries(rep.tables.map(t=>[t.name,readSql.prepare('select '+t.columns.join(',')+' from '+t.name).all()]));
+const researchRows={...rows,feed_items:rows.feed_items.filter(x=>x.source_id===rs.source_id),feed_materials:rows.feed_materials.filter(x=>x.content_ref==='research:p0001'),feed_item_events:[]};assert.equal(researchRows.feed_items.length,1);assert.equal(researchRows.feed_materials.length,1);
+let fail;try{rep.validate(researchRows)}catch(e){fail=e.code}
+const sample={...researchRows,feed_materials:researchRows.feed_materials.map(x=>({...x,content_ref:null}))};rep.validate(sample);
+console.log('拉取研究库后校验',JSON.stringify({outcome:result.run.outcome,refs:rep.contentRefs(researchRows),error:fail}));assert.equal(fail,'feed.request_invalid');readSql.close();
+const {FeedSourceScheduler}=await import('./plugins/native/feed/src/source-scheduler.ts');
+const planned=service.configureSchedule(renamed.source_id,{mode:'interval',enabled:true,interval_minutes:60});const scheduler=new FeedSourceScheduler(board,()=>service,async(source)=>({source,run:{outcome:'failed',phase:'terminal'},created:0,deduped:0,replayed:false}));const tick=await scheduler.tick(new Date(planned.schedule.next_pull_at));console.log('拉取返回失败时的时钟计数',JSON.stringify(tick));assert.equal(tick.completed,1);assert.equal(tick.failed,0);
+db.close();sq.close();

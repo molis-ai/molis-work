@@ -1,0 +1,15 @@
+import { strict as assert } from 'node:assert';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
+const url=(p:string)=>pathToFileURL(resolve(process.cwd(),p)).href;
+const { pageTextScript }=await import(url('tests/fixtures/page-text.ts'));
+const { installHostUiText, runWithLocale }=await import(url('apps/local-host/dist/index.js'));
+const { format }=await import(url('packages/plugin-sdk/dist/ui.js'));
+installHostUiText();
+const at='2026-11-07T18:30:00Z';
+const values=(port:typeof format)=>[port.date(at,'date',{time_zone:'Asia/Tokyo'}),port.date(at,'datetime',{time_zone:'Asia/Tokyo'}),port.number(1234.5),port.number(12345,'compact')];
+const browser=(lang:string)=>runInNewContext(pageTextScript(lang)+'\n;globalThis.format', {document:{documentElement:{}}});
+const expected=['2026/11/08','2026/11/08 3:30','1,234.5','1.2万'];
+const host=runWithLocale('ja',()=>values(format)), ja=values(browser('ja')), en=values(browser('en'));
+console.log(JSON.stringify({expected,host,ja,en}));assert.deepEqual(host,expected);assert.deepEqual(ja,expected);assert.notDeepEqual(en,expected);

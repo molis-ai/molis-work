@@ -1,0 +1,14 @@
+import ts from 'typescript';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+const files = execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0').filter(x=>/^tsconfig(?:\..+)?\.json$|^tsconfig\.json$/.test(path.basename(x)));
+for(const file of files){
+  if(file==='examples/probe-plugin/tsconfig.json') continue;
+  const dir=path.dirname(path.resolve(file));
+  const config=ts.readConfigFile(file,ts.sys.readFile);
+  const parsed=ts.parseJsonConfigFileContent(config.config,ts.sys,dir,undefined,path.resolve(file));
+  const inheritedOnly = file==='tsconfig.package.json' && parsed.errors.length===1 && parsed.errors[0].code===18003;
+  if(config.error||(!inheritedOnly && parsed.errors.length)) throw Error(file+' '+parsed.errors.map(x=>x.messageText));
+  console.log(file+'\t'+parsed.fileNames.length+'\t'+(parsed.options.noEmit?'仅类型检查':'允许编译输出'));
+}

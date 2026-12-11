@@ -1,0 +1,11 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ release collection resolves children of linked ESM packages from their real package location (10.662ms)
+✔ a wildcard exports entry cannot replace a dependency's own manifest with a nested module-type file (2.903042ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 107.206041

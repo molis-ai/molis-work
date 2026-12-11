@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+const {preserveSpaceSyncPolicy}=await import(pathToFileURL(resolve('modules/sync-replication/dist/policy.js')));
+for(const [label,ids] of [['1000',Array.from({length:1000},(_,i)=>'books-'+i)],['1001',Array.from({length:1001},(_,i)=>'books-'+i)],['cjk166',['書'.repeat(166)]],['cjk167',['書'.repeat(167)]]]){
+ const value={spaceId:'demo',revision:0,selections:ids.map(collection_id=>({plugin_uuid:'9fcbe671-8274-4c84-950b-f0af4b7897ba',collection_id}))};
+ const valid=(()=>{try{return preserveSpaceSyncPolicy(value,'demo').policy.selections.length===ids.length;}catch{return false;}})();
+ console.log(label,'bytes',Buffer.byteLength(JSON.stringify(value)),'desktopAccepts',valid);
+ assert.equal(valid,label!=='1001');
+}

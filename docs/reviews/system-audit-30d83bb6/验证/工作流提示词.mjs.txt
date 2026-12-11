@@ -1,0 +1,12 @@
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+const from=p=>import(pathToFileURL(resolve(p)));
+const {parseAiHandoff}=await from('plugins/native/workflows/dist/model.js');
+const {readLocalizedMarkdown}=await from('packages/plugin-sdk/dist/localized-markdown.js');
+const v=parseAiHandoff('Here is the handoff:\n\nRelease notes\n\nThe report is ready.',{title:'Input',body:'old'});
+console.log(JSON.stringify(v));assert.equal(v.title,'Here is the handoff:');
+for (const length of [20000,20001]) {
+  let ok=true;try{readLocalizedMarkdown(new URL('file:///test/'),'review',[],()=> 'a'.repeat(length));}catch{ok=false;}
+  console.log(JSON.stringify({length,ok}));assert.equal(ok,length===20000);
+}

@@ -1,0 +1,12 @@
+sysctl: sysctl fmt -1 1024 1: Operation not permitted
+✔ cancel needs no fake evidence; ordinary reports do not resume; stale version is rejected; retry is atomic (31.534042ms)
+✔ agreement CAS uses the version that changes; unrelated types keep a valid decision (16.809375ms)
+✔ BP goals manual completion: the person's own completion takes effect with unmet items as hints; only their refusal or the approval rule stops it; an agent's stays held (18.050458ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1712.525375

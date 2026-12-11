@@ -76,6 +76,9 @@ function declaredSidePrompt(authority: PromptAuthority, promptId: string | undef
  *
  * The reply language, when the Host gives one, comes after all of them: it is the
  * Host's word about this round, in no layer a package or a project can reorder.
+ * It is marked `round_tail`, so the runtime sends it at the end of the round's
+ * dynamic system part and the cached instructions stay the same whatever the
+ * language (decision 92 ⑤).
  *
  * The task is not here. It travels as its own argument, because it is what the
  * user typed this time and nothing in a package may stand in for it.
@@ -105,7 +108,7 @@ export function composeRolePrompts(
   const prompts: AgentFrozenRole["prompts"] = orderPromptsByLayer([...own, ...project]).map(prompt => ({
     ...prompt, position: prompt.layer === "project" || prompt.layer === "task" ? "after_character" : undefined,
   }));
-  if (authority.reply_language) prompts.push({ ...authority.reply_language.prompt, position: "after_character" });
+  if (authority.reply_language) prompts.push({ ...authority.reply_language.prompt, position: "round_tail" });
   return prompts;
 }
 

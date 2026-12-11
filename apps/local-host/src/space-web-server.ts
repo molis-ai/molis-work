@@ -23,7 +23,7 @@ import { actionGatewayOperation, readActionGatewayBody } from './action-gateway-
 import { createPersonalSync } from './personal-sync.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import {serveSpaceSync} from './space-sync-http.js';
-import { resolveConfiguredHome } from "./product-home.js";
+import { ACCOUNT_SPACES_DIRECTORY, resolveConfiguredHome } from "./product-home.js";
 import { acquireHomeOwner, closeHostResourceSteps, ensureHomeStorageOwner, retainInitializationCleanup } from './home-storage-lifetime.js';
 import { trackHostListener } from './host-endpoints.js';
 import { serviceProcessId } from './web-runtime-settings.js';
@@ -155,7 +155,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       if(!space||!session||!lease)return;
       lease.assertCurrent();
       let entry:Surface;
-      try{entry=openSurface({space,directory:path.join(home,'spaces',space.spaceId),session});}
+      try{entry=openSurface({space,directory:path.join(home,ACCOUNT_SPACES_DIRECTORY,space.spaceId),session});}
       catch(error){if(error instanceof Error&&'close' in error&&typeof error.close==='function')initializationFailure=error as import('./home-storage-lifetime.js').HomeInitializationFailure;throw error;}
       lease.assertCurrent();entry.users.set('current-account',()=>{try{lease.assertCurrent();return !stopping;}catch{return false;}});
       entry.finishBootstrap?.();activeLease=lease;activeSpaceId=space.spaceId;
@@ -189,7 +189,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const identity=session?.auth.identity();
     const space=identity
       ? personalStorageSpace(personalCloudConfig()!.authOrigin,identity.applicationId,identity.userId):local;
-    const directory=space.kind==='local'?home:path.join(home,'spaces',space.spaceId);
+    const directory=space.kind==='local'?home:path.join(home,ACCOUNT_SPACES_DIRECTORY,space.spaceId);
     if(space.kind==='personal' && (options.localHost||options.databasePath))throw new Error('SPACE_FIXTURE_NOT_SUPPORTED');
     return {space,directory,session};
   };
@@ -208,8 +208,8 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const known=surfaces.get(space.spaceId)??retiring.get(space.spaceId);
     if(known)return known.token;
     const issued=credentials.get(space.spaceId);if(issued?.signal===lease.signal)return issued.token;
-    const spaces=path.join(home,'spaces');fs.mkdirSync(spaces,{recursive:true,mode:0o700});
-    if(fs.realpathSync(spaces)!==path.join(fs.realpathSync(home),'spaces'))throw new Error('SPACE_DIRECTORY_UNSAFE');
+    const spaces=path.join(home,ACCOUNT_SPACES_DIRECTORY);fs.mkdirSync(spaces,{recursive:true,mode:0o700});
+    if(fs.realpathSync(spaces)!==path.join(fs.realpathSync(home),ACCOUNT_SPACES_DIRECTORY))throw new Error('SPACE_DIRECTORY_UNSAFE');
     fs.mkdirSync(directory,{recursive:true,mode:0o700});
     if(fs.realpathSync(directory)!==path.join(fs.realpathSync(spaces),space.spaceId))throw new Error('SPACE_DIRECTORY_UNSAFE');
     const token=bootstrapSpace(directory,space,undefined,()=>resolveWebControlToken({homeDirectory:directory,renew:true}));

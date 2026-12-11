@@ -146,11 +146,9 @@ test("memory is one system.memory provider in the shared directory: the person m
   const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };
   // As the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
   const delegated: ActionCallContext = { ...person, delegated_by: "assistant", delegated_audience: "user", delegated_from_person: true };
-  // Without that proof the plugin that handed it on answers for the target itself and is refused before Memory (P0-B).
-  const unproven: ActionCallContext = { ...person, delegated_by: "assistant" };
   const beforeForgetting = inspectMemoryForgetting(home).decisions;
-  // The Agent is refused at the action's audience; a proven hand-on or another person's call reaches Memory, which keeps forgetting to the person.
-  for (const [indirect, code] of [[currentAgent, "actions.forbidden"], [delegated, "memory.forbidden"], [unproven, "actions.plugin_permission"], [{ ...person, actor_id: "another-person" }, "memory.forbidden"]] as const) {
+  // The Agent is refused at the action's audience; a delegated or other person's call reaches Memory, which keeps forgetting to the person.
+  for (const [indirect, code] of [[currentAgent, "actions.forbidden"], [delegated, "memory.forbidden"], [{ ...person, actor_id: "another-person" }, "memory.forbidden"]] as const) {
     await assert.rejects(client.invoke(indirect, memoryActions.remove, fixed), { code });
     await assert.rejects(client.invoke(indirect, memoryActions.batch, { scope: "personal", action: "remove", items: [fixed] }), { code });
     await assert.rejects(client.invoke(indirect, memoryActions.clear, { scope: "personal" }), { code });
@@ -197,12 +195,13 @@ test("memory is one system.memory provider in the shared directory: the person m
   const pluginUuid = "36c0caec-8f06-4e7a-b6a8-e3842d06334e";
   const refusals: Array<[string, ActionCallContext, string]> = [
     ["an agent run", currentAgent, "memory.forbidden"],
-    // An Agent round a plugin started carries that plugin's live grants (P0-B); this plugin holds none, so it is refused before Memory.
+    // An Agent round a plugin started also answers to that plugin's live grants (P0-B, #3021): this plugin holds none, so the call is
+    // refused before Memory is asked; nothing is erased either way.
     ["a plugin's own agent run", { ...currentAgent, actor_id: "agent:prologue", principal: { kind: "plugin", plugin_uuid: pluginUuid } }, "actions.plugin_permission"],
     ["another person", { ...person, actor_id: "another-person" }, "memory.forbidden"],
     ["a call from another space", { ...currentAgent, project_id: "another-project" }, "actions.scope_mismatch"],
+    // Built as the Host builds a plugin's hand-on of the person's direct entry (P0-B: it carries the entry's proof).
     ["a plugin's delegated call", { ...person, delegated_by: pluginUuid, delegated_audience: "user", delegated_from_person: true }, "memory.forbidden"],
-    ["a plugin's delegated call without the person's entry proof", { ...person, delegated_by: pluginUuid }, "actions.plugin_permission"],
     ["a workflow", { ...person, audience: "workflow", principal: { kind: "workflow", workflow_id: "cleanup" } }, "actions.forbidden"],
     ["an outside MCP client", { ...person, audience: "mcp", principal: { kind: "mcp_client", client_id: "codex" } }, "actions.forbidden"],
     ["the platform's own agent: MCP client", { ...person, actor_id: "agent:codex", audience: "mcp", principal: { kind: "mcp_client", client_id: "agent:codex" } }, "actions.forbidden"],

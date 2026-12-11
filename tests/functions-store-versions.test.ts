@@ -184,3 +184,13 @@ test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remo
   replicaB.receive({ ...out2, operationId: "delete-2", base: 7, revision: 8, value: null });
   assert.equal((dbB.prepare("SELECT COUNT(*) AS n FROM personal_judgment_rules_replica_extras").get() as { n: number }).n, 0);
 });
+
+test("untitled scores retain their default endpoints and distinguish person-authored labels", async t => {
+  const { store } = await fixture(t, "score-endpoints");
+  const score = store.create({ primitive: "score" });
+  assert.equal(store.get(score.id).name, "");
+  assert.deepEqual(score.criteria, [{ endpoint: "low" }, { endpoint: "high" }]);
+  store.update(score.id, { name: "未命名评分", criteria: ["low", { endpoint: "high" }] });
+  assert.deepEqual(store.get(score.id).criteria, ["low", { endpoint: "high" }]);
+  assert.equal(store.get(score.id).name, "未命名评分");
+});

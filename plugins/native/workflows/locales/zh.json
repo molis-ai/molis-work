@@ -3,6 +3,7 @@
   "owner": "738c293f-f4f6-4752-9526-2580d65c2ae4",
   "locale": "zh",
   "messages": {
+    "workflows.handoff.template": "标题：{title}\n正文：{body}",
     "workflows.action.check-first": "先到{place}核对，确认没有生效再重新执行。",
     "workflows.action.last-failed": "上次执行「{action}」时出错：{error}",
     "workflows.action.last-unconfirmed": "上次执行「{action}」没有确认结果",
@@ -38,7 +39,7 @@
     "workflows.field.source": "来源",
     "workflows.field.title": "标题",
     "workflows.flow.gone": "这条流程不存在或已删除",
-    "workflows.flow.new-title": "新的流程",
+    "workflows.flow.untitled": "未命名流程",
     "workflows.gap.after": "加在 {a} 后面",
     "workflows.gap.at-end": "在末尾加入插件",
     "workflows.gap.at-start": "在开头加入插件",

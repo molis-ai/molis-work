@@ -1,8 +1,9 @@
+import { OFFSET_TIMESTAMP_FORMAT } from "@molis-ai/molis-work-plugin-sdk";
 import { objectSchema as object, createActionDefinition, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { parseClockTime } from "./calendar.js";
-import { scheduleErrors, scheduleFailure } from "./error.js";
+import { missingTimeZone, scheduleErrors, scheduleFailure } from "./error.js";
 import type { ScheduleConversationTaskView, ScheduleTaskFields, ScheduleTaskRepeat, ScheduleTaskSubject } from "./tasks.js";
 import type { RescheduleScheduleReminderInput, ScheduleJobView } from "./reminder-management.js";
 import type { RecoverScheduledOperationInput, ScheduledOperationView } from "./operation-management.js";
@@ -45,7 +46,7 @@ const operationView = object({ id, projectId: id, pluginId: id, installationId: 
 const fields = { title: { type: "string", description: "任务名称" }, instructions: { type: "string", description: "Agent 到点要做的说明" },
   time: { type: "string", maxLength: 16, description: "每天运行的本地时间，HH:MM；repeat 为 daily（缺省）时必填" },
   repeat: { enum: ["daily", "none"], description: "daily 每天运行；none 只在 at 运行一次，跑完就停。新建缺省为 daily；修改时缺省沿用任务原来的（一次性任务不给 at 就保留原时间）" },
-  at: { type: "string", maxLength: 64, description: "一次性任务运行的时间，带时区，例如 2026-12-01T09:00:00+08:00；一年以内" },
+  at: { type: "string", maxLength: 64, description: `${OFFSET_TIMESTAMP_FORMAT}；按本轮时区取目标时间的偏移量；一年以内` },
   subject: { ...subject, description: "任务关心的对象（如一条风险），只写进这一轮的说明，不给读它的权限" },
   notify_important: { type: "boolean", description: "重要结果是否标记未读；缺省为 true" } };
 const read = ["schedule:read"], write = ["schedule:write"];
@@ -151,7 +152,7 @@ function oneOffAt(value: string | undefined, now: number): Date {
   const raw = value?.trim() ?? "";
   const at = Date.parse(raw);
   if (!raw || !Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(raw)) {
-    throw scheduleErrors.task_invalid("一次性任务的时间要写成带时区的时间，例如 2026-12-01T09:00:00+08:00", undefined, { key: "schedule.error.time-zone" });
+    throw missingTimeZone("task_invalid");
   }
   if (at <= now) throw scheduleErrors.task_invalid("一次性任务的时间已经过去了", undefined, { key: "schedule.error.reschedule-past" });
   if (at > now + 366 * 86_400_000) throw scheduleErrors.task_invalid("一次性任务最多设在一年以内", undefined, { key: "schedule.error.reschedule-far" });

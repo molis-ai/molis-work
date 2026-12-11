@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
-import { pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, runWithLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText } });
   const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"]);
@@ -22,6 +23,21 @@ async function fixture(t: test.TestContext, completeText: HostCompleteText | nul
 }
 const slides = [{ id: "opening", title: "开场", bullets: ["一季度结果", "下一步"], notes: "讲者备注\n保留第二行", order: 1 },
   { id: "next", title: "后续计划", bullets: ["试用"], notes: "", order: 2 }];
+
+test("PowerPoint marks slide and speaker-note text with the selected UI language", async t => {
+  const f = await fixture(t);
+  const created = await f.bound.invoke(actions.create, { title: "発表" });
+  const { presentation } = await f.bound.invoke(actions.update, { id: created.presentation.id, slides });
+  const { unzipSync } = createRequire(new URL("../plugins/native/ppt/package.json", import.meta.url))("fflate");
+  installHostUiText();
+  const files = unzipSync(runWithLocale("ja", () => buildPptx(presentation)));
+  for (const path of ["ppt/slides/slide1.xml", "ppt/notesSlides/notesSlide1.xml"]) {
+    const xml = new TextDecoder().decode(files[path]);
+    const languages = [...xml.matchAll(/\b(?:lang|altLang)="([^"]+)"/gu)].map(match => new Intl.Locale(match[1]!).language);
+    assert.ok(languages.length > 0, path);
+    assert.deepEqual([...new Set(languages)], ["ja"], path);
+  }
+});
 
 test("PPT actions share records, typed slides, colors and export", async t => {
   const f = await fixture(t);

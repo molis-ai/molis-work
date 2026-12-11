@@ -8,7 +8,9 @@ import { pluginFrameBrowser } from "./plugin-frame-browser.js";
 
 export async function openWorkflowsBrowser(t: TestContext, { open = true, chromeArgs, chrome }: { open?: boolean; chromeArgs?: readonly string[]; chrome?: SharedGoalChrome } = {}) {
   assert.ok(locateTestChrome(), "Chrome is required for the Workflows ownership regression");
-  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, chrome ? { chrome } : {}, undefined, chrome ? undefined : chromeArgs);
+  // Exercise the real Feed → Pages handoff in a project where the person enabled its three participating plugins.
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined,
+    { chrome, projectPlugins: ["feed", "pages", "workflows"] }, undefined, chrome ? undefined : chromeArgs);
   assert.ok(browser, "Chrome is required for the Workflows ownership regression");
   const frame = await pluginFrameBrowser(t, browser, "workflows");
   const path = `/projects/${browser.projectId}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
@@ -17,7 +19,7 @@ export async function openWorkflowsBrowser(t: TestContext, { open = true, chrome
   })).workflow;
   let b = (await browser.web.post<{ workflow: Workflow }>(path, {
     title: "流程 B 的材料", chain: { stations: [{ plugin: "feed" }, { plugin: "pages" }],
-      links: [{ kind: "function", title_template: "只给 B", body_template: "{正文} · B", instructions: "" }] },
+      links: [{ kind: "function", title_template: "只给 B", body_template: "{body} · B", instructions: "" }] },
   })).workflow;
   // B's version is distinct from either of A's two receipts.
   for (let n = 0; n < 4; n++) b = (await browser.web.post<{ workflow: Workflow }>(`${path}/${b.workflow_id}`, {

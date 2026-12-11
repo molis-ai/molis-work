@@ -3,6 +3,7 @@
   "owner": "738c293f-f4f6-4752-9526-2580d65c2ae4",
   "locale": "ja",
   "messages": {
+    "workflows.handoff.template": "タイトル：{title}\n本文：{body}",
     "workflows.action.check-first": "先に{place}で確認し、反映されていない場合のみ再実行してください。",
     "workflows.action.last-failed": "前回の「{action}」の実行でエラーが発生しました：{error}",
     "workflows.action.last-unconfirmed": "前回の「{action}」の実行結果を確認できませんでした",
@@ -38,7 +39,7 @@
     "workflows.field.source": "ソース",
     "workflows.field.title": "タイトル",
     "workflows.flow.gone": "このワークフローは存在しないか、すでに削除されています",
-    "workflows.flow.new-title": "新しいワークフロー",
+    "workflows.flow.untitled": "無題のワークフロー",
     "workflows.gap.after": "{a} の後に追加",
     "workflows.gap.at-end": "末尾にプラグインを追加",
     "workflows.gap.at-start": "先頭にプラグインを追加",

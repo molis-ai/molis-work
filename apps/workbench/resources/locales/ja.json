@@ -3,6 +3,8 @@
   "owner": "workbench",
   "locale": "ja",
   "messages": {
+    "workbench.score.high": "高",
+    "workbench.score.low": "低",
     "common.plugin-manifest.unknown-agent-field": "このフィールドはエージェントの設定に反映されません。使う予定の項目なら、フィールド名を確認してください。",
     "common.plugin-manifest.unknown-field": "このフィールドは認識されないため無視されます。使う予定の項目なら、フィールド名を確認してください。",
     "common.plugin-manifest.unknown-sync-field": "このフィールドは同期の設定に反映されません。使う予定の項目なら、フィールド名を確認してください。",

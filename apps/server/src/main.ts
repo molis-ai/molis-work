@@ -59,7 +59,7 @@ if(command === "members") {
   });
   const bootstrap=identity.code("bootstrap",owner.id);await writeFile(join(state,"connect.json"),JSON.stringify(bootstrap,null,2),{mode:0o600});
   const tls=values.cert && values.key ? {cert:await readFile(resolve(values.cert),"utf8"),key:await readFile(resolve(values.key),"utf8")} : undefined;
-  const running=await startServer({identity,continuity,events,im:createImDomain({db:storage.db,identity,events}),port:listenPort,hostname:values.hostname,
+  const running=await startServer({pageLocale:ports.pageLocale,identity,continuity,events,im:createImDomain({db:storage.db,identity,events}),port:listenPort,hostname:values.hostname,
     publicOrigin:values.origin,tls});
   const address = running.server.address();
   if (address && typeof address === "object") diagnostics.debug("listening", { address: address.address, port: address.port, tls: Boolean(tls) });

@@ -290,7 +290,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         if (Number(peek.score) === index) item.className = "is-chosen";
         const code = document.createElement("code");
         code.textContent = String(index);
-        item.append(code, document.createTextNode(" " + label));
+        item.append(code, document.createTextNode(" " + scoreLabel(label)));
         legend.append(item);
       });
       lastPreview.append(legend);
@@ -334,7 +334,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
   };
   /** What the Home checks before offering a rule (isReadyToEvaluate): instructions, and a description for every option or level. */
   const saysWhatItDecides = (rec) => Boolean(rec?.instructions?.trim()) && (rec.primitive === "choice"
-    ? rec.criteria.every((item) => item.description?.trim()) : rec.primitive === "score" ? rec.criteria.every((level) => level.trim()) : true);
+    ? rec.criteria.every((item) => item.description?.trim()) : rec.primitive === "score" ? rec.criteria.every(level => typeof level !== "string" || level.trim()) : true);
   /** A rule is live once saved; a trial run is optional, so not having one is only mentioned here, never asked for (D-16). */
   const paintTrial = (rec) => {
     if (!trialHint) return;

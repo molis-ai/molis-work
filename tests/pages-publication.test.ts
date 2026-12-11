@@ -17,6 +17,16 @@ async function fixture(t: TestContext) {
   return { home: f.home, host: f.host, web: f.web, createProject: f.createProject, origin: f.origin, ref, projectId: project.project_id, caller, client, bound: bindActionClient(client, () => caller) };
 }
 
+test("an unnamed document keeps its empty title when pinned", async t => {
+  const f = await fixture(t);
+  const { document } = await f.bound.invoke(pagesActions.create, { markdown: "本文" });
+  const pinned = await f.bound.invoke(pagesActions.promote, { id: document.id });
+  assert.equal(pinned.document.title, "");
+  const [snapshot] = await f.host.withProject(f.ref, runtime => runtime.artifacts.query.listArtifactVersions(f.projectId, pinned.artifact.artifact_id));
+  assert.equal((snapshot!.payload as { title: string }).title, "");
+  assert.equal(snapshot!.metadata.title, "");
+});
+
 for (const failure of ["artifact write", "root update"] as const) {
   test(`BSH-03 Pages ${failure} failure leaves neither owner changed and a fresh pin includes later edits`, async t => {
     const f = await fixture(t);

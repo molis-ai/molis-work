@@ -21,8 +21,9 @@ export interface MaterialSourceOptions extends MaterialUploadOptions {
   extractMaterial?: (upload: MaterialUpload, options?: MaterialUploadOptions) => Promise<UploadedMaterial>;
 }
 const desktopAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+const sourceLocale = () => activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE;
 function acceptLanguageHeader(): string {
-  const tag = activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE;
+  const tag = sourceLocale();
   const intl = webLanguage(tag)?.intl ?? tag;
   const base = tag.split("-")[0]?.toLowerCase() ?? "en";
   if (base === "en") return `${intl},en;q=0.9`;
@@ -178,8 +179,16 @@ async function bilibili(source: string, options: MaterialSourceOptions): Promise
   if (typeof bvid !== "string" || !/^BV[A-Za-z\d]+$/u.test(bvid) || !Number.isSafeInteger(cid) || cid <= 0) throw materialSourceErrors.unavailable("B站公开页缺少视频身份；原链接保留");
   const query = new URLSearchParams({ bvid, cid: String(cid) }); const request = fetcher(options); const headers = { ...pageHeaders(), referer: safeReferer(response.final_url) };
   const player = apiData(await request(`https://api.bilibili.com/x/player/v2?${query}`, { maxBytes: 4_000_000, headers, signal: options.signal }));
-  const rank = (language: unknown) => ["zh-hans", "zh-cn", "zh", "ai-zh"].indexOf(String(language).toLowerCase());
-  const subtitles = array(object(player.subtitle).subtitles).map(object).sort((a, b) => (rank(a.lan) < 0 ? 100 : rank(a.lan)) - (rank(b.lan) < 0 ? 100 : rank(b.lan)));
+  const locale = sourceLocale();
+  const preferred = new Intl.Locale(webLanguage(locale)?.intl ?? locale);
+  function rank(language: unknown): number {
+    if (typeof language !== "string") return 2;
+    // R8: Bilibili prefixes automatically generated subtitle language tags with "ai-".
+    const tag = language.toLowerCase().replace(/^ai-/u, "");
+    if (tag === preferred.baseName.toLowerCase()) return 0;
+    return tag.split("-")[0] === preferred.language ? 1 : 2;
+  }
+  const subtitles = array(object(player.subtitle).subtitles).map(object).sort((a, b) => rank(a.lan) - rank(b.lan));
   for (const subtitle of subtitles) {
     checkAborted(options); const subtitleURL = https(subtitle.subtitle_url); if (!subtitleURL) continue;
     try {

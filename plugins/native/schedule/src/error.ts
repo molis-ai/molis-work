@@ -1,3 +1,4 @@
+import { OFFSET_TIMESTAMP_FORMAT } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { schedulerErrors } from "@molis-ai/molis-work-contracts/services/scheduler";
 
@@ -28,4 +29,9 @@ export function scheduleFailure(error: unknown): unknown {
   if (!(error instanceof ActionError) || !error.code.startsWith("scheduler.")
     || !Object.hasOwn(schedulerErrors, error.code.slice("scheduler.".length))) return error;
   return error.code === "scheduler.job_not_found" ? scheduleErrors.job_not_found(error.message) : scheduleErrors.job_invalid(error.message);
+}
+
+export function missingTimeZone(kind: "task_invalid" | "job_invalid"): ActionError {
+  const example = OFFSET_TIMESTAMP_FORMAT;
+  return scheduleErrors[kind](`时间要带上时区，例如 ${example}`, undefined, { key: "schedule.error.time-zone", args: { example } });
 }

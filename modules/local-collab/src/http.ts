@@ -4,7 +4,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createSecureServer } from "node:https";
-import { readFile } from "node:fs/promises";
+import { readContinuityAsset, renderContinuityPage } from "./continuity/page.js";
 import { Identity, type Session } from "./identity.js";
 import { ImError, textInput } from "./errors.js";
 import { ContinuityService, progressInput } from "./continuity/service.js";
@@ -23,6 +23,7 @@ interface ImDomain {
 export interface ServerOptions {
   identity: Identity; continuity: ContinuityService; events: ServerEvents;
   hostname?: string; port?: number; publicOrigin?: string; tls?: {key:string;cert:string};
+  pageLocale?(request: IncomingMessage): string;
   im?: ImDomain; imAssets?: {html:string | ((request: IncomingMessage) => string);css:string;script:string};
 }
 function json(response: ServerResponse, body: unknown, status = 200): void {
@@ -79,8 +80,14 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
       if (request.headers["sec-fetch-site"] === "cross-site") throw new ImError("im.server.origin_denied","不接受跨站请求",403);
       const path = url.pathname;
       if (request.method === "GET") {
-        const files:Record<string,[string,string]> = {"/continuity":["continuity.html","text/html"],"/continuity/":["continuity.html","text/html"],"/continuity/style.css":["style.css","text/css"],"/continuity/client.js":["client.js","text/javascript"]};
-        if (files[path]) {const [file,mime]=files[path]!;response.setHeader("content-type",mime+"; charset=utf-8");response.end(await readFile(new URL("../public/"+file,import.meta.url)));return;}
+        if (path === "/continuity" || path === "/continuity/") {
+          const locale = options.pageLocale?.(request);
+          response.setHeader("content-type", "text/html; charset=utf-8");
+          response.end(await renderContinuityPage(locale, request.headers["accept-language"]));
+          return;
+        }
+        const files:Record<string,["client.js" | "style.css",string]> = {"/continuity/style.css":["style.css","text/css"],"/continuity/client.js":["client.js","text/javascript"]};
+        if (files[path]) {const [file,mime]=files[path]!;response.setHeader("content-type",mime+"; charset=utf-8");response.end(await readContinuityAsset(file));return;}
         if (path === "/") {response.writeHead(302,{location:"/continuity"});response.end();return;}
         const imPage = options.imAssets?.html;
         const imHtml = typeof imPage === "function" ? (path === "/im" ? imPage(request) : undefined) : imPage;

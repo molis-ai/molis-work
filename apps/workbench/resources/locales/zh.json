@@ -3,6 +3,8 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "workbench.score.high": "高",
+    "workbench.score.low": "低",
     "common.plugin-manifest.unknown-agent-field": "助理会忽略这个字段。如果希望它生效，可以核对字段名。",
     "common.plugin-manifest.unknown-field": "平台不识别这个字段，运行时会忽略它。如果希望它生效，可以核对字段名。",
     "common.plugin-manifest.unknown-sync-field": "同步会忽略这个字段。如果希望它生效，可以核对字段名。",

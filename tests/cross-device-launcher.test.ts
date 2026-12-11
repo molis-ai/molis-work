@@ -46,7 +46,10 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const startArgs=['serve','--state',join(directory,'server'),'--config',config,'--host-home',host.home];
     await writeFile(config,JSON.stringify({port:0,projects:[scope]}));
     server=launch(startArgs);let origin=await listening(server);
-    assert.match(await (await fetch(origin+'/continuity')).text(),/把工作接过来/);
+    const page = (language: string) => fetch(origin + '/continuity', { headers: { 'accept-language': language } }).then(response => response.text());
+    const ja = await page('ja-JP'), en = await page('en');
+    assert.match(ja, /<html lang="ja">/u);
+    assert.notEqual(ja.match(/<title>(.*?)<\/title>/u)?.[1], en.match(/<title>(.*?)<\/title>/u)?.[1]);
     assert.equal((await (await fetch(origin+'/continuity/api/session')).json()).member,null);
     assert.equal((await fetch(origin+'/im/api/session')).status,200);
     const post=(path:string,body:unknown,cookie='')=>fetch(origin+'/continuity/api'+path,{method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify(body)});

@@ -33,7 +33,7 @@
     "schedule.error.daily-time": "请填写每天的时间",
     "schedule.error.running": "这项正在运行，等它跑完再试",
     "schedule.error.operation-installed-only": "只有安装好的插件才能设定时执行",
-    "schedule.error.time-zone": "时间要带上时区，例如 2026-12-01T09:00:00+08:00",
+    "schedule.error.time-zone": "时间要带上时区，例如 {example}",
     "schedule.error.repeat-unknown": "不认识这种重复方式",
     "schedule.error.operation-too-many": "这个插件的定时执行已经太多了，先取消一些",
     "schedule.error.operation-not-own": "只能定时运行这个插件自己的功能，没有「{operation}」",

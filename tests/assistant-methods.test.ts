@@ -244,13 +244,13 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     name: index >= 30 ? `工作方法 ${index}` : index >= 24 ? `叠加方法 ${index}` : `领域方法 ${index}`,
   }));
   const manualSkill: SkillCatalogEntry = { ...entry(99), ref: { ...entry(99).ref, skill_id: "manual-only" }, name: "手动专属", state: "manual" };
-  let clock = new Date("2026-11-23T09:15:12.345Z");
+  let clock = new Date("2026-11-23T07:59:12.345Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
   const service = new AssistantService(store, {
     pages: async () => [],
     host: async () => { throw new Error("no round"); },
     authority: async () => { throw new Error("no round"); },
-    timeZone: "Asia/Shanghai",
+    timeZone: "America/Los_Angeles",
     methods: {
       roles: async () => [],
       readRole: () => { throw new Error("not read"); },
@@ -269,7 +269,7 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const roundMaterials = async (
     materials: AssistantMaterial[],
   ): Promise<{ materials: AgentTextMaterial[]; skillHandles?: ReadonlyMap<string, SkillSelection> }> =>
-    service["materials"].roundMaterials(work, materials, null, offered, [], false, true);
+    service["materials"].roundMaterials(work, materials, null, offered, [], false, true, "ja");
   const first = await roundMaterials([]);
   // All 37 auto skills appear (no .slice(0, 20) truncation); manual skill never gets a handle.
   assert.equal(first.skillHandles?.size, 37, "every auto skill gets a compact handle");
@@ -287,8 +287,8 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.ok(capIndex >= 0 && methodsIndex > capIndex && sitIndex > methodsIndex, `expected capabilities < methods < situation, got ${[capIndex, methodsIndex, sitIndex].join(",")}`);
   // Minute-level local timestamp: advancing seconds within the same minute keeps `situation` byte-identical.
   const firstSituation = first.materials[sitIndex]!.text;
-  assert.doesNotMatch(firstSituation, /2026-11-23T09:15:12/, "no ISO second/ms timestamp in situation");
-  clock = new Date("2026-11-23T09:15:58.999Z");
+  assert.ok(firstSituation.includes("2026-11-22T23:59:00-08:00"), "the round gives the local day and the offset for its own zone");
+  clock = new Date("2026-11-23T07:59:58.999Z");
   const second = await roundMaterials([]);
   assert.equal(second.materials.find(m => m.material_id === "situation")!.text, firstSituation, "situation stays cache-identical within the same minute");
   const role = (text: string): AssistantMaterial => ({ material_id: "r1", kind: "method", title: "角色", explicit: true, text,

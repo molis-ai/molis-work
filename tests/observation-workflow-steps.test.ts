@@ -41,7 +41,7 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
   };
   const created = await call("POST", "/workflows", { title: "反馈建单", chain: { stations: [{ plugin: "feed" },
     { plugin: "action", action: { ref: { capability_id: STEP.capability_id, provider_id: "platform" }, title: "建工单", group: "台面", mapping: { title: { from: "title" } } } }],
-  links: [{ kind: "function", title_template: "工单：{标题}", body_template: "{正文}", instructions: "" }] } });
+  links: [{ kind: "function", title_template: "工单：{title}", body_template: "{body}", instructions: "" }] } });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const items = (await call("GET", "/workflows/stations/feed/items")).body.items as Array<{ item_id: string }>;
   const started = await call("POST", `/workflows/${(created.body.workflow as { workflow_id: string }).workflow_id}/instances`, { item_id: items[0]!.item_id });
@@ -131,7 +131,7 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
         { plugin: "feed" },
         { plugin: "action", action: { ref: { capability_id: STEP.capability_id, provider_id: "platform" }, title: "建工单", group: "台面", mapping: { title: { from: "title" } } } },
       ],
-      links: [{ kind: "function", title_template: "工单：{标题}", body_template: "{正文}", instructions: "" }],
+      links: [{ kind: "function", title_template: "工单：{title}", body_template: "{body}", instructions: "" }],
     },
   });
   assert.equal(created.status, 200);

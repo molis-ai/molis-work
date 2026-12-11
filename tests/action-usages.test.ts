@@ -42,7 +42,7 @@ test("where a capability is used comes from each owner of saved references: work
     const step = (await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === target.capability_id)!;
     const { workflow } = await actions.invoke(w.create, { title: "完成事项", chain: { stations: [{ plugin: "feed" },
       { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { entry_key: { from: "title" }, status: { value: "done" } } } }],
-      links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } });
+      links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } });
     // A saved role takes effect immediately, so grant its action to the built-in Agent first, as the access page does.
     await served.grant("agent:prologue", project.project_id, [status]);
     const { character } = await actions.invoke(c.create, { title: "收尾员", instructions: "只做收尾", host_tools: null });

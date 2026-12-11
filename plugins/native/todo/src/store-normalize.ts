@@ -1,3 +1,4 @@
+import { OFFSET_TIMESTAMP_FORMAT } from "@molis-ai/molis-work-plugin-sdk";
 import type { TodoEditableField, TodoItem, TodoLinkKind, TodoRelation, TodoSource } from "./contract.js";
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { todoSourceRef } from "./contract.js";
@@ -34,7 +35,7 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
   }
   if (patch.due_date === null && patch.due_time === undefined && current?.due_time) out.due_time = null;
   if (patch.remind_at !== undefined) {
-    if (patch.remind_at !== null && !isTodoInstant(patch.remind_at)) throw invalid("提醒时间要带时区，例如 2026-10-02T09:00:00+08:00");
+    if (patch.remind_at !== null && !isTodoInstant(patch.remind_at)) throw invalid(`提醒时间要带时区，例如 ${OFFSET_TIMESTAMP_FORMAT}`);
     out.remind_at = patch.remind_at === null ? null : new Date(patch.remind_at).toISOString();
   }
   if (patch.important !== undefined) {

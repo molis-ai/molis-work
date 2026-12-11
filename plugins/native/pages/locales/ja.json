@@ -3,6 +3,7 @@
   "owner": "94020ba8-1177-4976-a21a-f2ee58b702e2",
   "locale": "ja",
   "messages": {
+    "pages.folder.untitled": "無題のフォルダー",
     "pages.action.cancel": "キャンセル",
     "pages.action.delete": "削除",
     "pages.action.extract": "抽出",

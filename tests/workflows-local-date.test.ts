@@ -21,7 +21,7 @@ for (const { zone, instant, expected } of [
       title: "Schedule",
       mapping: { scheduled_for: { from: "date" } },
     }, payload, now);
-    const handoff = applyFunctionRule({ ...directHandoffLink(), title_template: "{日期} {标题}" }, payload, now);
+    const handoff = applyFunctionRule({ ...directHandoffLink(), title_template: "{date} {title}" }, payload, now);
 
     assert.deepEqual({ actionInput, title: handoff.title }, {
       actionInput: { scheduled_for: expected },

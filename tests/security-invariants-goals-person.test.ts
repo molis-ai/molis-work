@@ -128,7 +128,7 @@ async function workflowsHome(t: TestContext) {
     const step = { plugin: "action", action: { ref: { capability_id: goalsActions.create.capability_id, provider_id: GOALS_PLUGIN_ID },
       title: goalsActions.create.action.title, group: "Goals", mapping } };
     const created = await call("POST", "/workflows", { title: `到 Goals ${key}`, chain: { stations: [{ plugin: "feed" }, step],
-      links: [{ kind: "function", title_template: "{标题}", body_template: "{正文}", instructions: "" }] } });
+      links: [{ kind: "function", title_template: "{title}", body_template: "{body}", instructions: "" }] } });
     assert.equal(created.status, 200, JSON.stringify(created.body));
     const workflowId = (created.body.workflow as { workflow_id: string }).workflow_id;
     const items = (await call("GET", "/workflows/stations/feed/items")).body.items as Array<{ item_id: string }>;

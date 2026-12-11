@@ -87,7 +87,7 @@ async function setup(t: TestContext, targets: readonly ActionDefinition[] = [NOT
   /** Feed, then the target as an action step: the shape a person builds in the editor. */
   const station = (target: ActionDefinition) => ({ plugin: "action", action: { ref: stepRef(target), title: target.action.title, group: "台面", mapping: { title: { from: "title" } } } });
   const chain = (target: ActionDefinition) => ({ stations: [{ plugin: "feed" }, station(target)],
-    links: [{ kind: "function", title_template: "{标题}", body_template: "{正文}", instructions: "" }] });
+    links: [{ kind: "function", title_template: "{title}", body_template: "{body}", instructions: "" }] });
   /** A run waiting at the Feed item, made as the person on the page. */
   const run = async (target: ActionDefinition) => {
     const created = await call("POST", "/workflows", { title: `到 ${target.capability_id}`, chain: chain(target) });

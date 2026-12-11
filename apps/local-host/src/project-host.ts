@@ -748,11 +748,17 @@ export class MolisWorkLocalHost {
       offers.map(offer => [offer.project_id, offer.provider_id, offer.capability_id, offer.action.subject_kinds, offer.action.subject_offer_choices]),
     ]);
     if (seen === this.subjectOffersCompleted && !manifestsChanged) return;
+    const previous = this.subjectOffersCompleted;
     try {
       if (seen !== this.subjectOffersCompleted) completeSceneRuleTargets(homeDirectory, [...this.subjectOfferRules.values()], offers);
+      // Marked before the refresh: a registration it makes reaches this pass again, which must return at once.
       this.subjectOffersCompleted = seen;
       this.systemFunctions?.refresh(offers);
-    } catch (error) { hostLog.warn("functions", "scene_rule_targets_failed", error); }
+    } catch (error) {
+      // A pass that failed runs again on the next change or call.
+      this.subjectOffersCompleted = previous;
+      hostLog.warn("functions", "scene_rule_targets_failed", error);
+    }
   }
 
   private async prepareHomeActions(): Promise<void> {

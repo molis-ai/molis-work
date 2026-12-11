@@ -203,6 +203,8 @@ export class SystemFunctionsActions {
     for (const [key, registration] of this.registrations) {
       if (!wanted.has(key)) { registration.dispose(); this.registrations.delete(key); }
     }
+    // One project that is closing (its entry no longer takes registrations) must not stop the others, nor the rules after it.
+    let failure: unknown;
     for (const [key, { record, registry, homeOnly }] of wanted) {
       const hash = JSON.stringify([record.config_hash, ruleFunctionAction(record), homeOnly]);
       const existing = this.registrations.get(key);
@@ -210,10 +212,21 @@ export class SystemFunctionsActions {
       existing?.dispose();
       this.registrations.delete(key);
       const ruleProvider = ruleFunctionProvider(record, this.ports);
-      const dispose = registry.registerProvider({ ...ruleProvider, home_only: homeOnly,
-        provider: { ...ruleProvider.provider, title_text: { owner: "workbench", key: "workbench.provider.judgment-rules" } } });
-      this.registrations.set(key, { hash, dispose });
+      try {
+        const dispose = registry.registerProvider({ ...ruleProvider, home_only: homeOnly,
+          provider: { ...ruleProvider.provider, title_text: { owner: "workbench", key: "workbench.provider.judgment-rules" } } });
+        this.registrations.set(key, { hash, dispose });
+      } catch (error) {
+        if (key.startsWith("project:") && error instanceof ActionError && error.code === "host.project_closing") {
+          const projectId = key.slice("project:".length);
+          this.projects.delete(projectId);
+          this.dockChoices.delete(projectId);
+          continue;
+        }
+        failure ??= error;
+      }
     }
+    if (failure !== undefined) throw failure;
   }
 
   dispose(): void {

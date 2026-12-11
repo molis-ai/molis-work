@@ -88,7 +88,7 @@ function notedFields(dropped: readonly string[]): string[] {
 
 /**
  * Whether a `workflow`-audience call is a direct person-initiated plugin delegation (`actions:delegate`, `delegated_audience === "user"`,
- * `principal.kind === "human"`, not a scene binding): the Host's `pluginPermits` port (`apps/local-host/src/permission-host.ts`) runs first
+ * proven person entry, no scene binding): the Host's `pluginPermits` port (`apps/local-host/src/permission-host.ts`) runs first
  * and enforces `setOffByPluginPage` through `UnifiedPermissionService.check()` under `plugin:<P>` (`C-08`), so an untrusted plugin iframe
  * cannot silently invoke `destructive` / `external_send` actions on page load, while a direct trusted person action (`action_as_grant`) passes.
  * All non-human or bare `workflow` callers (`workflow`, `mcp_client`, `assistant`, `scheduled_task`, `plugin`, `system`, scene bindings,
@@ -98,6 +98,7 @@ function humanInitiatedDelegatedCall(context: ActionCallContext): boolean {
   return context.principal?.kind === "human"
     && context.delegated_by !== undefined
     && context.delegated_audience === "user"
+    && context.delegated_from_person === true
     && context.scene_binding === undefined;
 }
 
@@ -253,10 +254,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           const source = sourceAvailability(context);
           if (!source.available) return source;
           if (!(metadata ? metadataVisible(definition, provider, context) : visibleAction(definition, provider, context))) return unavailable("actions.forbidden", "当前调用者不可使用此能力");
-          // A plugin calling as itself, a call a plugin's action directory handed on (`delegated_by`), and any call made inside other plugins'
-          // calls (`enclosing_plugins`): the Host's permission service also asks those plugins about what the action names (C-11, 统筹 12-05
-          // security review). With no answer each is refused.
-          const asks = pluginPrincipalCall(context) || context.delegated_by !== undefined || (context.enclosing_plugins?.length ?? 0) > 0;
+          // The originating plugin still answers for an Agent-audience call. The Host also checks every plugin in a delegated chain (C-11).
+          const asks = context.principal?.kind === "plugin" || context.delegated_by !== undefined || (context.enclosing_plugins?.length ?? 0) > 0;
           if (!metadata && asks && !this.pluginPermits(context, definition, provider)) {
             // A kernel given no port at all (one built without a Host: tests, a bare dispatcher) cannot ask the plugins a person's, Agent's or
             // workflow's call passed through, so it refuses that call outright, as forbidden: no plugin's grant was asked (S-home-page-approval:

@@ -6,7 +6,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import {
   actionClientAudience, actionClientPrincipal, clientCheck, clientSubjectKey, clientSwitchOn, grantClientId, isHostAgentClient, listClientGrants,
-  openByDefault, resolveMcpActionContext,
+  mcpActionGrantKey, openByDefault, resolveMcpActionContext,
 } from "./mcp-client-calls.js";
 import { projectActionLocaleReaders, resolveActionLibraryWords } from "./web-capabilities.js";
 
@@ -36,7 +36,7 @@ function accessState(view: ActionView, decision: PermissionDecision, accepted: A
  */
 function homeState(view: ActionView, stored: readonly PermissionGrantRecord[]): Pick<McpAccessEntry, "status" | "reason" | "can_enable" | "can_revoke"> {
   if (openByDefault(view)) return { status: "public", can_enable: false, can_revoke: false };
-  const row = stored.find(grant => grant.capability === `action:${view.capability_id}`);
+  const row = stored.find(grant => grant.capability === mcpActionGrantKey(view));
   if (row?.effect === "deny") return { status: "disabled", can_enable: true, can_revoke: false };
   if (row?.effect === "allow") return { status: "enabled", can_enable: false, can_revoke: true };
   return isIrreversible(view.action.effect) ? { status: "ungranted", reason: uiText.text("workbench.mcp-access.needs-allow"), can_enable: true, can_revoke: false }
@@ -68,7 +68,7 @@ export async function readMcpActionAccess(host: MolisWorkLocalHost, caller: Acti
       ...outsideAtHome ? homeState(view, homeGrants) : accessState(view, clientCheck(service, caller, view), accepted, clientSwitch === false) };
   });
   return { client_id: caller.actor_id, project_id: caller.project_id, client_switch: clientSwitch,
-    actions: catalog.map(view => current.find(row => row.capability_id === view.capability_id) ?? view), entries };
+    actions: catalog.map(view => current.find(row => row.capability_id === view.capability_id && row.provider.provider_id === view.provider.provider_id) ?? view), entries };
 }
 
 export async function mcpAccessPageModel(options: {

@@ -1,6 +1,6 @@
 import { ActionError, ACTION_REFERENCE_SCHEMA, ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, defineActionUsagesAction,
   type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference, type ActionUsage, type ActionUsagesInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
 
 interface ReportedActionUsage extends ActionUsage { source: ActionReference; reporter: string }
@@ -45,16 +45,20 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
     }
     return { usages, issues };
   } }];
-  // A client's allow or refusal of one action is kept by the permission service under the action's id (batch 113 BLIND-14), whatever its version.
+  // Each client's decision belongs to one provider and capability, whatever its version.
   if (permissions) handlers.push({ ...grantReporter, handle: async (caller, value) => {
     const input = value as ActionUsagesInput, service = permissions();
-    const capability = `action:${input.action.capability_id}`;
-    const saved = service ? (await listClientGrants(service, caller, capability)).filter(grant => grant.capability === capability && grantProjectId(grant) === caller.project_id) : [];
-    return { usages: saved.map(grant => {
+    const { capability_id, provider_id } = input.action;
+    const key = provider_id ? capability.mcpAction(provider_id, capability_id) : capability.action("");
+    const saved = service ? await listClientGrants(service, caller, key) : [];
+    return { usages: saved.flatMap(grant => {
+      const target = mcpActionReference(grant.capability);
+      if (target?.capability_id !== capability_id || (provider_id && target.provider_id !== provider_id)
+        || grantProjectId(grant) !== caller.project_id) return [];
       const client = grantClientId(grant), project = grantProjectId(grant), enabled = grant.effect === "allow";
-      return { usage_id: JSON.stringify([client, project]), title: client === "agent:prologue" ? "内置 AI（Prologue）" : `MCP 客户端「${client}」`,
+      return [{ usage_id: JSON.stringify([client, project, target.provider_id]), title: client === "agent:prologue" ? "内置 AI（Prologue）" : `MCP 客户端「${client}」`,
         detail: enabled ? "已允许调用" : "已关闭", enabled,
-        href: `/settings/runtimes?${new URLSearchParams({ client, ...(project ? { project } : {}) })}` };
+        href: `/settings/runtimes?${new URLSearchParams({ client, ...(project ? { project } : {}) })}` }];
     }) };
   } });
   return {

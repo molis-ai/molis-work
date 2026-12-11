@@ -135,7 +135,7 @@ specs/molis-work-architecture-reorganization/spec.md
 - Cross-owner calls use public entrypoints only; deep imports, cross-Module Store access, and App database writes are forbidden.
 - A package that exists has a real implementation: no fake provider, store, UI entry, or success response; targets that do not exist yet stay in the `absent` rows of the SSOT.
 - Every migration slice updates its package README and the affected Module/Service document.
-- Length of files, classes and functions is a review suggestion, not a gate; see [package development requirements](system/DEVELOPMENT-REQUIREMENTS.md#写法).
+- Length of files, classes and functions is a review suggestion, not a gate; see [code quality and anti-corruption §1](system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象) (size reference lines).
 
 ## External MCP
 
@@ -161,6 +161,8 @@ Every `tools/list` and `tools/call` reads the current catalog and grants so conn
 | `action` | Shared `ActionClient`; production stdio forwards over the local channel to the resident Host registry and execution queue. Runtime writes record the session as audit author. |
 | `platform` (connection tool) | Runtime-context handlers in `apps/mcp` |
 | `platform` (management entry) | `dispatchMcpProjectTool` after Host injects identity |
+
+### Where to change
 
 - **Adding capabilities**: Declare actions and handlers in the plugin Manifest with `"mcp"` in `audiences`; once registered through SDK/Runtime they appear in **Capabilities → External access** automatically, with no separate MCP table.
 - **Grants & settings**: Each outside client has one switch per space, stored in the unified permission service. With it on, reads and ordinary writes pass on the space default; a send out or a deletion needs the person's allow of that one action. The check is in `mcp-client-calls.ts`, the settings route in `web-mcp-action-settings.ts`. The person manages them under **Capabilities → External access**.
@@ -188,7 +190,7 @@ Follow [Decision 85](../specs/post-anticorruption-roadmap/reference/decisions.md
 | --- | --- | --- | --- |
 | **Warm worktree** | Starting a lane | `pnpm worktree:new <lane>` | Supports `--from <ref>`, `--filter <pkg>` initial prebuild, and offline build-cache reuse |
 | **T0 · Coding loop (2–10 s)** | During edits (no global `machine-slot`) | `pnpm --filter <pkg> run build` (or `tsc --noEmit`) + `node --test <file>` (or `node scripts/run-tests.mjs` on 1–3 explicit non-browser unit files) | New plugin/module unit tests default to `@molis-ai/molis-work-test-kit` `createIsolatedPluginHarness` (zero unrelated built-ins) |
-| **T1 · Pre-PR handoff (run once, 2–3 min)** | Ready to open/update PR | `pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check` | Plus `pnpm dev:efficiency --hours 24` |
+| **T1 · Pre-PR handoff (run once, 2–3 min)** | Ready to open/update PR | `pnpm t1` (`pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm boundary:check`, `pnpm lint:ci`, `pnpm secrets:check`) | Plus `pnpm dev:efficiency --hours 24` |
 | **Efficiency check** | Mid-session (~30 min / 25 tool calls or 2 consecutive failures) & weekly | `pnpm dev:efficiency --hours 4` (mid-session), `--hours 24` (T1), `--hours 168` (weekly/gate) | Keeps non-dev idle ratio `< 30%` |
 | **T2 · Full `full-suite` (CI only)** | Nightly `main`, phase gates (`57`/`76`/`90`), core engine swaps (`packages/storage`, `packages/kernel`, `@prologue/sdk`) | CI 14-shard `full-suite.yml` | Never run full suite locally for daily PRs |
 
@@ -199,12 +201,8 @@ Follow [Decision 85](../specs/post-anticorruption-roadmap/reference/decisions.md
 pnpm --filter @molis-ai/molis-work-plugin-goals run build
 node --test tests/goals-example.test.ts
 
-# T1 · Final pre-PR handoff (run once before opening PR)
-pnpm build
-node scripts/affected-tests.mjs --run
-pnpm health:check
-pnpm boundary:check
-pnpm secrets:check
+# T1 · Final pre-PR handoff (run once before opening PR): build, affected-tests, health:check, boundary:check, lint:ci, secrets:check
+pnpm t1
 pnpm dev:efficiency --hours 24
 
 # On-demand full workspace / release checks (not part of the coding loop)

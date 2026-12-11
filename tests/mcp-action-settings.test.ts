@@ -1,6 +1,7 @@
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,7 +19,7 @@ type Access = { client_id: string; project_id: string | null; client_switch: boo
 /**
  * What a client may call is the permission service's answer (batch 113 BLIND-14, user 12-06 「每个空间一个开关（推荐）」): the person turns an
  * outside client's switch in one space on or off, and turns single actions on (a lasting allow) or off (an explicit deny). The route takes
- * no version token and no set of peers: each request is one change, and nothing is pinned to an action's version, provider or permissions.
+ * each request changes one stable provider's action grant. Versions and permission-set changes keep that identity.
  */
 test("local management discovers an unknown plugin, turns a client on in one space and one action off and on, and takes no supplied permissions", { timeout: 30_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "mcp-action-settings-")), token = "mcp-action-grant-test-control-token";
@@ -199,7 +200,7 @@ test("an action that works through other actions is turned on with the ones it n
     const on = await change(main, true); assert.equal(on.status, 200, await on.clone().text());
     assert.deepEqual(await statuses(), ["public", "enabled", "enabled"], "the send it needs is turned on with it; the read already passes and is left alone");
     assert.deepEqual((await clientGrants(host, client)).filter(row => row.capability !== "client:use").map(row => row.capability).sort(),
-      [`action:${main.capability_id}`, `action:${send.capability_id}`]);
+      [capability.mcpAction(provider_id, main.capability_id), capability.mcpAction(provider_id, send.capability_id)]);
     const off = await change(main, false); assert.equal(off.status, 200, await off.clone().text());
     assert.deepEqual(await statuses(), ["public", "enabled", "disabled"], "turning it off turns off that one action");
     assert.equal((await change(send, false)).status, 200);

@@ -233,7 +233,8 @@ test("a later round's look at the desk it holds is a desktop step without listin
       const runs = (await reopened.readSession({ runtime_id: "prologue", session_id: session })).runs;
       assert.equal(runs.length, 2);
       const restoredLook = (await reopened.read(runs[1]!)).activity.find(item => item.name === "surface-observe");
-      assert.equal(restoredLook?.target, "\u0000desktop", "the restored round knows the desk from its attempt, not from a listing or the receipt");
+      assert.equal(restoredLook?.surface, "desktop", "the restored round knows the desk from its attempt");
+      assert.equal(restoredLook?.target, "");
     } finally { await reopened.close(); }
   } finally { await f.close(); }
 });

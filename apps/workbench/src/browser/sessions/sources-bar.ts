@@ -1,5 +1,5 @@
 import { escapeHtml, icon, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ExternalSessionSource } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_FILE_MAX_BYTES, type ExternalSessionSource } from "@molis-ai/molis-work-contracts/services/sessions";
 import { copyPlainText } from "./api.js";
 
 const uiText = globalThis.t;
@@ -34,6 +34,7 @@ const REASON_NOTES = {
   tool_missing: "workbench.sessions.reason-tool-missing",
   timed_out: "workbench.sessions.reason-timed-out",
   read_error: "workbench.sessions.reason-read-error",
+  file_too_large: "workbench.sessions.file-too-large",
   adapter_pending: "workbench.sessions.reason-adapter-pending",
   tool_gap: "workbench.sessions.reason-tool-gap",
 } as const;
@@ -68,7 +69,8 @@ function renderSourceRow(source: ExternalSessionSource): string {
       ? uiText.text("workbench.sessions.reading-progress-total", { read: source.progress.read, total: source.progress.total })
       : uiText.text("workbench.sessions.reading-progress", { read: source.progress.read })
     : uiText.text("workbench.sessions.source-count", { count: source.session_count });
-  const note = source.reason ? `<p class="sessions-source-note">${uiText(REASON_NOTES[source.reason])}</p>` : "";
+  const note = source.reason ? `<p class="sessions-source-note">${uiText(REASON_NOTES[source.reason], source.reason === "file_too_large"
+    ? { limit: EXTERNAL_SESSION_FILE_MAX_BYTES / (1024 * 1024) } : undefined)}</p>` : "";
   return `<div class="sessions-source-item" data-source-entry="${escapeHtml(source.entry_id)}"><div class="sessions-source-top"><strong>${escapeHtml(source.display_name)}</strong>${mark}</div><p class="sessions-source-note">${escapeHtml(progress)}</p>${note}${renderSourceActions(source)}</div>`;
 }
 

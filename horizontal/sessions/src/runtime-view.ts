@@ -350,7 +350,7 @@ function storedStatus(stored: StoredSourceRow): ExternalSessionSourceStatus {
     case "failed":
       return {
         state: "failed",
-        reason: stored.reason === "tool_missing" || stored.reason === "timed_out" ? stored.reason : "read_error",
+        reason: stored.reason === "tool_missing" || stored.reason === "timed_out" || stored.reason === "file_too_large" ? stored.reason : "read_error",
       };
     case "unsupported":
       return { state: "unsupported", reason: stored.reason === "tool_gap" ? "tool_gap" : "adapter_pending" };

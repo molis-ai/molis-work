@@ -137,9 +137,13 @@ test("MCP connection selection resolves the current Connector secret again after
       subscribeMcpConnections: listener => { invalidate = listener; return () => { invalidate = undefined; }; },
       resolveCredential: ref => { if (revokeWhileResolving) invalidate?.(connectionId); return ref === credentialRef ? token : null; } });
     const library = adapter.mcpLibrary!;
-    const saved = await library.save(owner, { expected_version: 0, label: "选定的 MCP 账号", transport: "http", enabled: true,
-      timeout_ms: 1000, endpoint, auth: { kind: "connection", connection_id: connectionId } });
+    const label = "选定的 MCP 账号  ".repeat(24) + "末尾";
+    const typedEndpoint = `HTTP://127.0.0.1:${address.port}/project/../mcp`;
+    const saved = await library.save(owner, { expected_version: 0, label: ` ${label} `, transport: "http", enabled: true,
+      timeout_ms: 1000, endpoint: ` ${typedEndpoint} `, auth: { kind: "connection", connection_id: connectionId } });
     assert.equal(saved.auth_connection_id, connectionId);
+    assert.equal(saved.label, label);
+    assert.equal(saved.endpoint, typedEndpoint);
     assert.equal(JSON.stringify(saved).includes(token), false);
     await library.control(owner, saved.id, "connect");
     assert.ok(authSeen.includes("Bearer first-mcp-token"));
@@ -147,7 +151,9 @@ test("MCP connection selection resolves the current Connector secret again after
     token = "rotated-mcp-token";
     await library.control(owner, saved.id, "connect");
     assert.ok(authSeen.includes("Bearer rotated-mcp-token"));
-    assert.equal(JSON.stringify(await library.list(owner)).includes(token), false);
+    const listed = (await library.list(owner))[0]!;
+    assert.deepEqual([listed.label, listed.endpoint], [label, typedEndpoint]);
+    assert.equal(JSON.stringify(listed).includes(token), false);
     await library.control(owner, saved.id, "disconnect");
     const requestsBefore = authSeen.length;
     revokeWhileResolving = true;

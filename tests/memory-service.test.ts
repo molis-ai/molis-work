@@ -148,7 +148,7 @@ test("the write gate keeps explicit requests, a password included, holds instruc
   assert.equal(restated.outcome, "candidate");
   assert.match(restated.reason, /像是在给 AI 下指令/);
   // Said again: already kept.
-  assert.equal((await keep(memory, assistant(), { scope: "personal", text: "以后回答都用要点列表，每条一句。", said: "再说一遍" })).outcome, "duplicate");
+  assert.equal((await keep(memory, assistant(), { scope: "personal", text: "以后回答都用要点列表，每条一句", said: "再说一遍" })).outcome, "duplicate");
 
   // A newer explicit request replaces the old one; the old version stays in history and can be restored.
   const replaced = await keep(memory, assistant(), { scope: "personal", text: "以后改用编号列表", said: "以后改用编号列表", replaces: kept.memory!.memory_id });
@@ -865,25 +865,31 @@ test("a text is a duplicate only when it is the same words: what the person type
   assert.deepEqual(await sources(), ["不，要发给他 · said", "不要发给他 · auto", "回复用英文 · auto", "回复用英文？ · said", "金额<1000要先问我 · said", "金额>1000要先问我 · auto"].sort());
   assert.deepEqual(await Promise.all(gates.map(async gate => (await undoable(gate.change_id)))), [true, true, true], "the gate's own writes can still be taken back");
 
-  // The same words, apart from what the fold sets aside, is the person's saying it again: the automatic memory becomes theirs, keeping its text, with their message as the evidence.
-  const spaced = await auto("NSM是北极星指标");
-  const said = await memory.write(work(10), { scope: "personal", text: "NSM 是北极星指标", said: "NSM 是北极星指标。" }, { originals: ["NSM 是北极星指标。"] });
-  assert.deepEqual([said.outcome, said.memory!.memory_id, said.memory!.source], ["duplicate", spaced.memory!.memory_id, "said"]);
-  assert.equal((await undoable(spaced.change_id)), false, "and it is no longer the gate's to take back");
-  assert.deepEqual(said.memory!.evidence.slice(0, 2), spaced.originals.map(source => ({ kind: "said",
+  const automaticText = "NSM是北极星指标", typedText = "NSM 是北极星指标。";
+  const spaced = await auto(automaticText);
+  const said = await memory.write(work(10), { scope: "personal", text: "NSM 是北极星指标", said: typedText }, { originals: [typedText] });
+  assert.deepEqual([said.outcome, said.memory!.text, said.memory!.source], ["written", typedText, "said"]);
+  assert.notEqual(said.memory!.memory_id, spaced.memory!.memory_id);
+  assert.equal(await undoable(spaced.change_id), true);
+
+  const exact = await memory.write(work(11), { scope: "personal", text: automaticText, said: automaticText }, { originals: [automaticText] });
+  assert.deepEqual([exact.outcome, exact.memory!.memory_id, exact.memory!.source], ["duplicate", spaced.memory!.memory_id, "said"]);
+  assert.equal(await undoable(spaced.change_id), false, "an exact repeat can be adopted");
+  assert.deepEqual(exact.memory!.evidence.slice(0, 2), spaced.originals.map(source => ({ kind: "said",
     ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() })),
   "both canonical original identities remain exact without copying their bodies into the ledger");
-  assert.equal(said.memory!.evidence.length, 3);
-  assert.equal(said.memory!.evidence[2]!.text, "NSM 是北极星指标。", "the new complete manual statement remains verbatim");
+  assert.equal(exact.memory!.evidence.length, 3);
+  assert.equal(exact.memory!.evidence[2]!.text, automaticText);
 
-  // The person's own page is the same: a text with another comma is another memory, the same words with a mark at the end are the person keeping the gate's memory as theirs.
-  const gate = await auto("不要删除旧文件");
-  const comma = await memory.write(person(), { scope: "personal", text: "不，要删除旧文件" });
-  assert.deepEqual([comma.outcome, comma.memory!.text, comma.memory!.source], ["written", "不，要删除旧文件", "manual"]);
-  assert.equal((await undoable(gate.change_id)), true, "the gate's memory is untouched");
-  const mine = await memory.write(person(), { scope: "personal", text: "不要删除旧文件。" });
-  assert.deepEqual([mine.outcome, mine.memory!.memory_id, mine.memory!.source], ["duplicate", gate.memory!.memory_id, "manual"]);
-  assert.equal((await undoable(gate.change_id)), false);
+  const variants = ["Use short headings", "use short headings", "Use  short headings", "Use\r\nshort headings", "Use short headings."];
+  for (const text of variants) {
+    const saved = await memory.write(person(), { scope: "personal", text });
+    assert.deepEqual([saved.outcome, saved.memory!.text, saved.memory!.source], ["written", text, "manual"]);
+  }
+  const stored = (await memory.list(person(), { scope: "personal" })).items.filter(item => item.source === "manual");
+  assert.deepEqual(stored.map(item => item.text).sort(), variants.toSorted());
+  const repeat = await memory.write(person(), { scope: "personal", text: `  ${variants[3]} ` });
+  assert.deepEqual([repeat.outcome, repeat.memory!.memory_id], ["duplicate", stored.find(item => item.text === variants[3])!.memory_id]);
 });
 
 test("a correction or a suggestion that differs from a memory only by a symbol or a comma is neither 'already kept' nor lost: it replaces, it waits, and what the person accepts is what the memory says", { timeout: 90_000 }, async t => {

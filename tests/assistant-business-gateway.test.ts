@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
-import { ActionService, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
+import { ActionService, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -1978,21 +1978,27 @@ test("ASC-28: malformed capability identity names the field and type before disc
 test("a revision or other number written as text is passed on as written, and the refusal names the place and what was there (adoption §6.0g)", async () => {
   const schema = { type: "object", properties: { id: { type: "string" }, expected_revision: { type: "integer" }, due_date: { type: "string" },
     priority: { anyOf: [{ type: "number" }, { type: "null" }] }, done: { type: "boolean" }, code: { type: "string" },
-    patch: { type: "object", properties: { expected_version: { type: ["integer", "null"] } } }, tags: { type: "array", items: { type: "integer" } } }, required: ["id", "expected_revision"] };
+    patch: { type: "object", properties: { "version/~": { type: ["integer", "null"] } } }, tags: { type: "array", items: { type: "integer" } } }, required: ["id", "expected_revision"] };
   const view = { capability_id: "fixture.todo.update", operation: "command", provider: { provider_id: "efba883a-7685-4698-b35b-47ca86569935", kind: "plugin", title: "Todo" },
     action: { ...write.action, input_schema: schema }, availability: { available: true } } as unknown as ActionView;
   // Once turned into the numbers and yes/no they meant; with each found capability's input typed, the model writes them as such (§6.0f).
-  const written = { id: "t1", expected_revision: "1", due_date: "2026-10-06", priority: "2.5", done: "false", code: "007", patch: { expected_version: "3" }, tags: ["4", "x"] };
+  const written = { id: "t1", expected_revision: "1", due_date: "2026-10-06", priority: "2.5", done: "false", code: "007", patch: { "version/~": "3" }, tags: ["4", "x"] };
   assert.deepEqual(capabilityInput(view, written), written);
   // Blank text is not "nothing given": only an input left out is {}.
   const none = { ...view, action: { ...view.action, input_schema: { type: "object", properties: {} } } } as ActionView;
   assert.equal(capabilityInput(none, ""), "");
   assert.deepEqual(capabilityInput(none, undefined), {});
   // The refusal names the place and what was there, so the next attempt fixes that value instead of blaming the transport.
-  const client = { discover: async () => [view], check: async () => { throw new Error("输入不符合能力合同：/expected_revision type"); } };
-  const problem = await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.todo.update", provider_id: "efba883a-7685-4698-b35b-47ca86569935",
-    input: { id: "t1", expected_revision: "1" } });
-  assert.match(problem?.why ?? "", /At \/expected_revision you sent the text "1"\./);
+  const badVersion = "version entered as text";
+  const client = { discover: async () => [view], check: async (_ref: unknown, input: unknown) => { assertActionInput(schema, input); } };
+  const args = { capability_id: view.capability_id, provider_id: view.provider.provider_id,
+    input: { id: "x".repeat(200), expected_revision: 1, patch: { "version/~": badVersion } } };
+  const problem = await gatewayProblem({ client, operate: true } as never, "change-capability", args);
+  assert.equal(problem?.code, "actions.input_invalid");
+  assert.ok(problem?.why.includes(JSON.stringify(badVersion)), "the value outside the input excerpt is found by its JSON Pointer");
+  const textOnly = { ...client, async check() { throw new ActionError("actions.input_invalid", "Invalid property /patch/version~1~0"); } };
+  const unrelated = await gatewayProblem({ client: textOnly, operate: true } as never, "change-capability", args);
+  assert.ok(unrelated && !unrelated.why.includes(JSON.stringify(badVersion)), "message text cannot select a field to quote");
 });
 
 test("a change held for review names the object this work knows by its title, not its identifier (seen with MiniMax-M3)", { timeout: 60_000 }, async t => {

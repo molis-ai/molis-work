@@ -16,7 +16,8 @@ test('PCSYNC-OPT-15 foundation: copies project structure offline, rejects accoun
   const personal = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(personalHome, personal);
 
-  const p1 = await withMolisWorkProjectCatalog({ homeDirectory: localHome }, c => c.createProject({ display_name: '本地项目一', actor_id: 'local-user' }));
+  const longTitle = '本地项目一 '.repeat(40).trimEnd() + '末尾';
+  const p1 = await withMolisWorkProjectCatalog({ homeDirectory: localHome }, c => c.createProject({ display_name: longTitle, actor_id: 'local-user' }));
   const p2 = await withMolisWorkProjectCatalog({ homeDirectory: localHome }, c => c.createProject({ display_name: '本地项目二', actor_id: 'local-user' }));
   const p3 = await withMolisWorkProjectCatalog({ homeDirectory: localHome }, c => c.createProject({ display_name: '未选项目三', actor_id: 'local-user' }));
   const sourceSnapshot1 = readFileSync(p1.database_path);
@@ -64,7 +65,7 @@ test('PCSYNC-OPT-15 foundation: copies project structure offline, rejects accoun
   await withMolisWorkProjectCatalog({ homeDirectory: personalHome }, c => {
     const targetProjects = c.listProjects().filter(p => p.project_id !== 'personal');
     assert.equal(targetProjects.length, 2, 'only the two selected projects were published; retry created no duplicates');
-    assert.deepEqual(targetProjects.map(p => p.display_name).sort(), ['本地项目一', '本地项目二']);
+    assert.deepEqual(targetProjects.map(p => p.display_name).sort(), [longTitle, '本地项目二'].sort());
   });
 
   // Original local projects and their database bytes remain untouched

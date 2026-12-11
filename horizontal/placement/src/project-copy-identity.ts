@@ -12,7 +12,7 @@ export interface ProjectCopyIdentityInput {
 /** Pure mapping for a persisted operation identity. This function is not itself a durable receipt. */
 export function projectCopyIdentities(input:ProjectCopyIdentityInput):{project(id:string):string;forProject(id:string|null):ProjectCopyIdentity} {
  const {operationId,sourceSpaceId,targetSpaceId}=input,projects=new Map(input.projects.map(project=>[project.id,project.title]));
- if(!operationId||operationId.length>200||!sourceSpaceId||!targetSpaceId||sourceSpaceId===targetSpaceId||!projects.size||projects.size!==input.projects.length||[...projects].some(([id,title])=>!id||id==='personal'||id.length>80||!title.trim()||title.length>120))throw errors.copy_scope('复制请求、空间或项目身份无效');
+ if(!operationId||operationId.length>200||!sourceSpaceId||!targetSpaceId||sourceSpaceId===targetSpaceId||!projects.size||projects.size!==input.projects.length||[...projects].some(([id,title])=>!id||id==='personal'||id.length>80||!title.trim()))throw errors.copy_scope('复制请求、空间或项目身份无效');
  const uuid=(parts:readonly (string|null)[])=>{const hex=createHash('sha256').update(JSON.stringify(['molis.project-copy',1,sourceSpaceId,targetSpaceId,operationId,...parts])).digest('hex');return hex.slice(0,8)+'-'+hex.slice(8,12)+'-8'+hex.slice(13,16)+'-a'+hex.slice(17,20)+'-'+hex.slice(20,32);};
  const project=(id:string)=>{if(!projects.has(id))throw errors.copy_scope('项目未包含在确认的复制选择中');return 'project-'+uuid(['project',id]);};
  return {project,forProject(id){

@@ -10,6 +10,7 @@ import type { PrologueAdapterPorts, PrologueModelConfiguration, PrologueRuntimeP
 import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-store.js";
 import { RunMemoryBinding } from "./prologue-run-memory.js";
 import { runStreamState } from "./prologue-stream.js";
+import { promptInstruction } from "./prologue-role-materials.js";
 import { UNMARKED_IMAGES_NOTE } from "../run-images.js";
 
 /** What starting a round needs from the adapter (prologue.ts). */
@@ -77,10 +78,10 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
   materials: Pick<PrologueStartInput, "text_materials" | "image_materials">, provenance: PrologueStartInput["provenance"],
   execution: AgentStartExecution | undefined): PrologueStartInput {
   const instructionBodies = role.character_instructions ? [
-    ...role.prompts.filter(prompt => !prompt.position),
-    { body: role.character_instructions },
-    ...role.prompts.filter(prompt => prompt.position === "after_character"),
-  ] : role.prompts;
+    ...role.prompts.filter(prompt => !prompt.position).map(promptInstruction),
+    { body: role.character_instructions, on_demand_id: `Character ${role.character?.character_id ?? role.role_id}` },
+    ...role.prompts.filter(prompt => prompt.position === "after_character").map(promptInstruction),
+  ] : role.prompts.map(promptInstruction);
   return {
     beforeStart: execution?.beforeStart,
     assertBeforeStart: execution?.assertBeforeStart,

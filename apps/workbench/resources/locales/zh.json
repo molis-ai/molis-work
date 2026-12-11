@@ -7159,6 +7159,8 @@
     "workbench.sessions.open-github-pr": "在 GitHub 打开 Pull Request",
     "workbench.sessions.open-scope-connections": "在读取范围检查连接",
     "workbench.sessions.partial-read": "本次读取中途停止，以下为已读到的部分内容。",
+    "workbench.sessions.file-too-large": "外部会话文件太大，单个文件的读取上限为 {limit} MiB。",
+    "workbench.sessions.partial-file-too-large": "外部会话文件超过 {limit} MiB 的读取上限，以下是已完整读到的条目。",
     "workbench.sessions.permit-blocked-tools": "未允许的工具：{tools}",
     "workbench.sessions.permit-counts": "归到这里 {filed} 条 · AI 可读 {readable} 条 · 待你确认归属 {reported} 条 · 未允许的工具 {blocked} 条",
     "workbench.sessions.permit-default-desc": "允许本项目的 AI 在读取范围内查看已归属到这里的外部会话",

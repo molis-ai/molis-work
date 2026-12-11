@@ -8,6 +8,7 @@ interface WaitSessions {
   project(sessionId: string): Promise<string | undefined>;
   /** How the person knows a session. */
   title(sessionId: string): Promise<string>;
+  projectTitle(boardId: string, sessionId: string): Promise<string | undefined>;
 }
 
 /**
@@ -37,9 +38,10 @@ const conditionLabel = async (runtime: Runtime, sessions: WaitSessions, conditio
     return { ref: condition.envelope.id, label: `会话「${to ? await sessions.title(to) : "?"}」的答复` };
   }
   if (condition.kind === "node") {
-    const title = boardNode(runtime, condition.board, condition.node)?.title;
-    // A project work item's title is 「session」task: the person knows it by the session.
-    return { ref: `${condition.board}/${condition.node}`, label: `${title?.match(/^「[^」]*」/)?.[0] ?? title ?? condition.node}那一步` };
+    const node = boardNode(runtime, condition.board, condition.node);
+    const sessionTitle = node?.assignee?.kind === "session" ? await sessions.projectTitle(condition.board, node.assignee.id) : undefined;
+    const title = sessionTitle ?? node?.title ?? condition.node;
+    return { ref: `${condition.board}/${condition.node}`, label: `${title}那一步` };
   }
   if (condition.kind === "pending") return { ref: condition.pending.id, label: "你的回答" };
   return { ref: `${condition.check.checker.id}@${condition.check.checker.version}`, label: condition.check.source ? `${condition.check.source.kind} ${condition.check.source.id}` : "外部检查" };

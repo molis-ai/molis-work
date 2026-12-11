@@ -8,7 +8,6 @@ import type { MemoryPromotion } from "./promotion.js";
 import type { Located, MemoryScopeCommands } from "./scope-commands.js";
 import { disableEarlierContentUndo, visibleTo } from "./places.js";
 import { memoryErrors } from "./errors.js";
-import { sameWords } from "./text.js";
 import { toEntryMeta } from "./facts.js";
 
 export const EXPLICIT_SOURCES: readonly MemorySource[] = ["said", "manual", "accepted", "imported"];
@@ -31,7 +30,7 @@ export class MemoryDuplicates {
   constructor(private readonly ports: Ports) {}
 
   async settle(caller: MemoryCaller, input: Input, entries: Located[], retrying: boolean, unsaid: string | null, appliesText: string): Promise<MemoryWriteResult | null> {
-    const matches = (one: Located) => sameWords(one.entry.text, input.text) && visibleTo(caller, one.meta)
+    const matches = (one: Located) => one.entry.text === input.text && visibleTo(caller, one.meta)
       && (!input.retainedMeta || isDeepStrictEqual(
         [one.entry.meta.classification, one.entry.meta.session_ref, one.entry.meta.namespace, one.meta.expires_at, one.meta.kind, one.meta.applies],
         [input.retainedMeta.classification, input.retainedMeta.session_ref, input.retainedMeta.namespace, input.expires_at, input.kind, input.applies]));

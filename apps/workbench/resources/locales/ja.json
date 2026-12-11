@@ -7009,6 +7009,8 @@
     "workbench.sessions.open-github-pr": "GitHubでPull Requestを開く",
     "workbench.sessions.open-scope-connections": "読み取り範囲で接続を確認",
     "workbench.sessions.partial-read": "読み取りが途中で停止したため、取得できた分のみ表示しています。",
+    "workbench.sessions.file-too-large": "外部セッションのファイルが大きすぎます。読み取り上限は1ファイルあたり{limit} MiBです。",
+    "workbench.sessions.partial-file-too-large": "外部セッションのファイルが読み取り上限の{limit} MiBを超えています。最後まで読み取れた項目のみ表示しています。",
     "workbench.sessions.permit-blocked-tools": "未許可のツール：{tools}",
     "workbench.sessions.permit-counts": "分類済み{filed}件 · AI読取可{readable}件 · 確認待ち{reported}件 · 未許可ツール{blocked}件",
     "workbench.sessions.permit-default-desc": "読み取り範囲内でここに分類された外部セッションをこのプロジェクトのAIが閲覧できるようにします",

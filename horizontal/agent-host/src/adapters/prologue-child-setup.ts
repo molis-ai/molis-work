@@ -1,4 +1,4 @@
-import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-role-materials.js";
+import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-role-materials.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -27,7 +27,7 @@ const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.ma
 });
 
 export function childPromptDelivery(role: ChildRole, windowTokens?: number) {
-  return rolePromptDelivery([...role.prompts, TASKBOARD_PROMPT], windowTokens);
+  return rolePromptDelivery([...role.prompts.map(promptInstruction), TASKBOARD_PROMPT], windowTokens);
 }
 
 async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>) {

@@ -970,7 +970,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         catch (error) {
           // The SDK packs the actual history before accepting a run. Only this pre-dispatch refusal may retry.
           if ((error as { code?: string }).code !== "CONTEXT_BUDGET_EXCEEDED" || deps.effects.accepted()
-            || prepared.deferred || !input.character.instructions.some(part => part.user_revision !== undefined)) throw error;
+            || prepared.deferred || !input.character.instructions.some(part => part.on_demand_id)) throw error;
           assertDispatchCurrent();
           prepared = await prepareRole(true);
           await recordMaterials(input.provenance.frozen.text_materials);

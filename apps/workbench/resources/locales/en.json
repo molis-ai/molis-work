@@ -7765,6 +7765,8 @@
     "workbench.sessions.open-github-pr": "Open Pull Request on GitHub",
     "workbench.sessions.open-scope-connections": "Check connection in read scope",
     "workbench.sessions.partial-read": "Reading stopped partway; showing the entries read so far.",
+    "workbench.sessions.file-too-large": "An external session file is too large. The read limit is {limit} MiB per file.",
+    "workbench.sessions.partial-file-too-large": "The external session file exceeds the {limit} MiB read limit. Showing the complete entries read so far.",
     "workbench.sessions.permit-blocked-tools": "Tools not allowed: {tools}",
     "workbench.sessions.permit-counts": "{filed} filed · {readable} AI-readable · {reported} awaiting confirmation · {blocked} in tools not allowed",
     "workbench.sessions.permit-default-desc": "Allow this project’s AI to read filed external sessions within your read scope",

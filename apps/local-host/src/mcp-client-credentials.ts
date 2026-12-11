@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createLazyFileSecretStore, HOME_SECURITY_DIRNAME, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { createLazyFileSecretStore, HOME_SECURITY_DIRNAME, peekSealedEntry, resolveHomeDirectory, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { actionGatewayHomeId } from "./action-gateway-identity.js";
 
 /**
@@ -52,7 +52,15 @@ function readCredential(home: string, clientId: string): ClientCredential | null
 const sameCredential = (left: ClientCredential | null, right: ClientCredential | null) =>
   (left?.key_id ?? null) === (right?.key_id ?? null) && (left?.secret ?? null) === (right?.secret ?? null);
 
-export const hasMcpClientCredential = (home: string, clientId: string): boolean => readCredential(home, clientId) !== null;
+/**
+ * Whether the client has a credential entry, asked without opening it: listing Runtimes (settings, uninstall) never unlocks the Keychain.
+ * A store this build cannot read counts as none, so the Runtime is offered a reconnect and an uninstall goes on; every use of the
+ * credential still opens and checks it (`readCredential`).
+ */
+export function hasMcpClientCredential(home: string, clientId: string): boolean {
+  const ref = mcpClientCredentialRef(clientId);
+  try { return runWithMolisWorkHome(home, () => peekSealedEntry(ref)) !== null; } catch { return false; }
+}
 
 /** Trusted local registration only: no gateway request or MCP action can call this to claim an identity. */
 export function changeMcpClientCredential(home: string, clientId: string, action: "connect" | "remove", assertCurrent: () => void = () => {}) {

@@ -166,11 +166,11 @@ export function mountComments(host: CommentSideHost): void {
   const notes=async(signal?: AbortSignal,preserveDrafts=false)=>{
     const id=context?.object_ref.id,seq=++notesSeq;if(!id)return;
     try{const data=await command({kind:'notes'});if(signal?.aborted||seq!==notesSeq||context?.object_ref.id!==id||mode!=='notes')return;
-      const container=q('notes');
-      if((preserveDrafts||signal)&&[...container.querySelectorAll('textarea')].some(area=>document.activeElement===area||Object.hasOwn(saved,area.dataset.draftKey!)))return;
       const noteKeys = data.notes.map(note => `note:${id}:${data.version}:${note.index}`);
       const stored = teamDrafts ? await Promise.all(noteKeys.map(key => teamDrafts.read(key))) : [];
       if(signal?.aborted||seq!==notesSeq||context?.object_ref.id!==id||mode!=='notes')return;
+      const container=q('notes');
+      if((preserveDrafts||signal)&&[...container.querySelectorAll('textarea')].some(area=>document.activeElement===area||Object.hasOwn(saved,area.dataset.draftKey!)))return;
       const top=container.scrollTop;
       container.replaceChildren();
       if(!data.notes.length){const hint=document.createElement('p');hint.textContent=uiText.text('pages.comments.no-notes');q('notes').append(hint);}

@@ -24,6 +24,10 @@ The server validates every member, then executes the ordered inserts and receipt
 
 A single mutation or a batch for one exact namespace can include `x-molis-sync-after` with a nonnegative safe integer cursor. Mixed-namespace batches with a cursor and invalid cursors return 400 before commit. On success the response adds `followup: { after, page, quota }` beside the single receipt or batch receipts. The page uses the normal change feed selection and size limits and observes the same D1 snapshot as its usage. A replay after deselection can return existing receipts with no followup. The client consumes the returned events in stream order and advances through the normal receive path. An exact acknowledged echo can skip owner decoding.
 
+For a team project catalog conflict, `POST /v1/changes/check` evaluates one proposed mutation against the current team grants and collection selection. A successful response with `allowed: true` leaves the conflict open for the user. The check creates no receipt and publishes no change. The actual write checks policy again.
+
+After a catalog mutation receives `403 TEAM_POLICY_DENIED`, the client reads `GET /v1/changes?namespace=…&key=…` for that team's selected catalog. The response identifies the space, namespace, and key and includes the current event or an explicit null for absence. The client can restore that key while preserving unrelated queued edits and the collection cursor.
+
 ## Attachments and maintenance
 
 Reserve uses one guarded D1 batch. Chunk PUT and complete take a selection, generation and part snapshot before R2 I/O. One subsequent batch conditionally publishes the checksum or readiness and reads the outcome. Complete verifies single-part objects using their verified checksum and R2 HEAD. Multi-part completion still reads the parts for the whole-object digest. Chunk GET reads a single part and rechecks selection and generation after R2 before releasing bytes. Successful replays may finish in the initial batch. Request admission is additional to these storage counts.

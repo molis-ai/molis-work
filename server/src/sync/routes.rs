@@ -165,6 +165,21 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             trace.enter("changes.page");
             changes::page(&db, &space, &namespace, after).await
         }
+        (Method::Post, "/v1/changes/check") => {
+            let team = team.as_ref().ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
+            trace.enter("changes.check_policy");
+            let input = super::protocol::changes_body(&mut req).await?;
+            let mutation = mutation::Mutation::parse(&input, "write", None).await?;
+            policy_store::require_selection(
+                &db,
+                &space,
+                mutation.namespace,
+                Some(mutation.policy_revision),
+            )
+            .await?;
+            super::team_assets::validate_write(team, &db, &space, &input).await?;
+            Ok(json!({"allowed":true}))
+        }
         (Method::Post, "/v1/changes") => {
             trace.enter("changes.body");
             let input = super::protocol::changes_body(&mut req).await?;

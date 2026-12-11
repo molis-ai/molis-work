@@ -123,6 +123,8 @@ export interface SqliteReplica extends SyncReplicaAdapter {
   inspectRejectedUpload(key:string,operationId:string,current:SyncEvent|null):boolean;
   /** Reconcile a denied frozen write against a verified current head without advancing the shared cursor. */
   reconcileRejectedUpload(key:string,operationId:string,current:SyncEvent|null):boolean;
+  /** Freeze a held local operation for policy inspection only. Ordinary uploads still exclude conflicts. */
+  nextConflictedUpload(excludeKeys:readonly string[]):SyncMutation|null;
 }
 function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaSerialization>, event: SyncEvent, options?: {retry?: boolean}, mergesConcurrent=false, ownedLocally?: (key:string)=>boolean): {kind: ReplicaReceiveDisposition; through?: number} {
   if(!Number.isSafeInteger(event.revision)||event.revision<1||typeof event.key!=='string')throw new Error('SYNC_INVALID_EVENT');
@@ -259,9 +261,11 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     if(frozen.key!==key||frozen.operationId!==operationId)return null;
     authorizeReplicaValue(owner,key,frozen.value);
     const conflictRow=db.prepare('SELECT event FROM replica_conflicts WHERE key=?').get(key);
-    const conflictRevision=conflictRow?(serial.read(conflictRow.event,key,'conflict') as SyncEvent).revision:0;
-    if((current&&current.key!==key)||(current?.revision??0)<Math.max(head(key),frozen.base,conflictRevision))
+    const observed=conflictRow?serial.read(conflictRow.event,key,'conflict') as SyncEvent:undefined;
+    if((current&&current.key!==key)||(current?.revision??0)<Math.max(head(key),frozen.base,observed?.revision??0))
       throw syncError('conflict','云端项目版本已回退，原件已保留');
+    if(current&&observed?.revision===current.revision&&canonical(observed)!==canonical(current))
+      throw syncError('invalid','云端项目版本与此前收到的内容不一致，原件已保留',{sync_key:key});
     const through=Number(row.through_seq);
     const accepted=current?.operationId===operationId;
     if(accepted&&canonical(frozen)!==canonical({key,operationId,base:current.base,value:current.value}))
@@ -269,6 +273,21 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     const newer=!!db.prepare('SELECT 1 FROM replica_changes WHERE key=? AND seq>? LIMIT 1').get(key,through);
     return {through, accepted, newer};
   };
+  const next=(options:Parameters<SyncReplicaAdapter['next']>[0],conflicted=false)=>replicaTransaction(db,()=>{
+    owner.authorize();
+    const eligible=(row:Record<string,SQLOutputValue>)=>!options?.excludeKeys?.includes(String(row.key))&&owner.canUpload?.(String(row.key))!==false;
+    const eligibleForConflictState=`key ${conflicted?'IN':'NOT IN'} (SELECT key FROM replica_conflicts)`;
+    const frozen=db.prepare(`SELECT key,operation FROM replica_outbox WHERE ${eligibleForConflictState} ORDER BY through_seq`).all().find(row=>eligible(row)&&(!options?.deletionsOnly||(serial.read(row.operation,String(row.key),'outbox') as SyncMutation).value===null));
+    if(frozen){const mutation=serial.read(frozen.operation,String(frozen.key),'outbox') as SyncMutation;read(mutation.key,()=>mutation.value);return mutation;}
+    const row=db.prepare(`SELECT key,MAX(seq) AS seq FROM replica_changes WHERE ${eligibleForConflictState} AND key NOT IN (SELECT key FROM replica_outbox) GROUP BY key ORDER BY MIN(seq)`).all().find(row=>eligible(row)&&(!options?.deletionsOnly||read(String(row.key))===null));
+    if(!row)return null;
+    const key=String(row.key),seq=Number(row.seq);
+    const device=String(db.prepare('SELECT device FROM replica_state WHERE id=1').get()!.device);
+    const operation:SyncMutation={operationId:`${device}:${seq}`,key,base:head(key),value:read(key)};
+    owner.authorize();
+    db.prepare('INSERT INTO replica_outbox VALUES (?,?,?)').run(key,seq,serial.write(operation,key,'outbox'));
+    return operation;
+  });
   const adapter: SqliteReplica & Required<Pick<SyncReplicaAdapter, "discardUnsubmitted">> = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value},true),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
@@ -323,20 +342,8 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);
       owner.authorize();
     });},
-    next(options) { return replicaTransaction(db,()=>{
-      owner.authorize();
-      const eligible=(row:Record<string,SQLOutputValue>)=>!options?.excludeKeys?.includes(String(row.key))&&owner.canUpload?.(String(row.key))!==false;
-      const frozen=db.prepare('SELECT key,operation FROM replica_outbox WHERE key NOT IN (SELECT key FROM replica_conflicts) ORDER BY through_seq').all().find(row=>eligible(row)&&(!options?.deletionsOnly||(serial.read(row.operation,String(row.key),'outbox') as SyncMutation).value===null));
-      if(frozen){const mutation=serial.read(frozen.operation,String(frozen.key),'outbox') as SyncMutation;read(mutation.key,()=>mutation.value);return mutation;}
-      const row=db.prepare(`SELECT key,MAX(seq) AS seq FROM replica_changes WHERE key NOT IN (SELECT key FROM replica_conflicts) AND key NOT IN (SELECT key FROM replica_outbox) GROUP BY key ORDER BY MIN(seq)`).all().find(row=>eligible(row)&&(!options?.deletionsOnly||read(String(row.key))===null));
-      if(!row)return null;
-      const key=String(row.key),seq=Number(row.seq);
-      const device=String(db.prepare('SELECT device FROM replica_state WHERE id=1').get()!.device);
-      const operation:SyncMutation={operationId:`${device}:${seq}`,key,base:head(key),value:read(key)};
-      owner.authorize();
-      db.prepare('INSERT INTO replica_outbox VALUES (?,?,?)').run(key,seq,serial.write(operation,key,'outbox'));
-      return operation;
-    }); },
+    next:options=>next(options),
+    nextConflictedUpload:excludeKeys=>next({excludeKeys},true),
     receive(event,options) { replicaTransaction(db,()=>{
       authorizeReplicaValue(owner,event.key,event.value);
       const decision=receiveDecision(db,serial,event,options,owner.mergesConcurrent,owned);

@@ -37,6 +37,7 @@ export function createPersonalCatalogRegistration(home:string,spaceId:string,use
     });
   };
   return {withMutation:admission.withMutation,selection,locate:key=>'/projects/'+encodeURIComponent(key)+'/settings/general',title:'项目资料与插件清单',available:()=>available,protection,content:createSyncJsonContent({spaceId,authorize}),withReplica,reconcileRejectedUpload,
+    ...(space.kind==='team'?{nextConflictedUpload:(excludeKeys:readonly string[])=>withReplica(replica=>replica.nextConflictedUpload(excludeKeys))}:{}),
     async reconcilePurges(read,check){
       if(!lifecycle)return;
       check();

@@ -96,7 +96,13 @@ export async function teamSyncContract(t, cloudFixture) {
   await error(call('/v1/changes',{...write,mutation:{...write.mutation,base:revision,operationId:'plugins',value:{...value,plugins:['editor']}}}),403,'TEAM_POLICY_DENIED');
   const remove={...write,mutation:{...write.mutation,base:revision,operationId:'delete',value:null}};
   await error(call('/v1/changes',remove),403,'TEAM_POLICY_DENIED');
+  const check='/v1/changes/check';
+  await error(call(check,remove),403,'TEAM_POLICY_DENIED');
+  await error(call(check,remove,'POST',''),400,'TEAM_ID_REQUIRED');
   role='OWNER';
+  await error(call(check,{...remove,policyRevision:0}),409,'SYNC_POLICY_CONFLICT');
+  assert.deepEqual(await ok(call(check,remove)),{allowed:true});
+  assert.equal((await ok(call(current('p')))).event.revision,revision,'policy check neither writes nor acknowledges a mutation');
   const deleted=await ok(call('/v1/changes',remove));
   const secondProject={...value,project:{...value.project,id:'q'}};
   const added=await ok(call('/v1/changes',{...write,mutation:{key:'q',base:0,value:secondProject,operationId:'create-q'}}));

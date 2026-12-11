@@ -127,6 +127,16 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             let namespace = query(&url, "namespace");
             trace.enter("changes.selection");
             policy_store::validate_namespace(&namespace)?;
+            if team.is_some()
+                && let Some((_, key)) = url.query_pairs().find(|(name, _)| name == "key")
+            {
+                require(!key.is_empty() && key.len() <= 500, 400, "INVALID_KEY")?;
+                team_assets::catalog_key(&namespace, &key)?;
+                trace.enter("changes.current");
+                return Ok(Response::from_json(
+                    &changes::current(&db, &space, &namespace, &key).await?,
+                )?);
+            }
             let Some(after) = query(&url, "after").parse::<i64>().ok().filter(|n| *n >= 0) else {
                 // Keep the existing selection error precedence for malformed cursors.
                 policy_store::require_enabled(&db, &space, &namespace).await?;
@@ -134,6 +144,22 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             };
             trace.enter("changes.page");
             changes::page(&db, &space, &namespace, after).await
+        }
+        (Method::Post, "/v1/changes/check") => {
+            let team = team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
+            trace.enter("changes.check_policy");
+            let input = body(&mut req).await?;
+            let mutation = mutation::Mutation::parse(&input, "write", None).await?;
+            team_assets::catalog_key(mutation.namespace, mutation.key)?;
+            policy_store::require_selection(
+                &db,
+                &space,
+                mutation.namespace,
+                Some(mutation.policy_revision),
+            )
+            .await?;
+            team_assets::validate_write(team, &db, &space, &input).await?;
+            Ok(json!({"allowed":true}))
         }
         (Method::Post, "/v1/changes") => {
             trace.enter("changes.body");

@@ -14,18 +14,20 @@ const namespace = selection => JSON.stringify([selection.plugin_uuid, selection.
 test('tenant catalog and guidance use the personal two-field transport with live tenant isolation', async t => {
   let member = true, active = true, mySeatAssigned = true, version = 0;
   let balanceReads = 0, membershipReads = 0, billingReads = 0;
-  const role = bearer => bearer === 'Bearer owner' ? 'OWNER' : 'MEMBER';
+  const role = bearer => bearer.slice('Bearer '.length).toUpperCase();
   const grants = Object.fromEntries([
     'project.create', 'project.delete', 'plugin.manage', 'approval.decide', 'memory.manage',
     'im.read', 'im.post', 'im.share.manage', 'sync.use', 'sync.restore', 'sync.purge', 'ai.invoke', 'ai.policy',
   ].map(capability => ['work.' + capability, {OWNER: 'ALL', ADMIN: 'ALL', MEMBER: 'ALL', SELF: 'NONE'}]));
   grants['work.project.delete'].MEMBER = 'SELF';
   grants['work.plugin.manage'].MEMBER = 'NONE';
+  grants['work.sync.restore'].MEMBER = 'NONE';
+  grants['work.plugin.manage'].ADMIN = 'NONE';
   const cloud = await openWorker(async (input, init) => {
     const req = new Request(input, init);
     const path = new URL(req.url).pathname;
     const bearer = req.headers.get('Authorization');
-    assert.match(bearer, /^Bearer (owner|member)$/);
+    assert.match(bearer, /^Bearer (owner|admin|member)$/);
     if (path === '/api/v1/users/me') return Response.json({
       data: {user: {userId: role(bearer), issuer: origin}, session: {applicationId: 'work'}},
     });
@@ -57,7 +59,7 @@ test('tenant catalog and guidance use the personal two-field transport with live
       assert.equal(url.searchParams.get('product'), 'WORK');
       const ownerId = url.searchParams.get('ownerId');
       assert.ok([teamId, 'team-b'].includes(ownerId));
-      assert.match(req.headers.get('Authorization'), /^Bearer (owner|member)$/);
+      assert.match(req.headers.get('Authorization'), /^Bearer (owner|admin|member)$/);
       const owner = {ownerKind: 'TENANT', ownerId, product: 'WORK'};
       if (url.pathname === '/api/v1/credits/balance') {
         balanceReads++;
@@ -95,6 +97,8 @@ test('tenant catalog and guidance use the personal two-field transport with live
     collection_id: catalog.collection_id, schema_version: 1};
   const legacyNamespace = JSON.stringify(Object.values(legacy));
   const read = ns => '/v1/changes?' + new URLSearchParams({namespace: ns, after: '0'});
+  const current = (key, ns = namespace(catalog)) => '/v1/changes?' + new URLSearchParams({namespace: ns, key});
+  const check = '/v1/changes/check';
   const create = {namespace: namespace(catalog), policyRevision: 1, mutation: {key: 'p', base: 0, value, operationId: 'create'}, attachments: []};
   const guidanceChange = {namespace: namespace(guidance), policyRevision: 1, attachments: [],
     mutation: {key: '["p","project_guidance","p"]', base: 0, operationId: 'guidance', value: {space_id: spaceId, project_id: 'p', entries: [], revisions: []}}};
@@ -109,6 +113,10 @@ test('tenant catalog and guidance use the personal two-field transport with live
     await deny(call(read(namespace(selection))), 403, 'TEAM_PERSONAL_ASSET');
   }
   await deny(call(read(legacyNamespace)), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call(current('p', legacyNamespace)), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call(current('')), 400, 'INVALID_KEY');
+  await deny(call(current('personal')), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call(current(guidanceChange.mutation.key, namespace(guidance))), 403, 'TEAM_PERSONAL_ASSET');
   await deny(call('/v1/changes', {changes: [create, {...guidanceChange, namespace: legacyNamespace}]}), 403, 'TEAM_PERSONAL_ASSET');
   assert.equal((await ok(call('/v1/quota'))).usedBytes, 0);
   await deny(call('/v1/changes', {...create, mutation: {...create.mutation, value: {...value, directory: '/private'}}}), 403, 'TEAM_PERSONAL_ASSET');
@@ -116,6 +124,11 @@ test('tenant catalog and guidance use the personal two-field transport with live
   const batch = await ok(call('/v1/changes', {changes: [create, guidanceChange]}));
   const revision = batch.receipts[0].revision;
   assert.equal((await ok(call(read(namespace(catalog)), undefined, {user: 'member'}))).events[0].key, 'p');
+  assert.deepEqual(await ok(call(current('p'), undefined, {user: 'member'})), {
+    spaceId, namespace: namespace(catalog), key: 'p', event: {...create.mutation, revision, attachments: []},
+  });
+  assert.deepEqual(await ok(call(current('missing'))), {spaceId, namespace: namespace(catalog), key: 'missing', event: null});
+  await deny(call(current('p'), undefined, {tenant: 'team-b'}), 403, 'COLLECTION_DISABLED');
   assert.equal((await ok(call(read(namespace(guidance)), undefined, {user: 'member'}))).events[0].key, guidanceChange.mutation.key);
   assert.deepEqual((await ok(call('/v1/round'))).heads.map(head => head.namespace).sort(), [namespace(catalog), namespace(guidance)].sort());
   assert.equal((await ok(call('/v1/quota', undefined, {tenant: 'team-b'}))).usedBytes, 0);
@@ -124,15 +137,31 @@ test('tenant catalog and guidance use the personal two-field transport with live
 
   const plugins = {...create, mutation: {...create.mutation, base: revision, operationId: 'plugins', value: {...value, plugins: ['editor']}}};
   await deny(call('/v1/changes', plugins, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
+  await deny(call(check, plugins, {user: 'admin'}), 403, 'TEAM_POLICY_DENIED');
   const pluginRevision = (await ok(call('/v1/changes', plugins))).revision;
   await deny(call('/v1/changes', {...create, mutation: {...create.mutation, base: pluginRevision, operationId: 'remove-plugins'}}, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
   await deny(call('/v1/history/restore', {namespace: namespace(catalog), key: 'p', revision: pluginRevision, sourceRevision: revision,
-    operationId: 'restore-plugin-list', policyRevision: 1}, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
+    operationId: 'restore-plugin-list', policyRevision: 1}, {user: 'admin'}), 403, 'TEAM_POLICY_DENIED');
 
   const removal = {...create, mutation: {...create.mutation, base: pluginRevision, operationId: 'delete', value: null}};
   await deny(call('/v1/changes', removal, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
+  await deny(call(check, removal, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
+  await deny(call(check, removal, {tenant: null}), 400, 'TEAM_ID_REQUIRED');
+  await deny(call(check, {...removal, namespace: legacyNamespace}), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call(check, guidanceChange), 403, 'TEAM_PERSONAL_ASSET');
+  await deny(call(check, {...removal, policyRevision: 0}), 409, 'SYNC_POLICY_CONFLICT');
+  const usage = await ok(call('/v1/quota'));
+  const receiptCount = () => cloud.sql.prepare('SELECT count(*) AS total FROM sync_receipts WHERE space=?').get(spaceId).total;
+  const receiptsBefore = receiptCount();
+  assert.deepEqual(await ok(call(check, removal)), {allowed: true});
+  assert.equal(receiptCount(), receiptsBefore);
+  assert.deepEqual(await ok(call('/v1/quota')), usage);
+  assert.equal((await ok(call(current('p')))).event.revision, pluginRevision);
+
   grants['work.project.delete'].OWNER = 'NONE';
   version++;
+  await deny(call(check, removal), 403, 'TEAM_POLICY_DENIED');
+  assert.equal((await ok(call('/v1/team/status'))).abilities.deleteProject, false);
   await deny(call('/v1/changes', removal), 403, 'TEAM_POLICY_DENIED');
   grants['work.project.delete'].OWNER = 'ALL';
   version++;
@@ -141,17 +170,34 @@ test('tenant catalog and guidance use the personal two-field transport with live
   const paid = await ok(call('/v1/team/status'));
   assert.equal(paid.creditBalance, 7);
   assert.equal(paid.readOnly, false);
+  assert.deepEqual(paid.abilities, {deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true});
+  assert.deepEqual((await ok(call('/v1/team/status', undefined, {user: 'admin'}))).abilities,
+    {deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false});
+  assert.deepEqual((await ok(call('/v1/team/status', undefined, {user: 'member'}))).abilities,
+    {deleteProject: false, restoreProject: false, purgeProject: false, manageProjectPlugins: false});
+  grants['work.project.create'].OWNER = 'NONE';
+  grants['work.sync.purge'].OWNER = 'NONE';
+  version++;
+  assert.deepEqual((await ok(call('/v1/team/status'))).abilities,
+    {deleteProject: true, restoreProject: false, purgeProject: false, manageProjectPlugins: true});
+  grants['work.project.create'].OWNER = 'ALL';
+  grants['work.sync.purge'].OWNER = 'ALL';
+  version++;
   active = false;
   assert.equal((await ok(call('/v1/team/status'))).readOnly, true);
   assert.equal((await ok(call('/v1/round'))).readOnly, true);
   assert.ok((await ok(call(read(namespace(catalog))))).events.length);
   await deny(call('/v1/changes', removal), 409, 'TEAM_SYNC_READ_ONLY');
+  await deny(call(check, removal), 409, 'TEAM_SYNC_READ_ONLY');
   await deny(call('/v1/trash/purge', purge, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
   await ok(call('/v1/trash/purge', purge));
+  assert.deepEqual((await ok(call(current('p')))).event, {...removal.mutation, revision: deletion.revision, attachments: []});
   mySeatAssigned = undefined;
   await deny(call(read(namespace(catalog))), 503, 'TEAM_SEAT_UNCONFIRMED');
   mySeatAssigned = false;
   await deny(call(read(namespace(catalog))), 403, 'TEAM_SEAT_REVOKED');
+  await deny(call(current('p')), 403, 'TEAM_SEAT_REVOKED');
+  await deny(call(check, removal), 403, 'TEAM_SEAT_REVOKED');
   const before = billingReads;
   member = false;
   await deny(call(read(namespace(catalog))), 403, 'TEAM_MEMBERSHIP_REVOKED');

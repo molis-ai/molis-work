@@ -13,6 +13,10 @@ pub(super) fn collection(namespace: &str) -> ApiResult<()> {
     require(matches!(namespace, CATALOG | GUIDANCE), DENIED.0, DENIED.1)
 }
 
+pub(super) fn catalog_key(namespace: &str, key: &str) -> ApiResult<()> {
+    require(namespace == CATALOG && project(key), DENIED.0, DENIED.1)
+}
+
 pub(super) fn validate_policy(update: &PolicyUpdate) -> ApiResult<()> {
     for namespace in &update.namespaces {
         collection(namespace)?;
@@ -135,8 +139,9 @@ fn write_capability(space: &str, input: &Value) -> ApiResult<Option<&'static str
         DENIED.1,
     )?;
     if namespace == CATALOG {
+        catalog_key(namespace, key)?;
         require(
-            project(key) && (value.is_null() || catalog_value(space, key, value)),
+            value.is_null() || catalog_value(space, key, value),
             DENIED.0,
             DENIED.1,
         )?;

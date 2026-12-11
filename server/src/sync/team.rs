@@ -122,13 +122,13 @@ impl Team {
         ))
     }
 
-    pub fn grant(&self, capability: &str) -> ApiResult<()> {
+    fn allows(&self, capability: &str) -> bool {
         // SELF never authorizes an operation over a shared tenant's objects.
-        require(
-            self.grants[capability][&self.role] == "ALL",
-            403,
-            "TEAM_POLICY_DENIED",
-        )
+        self.grants[capability][&self.role] == "ALL"
+    }
+
+    pub fn grant(&self, capability: &str) -> ApiResult<()> {
+        require(self.allows(capability), 403, "TEAM_POLICY_DENIED")
     }
 
     pub fn authorize(&self, method: Method, path: &str) -> ApiResult<()> {
@@ -164,6 +164,12 @@ impl Team {
     ) -> Value {
         json!({"teamId": self.id, "role": self.role, "active": self.entitlement.active,
             "seatAssigned": true, "syncEnabled": self.entitlement.sync_enabled, "readOnly": !writable || self.read_only(),
+            "abilities": {
+                "deleteProject": self.allows("work.project.delete"),
+                "restoreProject": self.allows("work.sync.restore") && self.allows("work.project.create"),
+                "purgeProject": self.allows("work.sync.purge") && self.allows("work.project.delete"),
+                "manageProjectPlugins": self.allows("work.plugin.manage"),
+            },
             "limitBytes": self.entitlement.limit, "usedBytes": quota["usedBytes"], "planCode": self.entitlement.plan,
             "creditBalance": credits, "authConsoleUrl": format!("{auth_url}/console"), "billingConsoleUrl": billing_url})
     }

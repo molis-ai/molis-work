@@ -10,7 +10,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { CONNECTORS_BASELINE } from "@molis-ai/molis-work-app-local-host";
-import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { createMolisWorkWebServer } from "../apps/desktop/launchers/web/server.js";
@@ -173,22 +173,15 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
         .run(typeSafe.id, at);
     } finally { connectors.close(); }
     const before = readFileSync(file);
-    const setup = { env: { TYPESAFE_API_KEY: "synthetic-env-credential" }, provider: {
-      async evaluate() { return { primitive: "choice" as const, choice: "yes", noul: null, score: null,
-        legend: null, probabilities: { yes: 1 }, confidence: 1, model: "fixture" }; },
-    } };
     assert.deepEqual(calls(), [], "fixture has not used Keychain");
-    const live = await withFunctionsServiceAsync(home, async (service) => {
+    const live = withFunctionsService(home, service => {
       const draft = service.createChoice({ name: "无需凭据浏览的函数", function_key: "lazy_keychain" });
-      service.update(draft.id, { instructions: "Choose yes", criteria: [{ key: "yes", description: "yes" }, { key: "no", description: "no" }] });
-      await service.preview(draft.id, "publish fixture");
-      return service.get(draft.id);
-    }, setup);
-    assert.deepEqual(calls(), [], "environment-authenticated preview must not use Keychain");
+      return service.update(draft.id, { instructions: "Choose yes", criteria: [{ key: "yes", description: "yes" }, { key: "no", description: "no" }] });
+    });
     assert.equal(withFunctionsService(home, service => service.summaries()).some(row => row.function_key === live.function_key), true);
     assert.deepEqual(calls(), [], "listing published rules must not use Keychain");
     assert.ok(withFunctionsService(home, service => service.list().length > 0));
-    assert.deepEqual(calls(), [], "construction and environment credentials never unlock the unrelated Keychain");
+    assert.deepEqual(calls(), [], "local rule metadata leaves the Keychain locked");
 
     const hostUrl = new URL("../apps/local-host/src/project-host.ts", import.meta.url).href;
     const script = `import { functionsActions } from '@molis-ai/molis-work-module-judgment-rules';
@@ -211,7 +204,7 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     // W2-10: the served Home and credential-refusal action share one execution Host.
     let providerCalls = 0;
     const actionHost = new MolisWorkLocalHost({ homeDirectory: home, functions: {
-      env: {}, provider: { async evaluate() { providerCalls++; throw new Error("must not reach provider"); } },
+      env: { TYPESAFE_API_KEY: "synthetic-env-credential" }, provider: { async evaluate() { providerCalls++; throw new Error("must not reach provider"); } },
     } });
     // This already-selected Home owns the fixture credentials; the same production business core must reach its actual Keychain refusal.
     const server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: actionHost, controlToken: "keychain-fixture-control-0123456789" });

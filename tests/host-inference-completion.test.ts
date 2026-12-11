@@ -51,10 +51,21 @@ test("an environment key configures a model only with its own endpoint and model
   assert.equal(hostCompleteText({ env: { MOLIS_WORK_TEXT_API_KEY: "fixture-key" }, resolveInference: fail }), undefined);
   assert.equal(hostCompleteText({ env: { MOLIS_WORK_TEXT_API_KEY: "fixture-key", MOLIS_WORK_TEXT_BASE_URL: "https://model.example/v1" }, resolveInference: fail }), undefined);
   assert.equal(hostCompleteText({ env: { MOLIS_WORK_TEXT_API_KEY: "fixture-key", MOLIS_WORK_TEXT_MODEL: "chosen-model" }, resolveInference: fail }), undefined);
-  const seen: Array<{ endpoint: string; model: string }> = [];
-  const minimax = hostCompleteText({ env: { MINIMAX_API_KEY: "fixture-key" }, resolveInference: resolver(async input => { seen.push({ endpoint: input.endpoint, model: input.model }); return "ok"; }) })!;
-  assert.equal(await minimax("prompt"), "ok");
-  assert.deepEqual(seen, [{ endpoint: "https://api.minimax.cn/anthropic/v1/messages", model: "MiniMax-M3" }]);
+  for (const profile of ["dev", "test", "release"]) {
+    const key = "fixture-key";
+    const environment = { MOLIS_WORK_RELEASE_PROFILE: profile, MINIMAX_API_KEY: key };
+    const complete = hostCompleteText({ env: environment, resolveInference: resolver(async input => {
+      assert.equal(await input.resolveCredential(input.credential_ref), key);
+      return "ok";
+    }) });
+    if (profile === "release") {
+      assert.equal(complete, undefined);
+      assert.equal(hostCompleteText({ env: { ...env(), MOLIS_WORK_RELEASE_PROFILE: profile }, resolveInference: fail }), undefined);
+    } else {
+      assert.ok(complete);
+      assert.equal(await complete("prompt"), "ok");
+    }
+  }
 });
 
 test("legacy environment models do not imply vision or initialize inference for original images", async () => {

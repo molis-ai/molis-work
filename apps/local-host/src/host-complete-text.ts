@@ -3,11 +3,12 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
-import { DEFAULT_PROMPT_CACHE_MODE, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, TEXT_MODEL_API_FORMATS, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MINIMAX_ANTHROPIC_BASE_URL } from "./model-provider-templates.js";
+import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
+import { modelProviderTemplate } from "./model-provider-templates.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
@@ -118,47 +119,41 @@ export function hostTextGeneration(options: HostTextOptions = {}): HostTextGener
 
 function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | undefined {
   const home = options.homeDirectory ?? resolveConfiguredHome();
-  if (options.env === undefined) {
-    const opened = openConfiguredModels(home);
-    if (opened) try {
-      const selected = selectConfiguredTextModel(home, opened.store, options.selection);
-      if (selected) {
-        const selection = { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
-        return async (prompt, request) => {
-          validatePrompt(prompt); request?.signal?.throwIfAborted();
-          const catalog = callCatalog(home);
-          try {
-            const current = () => catalog.read(store => configuredTextModelSnapshot(home, store, selection));
-            const before = current();
-            if (!before) throw unavailable();
-            assertVisionInput(request, before.model.vision);
-            const sent = withUnmarkedImagesNote(request, before.model.vision);
-            const config = { ...before.provider, model_id: before.model.model_id,
-              ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }) };
-            // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
-            const keyless = before.provider.auth_mode === "none";
-            const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
-            if (!keyless && !apiKey) throw unavailable();
-            const bound = textModelBinding(home, before);
-            const changed = () => textModelBinding(home, current()) !== bound;
-            return await guardedGeneration(() => completeTextRequest(config, keyless ? "" : before.provider.credential_ref, () => {
-              if (changed()) throw unavailable();
-              return apiKey;
-            }, prompt, home, sent, options.resolveInference, changed), changed);
-          } finally { catalog.close(); }
-        };
-      }
-      // A disabled/invalid saved provider must not silently activate an environment credential.
-      if (options.selection || opened.store.list().length) return undefined;
-    } finally { opened.storage.close(); }
-    if (options.selection) return undefined;
-  }
+  const opened = openConfiguredModels(home);
+  if (opened) try {
+    const selected = selectConfiguredTextModel(home, opened.store, options.selection);
+    if (selected) {
+      const selection = { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
+      return async (prompt, request) => {
+        validatePrompt(prompt); request?.signal?.throwIfAborted();
+        const catalog = callCatalog(home);
+        try {
+          const current = () => catalog.read(store => configuredTextModelSnapshot(home, store, selection));
+          const before = current();
+          if (!before) throw unavailable();
+          assertVisionInput(request, before.model.vision);
+          const sent = withUnmarkedImagesNote(request, before.model.vision);
+          const config = { ...before.provider, model_id: before.model.model_id,
+            ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }) };
+          // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
+          const keyless = before.provider.auth_mode === "none";
+          const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
+          if (!keyless && !apiKey) throw unavailable();
+          const bound = textModelBinding(home, before);
+          const changed = () => textModelBinding(home, current()) !== bound;
+          return await guardedGeneration(() => completeTextRequest(config, keyless ? "" : before.provider.credential_ref, () => {
+            if (changed()) throw unavailable();
+            return apiKey;
+          }, prompt, home, sent, options.resolveInference, changed), changed);
+        } finally { catalog.close(); }
+      };
+    }
+    // A disabled/invalid saved provider must not silently activate an environment credential.
+    if (opened.store.list().length) return undefined;
+  } finally { opened.storage.close(); }
+  if (options.selection) return undefined;
   const env = options.env ?? process.env;
-  const environmentState = (read: CatalogRead = use => readCatalog(home, use)) => {
-    if (options.env === undefined && read(store => store?.list().length)) return undefined;
-    return environmentModel(env);
-  };
-  const initial = environmentState();
+  const initial = environmentModel(env);
   if (!initial) return undefined;
   const { config } = initial;
   return async (prompt, request) => {
@@ -167,7 +162,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
     assertVisionInput(request, false);
     const catalog = callCatalog(home);
     try {
-      const now = () => environmentState(catalog.read);
+      const now = () => catalog.read(store => store?.list().length) ? undefined : environmentModel(env);
       const before = now();
       if (!before || JSON.stringify(before.config) !== JSON.stringify(config)) throw unavailable();
       const changed = () => JSON.stringify(now()) !== JSON.stringify(before);
@@ -245,12 +240,19 @@ const ENVIRONMENT_CREDENTIAL = "environment:text-model";
  * `MOLIS_WORK_TEXT_API_KEY` names no provider, so it configures nothing without its own base URL and model.
  */
 function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; key: string } | undefined {
-  const generic = env.MOLIS_WORK_TEXT_API_KEY?.trim(); const key = generic || env.MINIMAX_API_KEY?.trim();
-  const base_url = env.MOLIS_WORK_TEXT_BASE_URL?.trim() || (generic ? "" : MINIMAX_ANTHROPIC_BASE_URL);
-  const model_id = env.MOLIS_WORK_TEXT_MODEL?.trim() || (generic ? "" : "MiniMax-M3");
-  if (!key || !base_url || !model_id) return undefined;
-  const api_format = (env.MOLIS_WORK_TEXT_API_FORMAT?.trim() || "anthropic-messages") as ModelApiFormat;
-  if (!["anthropic-messages", "openai-chat-completions"].includes(api_format)) throw new Error("模型接口格式无效");
+  // R8 (R7, H): the packaged profile controls access to the development/test provider environment.
+  if (!allowsEnvironmentModelCredentials(env)) return undefined;
+  const generic = env.MOLIS_WORK_TEXT_API_KEY?.trim();
+  const key = generic || env.MINIMAX_API_KEY?.trim();
+  if (!key) return undefined;
+  // R8 (provider catalog): the named MiniMax key uses the same preset as the settings form.
+  const preset = generic ? null : modelProviderTemplate("minimax");
+  const base_url = env.MOLIS_WORK_TEXT_BASE_URL?.trim() || preset?.base_url;
+  const model_id = env.MOLIS_WORK_TEXT_MODEL?.trim() || preset?.model_ids[0];
+  if (!base_url || !model_id) return undefined;
+  // R8 (development preset): generic text connections default to the Anthropic messages protocol.
+  const api_format = (env.MOLIS_WORK_TEXT_API_FORMAT?.trim() || preset?.api_format || "anthropic-messages") as ModelApiFormat;
+  if (!TEXT_MODEL_API_FORMATS.includes(api_format)) throw new Error("模型接口格式无效");
   return { config: { base_url: validateTextModelUrl(base_url), api_format, model_id }, key };
 }
 

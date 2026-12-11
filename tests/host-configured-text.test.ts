@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { functionsConnectionStatus, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
+import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { UNMARKED_IMAGES_NOTE } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { hostCompleteText, type HostCompleteText, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
@@ -269,6 +271,45 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
     assert.equal(f.requests.length, 1);
     assert.equal((await typedActionClient(host.actionClient(ref)).invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages.length, 2);
   } finally { await close(web); }
+}));
+
+test("a saved model takes precedence over a MiniMax environment credential, including at dispatch", async () => fixture(async f => {
+  const env = { MOLIS_WORK_RELEASE_PROFILE: "test", MINIMAX_API_KEY: "fixture-env-key" };
+  const options = { homeDirectory: f.home, env };
+  const pending = hostCompleteText(options);
+  assert.ok(pending);
+  configure(f);
+  await assert.rejects(pending("request"), { code: "actions.connection_required" });
+  assert.equal(f.requests.length, 0);
+  const chosen = hostCompleteText(options);
+  assert.ok(chosen);
+  await chosen("request");
+  assert.equal(f.requests[0]?.headers.authorization, "Bearer configured-fixture-key");
+  f.catalog.models.upsert({ ...f.catalog.models.get("configured")!, enabled: false });
+  assert.equal(hostCompleteText(options), undefined);
+}));
+
+test("TypeSafe dispatch uses the saved model endpoint and its credential together", async t => fixture(async f => {
+  configure(f);
+  const provider = f.catalog.models.upsert({ ...f.catalog.models.get("configured")!, api_format: "typesafe" });
+  const keys: Array<string | null> = [];
+  const inference = await resolvePrologueInference(f.home);
+  t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
+    assert.equal(input.endpoint, provider.base_url);
+    keys.push(await input.resolveCredential(input.credential_ref));
+    return { answers: { route: { choice: "yes" } } };
+  });
+  const options = { env: { MOLIS_WORK_RELEASE_PROFILE: "test", TYPESAFE_API_KEY: "fixture-env-key" } };
+  await withFunctionsServiceAsync(f.home, async service => {
+    const rule = service.createChoice({ name: "Route", function_key: "route" });
+    service.update(rule.id, { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] });
+    assert.deepEqual(functionsConnectionStatus(f.home, options), { has_credential: true, source: "ui" });
+    await service.preview(rule.id, "input");
+    f.catalog.models.upsert({ ...provider, enabled: false });
+    assert.deepEqual(functionsConnectionStatus(f.home, options), { has_credential: false, source: "none" });
+    await assert.rejects(service.preview(rule.id, "input"), { code: "functions.provider_not_configured" });
+    assert.deepEqual(keys, ["configured-fixture-key"]);
+  }, options);
 }));
 
 test("discovery never decrypts; an explicit selection stays invalid rather than changing account", async t => fixture(async f => {

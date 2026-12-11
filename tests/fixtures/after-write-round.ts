@@ -20,8 +20,8 @@ const until = async <T>(read: () => T | Promise<T>, what: string, limit = 400): 
   throw new Error(`not reached: ${what}`);
 };
 
-/** A checker as the person saves it, with the defaults the store keeps. */
-export const kept = (checker: AgentWriteChecker): Required<AgentWriteChecker> => ({ cwd: ".", timeout_ms: 30_000, ...checker });
+/** A checker as the person saves it, with the working directory the store keeps. */
+export const kept = (checker: AgentWriteChecker) => ({ cwd: ".", ...checker });
 
 export async function afterWriteRound(t: TestContext, setup: { readonly checkers?: readonly AgentWriteChecker[]; readonly turns: readonly Turn[];
   /** The round's own check before anything leaves for it (its plugin instance, its Character), as the Host gives it to `start`; absent, nothing is checked. */

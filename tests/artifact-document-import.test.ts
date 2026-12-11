@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisC
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { documentImportConnections, importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
-import { blankPng, epub, odt, pptx, rtf, xlsx } from "./fixtures/office-files.js";
+import { blankPng, epub, odt, pptx, rtf, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
@@ -582,11 +582,7 @@ test("PMAT-14 a PDF or Word file keeps its original, and the text read out of it
   assert.match(pdfContext.content, /beta pass code is MW-0042/u, "a reader gets the text");
   assert.doesNotMatch(pdfContext.content, /data_base64|JVBERi0/u, "never the original's bytes");
 
-  const { zipSync } = createRequire(new URL("../apps/local-host/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>): Uint8Array };
-  const docx = zipSync({
-    "[Content_Types].xml": Buffer.from('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>'),
-    "word/document.xml": Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>保留事实：试点在三月开始</w:t></w:r></w:p></w:body></w:document>'),
-  });
+  const docx = wordDocument("保留事实：试点在三月开始");
   const fromWord = await saved(original("方案.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx));
   assert.match((fromWord.record.payload as { content: string }).content, /保留事实：试点在三月开始/u);
   assert.match(artifactAnalysisContext(fromWord.record).content, /试点在三月开始/u);
@@ -833,4 +829,21 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     await rm(home, { recursive: true, force: true });
     await rm(otherHome, { recursive: true, force: true });
   }
+});
+
+test("HTML imports publish a complete document after the former parsing deadline", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-html-worker-"));
+  const database = join(directory, "project.db");
+  seedBoard(database);
+  const store = new LocalProjectDatabase(database), library = openProjectVersionStores(store);
+  t.after(async () => { store.close(); await rm(directory, { recursive: true, force: true }); });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = once(process, "worker");
+  const pending = importLocalArtifactDocument({ source: "file", filename: "long.html", content: "<title>Read me</title><article>Last paragraph</article>" },
+    { projectId: DEMO_PROJECT_ID, actorId: LOCAL_PERSON_ACTOR_ID, ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: "/projects/current", artifacts: library.artifacts });
+  await started;
+  t.mock.timers.tick(60_000);
+  const imported = await pending;
+  const record = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, imported)!;
+  assert.match((record.payload as ImportedArtifactDocument).content, /Last paragraph/);
 });

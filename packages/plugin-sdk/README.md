@@ -11,6 +11,7 @@
   - `parsePluginManifest`（[src/manifest.ts](src/manifest.ts)）与 `parsePluginPackageManifest`（[src/package-manifest.ts](src/package-manifest.ts)）对退役字段（`version`、`consumes`、`signature`、`capabilities.consumes`）及安全块（`databases`、`owner_files`、`permissions`、`local_access`）中的未知键 fail-closed 拒绝，防止退役声明误用或拼写错误静默扩权。
   - 演进块（`agent`、`sync`、`refresh`、动作扩展属性等）运行期宽容忽略未知键；开发与打包阶段由 `manifestAdvisories(authoredManifest, files?)`（[src/manifest-advisories.ts](src/manifest-advisories.ts)）输出非阻断提示（文件位置、字段路径、刷新声明建议与多语言缺失键 `locale_notes`），CLI 打包入口为 `molis-work plugin pack`（见 [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)）。
 - **核心 Manifest 扩展块（含 A3 标准块）**：
+  - `limits.public_feed_pull` 为公开订阅源拉取声明默认预算。可选字段为 `max_items`（最多保存的材料数）、`max_bytes`（最多保存的正文总字节数）和 `deadline_ms`（毫秒），均须为正的安全整数。单次请求可逐项覆盖，双方都省略时沿用服务默认行为。搜索层的上限和传输层的读取保护始终生效。
   - `databases.partition`：声明独立 WAL 分区库（落盘 `<partition>/libraries/<plugin_uuid>.db`），业务事务使用 `database.transaction(caller.beforeEffect, tx => ...)`（回调必须同步）。
   - `overview_projection`：声明首页总览行投影（`overviewRows(tx)`、`overviewEventWindowEnd`），零唤醒直读，不写 `databases.home` 或 `databases.project`。
   - `file_handlers`：声明插件支持打开/处理的文件类型与对应动作入口（A3）。

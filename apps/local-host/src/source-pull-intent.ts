@@ -10,7 +10,7 @@ import type { IntelligenceCollectRequest } from "./search-intelligence-client.js
 // The platform owns the plan used by both the pure fingerprint query and the actual pull.
 // The budget is the caller's (R2): the request's own value, else the plugin's Manifest default, else none of the platform's.
 
-/** The search layer's request needs a number for every budget; the largest one sets no limit of ours, and only its own ceilings stay. */
+/** R8: the external search protocol requires a safe integer for every budget, even when the caller leaves one open. */
 const NO_LIMIT = Number.MAX_SAFE_INTEGER;
 
 type PublicFeedRequest = Extract<SourcePullRequest, { kind: "public_feed" }>;
@@ -18,6 +18,7 @@ type PublicFeedRequest = Extract<SourcePullRequest, { kind: "public_feed" }>;
 /** `defaults` is the plugin's Manifest `limits.public_feed_pull`, whoever made the plugin. */
 export function buildSourcePullIntent(request: PublicFeedRequest, defaults: PublicFeedPullLimits = {}, driver: PublicFeedDriver = builtinPublicFeedDriver()): IntelligenceCollectRequest {
   const limit = (field: keyof PublicFeedPullLimits): number => request[field] ?? defaults[field] ?? NO_LIMIT;
+  // R8: exact RSS ingest uses a single provider call and no extraction or model calls. The route runs serially.
   const budget = {
     maxProviderCalls: 1,
     maxFetchExtractCalls: 0,

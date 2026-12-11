@@ -62,6 +62,7 @@ export async function seedPrivateAssets(home, project, root, m) {
     settings.set(actor, owner, imagesManifest.person_settings, IMAGES_CONNECTIONS_SETTING, {label:m.person_settings});
     assert.equal(settings.get(actor, owner.install_id, imagesManifest.person_settings, IMAGES_CONNECTIONS_SETTING).value.label, m.person_settings);
   } finally { settings.close(); }
+  mkdirSync(testShelfRoot(home), {recursive:true,mode:0o700});
   const shelf = personalShelf(home);
   const item = await shelf.admitFile({filename:'private.txt', bytes:Buffer.from(m.shelf)});
   assert.equal(shelf.readFile(item.item_id).bytes.toString(), m.shelf);

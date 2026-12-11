@@ -10,6 +10,7 @@ import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/a
 import { teamPageDraft } from '../local-host/dist/team-page-drafts.js';
 import { projectPluginRevision } from '@molis-ai/molis-work-test-kit/local-host-http';
 import { openPagesStore } from '../../tests/fixtures/plugin-sync-stores.ts';
+import { prepareSyncTestHome } from '../../tests/fixtures/runtime-personal-sync.ts';
 import { PAGES_PLUGIN_ID } from '@molis-ai/molis-work-plugin-pages';
 import { verifyCollaboration } from './fixtures/team-collaboration.mjs';
 import { teamAccounts } from './fixtures/team-accounts.mjs';
@@ -49,6 +50,7 @@ for(const withdrawal of ['membership','seat']) test('two signed-in Homes synchro
   await a.enterTeam();
   const release = bindPersonalSpaceAuthority(a.personalHome, personal.spaceId, () => {});
   try {
+    prepareSyncTestHome(a.personalHome);
     await seedPrivateAssets(a.personalHome, source, root, markers);
   } finally { release(); }
   const b = await f.login('bob');

@@ -192,12 +192,14 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
   await child.evaluate(`document.querySelector('${search}').value='Selected';document.querySelector('${search}').dispatchEvent(new Event('input',{bubbles:true}))`);
   await child.waitFor("document.querySelector('[data-shelf-bar-hint]').textContent.includes('请重新点击')");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='shelf_find_files').length"), 0, "scripted input cannot start a native search without activation");
+  const query = "Selected  file search phrase ".repeat(10) + "tail";
   const find = async () => {
     await child.click(search);
-    await child.evaluate(`document.querySelector('${search}').value='Selected';document.querySelector('${search}').dispatchEvent(new Event('input',{bubbles:true}))`);
+    await child.evaluate(`document.querySelector('${search}').value=${JSON.stringify(query)};document.querySelector('${search}').dispatchEvent(new Event('input',{bubbles:true}))`);
     await browser.waitFor("document.querySelector('[data-native-file-choice]')");
   };
   await find();
+  assert.equal(await browser.evaluate("nativeCalls.find(call=>call.name==='shelf_find_files').input.query"), query);
   assert.equal(await child.evaluate("document.body.textContent.includes('/private/source')"), false, "search paths never enter the child");
   await browser.evaluate("document.querySelector('[data-native-file-browse]').click()");
   assert.equal(await browser.evaluate("nativeCalls.filter(call=>call.name==='platform_choose_file').length"), 0, "BLIND-07: a synthetic click does not open the system file chooser");

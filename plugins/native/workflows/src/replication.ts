@@ -63,7 +63,7 @@ export function workflowsCollection(partition: string): PluginSyncCollectionDefi
       const envelope = recordOf(value, ["format", "spaceId", "project", "record"]);
       const project = recordOf(envelope.project, ["id", "title"]);
       if (envelope.format !== 1 || envelope.spaceId !== context.spaceId || project.id !== projectId ||
-        typeof project.title !== "string" || exceedsCharacters(project.title, 120)) invalid();
+        typeof project.title !== "string" || !project.title.trim()) invalid();
       const columns = kind === "workflow" ? workflowColumns : instanceColumns;
       const record = recordOf(envelope.record, [...columns]);
       if (record[identity] !== id) invalid();

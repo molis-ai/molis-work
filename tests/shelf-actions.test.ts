@@ -41,6 +41,18 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const agent = bindActionClient(client, () => ({ ...user, actor_id: "agent:writer", audience: "agent" }));
     const initial = await agent.invoke(a.readText, { item_id: item.item_id });
     assert.deepEqual(initial.text, "会议纪要：周三前定稿");
+    const whole = "项目材料\r\n" + "许多原文".repeat(5_200) + "\n最后一段";
+    const { item: longer } = await bound.invoke(a.admit, { text: whole });
+    const firstPage = await agent.invoke(a.subject, { subject_id: longer.item_id, page_size: 20_000 });
+    assert.ok(firstPage.next_cursor && firstPage.truncated);
+    const lastPage = await agent.invoke(a.subject, { subject_id: longer.item_id, cursor: firstPage.next_cursor });
+    assert.equal(firstPage.content + lastPage.content, whole);
+    assert.equal(lastPage.truncated, false);
+    assert.equal(lastPage.next_cursor, null);
+    const oversized = "a".repeat(2_000_001);
+    const shelfLimit = { code: "shelf.too_large", details: { max_characters: 2_000_000 } };
+    await assert.rejects(bound.invoke(a.admit, { text: oversized }), shelfLimit);
+    await assert.rejects(bound.invoke(a.clip, { text: oversized }), shelfLimit);
     const edited = (await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周五前定稿", expected_content_hash: initial.content_hash })).item;
     // P1-06: single-user local text edit succeeds with stale or omitted expected_content_hash (LWW).
     const laterEdit = (await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周六前定稿", expected_content_hash: initial.content_hash })).item;

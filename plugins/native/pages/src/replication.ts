@@ -55,7 +55,7 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
       }
       if(typeof value!=='object'||Array.isArray(value)||!value||Object.keys(value).sort().join(',')!=='project,record')throw syncError('invalid','文档同步格式不合法');
       const envelope=value as {project?:{id:string;title:string};record?:{id:string;folder_id?:string}};
-      if(envelope.project?.id!==projectId||typeof envelope.project.title!=='string'||envelope.project.title.length>120||envelope.record?.id!==id)throw syncError('invalid','文档同步记录与项目或资产标识不一致');
+      if(envelope.project?.id!==projectId||typeof envelope.project.title!=='string'||!envelope.project.title.trim()||envelope.record?.id!==id)throw syncError('invalid','文档同步记录与项目或资产标识不一致');
       const folders=kind==='folder'?[envelope.record]:dependencyFolder(db,envelope.record.folder_id);
       const parsed=parsePayload({folders,documents:kind==='document'?[envelope.record]:[]},projectId);
       if(kind==='folder'){

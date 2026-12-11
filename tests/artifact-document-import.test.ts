@@ -9,7 +9,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost, withConnectorConnections, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, homeIntegrationRegistry, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisContext, artifactOriginalPath, artifactVersionPath, DOCUMENT_ARTIFACT_TYPE, DOCUMENT_IMPORT_MAX_BYTES, importArtifactDocument, type ArtifactDocumentImportPorts, type ArtifactImportResult, type ImportedArtifactDocument } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisContext, artifactOriginalPath, artifactVersionPath, DOCUMENT_ARTIFACT_TYPE, importArtifactDocument, type ArtifactDocumentImportPorts, type ArtifactImportResult, type ImportedArtifactDocument } from "@molis-ai/molis-work-module-artifacts";
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { documentImportConnections, importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
@@ -272,8 +272,6 @@ test("invalid, empty, oversized and unauthorized imports leave Artifact records 
     { body: { source: "file", filename: "report.pdf", original_file: { filename: "report.pdf", mime: "application/pdf", data_base64: "not base64!" } }, status: 413, code: "artifacts.document.original_invalid" },
     { body: { source: "file", filename: "../report.md", content: "body" }, status: 400, code: "artifacts.document.filename_invalid" },
     { body: { source: "file", filename: "body.md", content: 42 }, status: 400, code: "artifacts.document.content_invalid" },
-    // This passes a character-count limit but exceeds the actual UTF-8 byte limit.
-    { body: { source: "file", filename: "large.md", content: "文".repeat(Math.floor(DOCUMENT_IMPORT_MAX_BYTES / 3) + 1) }, status: 413, code: "artifacts.document.too_large" },
   ];
   for (const example of cases) {
     const response = await post(example.body);
@@ -286,6 +284,11 @@ test("invalid, empty, oversized and unauthorized imports leave Artifact records 
     assert.equal(response.status, 400);
     assert.equal((await response.json() as { code: string }).code, "artifacts.document.request_invalid");
   }
+  const beyondBuffer = await post({ source: "file", filename: "large.md", content: "x".repeat(13 * 1024 * 1024) });
+  assert.equal(beyondBuffer.status, 413);
+  const refusal = await beyondBuffer.json() as { code: string; error: string };
+  assert.equal(refusal.code, "artifacts.document.too_large");
+  assert.match(refusal.error, /缓冲/);
   const file = { source: "file", filename: "valid.txt", content: "可以重试并导入" };
   const validBody = JSON.stringify(file);
   for (const missing of ["origin", "x-molis-work-control-token"] as const) {
@@ -662,6 +665,26 @@ test("ONB-LIM-01 an original over 6 MB is kept in the 成果库's store by diges
   // A name with a path in it is refused before anything is read.
   const named = await fetch(origin + "/api/artifacts/import/original", { method: "POST", headers: { ...headers(), "content-type": "application/octet-stream", "x-molis-work-filename": encodeURIComponent("../x.bin") }, body: Buffer.from("x") });
   assert.equal(named.status, 400);
+});
+
+test("Decision 91: imported text goes to the version whole, inline and through the raw upload route", async t => {
+  const { library, post, origin, headers } = await fixture(t);
+  const line = "\r\n  一行正文，含缩进。";
+  const inline = "开头" + line.repeat(110_000) + "\n\n末尾 🟢";
+  assert.ok(Buffer.byteLength(inline) > 2 * 1024 * 1024);
+  const raw = inline.repeat(3);
+  assert.ok(Buffer.byteLength(raw) > 6 * 1024 * 1024);
+  const input = { source: "file", filename: "inline.md", content: inline };
+  const attached = { ...input, filename: "attached.md", original_file: { filename: "attached.md", mime: "text/markdown", data_base64: Buffer.from(inline).toString("base64") } };
+  for (const [upload, expected] of [[() => post(input), inline], [() => post(attached), inline],
+    [() => fetch(`${origin}/api/artifacts/import/original`, { method: "POST", headers: { ...headers(), "content-type": "text/plain", "x-molis-work-filename": "raw.txt" }, body: raw }), raw]] as const) {
+    const response = await upload();
+    assert.equal(response.status, 201, await response.clone().text());
+    const imported = await response.json() as ArtifactImportResult;
+    const record = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, imported)!;
+    assert.ok((record.payload as { content: string }).content === expected, "saved content includes the exact line endings and final paragraph");
+    assert.deepEqual(imported.warnings, []);
+  }
 });
 
 test("ONB-LIM-01 a deleted offered original or a directory is refused with no saved Artifact", async t => {

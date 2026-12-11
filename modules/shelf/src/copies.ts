@@ -3,7 +3,7 @@ import type { ShelfItemRecord, ShelfMaterialPorts } from "./contract.js";
 import { publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess } from "./catalog.js";
 import { removeShelfTree, safeInside, safeShelfChild, within } from "./copy-tree.js";
 import { readShelfCopy, shelfErrors } from "./errors.js";
-import { MAX_EDIT_BYTES, diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
+import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
 import { assertNotBusy } from "./job-registry.js";
 
 /** What happens to a copy already on the shelf: read it, hide it, register its original, edit it, delete it. */
@@ -86,7 +86,6 @@ export class ShelfCopies {
       if (!isEditableShelfItem(item)) throw shelfErrors.not_text("这份材料不能编辑");
       if (text.includes("\0")) throw shelfErrors.not_text("这份材料不能编辑");
       const bytes = Buffer.from(text, "utf8");
-      if (bytes.byteLength > MAX_EDIT_BYTES) throw shelfErrors.too_large("文件超过 512 KB");
       if (!item.relative_path) throw shelfErrors.missing_output("这次没有生成文件");
       // Single-user local edit applies directly (LWW; previous immutable bytes remain on disk under `versions/<hash>`).
       // Storage/sync multi-device concurrency (`S-139` / `C-12`) stays guarded by atomic `compareAndSet` in `saveCatalog`.

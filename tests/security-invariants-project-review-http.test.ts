@@ -109,10 +109,12 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
     return body as ProjectApprovalRulePage;
   };
   await assert.rejects(env.web.get(settings()), { code: "actions.forbidden" });
-  const edit = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Review project writes" };
+  const ruleReason = "Review project writes\r\n  With evidence.\n\n".repeat(70) + "Last condition.";
+  const edit = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: ruleReason };
   // An `actor_id` in the body is dropped before the action reads it (batch 113 W1-b): the entry stamps who acted.
   const revisedRules = await env.web.post<ProjectApprovalRulePage>(settings(), { ...edit, actor_id: "forged-rule-author" });
   assert.equal(revisedRules.rules[0]?.created_by, LOCAL_PERSON_ACTOR_ID);
+  assert.equal((await readRules()).rules[0]?.reason, ruleReason);
   // SUP-07 / D6: repeated local rule saves succeed LWW without CAS conflict, and projects remain isolated.
   const repeatedRules = await env.web.post<ProjectApprovalRulePage>(settings(), edit);
   assert.equal(repeatedRules.project_default_requires_person, true);

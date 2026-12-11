@@ -2,13 +2,15 @@ import type { ShelfClipboardRecord, ShelfExecutionControl, ShelfItemRecord } fro
 import type { ShelfAdmissions } from "./admissions.js";
 import { now, type ShelfCatalogAccess } from "./catalog.js";
 import { newId } from "./ids.js";
-import { clipFingerprint, isConcealedClipboard, isHttpUrl } from "./clipboard.js";
+import { assertShelfTextBuffer, clipFingerprint, isConcealedClipboard, isHttpUrl } from "./clipboard.js";
 import { shelfErrors } from "./errors.js";
 
 export const CLIPBOARD_LIMIT = 10;
 
 function isFileUrl(text: string): boolean {
-  return /^file:/iu.test(text);
+  if (!/^file:\/\/\S+$/iu.test(text)) return false;
+  try { return new URL(text).protocol === "file:"; }
+  catch { return false; }
 }
 
 /** The clipboard history kept in the catalog, and the step that turns one entry into a material. */
@@ -25,7 +27,6 @@ export class ShelfClipboard {
       });
       return null;
     }
-    // The copied text is kept whole; `shelf.clipboard.add` refuses, never cuts, text over its 2,000,000-character input limit.
     const text = body.trim();
     if (!text || isFileUrl(text)) {
       await this.access.update((catalog) => {
@@ -33,6 +34,7 @@ export class ShelfClipboard {
       });
       return null;
     }
+    assertShelfTextBuffer(text);
     const kind = isHttpUrl(text) ? "url" : "text";
     const fingerprint = clipFingerprint(kind, text);
     let recorded: ShelfClipboardRecord | null = null;

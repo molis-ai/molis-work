@@ -140,11 +140,12 @@ export interface AgentImageMaterial {
  * hands it to Prologue as `config.context.maxUntrustedChars`, the most one untrusted context item carries (user decision 2026-12-03).
  */
 export const AGENT_TEXT_MATERIAL_CHARS = 20_000;
+export const AGENT_INLINE_MATERIAL_TITLE_CHARS = 2_000;
 
 /** Metadata and verbatim body share one data resource, never a role/system prompt. */
 export function agentTextMaterialContent(material: AgentTextMaterial): string {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
-  if (!material || typeof material.title !== "string" || (!material.read_by_range && material.title.length > 2000) || !okStr(material.material_id, 240) || typeof material.text !== "string") {
+  if (!material || typeof material.title !== "string" || (!material.read_by_range && material.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS) || !okStr(material.material_id, 240) || typeof material.text !== "string") {
     throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
   const sourced = "source_artifact_id" in material || "source_version" in material;

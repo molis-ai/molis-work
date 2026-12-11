@@ -3407,7 +3407,6 @@
     "workbench.import.imported-title-organizing-now": "已导入「{title}」，正在整理。",
     "workbench.import.importing-count-name": "正在导入 {at} / {count}：{name}",
     "workbench.import.kind-content-can-t-be-dropped-here": "不支持拖入这种内容",
-    "workbench.import.over-6-mb": "超过 6 MB",
     "workbench.import.reading-saving": "正在读取并保存…",
     "workbench.import.unchanged": "没有变化",
     "workbench.import.warning-empty-document": "这个文件里没有读出文字，只保存了原件。AI 助理只能看到它的文件名。",

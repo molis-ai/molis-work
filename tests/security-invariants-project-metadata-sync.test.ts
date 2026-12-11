@@ -189,15 +189,16 @@ test('PCSYNC-MCP-RECONNECT-02 readonly inspection cannot release another connect
 
 test('PCSYNC-20 actual Host passive creation and fresh catalog journal round-trip rename without source paths or automatic activation',async t=>{
   const f=homes(t),a=f.make('a'),b=f.make('b');
+  const title='目标项目  名称\r\n'.repeat(500)+'最后一行';
   const project=await withMolisWorkProjectCatalog({homeDirectory:a},async c=>{const p=await c.createProject({display_name:'源项目',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});return p;});
   const registration=(home:string)=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);
   const ar=registration(a),br=registration(b);await ar.refresh();await br.refresh();
   const mutation=ar.withReplica(r=>r.next())!;assert.equal(mutation.key,project.project_id);const event={...mutation,revision:1};
   await br.prepare(event);br.withReplica(r=>r.receive(event));ar.withReplica(r=>r.acknowledge(mutation.key,mutation.operationId,1));
   assert.deepEqual(br.withReplica(r=>r.counts()),{pending:0,conflicts:0});
-  await withMolisWorkProjectCatalog({homeDirectory:b},c=>{const p=c.getProject(project.project_id);assert.notEqual(p.database_path,project.database_path);assert.ok(p.database_path.startsWith(realpathSync(b)));assert.equal(p.display_name,'源项目');assert.ok(c.projectPluginRequirements(p.project_id).some(p=>p.plugin_id==='feed'&&p.installed&&!p.active));c.renameProject(p.project_id,'目标改名','alice','源项目');});
+  await withMolisWorkProjectCatalog({homeDirectory:b},c=>{const p=c.getProject(project.project_id);assert.notEqual(p.database_path,project.database_path);assert.ok(p.database_path.startsWith(realpathSync(b)));assert.equal(p.display_name,'源项目');assert.ok(c.projectPluginRequirements(p.project_id).some(p=>p.plugin_id==='feed'&&p.installed&&!p.active));c.renameProject(p.project_id,title,'alice','源项目');});
   const rename=br.withReplica(r=>r.next())!;await ar.prepare({...rename,revision:2});ar.withReplica(r=>r.receive({...rename,revision:2}));
-  await withMolisWorkProjectCatalog({homeDirectory:a},c=>assert.equal(c.getProject(project.project_id).display_name,'目标改名'));
+  await withMolisWorkProjectCatalog({homeDirectory:a},c=>assert.equal(c.getProject(project.project_id).display_name,title));
   assert.equal(ar.withReplica(r=>r.counts()).pending,0);
 });
 

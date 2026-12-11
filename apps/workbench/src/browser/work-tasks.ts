@@ -197,7 +197,7 @@ export interface WorkTasks {
   /** The tasks that have not ended and are done for no event of the line: 不属于事件 at the end of 在办, counted in none of the three. */
   unplaced(): string;
   /** What the tasks done for one event ask the person, drawn (WLN-10): the ones that wait first, each answered on its own. */
-  decisions(subject: ActionSubject): string;
+  decisions(subject: ActionSubject): { html: string; hasChanges: boolean };
   /** The tasks done for one event, as the objects requirements may hang on: each with the provider that reported it. */
   subjects(subject: ActionSubject): { provider_id: string; subject: ActionSubject }[];
   /** The tasks that wait on the person and are done for an event on the line, one per task and the decision it asks first (WLN-06). */
@@ -213,6 +213,9 @@ export interface WorkTasks {
   /** Put the float away (the conversation closed, another tab of the column was chosen); says whether it was open. */
   close(): boolean;
 }
+
+const decisionHasChanges = (decision: BackgroundTaskRow["decisions"][number]) =>
+  decision.changes.length > 0 || ("review_html" in decision && Boolean(decision.review_html));
 
 export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks {
   const { keyOf, press, hue, again, request } = line, events = { values: () => [...line.events()], get: (id: string) => [...line.events()].find(one => one.id === id) };
@@ -413,7 +416,10 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     },
     rows: subject => tree(serving(subject)),
     unplaced: () => tree(tasks.filter(task => !ended(task) && !servedBy(task))),
-    decisions: subject => decisionsOf(ordered(serving(subject)), task => keyOf(task.subject) !== keyOf(subject)),
+    decisions: subject => {
+      const list = ordered(serving(subject));
+      return { html: decisionsOf(list, task => keyOf(task.subject) !== keyOf(subject)), hasChanges: list.some(task => task.decisions.some(decisionHasChanges)) };
+    },
     waiting: () => tasks.filter(asks).flatMap(task => {
       const event = servedBy(task);
       return event ? [{ key: `${keyOf(task.subject)}|${task.decisions[0]?.id ?? ""}`, provider: task.source.provider_id, title: task.title, event }] : [];
@@ -422,7 +428,7 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     unreadable: () => unread,
     questions: of => ("subject" in of ? [of] : ordered(serving(of)).filter(asks))
       .flatMap(task => task.decisions.map(decision => ({ task: task.id, id: decision.id, ask: decision.ask, answers: decision.answers.map(answer => answer.role),
-        hasChanges: decision.changes.length > 0 || "review_html" in decision, busy: answers.busy(task, decision.id) }))),
+        hasChanges: decisionHasChanges(decision), busy: answers.busy(task, decision.id) }))),
     subjects: subject => serving(subject).map(task => ({ provider_id: task.source.provider_id, subject: task.subject })),
     // A task that has ended is not in the table: nothing opens, and the reply's row says where it stood.
     place(subject) {

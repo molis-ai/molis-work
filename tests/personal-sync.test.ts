@@ -80,11 +80,12 @@ for(const concurrent of [false,true])test('PCSYNC-10 full quota keeps uploads qu
 
 for (const reserved of [false, true]) test('Host binding receives Pages in '+(reserved?'the reserved personal partition':'a managed project'),{timeout:30000},async t=>{
   const f=fixture(t);
+  const name='跨设备项目\r\n  '.repeat(60)+'末行';
   const previous=process.env.MOLIS_WORK_SYNC_LOCAL;process.env.MOLIS_WORK_SYNC_LOCAL='1';
   t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_LOCAL;else process.env.MOLIS_WORK_SYNC_LOCAL=previous;});
   t.mock.method(globalThis,'fetch',f.transport);
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async catalog=>{
-    const p=reserved ? await catalog.ensurePersonalSpace('alice') : await catalog.createProject({display_name:'跨设备项目',actor_id:'alice'});
+    const p=reserved ? await catalog.ensurePersonalSpace('alice') : await catalog.createProject({display_name:name,actor_id:'alice'});
     catalog.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});return p;
   });
   const page=f.withStore(0,s=>s.create({title:'完整正文',body:body('Shared content')}),project.project_id);
@@ -99,7 +100,7 @@ for (const reserved of [false, true]) test('Host binding receives Pages in '+(re
   await b.run();assert.equal(b.status().error,null);
   assert.equal(f.withStore(1,s=>s.get(page.id).title,project.project_id),'完整正文');
   await runtimes[1]!.withCatalog({homeDirectory:f.homes[1]},catalog=>{
-    assert.equal(catalog.listPartitions().find(p=>p.project_id===project.project_id)?.display_name,reserved?'个人空间':'跨设备项目');
+    assert.equal(catalog.listPartitions().find(p=>p.project_id===project.project_id)?.display_name,reserved?'个人空间':name);
     assert.ok(catalog.listPartitions().some(row=>row.project_id===project.project_id),'synchronization retains the explicit destination project');
   });
   assert.deepEqual(b.status().unavailable,[],'the explicitly opened project retains its installed Pages owner');

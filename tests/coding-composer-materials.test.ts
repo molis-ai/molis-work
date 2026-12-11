@@ -21,7 +21,7 @@ async function material(f: Host, text: string) {
   const preview = await f.call<{ fingerprint: string }>(f.project.project_id, path);
   const pinned = await f.call<{ reference: ArtifactReference }>(f.project.project_id, path, { expected_fingerprint: preview.body.fingerprint });
   assert.equal(pinned.status, 200, JSON.stringify(pinned.body));
-  return { ref: { subject: { kind: "artifact", id: artifactSubjectId(pinned.body.reference) }, pin: { mode: "fixed", version: pinned.body.reference } }, title: "材".repeat(1000) };
+  return { ref: { subject: { kind: "artifact", id: artifactSubjectId(pinned.body.reference) }, pin: { mode: "fixed", version: pinned.body.reference } }, title: "材".repeat(1_200) };
 }
 
 // A named session unless a case passes `null`: these cases count the model requests, so the untitled-session naming a started round sets
@@ -62,7 +62,7 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
   assert.ok(JSON.stringify(f.requests.slice(1)).includes(`实际 ${mode} 材料正文`), "the material reached an actual subsequent SDK model request");
 });
 
-test("QEA-42 QEA-43: a selected fixed material and its 1000-character title reach a real first Run and an after-run supplement with one personal original", { timeout: 60_000 }, async t => {
+test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real first Run and an after-run supplement with one personal original", { timeout: 60_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("已核对。")), picked = await material(f, "共享来源的固定正文：青松与白鹭。"), s = await session(f);
   const first = await f.ended(await s.start({ materials: [picked] }));
   assert.equal(first.phase, "completed", first.stop_reason);
@@ -92,6 +92,22 @@ test("QEA-42 QEA-43: a selected fixed material and its 1000-character title reac
   const wire = JSON.stringify(f.requests.at(-1));
   assert.ok(wire.includes("青松与白鹭"));
   assert.equal(wire.split("本人补充：请带上来源").length - 1, 1, "raw original is evidence, not a second model message");
+});
+
+test("Decision 91: a selected document keeps its full title when it is too long for inline delivery", { timeout: 60_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("已核对。")), s = await session(f);
+  const title = "资料标题，含有  空格。".repeat(200) + "最后一个字";
+  const imported = await f.call<ArtifactReference>(f.project.project_id, "/api/artifacts/import", {
+    source: "file", filename: "wide-title.md", title, content: "这是材料正文。",
+  });
+  assert.equal(imported.status, 201, JSON.stringify(imported.body));
+  const { artifact_id, version } = imported.body;
+  const reference = { artifact_id, version };
+  const picked = { ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: reference } }, title };
+  const completed = await f.ended(await s.start({ materials: [picked] }));
+  assert.equal(completed.phase, "completed", completed.stop_reason);
+  assert.equal(completed.frozen.text_materials[0]?.title, title);
+  assert.equal(completed.frozen.text_materials[0]?.delivery, "on-demand");
 });
 
 test("QEA-44: a real overlapping round refuses unreadable materials before queue writes and rereads admitted materials when the wait ends", { timeout: 60_000 }, async t => {

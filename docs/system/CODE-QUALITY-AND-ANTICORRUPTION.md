@@ -69,7 +69,7 @@
 | **外部预算：模型上下文（置物架自有）** | `modules/shelf/src/surface/ai.ts` | 组装后的单次输入 180,000 字；材料正文累计 175,000 字 | 单次模型调用的输入容量；超出抛 `shelf.too_large`，请人减少选择或先提取 |
 | **外部预算：模型多模态（置物架自有）** | `modules/shelf/src/surface/ai.ts`（`MAX_IMAGES`） | 单次 50 张图片 | 单次模型请求可附图片数的预算，按主流多模态接口的单请求图片上限选定（平台选值）；超出抛 `shelf.too_large` |
 | **内存缓冲（置物架自有）** | `modules/shelf/src/surface/ai.ts`、`admissions.ts`、`job-steps.ts`、`surface/actions.ts`、`surface/browser/admit.ts` | 单份材料 / 文件夹 32 MB；单次 AI 材料合计 128 MB | 材料整块读入宿主内存再交给提取与模型，缓冲有界；超出抛 `shelf.too_large` |
-| **请求体上限 + 有界环表（置物架自有）** | `modules/shelf/src/surface/routes.ts`（`WRITE_BYTES = 3_000_000`）、`surface/actions.ts`（`clipboard.add` 文字 ≤ 2,000,000 字）、`clipboard-store.ts`（`CLIPBOARD_LIMIT = 10`） | 单条剪贴板不另设上限 | 单条由路由请求体 3,000,000 字节与动作 schema 框住（超出 413 / 输入无效，明确拒绝），历史只留最近 10 条环表 |
+| **`L5-16`（同类：置物架整块缓冲）+ 有界环表** | `modules/shelf/src/surface/routes.ts`（`WRITE_BYTES = 3_000_000`）、`clipboard.ts`（`SHELF_TEXT_MAX_CHARACTERS`）、`admissions.ts`（`items.admit`）、`clipboard-store.ts`（`clipboard.add`、`CLIPBOARD_LIMIT = 10`） | 剪贴板与文字放入单次 2,000,000 个 Unicode 字符；剪贴板与编辑等写路由请求体 3,000,000 字节 | 剪贴文字整块保留于内存，再写入剪贴板目录或材料文件。超过请求体容量或文字缓冲容量即拒绝并说明原因。剪贴板历史只留最近 10 条。 |
 
 ## 5. 评审核对的写法规则（不由 CI 扫源码或计数）
 

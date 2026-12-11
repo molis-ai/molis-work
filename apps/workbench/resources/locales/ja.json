@@ -3347,7 +3347,6 @@
     "workbench.import.imported-title-organizing-now": "「{title}」をインポートしました。整理しています。",
     "workbench.import.importing-count-name": "インポート中{at} / {count}：{name}",
     "workbench.import.kind-content-can-t-be-dropped-here": "この種類のコンテンツはここへドロップできません",
-    "workbench.import.over-6-mb": "6 MB超",
     "workbench.import.reading-saving": "読み取って保存しています…",
     "workbench.import.unchanged": "変更なし",
     "workbench.import.warning-empty-document": "テキストを読取れず原本のみ保存しました。AIにはファイル名のみ表示されます。",

@@ -218,12 +218,16 @@ test("SLOT-01: the outcome slot follows whatever waits on the person; the row st
   const crowded = view("completed", { cards: done.cards, objects: done.objects,
     reviews: [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "change", summary: "删除「报销」", fields: [], requested_at: "" }] });
   const row = assistantStepRow(crowded, say);
+  assert.equal(row.has_waiting_step, true);
   assert.deepEqual(ids(row.next_html), ["review:r1", "card:card-1:run", "open:page:a"]);
   assert.match(row.next_html, /data-ix-steps-more="1" data-secondary>还有 1 项</, "an outcome never pushes what waits out of the first three");
   const delegated = assistantStepRow(view("completed", { objects: done.objects, reviews: crowded.reviews,
     delegated: [{ work_id: "child-1", title: "查价格", state: "waiting-input", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }] }), say);
   assert.deepEqual(ids(delegated.next_all_html), ["review:r1", "work:child-1", "open:page:a", "open:page:b"]);
   assert.deepEqual(ids(delegated.next_html), ["review:r1", "work:child-1", "open:page:a"], "nor a sub-task that waits on the person");
+  const delivered = assistantStepRow(view("completed", { objects: [made("data-waiting: design notes")] }), say);
+  assert.ok(delivered.next_html, "there is an outcome to open");
+  assert.equal(delivered.has_waiting_step, false, "the outcome's title cannot make the work wait");
   const shut = made("b"); delete shut.open;
   const missing = view("completed", { objects: [{ ...made("a"), state: "missing" }, shut] });
   assert.deepEqual(assistantOutcomeSteps(missing, say), [], "a result that is gone or cannot be opened is not a step");
@@ -287,7 +291,7 @@ test("FLOW-04, FLOW-05: the row above the input puts what waits first, shows thr
   assert.deepEqual(ids(next_html), ids(next_all_html).slice(0, 3));
   assert.match(next_html, /data-ix-steps-more="2" data-secondary>还有 2 项</);
   assert.doesNotMatch(next_all_html, /card:card-2:run|card:card-3/, "an unknown card is only reached; a done one is not a step");
-  assert.deepEqual(assistantStepRow(view("running"), say), { next_html: "", next_all_html: "" });
+  assert.deepEqual(assistantStepRow(view("running"), say), { next_html: "", next_all_html: "", has_waiting_step: false });
 });
 
 test("AC-21, AC-23: a reply's views and cards are drawn wherever it carries them, with each question's draft", () => {
@@ -300,7 +304,8 @@ test("AC-21, AC-23: a reply's views and cards are drawn wherever it carries them
   assert.match(optionTag(drawn.html ?? "", "q1", "0"), /aria-pressed="false"/);
   assert.equal((waiting.cards[0] as AssistantCard & { html?: string }).html, "<card card-1>");
   // FLOW-02, FLOW-01: two questions are only reached; the ready card's step is its own run button, by the card's title.
-  const row = waiting as AssistantWorkView & { next_html?: string; next_all_html?: string };
+  const row = waiting as AssistantWorkView & Partial<ReturnType<typeof assistantStepRow>>;
+  assert.equal(row.has_waiting_step, true);
   assert.deepEqual([...(row.next_html ?? "").matchAll(/data-ix-step-id="([^"]*)"/g)].map(match => match[1]), ["question:pending-1", "card:card-1:run"]);
   assert.match(row.next_html ?? "", /aria-label="下一步"/);
   assert.equal(row.next_all_html, row.next_html, "nothing folded, so unfolding shows the same");

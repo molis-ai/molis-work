@@ -5,7 +5,7 @@ import { el, request } from "./common.js";
 
 const uiText = globalThis.t;
 
-/** What one request carries inline; a bigger file that is not text goes as its raw body (`/import/original`), any size. */
+/** What one request carries inline; larger files use the raw upload route to stay within the JSON request buffer. */
 const MAX_BYTES = 6 * 1024 * 1024;
 /** Words and web pages, which the import takes as the version's own text. */
 const textFile = (name: string) => { const type = materialTypeOf(name); return type === "text" || type === "html"; };
@@ -51,8 +51,8 @@ async function bodyOf(file: File): Promise<Record<string, unknown>> {
   return { source: "file", filename: file.name, original_file: { filename: file.name, mime: file.type || "application/octet-stream", data_base64: btoa(binary) } };
 }
 
-/** A file too big to carry inline that the 成果库 keeps as its original: its raw bytes, its name in a header. */
-const rawOriginal = (file: File) => !textFile(file.name) && file.size > MAX_BYTES;
+/** A file too big to carry inline: its raw bytes, with its name in a header. */
+const rawOriginal = (file: File) => file.size > MAX_BYTES;
 const originalRoute = (base: string) => base + "/import/original";
 const originalHeaders = (file: File): Record<string, string> => ({ "x-molis-work-filename": encodeURIComponent(file.name) });
 
@@ -132,7 +132,7 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     const selection = document.createDocumentFragment();
     for (const item of picked) {
       const row = el("li");
-      row.append(el("span", "", item.path), el("small", "", item.file.size > MAX_BYTES && textFile(item.path) ? uiText.text("workbench.import.over-6-mb") : ""));
+      row.append(el("span", "", item.path), el("small"));
       selection.append(row);
     }
     pickedList.replaceChildren(selection);
@@ -182,10 +182,10 @@ export function bindKnowledgeImport(root: HTMLElement): void {
       status.textContent = slowFile(item.path) ? uiText.text("workbench.import.importing-count-name-recognizing-text-takes-moment", { at: index + 1, count: queue.length, name: item.path })
         : uiText.text("workbench.import.importing-count-name", { at: index + 1, count: queue.length, name: item.path });
       try {
-        if (item.file.size > MAX_BYTES && !rawOriginal(item.file)) throw new Error(uiText.text("workbench.import.over-6-mb"));
-        const body = rawOriginal(item.file) ? undefined : await bodyOf(item.file);
+        const raw = rawOriginal(item.file);
+        const body = raw ? undefined : await bodyOf(item.file);
         if (stopping(batch)) { attempted--; break; }
-        const saved = rawOriginal(item.file) ? await request()<Imported>(originalRoute(base), { file: item.file, headers: originalHeaders(item.file), fallback: FAILED() })
+        const saved = raw ? await request()<Imported>(originalRoute(base), { file: item.file, headers: originalHeaders(item.file), fallback: FAILED() })
           : await one(body!);
         done += 1;
         imported.add(item);

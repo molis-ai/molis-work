@@ -4,7 +4,7 @@ import { materialsActions, type MaterialRef, type MaterialsReadResult } from "@m
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentTextMaterialContent, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentTextMaterialContent, AGENT_INLINE_MATERIAL_TITLE_CHARS, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createHash } from "node:crypto";
@@ -34,7 +34,7 @@ const subjectOf = (material: CodingMaterial) => material.ref.subject;
 export function materialSelection(value: unknown): CodingMaterial[] {
   if (!Array.isArray(value) || value.length > CODING_MATERIALS_MAX) throw new Error(`材料选择无效，每轮最多 ${CODING_MATERIALS_MAX} 份`);
   const picks = value.map((item): CodingMaterial => {
-    if (!item || typeof item !== "object" || typeof item.title !== "string" || item.title.length > 1000) throw new Error("材料无效，请重新选择");
+    if (!item || typeof item !== "object" || typeof item.title !== "string") throw new Error("材料无效，请重新选择");
     try { assertMaterialRef(item.ref); } catch { throw new Error("材料无效，请重新选择"); }
     return { ref: item.ref as MaterialRef, title: (item.title as string).trim() || (item.ref as MaterialRef).subject.id };
   });
@@ -296,13 +296,13 @@ function envelope(
   const rangeKey = range ? `#${JSON.stringify([range.anchor ?? null, range.line ?? null, range.length ?? null, range.page ?? null])}` : "";
   const key = `${subject.kind}:${subject.id}${rangeKey}`;
   // A fixed version keeps its own identity; anything else is named by its subject, and its version is the revision read.
-  const plain = {
+  const plain: AgentTextMaterial = {
     material_id: `${key.length > 160 ? createHash("sha256").update(key).digest("hex").slice(0, 32) : key}@${revision.slice(0, 64)}`,
     subject: { kind: subject.kind, id: subject.id },
     title, text, read_revision: revision,
-    delivery: meta.delivery,
-    total_chars: meta.total_chars,
-    delivered_chars: meta.delivered_chars,
+    ...(title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS
+      ? { read_by_range: true, delivery: "on-demand", total_chars: meta.total_chars, delivered_chars: 0 }
+      : meta),
     material_ref: readRef(material.ref, revision),
   };
   const result: AgentTextMaterial = fixed ? { ...plain, source_artifact_id: fixed.artifact_id, source_version: fixed.version } : plain;

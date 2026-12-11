@@ -179,6 +179,21 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
   });
 });
 
+test("Decision 91: Shelf pastes a plain-text note that starts with File:", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, evaluate, waitFor } = browser;
+  const note = "File: review notes\n\n  Keep this indentation and the ending.";
+  await evaluate(`(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', ${JSON.stringify(note)});
+    document.querySelector('[data-shelf=workbench]').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  })()`);
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('Keep this indentation and the ending.')");
+  const snapshot = await shelf.snapshot();
+  assert.equal(snapshot.clipboard[0]?.body, note);
+  assert.equal(shelf.readFile(snapshot.materials[0]!.item_id).bytes.toString("utf8"), note);
+});
+
 test("W2-18-SHELF-OPEN-01: a selected clipboard ID opens its body on the mounted page and after remount", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, evaluate, waitFor } = browser;

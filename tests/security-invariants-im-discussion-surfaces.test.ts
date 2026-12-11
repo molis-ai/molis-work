@@ -72,11 +72,15 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   assert.equal(message.body, "");
   assert.equal(Object.hasOwn(message, "subjects"), false);
 
-  const duplicate = await send({ client_id: randomUUID(), body: "ordered words", subjects: [subjects[4], subjects[1], subjects[4]] });
+  const longBody = "ordered words\r\n" + "  continued\n\n".repeat(1_000) + "end";
+  const duplicate = await send({ client_id: randomUUID(), body: `  ${longBody}  `, subjects: [subjects[4], subjects[1], subjects[4]] });
+  assert.equal(duplicate.message.body, longBody);
   const quote = await send({ client_id: randomUUID(), body: "a quote", quote_id: message.id });
-  const thread = await json<ImThreadState>(await post(base + "/threads", { client_id: randomUUID(), title: "A real topic", body: "", subjects: [subjects[2]] }));
+  const topicBody = "First topic post\r\n" + "  discussion\n\n".repeat(1_000) + "end";
+  const thread = await json<ImThreadState>(await post(base + "/threads", { client_id: randomUUID(), title: "A real topic", body: topicBody, subjects: [subjects[2]] }));
   const replies = await json<ImMessagePage>(await get(base + "/threads/" + thread.thread.id + "/messages"));
   assert.equal(replies.messages.length, 1);
+  assert.equal(replies.messages[0]?.body, topicBody);
   const share = await send({ client_id: randomUUID(), message_id: replies.messages[0]!.id }, base + "/threads/" + thread.thread.id + "/share");
   assert.equal(quote.message.quoted_message?.id, message.id);
   assert.equal(share.message.shared_reply?.message_id, replies.messages[0]!.id);

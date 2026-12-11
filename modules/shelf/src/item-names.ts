@@ -1,7 +1,6 @@
 import path from "node:path";
 import type { ShelfItemKind } from "./contract.js";
 
-export const MAX_EDIT_BYTES = 512 * 1024;
 const TEXT_EDIT_EXTENSIONS = new Set([
   "txt", "md", "markdown", "json",
   "swift", "py", "js", "ts", "mjs", "css",
@@ -11,8 +10,7 @@ const TEXT_EDIT_EXTENSIONS = new Set([
   "csv", "log",
 ]);
 
-export function isEditableShelfItem(item: { kind: ShelfItemKind; name: string; size_bytes: number }): boolean {
-  if (item.size_bytes > MAX_EDIT_BYTES) return false;
+export function isEditableShelfItem(item: { kind: ShelfItemKind; name: string }): boolean {
   if (item.kind === "pdf" || item.kind === "image" || item.kind === "folder" || item.kind === "url" || item.kind === "website") {
     return false;
   }

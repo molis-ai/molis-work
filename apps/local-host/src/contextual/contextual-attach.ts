@@ -24,7 +24,7 @@ function attachInput(view: ActionView, focus: SurfaceFocus, landing: SurfaceLand
   const attach = view.action.attach;
   const fields = (view.action.input_schema as { properties?: Record<string, unknown> }).properties ?? {};
   const target = landing.targets?.find(item => Number.isInteger(item.anchor) && Number.isInteger(item.head));
-  const material = focus.targets.map(item => item.text).join("\n\n");
+  const material = focus.selection_text ?? focus.targets.map(item => item.text).join("\n\n");
   if (!attach || !material.trim()) throw contextualErrors.empty("手上没有可以放进去的文字");
   const version = typeof landing.version === "number" ? landing.version : Number(landing.version);
   const input: Record<string, unknown> = { id: landing.object.id };

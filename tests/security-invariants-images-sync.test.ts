@@ -22,7 +22,7 @@ test('S-128 PCSYNC-IMG-READ-01/02 restored images are readable without a local s
  const {job:started}=await left.invoke(imagesActions.start,{request_id:'saved-picture',connection_id:connection.id,prompt:'A saved cat'});
  const saved=await imageTerminal(left,started.id);assert.equal(saved.status,'succeeded');assert.equal(source.calls.length,1);
  const stores=await Promise.all([source,target].map(runtime=>imageSyncFixture(runtime)));t.after(()=>stores.forEach(store=>store.close()));
- const context={spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>({title:'Pictures'}),hasArtifact:()=>false};
+ const context={spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>({title:'Pictures of  our trip\n'.repeat(15)+'Album'}),hasArtifact:()=>false};
  const [x,y]=stores.map(store=>store.replica(context)),message=x!.next()!;assert.ok(message);await stores[1]!.prepare(message.key,message.value);y!.receive({...message,revision:1});assert.deepEqual(y!.conflicts(),[]);
  assert.deepEqual((await target.client(null).invoke(imagesActions.connections,{})).connections,[]);
  const {job}=await right.invoke(imagesActions.get,{id:saved.id});assert.equal(job.connection_id,'');assert.equal(job.prompt,saved.prompt);

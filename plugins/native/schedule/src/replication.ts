@@ -99,7 +99,7 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
       const project = record(wire.project);
       exact(project, ["id", "title"]);
       if (wire.format !== 1 || wire.spaceId !== context.spaceId || project.id !== projectId
-        || !str(project.title, 120) || !String(project.title).trim()) invalid();
+        || typeof project.title !== "string" || !project.title.trim()) invalid();
       const task = validateTask(wire.task, id);
       const turns = validateTurns(wire.turns, id);
       const hasForeign = db.prepare("SELECT 1 FROM schedule_conversation_turns WHERE turn_id=? AND task_id<>?");

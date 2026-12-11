@@ -240,7 +240,7 @@ const FROZEN_HINTS = {
   completed: "他刚把这一步勾选为完成：更可能想记下进展，或者看接下来该推进什么。",
   comparing: "他特意把两处内容放在一起：更可能想比较、建立联系或合并。",
 } as const;
-const frozenNext = (many: boolean, hint = "") => FROZEN_OPENING(many) + FROZEN_FIRST + hint + FROZEN_SECOND;
+const frozenNext = (many: boolean, hint = "") => [FROZEN_OPENING(many), DEFAULT_JUDGMENT_WORDING.next, hint].filter(Boolean).join("\n\n");
 const nextOf = (questions: Record<string, unknown>) => (questions.next as { instructions: string }).instructions;
 
 test("the judgment's default wording reads exactly as the questions always did; the program adds the opening and the hint around it", () => {
@@ -269,17 +269,19 @@ test("the judgment's default wording reads exactly as the questions always did; 
   assert.deepEqual(Object.keys(questions.surface.criteria), ["none", "suggest", "options", "preview", "compare"], "the five forms of the Assistant are not part of the wording");
 });
 
-test("the wording the person left is what is asked: the hint goes at the first blank line, or last when there is none; the forms and the options stay", () => {
+test("Decision 91: the model receives the person's prompt verbatim in each locale, with the hint in its own paragraph", () => {
   const candidates = fragmentCandidates(directory(), focus());
-  const edited: JudgmentWording = { next: "只读这段话本身。\n\n选最贴近的一项。", surface: "助手要不要出面？不确定就选 none。" };
+  const text = "Compare the passage.\r\n \t\r\n\n  この違いを考えてください。";
+  const edited: JudgmentWording = { next: `  ${text}  `, surface: "助手要不要出面？不确定就选 none。" };
   const questions = judgmentQuestions(candidates, focus({ granularity: "word" }), edited) as { next: { criteria: Record<string, string> }; surface: { instructions: string; criteria: Record<string, string> } };
-  assert.equal(nextOf(questions), FROZEN_OPENING(false) + "只读这段话本身。" + FROZEN_HINTS.word + "选最贴近的一项。");
-  assert.equal(questions.surface.instructions, "助手要不要出面？不确定就选 none。");
+  assert.equal(questions.surface.instructions, edited.surface);
   assert.deepEqual(Object.keys(questions.next.criteria).sort(), candidates.map(item => item.key).sort());
   assert.deepEqual(Object.keys(questions.surface.criteria), ["none", "suggest", "options", "preview", "compare"]);
-  // No blank line: one paragraph, and the hint follows it. Extra blank lines and trailing space do not leak in.
-  assert.equal(nextOf(judgmentQuestions(candidates, focus({ activity: "completed" }), { ...edited, next: "只看内容。\n" }) as Record<string, unknown>), FROZEN_OPENING(false) + "只看内容。" + FROZEN_HINTS.completed);
-  assert.equal(nextOf(judgmentQuestions(candidates, focus({ activity: "completed" }), { ...edited, next: "一。\n \n\n二。\n\n三。\n" }) as Record<string, unknown>), FROZEN_OPENING(false) + "一。" + FROZEN_HINTS.completed + "二。\n\n三。");
+  for (const locale of ["en", "ja", "zh"]) {
+    const instructions = nextOf(judgmentQuestions(candidates, focus({ granularity: "word" }), edited, locale));
+    const [opening, hint] = instructions.split(`\n\n${text}\n\n`);
+    assert.ok(opening && hint, `${locale}: the complete prompt sits between the opening and the hint`);
+  }
 });
 
 test("the judgment service asks with the wording the person left and reads its text only when it really asks; a changed wording is asked again", async () => {
@@ -305,7 +307,7 @@ test("the judgment service asks with the wording the person left and reads its t
   wording = { ...DEFAULT_JUDGMENT_WORDING, next: "只看第一句。\n\n选一个。" };
   const judged = await service.judge(request, "me");
   assert.deepEqual([asked.length, texts], [2, 2], "the person changed it: asked again, and the text is read once");
-  assert.equal(nextOf(asked[1]!), FROZEN_OPENING(false) + "只看第一句。选一个。");
+  assert.ok(nextOf(asked[1]!).endsWith(wording.next));
   assert.equal(judged.plan.basis, "judgment");
   await service.judge(request, "me");
   assert.deepEqual([asked.length, texts], [2, 2], "and cached again under the new wording");

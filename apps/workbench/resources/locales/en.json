@@ -3713,7 +3713,6 @@
     "workbench.import.imported-title-organizing-now": "Imported “{title}”; organizing now.",
     "workbench.import.importing-count-name": "Importing {at} / {count}: {name}",
     "workbench.import.kind-content-can-t-be-dropped-here": "This kind of content can’t be dropped here",
-    "workbench.import.over-6-mb": "Over 6 MB",
     "workbench.import.reading-saving": "Reading and saving…",
     "workbench.import.unchanged": "Unchanged",
     "workbench.import.warning-empty-document": "No text could be read from this document. The original was saved, and agents can see its filename.",

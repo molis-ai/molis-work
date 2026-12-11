@@ -121,7 +121,7 @@ export type ProjectApprovalRuleChange = { readonly reason?: string } & (
 export const PROJECT_APPROVAL_RULE_FILTER_SCHEMA = { type: "object", properties: {
   cursor: { type: "object", properties: { order: { type: "integer", minimum: 1 }, id }, required: ["order", "id"] },
 } } as const;
-const ruleReason = { type: "string", maxLength: 2000 } as const;
+const ruleReason = { type: "string" } as const;
 export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
   type: "object", properties: {
     reason: ruleReason, kind: { enum: ["set", "withdraw"] }, id,

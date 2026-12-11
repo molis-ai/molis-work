@@ -10,12 +10,8 @@ import { artifactVersionPath } from "./artifact-browser.js";
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, type StoredArtifactOriginal } from "./artifact-original-store.js";
 export { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
-/**
- * The most text one version keeps as its `content` (what agents, search and previews read). It bounds the record, not the import:
- * a longer text that comes with its original is cut here with a warning and kept whole in the original (onboarding limits,
- * 2026-10-22); a text import without an original is still refused over it.
- */
-export const DOCUMENT_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+/** The existing budget for connected documents and text extracted from non-text originals. */
+const EXTRACTED_DOCUMENT_MAX_BYTES = 2 * 1024 * 1024;
 export const EXTERNAL_DOCUMENT_SOURCES = ["notion", "feishu", "lark", "google-docs"] as const;
 export type ExternalDocumentSource = typeof EXTERNAL_DOCUMENT_SOURCES[number];
 
@@ -126,7 +122,7 @@ export async function importArtifactDocument(input: Record<string, unknown>, por
   } else throw documentErrors.source_invalid("请选择支持的文档来源");
 
   if (document.format !== "file" && !document.content.trim()) throw documentErrors.empty("没有读到可导入的正文；请检查文档内容与访问权限");
-  if (Buffer.byteLength(document.content, "utf8") > DOCUMENT_IMPORT_MAX_BYTES) {
+  if (source !== "file" && Buffer.byteLength(document.content, "utf8") > EXTRACTED_DOCUMENT_MAX_BYTES) {
     throw documentErrors.too_large("文档正文超过 2 MB，请拆分后导入");
   }
   await ports.beforeSave?.();
@@ -215,15 +211,13 @@ async function readFileDocument(input: Record<string, unknown>, ports: Pick<Arti
       pendingOriginal: { ...resolved.pending, ...(explicitSourceId === undefined ? { sourceFilename: filename } : {}) },
     };
   }
-  if (typeof input.content !== "string") throw documentErrors.content_invalid("文件必须是 UTF-8 文本");
-  const whole = input.content.replace(/^\uFEFF/u, "");
-  // A longer text is taken when its original keeps it whole; the version's text is then its beginning (onboarding limits, 2026-10-22).
-  if (Buffer.byteLength(whole, "utf8") > DOCUMENT_IMPORT_MAX_BYTES && input.original_file === undefined) throw documentErrors.too_large("文件超过 2 MB，请拆分后导入");
-  const { text: original, cut } = withinImportSize(whole);
+  const resolved = input.original_file === undefined ? undefined : await originalFileOf(input.original_file, ports.offered);
+  const content = typeof input.content === "string" ? input.content : resolved ? await readOriginalText(resolved.bytes) : undefined;
+  if (content === undefined) throw documentErrors.content_invalid("文件必须是 UTF-8 文本");
+  const original = content.replace(/^\uFEFF/u, "");
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(original)) throw documentErrors.binary("文件包含二进制内容，请使用 UTF-8 文本导出");
   const extracted = html ? await ports.readHtml(original) : null;
   const title = givenTitle(input.title) ?? (extracted?.title || filename.replace(/\.[^.]+$/u, ""));
-  const resolved = input.original_file === undefined ? undefined : await originalFileOf(input.original_file, ports.offered);
   const originalFile = resolved && "original" in resolved ? resolved.original : undefined;
   const pendingOriginal = resolved && "pending" in resolved ? resolved.pending : undefined;
   return {
@@ -234,13 +228,25 @@ async function readFileDocument(input: Record<string, unknown>, ports: Pick<Arti
       source_url: null, title,
       content: extracted?.content ?? original,
       format: /\.txt$/iu.test(filename) ? "text" : "markdown",
-      warnings: [...html ? [{ key: "workbench.import.warning-html-snapshot" }] : [],
-        ...cut ? [{ key: "workbench.import.warning-text-truncated" }] : []],
+      warnings: html ? [{ key: "workbench.import.warning-html-snapshot" }] : [],
       ...(html ? { original_html: original } : {}),
       ...(originalFile ? { original_file: originalFile } : {}),
     },
     ...(pendingOriginal ? { pendingOriginal } : {}),
   };
+}
+
+async function readOriginalText(read: () => Promise<Buffer>): Promise<string> {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await read());
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === "ERR_FS_FILE_TOO_LARGE" || code === "ERR_STRING_TOO_LONG") {
+      throw documentErrors.too_large("文本文件太大，超过本机可一次读取的容量，请拆分后导入");
+    }
+    if (code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw documentErrors.content_invalid("文件必须是 UTF-8 文本");
+    throw error;
+  }
 }
 
 /**
@@ -276,8 +282,8 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
 
 /** Text read out of an original, cut at the import's size at a character boundary. */
 function withinImportSize(text: string): { text: string; cut: boolean } {
-  if (Buffer.byteLength(text, "utf8") <= DOCUMENT_IMPORT_MAX_BYTES) return { text, cut: false };
-  return { text: Buffer.from(text, "utf8").subarray(0, DOCUMENT_IMPORT_MAX_BYTES).toString("utf8").replace(/\uFFFD+$/u, ""), cut: true };
+  if (Buffer.byteLength(text, "utf8") <= EXTRACTED_DOCUMENT_MAX_BYTES) return { text, cut: false };
+  return { text: Buffer.from(text, "utf8").subarray(0, EXTRACTED_DOCUMENT_MAX_BYTES).toString("utf8").replace(/\uFFFD+$/u, ""), cut: true };
 }
 
 function requiredString(value: unknown, message: string, maxLength: number): string {

@@ -54,11 +54,12 @@ export interface AgentWriteCheckerStore {
   save(projectId: string, workspaceId: string, expectedVersion: number | undefined, checkers: Array<Required<AgentWriteChecker>>): Promise<AgentWriteCheckerList>;
 }
 
-const text = (max: number) => ({ type: "string", minLength: 1, maxLength: max, pattern: "^[^\\u0000-\\u001f]+$" }) as const;
+const singleLine = { type: "string", minLength: 1, pattern: "^[^\\u0000-\\u001f]+$" } as const;
+const text = (max: number) => ({ ...singleLine, maxLength: max });
 const workspaceId = { type: "string", minLength: 1, maxLength: 200 } as const;
 const checker = { type: "object", required: ["checker_id", "display_name", "executable", "args", "applies_to"], properties: {
   checker_id: { type: "string", pattern: "^[a-z0-9][a-z0-9._-]{0,63}$" },
-  display_name: text(80),
+  display_name: singleLine,
   executable: text(255),
   args: { type: "array", maxItems: 64, items: { type: "string", maxLength: 4096, pattern: "^[^\\u0000]*$" } },
   applies_to: { type: "array", minItems: 1, maxItems: 32, uniqueItems: true, items: { type: "string", pattern: "^\\.[A-Za-z0-9][A-Za-z0-9_-]{0,15}$" } },

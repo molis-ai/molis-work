@@ -150,9 +150,10 @@ test("PA-41 the page saves through the route; stale or omitted expected_version 
     assert.deepEqual(first.body, { workspace_id: app, version: 1, checkers: [kept] });
 
     // P1-06: single-user local save with stale expected_version succeeds (LWW) and increments version.
-    const stale = await f.save({ workspace_id: app, expected_version: 0, checkers: [{ ...NODE, timeout_ms: 5_000 }] });
+    const updatedName = "Node  syntax and formatting 🛠️ ".repeat(5) + "for scripts";
+    const stale = await f.save({ workspace_id: app, expected_version: 0, checkers: [{ ...NODE, display_name: updatedName, timeout_ms: 5_000 }] });
     assert.equal(stale.status, 200, stale.text);
-    const keptUpdated = { ...NODE, cwd: ".", timeout_ms: 5_000 };
+    const keptUpdated = { ...NODE, display_name: updatedName, cwd: ".", timeout_ms: 5_000 };
     assert.deepEqual(stale.body, { workspace_id: app, version: 2, checkers: [keptUpdated] });
 
     const invalid = await f.save({ workspace_id: app, expected_version: 2, checkers: [{ ...NODE, args: ["--check"] }] });

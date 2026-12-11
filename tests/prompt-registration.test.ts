@@ -696,8 +696,8 @@ const WORDING_HISTORY: Readonly<Record<string, ReadonlyArray<readonly [number, s
   "system:contextual/contextual.draft": [[1, "4b887167a46f0e24"], [2, "52a31e1969853577"], [3, "a07c38c223004a8f"]],
   // N31: the current wording starts at 1. Earlier evaluations remain in specs/prologue-adoption §6.0e.
   "4195638c-0ef3-4d89-9f95-e97baad5e8c8/coding-background": [[1, "1c6292f9e8eeaba8"], [2, "feacb285e133e257"]],
-  // How a round uses the task board (batch 113 task-board refactor PR-1): protected, English only.
-  "system:agent-host/taskboard": [[1, "872c8c75bcf37b5f"], [2, "f1301e15aff3ef8c"]],
+  // How a round uses the task board (batch 113 task-board refactor PR-1): protected, English only. v3: progress through the step-progress tool (B18).
+  "system:agent-host/taskboard": [[1, "872c8c75bcf37b5f"], [2, "f1301e15aff3ef8c"], [3, "964ba687c9f09381"]],
   // The Plugin Studio's development standards (batch 113 K line, spec §5.5 pillar two): protected, English only; this is the built-in
   // default, and each round runs the section rendered from the person's Advanced Settings instead.
   "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/plugin-studio-standards": [[1, "10dcb7b1911fc5eb"]],

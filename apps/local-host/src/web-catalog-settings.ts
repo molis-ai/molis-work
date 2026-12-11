@@ -487,7 +487,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       false,
       undefined,
       undefined,
-      { routePrefix: frameRoutePrefix, static: staticFrame },
+      { routePrefix: frameRoutePrefix, static: staticFrame, styleFeatures: (hostEntry ?? builtinEntry)?.manifest.ui.style_features },
     );
     const disabledCard = disabledInProject && contextProject
       ? renderSettingsSection({
@@ -550,7 +550,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       false,
       installed,
       target.manifest.ui.help,
-      { routePrefix: frameRoutePrefix, static: false },
+      { routePrefix: frameRoutePrefix, static: false, styleFeatures: target.manifest.ui.style_features },
     );
     sectionId = target.section_id;
   } else {

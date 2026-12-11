@@ -140,7 +140,7 @@ export interface WorkbenchShellPageOwners<TView extends WorkbenchShellPageView> 
   /** The top strip's first place, 「项目 › 项目主页」, and its list of projects and pages. */
   renderProjectCorner(project: ShellProject | null, projects: readonly ShellProject[], manageHref: string): string;
   /** The model a plugin's declared stage is drawn with, from this page's view. */
-  stageModel(projectPluginId: string, view: TView): unknown;
+  stageModel(projectPluginId: string, view: TView, owner: string): unknown;
   appearance?: WorkbenchAppearancePorts;
   projectDeletionLabels?(): readonly string[];
 }
@@ -249,7 +249,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   <div class="app">
     <main class="immersive-workspace${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
       ${renderImmersiveHeader(primitives, sideTabs, {
-        enabled: enabledPlugins,
+        enabled: enabledPlugins, directory,
         rail: renderPluginRail(primitives, enabledPlugins, directory),
         corner: renderProjectCorner(view.project ?? null, projectOptions, "__PROJECT_INDEX__"),
         projectChrome: renderWorkspaceChrome(primitives, projectTitlebarChrome.replace("<!-- project-menu-extra -->", renderPersonalMenuItems(primitives, !!appearance))),
@@ -315,7 +315,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
       rendered: view.plugin_stage_surfaces ?? [],
       unavailable: (view.unavailable_plugin_stages ?? []).map(stage => stage.surface),
       page_owner: view.page_owner,
-      model: pluginId => stageModel(pluginId, view),
+      model: (key, owner) => stageModel(key, view, owner),
     });
     // What the Runtimes run in this project, as their Manifests declare it; a page drawn with no Runtime reads the built-in catalog.
     const directory = pluginDirectoryFor(view.plugin_directory);

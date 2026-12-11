@@ -82,7 +82,6 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
     renderMolisWorkProjectBrief,
     renderMolisWorkSettings,
     stageFragmentModel: stages.stageFragmentModel,
-    declaredStageFragment: stages.declaredStageFragment,
     declaredPageSurface: stages.declaredPageSurface,
     renderMolisWorkOnboarding,
     renderServiceUnavailablePage: (): string => renderServiceUnavailablePage(htmlLang()),

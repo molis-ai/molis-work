@@ -1,3 +1,4 @@
+import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
@@ -804,6 +805,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
           await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
           scope.assertCurrent(signal);
           const response = await molisWorkRequest<Response>(target.pathname + target.search, { as: "response", scope, signal });
+          // C-10: a declared path can also match another owner's route. Only the responding A2 handler identifies the owner.
+          if (response.redirected || response.headers.get(PLUGIN_ROUTE_OWNER_HEADER) !== pack.plugin_id) {
+            await response.body?.cancel();
+            throw new Error("View unavailable");
+          }
           const rawText = await response.text();
           let body: unknown = null;
           if (!response.ok) { try { body = rawText ? JSON.parse(rawText) : null; } catch { body = null; } }

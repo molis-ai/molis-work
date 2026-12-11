@@ -275,24 +275,6 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   ]) {
     assert.ok(base.includes(marker), `102-1: molis-work-plugin-base.css must include core SDK primitive/invariant ${marker}`);
   }
-  // Declarative feature opt-in works equally for any third-party or custom pack (via manifest.ui.style_features).
-  const customPack: BuiltinPluginWorkbenchPack = {
-    project_plugin_id: "acme-custom",
-    contributions: [],
-    clientFactory: "() => {}",
-    stylesheet: ".acme-custom-root { display: grid; }",
-    styleFeatures: ["composer"],
-  };
-  const served = pluginFrameServedStylesheet("acme-custom", [customPack]);
-  assert.ok(served && served.includes(".acme-custom-root") && served.includes(".mw-composer"), "102-1 PEQ: declarative styleFeatures appends opted-in shared feature styles for any plugin");
-  const featureOnlyPack: BuiltinPluginWorkbenchPack = {
-    project_plugin_id: "acme-feature-only",
-    contributions: [],
-    clientFactory: "() => {}",
-    styleFeatures: ["detail-reading", "coding-basics"],
-  };
-  const featureOnlyServed = pluginFrameServedStylesheet("acme-feature-only", [featureOnlyPack]);
-  assert.ok(featureOnlyServed && featureOnlyServed.includes(".mw-detail") && featureOnlyServed.includes(".mw-file-group") && featureOnlyServed.includes(".mw-file-kind"), "102-1 PEQ: stylesheet-less framed plugin with styleFeatures gets detail-reading and file-list rules");
   assert.ok(pluginFrameServedStylesheet("feature-composer")?.includes(".mw-composer"), "113-B1: installed & studio plugins fetch individual feature-<name>.css sheets");
   const sharedOnlyPack: BuiltinPluginWorkbenchPack = {
     project_plugin_id: "acme-shared-only",

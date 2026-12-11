@@ -1,11 +1,7 @@
-import { OWN_DIRECTORY_SURFACES, pluginSurfaceAliases } from "../../plugin-catalog.js";
 import { readClientPluginTitles } from "../../plugin-directory.js";
 
 /** Coordinates application chrome; content and Runtime behavior stay with their Plugin owners. */
 export const IMMERSIVE_NAVIGATION_FACTORY_SCRIPT = `(host) => {
-  const OWN_DIRECTORY_SURFACES = ${JSON.stringify([...OWN_DIRECTORY_SURFACES])};
-  const SURFACE_ALIASES = ${JSON.stringify(pluginSurfaceAliases())};
-  const canonicalSurface = (surface) => (Object.hasOwn(SURFACE_ALIASES, surface) ? SURFACE_ALIASES[surface] : surface);
   const readTitles = ${readClientPluginTitles.toString()};
   const { workspace, treePane, getSurface, translate: readText, setDirectoryCollapsed, setMobileView, saveUiState } = host;
   if (!document.body.classList.contains("immersive-workbench")) return null;
@@ -20,11 +16,11 @@ export const IMMERSIVE_NAVIGATION_FACTORY_SCRIPT = `(host) => {
     if (treePane?.dataset.desktopDirectory === "settings") return "settings";
     if (treePane?.dataset.desktopDirectory === "project-settings") return "project-settings";
     const surface = getSurface();
-    const canonical = canonicalSurface(surface);
+    const canonical = host.canonicalSurface(surface);
     if (["home", "market"].includes(canonical)) return canonical;
     if (canonical === "settings") return "settings";
     if (canonical === "project-settings") return "project-settings";
-    if (OWN_DIRECTORY_SURFACES.includes(surface)) return canonical;
+    if (document.querySelector('[data-plugin-section="' + CSS.escape(canonical) + '"]')) return canonical;
     return [...(pluginRail?.querySelectorAll("[data-plugin-id]") || [])].some(button => button.dataset.pluginId === canonical) ? canonical : "";
   };
   const syncPresence = () => {

@@ -47,7 +47,7 @@ import { isCatalogIndexPath, redirectFunctionsPage, resolveWebRequest } from "./
 import { catalogErrors } from "./project-catalog-contract.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { handleShelfHttp } from "./shelf-part-http.js";
-import { pagePluginDirectory } from "./plugin-directory.js";
+import { effectivePageDirectory } from "./plugin-directory.js";
 import { dispatchWebRoutes, type WebRequestContext, type WebRoute } from "./web-route-table.js";
 import { assistantPortsFor, CATALOG_INDEX_ROUTES } from "./web-catalog-index-routes.js";
 import { homeRouteProjectPlugins, projectPluginServices, projectRequestContext, projectRoutePrefix, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
@@ -258,14 +258,13 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
       stageEntryFor(plugins, key)?.manifest.plugin_uuid === pageMatch?.plugin_id) : shown;
     const prepared = await readRuntimeStageData(plugins, stagePlugins,
       (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request);
-    view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views };
+    view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views, plugin_directory: effectivePageDirectory(options.projectId, serverOptions.homeDirectory) };
     // A fragment consumes its matched owner's data, not the other stages or the Home shell.
-    if (scope === "page") return setStageErrors({ ...view, plugin_directory: pagePluginDirectory(serverOptions.homeDirectory) }, prepared.errors);
+    if (scope === "page") return setStageErrors(view, prepared.errors);
     const partitionStages = renderPartitionPluginStages(partitionStageEntries(plugins, new Set(stagePlugins)), { views: prepared?.views, page_owner: view.page_owner,
       model: id => composition.workbenchRenderer.declaredStageModel(id, view) });
     return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_panels: partitionStages.panels, plugin_overlays: partitionStages.overlays,
-      plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable,
-      plugin_directory: pagePluginDirectory(serverOptions.homeDirectory) }, prepared.errors);
+      plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable }, prepared.errors);
   };
 }
 
@@ -287,7 +286,8 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "plugin-stage", handle: ({ request, response, url, webViewCache, options, composition, shownPlugins, localHost, hostReference, pluginPorts }) =>
     handlePluginStageFragmentHttp(request, response, url, { shown: () => shownPlugins(options.projectId),
       invalidateWebView: () => webViewCache.delete(options.databasePath), renderer: composition.workbenchRenderer,
-      context: { route_prefix: options.routePrefix ?? "", project: options.project ?? null, demo: Boolean(options.demo) },
+      context: { route_prefix: options.routePrefix ?? "", project: options.project ?? null, demo: Boolean(options.demo),
+        get plugin_directory() { return effectivePageDirectory(options.projectId, pluginPorts.homeDirectory); } },
       bind: (action, owner, signal) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: ownerRead(owner) }),
       allowPluginStageRead: (callingPluginUuid, callingProjectId, owner, action) => {
         if (callingProjectId !== options.projectId) return false;

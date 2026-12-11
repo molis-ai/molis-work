@@ -11,6 +11,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { effectivePageDirectory } from "./plugin-directory.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { projectReachState } from "./project-action-availability.js";
 import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -75,7 +76,7 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
   // The same plugins the page shows: the ones this partition has.
   const enabled = await shownPlugins(projectId);
   const html = workbenchRenderer.renderSideViewDocument({ projectPluginId: decodeURIComponent(sideView[1]!), viewId: decodeURIComponent(sideView[2]!),
-    projectId, routePrefix: `/projects/${encodeURIComponent(projectId)}`, enabled, controlToken });
+    projectId, routePrefix: `/projects/${encodeURIComponent(projectId)}`, enabled, directory: effectivePageDirectory(projectId, options.homeDirectory), controlToken });
   if (!html) {
     // Shown inside the panel's frame: a sentence in the panel's colours, not a JSON body.
     response.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP });

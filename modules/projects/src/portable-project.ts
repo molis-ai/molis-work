@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {applySyncedProjectRecycle} from './sync-recycle.js';
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { ProjectsSqliteDatabase } from './sqlite.js';
@@ -91,12 +92,22 @@ function applyTeamPluginMembership(db: ProjectsSqliteDatabase, project: Portable
   authorize();
   const existing = db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=?').all(id) as { plugin_id: string }[];
   const remove = db.prepare('DELETE FROM partition_plugins WHERE partition_id=? AND plugin_id=?');
+  const event = db.prepare(`INSERT INTO project_events (event_id, project_id, type, actor_id, payload_json, created_at)
+    VALUES (?, ?, ?, 'team-sync', ?, ?)`);
+  const record = (type: 'project.plugin_added' | 'project.plugin_removed', pluginId: string) =>
+    event.run('project-event-' + randomUUID(), id, type, JSON.stringify({ plugin_id: pluginId }), updated_at);
+  // The replica transaction suppresses publication of applied events. The events still advance local membership revisions.
   for (const { plugin_id } of existing) {
-    if (!enabled.has(plugin_id)) remove.run(id, plugin_id);
+    if (!enabled.has(plugin_id)) {
+      remove.run(id, plugin_id);
+      record('project.plugin_removed', plugin_id);
+    }
   }
   const add = db.prepare(`INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by)
     VALUES (?, ?, ?, 'team-sync') ON CONFLICT DO NOTHING`);
-  for (const pluginId of enabled) add.run(id, pluginId, updated_at);
+  for (const pluginId of enabled) {
+    if (Number(add.run(id, pluginId, updated_at).changes) > 0) record('project.plugin_added', pluginId);
+  }
 }
 
 /** Local availability is a separate observation. Unknown independent plugins remain visible without being installed. */

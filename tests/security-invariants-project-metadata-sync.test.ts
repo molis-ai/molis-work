@@ -119,13 +119,20 @@ test('T2-01 team catalog applies only available shared membership and never queu
   const unknown = 'a9aae3ce-a316-4218-8198-f2ee2ab87167';
   f.replica.receive({key, operationId:'remote:1', base:0, revision:1, value:value(key, [unknown, 'pages'])});
   assert.deepEqual(f.projects.query.listProjectPlugins(key), ['pages'], 'incoming membership replaces the receiver defaults');
+  const firstRevision = f.projects.query.projectPluginMembershipWithRevision(key).revision;
   assert.deepEqual(f.owner.read(key)?.plugins, [unknown, 'pages'], 'unknown declarations remain portable');
   assert.deepEqual(f.projects.query.listProjectPlugins(other.project_id), ['goals']);
   f.projects.commands.setPartitionPluginDisabled(key, 'pages', 'alice', true);
   f.replica.receive({key, operationId:'remote:2', base:1, revision:2, value:value(key, [unknown, 'pages'])});
   assert.deepEqual(f.projects.query.disabledPartitionPlugins(key), ['pages'], 'retained membership preserves the local pause');
+  assert.equal(f.projects.query.projectPluginMembershipWithRevision(key).revision, firstRevision, 'an unchanged membership keeps its revision');
   f.replica.receive({key, operationId:'remote:3', base:2, revision:3, value:value(key, [unknown])});
   assert.deepEqual(f.projects.query.listProjectPlugins(key), []);
+  f.replica.receive({key, operationId:'remote:4', base:3, revision:4, value:value(key, [unknown, 'pages'])});
+  assert.deepEqual(f.projects.query.listProjectPlugins(key), ['pages']);
+  assert.throws(() => f.projects.commands.setProjectPlugin(key, 'alice', {
+    plugin_id: 'pages', enabled: false, expected_revision: firstRevision,
+  }), {code:'actions.conflict'}, 'an old selection cannot remove a remotely re-added plugin');
   assert.deepEqual(f.replica.counts(), {pending:0, conflicts:0});
 });
 

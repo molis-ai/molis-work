@@ -480,7 +480,7 @@ test('P1-10 a refresh that reaches an installation another refresh is starting r
     const read = installed.refreshPublicActions();
     await entering;
     const atMember = new Promise<void>(resolve => { listedAgain = resolve; });
-    const set = installed.refreshPublicActions().then(() => { order.push('set returned'); });
+    const set = rig.host.refreshOpenProjectPackages(fixture.projectId, () => {}).then(() => { order.push('set returned'); });
     await atMember;
     listedAgain = undefined;
     await new Promise(resolve => setImmediate(resolve));
@@ -488,6 +488,9 @@ test('P1-10 a refresh that reaches an installation another refresh is starting r
     await Promise.all([read, set]);
     assert.equal(starts, 1, 'the member is started once, by the refresh that reached it first');
     assert.deepEqual(order, ['started', 'set returned'], 'the refresh that came second returns only once the member it found starting has started');
+    const refresh = t.mock.method(installed, 'refreshPublicActions');
+    await assert.rejects(rig.host.refreshOpenProjectPackages(fixture.projectId, () => { throw new Error('lease retired'); }), /lease retired/);
+    assert.equal(refresh.mock.callCount(), 0, 'a retired lease does not refresh the existing package host');
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

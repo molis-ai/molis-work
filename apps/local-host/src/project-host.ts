@@ -813,6 +813,10 @@ export class MolisWorkLocalHost {
     return this.catalogRunner({ homeDirectory: home }, catalog => projectPluginJudge(catalog, projectId));
   }
 
+  refreshOpenProjectPackages(projectId: string, assertCurrent: () => void): Promise<void> {
+    return refreshOpenProjectPackages(this.host, projectId, assertCurrent);
+  }
+
   status(): LocalHostStatus {
     return this.host.status();
   }
@@ -837,6 +841,14 @@ function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "observation
   } };
 }
 
+async function refreshOpenProjectPackages(host: LocalHost<MolisWorkProjectRuntime>, projectId: string, assertCurrent = () => {}): Promise<void> {
+  const reference = host.projects().find(project => project.project_id === projectId);
+  if (reference) await host.withExistingRuntime(reference, current => {
+    assertCurrent();
+    return currentInstalledPluginHost(current.store, projectId)?.refreshPublicActions();
+  });
+}
+
 /** The Host's own providers are `system` and belong to no plugin; this is not a way to hand-register a plugin's actions. */
 function registerHostPlatformProviders(host: LocalHost<MolisWorkProjectRuntime>, providers: readonly ActionProviderRegistration[], catalogOwner: ProjectCatalogOwner,
   prepareHome: () => Promise<void>, reports: CallReports, catalogProviders: readonly ActionProviderRegistration[]) {
@@ -844,10 +856,7 @@ function registerHostPlatformProviders(host: LocalHost<MolisWorkProjectRuntime>,
   const membership = projectPluginMembershipActionProvider(catalogOwner, async projectId => {
     const reference = host.projects().find(project => project.project_id === projectId);
     return reference ? host.withExistingRuntime(reference, current => refreshRunningProjectPlugins(current.store, projectId)) : null;
-  }, async projectId => {
-    const reference = host.projects().find(project => project.project_id === projectId);
-    if (reference) await host.withExistingRuntime(reference, current => currentInstalledPluginHost(current.store, projectId)?.refreshPublicActions());
-  });
+  }, projectId => refreshOpenProjectPackages(host, projectId));
   for (const [registry, registrations] of [[systemRegistry, providers], [catalogRegistry, [...catalogProviders, membership]]] as const) {
     for (const registration of registrations) {
     if (registration.provider.kind !== "system" || registration.provider.plugin_id) throw new Error("Host 平台动作只登记 system 提供方：" + registration.provider.provider_id);

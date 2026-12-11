@@ -10,6 +10,7 @@ import { pluginPagesFor } from './plugin-page-authority.js';
 import { invalidateProjectPluginMembership } from './project-catalog.js';
 import { partitionMembersMoved } from './project-workspace-actions.js';
 import { existingPartitionPluginHost } from './partition-plugin-host.js';
+import { refreshHomeProjectPackages } from './home-side.js';
 import { hostLog } from './host-log.js';
 import type { PersonalAccountLease } from './personal-auth.js';
 import type { ProjectDeletionService } from './project-deletion-service.js';
@@ -43,8 +44,12 @@ export async function createTeamSync(input: {
       check();
       invalidateProjectPluginMembership(home);
       try {
-        partitionMembersMoved(home, projectId, before, after);
+        const moved = partitionMembersMoved(home, projectId, before, after);
         pluginPagesFor(home).events.directory(projectId);
+        if (moved.packages) {
+          void refreshHomeProjectPackages(home, projectId, check)
+            ?.catch(error => hostLog.warn('projects', 'team_plugin_membership_refresh_failed', error, { project_id: projectId }));
+        }
       } catch (error) {
         hostLog.warn('projects', 'team_plugin_membership_refresh_failed', error, { project_id: projectId });
       }

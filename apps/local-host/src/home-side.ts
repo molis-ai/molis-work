@@ -49,6 +49,11 @@ export function pluginCatalogFor(home: string): LocalWebCatalogRunner | undefine
   return sides.get(path.resolve(home))?.catalog;
 }
 
+/** Reconcile the installed packages of one already open project in this Home. */
+export function refreshHomeProjectPackages(home: string, projectId: string, assertCurrent: () => void): Promise<void> | undefined {
+  return sides.get(path.resolve(home))?.host.refreshOpenProjectPackages(projectId, assertCurrent);
+}
+
 /**
  * Which plugins a partition of this Home enables now, as its Host's catalog judges them at this moment (`currentProjectPluginReach`):
  * undefined where no Host with a catalog serves the Home (every installation is then here). A judge's `undefined` is a plugin the catalog

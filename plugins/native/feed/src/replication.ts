@@ -8,8 +8,8 @@ import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contra
 const COLUMNS = ["rule_id", "name", "enabled", "match_json", "created_at", "updated_at", "admission", "judgment_json", "revision"] as const;
 type Row = Record<string, unknown>;
 
-function invalid(message = "Feed 捕捉规则同步数据不合法"): never {
-  throw syncError("invalid", message);
+function invalid(reason: Parameters<typeof syncError>[1] = "feed.error.sync_rule_invalid"): never {
+  throw syncError("invalid", reason);
 }
 function object(value: unknown): Row {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
@@ -73,7 +73,7 @@ export function feedRuleCollection(projectId: string): PluginSyncCollectionDefin
       const id = keyId(key);
       const active = db.prepare("SELECT enabled FROM feed_out_rules WHERE rule_id=?")
         .get(id) as { enabled: number } | undefined;
-      if (active?.enabled === 1) throw syncError("busy", "本机捕捉规则正在启用，不能被远端记录覆盖");
+      if (active?.enabled === 1) throw syncError("busy", "feed.error.sync_rule_active");
       if (value === null) {
         db.prepare("DELETE FROM feed_out_rules WHERE rule_id=?").run(id);
         return;
@@ -99,9 +99,9 @@ export function feedRuleCollection(projectId: string): PluginSyncCollectionDefin
 export const feedSync: PluginSyncDeclaration = {
   protocol_version: 1,
   collections: [
-    { id: "capture_rules", database: "partition", tracking: feedRuleTracking, title: "消息捕捉规则", schema_version: 1, requires: [] },
-    { id: "source_descriptions", database: "partition", title: "来源描述与历史", schema_version: 1, requires: [], sections: sourceSectionsDeclaration, tracking: sourceSectionsTracking },
-    { id: "messages", database: "partition", title: "消息、材料与固定历史", schema_version: 1, requires: ["source_descriptions"], sections: messageSectionsDeclaration, tracking: messageSectionsTracking },
+    { id: "capture_rules", tracking: feedRuleTracking, title: "消息捕捉规则", schema_version: 1, requires: [] },
+    { id: "source_descriptions", title: "来源描述与历史", schema_version: 1, requires: [], sections: sourceSectionsDeclaration, tracking: sourceSectionsTracking },
+    { id: "messages", title: "消息、材料与固定历史", schema_version: 1, requires: ["source_descriptions"], sections: messageSectionsDeclaration, tracking: messageSectionsTracking },
     ATTENTION_SYNC_COLLECTION,
   ],
 };

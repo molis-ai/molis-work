@@ -4,10 +4,8 @@
  * only from the signed call context (`isDirectHuman(caller)` in `./permissions.js`), never here and never from input. This function answers
  * one question, "is this path a credential?", with no subject: who the list applies to is the permission service's step 0.
  *
- * There is one list, the Prologue SDK's hard-sensitive list (`hitsHardSensitive`, `packages/sdk/src/kernel/core/hard-sensitive.ts`): an
- * AI reading a file through the SDK's own tools and through a Work action gets the same answer. This file keeps the same entries in the
- * same order and the same rule, and `tests/plugin-identity-permissions-contract.test.ts` checks them entry by entry; a change goes to the
- * SDK first.
+ * Work shares this definition across Host file services and the ExtensionHost sandbox. It includes the Prologue SDK's hard-sensitive
+ * floor (`hitsHardSensitive`, `packages/sdk/src/kernel/core/hard-sensitive.ts`) and also protects `.key` files in Work.
  *
  * It looks at names only and never touches the file system, so the caller passes the resolved real path (after `realpath`, the same one
  * `isPathInsideRoot` checks): Windows reads `.ssh.` and `.env ` as `.ssh` and `.env`, and NTFS has stream names such as `.env::$DATA`, which
@@ -18,8 +16,7 @@
 const dot = (name: string) => `.${name}`;
 
 /**
- * The SDK's `HARD_SENSITIVE`, entry for entry: `.env`, `.p12` and `.pfx` match a segment that ends in them, `.pem` a segment ending in
- * it that is not a public certificate, every other entry a whole segment.
+ * C-03: the SDK's `HARD_SENSITIVE` plus Work's `.key` suffix. Matches only deny access.
  */
 export const CREDENTIAL_PATH_NAMES: readonly string[] = [
   ".env",
@@ -37,6 +34,7 @@ export const CREDENTIAL_PATH_NAMES: readonly string[] = [
   ".pfx",
   dot("aws"),
   dot("ssh"),
+  ".key",
 ];
 
 /** `.env` templates: samples written for people, with no real values. */
@@ -45,7 +43,15 @@ const ENV_TEMPLATE_SUFFIXES = [".example", ".sample", ".template"] as const;
 /** `.pem` names known to hold only a public certificate; any other `.pem` counts as a private key unless its name contains `pub`. */
 const PUBLIC_PEM_NAMES = ["cert.pem", "ca.pem", "chain.pem", "fullchain.pem"] as const;
 
-const ENDING_ENTRIES: ReadonlySet<string> = new Set([".env", ".p12", ".pfx"]);
+const ENDING_ENTRIES: ReadonlySet<string> = new Set([".env", ".p12", ".pfx", ".key"]);
+
+/** The C-03 filename rules, also used by the OS profile where files are opened outside the Host. */
+export const CREDENTIAL_PATH_RULES = {
+  exact: CREDENTIAL_PATH_NAMES.filter(name => name !== ".pem" && !ENDING_ENTRIES.has(name)),
+  suffixes: CREDENTIAL_PATH_NAMES.filter(name => ENDING_ENTRIES.has(name)),
+  env: { prefix: ".env.", templateSuffixes: ENV_TEMPLATE_SUFFIXES },
+  pem: { suffix: ".pem", publicNames: PUBLIC_PEM_NAMES, publicMarker: "pub" },
+} as const;
 
 function pathSegments(path: string): readonly string[] {
   return path
@@ -58,10 +64,11 @@ function pathSegments(path: string): readonly string[] {
 
 /** Whether any segment of `path` (a folder or the file, lower-cased) is on the credential list. Both `/` and `\` separate segments. */
 export function isCredentialPath(path: string): boolean {
+  const { exact, suffixes, env, pem } = CREDENTIAL_PATH_RULES;
   return pathSegments(path).some((rawPart) => {
     const part = rawPart.toLowerCase();
-    if (part.startsWith(".env.")) return !ENV_TEMPLATE_SUFFIXES.some((suffix) => part.endsWith(suffix));
-    if (part.endsWith(".pem")) return !PUBLIC_PEM_NAMES.some((name) => part === name) && !part.includes("pub");
-    return CREDENTIAL_PATH_NAMES.some((entry) => (ENDING_ENTRIES.has(entry) ? part.endsWith(entry) : part === entry));
+    if (part.startsWith(env.prefix)) return !env.templateSuffixes.some(suffix => part.endsWith(suffix));
+    if (part.endsWith(pem.suffix)) return !pem.publicNames.some(name => part === name) && !part.includes(pem.publicMarker);
+    return exact.includes(part) || suffixes.some(suffix => part.endsWith(suffix));
   });
 }

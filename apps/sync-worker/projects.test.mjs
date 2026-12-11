@@ -12,7 +12,7 @@ import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-repli
 import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
 import {cloudFixture} from './testing.mjs';
 
-test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths and inactive portable plugin requirements',async t=>{
+test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths; plugins follow only the separate enablement kind',async t=>{
   const cloud=await cloudFixture(t),root=mkdtempSync(join(tmpdir(),'project-catalog-cloud-'));
   const space=personalStorageSpace('https://auth.example.test','work','alice'),homes=['a','b'].map(n=>join(root,n));homes.forEach(home=>ensureStorageSpace(home,space));
   const previous={origin:process.env.MOLIS_WORK_SYNC_ORIGIN,local:process.env.MOLIS_WORK_SYNC_LOCAL};process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';delete process.env.MOLIS_WORK_SYNC_LOCAL;
@@ -21,7 +21,7 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths and i
   const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const p=await c.createProject({display_name:'云端项目资料',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});return p;});
   const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
   const clients=await Promise.all(homes.map(home=>createPersonalSync(home,space,lease,withMolisWorkProjectCatalog,check)));t.after(()=>clients.forEach(c=>c.close()));
-  const [a,b]=clients,selection=a.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1').selection,namespace=syncNamespace(selection);
+  const [a,b]=clients,selection=a.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects').selection,namespace=syncNamespace(selection),enablement=a.status().collections.find(c=>c.selection.collection_id==='partition-enablement').selection;
   assert.deepEqual(a.policy().selections,[]);await a.run();await b.run();
   await clients[1].withCatalog({homeDirectory:homes[1]},c=>assert.equal(c.listProjects().length,0,'discovery and idle rounds do not silently select or download Projects'));
   await a.save({...a.policy(),selections:[selection]});await a.run();await b.run();for(const c of clients)assert.equal(c.status().error,null);
@@ -30,9 +30,13 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths and i
     assert.equal(p.display_name,'云端项目资料');
     assert.notEqual(p.database_path,project.database_path);
     assert.ok(p.database_path.startsWith(realpathSync(homes[1])));
-    assert.deepEqual(c.listProjectPlugins(p.project_id),['schedule']);
-    assert.ok(c.projectPluginRequirements(p.project_id).some(p=>p.plugin_id==='feed'&&p.installed&&!p.active));
+    assert.deepEqual(c.listProjectPlugins(p.project_id),['schedule'],'the project record alone never turns a plugin on');
     return p;
+  });
+  await a.save({...a.policy(),selections:[selection,enablement]});await a.run();await b.run();for(const c of clients)assert.equal(c.status().error,null);
+  await clients[1].withCatalog({homeDirectory:homes[1]},c=>{
+    assert.ok(c.listProjectPlugins(project.project_id).includes('feed'),'the person\'s own enablement record turns the plugin on here');
+    assert.ok(c.projectPluginRequirements(project.project_id).some(p=>p.plugin_id==='feed'&&p.installed&&p.active));
   });
   assert.equal(b.status().collections.find(c=>syncNamespace(c.selection)===namespace).pending,0);
   await clients[1].withCatalog({homeDirectory:homes[1]},c=>c.renameProject(target.project_id,'目标新名称','alice','云端项目资料'));await b.run();await a.run();
@@ -43,7 +47,7 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths and i
   await b.resolve(namespace,project.project_id,'remote',conflict.revision,conflict.state);
   await clients[1].withCatalog({homeDirectory:homes[1]},c=>{
     assert.equal(c.getProject(project.project_id).display_name,'源并发编辑');
-    assert.deepEqual(c.listProjectPlugins(project.project_id),['schedule']);
+    assert.ok(!c.listProjectPlugins(project.project_id).includes('pages'),'resolving a project conflict never changes plugins');
   });
   const history=await b.history.keys(namespace);assert.ok(history.items.some(i=>i.key===project.project_id),'losing project facts use the same protected retained cloud history');
   const events=await cloud.db.prepare('SELECT value FROM sync_events').all();assert.doesNotMatch(JSON.stringify(events),/database_path|canonical_path|project-catalog-cloud-/);
@@ -69,7 +73,7 @@ test('PCSYNC-OPT-14 a personal project without Goals syncs, restores, and recycl
     return {home,access,deletion,sync};
   }));
   t.after(async()=>{for(const item of pair){item.sync.close();await item.access.close();}});
-  const [a,b]=pair,projectsSelection=a.sync.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1').selection;
+  const [a,b]=pair,projectsSelection=a.sync.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects').selection;
   // Sync with zero Goals collection registered or selected
   assert.equal(a.sync.status().collections.some(c=>c.selection.collection_id==='project_goals'),false,'Goals collection is not hardcoded into Host registration');
   await a.sync.save({...a.sync.policy(),selections:[projectsSelection]});await a.sync.run();await b.sync.run();

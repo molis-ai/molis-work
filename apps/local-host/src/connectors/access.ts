@@ -1224,7 +1224,9 @@ export function connectorReadyChecker(read: ReadConnections): Checker {
   };
   return { id: "molis.connection-ready", version: "1", params,
     checkParams: input => validParams(input) ? undefined : "需要所选连接、真实账号或空值，以及任务所需的精确能力引用",
-    authorize: async (scope, input) => { connection(scope, (await read(scope)).connections, input as ReadyParams); },
+    authorize: async (scope, input) => {
+      if (!connection(scope, (await read(scope)).connections, input as ReadyParams)) throw new ActionError("actions.forbidden", "当前工作无法核实所选连接");
+    },
     read: async (scope, input, signal) => {
       const expected = input as ReadyParams, result = await read(scope, signal);
       signal.throwIfAborted();

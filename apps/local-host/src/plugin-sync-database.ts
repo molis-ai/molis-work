@@ -2,8 +2,11 @@ import { sectionsPlatformPrelude, sectionsPlatformSchema } from './plugin-sync-s
 import { createHash } from 'node:crypto';
 import type { PluginManifest, PluginDatabaseDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
-import { assertPluginSyncDeclarations, type PluginProjectDatabaseRecord } from '@molis-ai/molis-work-plugin-runtime';
-import { PLUGIN_JOURNAL_SCHEMA_SQL, describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers, replicaSchemaSql, compileSyncTrackingSql, compileAggregateTrackingSql, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { type PluginProjectDatabaseRecord } from '@molis-ai/molis-work-plugin-runtime';
+import { assertPluginSyncDeclarations } from '@molis-ai/molis-work-module-sync-replication';
+import { PLUGIN_JOURNAL_SCHEMA_SQL, describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers } from '@molis-ai/molis-work-storage';
+import { replicaSchemaSql, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { compileSyncTrackingSql, compileAggregateTrackingSql } from '@molis-ai/molis-work-module-sync-replication';
 import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from './project-review-commit.js';
 
 /** Stable across activations, isolated by plugin UUID and collection: the same identity as the cloud namespace. */
@@ -17,8 +20,7 @@ export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration:
   const partition = manifest.databases?.partition;
   const matches = partition !== undefined && (partition === declaration || (partition.version === declaration.version && partition.schema === declaration.schema));
   if (!matches) throw new Error('SYNC_LIBRARY_NOT_DECLARED');
-  const collections = (manifest.sync?.collections ?? []).filter(collection => (collection.database ?? 'partition') === 'partition');
-  return {...manifest, ...(manifest.sync ? {sync: {...manifest.sync, collections}} : {})};
+  return manifest;
 }
 
 /** Platform technical tables are part of the whole current library baseline, never created by an adapter. */

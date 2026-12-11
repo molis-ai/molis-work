@@ -26,8 +26,11 @@ test("real lazy memory assembly stays cold on Recent, and a started runtime expo
   assert.equal(registrations, 0); assert.deepEqual(system.agentHost.descriptors(), []);
   const saved = await host.homeActionClient().invoke({ ...person, project_id: null }, memoryActions.write, { scope: "personal", text: "先说结论，再讲原因" });
   assert.equal(registrations, 1); assert.ok(saved.memory);
+  // 「我的」 is person-level and no partition's event; the personal space shows its own layer (110-1e, user 12-10).
+  const own = await client.invoke(person, memoryActions.write, { scope: "project", text: "个人空间里的周报模板放在资料夹" });
+  assert.ok(own.memory);
   const warm = await client.invoke(person, memoryWorkEventsAction, window());
-  assert.deepEqual(warm.events.map(event => event.subject.id), [saved.memory!.memory_id]);
+  assert.deepEqual(warm.events.map(event => event.subject.id), [own.memory!.memory_id]);
   await assert.rejects(client.invoke({ ...person, permissions: [] }, memoryWorkEventsAction, window()), { code: "actions.forbidden" });
   assert.deepEqual((await host.actionClient(other.reference).invoke({ ...person, project_id: other.project_id }, memoryWorkEventsAction, window())).events, []);
 });

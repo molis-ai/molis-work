@@ -93,7 +93,7 @@ export const FULL_REGRESSION = {
    * `SqliteBaseline = { version, schema }`, so a version bump, a column added in the middle of a multi-line CREATE TABLE and a
    * dropped table are all seen however few lines the diff has.
    */
-  storagePackages: ["packages/storage"],
+  storagePackages: ["packages/storage", "packages/sync-journal"],
   storageFiles: /(?:^|[/-])migrations?(?:[-./]|$)/,
   storageLines: /\b(?:PRAGMA\s+user_version|user_version|applySqliteBaseline)\b/i,
   /** A string or template literal that holds DDL (or sets the schema version) is part of a stored schema. */

@@ -3,7 +3,8 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { UiAppearanceSelection } from '@molis-ai/molis-work-contracts/platform/ui';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { createSyncDocument, parseSyncDocumentValue, readFields } from '@molis-ai/molis-work-plugin-sdk';
-import { assertPortableConfig, readStorageSpace } from '@molis-ai/molis-work-storage';
+import { readStorageSpace } from '@molis-ai/molis-work-storage';
+import { assertPortableConfig } from '@molis-ai/molis-work-sync-journal';
 import { builtinAppearance } from './builtins.js';
 import { isSelection, readAppearanceRowForWrite, writeAppearanceRow } from './state.js';
 

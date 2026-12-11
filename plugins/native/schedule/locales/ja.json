@@ -3,6 +3,8 @@
   "owner": "4bf2ba62-9fbf-4992-afb8-a439d8224336",
   "locale": "ja",
   "messages": {
+    "schedule.error.sync-record-invalid": "定期タスクの同期データが無効です。",
+    "schedule.error.sync-task-active": "端末の定期タスクが有効です。受信した記録で置き換えるには先に無効にしてください。",
     "schedule.action.back": "定期タスク一覧に戻る",
     "schedule.action.cancel": "キャンセル",
     "schedule.action.close": "閉じる",

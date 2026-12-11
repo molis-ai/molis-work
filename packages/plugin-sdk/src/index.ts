@@ -39,6 +39,7 @@ export { contentPackageDraft, contentPackagePayload, skillFromFolder, type Conte
 export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
 export { transferSyncParts } from './sync-parts.js';
+export { definePluginSyncErrors, syncFailureCode, syncReasonTextKey } from "./sync-errors.js";
 export { parseSyncDocumentValue } from "./sync-document-state.js";
 export { SYNC_DOCUMENT_MAX_BYTES, createSyncDocument, type SyncDocument, type SyncDocumentOwner, type SyncDocumentStorage } from './sync-document.js';
 export { syncTupleLocation } from './sync-location.js';

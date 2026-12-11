@@ -5,7 +5,7 @@ import type { ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches,
   readApprovalOutcome, readProjectReviewDecision } from "@molis-ai/molis-work-service-permissions";
-import type { ReplicaDatabase } from "@molis-ai/molis-work-storage";
+import type { ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 const errors = defineErrorCodes("host", { approval_dependency_missing: "conflict" });
 const incompatible = () => new ActionError("actions.conflict", "同步的插件结果与原平台决定不一致");

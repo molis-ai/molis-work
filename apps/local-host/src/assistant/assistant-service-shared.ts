@@ -1,7 +1,7 @@
 import type { CharacterRoleCatalog, CharacterRoleResolution } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { PERSONAL_SPACE_PROJECT_ID, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import type { memorySources } from "../memory/memory-sources.js";
 import type { ExecutorHanded } from "./assistant-executor-input.js";
@@ -11,6 +11,7 @@ import type { AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-servic
 import type { AgentSessionRef, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionCallContext, ActionSubjectContext, ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MaterialRef, MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
@@ -59,9 +60,11 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
+  /** The personal space, where a personal work runs (spec R15); the catalog creates it when it opens. */
+  personalSpace(): Promise<LocalHostProjectReference>;
   /** IANA zone the person works in, so "tomorrow" means their tomorrow. */
   timeZone?: string;
-  /** The person's own client in a work's project, to drive the plugin that carries it as its page would; a dispatch's (a Send, a follow-up's round) is its own. */
+  /** The person's own client in the work's partition, to drive the plugin that carries it as its page would; a dispatch's (a Send, a follow-up's round) is its own. */
   personActions?(work: Pick<StoredWork, "project_ref">, use?: "dispatch", handed?: ExecutorHanded, executorPluginId?: string): Promise<BoundActionClient>;
   /** The person's own actions in a work's scope. An effect carries the current workbench decision. */
   scopeActions?(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, decision?: AssistantPersonDecision): Promise<PersonActions>;
@@ -73,13 +76,10 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   readMaterial?(project: LocalHostProjectReference, ref: MaterialRef): Promise<MaterialsReadResult>;
   /** The person's own actions in their Home, for reading the reminders they set in Plugins. */
   homeActions?(): Promise<PersonActions>;
-  /**
-   * The person's roles where a work is (null: personal work), read once: originals, this project's members, defaults, the new-task role.
-   * Null when personal work has no personal space yet: there is nowhere its roles are read, so it has none to offer.
-   */
-  characters?(project: LocalHostProjectReference | null): Promise<CharacterRoleCatalog | null>;
-  /** The role a new work gets there now, as a stable choice and its title (`characters.roles.resolve`); null as above. */
-  resolveRole?(project: LocalHostProjectReference | null): Promise<CharacterRoleResolution | null>;
+  /** The person's originals, the partition's members and defaults, and the role for a new task there. */
+  characters?(project: LocalHostProjectReference): Promise<CharacterRoleCatalog | null>;
+  /** The role a new work gets there now, as a stable choice and its title (`characters.roles.resolve`). */
+  resolveRole?(project: LocalHostProjectReference): Promise<CharacterRoleResolution | null>;
   /**
    * What a work may follow (specs/capability-pack/contract-design.md §2.2): the role material Plugins running in the work's scope offer,
    * found by Plugin id and role id, and the shared Skill catalog read as the person for the Assistant.
@@ -141,10 +141,20 @@ export interface RoundMaterials { knowledgeDispatch?: import("../knowledge-dispa
  * An object that says it belongs to another partition (including `"personal"` for a project work, or a project for personal work):
  * its content is not this work's to read, whatever the owner's reader allows (`S-partition-isolation`, spec §6.2).
  */
-export function belongsElsewhere(work: Pick<StoredWork, "project_ref">, context: ActionSubjectContext): boolean {
+export function belongsElsewhere(projectId: string, context: ActionSubjectContext): boolean {
   if (typeof context.project_id !== "string") return false;
-  const workPartition = work.project_ref?.project_id ?? PERSONAL_SPACE_PROJECT_ID;
-  return context.project_id !== workPartition;
+  return context.project_id !== projectId;
+}
+
+/** The partition chosen at work creation (spec R15). */
+export function workPartition(work: Pick<StoredWork, "scope">): PartitionId {
+  return work.scope.project_id;
+}
+
+/** Resolve actions and files through the reference bound when the Host created the work. */
+export function workReference(work: StoredWork): LocalHostProjectReference {
+  if (!work.project_ref || work.project_ref.project_id !== workPartition(work)) throw assistantErrors.scope("无法确认这项工作的分区");
+  return work.project_ref;
 }
 
 export const HANDOVER_MARK = "【这项工作从个人助理转交给你继续。";
@@ -163,11 +173,10 @@ export async function whereNow(work: StoredWork, actions: PersonActions | null, 
   if (!describe) return null;
   try {
     const found = await withinTime(actions.invoke({ capability_id: describe.capability_id, provider_id: describe.provider.provider_id },
-      { object: { kind: subject.kind, id: subject.id, project_id: work.project_ref?.project_id ?? null } })) as
+      { object: { kind: subject.kind, id: subject.id, project_id: workPartition(work) } })) as
       { state: string; title: string; location: { title: string; kind: "personal" | "project"; project_id: string | null } | null };
     if (found.state !== "ok" || !found.location) return null;
-    const here = work.project_ref?.project_id ?? null;
-    if (found.location.kind === "project" ? found.location.project_id === here : here === null) return null;
+    if (found.location.project_id === workPartition(work)) return null;
     return { title: found.title, to: { title: found.location.title, kind: found.location.kind } };
   } catch { return null; }
 }

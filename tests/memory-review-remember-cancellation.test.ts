@@ -7,7 +7,7 @@ import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openTestHome } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 
 // Real protected HTTP -> Assistant remember -> Node SDK/SQLite. Hooks only hold
@@ -31,7 +31,7 @@ for (const { boundary, action } of scenarios) {
     const home = await openTestHome(t), text = "回答用要点列表";
     const hasSupplement = action === "withdraw" || action === "withdraw-unrelated" || action === "revoke";
     const system = ensureSystemAgentService(home.host, home.home); await system.ready;
-    const current = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: system.agentHost,
+    const current = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost,
       agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
     const adapter = system.agentHost.adapter("prologue"), capability = adapter.memory!;
     const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui" as const, person: true,

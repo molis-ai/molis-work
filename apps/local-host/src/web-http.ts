@@ -70,7 +70,7 @@ export function requestAbortSignal(
   };
 }
 
-function writeLocalJson(response: ServerResponse, status: number, value: unknown): void {
+export function writeLocalJson(response: ServerResponse, status: number, value: unknown): void {
   if (response.headersSent) return;
   if (response.destroyed) {
     response.statusCode = status;

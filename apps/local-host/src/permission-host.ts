@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-access-requests.js";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { capability, isDirectHuman, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -10,8 +10,8 @@ import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/p
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { listCatalogWorkspaceRoots } from "@molis-ai/molis-work-module-projects";
-import { homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, readSqliteStore, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { catalogWorkspaceRoots } from "./catalog-workspace-roots.js";
+import { homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { syncIntegrationRegistry } from "./integration-registry.js";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
@@ -19,7 +19,6 @@ import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js"
 import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
-import { spaceOf } from "./personal-space.js";
 import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -108,21 +107,9 @@ function directoryIdOf(cap: string): string | undefined {
 }
 
 /**
- * Synchronous read-only lookup of a partition's authorized `workspaces.canonical_path` rows in `<home>/projects/catalog.db` (`C-03`).
- * Returns `[]` when the catalog does not exist or cannot be queried (fail-closed).
+ * Read linked workspace roots from `<home>/projects/catalog.db` (C-03). A scoped permission check fails closed on a catalog error.
+ * The unscoped Linux sandbox lookup propagates errors so a failed lookup cannot start a worker without the masks.
  */
-export function catalogWorkspaceRoots(home: string): (partitionId: string, workspaceId?: string) => readonly string[] {
-  const catalogPath = join(home, "projects", "catalog.db");
-  const outputsDirectory = join(homeKey(home), "outputs");
-  return (partitionId, workspaceId) => {
-    if (!existsSync(catalogPath)) return [];
-    try {
-      return readSqliteStore(catalogPath, db => listCatalogWorkspaceRoots(db, outputsDirectory, partitionId, workspaceId));
-    } catch {
-      return [];
-    }
-  };
-}
 
 /**
  * Synchronous lookup of whether an external MCP server is currently enabled in `home/home.db` (`P1-04`):
@@ -256,13 +243,14 @@ export interface HostPermissions {
 
 const activeHomePermissions = new Map<string, LocalPermissionService>();
 const standaloneHomePermissions = new Map<string, { readonly service: LocalPermissionService; readonly invalidate: () => void }>();
-const homeRevocationListeners = new Map<string, Set<(event: PermissionRevokedEvent) => void>>();
+type RevocationListener = Parameters<UnifiedPermissionService["onRevoked"]>[0];
+const homeRevocationListeners = new Map<string, Set<RevocationListener>>();
 
-function dispatchHomePermissionRevoked(key: string, event: PermissionRevokedEvent): void {
+function dispatchHomePermissionRevoked(key: string, ...notice: Parameters<RevocationListener>): void {
   const listeners = homeRevocationListeners.get(key);
   if (!listeners || listeners.size === 0) return;
   for (const listener of [...listeners]) {
-    try { listener(event); } catch { /* One revocation subscriber failing never blocks others (C-09). */ }
+    try { listener(...notice); } catch { /* One revocation subscriber failing never blocks others (C-09). */ }
   }
 }
 
@@ -270,7 +258,7 @@ function dispatchHomePermissionRevoked(key: string, event: PermissionRevokedEven
  * Subscribe to ALL committed permission revocations for `home` across active and standalone permission services (not limited to
  * `plugin:` subjects — covers `operate:computer`, `desktop_app:*`, `mcp_client:*`, `browser:*`, `space:*`, `plugin:*`, etc., `C-09`).
  */
-export function onHomePermissionRevoked(home: string, listener: (event: PermissionRevokedEvent) => void): () => void {
+export function onHomePermissionRevoked(home: string, listener: RevocationListener): () => void {
   const key = homeKey(home);
   let set = homeRevocationListeners.get(key);
   if (!set) homeRevocationListeners.set(key, set = new Set());
@@ -334,8 +322,8 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
       return onHeldHomeSqliteReleased(covers => { if (covers(key)) stale(); });
     },
   });
-  service.onRevoked(event => {
-    if (!event.capability.startsWith("delegation:")) dispatchHomePermissionRevoked(key, event);
+  service.onRevoked((event, waitUntil) => {
+    if (!event.capability.startsWith("delegation:")) dispatchHomePermissionRevoked(key, event, waitUntil);
   });
   standaloneHomePermissions.set(key, { service, invalidate: () => markStale?.() });
   return service;
@@ -370,9 +358,11 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   const key = home ? homeKey(home) : undefined;
   // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
   const storedAllows = createStoredServiceAllows(service);
-  const stopAborts = service.onRevoked(event => {
+  const stopAborts = service.onRevoked((event, waitUntil) => {
     // Per-session `delegation:*` transitions belong to `WorkDelegationStore`'s own `onRevoked` listener, not Host-wide aborts.
     if (event.capability.startsWith("delegation:")) return;
+    const localAccess = event.capability === capability.localFiles || event.capability === capability.localNetwork;
+    if (key && localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
     if (event.subjectKey.startsWith("plugin:")) {
       const plugin = event.subjectKey.slice("plugin:".length);
       // The plugin's grant to refresh its pages in that scope ends with it (X1), and so does every call it has open (C-09).
@@ -382,7 +372,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
       if (event.capability.startsWith("service:")) storedAllows.end(event);
     }
     // Broadcast ALL revocations (desktop/browser/MCP/space/plugin) to Home-level live subscribers (`C-09`).
-    if (key) dispatchHomePermissionRevoked(key, event);
+    if (key && !localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
   });
   // A Home's folder switches are read through this service while it is open (D-10); a service with no Home has none.
   const unbindDirectories = home ? bindHomeDirectoryAccess(home, service) : () => {};
@@ -416,7 +406,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
  * only `allow` lets it through, and a Host without a permission service refuses.
  */
 export function servicePermission(service: () => UnifiedPermissionService | undefined, projectId: string | null): (record: { readonly plugin_id: string; readonly grants: readonly string[] }, permission: string, use?: { readonly read?: true }) => boolean {
-  const space = projectId ? spaceOf(projectId) : null;
+  const space = projectId || null;
   return (record, permission, use) => {
     const permissions = service();
     if (!permissions) return false;
@@ -473,7 +463,7 @@ function refusedTo(permissions: ActionPermissionService, pluginUuid: string, spa
 export function serviceSwitchedOff(service: () => UnifiedPermissionService | undefined, pluginUuid: string, projectId: string | null, permission: string): boolean {
   const permissions = service();
   if (!permissions) return true;
-  const space = projectId ? spaceOf(projectId) : null, principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
+  const space = projectId || null, principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
   const effect = hostServiceEffect(permission);
   const ask = (scope: PermissionScope) => permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space },
     capability: capability.service(permission), effect: effect === undefined ? "read" : serviceEffectClass(effect) });
@@ -529,7 +519,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     if (own && through.length === 0 && pageOutsideProvider === undefined) return true;
     const permissions = service();
     if (!permissions) return false;
-    const space = caller.project_id ? spaceOf(caller.project_id) : null;
+    const space = caller.project_id || null;
     // Every platform service the action names is asked of each plugin the call passes through (C-09, C-11; 统筹 12-05 security review).
     // The person's act in a trusted Host entry uses their authority. Any other call needs each intermediary's own live service grants.
     const askedOf = [...new Set([...(plugin !== undefined && !own ? [plugin] : []), ...(pageOutsideProvider ? [pageOutsideProvider] : []), ...through])];
@@ -590,7 +580,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
  */
 export async function recordInstallConsent(service: UnifiedPermissionService, manifest: Pick<PluginManifest, "plugin_uuid" | "permissions"> & Partial<Pick<PluginManifest, "local_access" | "supersedes">>,
   partitionId: string | null, caller: PermissionCaller, needsStoredAllow: readonly string[] = HELD_SERVICES): Promise<void> {
-  const home: PermissionScope = { kind: "home" }, space: PermissionScope = partitionId === null ? home : { kind: "partition", partitionId: spaceOf(partitionId) };
+  const home: PermissionScope = { kind: "home" }, space: PermissionScope = partitionId === null ? home : { kind: "partition", partitionId };
   const subjectKey = pluginSubjectKey(manifest.plugin_uuid), declared = manifest.local_access;
   const items: Array<readonly [PermissionScope, string]> = [
     ...(declared?.files ? [[home, capability.localFiles] as const] : []),
@@ -741,3 +731,5 @@ export async function recordShippedEnabledConsentAtHome(home: string, partitionI
   const permissions = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }), { register: false });
   try { await recordShippedEnabledConsent(permissions.service, partitionId, pluginKeys); } finally { permissions.close(); }
 }
+
+export { catalogWorkspaceRoots };

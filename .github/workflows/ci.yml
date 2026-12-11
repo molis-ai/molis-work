@@ -612,9 +612,7 @@ jobs:
           echo "MOLIS_WORK_BROWSER_PATH=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
 
       # The files `test-selection` chose on a pull request or merge group, or (empty) every file of `test:security`.
-      # Other files get one retry (decision 44); `security-invariants-*` files never retry: scripts/run-tests/pool.mjs
-      # (`isSecurityInvariantTestFile`) sets their retries to 0 whatever --retries says (decision 88 / D15 ③, 2026-12-08), so a
-      # non-deterministic refusal race can never hide behind a retry.
+      # D15: files cited by an S-* record and security-invariants-* files get one attempt. Other files get one retry (decision 44).
       - name: Security invariants
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-node-cache
@@ -692,8 +690,7 @@ jobs:
           echo "MOLIS_WORK_TEST_CHROME=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
           echo "MOLIS_WORK_BROWSER_PATH=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
 
-      # tests-05: --fail-on-all-skipped (via test:security:macos). One retry for other files; `security-invariants-*` files never
-      # retry (scripts/run-tests/pool.mjs, decision 88 / D15 ③).
+      # test:security:macos rejects an all-skipped file. The pool applies the same D15 retry policy as on Linux.
       - name: Security invariants (macOS)
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-macos-node-cache

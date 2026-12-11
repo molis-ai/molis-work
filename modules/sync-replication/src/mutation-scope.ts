@@ -1,3 +1,4 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type {SyncEvent,SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type {SyncRegistration} from './index.js';
 export type SyncMutationScope =
@@ -8,7 +9,7 @@ export type SyncMutationScope =
 /** Lifecycle owners may hold an asynchronous reservation; the final synchronous adapter still owns CAS and writes. */
 export async function withSyncMutation<T>(registration:SyncRegistration,scope:SyncMutationScope,check:()=>void,run:(replica:SyncReplicaAdapter)=>T):Promise<T> {
  check();let invoked=false,active=true;
- const commit=()=>{check();if(!active)throw new Error('SYNC_MUTATION_SCOPE_CLOSED');if(invoked)throw new Error('SYNC_MUTATION_SCOPE_REUSED');invoked=true;const result=registration.withReplica(run);check();return result;};
+ const commit=()=>{check();if(!active)throw new ActionError('sync.mutation_scope_closed', 'SYNC_MUTATION_SCOPE_CLOSED', {kind: 'internal'});if(invoked)throw new ActionError('sync.mutation_scope_reused', 'SYNC_MUTATION_SCOPE_REUSED', {kind: 'internal'});invoked=true;const result=registration.withReplica(run);check();return result;};
  try{const result=registration.withMutation?await registration.withMutation(scope,commit):commit();
- check();if(!invoked)throw new Error('SYNC_MUTATION_SCOPE_NOT_COMMITTED');return result;}finally{active=false;}
+ check();if(!invoked)throw new ActionError('sync.mutation_scope_not_committed', 'SYNC_MUTATION_SCOPE_NOT_COMMITTED', {kind: 'internal'});return result;}finally{active=false;}
 }

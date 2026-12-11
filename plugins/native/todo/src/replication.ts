@@ -38,7 +38,7 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
     try { parts = JSON.parse(key); } catch { return invalid(); }
     if (!Array.isArray(parts) || parts.length !== 3 || typeof parts[0] !== "string" || parts[1] !== "todo" ||
       typeof parts[2] !== "string" || !parts[2] || parts[2].length > 100) invalid();
-    if (parts[0] !== projectId) throw syncError("scope", "待办同步标识不属于这个位置");
+    if (parts[0] !== projectId) throw syncError("scope", "todo.error.sync_key_scope");
     return parts[2] as string;
   };
   // The overview row is written beside the todo, as the store writes it, so a synced reminder rings here too.
@@ -81,7 +81,7 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
       const high = db.prepare("SELECT revision FROM todo_editor_versions WHERE id=?").get(id) as { revision: number } | undefined;
       const sourceRevision = Number(wire.item.revision);
       const revision = Math.max(sourceRevision, old?.revision ?? 0, high?.revision ?? 0) + 1;
-      if (!Number.isSafeInteger(revision)) invalid("待办编辑版本超出安全范围");
+      if (!Number.isSafeInteger(revision)) invalid("todo.error.sync_revision_limit");
       // Rebase history with the item: preserve undo eligibility and gaps, while invalidating stale editors.
       const offset = revision - sourceRevision;
       db.prepare("DELETE FROM todo_changes WHERE item_id=?").run(id);
@@ -100,7 +100,7 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
 function validate(value: unknown, id: string, spaceId: string): { item: Row; changes: Row[]; requests: Row[] } {
   const wire = object(value);
   exact(wire, ["format", "spaceId", "item", "changes", "requests"]);
-  if (wire.format !== 1 || wire.spaceId !== spaceId) invalid("同步空间不匹配", "scope");
+  if (wire.format !== 1 || wire.spaceId !== spaceId) invalid("todo.error.sync_space_mismatch", "scope");
   const item = object(wire.item) as Row;
   exact(item, itemColumns);
   if (item.id !== id || typeof item.title !== "string" || !item.title.trim() ||
@@ -174,8 +174,8 @@ function stamp(value: unknown): boolean { return typeof value === "string" && Nu
 function optionalInstant(value: unknown): boolean { return value === null || typeof value === "string" && isTodoInstant(value); }
 function optionalDate(value: unknown): boolean { return value === null || typeof value === "string" && isTodoDate(value); }
 function optionalTime(value: unknown): boolean { return value === null || typeof value === "string" && isTodoTime(value); }
-function invalid(message = "待办同步数据不合法", code: Parameters<typeof syncError>[0] = "invalid"): never {
-  throw syncError(code, message);
+function invalid(reason: Parameters<typeof syncError>[1] = "todo.error.sync_record_invalid", code: Parameters<typeof syncError>[0] = "invalid"): never {
+  throw syncError(code, reason);
 }
 
 export const todoSync: PluginSyncDeclaration = {

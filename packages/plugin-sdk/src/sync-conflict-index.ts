@@ -29,7 +29,7 @@ export function createSyncConflictIndex(revision: () => string | null) {
     }
     if (revision() !== owner) {
       cached = undefined;
-      throw syncError('conflict', '同步集合权限或数据已变化，请重试');
+      throw syncError('conflict', 'sync.conflict_index_changed');
     }
     if (token !== null) cached = index;
     return { conflicts: index.rows.slice(start, start + 101).map(row => ({ ...row })), decisionCount: index.decisions,

@@ -12,7 +12,9 @@ import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFee
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase, partitionPluginScope, runningPartitionPlatformServices, startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host";
 import { sourceContentReplicationDefinition } from '@molis-ai/molis-work-plugin-feed/store';
-import { LocalSqliteStorage, createProjectReplicaSection, replicaTransaction } from '@molis-ai/molis-work-storage';
+import { LocalSqliteStorage } from '@molis-ai/molis-work-storage';
+import { replicaTransaction } from '@molis-ai/molis-work-sync-journal';
+import { createProjectReplicaSection } from '@molis-ai/molis-work-module-sync-replication';
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";

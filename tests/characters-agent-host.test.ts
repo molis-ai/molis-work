@@ -188,7 +188,8 @@ test("ROLE-07 ROLE-08: the role guard is carried to dispatch; turning the role o
   const result = await f.host.start("probe", f.request, f.authority), history = structuredClone(result.frozen);
   const prompts = f.captured[0]!.role!.prompts;
   assert.equal(prompts.find(prompt => prompt.prompt_id === "reader")?.body, "Read only.");
-  assert.deepEqual(prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.prompt_id), ["project", "reply-language"]);
+  assert.deepEqual(prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.prompt_id), ["project"]);
+  assert.deepEqual(prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.prompt_id), ["reply-language"]);
   assert.ok(dispatchGuard); await dispatchGuard();
   f.authority.resolveCharacter = () => { throw new Error("Character disabled"); };
   await f.captured[0]!.role!.actions!.client.invoke(actionRef, {});

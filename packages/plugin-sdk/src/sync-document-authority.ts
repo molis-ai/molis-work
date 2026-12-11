@@ -1,7 +1,7 @@
 import { platformErrorKind } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { DocumentAccess } from './sync-document.js';
 import { canonicalDocumentValue, documentKey, type DocumentState } from './sync-document-state.js';
-import { syncError } from './sync-errors.js';
+import { syncError, syncRefusalReason } from './sync-errors.js';
 
 function failureKind(error: unknown): unknown {
   if (!error || typeof error !== 'object') return undefined;
@@ -36,8 +36,9 @@ export function documentRead<T>(access: DocumentAccess<T>, state: DocumentState<
   } catch (error) {
     access.owner.authorize();
     const kind = failureKind(error);
-    if (kind === 'unavailable') throw syncError('unavailable', '完整同步内容暂时不可用，原内容已保留', { sync_key: key });
-    if (kind === 'forbidden') throw syncError('scope', '当前无权读取此同步内容，原内容已保留', { sync_key: key });
-    throw syncError('invalid', error instanceof SyntaxError ? '同步内容格式无效，原内容已保留' : '无法读取完整同步内容，原内容已保留', { sync_key: key });
+    const reason = syncRefusalReason(error);
+    if (kind === 'unavailable') throw syncError('unavailable', reason ?? 'sync.asset_unavailable', { sync_key: key });
+    if (kind === 'forbidden') throw syncError('scope', reason ?? 'sync.document_read_forbidden', { sync_key: key });
+    throw syncError('invalid', reason ?? (error instanceof SyntaxError ? 'sync.content_format_invalid' : 'sync.document_read_failed'), { sync_key: key });
   }
 }

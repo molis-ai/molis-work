@@ -20,7 +20,7 @@ import { landingMaterials } from "./assistant-landing.js";
 import { formatExternalSessionObjectBackground, formatExternalSessionReferenceText, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject } from "./assistant-external-sessions.js";
 import { readPickedPiece } from "./assistant-send-materials.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { belongsElsewhere, whereNow, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
+import { belongsElsewhere, whereNow, workPartition, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { RELATION_WORDS, describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -154,13 +154,13 @@ export class AssistantRoundMaterials {
     // Minute-level local time avoids per-second/ms cache churn across rounds within the same minute.
     const minute = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
     const local = format.date(minute.toISOString(), "datetime", { time_zone: zone });
-    const where = work.scope.kind === "personal" ? "个人工作（不属于任何项目，使用个人范围的能力）"
+    const where = work.scope.kind === "personal" ? "个人空间里的工作（不属于任何项目，使用个人空间的能力与资料）"
       : `项目「${(await this.ports.projectTitle?.(work.scope.project_id).catch(() => null)) ?? work.scope.project_id}」中的工作（只使用这个项目的能力与资料）`;
     // Pictures ride only on the round they came with; history keeps the words, so say what the model saw back then.
     const pictured = [...new Set(this.store.rounds(work.work_id).flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
     const situation = [`现在是 ${local}（时区 ${zone}）。`, `这项工作：「${work.title}」，${where}。`,
       work.origin ? `工作最初从「${work.origin.title ?? work.origin.surface}」页面发起。` : "",
-      pictured.length ? `之前的轮次里用户附过图片（${pictured.slice(0, 5).map(title => `「${title}」`).join("、")}），你当时看到了图；图片只在附带的那一轮可见，现在看不到。` : "", knowledgeFact(this.ports, work.scope.kind === "project" ? work.scope.project_id : null, offered)].filter(Boolean).join("\n");
+      pictured.length ? `之前的轮次里用户附过图片（${pictured.slice(0, 5).map(title => `「${title}」`).join("、")}），你当时看到了图；图片只在附带的那一轮可见，现在看不到。` : "", knowledgeFact(this.ports, workPartition(work), offered)].filter(Boolean).join("\n");
     const situationMaterial = roundTextMaterial("situation", "本轮情况", situation);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     const setup = this.ports.setupMaterial?.(work, offered, previousWaitWithdrawn);
@@ -237,7 +237,7 @@ export class AssistantRoundMaterials {
       const progress = await this.objectBackground(work, { kind: object.subject.kind, id: object.subject.id });
       if (progress) dynamic.push(...chunked({ title: `专业会话的进展：${object.title}` }, `session-${object.subject.id}`, progress));
     }
-    const directory = await knowledgeDirectory(this.ports, work.scope.kind === "project" ? work.scope.project_id : null, offered, `${work.title}\n${this.starting.get(work.work_id) ?? ""}`);
+    const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, `${work.title}\n${this.starting.get(work.work_id) ?? ""}`);
     try {
       // Catalogs precede the current situation so their prompt cache prefix stays stable across rounds.
       for (const [title, id, text] of [["可用能力目录", "capabilities", capabilityDirectory(offered, unavailable, this.store.confirmAlways(this.actorId))], ["项目资料目录", "knowledge", directory.text]] as const) {
@@ -297,7 +297,7 @@ export class AssistantRoundMaterials {
       }
       if (context) {
         const page = formatPageContextLines(context);
-        dynamic.push(...chunked({ title: page.title }, "page", page.text), ...await landingMaterials(this.ports, work.scope.kind === "personal" ? null : work.scope.project_id, context));
+        dynamic.push(...chunked({ title: page.title }, "page", page.text), ...await landingMaterials(this.ports, workPartition(work), context));
       }
       const roles = materials.filter(material => material.method?.kind === "role").map(rolePart);
       return { materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials), ...roles], told,

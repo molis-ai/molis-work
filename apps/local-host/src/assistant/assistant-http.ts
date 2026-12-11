@@ -229,6 +229,12 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     characters: project => asPersonWithRoles(ports, project, where => assistantRoleCatalog(personClient(where))),
     resolveRole: project => asPersonWithRoles(ports, project, where => assistantResolveRole(personClient(where))),
     projectTitle: ports.projectTitle,
+    // Where a personal work runs (spec R15): the catalog makes the personal space when it opens, so a personal work always has it.
+    ...ports.projectReference ? { personalSpace: async () => {
+      const where = await personalSpace(ports);
+      if (!where) throw assistantErrors.scope("个人空间尚未建立");
+      return where;
+    } } : {},
     // Role material from the Home's registry of Agent definitions; Skills from the shared catalog, read as the person.
     methods: {
       roles: async project => {
@@ -256,7 +262,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     },
     // The person's Home, for the reminders they set in Plugins.
     homeActions: async () => personClient(undefined),
-    // Reading related objects back from their owners, as the person (the work's project, or the Home), and a material they handed in.
+    // Reading related objects back from their owners, as the person (in the work's partition), and a material they handed in.
     scopeActions: async (work, decision) => personClient(work.project_ref, decision, work.work_id), readMaterial: personMaterialReader(ports.localHost),
     prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(ports.homeDirectory, store, work, questions, answers),
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).

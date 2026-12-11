@@ -11,6 +11,7 @@ import type { AgentHost, AgentStartAuthority } from "@molis-ai/molis-work-servic
 import type { AgentSessionRef, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionCallContext, ActionSubjectContext, ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { MaterialRef, MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
@@ -59,6 +60,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   authority(work: StoredWork, origin?: { source: "card" | "host" }, locale?: WebLocale, namedSkills?: readonly SkillSelection[], autoSkills?: boolean, categories?: ReadonlySet<string>): Promise<AgentStartAuthority>;
   /** How the person names a project, for the round's own description of where it runs. */
   projectTitle?(projectId: string): Promise<string | null>;
+  /** The personal space, where a personal work runs (spec R15); the catalog creates it when it opens. Absent: personal work keeps no reference. */
+  personalSpace?(): Promise<LocalHostProjectReference>;
   /** IANA zone the person works in, so "tomorrow" means their tomorrow. */
   timeZone?: string;
   /** The person's own client in a work's project, to drive the plugin that carries it as its page would; a dispatch's (a Send, a follow-up's round) is its own. */
@@ -143,8 +146,15 @@ export interface RoundMaterials { knowledgeDispatch?: import("../knowledge-dispa
  */
 export function belongsElsewhere(work: Pick<StoredWork, "project_ref">, context: ActionSubjectContext): boolean {
   if (typeof context.project_id !== "string") return false;
-  const workPartition = work.project_ref?.project_id ?? PERSONAL_SPACE_PROJECT_ID;
-  return context.project_id !== workPartition;
+  return context.project_id !== workPartition(work);
+}
+
+/**
+ * The partition a work runs in (spec R15): its project, or the personal space for personal work. A personal work stores the personal
+ * space's reference when it starts (`AssistantService.createWork`); a work stored without one is personal too, never "no partition".
+ */
+export function workPartition(work: Pick<StoredWork, "project_ref">): PartitionId {
+  return work.project_ref?.project_id ?? PERSONAL_SPACE_PROJECT_ID;
 }
 
 export const HANDOVER_MARK = "【这项工作从个人助理转交给你继续。";
@@ -163,11 +173,10 @@ export async function whereNow(work: StoredWork, actions: PersonActions | null, 
   if (!describe) return null;
   try {
     const found = await withinTime(actions.invoke({ capability_id: describe.capability_id, provider_id: describe.provider.provider_id },
-      { object: { kind: subject.kind, id: subject.id, project_id: work.project_ref?.project_id ?? null } })) as
+      { object: { kind: subject.kind, id: subject.id, project_id: workPartition(work) } })) as
       { state: string; title: string; location: { title: string; kind: "personal" | "project"; project_id: string | null } | null };
     if (found.state !== "ok" || !found.location) return null;
-    const here = work.project_ref?.project_id ?? null;
-    if (found.location.kind === "project" ? found.location.project_id === here : here === null) return null;
+    if (found.location.project_id === workPartition(work)) return null;
     return { title: found.title, to: { title: found.location.title, kind: found.location.kind } };
   } catch { return null; }
 }

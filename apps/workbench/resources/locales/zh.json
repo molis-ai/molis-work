@@ -4,6 +4,7 @@
   "locale": "zh",
   "messages": {
     "common.plugin-manifest.unknown-agent-field": "助理会忽略这个字段。如果希望它生效，可以核对字段名。",
+    "common.plugin-manifest.unknown-top-level-field": "插件清单顶层有不认识的字段：{field}。",
     "common.plugin-manifest.unknown-field": "平台不识别这个字段，运行时会忽略它。如果希望它生效，可以核对字段名。",
     "common.plugin-manifest.unknown-sync-field": "同步会忽略这个字段。如果希望它生效，可以核对字段名。",
     "common.plugin-refresh.query-invalidates": "查询成功后不会自动刷新。可以把 invalidates 移到更新数据的命令上。",
@@ -9041,10 +9042,8 @@
     "workbench.permission-words.read-pages-on-this-computer": "读这台电脑上的网页",
     "workbench.permission-words.read-imported-files-again": "再读你导入的原文件",
     "workbench.permission-words.have-ai-work-for-it": "让 AI 替它做事",
-    "workbench.permission-words.schedule-things": "安排到点要做的事",
     "workbench.permission-words.use-git": "会在项目文件夹里使用 Git",
     "workbench.permission-words.meaning-vcs-run": "在项目文件夹里运行 git 和 gh，用来查看、保存和提交改动",
-    "workbench.permission-words.see-scheduled-things": "查看已安排的定时任务",
     "workbench.permission-words.send-you-notifications": "给你发通知",
     "workbench.permission-words.see-installed-plugins": "查看装了哪些插件",
     "workbench.permission-words.read-folders-you-choose": "读你选给它的文件夹",

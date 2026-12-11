@@ -702,7 +702,7 @@ const WORDING_HISTORY: Readonly<Record<string, ReadonlyArray<readonly [number, s
   // default, and each round runs the section rendered from the person's Advanced Settings instead.
   "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/plugin-studio-standards": [[1, "10dcb7b1911fc5eb"]],
   // Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): protected, English only.
-  "system:computer/computer.action-risk": [[1, "9f03b9c2657dddcc"]],
+  "system:computer/computer.action-risk": [[1, "9f03b9c2657dddcc"], [2, "f7145b92a2a57d17"]],
 };
 const fingerprint = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 /** Canonical multi-locale hash: preserves legacy `[body, en]` format for `"en"`-only packs while covering all sorted locales once more are added (IUI-14). */

@@ -551,7 +551,10 @@ export class ComputerDriver {
       ...(focusedFieldLabel !== undefined ? { focused_field: focusedFieldLabel } : {}),
     }, { beforeDispatch });
     this.ctx.assertCurrent(context);
-    return { ...risk, ...(pointer ? { pointer } : {}) };
+    if (risk.raw_reply) {
+      this.ctx.recordStep({ kind: "note", app: this.appRef(), summary: `${risk.why}\n模型原文：\n${risk.raw_reply}` });
+    }
+    return { irreversible: risk.irreversible, why: risk.why, ...(pointer ? { pointer } : {}) };
   }
 
   private translate(error: unknown): Error {

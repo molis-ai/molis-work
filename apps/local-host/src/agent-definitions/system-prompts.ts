@@ -132,7 +132,7 @@ export const AUTOMATION_FIT = defineInstructionPrompt({
 /** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): protected English prompt that cannot be overridden. */
 export const COMPUTER_OWNER = "system:computer";
 export const COMPUTER_ACTION_RISK = defineInstructionPrompt({
-  owner_id: COMPUTER_OWNER, prompt_id: "computer.action-risk", version: 1, title: "桌面操作风险判断",
+  owner_id: COMPUTER_OWNER, prompt_id: "computer.action-risk", version: 2, title: "桌面操作风险判断",
   purpose: "在桌面操控执行前判断单步操作是否可撤回，或存在外发、删除、提交、支付等不可逆风险；受安全策略保护不可覆盖",
   used_by: [{ literal: "电脑控制" }],
   override_policy: "protected",

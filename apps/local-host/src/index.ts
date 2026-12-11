@@ -378,7 +378,6 @@ export { listVerifiableComputerApps, type DiscoveredComputerApp } from "./comput
 export { ComputerDriver, type DeskContext } from "./computer/computer-driver.js";
 export {
   createDesktopActionRiskAssessor,
-  parseDesktopActionRiskVerdict,
   preAssessDesktopAction,
   type DesktopActionRiskAssessor,
   type DesktopActionRiskInput,

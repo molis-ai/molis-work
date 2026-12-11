@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { ensureStorageSpace, readStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -15,6 +15,7 @@ import { PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage } from "@mo
 import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, handlePluginTrustHttp, molisWorkHostProjectReference,
   pluginControlActions, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { bindTeamCatalogAuthority } from "../../apps/local-host/dist/team-catalog-access.js";
 import { PACKAGE_PLUGIN_ID } from "./code-package.js";
 
 // A project of the demo Home with a Host that installs signed packages as the person does (preview, then confirm): shared by the tests of S-84 (install,
@@ -49,8 +50,9 @@ export function observeSignedPackageLifecycle(t: TestContext) {
  * there and no switch-off is remembered, which is enough for a case that never switches one off.
  */
 export async function installedPackageHost(options: { catalog?: boolean; team?: boolean } = {}) {
-  const home = await mkdtemp(join(tmpdir(), "signed-package-host-"));
-  if (options.team) ensureStorageSpace(home, teamStorageSpace("https://auth.test", "work", "shared"));
+  const home = await realpath(await mkdtemp(join(tmpdir(), "signed-package-host-")));
+  const teamId = "shared";
+  const team = options.team ? ensureStorageSpace(home, teamStorageSpace("https://auth.test", "work", teamId)) : undefined;
   let databasePath = join(home, "project.sqlite");
   if (options.catalog) {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
@@ -63,6 +65,18 @@ export async function installedPackageHost(options: { catalog?: boolean; team?: 
   };
   let host = open();
   if (!options.catalog) seedDemoBoard(databasePath);
+  const teamLease = team ? new AbortController() : undefined;
+  const releaseTeam = team && teamLease && bindTeamCatalogAuthority(home, {
+    assertCurrent() {
+      teamLease.signal.throwIfAborted();
+      assert.equal(readStorageSpace(home)?.spaceId, team.spaceId);
+    },
+    async readStatus() {
+      return { teamId, role: "ADMIN", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+        limitBytes: 1_000_000, usedBytes: 0, planCode: null, creditBalance: null,
+        abilities: { deleteProject: false, restoreProject: false, purgeProject: false, manageProjectPlugins: true } };
+    },
+  });
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const person = { ...caller, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "s86:install", message_ref: "s86:confirm" } };
   const install = async (bundle: PluginPackageBundle) => {
@@ -120,6 +134,8 @@ export async function installedPackageHost(options: { catalog?: boolean; team?: 
     async reopen() { await host.close(); host = open(); },
     service: () => new PluginInstallService({ ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home), installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
     async close() {
+      teamLease?.abort();
+      releaseTeam?.();
       try { if (door) { const { server } = await door; server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } await host.close(); }
       finally { await rm(home, { recursive: true, force: true }); }
     } };

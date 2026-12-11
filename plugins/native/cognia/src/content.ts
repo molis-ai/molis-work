@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import { COGNIA_LIMITS, CogniaImportError, requireCognia, requireImportFile, type ImportFile, type Link, type Material, type Metadata } from "./types.js";
+import { COGNIA_LIMITS, importSkipped, requireCognia, requireImportFile, type ImportFile, type Link, type Material, type Metadata } from "./types.js";
 import { SKIP_REASON } from "./import-reasons.js";
 export const contentHash = (data: Uint8Array | string): string => createHash("sha256").update(data).digest("hex");
 const textExtensions = new Set([".md", ".markdown", ".txt"]);
@@ -27,7 +27,7 @@ export function decodeFile(file: ImportFile): { bytes: Buffer; body: string; mim
   let body = "";
   if (type.text) {
     try { body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
-    catch { throw new CogniaImportError(SKIP_REASON.unreadable, "正文不是有效 UTF-8"); }
+    catch { throw importSkipped(SKIP_REASON.unreadable, "正文不是有效 UTF-8"); }
   }
   return { bytes, body, ...type };
 }

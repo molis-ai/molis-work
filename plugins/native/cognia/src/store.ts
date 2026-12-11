@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { adopted, adoptedFrom, adoptedMaterial, KNOWLEDGE_SOURCE, viewDrafts, type StoredDraft } from "./drafts.js";
 import { contentHash, decodeFile, ignoredPath, linksFor, materialRole, metadata, safeRelativePath } from "./content.js";
-import { COGNIA_LIMITS, CogniaImportError, cogniaErrors, requireCognia, requireImportFile, stringField, type Domain, type Draft, type ImportEntry, type ImportFile, type Material, type Preview, type Receipt, type Source } from "./types.js";
+import { COGNIA_LIMITS, cogniaErrors, importSkipReason, requireCognia, requireImportFile, stringField, type Domain, type Draft, type ImportEntry, type ImportFile, type Material, type Preview, type Receipt, type Source } from "./types.js";
 import { SKIP_REASON } from "./import-reasons.js";
 import { COGNIA_DATABASE } from "./database.js";
 export { COGNIA_DATABASE };
@@ -97,8 +97,9 @@ export class CogniaStore {
         preview.entries.push({ path, status, bytes: material.bytes, role: material.role });
         preview.files.push({ path, data: file.data!, base_hash: old?.hash ?? null, material });
       } catch (error) {
-        if (!(error instanceof CogniaImportError)) throw error;
-        preview.entries.push({ path, status: "skipped", reason: error.skip_reason });
+        const reason = importSkipReason(error);
+        if (!reason) throw error;
+        preview.entries.push({ path, status: "skipped", reason });
       }
     }
     this.db.run("DELETE FROM cognia_previews WHERE expires_at < ? AND receipt IS NULL", [Date.now()]);

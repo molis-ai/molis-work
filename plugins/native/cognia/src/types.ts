@@ -37,14 +37,17 @@ export const cogniaErrors = defineErrorCodes("cognia", {
 });
 export function requireCognia(condition: unknown, message: string, raise: (message: string) => ActionError = cogniaErrors.invalid): asserts condition { if (!condition) throw raise(message); }
 
-export class CogniaImportError extends ActionError {
-  constructor(readonly skip_reason: ImportSkipReason, message: string) {
-    super("cognia.invalid", message, { kind: "invalid" });
-  }
+/** An import file Cognia skips: raised through its declared code, with the skip reason as a structured detail. */
+export const importSkipped = (reason: ImportSkipReason, message: string) => cogniaErrors.invalid(message, { skip_reason: reason });
+/** The skip reason an import refusal carries, read from its structured detail (never from its words). */
+export function importSkipReason(error: unknown): ImportSkipReason | undefined {
+  if (!(error instanceof ActionError) || error.code !== "cognia.invalid") return undefined;
+  const reason = (error.details as { skip_reason?: unknown } | undefined)?.skip_reason;
+  return typeof reason === "string" ? reason as ImportSkipReason : undefined;
 }
 
 export function requireImportFile(condition: unknown, reason: ImportSkipReason, message: string): asserts condition {
-  if (!condition) throw new CogniaImportError(reason, message);
+  if (!condition) throw importSkipped(reason, message);
 }
 /** A required text, edge whitespace trimmed; only an id passes a `max`, what the person writes is taken whole. */
 export function stringField(value: unknown, label: string, max = Number.POSITIVE_INFINITY): string { requireCognia(typeof value === "string" && value.trim().length > 0 && [...value].length <= max, label); return value.trim(); }

@@ -44,7 +44,8 @@ export async function confinedLanguageServer(command: string, spec: LanguageServ
     const restrict = fileURLToPath(new URL("./language-server-sandbox", import.meta.url));
     const mounts = [...new Set([executable, restrict, ...files, ...packages,
       ...["/lib", "/lib64", "/usr/lib", "/etc/ld.so.cache", "/dev/urandom"].filter(p => existsSync(p))])];
-    launchArgs = ["--unshare-all", "--die-with-parent", "--new-session", "--disable-userns", "--cap-drop", "ALL",
+    // --unshare-all only tries a user namespace; --disable-userns requires the outer one explicitly.
+    launchArgs = ["--unshare-all", "--unshare-user", "--die-with-parent", "--new-session", "--disable-userns", "--cap-drop", "ALL",
       ...mounts.flatMap(source => ["--ro-bind", source, source]), "--proc", "/proc", "--remount-ro", "/proc",
       "--remount-ro", "/", "--", restrict, executable, ...args];
   } else {

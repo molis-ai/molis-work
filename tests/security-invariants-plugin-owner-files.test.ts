@@ -226,7 +226,8 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
       const seedInstall = (manifest: PluginManifest, state: PluginInstanceRecord["state"]) => {
         const digest = pluginManifestDigest(manifest);
         installs.save({
-          install_id: `install-${manifest.plugin_uuid}`,
+          // A5: the installation that owns the data is keyed by the manifest UUID.
+          install_id: manifest.plugin_uuid,
           installation_generation: "1",
           plugin_id: manifest.plugin_uuid,
           publisher_id: manifest.publisher!.publisher_id,
@@ -407,10 +408,10 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
           uninstalled_at: opts.state === "uninstalled" ? now : null, retain_private_data: opts.retain === true,
         }, manifest);
       };
-      seedRow(homeSandboxFilesManifest, { installId: "install-p12-home-sandbox", execution: "sandbox", state: "running" });
-      seedRow(hostExecFilesManifest, { installId: "install-p12-host-exec", execution: "host", state: "running" });
-      // Active install has lexicographically EARLIER install_id than uninstalled-retained row (would be overwritten by naive ORDER BY install_id).
-      seedRow(multiActiveManifest, { installId: "install-aaa-active", execution: "sandbox", state: "running", updatedAt: "2026-11-20T00:00:00.000Z" });
+      seedRow(homeSandboxFilesManifest, { installId: homeSandboxFilesId, execution: "sandbox", state: "running" });
+      seedRow(hostExecFilesManifest, { installId: hostExecFilesId, execution: "host", state: "running" });
+      // A5: a newer retained row claiming the UUID under another install_id must never supply its files.
+      seedRow(multiActiveManifest, { installId: multiInstallId, execution: "sandbox", state: "running", updatedAt: "2026-11-20T00:00:00.000Z" });
       seedRow(multiRetainedManifest, { installId: "install-zzz-retained", execution: "sandbox", state: "uninstalled", retain: true, updatedAt: "2026-11-21T00:00:00.000Z" });
     } finally {
       homeDb.close();

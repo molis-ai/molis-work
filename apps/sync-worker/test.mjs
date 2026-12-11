@@ -54,11 +54,11 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     const authority={assertCurrent:check,signal:new AbortController().signal,accessToken:async()=>'alice'};
     const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{
       const p=await c.createProject({display_name:'Synthetic transport',actor_id:'alice'});
-      for(const plugin_id of ['pages','form','dataset','ppt','lingguang'])c.addProjectPlugin({project_id:p.project_id,plugin_id,actor_id:'alice'});return p;
+      for(const plugin_id of ['pages','form','dataset','ppt','lingguang'].map(builtinPluginUuid))c.addProjectPlugin({project_id:p.project_id,plugin_id,actor_id:'alice'});return p;
     });
     await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{
       await c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});
-      for(const plugin_id of ['pages','form','dataset','ppt','lingguang'])c.addProjectPlugin({project_id:project.project_id,plugin_id,actor_id:'alice'});
+      for(const plugin_id of ['pages','form','dataset','ppt','lingguang'].map(builtinPluginUuid))c.addProjectPlugin({project_id:project.project_id,plugin_id,actor_id:'alice'});
     });
     for(const home of homes){const runtime=await runtimePersonalSync(home,space,check,{accessToken:async()=>'alice'});runtimes.push(runtime);clients.push(runtime.sync);}
     await clients[0].run();await clients[1].run();

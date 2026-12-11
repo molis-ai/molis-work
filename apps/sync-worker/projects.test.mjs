@@ -31,7 +31,7 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths; plug
     assert.equal(p.display_name,'云端项目资料');
     assert.notEqual(p.database_path,project.database_path);
     assert.ok(p.database_path.startsWith(realpathSync(homes[1])));
-    assert.deepEqual(c.listProjectPlugins(p.project_id),['schedule'],'the project record alone never turns a plugin on');
+    assert.deepEqual(c.listProjectPlugins(p.project_id),[builtinPluginUuid('schedule')],'the project record alone never turns a plugin on');
     return p;
   });
   await a.save({...a.policy(),selections:[selection,enablement]});await a.run();await b.run();for(const c of clients)assert.equal(c.status().error,null);

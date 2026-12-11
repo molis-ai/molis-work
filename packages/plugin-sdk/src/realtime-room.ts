@@ -12,7 +12,7 @@ export interface RealtimeRoom {
 }
 
 const terminal = new Set(["TEAM_MEMBERSHIP_REVOKED", "TEAM_SEAT_REVOKED", "TEAM_ACCESS_DENIED",
-  "TEAM_POLICY_DENIED", "TENANT_DISABLED", "UNAUTHORIZED", "SPACE_OWNERSHIP_MISMATCH"]);
+  "TEAM_POLICY_DENIED", "TENANT_DISABLED", "SESSION_EXPIRED", "SPACE_OWNERSHIP_MISMATCH"]);
 
 /** Consume the ordered log, then flush outstanding local edits. Only the plugin interprets the payload. */
 export function connectRealtimeRoom(
@@ -95,6 +95,7 @@ export function connectRealtimeRoom(
         break;
       }
       case "error":
+        if (event.code === "UNAUTHORIZED") { reconnect(); return; }
         if (terminal.has(event.code)) close();
         else if (event.code === "TEAM_SYNC_READ_ONLY" || event.code === "SYNC_READ_ONLY") {
           readOnly = true;

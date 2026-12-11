@@ -121,6 +121,9 @@ Sessions 的项目归属只帮助组织工作。查看项目、看到一份已�
 | TCO-15 | [人工] 从共享项目资料与任务进入实时协作、邀请 AI 处理局部内容、返回任务和结果的路径完整，工作位置与上下文不混乱 | 至少两名成员在最终产物完成真实项目，包含 Pages 文档共同编辑、任务切换与失败恢复；按首版覆盖清单逐对象核对，局部原型或单页演示不等于团队协作完成 |
 | TEAM-COPY-01 | 团队空间的项目复制入口不显示，复制列表、预览和执行返回 409。进入个人空间仍可从本地复制项目 | `tests/personal-project-copy.test.ts` 覆盖接口拒绝及本地复制，`apps/sync-worker/team-homes.test.mjs` 核对团队设置状态 |
 | TEAM-COPY-02 | Worker 拒绝个人到团队的旧复制集合及复制资格端点。目录和指引仍是团队同步集合 | `apps/sync-worker/team-sync-contract.mjs` 验证 API 拒绝，`tests/team-sync.test.ts` 核对客户端同步集合 |
+| TCO-RT-01 | When an access token expires, resume at the last applied operation and retry outstanding edits with their original IDs. An ended login closes the room. | SDK, Pages and Host tests exercise token renewal, replay and terminal session refusal. |
+| TCO-RT-02 | Hibernating sockets recover sealed credentials. Withdrawal blocks the next edit or private delivery. Idle hint sockets issue no authority requests and a revocation frame wakes the host check. | The room test restores a fresh instance, withdraws a seat and counts coalesced hints. The Host test verifies the scheduler wakes on the refusal. |
+| TCO-RT-03 | Upgrade returns before ordered replay. Compression preserves payloads, IDs and sequence positions. | Hold replay authority across Upgrade, then compare delivered and stored operations. Retention and plugin-owned checkpoints remain separate. |
 
 本轮文档验证：`git diff --check`、仓库文档与索引检查。后续实现按实际修改模块选择生产路径测试与真实设备操作，并补入可复现命令；当前不存在可声称证明团队协作已可用的执行证据。
 

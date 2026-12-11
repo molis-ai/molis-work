@@ -4,7 +4,7 @@ import type { ServerResponse } from 'node:http';
 import { createWebSocketStream, WebSocket } from 'ws';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { pluginPageRequest } from './plugin-page-authority.js';
-import { TeamRealtimeRefusal, teamRealtimeSocket, type TeamRealtimeAccess } from './team-realtime-socket.js';
+import { refreshTeamRealtimeSocket, TeamRealtimeRefusal, teamRealtimeSocket, type TeamRealtimeAccess } from './team-realtime-socket.js';
 
 type Page = Pick<NonNullable<ReturnType<typeof pluginPageRequest>>,
   'origin_page' | 'project_id' | 'plugin_id' | 'beforeEffect' | 'assertCurrent' | 'signal'>;
@@ -46,6 +46,18 @@ export class PluginRealtimeRooms {
         await page.beforeEffect();
         signal.throwIfAborted();
         const frame = JSON.parse(String(message));
+        if (frame.type === 'error' && frame.code === 'UNAUTHORIZED') {
+          try {
+            await refreshTeamRealtimeSocket(access, socket, signal);
+          } catch (error) {
+            if (!(error instanceof TeamRealtimeRefusal)) throw error;
+            frame.code = error.code;
+          }
+          await page.beforeEffect();
+          signal.throwIfAborted();
+          response.write('data: ' + JSON.stringify({ type: 'error', code: frame.code }) + '\n\n');
+          break;
+        }
         if (frame.type === 'ready' && this.readOnly()) frame.readOnly = true;
         if (!response.write('data: ' + JSON.stringify(frame) + '\n\n')) await once(response, 'drain', { signal });
       }

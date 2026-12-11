@@ -69,4 +69,4 @@ Show portable project contents, expected storage, and local-only exclusions befo
 
 ### Realtime collaboration
 
-Collaborative editors use the SDK’s `/realtime-room` entry for presence. Keep cursor rendering in the editor and use the standalone `/browser` utilities for positioning.
+Collaborative editors use the SDK’s `/realtime-room` entry for presence. Keep cursor rendering in the editor and use the standalone `/browser` utilities for positioning. Coalesce frequent selection changes within the editor and keep the editor's pending input during access-token renewal.

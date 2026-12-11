@@ -149,4 +149,4 @@ A protected settings start binds its human intent to the one-use authorization s
 
 ### Realtime collaboration
 
-In a collaborative editor, the SDK’s `/realtime-room` entry transports AI presence. Presence conveys no permission to call a model or apply an edit. Recheck the initiating member’s authority before dispatch.
+In a collaborative editor, the SDK’s `/realtime-room` entry transports AI presence. While the room reconnects, suspend AI writes until the initiating member's current permission has been confirmed. Presence conveys no permission to call a model or apply an edit. Recheck the initiating member’s authority before dispatch.

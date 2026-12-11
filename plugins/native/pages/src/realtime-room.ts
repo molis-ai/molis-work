@@ -96,6 +96,8 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
     if (title !== undefined && fields && fields.title() !== title) fields.receiveTitle(title);
   }
   let own: string | undefined, aiActivities = 0;
+  let cursorTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastCursor: ReturnType<typeof selection> | undefined;
   let online = false, closed = false, applying = false, readOnly = true, aiAllowed = false;
   setReadOnly(true);
   const renderPeers = () => view.dispatch(view.state.tr.setMeta(peerCursors, [...peers.values()]));
@@ -112,6 +114,17 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
   function selection() {
     const { doc, selection: { anchor, head } } = view.state;
     return { anchor: cursorAt(doc, anchor), head: cursorAt(doc, head) };
+  }
+  function publishCursor() {
+    const cursor = selection();
+    if (lastCursor?.anchor.block === cursor.anchor.block && lastCursor.anchor.offset === cursor.anchor.offset &&
+      lastCursor.head.block === cursor.head.block && lastCursor.head.offset === cursor.head.offset) return;
+    lastCursor = cursor;
+    room.presence(cursor);
+  }
+  function stopCursorTimer() {
+    clearTimeout(cursorTimer);
+    cursorTimer = undefined;
   }
   function render() {
     const next = replica.document();
@@ -144,7 +157,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
         render();
         renderTitle();
         renderPeers();
-        room.presence(selection());
+        publishCursor();
         if (aiActivities && aiAllowed) room.presence(selection(), true);
         break;
       case "op":
@@ -167,6 +180,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
         break;
       case "disconnected":
         online = false;
+        stopCursorTimer();
         settle(false);
         peers.clear();
         renderPeers();
@@ -212,10 +226,16 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
       if (!before.eq(next) && !readOnly && (!this.aiWriting || aiAllowed)) {
         for (const value of pageOperations(before, next, this.aiWriting)) replica.enqueue(room.submit(value, this.aiWriting), value);
       }
-      if (selectionChanged && online) room.presence(selection());
+      if (selectionChanged && online && cursorTimer === undefined) {
+        cursorTimer = setTimeout(() => {
+          cursorTimer = undefined;
+          if (online && !view.isDestroyed) publishCursor();
+        }, 150);
+      }
     },
     close() {
       closed = true;
+      stopCursorTimer();
       settle(false);
       room.close();
       peers.clear();

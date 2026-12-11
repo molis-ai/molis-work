@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { IncomingMessage, ServerResponse } from 'node:http';
+import { once } from 'node:events';
+import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
-import { WebSocket } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,7 +44,7 @@ test('room names distinguish project, installed plugin identity, and arbitrary p
   assert.equal(names[0], roomNamespace('one', 'two', 'three/four'));
 });
 
-test('a change hint schedules a coalesced incremental round on an opted-in team replica within 250ms', async t => {
+test('TCO-RT-02: a change hint schedules a coalesced incremental round on an opted-in team replica within 250ms', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const home = mkdtempSync(join(tmpdir(), 'team-hints-'));
   const space = teamStorageSpace('https://auth.test', 'work', 'team');
@@ -81,11 +83,15 @@ test('a change hint schedules a coalesced incremental round on an opted-in team 
   t.mock.timers.tick(1);
   await setImmediate();
   assert.deepEqual(requests, ['/v1/round', '/v1/round']);
+  socket.emit('message', Buffer.from('{"type":"error","code":"TEAM_MEMBERSHIP_REVOKED"}'));
+  t.mock.timers.tick(250);
+  await setImmediate();
+  assert.deepEqual(requests, ['/v1/round', '/v1/round', '/v1/round']);
   await sync.setDevice(false);
   socket.emit('message', Buffer.from('{"type":"change-hint"}'));
   t.mock.timers.tick(5000);
   await setImmediate();
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
   assert.equal(subscriptions, 1);
 });
 
@@ -143,4 +149,57 @@ test('the iframe receives a typed denial before disconnect if its room admission
     beforeEffect: async () => {} }, 'stream', 'room', 0, output);
   assert.deepEqual(frames, ['data: {"type":"error","code":"TEAM_SEAT_REVOKED"}\n\n']);
   assert.equal(output.writableEnded, true);
+});
+
+test('TCO-RT-01: an open room refreshes the rejected bearer and projects only an ended login as terminal', async t => {
+  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-realtime.js');
+  const signal = new AbortController().signal;
+  const attempts: string[] = [];
+  const rotations: Array<string | undefined> = [];
+  let token = 'old';
+  let logout = false;
+  const server = createServer();
+  const upstream = new WebSocketServer({ server });
+  server.listen(0, '127.0.0.1');
+  t.after(() => {
+    for (const socket of upstream.clients) socket.terminate();
+    upstream.close();
+    server.close();
+  });
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const lease = {
+    signal, assertCurrent() {},
+    async accessToken(rejected?: string) {
+      rotations.push(rejected);
+      if (logout && rejected === 'new') throw new ActionError('account.login_required', 'test session ended');
+      if (rejected === 'old') token = 'new';
+      return token;
+    },
+  };
+  const rooms = new PluginRealtimeRooms(() => ({ endpoint: 'http://127.0.0.1:' + address.port, lease, teamId: 'tenant' }),
+    () => false);
+  const page = { origin_page: 'page', project_id: 'project', plugin_id: 'plugin', signal, assertCurrent() {},
+    beforeEffect: async () => {} };
+  upstream.on('connection', (socket, request) => {
+    attempts.push(request.headers.authorization ?? '');
+    const after = new URL(request.url ?? '', 'https://local.test').searchParams.get('after');
+    assert.equal(after, attempts.length === 1 ? '0' : '7');
+    socket.send(JSON.stringify({ type: 'error', code: 'UNAUTHORIZED' }));
+    socket.close(4403);
+  });
+  async function open(after: number) {
+    const output = new ServerResponse(new IncomingMessage(new Socket()));
+    const frames: string[] = [];
+    t.mock.method(output, 'write', (data: string) => { frames.push(data); return true; });
+    await rooms.open(page, 'stream', 'room', after, output);
+    return frames;
+  }
+  assert.deepEqual(await open(0), ['data: {"type":"error","code":"UNAUTHORIZED"}\n\n']);
+  assert.deepEqual(rotations, [undefined, 'old']);
+  logout = true;
+  assert.deepEqual(await open(7), ['data: {"type":"error","code":"SESSION_EXPIRED"}\n\n']);
+  assert.deepEqual(attempts, ['Bearer old', 'Bearer new']);
+  assert.deepEqual(rotations, [undefined, 'old', undefined, 'new']);
 });

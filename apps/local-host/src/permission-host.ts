@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-access-requests.js";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
@@ -241,6 +242,8 @@ export interface HostPermissions {
   readonly service: UnifiedPermissionService;
   /** The stored service allows on `service` (terminal, local tools): the Host's plugin services are given it through the Home they run in. */
   readonly storedAllows: StoredServiceAllows;
+  /** Outside clients waiting for the person to let them into the personal space (`S-mcp-personal-binding`). */
+  readonly personalRequests: PersonalAccessRequests;
   /** Stops hearing Home releases; the Host calls it when it closes. */
   close(): void;
 }
@@ -395,7 +398,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     stop = undefined;
     memory?.close();
   };
-  return { service, storedAllows, close };
+  return { service, storedAllows, personalRequests: createPersonalAccessRequests(), close };
 }
 
 /**

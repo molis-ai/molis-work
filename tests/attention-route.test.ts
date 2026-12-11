@@ -39,7 +39,8 @@ test("W4-10-01 the Home page's attention read answers background tasks and notic
   const home = await openTestHome(t);
   await home.createProject("Attention");
   const attention = await home.web.get<Attention>("/api/attention");
-  assert.deepEqual(Object.keys(attention).sort(), ["background_tasks", "board_cursor", "line", "notices", "plugin_events_pending", "tasks"]);
+  assert.deepEqual(Object.keys(attention).sort(), ["background_tasks", "board_cursor", "line", "notices", "personal_access", "plugin_events_pending", "tasks"]);
+  assert.deepEqual((attention as { personal_access?: unknown }).personal_access, [], "no outside tool is waiting for the person's answer (S-mcp-personal-binding)");
   assert.deepEqual([attention.line, attention.tasks], [null, null], "the Home page has no work line");
   assert.deepEqual(attention.background_tasks, { tasks: [], issues: [] }, "no Coding session is under way in any project");
   assert.ok(Array.isArray(attention.notices), "the Assistant's notices are read");

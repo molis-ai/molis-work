@@ -1,9 +1,20 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelFailure, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { draftText, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { deferred } from "./fixtures/home-runtime.js";
@@ -232,4 +243,40 @@ test("W5-01-SHM-01 cancellation releases Host image sources and SDK intake resou
   try { await entered.promise; controller.abort(); await rejected; await f.host.close(); await f.assertClean(); }
   finally { release.resolve(); }
   assert.equal(handed, false);
+});
+
+test("S-15 draft overflow reaches only its caller-scoped material reader in exact pages", async t => {
+  const home = await mkdtemp(join(tmpdir(), "inference-text-material-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const material = '  original "draft"\r\n' + "A".repeat(60_001) + "🪁tail  ";
+  const pages: string[] = [];
+  const requests: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    requests.push(request.body);
+    const result = body.messages.at(-1)?.content;
+    const block = Array.isArray(result) && result.find((part: { type: string }) => part.type === "tool_result");
+    let cursor: string | undefined;
+    if (block) {
+      const page = JSON.parse(typeof block.content === "string" ? block.content : block.content[0].text);
+      pages.push(page.text);
+      if (!page.next_cursor) return cogniaScriptedResponse(undefined, '{"ok":true}');
+      cursor = page.next_cursor;
+    }
+    const [reader] = body.tools;
+    assert.deepEqual(body.tools.map((tool: { name: string }) => tool.name), ["read_text_material"]);
+    return cogniaScriptedResponse({ name: reader.name, input: { material_id: reader.input_schema.properties.material_id.enum[0], page_size: 12_000, ...(cursor ? { cursor } : {}) } });
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.material-reader.test", appVersion: "1.0.0" }, modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const definition = createFormPlugin();
+    registerPluginAgentDefinitions(testPluginPlatformHome(home, () => undefined), definition, "form-install");
+    const result = await draftText({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } }, { prompt: "form.draft-questions", purpose: "Draft from this text", material }, { pluginId: definition.manifest.plugin_uuid });
+    assert.equal(result.text, '{"ok":true}');
+    assert.ok(requests[0] && !requests[0].includes("🪁tail"));
+    assert.equal(pages.join(""), material);
+  } finally { await adapter.close(); }
 });

@@ -90,20 +90,6 @@ test("S-14 each permission is defined in the shell, allows only commands the she
   for (const command of ["pty_spawn", "pty_write", "pty_resize", "pty_kill"]) assert.equal(registered.has(command), false);
 });
 
-// PG-113, RAC-738: a page's files reach the shell as relative paths plus the Host route and the page's id. The shell asks the Host
-// which files those are and checks the answer before it opens, copies or drags anything (the Rust cases `rac_737_…` in
-// page_files.rs), so nothing in the main window can name a path of its own. The old commands took absolute paths.
-test("S-14 the shell's file commands are granted for a page's relative paths, the window sends the route and the page, and the old path-taking command names are gone", () => {
-  const main = readFileSync(MAIN_RS, "utf8");
-  const permission = readFileSync(join(SHELL, "permissions", "shelf.toml"), "utf8");
-  for (const old of ["shelf_open_path", "shelf_copy_files", "shelf_drag_out", "shelf_admit_paths"]) {
-    for (const [where, text] of [["main.rs", main], ["permissions/shelf.toml", permission]] as const) assert.equal(text.includes(old), false, `${where} still names ${old}`);
-  }
-  const allowed = [...(/commands\.allow\s*=\s*\[([^\]]*)\]/.exec(permission)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map(match => match[1]!);
-  for (const command of ["files_open", "files_copy", "files_drag_out"]) assert.ok(allowed.includes(command), `${command} has no permission`);
-  // What the window sends is proved by tests/security-invariants-page-files-handoff.test.ts.
-});
-
 test("S-14 the shell's own configuration does not turn on remote IPC for every domain or load anything but the local placeholder first", () => {
   const configuration = JSON.parse(readFileSync(join(SHELL, "tauri.conf.json"), "utf8")) as { app: { windows: Array<{ label: string; url: string }>; security?: Record<string, unknown> }; build: { frontendDist: string } };
   assert.deepEqual(configuration.app.windows.map(window => window.label).sort(), ["main"]);

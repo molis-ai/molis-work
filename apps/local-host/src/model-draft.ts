@@ -11,8 +11,6 @@ import { prepareInstructionPrompt } from "./agent-definitions/instructions.js";
 import { modelRoundLocale, replyLanguagePrompt } from "./reply-language.js";
 import { pluginModelStructure, pluginModelValue } from "./plugin-model-output.js";
 
-const LIMITS = { purpose: 80, material: 60_000 } as const;
-
 const DRAFT_TASK_LINE: Record<string, (purpose: string) => string> = {
   zh: (purpose) => `${purpose}。只返回结果本身，不要调用工具，不要加其他文字。`,
   en: (purpose) => `${purpose}. Return only the result itself, do not call tools, and do not add extra commentary.`,
@@ -23,7 +21,7 @@ const DRAFT_TASK_LINE: Record<string, (purpose: string) => string> = {
 export async function draftText(options: HostTextOptions, input: AgentDraftTextRequest,
   execution: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "onProgress"> & { /** Trusted Host invocation identity, never request input. */ pluginId?: string } = {}): Promise<AgentDraftTextResult> {
   for (const key of ["purpose", "material"] as const) {
-    if (typeof input[key] !== "string" || !input[key].trim() || input[key].length > LIMITS[key]) throw new ActionError("actions.input_invalid", "起草的说明或材料为空或过长");
+    if (typeof input[key] !== "string" || !input[key].trim()) throw new ActionError("actions.input_invalid", "起草的说明或材料为空");
   }
   if (typeof input.prompt !== "string" || !/^[a-z0-9][a-z0-9.-]*$/u.test(input.prompt)) throw new ActionError("actions.input_invalid", "起草需要一份已登记的指令");
   if (!execution.pluginId) throw new ActionError("actions.host_context_missing", "登记指令需要原插件调用身份");

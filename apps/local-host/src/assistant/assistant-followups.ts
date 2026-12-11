@@ -218,6 +218,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
 
   /** What the queue says about running with the window closed, for the person to read beside their timed rounds. */
   async claim(): Promise<{ survives_window_close: boolean; why: string } | null> {
+    if (!this.#detachSchedule) return null;
     return (await this.ports.schedule().catch(() => null))?.claim() ?? null;
   }
 

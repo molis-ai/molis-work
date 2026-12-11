@@ -136,5 +136,5 @@ test("UIC-12 UIV-17: the HTTP Send refuses delivery on a new work, with an answe
     for (const delivery of ["now", "", null, 1]) await refused({ work_id: "w1", delivery });
   });
   const works = await fetch(server.origin + "/api/assistant/works", { headers: { origin: server.origin } });
-  assert.deepEqual((await works.json() as { works: unknown[] }).works, [], "UIC-12 no work was made");
+  assert.deepEqual((await works.json() as { items: unknown[] }).items, [], "UIC-12 no work was made");
 });

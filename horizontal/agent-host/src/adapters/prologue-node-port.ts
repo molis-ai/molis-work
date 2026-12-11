@@ -21,7 +21,6 @@ import { UNBOUNDED_WAIT_HORIZON_MS } from "./prologue-waits.js";
 import { createCollaborationHost, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
 import { createPrologueImageIntake } from "./prologue-images.js";
 import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./prologue-plugin-operations.js";
-import { MAX_BROADCAST } from "./prologue-messages.js";
 import { workPaths } from "./prologue-conversation-board.js";
 import { queuedInput, type createPrologueRecovery } from "./prologue-recovery.js";
 import { startPrologueRun, type RunDeps } from "./prologue-run.js";
@@ -177,7 +176,7 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
       const other = await deps.index.read(overlap.conversation.session_id).catch(() => undefined);
       if (other && sameSessionOwner(other.owner, index.owner)) ownOverlaps.push(overlap);
     }
-    const targets = [...new Set(ownOverlaps.map(overlap => overlap.conversation.session_id))].slice(0, MAX_BROADCAST);
+    const targets = [...new Set(ownOverlaps.map(overlap => overlap.conversation.session_id))];
     const paths = [...new Set(ownOverlaps.flatMap(overlap => overlap.paths))];
     if (!targets.length) return { notified: [], paths: [] };
     // The person's word, said by the Host to each round running now: it is not a letter between the sessions' agents.

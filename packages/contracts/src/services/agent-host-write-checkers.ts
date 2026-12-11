@@ -17,7 +17,7 @@ export interface AgentWriteChecker {
   applies_to: string[];
   /** Relative to the workspace root, never inside `.git`, `node_modules` or `.prologue`; `.` when left out. */
   cwd?: string;
-  /** 1,000–60,000; 30,000 when left out. */
+  /** Optional positive duration in milliseconds. */
   timeout_ms?: number;
 }
 
@@ -63,7 +63,7 @@ const checker = { type: "object", required: ["checker_id", "display_name", "exec
   args: { type: "array", maxItems: 64, items: { type: "string", maxLength: 4096, pattern: "^[^\\u0000]*$" } },
   applies_to: { type: "array", minItems: 1, maxItems: 32, uniqueItems: true, items: { type: "string", pattern: "^\\.[A-Za-z0-9][A-Za-z0-9_-]{0,15}$" } },
   cwd: text(1024),
-  timeout_ms: { type: "integer", minimum: 1000, maximum: 60_000 },
+  timeout_ms: { type: "integer", minimum: 1 },
 } } as const;
 const list = { type: "object", required: ["workspace_id", "version", "checkers"], properties: {
   workspace_id: workspaceId, version: { type: "integer", minimum: 0 }, checkers: { type: "array", items: checker } } } as const;

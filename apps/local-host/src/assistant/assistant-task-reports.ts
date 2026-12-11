@@ -45,12 +45,12 @@ interface ReportPorts {
   retryDelayMs?: number;
 }
 
-/** The least time between two reads of one project's table. */
+/** R8, §7 C7: existing spacing for table reads and retry backoff. It never limits the number of attempts. */
 const LOOK_MS = 1000;
-/** Maximum tasks reported in one combined round so the message stays well under MAX_TEXT. */
+/** R8, §7 C2/C7: one report page. Every remaining task stays pending for the following round. */
 const REPORT_BATCH_LIMIT = 20;
-/** Bounded transient retries per project before waiting for the next real project change. */
-const MAX_TRANSIENT_RETRIES = 5;
+// R8 L5-12: a longer Node timer would overflow and retry immediately.
+const MAX_TIMER_MS = 2 ** 31 - 1;
 const BUSY_REPORT_CODES = new Set(["assistant.state", "assistant.busy", "agent.session_busy", "assistant.runtime_busy"]);
 const NOTICE_ONLY_REPORT_CODES = new Set([
   "agent.model_not_configured",
@@ -115,7 +115,7 @@ export class AssistantTaskReports {
   #scheduleRetry(projectId: string, failures: number): void {
     this.#clearRetry(projectId);
     const baseMs = this.ports.retryDelayMs ?? this.ports.lookMs ?? LOOK_MS;
-    const delay = Math.max(0, baseMs * failures);
+    const delay = Math.min(MAX_TIMER_MS, Math.max(0, baseMs * failures));
     const timer = setTimeout(() => {
       this.#retryTimers.delete(projectId);
       if (this.#closed) return;
@@ -158,12 +158,9 @@ export class AssistantTaskReports {
         } catch {
           const failures = (this.#failures.get(projectId) ?? 0) + 1;
           this.#failures.set(projectId, failures);
-          if (!this.#closed && failures <= MAX_TRANSIENT_RETRIES) {
+          if (!this.#closed) {
             this.#pending.add(projectId);
             this.#scheduleRetry(projectId, failures);
-          } else {
-            this.#clearRetry(projectId);
-            this.#pending.delete(projectId);
           }
         }
       }

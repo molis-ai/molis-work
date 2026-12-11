@@ -106,7 +106,7 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   const works = async (): Promise<WorkRow[]> => {
     const response = await f.request(api + "/works");
     assert.equal(response.status, 200, await response.clone().text());
-    return ((await response.json()) as { works: WorkRow[] }).works;
+    return ((await response.json()) as { items: WorkRow[] }).items;
   };
   const stored = async () => {
     for (let tries = 0; ; tries += 1) {

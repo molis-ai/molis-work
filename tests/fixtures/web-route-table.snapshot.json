@@ -139,7 +139,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "works"
+      "items",
+      "next_cursor"
     ]
   },
   "GET /api/attention": {
@@ -751,7 +752,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "works"
+      "items",
+      "next_cursor"
     ]
   },
   "GET <project>/api/attention": {

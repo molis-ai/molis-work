@@ -1,3 +1,5 @@
+import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import path from "node:path";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService } from "../permission-host.js";
@@ -269,8 +271,20 @@ export class AssistantStore {
   list(actorId: string, options: { archived?: boolean | "any"; limit?: number; root_taskboard_id?: string } = {}): StoredWork[] {
     const [low, high] = options.archived === "any" ? [0, 1] : options.archived ? [1, 1] : [0, 0];
     return this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND archived BETWEEN ? AND ? AND (? IS NULL OR (json_extract(body,'$.taskboard_id')=? AND json_extract(body,'$.delegated_by') IS NULL)) ORDER BY updated_at DESC LIMIT ?")
-      .all(actorId, low, high, options.root_taskboard_id ?? null, options.root_taskboard_id ?? null, options.limit ?? 50).map(row => JSON.parse(String(row.body)) as StoredWork)
+      .all(actorId, low, high, options.root_taskboard_id ?? null, options.root_taskboard_id ?? null, options.limit ?? -1).map(row => JSON.parse(String(row.body)) as StoredWork)
       .map(work => work.executor ? work : { ...work, executor: { kind: "assistant" as const } });
+  }
+
+  /** Newest active works first. Tied timestamps have a stable order even if the anchor is archived. */
+  workPage(actorId: string, request: PageRequest): Page<StoredWork> {
+    // §7 C2: the former first-screen size is a page default. Every remaining work has a cursor.
+    const size = pageSize(request.page_size, 50);
+    const cursor = pageCursor(["text", "text"], actorId, ["assistant.works"]);
+    const after = cursor.decode(request.cursor);
+    const seek = after ? " AND (updated_at,work_id) < (?,?)" : "";
+    const rows = this.db.prepare(`SELECT body FROM assistant_works WHERE actor_id=? AND archived=0${seek}
+      ORDER BY updated_at DESC, work_id DESC LIMIT ?`).all(actorId, ...(after ?? []), BigInt(size) + 1n);
+    return finishCursorPage(rows.map(row => JSON.parse(String(row.body)) as StoredWork), size, last => cursor.encode(last.updated_at, last.work_id));
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */

@@ -146,7 +146,7 @@ test("D5: the HTTP send refuses a re-ask without a work, or one that is also an 
     assert.equal((await refused.json() as { code?: string }).code, "assistant.invalid");
   }
   const works = await fetch(server.origin + "/api/assistant/works", { headers: { origin: server.origin } });
-  assert.deepEqual((await works.json() as { works: unknown[] }).works, [], "no work was made");
+  assert.deepEqual((await works.json() as { items: unknown[] }).items, [], "no work was made");
 });
 
 test("D5: Coding re-asks only a closed question of a run of this session, with the draft its page kept", async () => {

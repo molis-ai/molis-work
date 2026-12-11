@@ -407,6 +407,44 @@ ${ASSISTANT_HEAD_PART}
     const put = placer(thread);
     eventSurface();
     if (empty) put(empty);
+    let earlier = thread.querySelector("[data-earlier-rounds]");
+    if (work && view.earlier_rounds) {
+      if (!earlier) {
+        earlier = el("button", "mw-btn mw-btn--ghost", readText("workbench.assistant-island.earlier-rounds"));
+        earlier.type = "button"; earlier.dataset.earlierRounds = "";
+        earlier.onclick = async () => {
+          const id = curId, before = view.earlier_rounds;
+          earlier.disabled = true;
+          try {
+            const page = await api("/works/" + encodeURIComponent(id) + "/rounds?before=" + encodeURIComponent(before));
+            if (curId !== id || view?.earlier_rounds !== before) return;
+            view = { ...view, rounds: [...page.rounds, ...view.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), earlier_rounds: page.earlier_rounds };
+            render();
+          } catch (error) { if (curId === id) showError(error); }
+          finally { earlier.disabled = false; }
+        };
+      }
+      put(earlier);
+    } else earlier?.remove();
+    let moreObjects = thread.querySelector("[data-more-objects]");
+    if (work && view.objects_next_cursor) {
+      if (!moreObjects) {
+        moreObjects = el("button", "mw-btn mw-btn--ghost", readText("workbench.assistant-island.more-objects"));
+        moreObjects.type = "button"; moreObjects.dataset.moreObjects = "";
+        moreObjects.onclick = async () => {
+          const id = curId, cursor = view.objects_next_cursor;
+          moreObjects.disabled = true;
+          try {
+            const page = await api("/works/" + encodeURIComponent(id) + "/objects?cursor=" + encodeURIComponent(cursor));
+            if (curId !== id || view?.objects_next_cursor !== cursor) return;
+            view = { ...view, objects: [...view.objects, ...page.items], objects_next_cursor: page.next_cursor };
+            render();
+          } catch (error) { if (curId === id) showError(error); }
+          finally { moreObjects.disabled = false; }
+        };
+      }
+      put(moreObjects);
+    } else moreObjects?.remove();
     // An event in front with nothing said about it yet: one quiet line says whose conversation this is.
     const unsaid = curEvent && !curId ? eventOf() : null;
     if (eventHint) { eventHint.hidden = !unsaid; if (unsaid) eventHint.textContent = readText("workbench.work-line.say-about-event", { name: unsaid.title }); put(eventHint); }
@@ -530,11 +568,18 @@ ${ASSISTANT_HEAD_PART}
   };
   const readWorks = async (at, generation) => {
     try {
-      const res = await api("/works", "GET", undefined, at);
+      const found = new Map();
+      let cursor = null;
+      do {
+        const page = await api("/works", "GET", undefined, cursor ? at + "?cursor=" + encodeURIComponent(cursor) : at);
+        if (generation !== worksGeneration || at !== worksAt || !island.isConnected) return;
+        for (const work of page.items) found.set(work.work_id, work);
+        cursor = page.next_cursor;
+      } while (cursor);
       if (generation !== worksGeneration || at !== worksAt || at !== host.route("/api/assistant/works") || !island.isConnected) return;
       const drafts = new Map(works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
       const states = (list) => list.map((work) => work.work_id + ":" + work.state).join(" "), was = states(works);
-      works = (res.works || []).map((work) => ({ ...work, ...(work.work_id === curId ? drafts.get(work.work_id) : undefined) }));
+      works = [...found.values()].map((work) => ({ ...work, ...(work.work_id === curId ? drafts.get(work.work_id) : undefined) }));
       // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
       if (was && was !== states(works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
       if (curId && !works.some((work) => work.work_id === curId)) { curId = null; remember(); view = null; }

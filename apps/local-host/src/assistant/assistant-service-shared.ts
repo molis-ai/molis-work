@@ -15,7 +15,6 @@ import type { MaterialRef, MaterialsReadResult } from "@molis-ai/molis-work-cont
 import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
 import type { AssistantRoundFactPorts } from "./assistant-directory.js";
-import { withinTime } from "./assistant-material-scan.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillBodyReadResult, SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { RoleMaterial } from "../agent-definitions/agent-definitions.js";
@@ -162,8 +161,8 @@ export async function whereNow(work: StoredWork, actions: PersonActions | null, 
   const describe = (await actions.discover().catch(() => [] as ActionView[])).find(view => view.capability_id === "placement.describe" && view.availability.available);
   if (!describe) return null;
   try {
-    const found = await withinTime(actions.invoke({ capability_id: describe.capability_id, provider_id: describe.provider.provider_id },
-      { object: { kind: subject.kind, id: subject.id, project_id: work.project_ref?.project_id ?? null } })) as
+    const found = await actions.invoke({ capability_id: describe.capability_id, provider_id: describe.provider.provider_id },
+      { object: { kind: subject.kind, id: subject.id, project_id: work.project_ref?.project_id ?? null } }) as
       { state: string; title: string; location: { title: string; kind: "personal" | "project"; project_id: string | null } | null };
     if (found.state !== "ok" || !found.location) return null;
     const here = work.project_ref?.project_id ?? null;

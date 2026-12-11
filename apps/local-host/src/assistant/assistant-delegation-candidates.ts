@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelegationOperationScope, AgentDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isRecord, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { type ManifestTextResolver, providerTextOwner, type TextOwner, tryOwnedTextRef, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
@@ -36,7 +36,7 @@ class CandidateTargets {
 
   add(owner: Owner, targets: readonly Target[]): void {
     const rows = this.#read.get(owner.reader) ?? [];
-    rows.push(...targets);
+    for (const target of targets) rows.push(target);
     this.#read.set(owner.reader, rows);
     this.#checks.add(owner.assertCurrent);
   }
@@ -44,13 +44,21 @@ class CandidateTargets {
   async read(host: MolisWorkLocalHost, context: ActionCallContext, work: StoredWork): Promise<void> {
     const project = workReference(work), client = host.actionClient(project, false);
     for (const [reader, rows] of this.#read) {
-      const subjects = new Map(rows.map(({ kind, id }) => [JSON.stringify([kind, id]), { kind, id }]));
-      const input = { subjects: [...subjects.values()], fields: [...new Set(rows.map(row => row.field))] };
+      const subjects = [...new Map(rows.map(({ kind, id }) => [JSON.stringify([kind, id]), { kind, id }])).values()];
+      const fields = [...new Set(rows.map(row => row.field))];
+      const properties = reader.action.input_schema.properties;
+      const schema = isRecord(properties) && properties.subjects;
+      const limit = isRecord(schema) && schema.maxItems;
+      // Respect the owner's per-read bound (e.g. Pages). Every batch retains its original authority check.
+      const batchSize = typeof limit === "number" && Number.isSafeInteger(limit) && limit > 0 ? limit : subjects.length;
       const reference = actionReference(reader), caller = { ...context, permissions: reader.action.permissions, allowed_actions: [reference] };
-      const original = host.prepareActionReview(caller, reader, input, project);
-      this.#checks.add(original.assertCurrent);
-      const output = await client.invoke(caller, reference, input) as PresentationValues;
-      const values = new Map(output.items.map(item => [JSON.stringify([item.subject.kind, item.subject.id]), item]));
+      const values = new Map<string, PresentationValues["items"][number]>();
+      for (let start = 0; start < subjects.length; start += batchSize) {
+        const input = { subjects: subjects.slice(start, start + batchSize), fields };
+        this.#checks.add(host.prepareActionReview(caller, reader, input, project).assertCurrent);
+        const output = await client.invoke(caller, reference, input) as PresentationValues;
+        for (const item of output.items) values.set(JSON.stringify([item.subject.kind, item.subject.id]), item);
+      }
       for (const row of rows) {
         const item = values.get(JSON.stringify([row.kind, row.id])), title = item?.values?.[row.field];
         if (item?.state === "ok" && typeof title === "string" && title.trim()) row.assign(title);
@@ -134,14 +142,14 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
     if (!view || view.operation !== "command" || view.action.effect === "read") return { unavailable: unavailable("这项改动目前无法授权给助理") };
     if (!view.availability.available) return { unavailable: unavailable(view.availability.reason) };
     if (confirmation.has(actionKey(choice.action)) || view.action.delegation === "confirmation-only") return { unavailable: unavailable("这项操作需要本人确认") };
+    let inputJson: string | undefined;
     if (choice.kind === "exact" && view.action.delegation === undefined) {
+      inputJson = canonicalJsonText(choice.input);
+      if (!inputJson || !isDeepStrictEqual(JSON.parse(inputJson), choice.input)) return { unavailable: unavailable("无法核对完整操作参数") };
+      if (redactSecrets(inputJson) !== inputJson) return { unavailable: unavailable("参数包含敏感内容，这项操作需要本人逐次确认") };
       try {
         const mcp = await host.connectorMcp?.holdTool(view);
         if (mcp) {
-          const inputJson = canonicalJsonText(choice.input);
-          if (!inputJson || inputJson.length > 12_000 || !isDeepStrictEqual(JSON.parse(inputJson), choice.input))
-            return { unavailable: unavailable("完整操作参数超出可预览范围") };
-          if (redactSecrets(inputJson) !== inputJson) return { unavailable: unavailable("参数包含敏感内容，这项操作需要本人逐次确认") };
           const original = host.prepareActionReview({ ...context, permissions: view.action.permissions }, view, choice.input, project);
           const policy = store.policies.hold(work.actor_id, actionKey(choice.action), true);
           checks.add(() => {
@@ -172,11 +180,8 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
       const word = scopeWords(providerTextOwner(view.provider), directoryWordResolver(source?.reader ?? null, caller.locale));
       binding = objectBinding(view, choice, targets, identity, word);
     }
-    else if (view.action.delegation !== undefined) binding = "请使用这项操作声明的范围";
+    else if (inputJson === undefined) binding = "请使用这项操作声明的范围";
     else {
-      const inputJson = canonicalJsonText(choice.input);
-      if (inputJson === undefined || inputJson.length > 12_000) return { unavailable: unavailable("完整操作参数超出可预览范围") };
-      if (redactSecrets(inputJson) !== inputJson) return { unavailable: unavailable("参数包含敏感内容，这项操作需要本人逐次确认") };
       try {
         const held = host.prepareActionReview({ ...context, permissions: view.action.permissions }, view, choice.input, project);
         checks.add(held.assertCurrent);

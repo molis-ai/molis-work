@@ -16,7 +16,7 @@ export interface ExactPermission {
 export function reusableInput(input: unknown): string | undefined {
   try {
     const text = canonicalJsonText(input);
-    if (text && text.length <= 12_000 && redactSecrets(text) === text && isDeepStrictEqual(JSON.parse(text), input)) return text;
+    if (text && redactSecrets(text) === text && isDeepStrictEqual(JSON.parse(text), input)) return text;
   } catch { /* Unrepresentable values require the original review. */ }
 }
 

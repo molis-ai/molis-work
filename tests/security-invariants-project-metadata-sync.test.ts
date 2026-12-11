@@ -1,6 +1,6 @@
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
-import {defaultPrefs} from '@molis-ai/molis-work-service-memory';
+import {defaultPrefs, openMemoryLedger, initializeMemoryForgetting } from '@molis-ai/molis-work-service-memory';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {syncRoundResponse} from './fixtures/sync-round.js';
 import {syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
@@ -15,7 +15,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {createProjectsSchema,ProjectsModule,projectReplicationOwner,validatePortableProject,installProjectReplicationJournal} from '@molis-ai/molis-work-module-projects';
-import { sqliteErrorName, ensureStorageSpace, personalStorageSpace, inspectCatalogFile, openMemoryLedger, acquireStorageOwner, initializeMemoryForgetting } from '@molis-ai/molis-work-storage';
+import { sqliteErrorName, ensureStorageSpace, personalStorageSpace, inspectCatalogFile, acquireStorageOwner } from '@molis-ai/molis-work-storage';
 import { replicaSchemaSql, replicaMarkSql, initializeReplica, createSqliteReplica } from '@molis-ai/molis-work-sync-journal';
 import { borrowedReplicaDatabase } from '@molis-ai/molis-work-module-sync-replication';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { memoryPreferenceMarkerPrefix } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryCandidateRecord, MemoryChangeRecord, MemoryForgettingFacts, MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
-import type { openHomeSqliteDatabase } from "../home-sqlite.js";
+import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 
 /** Purge ledger copies and fence late receipts in the ledger's existing transaction. */
 export function createMemoryLedgerRetention(db: ReturnType<typeof openHomeSqliteDatabase>, transaction: MemoryLedgerPort["transaction"],

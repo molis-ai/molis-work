@@ -239,7 +239,7 @@ test("MEM-V0-C2 Coding retains a matching Assistant pending source and the origi
   assert.equal(assistantOutcome.state, "done", assistantOutcome.last_failure); assert.equal(extracted, 1);
   const { MemoryService } = await import("@molis-ai/molis-work-service-memory");
   const { prologueMemoryBackend } = await import("@molis-ai/molis-work-app-local-host");
-  const { openMemoryLedger } = await import("@molis-ai/molis-work-storage");
+  const { openMemoryLedger } = await import("@molis-ai/molis-work-service-memory");
   const capability = originalService.agentHost.adapter("prologue").memory!;
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "ui" as const, person: true, purpose: "management" as const, current_scene: "common" as const };
   const [assistantCandidate] = await capability.withCaller(person).candidates.list("project", f.project.project_id); assert.ok(assistantCandidate?.sources?.length);

@@ -26,6 +26,7 @@ import type { SkillAuthoring } from "./plugin-install-actions.js";
 import { bundledPackagesDirectory } from "./bundled-packages.js";
 import { activePermissionService, hasInheritablePredecessorGrants, inheritPredecessorGrants, recordInstallConsent } from "./permission-host.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 const LOCAL_PUBLISHER_ID = "molis-home";
@@ -84,7 +85,7 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
 /** The install provider over the Home: its ledger, its kept packages, and the project the plugin is installed in. */
 export function pluginInstallProviderFor(home: string, source: ProjectPluginHost,
   completion: HostCompleteText | null | undefined, systemSkillsDirectory: string | undefined,
-  permissions: UnifiedPermissionService): ActionProviderRegistration {
+  permissions: LocalPermissionService): ActionProviderRegistration {
   const service = pluginInstallServiceFor(home, source, permissions);
   const provider = pluginInstallProvider(service, skillImportFor(home, source, service), skillAuthoringFor(home, source, service, completion, permissions));
   // The AI kit's pack headers and a content package's export come from the install records and packages this provider owns (§4.6, §4.9).
@@ -92,7 +93,7 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
     handlers: [...provider.handlers, bindActionHandler(pluginsKitReport, (_input, caller) => pluginKitHeaders(home, source, caller, systemSkillsDirectory)), pluginPackageExportHandler(home, source)] };
 }
 
-function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: UnifiedPermissionService): PluginInstallService {
+function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: LocalPermissionService): PluginInstallService {
   const packages = new PluginPackageStore(home);
   return new PluginInstallService({ activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages,
     recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions, manifest, projectId, caller),

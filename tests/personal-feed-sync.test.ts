@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { LocalProjectDatabase, availableProjectPluginIds, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, availableProjectPluginIds, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
 import { ATTENTION_SYNC_COLLECTION } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createContextLedger } from '@molis-ai/molis-work-module-context-ledger';
 import {
@@ -265,19 +265,19 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
     const value = await catalog.createProject({ display_name: 'Project A', actor_id: 'alice' });
     catalog.addProjectPlugin({ project_id: value.project_id, plugin_id: 'feed', actor_id: 'alice' });
     // The person turned these plugins on, as the product's enable records it (决定 70 行为即授权; batch 113 P3).
-    await recordShippedEnabledConsentAtHome(f.homes[0]!, value.project_id, ['feed']);
+    await recordProjectEnabledConsentAtHome(f.homes[0]!, value.project_id, ['feed']);
     return value;
   });
   const targetA = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1]! }, async (catalog) => {
     const value = await catalog.ensureSyncedProject({ project_id: projectA.project_id, display_name: projectA.display_name, actor_id: 'alice' }, () => {});
     catalog.addProjectPlugin({ project_id: projectA.project_id, plugin_id: 'feed', actor_id: 'alice' });
-    await recordShippedEnabledConsentAtHome(f.homes[1]!, projectA.project_id, ['feed']);
+    await recordProjectEnabledConsentAtHome(f.homes[1]!, projectA.project_id, ['feed']);
     return value;
   });
   const projectB = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1]! }, async (catalog) => {
     const value = await catalog.createProject({ display_name: 'Project B', actor_id: 'alice' });
     catalog.addProjectPlugin({ project_id: value.project_id, plugin_id: 'feed', actor_id: 'alice' });
-    await recordShippedEnabledConsentAtHome(f.homes[1]!, value.project_id, ['feed']);
+    await recordProjectEnabledConsentAtHome(f.homes[1]!, value.project_id, ['feed']);
     return value;
   });
 

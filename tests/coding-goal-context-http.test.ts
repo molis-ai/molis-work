@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createServer } from "node:http";
 // Host and Coding surface come from the same modules, so one project platform serves both.
-import { handleProjectPluginHttp, releaseProjectPlugins, hostDependencyCheck, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { handleProjectPluginHttp, releaseProjectPlugins, hostDependencyCheck, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { CODING_PLUGIN_ID, CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
@@ -113,7 +113,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
   const enabledPlugins = catalog.listProjectPlugins(project.project_id);
   const workspaceId = catalog.projectDirectories(project.project_id).directories[0]!.workspace_id;
   catalog.close();
-  await recordShippedEnabledConsentAtHome(root, project.project_id, enabledPlugins);
+  await recordProjectEnabledConsentAtHome(root, project.project_id, enabledPlugins);
   const projectId = project.project_id, databasePath = project.database_path;
   mkdirSync(dirname(databasePath), { recursive: true });
   seedBoard(databasePath, projectId); await seedConfiguredModels(root);

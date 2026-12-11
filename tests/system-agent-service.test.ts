@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MolisWorkLocalHost, LocalMcpServer, ensureSystemAgentService, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, LocalMcpServer, ensureSystemAgentService, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
@@ -51,7 +51,7 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
     c.changeDirectories({ project_id: project.project_id, actor_id: "web-user", change: { kind: "set_default", target: { workspace_path: directory } },
       expected_revision: c.projectDirectories(project.project_id).revision });
     // The person turned Coding (and the Git it brings) on, as the product's enable records it (决定 70 行为即授权; batch 113 P3).
-    await recordShippedEnabledConsentAtHome(home, project.project_id, c.listProjectPlugins(project.project_id));
+    await recordProjectEnabledConsentAtHome(home, project.project_id, c.listProjectPlugins(project.project_id));
     return project;
   });
   const host: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,

@@ -60,14 +60,6 @@ function cachedProjectReach(catalog: ReachCatalog, projectId: string): { readonl
   return value;
 }
 
-/**
- * Reuses a project's computed reachable-plugin set while the catalog DB remains at the exact same live stamp. Any membership
- * write or external SQLite edit changes the stamp immediately before the cache is consulted.
- */
-export function cachedProjectReachablePlugins(catalog: ReachCatalog, projectId: string): ReadonlySet<string> | null {
-  return cachedProjectReach(catalog, projectId).reachable;
-}
-
 /** Whether a catalog plugin can be reached from a partition: only when the partition enabled it; where there is no partition, never. */
 export function pluginReachable(entry: { readonly project_plugin_id: string }, reachable: ReadonlySet<string> | null): boolean {
   return reachable !== null && reachable.has(entry.project_plugin_id);

@@ -181,10 +181,9 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
   /** The open project's packages re-read its members: one taken out stops there and its actions, methods and roles go with it. */
   refreshOpenInstalledPlugins: (projectId: string) => Promise<void>,
   /**
-   * The person's agreement to what the plugins they just turned on in the space use only on a stored allow (`recordInstallConsent`, batch 113
-   * P3): enabling is the grant, for a built-in plugin as for a package. Written before the plugins start, so their first call is answered.
+   * Q3: enabling a confirmed installation records the person's agreement in this space, before its plugins start.
    */
-  recordConsent: (caller: ActionExecutionContext, projectId: string, enabled: readonly string[]) => Promise<void>): ActionProviderRegistration {
+  recordConsent: (caller: ActionExecutionContext, enabled: readonly string[]) => void): ActionProviderRegistration {
   /** One membership write, one change (`projects.plugins.set@1`) or several in any partition (`partitions.plugins.set@1`), and what follows it. */
   const writeMembership = async <Saved extends VersionedProjectPluginMembership>(caller: ActionExecutionContext,
     write: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
@@ -200,7 +199,11 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
       // Only the person's own press is their agreement (C-05): a call a plugin handed in or a scene runs enables the plugins without it, and
       // never leaves the membership saved with the refresh below skipped.
       const enabled = isDirectHuman(caller) ? saved.plugins.filter(key => !before.plugins.includes(key)) : [];
-      if (enabled.length) await recordConsent(caller, projectId, enabled);
+      if (enabled.length) {
+        requireSynchronous(caller.assert_authority_current?.());
+        caller.signal?.throwIfAborted();
+        recordConsent(caller, enabled);
+      }
       const home = catalogOwner()?.home;
       const moved = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins) : { packages: false };
       if (moved.packages) {

@@ -7,6 +7,7 @@ import type { ActionUserAction } from "@molis-ai/molis-work-contracts/platform/a
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostCapabilityDescriptor, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";
+import { holdsInstalledEdition } from "@molis-ai/molis-work-plugin-runtime";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { activeLocale, inLanguagePreview } from "./web-locale.js";
 import { LOCAL_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
@@ -142,13 +143,12 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
   sessionCurrent();
   signal?.throwIfAborted();
   const installed = projectRepository?.list() ?? [];
-  // A plugin that runs as the Home's instance and as a project's has one install_id in both databases (a hash of its id and publisher),
-  // each record with its own generation and grants. The two tables are never merged: an instance reads the record of its own database.
+  // C-09/C-11: the Home owns the installation. Each instance contributes its own live state in its registered scope.
   const projectRecords = new Map(installed.filter(row => row.state === "running").map(row => [row.install_id, row]));
   const homeRecords = new Map(homeInstalled.filter(record => record.state === "running").map(record => [record.install_id, record]));
   // The installation a provider's grants come from is the one its registration names, not whatever its provider id looks like:
   // a plugin that ships with the Host registers under its plugin_id, and its Host-assembled providers share that id. A project's
-  // Plugin Runtime registers with its project_id, the Home's without, and that decides which database's record is the provider's.
+  // Plugin Runtime registers with its project_id, the Home's without, and that selects the provider's instance.
   const inProject = (provider: ActionProvider) => Boolean(provider.project_id);
   const installOf = (provider: ActionProvider) => provider.plugin_install_id === undefined ? undefined
     : (inProject(provider) ? projectRecords : homeRecords).get(provider.plugin_install_id);
@@ -240,7 +240,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     const install = !installId || !original ? undefined : inProject(original.provider) ? projectRepository?.get(installId)
       : host.shelf?.installation(installId) ?? undefined;
     const held = original && installOf(original.provider);
-    if (!original || !install || !held || install.state !== "running" || install.plugin_id !== original.provider.plugin_id
+    if (!original || !install || !held || !holdsInstalledEdition(install, held) || install.state !== "running" || install.plugin_id !== original.provider.plugin_id
       || !original.action.permissions.every(permission => holds(original.provider, install, permission))
       || deniedByPermissions(original.provider, capability.action(original.capability_id))) {
       throw localAuthorityRefused();

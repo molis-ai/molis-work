@@ -11,6 +11,7 @@ import { observeReviewSettlements, type AgentWritePlaces } from "./review-settle
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { ensureInstalledPlugins, runningInstalledPlugins } from "./installed-plugin-host.js";
 import { installedPluginEntries, installedPluginManifest } from "./plugin-installation-directory.js";
+import { recordBuildMemberPermissions } from "./permission-host.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { InstalledPluginEntry } from "./plugin-installed-view.js";
 import type { InstalledRelease } from "./installed-release.js";
@@ -22,14 +23,14 @@ import { hostLog } from "./host-log.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { ShelfPart } from "./shelf-part.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import { holdsInstalledEdition, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 import { perPartitionPlugins } from "./partition-plugin-host.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
 import type { PartitionMembers } from "./installed-plugin-host.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import { projectReachStamp } from "./project-action-availability.js";
+import { projectPluginJudge, projectReachStamp } from "./project-action-availability.js";
 import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet, type PartitionMembershipRead } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-release.js";
@@ -273,10 +274,17 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       if (!release) throw pluginErrors.state_invalid("这个项目里没有从包装进来的这个插件");
       await installed.lifecycle(action, release, { enable: { installation, beforeEffect: caller.beforeEffect, assertCurrent: current } });
       await caller.beforeEffect();
-      if (current().state !== "running") throw new ActionError("actions.provider_replaced", "原插件已退出运行，请重新查看");
+      const assertRunning = () => {
+        const running = current();
+        if (running.state !== "running" || !holdsInstalledEdition(running, installation))
+          throw new ActionError("actions.provider_replaced", "原插件已退出运行，请重新查看");
+      };
+      assertRunning();
       // Running again here: the person's 「停用」 no longer holds it off after a restart.
       await remember?.(pluginId, false);
       installed.noteSwitchedOff(pluginId, false);
+      assertRunning();
+      source.localHost?.recordEnabledConsent(caller, [pluginId]);
       return controlOutcome("running");
     }
     // Taken off from its trusted row alone (BL-915): its package, gone or altered as it may be, is not read.
@@ -419,11 +427,23 @@ export function withPartitionPluginPorts<Result>(source: ProjectPluginHost, refe
 function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProjectReference, runtime: MolisWorkProjectRuntime): Parameters<typeof ensureProjectPlugins>[0] {
   const { host, options } = source;
   const agents = () => source.agents();
+  const permissions = source.localHost?.permissions?.service;
   return {
     store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: options.homeDirectory,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
-    ...(source.localHost && options.membersWithoutCatalog === "every shipped plugin"
-      ? { consentEveryMember: (ids: readonly string[]) => source.localHost!.recordPersonEnabledConsent(runtime.project_id, ids) } : {}),
+    recordBuildMemberPermissions: permissions ? async pluginId => {
+      const record = () => recordBuildMemberPermissions(permissions, options.homeDirectory, runtime.project_id, pluginId);
+      const catalog = source.catalog?.();
+      if (catalog && options.homeDirectory) {
+        // C-09: opening a sleeping partition may have yielded since acquire checked membership. Check at the write.
+        await catalog({ homeDirectory: options.homeDirectory }, current => {
+          if (projectPluginJudge(current, runtime.project_id)(pluginId) === true) record();
+        });
+      } else if (options.membersWithoutCatalog === "every shipped plugin") {
+        // R8 product decision: a disposable Host may explicitly declare all shipped plugins as members.
+        record();
+      }
+    } : undefined,
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },
     ...(agents() ? { observeReviewSettlements: listener => observeReviewSettlements(agents()!.agentHost.reviews, runtime.project_id, listener,
       agentWritePlaces(source, runtime.project_id)), observeContinuations: listener => agentContinuationStarts(agents()!.agentHost).observeProject(runtime.project_id, listener) } : {}),

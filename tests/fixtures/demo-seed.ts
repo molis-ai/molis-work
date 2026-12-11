@@ -5,7 +5,7 @@ import path, { dirname, join } from "node:path";
 import { rm } from "node:fs/promises";
 import { acceptanceActions, acceptanceRequestId, type AcceptanceDecideRequest } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { IMPORTED_DOCUMENT_SCHEMA_VERSION } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_PRODUCER, DOCUMENT_ARTIFACT_TYPE } from "@molis-ai/molis-work-module-artifacts";
 import { partitionOfDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
@@ -14,7 +14,6 @@ import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import {
   BUILTIN_PLUGIN_IDS,
   DEMO_PROJECT_ID,
-  LOCAL_OWNER_PERMISSIONS,
   LocalProjectDatabase,
   MolisWorkLocalHost,
   acquireHomeOwner,
@@ -23,7 +22,7 @@ import {
   openProjectVersionStores,
   projectReviewPerson,
   readProjectReview,
-  recordShippedEnabledConsentAtHome,
+  recordProjectEnabledConsentAtHome,
   seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -114,14 +113,7 @@ export async function seedDemoGoals(databasePath: string, projectId = DEMO_PROJE
   let succeeded = false;
   try {
     const project = molisWorkHostProjectReference({ projectId, databasePath });
-    const caller: ActionCallContext = {
-      actor_id: DEMO_ACTOR,
-      project_id: projectId,
-      audience: "user",
-      principal: { kind: "human", entry: "workbench" },
-      permissions: [...LOCAL_OWNER_PERMISSIONS],
-    };
-    await host.inspectActions(caller, project);
+    const caller = { ...await host.localPersonContext(project), actor_id: DEMO_ACTOR };
     const client = host.actionClient(project);
     const existing = await client.invoke(caller, { capability_id: "goals.list" }, {}) as { items?: Array<{ goal_id?: string }> };
     if (!existing.items?.some(goal => goal.goal_id === "V1")) {
@@ -191,7 +183,7 @@ export async function catalogFixtureBoard(
     for (const plugin_id of plugins) {
       if (!listed.has(plugin_id)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "fixture-board" });
     }
-    await recordShippedEnabledConsentAtHome(home, project.project_id, catalog.listProjectPlugins(project.project_id));
+    await recordProjectEnabledConsentAtHome(home, project.project_id, catalog.listProjectPlugins(project.project_id));
   } finally { catalog.close(); }
   for (const file of [databasePath, `${databasePath}-wal`, `${databasePath}-shm`]) await rm(file, { force: true });
   await rm(join(dirname(databasePath), "libraries"), { recursive: true, force: true });

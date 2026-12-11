@@ -2,7 +2,6 @@ import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { fireScheduleDue, openScheduleDatabase, scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
 import { FEED_ACTION_PERMISSIONS, createFeedCaptureTrigger, feedCaptureScene, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -13,7 +12,7 @@ import { join } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, registeredBuiltinText, runWithLocale, runWithRegisteredText, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, registeredBuiltinText, runWithLocale, runWithRegisteredText, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { reminderActions, SCHEDULE_PLUGIN_ID, getScheduleReminder } from "@molis-ai/molis-work-plugin-schedule";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxManifest, inboxNextScene, inboxSceneBindingId, inboxUiContribution, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
@@ -42,7 +41,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "test" });
   // The person turned these plugins on, as the product's enable records it (决定 70 行为即授权; batch 113 P3).
-  await recordShippedEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
@@ -142,12 +141,13 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     await automatic.flushPendingJudgments();
     assert.equal(localCalls, 1, "rolled-back module events cannot trigger a model call");
 
-    const ports = createWorkflowContentPorts(bindActionClient(host.actionClient(reference), () => ({ ...caller, audience: "workflow", permissions: [...NATIVE_CONTENT_PERMISSIONS, "judgments:write"] })));
+    const handoffPermissions = [...INBOX_ACTION_PERMISSIONS, ...FEED_ACTION_PERMISSIONS];
+    const ports = createWorkflowContentPorts(bindActionClient(host.actionClient(reference), () => ({ ...caller, audience: "workflow", permissions: handoffPermissions })));
     const handoff = await ports.receive("inbox", { title: "工作流交接", body: "需要核对的交接内容" }, "workflow:fixture-flow:1");
     assert.equal(localCalls, 2);
     assert.equal(history().find(record => record.subject.id === handoff.item_id)!.function_key, unknown.capability_id);
     const restricted = createWorkflowContentPorts(bindActionClient(host.actionClient(reference), () => ({ ...caller, actor_id: "restricted-workflow", audience: "workflow",
-      permissions: [...NATIVE_CONTENT_PERMISSIONS, "judgments:write"].filter(permission => permission !== "model:invoke") })));
+      permissions: handoffPermissions.filter(permission => permission !== "model:invoke") })));
     const withoutModel = await restricted.receive("inbox", { title: "只交接材料", body: "没有模型权限也可以保留材料" }, "workflow:restricted-flow:1");
     assert.ok(feed.getInboxEntry(runtime.project_id, attentionEntryOfKey(withoutModel.item_id)!.entry_id), "the hand-off names the entry by its key");
     assert.equal(localCalls, 2, "a workflow without model permission cannot borrow the native background caller to judge its entry");
@@ -219,7 +219,7 @@ test("a plugin reminder gets the saved Inbox next step like every other arrival,
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "test" });
   // The person turned these plugins on, as the product's enable records it (决定 70 行为即授权; batch 113 P3).
-  await recordShippedEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
@@ -498,7 +498,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
   const project = catalog.getProject(created.project_id);
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "owner" });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "owner" });
-  await recordShippedEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
   catalog.close();
 
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
@@ -602,11 +602,12 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     })));
 
     const ownerDoc = { documentElement: { lang: "zh" } };
-    let noticeWrittenAtSuggestions = -1;
+    const notice = Promise.withResolvers<number>();
     let body!: InboxDomNode;
     const onTextChange = (node: InboxDomNode, text: string) => {
-      if (node.hasAttribute("data-inbox-evaluate-status") && text.includes("已更新")) {
-        noticeWrittenAtSuggestions = body.querySelectorAll(".inbox-next-suggestion").length;
+      if (node.hasAttribute("data-inbox-evaluate-status") && text
+        && body.querySelector(".inbox-next-config [data-inbox-evaluate]")?.hasAttribute("aria-busy")) {
+        notice.resolve(body.querySelectorAll(".inbox-next-suggestion").length);
       }
     };
     body = new InboxDomNode("body", ownerDoc, onTextChange);
@@ -692,10 +693,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     assert.equal(evalBtn.disabled, false);
     evalBtn.click();
 
-    for (let i = 0; i < 400; i++) {
-      if (noticeWrittenAtSuggestions >= 0 && !evalBtn.hasAttribute("aria-busy")) break;
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
+    const noticeWrittenAtSuggestions = await notice.promise;
     await progress.probe;
     assert.equal(progress.error, undefined);
     assert.equal(progress.calls, JUDGED_BATCH, "evaluates only the first 20 open entries");

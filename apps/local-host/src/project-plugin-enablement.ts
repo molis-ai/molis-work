@@ -5,11 +5,7 @@ import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { everyShippedPluginWithoutCatalog, pluginCatalogFor } from "./home-side.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import { cachedProjectReachablePlugins, pluginReachable } from "./project-action-availability.js";
-
-function enablementMap(reachable: ReadonlySet<string>): ReadonlyMap<string, boolean> {
-  return new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.manifest.plugin_uuid, pluginReachable(entry, reachable)]));
-}
+import { pluginReachable } from "./project-action-availability.js";
 
 /**
  * What a partition's membership read gave, the one judgement every plugin path takes it by (built-in and installed alike, C-09):
@@ -81,16 +77,6 @@ export function personalSpaceMembershipOf(
   const member = membership.state === "every" || (membership.state === "known" && membership.value.members.has(record.plugin_id));
   if (!member && !context.isPersonalSkill) return null;
   return { disabled: membership.state === "known" && membership.value.disabled.has(record.plugin_id) };
-}
-
-/**
- * Which built-in plugins a project enables, by the one list actions and routes read (PG-013), so what a project runs and what it may call
- * never disagree. The catalog remains the only project enablement fact. No Home is a standalone fixture: every plugin is a member.
- */
-export async function projectPluginEnablement(home: string | undefined, projectId: string, everyWithoutCatalog = false): Promise<PartitionMembershipRead<ReadonlyMap<string, boolean>>> {
-  if (!home) return { state: "every" };
-  const read = await readPartitionMembership(home, catalog => cachedProjectReachablePlugins(catalog, projectId), everyWithoutCatalog);
-  return read.state === "known" ? { state: "known", value: enablementMap(read.value) } : read;
 }
 
 /** Which of a partition's plugins it enables now, and whether that was read from the catalog at all. */

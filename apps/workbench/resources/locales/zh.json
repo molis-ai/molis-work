@@ -3,6 +3,8 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "workbench.side-panel-browser.search-engine": "地址栏搜索引擎",
+    "workbench.side-panel-browser.choose-engine": "选择搜索引擎",
     "workbench.score.high": "高",
     "workbench.score.low": "低",
     "common.plugin-manifest.unknown-agent-field": "助理会忽略这个字段。如果希望它生效，可以核对字段名。",

@@ -96,7 +96,7 @@ Class 11 was the on-device speech-to-text component downloading a model of about
 
 ### 12. Side-panel browser
 
-When you type an address in the side-panel browser, or the assistant works on the same page, the Chrome-family browser Molis Work starts (headless, with its own user-data directory) visits any http(s) site; input that is not an address goes to `https://www.bing.com/search`. The service's own loopback addresses cannot be loaded; each look and action of the assistant is judged by Prologue, and sites follow your allow and block decisions.
+When you type an address in the side-panel browser, or the assistant works on the same page, the Chrome-family browser Molis Work starts (headless, with its own user-data directory) visits any http(s) site; the first address-bar search asks you to choose an engine before sending the query. Later searches use your saved choice, which you can change in Settings. The service's own loopback addresses cannot be loaded; each look and action of the assistant is judged by Prologue, and sites follow your allow and block decisions.
 
 ### 13. Feed research-library source
 

@@ -93,7 +93,7 @@ export class DatasetStore {
     const record: DatasetRecord = {
       id: crypto.randomUUID(),
       project_id: this.partition,
-      title: normalizeTitle(input.title ?? "未命名数据表"),
+      title: (input.title ?? "").trim(),
       description: "",
       status: "draft",
       columns: [],
@@ -127,7 +127,7 @@ export class DatasetStore {
     const rows = mergeRows(current.rows, patch.rows, columns, patch.read_version, edited, patch.edited_cells, version);
     const next: DatasetRecord = {
       ...current,
-      title: patch.title !== undefined ? normalizeTitle(patch.title) : current.title,
+      title: patch.title !== undefined ? patch.title.trim() : current.title,
       description: patch.description !== undefined ? patch.description : current.description,
       status: columns.length > 0 ? "ready" : "draft",
       columns,
@@ -469,10 +469,6 @@ export function fromRow(row: DatasetRowDb, partition: string): DatasetRecord {
   };
 }
 
-function normalizeTitle(value: string): string {
-  return value.trim() || "未命名数据表";
-}
-
 const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
 /** A carried or stored item keeps its stamps; a save restamps through `stampItems`. */
 const stamps = (item: DatasetColumnInput | DatasetRowInput) => ({ ...stamp("added_at_version", item.added_at_version), ...stamp("changed_at_version", item.changed_at_version) });
@@ -566,6 +562,6 @@ function carriedDataset(record: PlacementRecord): { title: string; description: 
     normalizeRows(snapshot.rows, normalizeColumns(snapshot.columns));
     return { id: row.id, note: row.note, snapshot, created_at: row.created_at };
   });
-  return { title: normalizeTitle(title), description, columns: parse(columns_json) as DatasetColumnInput[],
+  return { title: title.trim(), description, columns: parse(columns_json) as DatasetColumnInput[],
     rows: parse(rows_json) as DatasetRowInput[], created_at, updated_at, version: version as number, versions: saved };
 }

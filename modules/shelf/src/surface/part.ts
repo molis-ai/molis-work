@@ -75,12 +75,20 @@ export async function withOriginState(snapshot: ShelfSnapshot, projects: Pick<Pl
  * any has, from whether any model is configured.
  */
 export function shelfStorePorts(store: (localPages?: boolean) => ShelfStore, availability: (selection: ShelfModelSelection | null) => ActionAvailability,
-  projects?: Pick<PluginProjectsClient, "exist">) {
+  projects?: Pick<PluginProjectsClient, "exist">, ocrLanguages?: PluginMaterialsClient["ocrLanguages"]) {
   let selection: ShelfModelSelection | null = null;
   const remember = (settings: ShelfDeviceSettings) => { selection = settings.model_selection ?? null; return settings; };
   return {
     remember, aiAvailability: () => availability(selection),
-    snapshot: () => { const snapshot = store().snapshot(); remember(snapshot.settings); return withOriginState(snapshot, projects); },
+    snapshot: async () => {
+      const snapshot = store().snapshot();
+      remember(snapshot.settings);
+      if (!snapshot.image_text || !ocrLanguages || !snapshot.materials.some(item => item.kind === "image")) return withOriginState(snapshot, projects);
+      const tags = await ocrLanguages();
+      const recipes = snapshot.recipes.map(recipe => recipe.recipe === "extract_text"
+        ? { ...recipe, choices: [...recipe.choices, ...tags.map(id => ({ id, title: id }))] } : recipe);
+      return withOriginState({ ...snapshot, recipes }, projects);
+    },
     settings: () => remember(store().settings()),
     admit: (input, control) => store().admitFile(input, control),
     admitText: (text, title, capture, control) => store().admitText(text, title, capture, control),
@@ -113,7 +121,7 @@ export function createShelfPart(): PluginDefinition {
     const { store, model, actions, projects } = shelfServices(context);
     // The sample goes on a shelf that has never held anything, once: the instance writes it itself, under its own current grants.
     await store().initialize();
-    const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects);
+    const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects, context.services?.materials?.ocrLanguages);
     const routeJobs = new ShelfRouteJobRegistry(() => { context.services?.ui?.invalidate(); });
     const handlers = [...createShelfActionHandlers(ports), ...bindShelfPreferences(context, store, ports.remember)];
     return { kind: "app", dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,

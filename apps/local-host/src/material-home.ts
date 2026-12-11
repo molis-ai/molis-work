@@ -10,7 +10,7 @@ export async function extractHomeMaterial(source: MaterialSource, options: HomeM
   const check = async () => { options.signal?.throwIfAborted(); await options.beforeEffect?.(); options.signal?.throwIfAborted(); };
   await check();
   const extract = createMaterialExtractor({ helperPath: options.helperPath ?? process.env.MOLIS_MATERIAL_NATIVE_HELPER,
-    platform: options.platform, beforeEffect: options.beforeEffect });
+    platform: options.platform, locale: options.locale, beforeEffect: options.beforeEffect });
   const result = await extract(source, options);
   await check();
   return result;

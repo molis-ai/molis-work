@@ -152,7 +152,7 @@ test("the address bar opens web addresses, searches the rest and refuses other s
   assert.deepEqual(browserAddress("[0:0:0:0:0:0:0:1]:443/docs"), { url: "http://[::1]:443/docs" });
   assert.deepEqual(browserAddress("https://example.com/a?b=1"), { url: "https://example.com/a?b=1" });
   assert.deepEqual(browserAddress(""), { url: "about:blank" });
-  assert.match((browserAddress("怎么写周报") as { url: string }).url, /^https:\/\/www\.bing\.com\/search\?q=/u);
+  assert.deepEqual(browserAddress("怎么写周报"), { query: "怎么写周报" });
   for (const blocked of ["file:///etc/passwd", "javascript:alert(1)", "chrome://settings", "data:text/html,hi"]) {
     assert.ok("blocked" in browserAddress(blocked), blocked);
   }

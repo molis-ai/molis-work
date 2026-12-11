@@ -1,3 +1,4 @@
+import { datasetDisplayTitle } from "../display-title.js";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { datasetContent } from "../contract.js";
 import type { Dataset, DatasetPage } from "./types.js";
@@ -28,7 +29,7 @@ export async function createTable(page: DatasetPage): Promise<void> {
   const payload = await page.request<Reply>("POST", page.api, {});
   await page.loadList();
   await page.fillEditor(payload.dataset);
-  page.placed({ verb: "created", title: payload.dataset.title, object: { kind: "dataset", id: payload.dataset.id } });
+  page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
 }
 
 export async function openTable(page: DatasetPage, id: string): Promise<void> {
@@ -68,7 +69,7 @@ export async function pinFixed(page: DatasetPage, wanted: string): Promise<void>
     await page.loadList().catch(() => {});
     throw error;
   }
-  page.placed({ verb: "versioned", title: payload.dataset.title, object: { kind: "dataset", id: payload.dataset.id }, artifact: payload.artifact,
+  page.placed({ verb: "versioned", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id }, artifact: payload.artifact,
     note: uiText.text("dataset.fixed.done-note", { version: payload.artifact.version }) });
   await page.loadList();
   if (page.scope.alive && payload.dataset && s.selected && s.selected.id === payload.dataset.id) {
@@ -130,8 +131,8 @@ export async function exportCsv(page: DatasetPage): Promise<void> {
   const target = s.selected;
   const payload = await page.request<{ csv?: string }>("GET", urlOf(page, target.id, "/export"));
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== target.id) return;
-  await download(page, (target.title || "dataset") + ".csv", "\ufeff" + (payload.csv || ""), "text/csv;charset=utf-8");
-  page.placed({ verb: "exported", title: target.title, file: { name: (target.title || "dataset") + ".csv", format: uiText.text("dataset.export.csv-format", { count: (target.rows || []).length }) } });
+  await download(page, datasetDisplayTitle(target) + ".csv", "\ufeff" + (payload.csv || ""), "text/csv;charset=utf-8");
+  page.placed({ verb: "exported", title: datasetDisplayTitle(target), file: { name: datasetDisplayTitle(target) + ".csv", format: uiText.text("dataset.export.csv-format", { count: (target.rows || []).length }) } });
 }
 
 export async function exportJson(page: DatasetPage): Promise<void> {
@@ -139,8 +140,8 @@ export async function exportJson(page: DatasetPage): Promise<void> {
   const seq = s.editorSeq;
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
-  await download(page, (s.selected.title || "dataset") + ".json", JSON.stringify(datasetContent(s.selected), null, 2), "application/json");
-  page.placed({ verb: "exported", title: s.selected.title, file: { name: (s.selected.title || "dataset") + ".json", format: uiText.text("dataset.export.json-format") } });
+  await download(page, datasetDisplayTitle(s.selected) + ".json", JSON.stringify(datasetContent(s.selected), null, 2), "application/json");
+  page.placed({ verb: "exported", title: datasetDisplayTitle(s.selected), file: { name: datasetDisplayTitle(s.selected) + ".json", format: uiText.text("dataset.export.json-format") } });
 }
 
 export async function saveVersion(page: DatasetPage): Promise<void> {

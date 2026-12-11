@@ -127,15 +127,18 @@ export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: 
           case "resize":
             await activePage.resize(message.viewport);
             return;
-          case "navigate":
+          case "navigate": {
             await takeoverFirst(activePage);
             if (closed) return;
             if (!authority?.valid()) {
               ws.close();
               return;
             }
-            await activePage.navigate(String(message.input ?? ""));
+            if (message.search_engine !== undefined) browsers().search.select(message.search_engine);
+            const result = await activePage.navigate(message.input);
+            if (result?.query !== undefined) send(ws, { type: "choose-search-engine", input: message.input, engines: browsers().search.choices });
             return;
+          }
           case "history":
             await takeoverFirst(activePage);
             if (closed) return;

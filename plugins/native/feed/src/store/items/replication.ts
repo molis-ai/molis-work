@@ -28,7 +28,7 @@ function validate(rows:ProjectReplicaRows):void{
  const items=new Map<string,ProjectReplicaRow>(),dedupe=new Set<string>(),signals=new Set<string>();
  for(const r of rows.feed_items!){
   strings(r,['kind','title','summary','source_kind','source_label','origin_status','priority']);
-  if(!id(r.item_id)||items.has(String(r.item_id))||!String(r.title).trim()||!dispositions.includes(String(r.disposition))||!Number.isSafeInteger(r.revision)||Number(r.revision)<1||['source_id','signal_id','body','external_id','url','author'].some(k=>!nullableText(r[k]))||['source_created_at','source_updated_at','imported_at','updated_at'].some(k=>!date(r[k]))||r.read_at!==null&&!date(r.read_at))invalid();
+  if(!id(r.item_id)||items.has(String(r.item_id))||!dispositions.includes(String(r.disposition))||!Number.isSafeInteger(r.revision)||Number(r.revision)<1||['source_id','signal_id','body','external_id','url','author'].some(k=>!nullableText(r[k]))||['source_created_at','source_updated_at','imported_at','updated_at'].some(k=>!date(r[k]))||r.read_at!==null&&!date(r.read_at))invalid();
   if(r.signal_id===null?r.signal_revision!==null:!Number.isSafeInteger(r.signal_revision)||Number(r.signal_revision)<1)invalid();
   const tags:unknown=JSON.parse(String(r.tags_json));if(!Array.isArray(tags)||tags.some(v=>typeof v!=='string'))invalid();
   if(r.source_id!==null&&r.external_id!==null){const key=JSON.stringify([r.source_id,r.external_id]);if(dedupe.has(key))invalid();dedupe.add(key);}

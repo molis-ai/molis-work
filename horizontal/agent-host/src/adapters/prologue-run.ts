@@ -11,13 +11,14 @@ import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session
 import { recordOriginalInput } from "./prologue-original-inputs.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalEventType, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
+import { isTerminalEventType, type DynamicTool, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isTerminalAgentPhase, agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
+import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
@@ -118,9 +119,8 @@ function assertWorkspace(input: PrologueStartInput, index: SessionIndex | undefi
   if (!none && !business && !input.root_path) throw new Error("执行缺少已授权工作区");
 }
 
-/** The round's Prologue system tools. Suggesting is the round's own action pack tool (prologue-action-tools.ts), not one of them. */
-/** The role's own tools in the Host's words, and as Prologue names them. */
-const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL);
+/** The role's system tools. The action pack supplies suggesting, and confirmed-plan rounds supply step progress. */
+const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL && tool !== STEP_PROGRESS_TOOL);
 const systemTools = (input: PrologueStartInput, overrides?: ReadonlyMap<string, string>, excluded?: ReadonlySet<string>) =>
   hostSystemTools(input)
     // A round whose pack does not hold an extension-provided tool must not show a name the pack cannot resolve.
@@ -257,7 +257,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   mcpTools.sort(compareCodeUnits);
   const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
     ...((input.text_materials ?? []).some(item => item.read_by_range) ? [ROUND_TEXT_READER] : []),
-    ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
+    ...(stepBoard ? [STEP_PROGRESS_TOOL] : []), ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
   const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
   const pinnedMemory = input.memory?.pinned.map(item => ({ scope: item.scope, owner: item.owner,
@@ -450,7 +450,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly work?: PrologueWorkDelegation; readonly attemptIndex: number; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly business: boolean; readonly credentialRef: ExactRef<"credential"> | undefined;
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: Awaited<ReturnType<typeof childSetup>>["childMaterials"]; readonly childRoots: PrologueSubagentRoot[]; readonly runTools: string[];
   readonly character: { ref: ExactRef<"character"> }; readonly textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>;
-  readonly promptReader?: ReturnType<typeof rolePromptReader>;
+  readonly tools: DynamicTool[];
   readonly pinnedMemory: Awaited<ReturnType<typeof roundCharacter>>["pinnedMemory"];
   readonly binding: { board: string; node?: string; requestKey?: string } | undefined;
   readonly referenceKinds?: Array<{ kind: string; title: string }>;
@@ -458,10 +458,10 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   const { session, root, business, credentialRef, childRoles, childRoots } = parts;
   const params = runModelParams(input.model, input.provenance.frozen.budget, input.provenance.frozen.reasoning_effort);
   const cache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
-  const readers = [parts.reader, parts.promptReader].filter(tool => tool !== undefined);
+  const tools = [...(parts.reader ? [parts.reader] : []), ...parts.tools];
   return {
     session: deps.effects.session(session),
-    ...(readers.length ? { tools: readers } : {}),
+    ...(tools.length ? { tools } : {}),
     ...(parts.binding ? { collaboration: { board: parts.binding.board, ...(parts.binding.node ? { node: parts.binding.node } : {}) } } : {}),
     ...(root ? { rootRef: root.ref } : business ? { workspace: "app" as const } : { workspace: "none" as const }),
     // A digest round carries earlier rounds in its task; replaying them verbatim too is what stopped long sessions.
@@ -942,8 +942,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         input.provenance.frozen.text_materials.push({ material_id, title, delivery: mode });
       }
       // The SDK intersects a named child's tools with the parent ceiling. Each reader holds only its own role's text.
-      const promptReader = delivery.materials.length || childMaterials.size ? rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent, windowTokens) : undefined;
-      return { character, runTools, pinnedMemory, promptReader, deferred: delivery.materials.length > 0 };
+      const tools: DynamicTool[] = [];
+      if (delivery.materials.length || childMaterials.size) tools.push(rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent, windowTokens));
+      if (materials.stepBoard) tools.push(deps.stepBoards.progressTool(materials.stepBoard, input.session_id, assertDispatchCurrent));
+      return { character, runTools, pinnedMemory, tools, deferred: delivery.materials.length > 0 };
     };
     let prepared = await prepareRole(false);
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);

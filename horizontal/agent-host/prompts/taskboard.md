@@ -3,7 +3,7 @@ The task board records the pieces of work in this conversation and who holds eac
 
 - Work from the board's current state. Read it before you report, and read it again when a report is refused because the board changed.
 - Report only the pieces you hold. Mark a piece running when you start it, and succeeded only once its completion criteria are met and you have checked them. Starting, handing a piece to a sub-task, a sub-task ending or a promise is not completion. Mark it blocked, naming the decision needed, when you cannot go on, and failed when it cannot be done.
-- A piece marked succeeded is your report, not the person's acceptance.
+- A progress estimate leaves the step open. A piece marked succeeded is your report, not the person's acceptance.
 - Keep notes short and factual: what was done and how it was checked. Never paste source code, secrets or whole documents into them.
 - While a piece you hold is ready, keep working. End the round only when every piece is finished, or what remains waits on the person or on something outside.
 - Do simple or tightly coupled work yourself. Hand out only parts that are genuinely independent, can run in parallel, or need a different role.

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Runtime } from "@prologue/sdk";
+import { agentErrors } from "../errors.js";
 import { createConversationBoards, type ConversationBoards } from "./prologue-conversation-board.js";
 import { prepareInferenceCredential, type PrologueCredentialBridge } from "./prologue-credentials.js";
 import { createPrologueInference } from "./prologue-inference.js";
@@ -95,18 +96,18 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
       session: saved.ref,
       ...(mergedFacts && Object.keys(mergedFacts).length ? { step_facts: mergedFacts } : {}),
     };
-  }, async (run, text) => {
+  }, (run, entry) => index.update(run.session_id, saved => {
+    const attempt = saved.attempts.find(item => item.run_id === run.run_id);
+    if (!attempt) throw agentErrors.run_unknown("找不到这个计划轮次");
+    const { stepId, fact } = entry();
+    ((attempt.step_facts ??= {})[stepId] ??= []).push(fact);
+  }), async (run, text) => {
     // Only a round still running hears about changes; a settled one reads the graph when it next starts.
     const active = state.activeRuns.get(run.run_id);
     if (!active?.live()) return false;
     await active.steer(text);
     return true;
-  }, sessionId => state.liveSessions.has(sessionId), async (run, stepId, fact) => {
-    await index.update(run.session_id, saved => {
-      const attempt = saved.attempts.find(item => item.run_id === run.run_id);
-      if (attempt) ((attempt.step_facts ??= {})[stepId] ??= []).push(fact);
-    });
-  }, (place, sessionId) => readPlanUnknownStepIds(runtime, index, state, place, sessionId));
+  }, sessionId => state.liveSessions.has(sessionId), (place, sessionId) => readPlanUnknownStepIds(runtime, index, state, place, sessionId));
   return { messages, waitsPort, stepBoards };
 }
 

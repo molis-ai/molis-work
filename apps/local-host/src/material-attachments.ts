@@ -83,7 +83,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
     const { text: body } = await runMaterialWorker<{ text: string }>(
       "material-office-worker.js",
       { bytes: new Uint8Array(bytes), type: "docx" },
-      { ...(signal ? { signal } : {}), timeoutMs: 60_000 },
+      { signal },
       "文档",
     );
     const text = cutHead(body, max);

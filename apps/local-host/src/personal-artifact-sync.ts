@@ -9,7 +9,8 @@ import {
 } from '@molis-ai/molis-work-module-artifacts';
 import { createSyncConflictState, createSyncJsonContent, splitFields } from '@molis-ai/molis-work-plugin-sdk';
 import { defineErrorCodes, objectLink } from '@molis-ai/molis-work-contracts/platform/actions';
-import { createSqliteReplica, namespacedReplicaDatabase, ensureStorageSpace, readDatabaseSpace, readReplicaExtras, writeReplicaExtras } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, readDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, writeReplicaExtras } from '@molis-ai/molis-work-sync-journal';
 import { type SyncRegistration, syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
 import { LocalProjectDatabase } from './project-database.js';
@@ -168,14 +169,14 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
         },
       }));
     },
+    // Validates the complete content, then waits: only the catalog collection creates a partition (110-2 ①), so content for one that is not
+    // here yet is a temporary owner refusal the engine keeps and retries after the catalog lands.
     async prepare(event) {
       check(); const [id] = decode(event.key);
-      const parsed = parseEnvelope(event.key, event.value, id, true);
-      await withCatalog({ homeDirectory: home }, async catalog => {
-        check(); if (catalog.listPartitions().some(project => project.project_id === id)) return;
-        await catalog.ensureSyncedProject({ project_id: id, display_name: parsed.project.title, actor_id: userId }, check);
-        check();
-      }); check();
+      parseEnvelope(event.key, event.value, id, true);
+      const present = await withCatalog({ homeDirectory: home }, async catalog => { check(); return catalog.listPartitions().some(project => project.project_id === id); });
+      check();
+      if (!present) throw errors.version_sync_unavailable('项目分区尚未就绪，收到的内容等目录同步建好后再接收');
     },
   };
   return {

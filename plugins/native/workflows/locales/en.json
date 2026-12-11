@@ -3,6 +3,10 @@
   "owner": "738c293f-f4f6-4752-9526-2580d65c2ae4",
   "locale": "en",
   "messages": {
+    "workflows.error.sync-definition-pending": "Waiting for the workflow definition to sync.",
+    "workflows.error.sync-instance-running": "A workflow running on this device cannot be replaced by the remote copy.",
+    "workflows.error.sync-key-scope": "The workflow’s sync ID belongs to another location.",
+    "workflows.error.sync-record-invalid": "The workflow contains invalid sync data.",
     "workflows.action.check-first": "Check in {place} first; run it again only if it didn’t take effect.",
     "workflows.action.last-failed": "Last run of “{action}” failed: {error}",
     "workflows.action.last-unconfirmed": "Last run of “{action}” was never confirmed",

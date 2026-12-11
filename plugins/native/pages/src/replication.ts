@@ -17,8 +17,8 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
  return {statusScope: "library", tracking:pagesTracking,create(db,caller) {
   const decode=(key:string):['folder'|'document',string]=>{
     const parts=JSON.parse(key);
-    if(!Array.isArray(parts)||parts.length!==3||!parts.every(p=>typeof p==='string'&&p.length>0&&p.length<=80)||!['folder','document'].includes(parts[1]))throw syncError("invalid",'文档同步标识无效');
-    if(parts[0]!==projectId)throw syncError('scope','文档同步标识不属于这个位置');
+    if(!Array.isArray(parts)||parts.length!==3||!parts.every(p=>typeof p==='string'&&p.length>0&&p.length<=80)||!['folder','document'].includes(parts[1]))throw syncError("invalid",'pages.error.sync_key_invalid');
+    if(parts[0]!==projectId)throw syncError('scope','pages.error.sync_key_scope');
     return [parts[1],parts[2]] as ['folder'|'document',string];
   };
   return {
@@ -46,16 +46,16 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
       caller.project(projectId); caller.authorize();
       const table=kind==='folder'?'folders':'pages';
       if(db.prepare("SELECT 1 FROM pages WHERE id=? AND publication_pending_json IS NOT NULL").get(id)
-        ||hasActiveRunningGeneration(db))throw syncError('busy','请先完成或恢复文档生成、成果发布');
+        ||hasActiveRunningGeneration(db))throw syncError('busy','pages.error.sync_generation_or_publication_busy');
       if(value===null){
-        if(kind==='folder'&&db.prepare('SELECT 1 FROM pages WHERE folder_id=? LIMIT 1').get(id))throw syncError('dependencies','等待文件夹内文档更新');
+        if(kind==='folder'&&db.prepare('SELECT 1 FROM pages WHERE folder_id=? LIMIT 1').get(id))throw syncError('dependencies','pages.error.sync_folder_documents_pending');
         if(kind==='document')db.prepare('DELETE FROM page_creations WHERE page_id=?').run(id);
         db.prepare('DELETE FROM '+table+' WHERE id=?').run(id);
         return;
       }
-      if(typeof value!=='object'||Array.isArray(value)||!value||Object.keys(value).sort().join(',')!=='project,record')throw syncError('invalid','文档同步格式不合法');
+      if(typeof value!=='object'||Array.isArray(value)||!value||Object.keys(value).sort().join(',')!=='project,record')throw syncError('invalid','pages.error.sync_envelope_invalid');
       const envelope=value as {project?:{id:string;title:string};record?:{id:string;folder_id?:string}};
-      if(envelope.project?.id!==projectId||typeof envelope.project.title!=='string'||!envelope.project.title.trim()||envelope.record?.id!==id)throw syncError('invalid','文档同步记录与项目或资产标识不一致');
+      if(envelope.project?.id!==projectId||typeof envelope.project.title!=='string'||!envelope.project.title.trim()||envelope.record?.id!==id)throw syncError('invalid','pages.error.sync_record_mismatch');
       const folders=kind==='folder'?[envelope.record]:dependencyFolder(db,envelope.record.folder_id);
       const parsed=parsePayload({folders,documents:kind==='document'?[envelope.record]:[]},projectId);
       if(kind==='folder'){
@@ -63,8 +63,8 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
         db.prepare('INSERT INTO folders(id,title,created_at,updated_at) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,created_at=excluded.created_at,updated_at=excluded.updated_at').run(id,row.title,row.created_at,row.updated_at);
       }else{
         const row=parsed.documents[0]!;
-        if(row.goal_id&&!caller.hasReference?.(projectId,{owner:'1bb0edb2-133e-4ec8-a8aa-f6461b1ba891',collectionId:'project_goals',assetId:row.goal_id}))throw syncError('dependencies','关联目标尚未到达');
-        if(row.artifact_id&&!caller.hasReference?.(projectId,{owner:'artifacts',assetId:row.artifact_id,version:row.artifact_version}))throw syncError('dependencies','关联成果版本尚未到达');
+        if(row.goal_id&&!caller.hasReference?.(projectId,{owner:'1bb0edb2-133e-4ec8-a8aa-f6461b1ba891',collectionId:'project_goals',assetId:row.goal_id}))throw syncError('dependencies','pages.error.sync_goal_pending');
+        if(row.artifact_id&&!caller.hasReference?.(projectId,{owner:'artifacts',assetId:row.artifact_id,version:row.artifact_version}))throw syncError('dependencies','pages.error.sync_artifact_pending');
         const high=Number(db.prepare('SELECT version FROM pages_editor_versions WHERE id=?').get(id)?.version??0);
         // The version is worked out here, not in the upsert, so the blocks that arrived are stamped with it (roadmap item 75).
         const here=db.prepare('SELECT version,body_json,block_stamps_json FROM pages WHERE id=?').get(id);
@@ -94,9 +94,9 @@ function hasActiveRunningGeneration(db:PluginSyncBusinessDatabase):boolean{
 
 function dependencyFolder(db:PluginSyncBusinessDatabase,folderId:unknown){
  if(!folderId)return [];
- if(typeof folderId!=='string')throw syncError('invalid','文档文件夹标识无效');
+ if(typeof folderId!=='string')throw syncError('invalid','pages.error.sync_folder_id_invalid');
  const folder=db.prepare('SELECT id,title,created_at,updated_at FROM folders WHERE id=?').get(folderId);
- if(!folder)throw syncError('dependencies','等待文档所属文件夹');
+ if(!folder)throw syncError('dependencies','pages.error.sync_folder_pending');
  return [folder];
 }
 function readRecord(db:PluginSyncBusinessDatabase,projectId:string,kind:'folder'|'document',id:string){
@@ -106,7 +106,7 @@ function readRecord(db:PluginSyncBusinessDatabase,projectId:string,kind:'folder'
  }
  const row=db.prepare('SELECT id,title,body_json,folder_id,starred,goal_id,artifact_id,artifact_version,created_at,updated_at,publication_pending_json FROM pages WHERE id=?').get(id);
  if(!row)return null;
- if(row.publication_pending_json)throw syncError('busy','请先恢复文档成果发布');
+ if(row.publication_pending_json)throw syncError('busy','pages.error.sync_publication_busy');
  const {body_json,starred,publication_pending_json:_pending,...record}=row;
  return parsePayload({folders:dependencyFolder(db,row.folder_id),documents:[{...record,body:JSON.parse(String(body_json)),starred:!!starred}]},projectId).documents[0];
 }

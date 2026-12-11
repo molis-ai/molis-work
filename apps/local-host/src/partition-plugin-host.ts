@@ -7,7 +7,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { installedLocalePacks } from "./installed-code-definition.js";
-import { manifestWordResolver } from "./ui-text-provider.js";
+import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
 import type { PluginDueReminder, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
@@ -379,12 +379,14 @@ export class PartitionPluginHost {
   }
 
   syncOwner(pluginId: string) {
-    const definition = this.entryOf(pluginId)?.definition;
+    const entry = this.entryOf(pluginId);
+    const definition = entry?.definition;
     // Both built-ins and installed external packages participate equally in personal sync (P1-11 / Decision 70 / P0-1).
     if (!definition || (!definition.partitionSync && !declaresAttentionSync(definition.manifest))) return null;
     const installId = installIdentity(definition.manifest);
     const bindings = (context: PartitionSyncContext) => [...(definition.partitionSync?.(context) ?? []), ...attentionSyncBindings(definition.manifest, context)];
     return { definition, bindings, installId,
+      readLocalePacks: () => entry.localePacks?.(definition) ?? installedLocalePacks(definition) ?? registeredBuiltinText(definition.manifest),
       record: () => this.closed ? null : pluginInstallRecords(this.installDatabase()).get(installId) };
   }
 

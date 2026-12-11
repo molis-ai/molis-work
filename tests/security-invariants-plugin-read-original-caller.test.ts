@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginPlatform, partitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -101,7 +102,7 @@ async function probeHome(t: TestContext) {
     await Promise.race([enter.promise, pending.then(settled => { throw new Error("the call ended before reaching the barrier", { cause: settled.error }); })]);
     parked[which] = false; // Only this call waits; later calls of the same action run straight through.
     await home.revoke(clientId, project.project_id, [target]);
-    const turnedOff = (await clientGrants(home.host, clientId)).find(row => row.capability === `action:${target.capability_id}`);
+    const turnedOff = (await clientGrants(home.host, clientId)).find(row => row.capability === capability.mcpAction(definition.manifest.plugin_uuid, target.capability_id));
     assert.equal(turnedOff?.effect, "deny");
     return { pending };
   };

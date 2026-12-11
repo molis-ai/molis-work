@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openFormCopyOwner, openFormStore, openPartitionedCopyOwner} from "./fixtures/plugin-sync-stores.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -6,7 +7,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createProjectCopyJournal,previewProjectCopy,executeProjectCopy,projectCopyIdentities,type ProjectCopyPlan,type ProjectCopyExecution} from '@molis-ai/molis-work-service-placement';
 import {openProjectCopyJournal} from '@molis-ai/molis-work-app-local-host';
-import {ensureStorageSpace,personalStorageSpace,createAtomicFileDocument,type AggregateCopyContext} from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace, createAtomicFileDocument } from '@molis-ai/molis-work-storage';
+import { type AggregateCopyContext } from '@molis-ai/molis-work-module-sync-replication';
 
 import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
 
@@ -49,7 +51,7 @@ test('copy restart refuses a changed partial target and keeps both originals and
  f.input.target=(ownerId,check)=>{const port=targetPort(ownerId,check);return {...port,owner:{...port.owner,apply(asset){port.owner.apply(asset);if(++commits===1)throw new Error('INTERRUPTED');}}};};
  await assert.rejects(executeProjectCopy(f.input),/INTERRUPTED/);assert.equal(f.visible.size,0);
  {const target=f.input.projects.map(p=>f.copiedForms(p.id));try{const holder=target.find(store=>store.list().length)!,item=holder.list()[0]!;holder.update(item.id,{title:'User edited partial copy'});}finally{for(const store of target)store.close();}}
- f.input.target=targetPort;f.input.journal=f.journal();await assert.rejects(executeProjectCopy(f.input),/目标副本已经变化/);assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
+ f.input.target=targetPort;f.input.journal=f.journal();await assert.rejects(executeProjectCopy(f.input),syncRefusal('sync.copy_target_changed'));assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
  for(const project of f.input.projects){const source=openFormStore(f.localHome,project.id);try{assert.equal(source.list()[0]!.title,'Complete original '+project.id);}finally{source.close();}}
 });
 
@@ -82,7 +84,7 @@ test('copy restart cannot recreate a partial target that the person subsequently
  const f=fixture(t),targetPort=f.input.target;let interrupted=true;
  const input={...f.input,target(ownerId:string,check:()=>void){const port=targetPort(ownerId,check);return {...port,owner:{...port.owner,apply(asset:Parameters<typeof port.owner.apply>[0]){port.owner.apply(asset);if(interrupted){interrupted=false;throw new Error('INTERRUPTED');}}}};}};
  await assert.rejects(executeProjectCopy(input),/INTERRUPTED/);{const target=f.input.projects.map(p=>f.copiedForms(p.id));try{const holder=target.find(store=>store.list().length)!,row=holder.list()[0]!;holder.delete(row.id);}finally{for(const store of target)store.close();}}
- await assert.rejects(executeProjectCopy({...f.input,journal:f.journal()}),/删除或替换历史/);assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
+ await assert.rejects(executeProjectCopy({...f.input,journal:f.journal()}),syncRefusal('sync.copy_target_history'));assert.equal(f.visible.size,0);assert.equal(f.journal().get(f.input.operationId)!.state,'copying');
 });
 
 test('copy failed attempts close retained asynchronous commit callbacks even before another retry begins',async t=>{

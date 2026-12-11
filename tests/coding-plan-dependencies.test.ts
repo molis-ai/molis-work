@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts, executionSteps, parseCodingPlan, planMaterial } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
+import { freezeExecutionPlan } from "../horizontal/agent-host/dist/execution-plan.js";
+import { createConfirmedPlanBoards } from "../horizontal/agent-host/dist/adapters/prologue-confirmed-plan.js";
+import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -41,14 +45,21 @@ test("plan steps name the earlier steps they wait for; left out, a step waits fo
 
 test("steps that wait on nothing are ready side by side on the SDK graph, and a joining step waits for all of them", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-step-deps-"));
+  const finalCriterion = "the final pinned criterion";
   let turn = 0, calls = 0, ref: AgentRunRef | undefined, sideBySide: string[] = [], early = "", stillWaiting = "";
   const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "21bbdb88-dd58-4d0b-8ced-257716df13cd", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const adapter = await make();
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    calls++; turn++;
+    calls++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
+    if (calls === 1) {
+      assert.equal(messages.includes(finalCriterion), false, "the long plan is offered on demand");
+      const offset = (material.title + "\n\n" + material.text).indexOf(finalCriterion);
+      return response("", { name: "read-round-text", input: { id: material.material_id, offset, length: finalCriterion.length } });
+    }
+    turn++;
     const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1];
     assert.ok(board && prefix, system);
     const version = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] || 1);
@@ -56,7 +67,7 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
     const open = (node: string) => response("", { name: "board-open", input: { node: `${prefix}.${node}` } });
     const last = () => JSON.stringify([...body.messages].reverse().find((message: { content: unknown }) => Array.isArray(message.content)) ?? "");
     // The round is bound to its conversation board and holds one step at a time: it takes each up (board-open) before it reports on it.
-    if (turn === 1) { assert.match(system, /写明了步骤之间的依赖/); return response("", { name: "board-read", input: { board } }); }
+    if (turn === 1) { assert.ok(last().includes(finalCriterion), "the model receives exactly the requested tail"); assert.match(system, /写明了步骤之间的依赖/); return response("", { name: "board-read", input: { board } }); }
     if (turn === 2) return open("step-3");
     if (turn === 3) { early = last(); sideBySide = (await adapter.read(ref!)).step_board!.nodes.map(node => node.state); return open("step-2"); }
     if (turn === 4) return report("step-2", "succeeded", "b 的测试通过");
@@ -71,7 +82,7 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
   const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "两处独立修改", steps: [
     { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" },
     { id: "step-2", title: "改 b.ts", acceptance: "b 的测试通过", depends_on: [] },
-    { id: "step-3", title: "合起来跑全部测试", acceptance: "npm test 全过", depends_on: ["step-1", "step-2"] },
+    { id: "step-3", title: "合起来跑全部测试", acceptance: "complete criterion ".repeat(1_200) + finalCriterion, depends_on: ["step-1", "step-2"] },
   ] };
   const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
   try {
@@ -103,3 +114,34 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
       status: { session_id: session.session_id, latest_phase: "completed", recovery: false, checkpoint_busy: false } });
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+test("large confirmed plans retain every step, the pinned criteria and the complete SDK board title", async t => withObservedSdk(t, import.meta.url, async sdk => {
+  const root = await mkdtemp(join(tmpdir(), "molis-large-plan-"));
+  const permissions = testPermissionService();
+  const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards,
+    app: { appId: "21bbdb88-dd58-4d0b-8ced-257716df13cd", appVersion: "1.0.0" }, storageRoot: root,
+    reviewQueue: new AgentReviewQueue({ permissions }), modelConfiguration: async () => null, resolveCredential: () => "" });
+  try {
+    const ref = { artifact_id: "confirmed-long", version: 1 };
+    const longTitle = "Title ".repeat(210) + "end";
+    const steps = Array.from({ length: 201 }, (_, i) => ({ title: i ? "Step " + i : longTitle, acceptance: "Criterion ".repeat(110) + i }));
+    const content = parseCodingPlan({ title: "A full plan", steps });
+    const material = planMaterial({ content, revision: 1, confirmed: ref, source: { session_id: "s", run_id: "r", task: "t" } });
+    assert.equal(material.read_by_range, true);
+    assert.equal(JSON.parse(agentTextMaterialContent(material)).tool, "read-round-text");
+    assert.ok(material.text.includes(steps[200]!.acceptance));
+    const invalidRef = { artifact_id: "x".repeat(201), version: 1 };
+    assert.throws(() => planMaterial({ content, revision: 1, confirmed: invalidRef, source: { session_id: "s", run_id: "r", task: "t" } }), { code: "actions.input_invalid" });
+    const execution_plan = { source: ref, title: content.title, steps: executionSteps(content) };
+    const plan = freezeExecutionPlan({ execution_plan, text_materials: [material] } as never)!;
+    assert.deepEqual(plan, execution_plan);
+    assert.throws(() => freezeExecutionPlan({ execution_plan, text_materials: [{ ...material, source_version: 2 }] } as never), /固定材料不一致/);
+    const runtime = sdk();
+    const board = await runtime.boards.open({ key: "long-plan" });
+    const boardHost = createConfirmedPlanBoards(runtime, { open: async () => board.ref } as never, async () => undefined);
+    const place = await boardHost.admit(plan, { kind: "session", id: "s", revision: 1 }, 1);
+    const stored = runtime.boards.get(place.ref).nodes;
+    assert.deepEqual(stored.map(node => node.title), steps.map(step => step.title));
+    assert.deepEqual(stored[200]!.dependsOn, [stored[199]!.id]);
+  } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
+}));

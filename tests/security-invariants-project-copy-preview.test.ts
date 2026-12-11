@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {previewProjectCopy,projectCopyIdentities,type ProjectCopySource} from '@molis-ai/molis-work-service-placement';
 import type {ProjectCopyAsset,ProjectCopyOwner,ProjectCopyReference} from '@molis-ai/molis-work-contracts/services/placement';
-import {ensureStorageSpace,personalStorageSpace,type AggregateCopyContext} from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { type AggregateCopyContext } from '@molis-ai/molis-work-module-sync-replication';
 import {partitionLibraryFile} from "./fixtures/plugin-home-stores.js";
 // Each plugin's library is named for its UUID (`libraries/<plugin_uuid>.db`).
 const PLUGIN_UUIDS={form:'320281a5-951e-4d88-8059-982a0578e75e',dataset:'2c190cf4-acdf-4090-b805-ddfbc6327da3',ppt:'a1be8c16-c50b-45ea-9235-3bc9a4df9e89',lingguang:'1664eed4-14e6-4a1d-816d-0583cff24bab'} as const;

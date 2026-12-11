@@ -1,7 +1,7 @@
 import { constants as bufferConstants } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { SyncBlobReference, SyncBlobSource, SyncContentCodec } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { PROJECT_SECTIONS_INLINE_ENCODING } from '@molis-ai/molis-work-storage';
+import { PROJECT_SECTIONS_INLINE_ENCODING } from '@molis-ai/molis-work-module-sync-replication';
 import { replicaError } from './project-replication-errors.js';
 
 /** The other value of the sections' `format`: the content went out in chunks. Not a later version of the inline encoding. */

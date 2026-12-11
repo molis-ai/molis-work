@@ -211,6 +211,7 @@ export {
 } from "./project-output.js";
 export { listCatalogPartitions, listCatalogWorkspaceRoots, listProjectDatabasePaths } from "./database-paths.js";
 export {projectReplicationOwner,validatePortableProject,validateProjectSyncKey,projectPluginRequirements,installProjectReplicationJournal} from './portable-project.js';
+export {partitionEnablementOwner,partitionEnablementKey,parsePartitionEnablementKey,validatePortablePartitionEnablement,partitionEnablementReady,installPartitionEnablementJournal,type PortablePartitionEnablement,type PartitionEnablementOptions} from './partition-enablement.js';
 export type {PortableProject,ProjectReplicationOptions} from './portable-project.js';
 
 export { ProjectRecycle } from "./recycle.js";

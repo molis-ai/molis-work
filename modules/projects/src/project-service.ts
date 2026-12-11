@@ -109,7 +109,7 @@ export class ProjectService {
   /** Records or clears the person's 「停用」 of one member here; membership is unchanged, so its revision is too. */
   setPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
     const partition = this.get(partitionId), actor = this.requiredActorId(actorId);
-    return this.repository.projects.setPartitionPluginDisabled(partition.project_id, pluginId, disabled ? { at: this.now(), by: actor } : null);
+    return this.repository.projects.setPartitionPluginDisabled(partition.project_id, pluginId, { disabled, at: this.now(), by: actor });
   }
 
   pluginMembership(projectId: string): ProjectPluginMembership {
@@ -167,8 +167,9 @@ export class ProjectService {
           }
         }
       }
+      const at = this.now();
       for (const id of removing) {
-        if (this.repository.projects.removeProjectPlugin(project.project_id, id)) {
+        if (this.repository.projects.removeProjectPlugin(project.project_id, id, at)) {
           this.appendEvent(project.project_id, "project.plugin_removed", actor, { plugin_id: id });
         }
       }
@@ -222,12 +223,12 @@ export class ProjectService {
     const id = this.requiredProjectId(projectId);
     const desired = new Set(desiredPlugins);
     this.repository.transaction(() => {
+      const at = this.now();
       for (const existing of this.repository.projects.listProjectPlugins(id)) {
         if (!desired.has(existing)) {
-          this.repository.projects.removeProjectPlugin(id, existing);
+          this.repository.projects.removeProjectPlugin(id, existing, at);
         }
       }
-      const at = this.now();
       for (const pluginId of desired) {
         if (!this.plugins.has(pluginId)) continue;
         this.repository.projects.addProjectPlugin(id, pluginId, at, this.requiredActorId(actorId));

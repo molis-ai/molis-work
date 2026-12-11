@@ -1,8 +1,9 @@
+import type { PluginTextReader } from '@molis-ai/molis-work-ui-host';
 import { pagedPartitionedReplica } from './sync-partition-pages.js';
 import { ActionError, isSearchEntriesSource } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { InvalidateTopic } from '@molis-ai/molis-work-contracts/platform/refresh';
-import { type RuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
+import { type RuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { readRuntimeSyncValue, runtimeSyncKey, runtimeSyncValue, scopeRuntimeReplica } from './runtime-sync-scope.js';
 import { projectApprovalSyncSelection } from './platform-sync-catalog.js';
@@ -10,10 +11,19 @@ import { hasApprovalOutcomes } from './project-approval-sync-links.js';
 import { partitionChanged } from './partition-plugin-host.js';
 import { pluginPagesFor } from './plugin-page-authority.js';
 
-export interface RuntimeSyncOwner { projectId: string | null; binding: RuntimeSyncCollection }
+export interface RuntimeSyncOwner {
+  projectId: string | null;
+  binding: RuntimeSyncCollection;
+  readLocalePacks?(): PluginTextReader | null;
+}
+
+export interface LocalSyncRegistration extends SyncRegistration {
+  settingsRevision?(): string | null;
+  readLocalePacks?(): PluginTextReader | null;
+}
 
 /** A shared collection namespace with independent owner journals in each already installed scope. */
-export function runtimeSyncRegistration(home: string, spaceId: string, owners: readonly RuntimeSyncOwner[], authorize: () => void): SyncRegistration & { settingsRevision(): string | null } {
+export function runtimeSyncRegistration(home: string, spaceId: string, owners: readonly RuntimeSyncOwner[], authorize: () => void): LocalSyncRegistration & { settingsRevision(): string | null } {
   const first = owners[0]; if (!first) throw new ActionError('actions.input_invalid', '同步集合缺少运行实例');
   const identity = first.binding;
   const selection = { plugin_uuid: identity.plugin_uuid, collection_id: identity.collection.id };
@@ -34,6 +44,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
   const scope = (key: string) => { const parsed = runtimeSyncKey(key), current = owner(JSON.stringify(parsed.projectId)); return { ...parsed, binding: current.binding, spaceId }; };
   return {
     selection, title: identity.collection.title,
+    readLocalePacks: () => owners.find(row => row.binding.available())?.readLocalePacks?.() ?? null,
     settingsRevision() {
       authorize();
       const revisions: [string, string | null][] = [];
@@ -48,7 +59,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
     },
     // The sync service uses this port to restore reference owners before collections that read their facts.
     ...(owners.some(({ binding }) => binding.hasReference) ? { hasReference(projectId: string, assetId: string, version?: number) {
-      authorize();const scope=byScope.get(JSON.stringify(projectId))??byScope.get('null');
+      authorize();const scope=byScope.get(JSON.stringify(projectId));
       if(!scope||!scope.binding.available()||!scope.binding.hasReference)return false;
       const found=scope.binding.hasReference(projectId,assetId,version);authorize();return found;
     }} : {}),
@@ -69,11 +80,10 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
         }));
       },
     });return run(Object.assign(replica,{authorizeKey(key: string,value?: unknown){const current=scope(key);if(!current.binding.replica.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');current.binding.replica.authorizeKey(current.key,value===undefined?undefined:readRuntimeSyncValue(current,value));},hasProjectChanges(projectId: string){
-      authorize();const target=JSON.stringify(projectId),home=byScope.get('null');
-      if(byScope.has(target)){const counts=owner(target).binding.replica.counts();if(counts.pending||counts.conflicts){authorize();return true;}}
-      else if(!home)throw new ActionError('actions.plugin_unavailable','项目插件的被动检查尚不可用');
-      if(home){const replica=owner('null').binding.replica;if(!replica.hasProjectChanges)throw new ActionError('actions.plugin_unavailable','Home 插件尚未声明项目归属');const dirty=replica.hasProjectChanges(projectId);authorize();return dirty;}
-      authorize();return false;
+      // A partition's changes live only in that partition's own owner; no Home library answers for a project (110-2).
+      authorize();const target=JSON.stringify(projectId);
+      if(!byScope.has(target))throw new ActionError('actions.plugin_unavailable','项目插件的被动检查尚不可用');
+      const counts=owner(target).binding.replica.counts();authorize();return Boolean(counts.pending||counts.conflicts);
     }})); },
     async prepareUploads(){
       const failed:{key:string;error:unknown}[]=[];

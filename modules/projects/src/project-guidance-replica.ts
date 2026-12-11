@@ -3,7 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_GUIDANCE_KINDS } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
+import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 /*
  * A project's guidance between one person's devices (specs/plugin-equal-standing/contract-design.md §9): the platform's own collection,

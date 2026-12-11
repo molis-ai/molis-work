@@ -3,6 +3,8 @@
   "owner": "4bf2ba62-9fbf-4992-afb8-a439d8224336",
   "locale": "zh",
   "messages": {
+    "schedule.error.sync-record-invalid": "定时任务同步数据不合法",
+    "schedule.error.sync-task-active": "本机定时任务正在启用，不能被远端记录覆盖",
     "schedule.action.back": "返回定时任务列表",
     "schedule.action.cancel": "取消",
     "schedule.action.close": "关闭",

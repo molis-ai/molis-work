@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openDatasetStore, openFormStore, openLingguangStore, openPptStore} from "./fixtures/plugin-sync-stores.js";
 import {partitionLibraryFile} from "./fixtures/plugin-home-stores.js";
 interface TestEnvelope {spaceId:string;record:Record<string,unknown>;children:Record<string,Record<string,unknown>[]>}
@@ -8,7 +9,8 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {DatabaseSync} from 'node:sqlite';
-import {ensureStorageSpace,personalStorageSpace,type AggregateReplicaContext} from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { type AggregateReplicaContext } from '@molis-ai/molis-work-module-sync-replication';
 import type {SyncEvent,SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import {FormStore} from '@molis-ai/molis-work-plugin-form';
 import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
@@ -113,10 +115,10 @@ function storedPublication(file: string, table: "datasets" | "presentations", id
 test('Publication is never transferred or overwritten, and missing fixed artifacts wait then retry',t=>{
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const p=a.create({});
-  storedPublication(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: p.version });assert.throws(()=>ra.next(),/发布/);
+  storedPublication(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: p.version });assert.throws(()=>ra.next(),syncRefusal('sync.publication_pending'));
   storedPublication(partitionLibraryFile(f.homes[0]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { artifact: 'ppt-'+p.id });f.ready(false);f.send(ra,rb);assert.equal(rb.conflicts()[0]?.waiting,true);assert.throws(()=>b.get(p.id),/找不到/);
   f.ready(true);rb.retryWaiting!();assert.equal(b.get(p.id).artifact_version,1);assert.equal(rb.counts().conflicts,0);
-  storedPublication(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: b.get(p.id).version });a.update(p.id,{title:'远端改动'});f.send(ra,rb);assert.equal(rb.counts().conflicts,1);assert.throws(()=>rb.resolve(rb.conflicts()[0]!.key,'remote'),/发布/);assert.ok(b.get(p.id).publication_pending);
+  storedPublication(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID), 'presentations', p.id, { revision: b.get(p.id).version });a.update(p.id,{title:'远端改动'});f.send(ra,rb);assert.equal(rb.counts().conflicts,1);assert.throws(()=>rb.resolve(rb.conflicts()[0]!.key,'remote'),syncRefusal('sync.publication_pending'));assert.ok(b.get(p.id).publication_pending);
 });
 
 test('Invalid fields, wrong space, cross-project collisions and oversized payloads do not partially apply',t=>{
@@ -129,7 +131,7 @@ test('Invalid fields, wrong space, cross-project collisions and oversized payloa
   // The library is one partition's: once bound to another, an asset keyed to this one is refused before anything is written.
   const conflicted=rb.conflicts()[0]!.key;
   const db=new DatabaseSync(partitionLibraryFile(f.homes[1]!,'project', PPT_PLUGIN_ID));try{const context=(db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'sync\\_%\\_context' ESCAPE '\\'").get() as {name:string}).name;db.prepare(`UPDATE ${context} SET project_id='another-project' WHERE id=1`).run();}finally{db.close();}
-  assert.throws(()=>rb.resolve(conflicted,'remote'),/其他分区/);
+  assert.throws(()=>rb.resolve(conflicted,'remote'),syncRefusal('sync.asset_partition_mismatch'));
 });
 
 // Decision 105: a device on an older version keeps what a newer one added and sends it back; what its copy lacks keeps this device's value.

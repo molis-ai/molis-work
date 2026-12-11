@@ -351,11 +351,19 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
       assert.equal(templateRead.text, safeTemplate);
     }
 
-    // Delegated human caller is refused on `shelf.items.read`, `shelf.files.content`, and omitted from `shelf.files.entries`.
+    // Delegated human caller is refused on `shelf.items.read`, `shelf.files.content`, and omitted from `shelf.files.entries`. It is built
+    // as the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
     const delegatedClient = bindActionClient(client, () => ({
       ...human,
       delegated_by: "00000000-0000-4000-8000-000000000099",
+      delegated_audience: "user",
+      delegated_from_person: true,
     }));
+    // Without that proof, the plugin that handed it on answers for the target itself and is refused before Shelf is reached.
+    await assert.rejects(
+      client.invoke({ ...human, delegated_by: "00000000-0000-4000-8000-000000000099" }, a.readText, { item_id: envItem.item_id }),
+      { code: "actions.plugin_permission" },
+    );
     await assert.rejects(delegatedClient.invoke(a.readText, { item_id: envItem.item_id }), isC03ShelfForbidden);
     await assert.rejects(
       delegatedClient.invoke(a.fileContent, { subject: { kind: "shelf_item", id: envItem.item_id } }),

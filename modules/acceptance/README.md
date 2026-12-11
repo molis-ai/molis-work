@@ -53,7 +53,7 @@ node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-
 - 负责：对象要求及其版本、交付版本与改动范围、核对报告的客观事实记录（谁报的、跑了什么、结果如何与证据引用）、用户本人的认可与退回、各轮记录，以及从记录现算视图状态。
 - 不负责：业务对象本身（归对应插件）、证据正文（成果库版本与 Agent Host 命令回执仅存引用，按调用方权限向原主人读取）、界面展示（归工作台）、动作注册与授权（归 Host 装配）。
 - 公开入口：`@molis-ai/molis-work-module-acceptance`（`src/index.ts`，经 `dist` 导出）；合同 `@molis-ai/molis-work-contracts/modules/acceptance`，审查形状沿用 `platform/reviews` 共用合同。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。不依赖 Goals、助理或任何插件包。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。不依赖 Goals、助理或任何插件包。
 - 不变量：
   - 验收证据不分档：平台不对验收报告做等级分档（不设 `self_reported` / `peer_reviewed` / `machine_checked` 层级门槛或自动降级拒收），如实记录并呈现报告方、所跑检查与客观结果，由本人结合上下文决定认可与否。
   - 本人受保护决定（`S-acceptance-person-decides`）：只有用户本人经受保护可信决定入口可认可或退回，`acceptance.decide` 绑定 `requires_trusted_decision: true` 与 `acceptance.review`；任何绕过受保护入口的直接调用、Agent、工作流、MCP、插件或转办调用一律拒绝且零写入（`C-05` / `C-09`）。

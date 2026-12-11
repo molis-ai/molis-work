@@ -1,4 +1,6 @@
-import { ensureStorageSpace, openHomeBlockDatabase, replicaSchemaSql, type AggregateReplicaContext, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { replicaSchemaSql } from "@molis-ai/molis-work-sync-journal";
+import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { DatabaseSync } from "node:sqlite";
 import { CharactersService } from "./service.js";
 import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";

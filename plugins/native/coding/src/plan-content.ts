@@ -38,16 +38,17 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Object.assign(new Error("计划格式无效"), { codingKey: "coding.server.plan-shape" });
   const entry = value as Record<string, unknown>;
   const text = (value: unknown, label: string, optional = false): string => {
-    if (typeof value !== "string" || !optional && !value.trim()) throw Object.assign(new Error(`${label}无效`), { codingKey: "coding.server.field-empty", codingValues: { label: { key: label } } });
+    if (typeof value !== "string" || !optional && !value.trim()) throw Object.assign(new Error(`${label}无效`), { codingKey: "coding.server.plan-field-invalid", codingValues: { label: { key: label } } });
     return value.trim();
   };
   // The planner lists what is unresolved, [] when nothing is: "none" is the empty list, never a word to recognise
   // (decision 90). A person's edit sends the field's text as it stands.
   const blockersOf = (value: unknown): string => {
     if (!Array.isArray(value)) return text(value ?? "", "coding.field.plan-blockers", true);
-    return value.map(item => text(item, "coding.field.plan-blockers", true)).filter(Boolean).join("\n");
+    const items = value.map(item => text(item, "coding.field.plan-blockers", true)).filter(Boolean);
+    return items.join("\n");
   };
-  if (!Array.isArray(entry.steps) || !entry.steps.length || entry.steps.length > 20) throw Object.assign(new Error("计划需包含 1–20 个有序步骤"), { codingKey: "coding.server.plan-steps-count" });
+  if (!Array.isArray(entry.steps) || !entry.steps.length) throw Object.assign(new Error("计划至少需要一个有序步骤"), { codingKey: "coding.server.plan-steps-count" });
   return { title: text(entry.title, "coding.field.plan-title"), steps: entry.steps.map((step: unknown, index: number) => {
     if (!step || typeof step !== "object" || Array.isArray(step)) throw Object.assign(new Error("计划步骤无效"), { codingKey: "coding.server.plan-step-shape" });
     const one = step as Record<string, unknown>;

@@ -11,7 +11,7 @@ An imported role retains the selected local source files. Native launches resolv
 - 负责：Owns personal role records, project memberships and defaults, and native run records.
 - 不负责：The Host owns process execution and permission decisions. Agent Host owns the content captured for a running round.
 - 公开入口：`@molis-ai/molis-work-module-characters` exports through `src/index.ts`. Public role and action shapes live in `@molis-ai/molis-work-contracts/modules/characters`.
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。
 - 不变量：
   - Saving replaces the current content under the same role ID. The next round reads that content and a running round keeps its admitted instructions and tools.
   - A member belongs to its owner and project. Its work style and capabilities each follow or override the original independently.

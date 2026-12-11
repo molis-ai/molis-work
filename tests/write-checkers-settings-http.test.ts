@@ -146,14 +146,14 @@ test("PA-41 the page saves through the route; stale or omitted expected_version 
     const app = await f.link(f.project, "app");
     const first = await f.save({ workspace_id: app, expected_version: 0, checkers: [NODE] });
     assert.equal(first.status, 200, first.text);
-    const kept = { ...NODE, cwd: ".", timeout_ms: 30_000 };
+    const kept = { ...NODE, cwd: "." };
     assert.deepEqual(first.body, { workspace_id: app, version: 1, checkers: [kept] });
 
     // P1-06: single-user local save with stale expected_version succeeds (LWW) and increments version.
     const updatedName = "Node  syntax and formatting 🛠️ ".repeat(5) + "for scripts";
-    const stale = await f.save({ workspace_id: app, expected_version: 0, checkers: [{ ...NODE, display_name: updatedName, timeout_ms: 5_000 }] });
+    const stale = await f.save({ workspace_id: app, expected_version: 0, checkers: [{ ...NODE, display_name: updatedName, timeout_ms: 200_001 }] });
     assert.equal(stale.status, 200, stale.text);
-    const keptUpdated = { ...NODE, display_name: updatedName, cwd: ".", timeout_ms: 5_000 };
+    const keptUpdated = { ...NODE, display_name: updatedName, cwd: ".", timeout_ms: 200_001 };
     assert.deepEqual(stale.body, { workspace_id: app, version: 2, checkers: [keptUpdated] });
 
     const invalid = await f.save({ workspace_id: app, expected_version: 2, checkers: [{ ...NODE, args: ["--check"] }] });
@@ -187,9 +187,10 @@ test("PA-42 the form becomes the contract's shape, and a row's button changes on
     applies_to: [".js", ".mjs", ".ts"], cwd: "src", timeout_ms: 2500 });
   assert.deepEqual(writeCheckerFromFields({ ...fields, cwd: "", timeout_seconds: " " }, ["biome"], "kept-id"),
     { checker_id: "kept-id", display_name: "Biome", executable: "Biome", args: checker.args, applies_to: checker.applies_to },
-    "a change keeps its id; an empty folder and time are left to the action's defaults");
+    "a change keeps its id and leaves the empty fields absent");
   assert.equal(writeCheckerFromFields({ ...fields, executable: "-./" }, [], null).checker_id, "checker");
 
+  assert.equal(writeCheckerFieldsOf({ ...NODE, cwd: "." }).timeout_seconds, "");
   const kept = { ...checker, cwd: "src", timeout_ms: 2500 };
   assert.deepEqual(writeCheckerFieldsOf(kept), { display_name: "Biome", executable: "Biome", args: "check --title \"two words\" \"\" {file}", applies_to: ".js .mjs .ts", cwd: "src", timeout_seconds: "2.5" });
   assert.deepEqual(writeCheckerFromFields(writeCheckerFieldsOf(kept), [], kept.checker_id), kept, "a checker read back and saved unchanged is the same checker");

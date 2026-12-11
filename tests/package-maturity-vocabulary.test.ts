@@ -43,7 +43,8 @@ test("W5-15-03 the registry rejects any maturity word outside the vocabulary, wi
   // horizontal/connector-host (stores moved into apps/local-host/src/connectors). Wave 4D-K (BLIND-28) folds the two single-consumer
   // slices horizontal/person-settings and horizontal/automation-recommender into apps/local-host (67 -> 65 packages).
   // Audit Wave A (BLIND-27) extracts the dev-only component board from packages/design-system/src/board into tooling/design-board (65 -> 66 packages).
-  assert.deepEqual(counts, { production: 40, experimental: 3, slice: 23 });
+  // 110-2 adds production packages/sync-journal (the change journal and person-config sync moved out of packages/storage).
+  assert.deepEqual(counts, { production: 41, experimental: 3, slice: 23 });
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/permissions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/sessions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/observation").map(item => item.maturity), ["slice"]);

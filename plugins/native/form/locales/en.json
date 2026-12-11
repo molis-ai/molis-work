@@ -3,6 +3,8 @@
   "owner": "320281a5-951e-4d88-8059-982a0578e75e",
   "locale": "en",
   "messages": {
+    "form.error.sync-artifact-pending": "Waiting for the artifact version linked to this form.",
+    "form.error.sync-record-invalid": "The form contains invalid sync data.",
     "form.action.delete": "Delete",
     "form.action.new": "New form",
     "form.action.reload": "Reload",

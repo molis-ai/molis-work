@@ -7,7 +7,7 @@ Local Host 为每个 Home 装配一个外观服务。外观的读取与设值走
 - 负责：Home 的外观选择（`home.db` 的 `appearance_selection` 一行），以及没有页面的工作所读的最近使用语言。
 - 不负责：工作台绘制、页面语言、设备主题与密度、网络字体和模型。
 - 公开入口：`@molis-ai/molis-work-service-appearance`。动作合同在 `@molis-ai/molis-work-contracts/platform/ui`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-design-system`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-design-system`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。
 - 不变量：
   - 设值幂等、最后写入为准，没有修订号、回执或撤销账本（113 ⑩）；撤销就是再设一次原值。`selection_json` 与个人空间同步日志 `sync_json` 在同一事务里替换。
   - 写入在事务内、读到当前行之后再核对取消、撤权与 Home 是否仍开着，被取消或撤权的调用零写入（C-09）。

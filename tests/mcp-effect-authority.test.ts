@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { mcpActionReference } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, bindActionClient, retainActionAuthority, type ActionDefinition, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { formActions } from "@molis-ai/molis-work-plugin-form";
@@ -28,7 +29,10 @@ function facts(home: string, projectId: string, formId: string) {
 
 /** The single actions a client holds an allow or a deny for, as the permission service stores them now. */
 const heldActions = async (host: Parameters<typeof clientGrants>[0], clientId: string) => new Map((await clientGrants(host, clientId))
-  .filter(row => row.capability.startsWith("action:")).map(row => [row.capability.slice("action:".length), row.effect]));
+  .flatMap(row => {
+    const action = mcpActionReference(row.capability);
+    return action ? [[action.capability_id, row.effect] as const] : [];
+  }));
 
 // What a retained background task may still do is asked of the permission service at each check (batch 113 BLIND-14): the person turning
 // the action off (or, for the permissions it kept, the client's switch, since a permission is held through every action the client may

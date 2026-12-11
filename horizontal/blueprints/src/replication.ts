@@ -1,6 +1,6 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { inspectBlueprint, readFields } from '@molis-ai/molis-work-plugin-sdk';
-import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprints';
 
 const namespace = 'personal_blueprints';

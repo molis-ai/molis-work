@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
 import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
 import {noEffect} from './fixtures/coding-sessions.js';
@@ -13,7 +14,8 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {CodingSessionStore,createCodingSyncBindings,codingManifest,codingContentReplicationDefinition,CODING_CONTENT_REPLICA_ID} from '@molis-ai/molis-work-plugin-coding';
-import {ensureStorageSpace,personalStorageSpace,validateProjectContentReplication} from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { validateProjectContentReplication } from '@molis-ai/molis-work-module-sync-replication';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import type {ProjectReplicaRows,SyncEvent} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -91,7 +93,7 @@ test('S-116 PCSYNC-23 active or uncertain local execution blocks remote overwrit
  (await f.stores[1]!.setRuntimeSession(noEffect,p,'session','target-only-sdk','2026-10-19T00:01:00Z'));(await f.stores[1]!.setState(noEffect,p,'session','running','2026-10-19T00:02:00Z'));
  (await f.stores[0]!.rename(noEffect,p,'session','Remote title','2026-10-19T00:03:00Z'));const event=f.send(2);
  assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');assert.equal(f.replicas[1]!.conflicts()[0]!.waiting,true);
- assert.throws(()=>f.replicas[1]!.resolve(event.key,'remote',event.revision),/关联资产尚未到达/);
+ assert.throws(()=>f.replicas[1]!.resolve(event.key,'remote',event.revision),syncRefusal('sync.dependency_pending'));
  (await f.stores[1]!.setState(noEffect,p,'session','reconcile-required','2026-10-19T00:04:00Z'));f.replicas[1]!.retryWaiting!();assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');
  // No Run was created in this metadata-only fixture; clear its transient execution cache to idle. Real completed SDK history is tested below.
  (await f.stores[1]!.setState(noEffect,p,'session','idle','2026-10-19T00:05:00Z'));f.replicas[1]!.retryWaiting!();
@@ -103,7 +105,7 @@ test('S-116 PCSYNC-12/23 a tombstone cannot bypass execution guards and editor h
  const f=await fixture(t),p=f.project.project_id;(await f.create(0));(await f.plan(0));const first=f.send();
  (await f.stores[1]!.setState(noEffect,p,'session','paused','2026-10-19T00:01:00Z'));
  const removed:SyncEvent={...first,operationId:'remote-delete',base:1,revision:2,value:null};f.replicas[1]!.receive(removed);
- assert.equal(f.stores[1]!.get(p,'session').state,'paused');assert.throws(()=>f.replicas[1]!.resolve(removed.key,'remote',2),/关联资产尚未到达/);
+ assert.equal(f.stores[1]!.get(p,'session').state,'paused');assert.throws(()=>f.replicas[1]!.resolve(removed.key,'remote',2),syncRefusal('sync.dependency_pending'));
  (await f.stores[1]!.setState(noEffect,p,'session','done','2026-10-19T00:02:00Z'));f.replicas[1]!.retryWaiting!();assert.equal(f.stores[1]!.list(p).length,0);
  (await f.create(1));assert.equal(f.stores[1]!.planRevision(p,'session'),2);
  (await assert.rejects(async ()=>(await f.plan(1,'session',0)),/计划已被另一页面修改/));(await assert.rejects(async ()=>(await f.plan(1,'session',1)),/计划已被另一页面修改/));

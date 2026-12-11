@@ -1,6 +1,6 @@
 # 127-1 范围校准与合同改动
 
-状态：待用户确认合同改动（2026-12-11）。对照 `origin/main` `41cbbc1d8f` 的实码核对；需求见 [spec](spec.md)，批次条目见 [127-1](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-1)。
+状态：用户 2026-12-11 弹窗确认：合同改动照本文做；唯一正文直接用英文版（先补全明显压缩过的几份，并由平台统一加回复语言，做前后对话对比）。对照 `origin/main` `41cbbc1d8f` 的实码核对；需求见 [spec](spec.md)，批次条目见 [127-1](../post-anticorruption-roadmap/reference/batches/127.md#batch-127-item-1)。
 
 ## 一、范围校准
 

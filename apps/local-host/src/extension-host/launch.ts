@@ -249,7 +249,8 @@ export function seatbeltProfile(paths: {
   const networkRules = paths.localAccess?.network
     ? [
         // macOS Seatbelt SBPL `(remote ip ...)` only accepts `*` or `localhost` (rejects IPv4 literals like 169.254.169.254);
-        // keep outbound allowed with inbound denied here while Host/SSRF layers enforce cloud-metadata blocking.
+        // so outbound stays open here. Sockets the plugin opens itself do not pass the Host's C-04 checks: a known gap that
+        // batch 129-4 closes by giving the granted worker only a Host forwarder (decision 94).
         "(allow network-outbound)",
         "(deny network-inbound)",
       ].join("\n")

@@ -48,7 +48,7 @@ export function renderReviewPermission() {
       ${renderRadioGroup({ legend: text("mode"), name: "mode", items: ["read-only", "confirm", "automatic"].map(value =>
         ({ value, label: text(value), checked: value === "automatic" })) })}
       <p data-permission-mode-note></p></div><div class="authorization-detail">
-      <h3>${text("allowed")}</h3><pre data-permission-scope></pre>
+      <h3>${text("allowed")}</h3><div data-permission-scope></div>
       ${renderRadioGroup({ legend: text("lifetime"), name: "lifetime", items: [
         { value: "work", label: text("work"), checked: true }, { value: "ongoing", label: text("ongoing") },
       ] })}<p data-permission-lifetime-note></p></div></div>

@@ -1,3 +1,5 @@
+import { AUTHORIZATION_SCOPE_LISTS, exactParameterView } from "../../authorization-scope-view.js";
+
 export const ASSISTANT_PERMISSIONS_PART = String.raw`
   let openSubtaskPermission = async () => false;
   const permissionDialog = island.querySelector("[data-assistant-permission-dialog]");
@@ -8,6 +10,8 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
     const status = form.querySelector("[data-permission-status]");
     let permissionResult, permissionAbort, permissionChanged = false;
     let openPermission, snapshot, readVersion = 0, busy = false, selection = null;
+    ${AUTHORIZATION_SCOPE_LISTS}
+    const exactView = ${exactParameterView.toString()};
     const mode = () => form.elements.mode.value, lifetime = () => form.elements.lifetime.value;
     const choice = () => snapshot?.automatic?.candidates?.[0];
     const present = value => typeof value === "string" ? value : globalThis.say.text(value);
@@ -27,15 +31,20 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
       if (auto && enabled) {
         scope.append(el("h4", "", allowed.title));
         if (allowed.provider_title && allowed.provider_title !== allowed.title) scope.append(el("p", "settings-muted", allowed.provider_title));
-        if (allowed.exact_parameters) scope.append(el("pre", "", allowed.exact_parameters));
-        for (const operation of allowed.operations ?? []) {
-          const box = document.createElement("input");
+        if (allowed.exact_parameters) scope.append(exactView(el, allowed.exact_parameters, permissionText("exact-parameters")));
+        scope.append(scopeList(allowed.operations ?? [], operation => {
+          const field = el("div"), box = document.createElement("input");
           box.type = "checkbox"; box.value = operation.key; box.checked = selected().includes(operation.key);
           const label = el("label", "settings-check");
           label.append(box, document.createTextNode(operation.title_text ? present(operation.title_text) : operation.title));
-          scope.append(label);
-          for (const target of operation.targets) scope.append(el("p", "", target.values.map(value => present(value.label)).join(permissionText("separator"))));
-        }
+          field.append(label, scopeList(operation.targets, target => {
+            const group = el("div");
+            group.append(el("strong", "", target.title_text ? present(target.title_text) : target.title),
+              scopeList(target.values, value => value.id ? targetId(value.id, present(value.label)) : el("p", "", present(value.label))));
+            return group;
+          }));
+          return field;
+        }));
       } else {
         scope.append(el("p", "", allowed?.reason ?? permissionText(auto ? "choose-review" : mode() + "-scope")));
       }
@@ -54,12 +63,19 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
       if (!at) return;
       busy = true; canSave(); error.hidden = true;
       status.textContent = permissionText("loading");
-      const query = new URLSearchParams(bodyAt(at));
-      if (!rebuild && selection?.length) query.set("selected", selection.join(","));
+      const fields = bodyAt(at);
       try {
-        const data = await molisWorkRequest(route(at) + "?" + query);
+        const data = rebuild ? await molisWorkRequest(route(at) + "?" + new URLSearchParams(fields))
+          : await molisWorkRequest(route(at), { method: "POST", body: { ...fields, kind: "preview", selected: selection } });
         if (at !== openPermission || version !== readVersion) return;
-        if (!rebuild && snapshot?.current.storage_version !== data.preview.storage_version) { await load(); return; }
+        if (!rebuild) {
+          const shown = choice(), keys = new Set(selection);
+          const picked = { ...shown, operations: shown.operations.filter(row => keys.has(row.key)) };
+          if (snapshot.current.storage_version !== data.preview.storage_version
+            || JSON.stringify(picked) !== JSON.stringify(data.preview.candidates[0])) {
+            selection = []; await load(); return;
+          }
+        }
         snapshot = rebuild ? data : { ...snapshot, preview: data.preview };
         status.textContent = snapshot.current.lifecycle === "ending" ? permissionText("ending") : "";
         if (rebuild) {
@@ -68,7 +84,7 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
         }
       } catch (failure) {
         if (at !== openPermission || version !== readVersion) return;
-        snapshot = null; status.textContent = ""; problemAt(failure);
+        snapshot = null; renderScope(); status.textContent = ""; problemAt(failure);
       } finally { if (at === openPermission && version === readVersion) { busy = false; canSave(); } }
     }
     form.addEventListener("change", event => {
@@ -76,7 +92,9 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
       if (target.name === "mode") renderScope();
       else if (target.name === "lifetime") void load();
       else if (scope.contains(target)) {
-        selection = [...scope.querySelectorAll("input:checked")].map(box => box.value);
+        const checked = new Set(selected());
+        if (target.checked) checked.add(target.value); else checked.delete(target.value);
+        selection = choice().operations.map(row => row.key).filter(key => checked.has(key));
         if (selection.length) void load(false); else { ++readVersion; busy = false; status.textContent = ""; canSave(); }
       }
     });

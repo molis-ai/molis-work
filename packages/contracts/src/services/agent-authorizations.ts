@@ -1,7 +1,7 @@
 import type { ActionDefinition, ActionSchema, ExactActionReference } from "../platform/actions.js";
 import type { ReviewDecisionSource } from "../platform/reviews.js";
 import type { AgentDelegationMode } from "./agent-delegations.js";
-import type { AgentDelegationCandidate, AgentDelegationNarrowInput } from "./agent-delegation-actions.js";
+import { DELEGATION_KEEP_SCHEMA, type AgentDelegationCandidate, type AgentDelegationNarrowInput } from "./agent-delegation-actions.js";
 
 export const AUTHORIZATION_OWNERS = ["work-delegation", "desktop-app", "command", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin"] as const;
 export type AuthorizationOwner = typeof AUTHORIZATION_OWNERS[number];
@@ -50,11 +50,6 @@ const object = (properties: Record<string, ActionSchema>, required = Object.keys
 const key = { owner, id };
 const mutation = (owner: ActionSchema, kind: ActionSchema, fields: Record<string, ActionSchema> = {}) =>
   object({ ...key, owner, kind, expected: revision, ...fields });
-const index = { type: "integer", minimum: 0, maximum: 23 } as const;
-const targets = { type: "array", minItems: 1, maxItems: 16, items: object({ key: id, ids: { type: "array", minItems: 1, maxItems: 50,
-  uniqueItems: true, items: { type: "string", maxLength: 300 } } }) } as const;
-const scope = object({ scope_index: index, operations: { type: "array", minItems: 1, maxItems: 24, items: object({ row_index: index, targets }) } }, ["scope_index"]);
-
 export const AGENT_AUTHORIZATIONS_PROVIDER_ID = "system.agent-authorizations";
 function action<I, O>(name: string, title: string, operation: "command" | "query", input_schema: ActionSchema): ActionDefinition<I, O> {
   return { capability_id: name, provider_id: AGENT_AUTHORIZATIONS_PROVIDER_ID, operation, action: { title, description: title, scope: "home",
@@ -67,7 +62,7 @@ export const agentAuthorizationActions = {
   read: action<AuthorizationKey, AuthorizationDetail>("agent.authorizations.read", "查看授权详情", "query", object(key)),
   change: action<AuthorizationChange, AuthorizationDetail>("agent.authorizations.change", "收紧授权", "command",
     { oneOf: [
-      mutation({ const: "work-delegation" }, { const: "narrow" }, { keep: { type: "array", maxItems: 24, items: scope } }),
+      mutation({ const: "work-delegation" }, { const: "narrow" }, { keep: DELEGATION_KEEP_SCHEMA }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),
       mutation({ enum: ["desktop-app", "command", "browser", "mcp-client", "uninstalled-plugin"] }, { const: "revoke" }),
       mutation({ const: "assistant-policy" }, { enum: ["confirm", "disable"] }),

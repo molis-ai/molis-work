@@ -160,6 +160,20 @@ test("PG110-02 S-15 a project session's caller is refused in another project, ev
   assert.equal(await client.invoke(callAs(second, [READ]), two.probe.peek, {}), null, "project two's own caller passes");
 });
 
+test("D5 S-15 Schedule's permissions require the installation's own grants", async t => {
+  const permissions = ["schedule:read", "schedule:write"];
+  const declared = consumer("declaredschedule", "undeclared", permissions);
+  const other = consumer("undeclaredschedule", "undeclared");
+  const { host, space, installation } = await homeSetup(t, [declared, other]);
+  const permits = servicePermission(() => host.permissions?.service, space.project_id);
+  for (const permission of permissions) {
+    assert.equal(permits(installation(other.id), permission), false);
+    assert.equal(permits(installation(declared.id), permission), true);
+    await setServiceSwitch(host.permissions!.service, declared.id, space.project_id, permission, false);
+    assert.equal(permits(installation(declared.id), permission), false);
+  }
+});
+
 test("PW-6 PW-4 PG110-05 S-15 an enabled plugin reaches another provider's action in its own space by the permission service's default, whatever it declares or holds; the person's explicit deny refuses it", async t => {
   const undeclared = consumer("callerundeclared", "undeclared"), optional = consumer("calleroptional", "optional");
   const granted = consumer("callergranted", "required");

@@ -1,3 +1,4 @@
+import { pagesPrompts } from "./prompts.js";
 import { PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
@@ -18,6 +19,7 @@ const PAGES_BODY_BYTES = 1_000_000;
 const PAGES_IMPORT_BYTES = 15_000_000;
 
 export const pagesManifest: PluginManifest = {
+  prompts: pagesPrompts,
   plugin_uuid: PAGES_PLUGIN_ID,
   sync: pagesSyncDeclaration,
   presentation: pagesPresentation,

@@ -324,9 +324,9 @@ interface AgentFrozenStartFields {
   execution: AgentRoleExecution;
   model_id: string;
   /** Host-frozen context selection policy, absent when not wired for this runtime. */
-  compaction?: { prompt_id: string; version: number; above_tokens: number };
+  compaction?: { prompt_id: string; hash: string; above_tokens: number };
   /** The ending review's prompt (D1②), the person's edit included; absent when the Agent declares none. */
-  ending_review?: { prompt_id: string; version: number; user_revision?: number };
+  ending_review?: { prompt_id: string; hash: string; user_revision?: number };
   /**
    * The window this Run was packed against (the model's own, narrowed only by an explicit budget cap), and whether the provider's input
    * count already includes cached prompt tokens. `stated_window_tokens` is recorded when a budget cap narrowed the model's stated window;
@@ -346,7 +346,7 @@ interface AgentFrozenStartFields {
    * Plugin role, or project. Without it the list is a flat set of ids that
    * nobody can attribute, which is the state this used to be in.
    */
-  prompts: Array<{ prompt_id: string; version: number; layer: AgentPromptLayer;
+  prompts: Array<{ prompt_id: string; hash: string; layer: AgentPromptLayer;
     /** Present when the run used the person's edit of this prompt (its revision) instead of the default. */
     user_revision?: number }>;
   skills: AgentFrozenSkill[];

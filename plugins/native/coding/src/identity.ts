@@ -21,7 +21,7 @@ export interface CodingIdentityLayer {
   title: string;
   /** Who this layer answers to. Shown so attribution is not guesswork. */
   owner: string;
-  entries: ReadonlyArray<{ prompt_id: string; version: number; body?: string }>;
+  entries: ReadonlyArray<{ prompt_id: string; hash?: string; body?: string }>;
   /** Present when the layer is empty, saying why rather than showing nothing. */
   absent_reason?: string;
 }
@@ -79,8 +79,8 @@ export function projectCodingIdentity(input: CodingIdentityInput): CodingIdentit
       .map((prompt) => {
         const body = input.bodies?.get(prompt.prompt_id);
         return body === undefined
-          ? { prompt_id: prompt.prompt_id, version: prompt.version }
-          : { prompt_id: prompt.prompt_id, version: prompt.version, body };
+          ? { prompt_id: prompt.prompt_id, hash: prompt.hash }
+          : { prompt_id: prompt.prompt_id, hash: prompt.hash, body };
       });
     return {
       layer,
@@ -96,7 +96,7 @@ export function projectCodingIdentity(input: CodingIdentityInput): CodingIdentit
   layers.push({
     layer: "task",
     ...LAYER_TITLES.task,
-    entries: task === "" ? [] : [{ prompt_id: "task", version: 1, body: task }],
+    entries: task === "" ? [] : [{ prompt_id: "task", body: task }],
     ...(task === "" ? { absent_reason: ABSENT.task } : {}),
   });
 

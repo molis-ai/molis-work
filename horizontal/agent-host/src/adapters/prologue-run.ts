@@ -415,7 +415,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
           ...(granted ? { workspace: "required" as const, directory: { canonical_path: granted.path, realpath_verified: true } } : { workspace: "business" as const, directory: undefined }),
           host_tools: [...role.host_tools], text_materials: (children.materials.get(registered.character!.id)?.materials ?? []).map(
             ({ material_id, title, delivery }) => ({ material_id, title, delivery })), skills: [], mcp_tools: [], mcp_sources: [], budget: null,
-          prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
+          prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
     state.runSessions.set(childRun.run_id, childRun.session_id); state.runRefs.set(childRun.run_id, observed.run.ref);
     if (granted) state.runRoots.set(childRun.run_id, granted.rootRef);
     const bridgeFailed = async () => {

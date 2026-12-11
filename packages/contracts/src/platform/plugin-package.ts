@@ -36,7 +36,7 @@ export interface PluginPackageBundle {
 /**
  * The code package format: one format for every plugin with code, official or not, and it runs in the ExtensionHost (113 X-2a). A
  * `PluginPackageBundle`'s `payload.files` hold these files, relative to the package root, plus one language file per language the
- * Manifest's `ui.locales.available` declares, at `locales/<language>.json`, and the bodies its Manifest's `methods` and `agent` block declare
+ * Manifest's `ui.locales.available` declares, at `locales/<language>.json`, and the bodies its Manifest's `methods`, `agent` block and `prompts` declare
  * (`skills/<skill_id>/SKILL.md`; `prompts/<prompt_id>.md`). It is what the plugin build writes (the studio's
  * `builds/<build_uuid>/`); a build's diagnostic report is not part of the package.
  */
@@ -50,9 +50,8 @@ export const PLUGIN_PACKAGE_FILES = {
   /** The folder of the language files: `locales/<language>.json`, one per language `ui.locales.available` declares. */
   locales: "locales",
   /**
-   * The folder of the Agent prompt bodies: one `prompts/<prompt_id>.md` for each prompt the Manifest's `agent.prompts` declares, and for a
-   * child role's own prompt `prompts/<role_id>.md` when it has one, each optionally with `prompts/<id>.<language>.md` for a language
-   * `ui.locales.available` declares, as a built-in plugin keeps its prompts.
+   * The folder of the prompt bodies: one `prompts/<prompt_id>.md` for each of the Manifest's `prompts`. One body, whatever language the
+   * person reads in: the Host tells the model which language to reply in.
    */
   prompts: "prompts",
 } as const;

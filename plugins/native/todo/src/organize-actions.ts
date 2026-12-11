@@ -11,7 +11,6 @@ import { todoErrors } from "./error.js";
 import { TODO_ORGANIZE_DATA_MAX_CHARS, organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
 import { TODO_ORGANIZE_REPLY_SCHEMA, type TodoModelCall, type TodoOrganizeReply } from "./model-replies.js";
 import { TodoOrganizer, validEdits, type TodoApplyResult, type TodoCandidateDecision } from "./organize.js";
-import { TODO_ORGANIZE_BASIC, TODO_ORGANIZE_ORGANIZER } from "./prompts.js";
 import type { TodoAccess, TodoStores } from "./store.js";
 
 export { TODO_BATCH_SUBJECT_KIND };
@@ -126,7 +125,8 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       const drafts: TodoCandidateDraft[] = [];
       const reference: TodoBatch["reference_only"][number][] = [];
       const rawReplies: TodoRawReply[] = [];
-      const method = input.method === "organizer" ? TODO_ORGANIZE_ORGANIZER : TODO_ORGANIZE_BASIC;
+      // The specialist works by the basic rules and then its own: the rules go first, in the person's version when they edited them.
+      const basic = "todo.organize.basic", organizer = input.method === "organizer", method = organizer ? "todo.organize.organizer" : basic;
       const parts = organizeParts(input.materials);
       const prompts = parts.map(pieces => organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me }));
       // One organizing call's data (its part of the materials, the existing todos, the request) over the data position would be refused by the
@@ -146,7 +146,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         // One model call per part (113-6 ③ C12): a reply that is not the requested JSON is not paid for twice. It is kept as it came
         // and this part is marked; a model call that fails (not a cancel) marks this part too, so the parts already organized are kept.
         try {
-          const reply = await ports.complete(prompts[part]!, { signal: caller.signal, output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" } });
+          const reply = await ports.complete(prompts[part]!, { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" } });
           if (reply.json_invalid) unread = reply.text;
           else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, byId, today);
         } catch (error) {
@@ -167,7 +167,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       // Nothing at all came back to keep (every model call failed): that is still a failure, with no batch.
       if (!rawReplies.length && unorganized.size && parts.every(pieces => pieces.every(piece => unorganized.has(piece.index)))) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
       const materials = input.materials.map((material, index) => unorganized.has(index) ? { ...material, read: "failed" as const, failure: unorganized.get(index)! } : material);
-      return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method: method.prompt_id,
+      return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method,
         materials, candidates: drafts, reference_only: reference, raw_replies: rawReplies, request_id: input.request_id }, access));
   };
   return [

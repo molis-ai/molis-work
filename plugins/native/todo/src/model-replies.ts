@@ -1,9 +1,9 @@
 import { arraySchema as array, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-export type TodoModelCall = (prompt: InstructedPrompt, options: { signal?: AbortSignal; output: PluginModelSchemaOutput }) =>
+export type TodoModelCall = (prompt: PromptCall, options: { signal?: AbortSignal; system?: string; output: PluginModelSchemaOutput }) =>
   Promise<Pick<PluginModelResult, "value" | "text" | "json_invalid">>;
 
 const text = { type: "string" } as const;

@@ -418,6 +418,7 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-storage"
     ],
     extraDependencies: {
@@ -459,6 +460,10 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("horizontal/permissions", "@molis-ai/molis-work-contracts/services/project-approvals", {
     maturity: "slice",
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
+  }),
+  entry("horizontal/prompts", "@molis-ai/molis-work-contracts/services/prompts", {
+    maturity: "production",
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
   }),
   entry("horizontal/evaluation", "@molis-ai/molis-work-contracts/services/evaluation", {

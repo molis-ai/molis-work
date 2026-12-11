@@ -1,10 +1,9 @@
-import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { FormQuestionInput, FormQuestionType, FormRecord } from "./contract.js";
 import type { AgentQuestion, AgentQuestionProblem, InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer, questionProblems, questionSetFlaw } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formErrors } from "./error.js";
-import { FORM_DRAFT_QUESTIONS } from "./prompts.js";
 
 /**
  * 「AI 生成题目」(specs/ai-interaction-experience S1): the model drafts a few questions from the person's request, or first
@@ -102,7 +101,7 @@ function heard(questions: readonly AgentQuestion[], answers: ReadonlyArray<{ que
 }
 
 /** One call to the Host's text model for an answer in `output`'s structure: `value` when it fits, the text with `json_invalid` when not. */
-export type FormModelCall = (prompt: InstructedPrompt, request: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch?: () => Promise<void> })
+export type FormModelCall = (prompt: PromptCall, request: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch?: () => Promise<void> })
   => Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
 interface FormDraftPorts {
   complete: FormModelCall;
@@ -135,7 +134,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
       // The form's own questions stay on this computer: only the request and the answers go to the model.
       const answers = prior ? [...prior.row.earlier, ...heard(prior.row.questions, prior.answers)] : [];
       const data = { request, ...(answers.length ? { answers } : {}) };
-      const answer = await ports.complete(instructed(FORM_DRAFT_QUESTIONS, fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", ""))),
+      const answer = await ports.complete({ prompt_id: "form.draft-questions", data: fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", "")) },
         { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, beforeDispatch: call.beforeEffect });
       call.signal?.throwIfAborted();
       if (answer.json_invalid) {

@@ -137,7 +137,7 @@ const materialSource = { source_artifact_id: { type: "string", minLength: 1, max
 const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skills", "mcp_tools", "host_tools", "text_materials", "budget"], {
   role_id: string, execution: { enum: ["read-only", "text-edit", "workspace-write", "operate"] }, model_id: string, budget: { type: ["object", "null"] },
   workspace: { enum: ["required", "none", "business"] }, directory: object, call_id: string,
-  prompts: list(shape(["prompt_id", "version", "layer"], { prompt_id: string, version: number, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
+  prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
   skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
   reply_locale: { type: "string", pattern: LOCALE_TAG.source },
   instructions: shape(["trusted", "files"], { trusted: { type: "boolean" }, files: list(shape(["path", "chars", "truncated", "sha256"], { path: string, chars: number, truncated: { type: "boolean" }, sha256: string })) }),
@@ -150,7 +150,7 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
     { type: "object", required: ["material_id"], properties: materialFields },
     { type: "object", required: ["material_id", "source_artifact_id", "source_version"], properties: { ...materialFields, ...materialSource } },
   ] }),
-  compaction: shape(["prompt_id", "version", "above_tokens"], { prompt_id: string, version: number, above_tokens: number }),
+  compaction: shape(["prompt_id", "hash", "above_tokens"], { prompt_id: string, hash: string, above_tokens: number }),
   model_context: shape(["window_tokens", "prompt_includes_cache"], { window_tokens: number, prompt_includes_cache: { type: "boolean" }, stated_window_tokens: number, window_unknown: { const: true } }),
   history: { const: "digest" }, thinking: { anyOf: [{ const: "adaptive" }, shape(["type", "budget_tokens"], { type: { const: "enabled" }, budget_tokens: number })] }, reasoning_effort: { enum: ["low", "medium", "high"] } });
 const offerOutput = shape(["offer_id", "title", "summary", "reference", "offered_at"], { offer_id: string, title: string, summary: string, offered_at: string, input: {}, editable: strings,

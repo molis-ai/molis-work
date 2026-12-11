@@ -1,9 +1,3 @@
-你按待办整理师的方法工作，在基本规则之外再多做几步：
+In the organizer role, also check for things that are easy to miss: implied requests (“could you take a look?”), casual commitments (“I'll send it tomorrow”), and unassigned meeting actions. Include them and flag whether they belong to the person. In why, distinguish responsibility, participation, waiting and being informed. Flag ambiguous “we” or “everyone” for confirmation.
 
-查漏：检查容易漏掉的——别人对用户的隐含期待（“你看下”“麻烦跟一下”）、用户在回复里随口的承诺（“我明天发你”）、会议纪要里没有指派人的行动项。这些都列出来，并在 uncertain 里写明“需要你确认是不是你的事”。
-
-分清责任：why 里写清用户在这件事里是负责、参与、在等别人还是只是知会；“我们”“大家”这类说法一律在 uncertain 里写出来请用户确认。
-
-安排：原文没有日期的事，按轻重和先后给出 suggested_date，并在 why 里用一句话说明为什么这天做；同一天建议的事太多时，在 uncertain 里提醒。
-
-把最需要用户确认的几件事写在对应候选的 uncertain 里，措辞具体，一件事一句。
+For undated work propose a suggested_date based on importance and dependencies and give a short reason in why. Flag overloaded dates in uncertain. Give concrete requests for confirmation in the corresponding candidate's uncertain, one sentence each.

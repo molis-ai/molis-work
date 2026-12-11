@@ -27,7 +27,6 @@ import { reaskMaterial } from "./reask.js";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { requireLocalPlanningRun } from "./plan-execution.js";
 import { limitsCharacters } from "./runtime-choice.js";
-import { CODING_HISTORY_SUMMARY } from "./prompts.js";
 import type { Capabilities, CodingActivation } from "./route-activation.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
 import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-selections.js";
@@ -314,7 +313,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (body.reask !== undefined) text_materials.push(await reaskMaterial(context, record, body.reask, codingActions(context, beforeWrite)));
   const catalog = await knowledgeCatalogMaterial(context.services?.actions, action_tools, `${record.title}\n${task}`, control);
   if (catalog) text_materials.push(catalog);
-  const skills = autoSkillMaterial(auto, action_tools, chosenSkills, execution.locale);
+  const skills = autoSkillMaterial(auto, action_tools, chosenSkills);
   if (skills) text_materials.push(skills);
   await beforeWrite(); beforeWrite.assert_current();
   const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
@@ -344,7 +343,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   // record-based digest carries the round and the page says why. Either way it is written once per round.
   let digest: HistoryDigest | undefined;
   const digestFor = async () => digest ??= await writeHistoryDigest(await earlierRuns(), task,
-    material => codingDraft(context, { purpose: "Summarize the earlier rounds of this coding conversation", prompt: CODING_HISTORY_SUMMARY.prompt_id, material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
+    material => codingDraft(context, { purpose: "Summarize the earlier rounds of this coding conversation", prompt: "coding.history-summary", material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
     usage => recordDigestUsage(context, record.session_id, usage));
   const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory, task: mode === "digest" ? (await digestFor()).text : task, ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),

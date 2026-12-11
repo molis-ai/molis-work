@@ -2,7 +2,7 @@ import type { TodoOrganizeReply } from "./model-replies.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { fencedMaterials, instructed, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type TodoCandidate, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
 import { resolveTodoDate, todoDateExpression, wallClock, writtenStamps, type TodoDateExpression } from "./date-reading.js";
@@ -138,9 +138,9 @@ export function organizeParts(materials: readonly TodoOrganizeMaterial[]): TodoO
   return parts;
 }
 
-export function organizePrompt(instruction: InstructionPrompt, input: {
+export function organizePrompt(prompt_id: string, input: {
   materials: readonly TodoOrganizeMaterial[]; pieces: readonly TodoOrganizePiece[]; existing: readonly TodoItem[]; today: string; request?: string; me?: readonly string[];
-}): InstructedPrompt {
+}): PromptCall {
   const data = {
     today: input.today,
     me: ["你", ...(input.me ?? [])],
@@ -153,7 +153,7 @@ export function organizePrompt(instruction: InstructionPrompt, input: {
   };
   // The person's request is the task, before the fence; everything inside it is data under the fixed notice (S-13).
   const request = input.request?.trim() ? `用户这次的要求：${JSON.stringify(input.request.trim())}\n` : "";
-  return instructed(instruction, request + fencedMaterials(data, "MATERIALS_" + crypto.randomUUID()));
+  return { prompt_id, data: request + fencedMaterials(data, "MATERIALS_" + crypto.randomUUID()) };
 }
 
 const cleanText = (value: unknown): string => typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";

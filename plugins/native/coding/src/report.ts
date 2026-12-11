@@ -180,7 +180,7 @@ export function createCodingExecutionReport(input: {
       section(codingText("coding.report.doc.config-heading"), literal([
         codingText("coding.report.doc.config-model") + (frozen.model_id),
         codingText("coding.report.doc.config-role") + (frozen.role_id),
-        codingText("coding.report.doc.config-prompts") + (frozen.prompts.map(p => `${p.layer}: ${p.prompt_id} v${p.version}`).join(joiner)),
+        codingText("coding.report.doc.config-prompts") + (frozen.prompts.map(p => `${p.layer}: ${p.prompt_id}${p.user_revision === undefined ? "" : ` r${p.user_revision}`}`).join(joiner)),
         codingText("coding.report.doc.config-skills") + (frozen.skills.map(s => s.name).join(joiner) || none),
         codingText("coding.report.doc.config-mcp") + (frozen.mcp_tools.map(t => `${t.server}/${t.tool} ${t.version} ${codingText("coding.report.doc.config-version", { version: String(t.configuration_version) })}`).join(joiner) || none),
         codingText("coding.report.doc.config-mcp-sources") + ((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`).join(joiner) || none),

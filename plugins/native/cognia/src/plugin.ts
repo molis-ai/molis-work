@@ -7,7 +7,7 @@ import type { CogniaAiPorts } from "./ai.js";
 import { scanCogniaDirectory } from "./directory.js";
 import { cogniaManifest } from "./manifest.js";
 import { cogniaRoutes } from "./plugin-routes.js";
-import { COGNIA_EVIDENCE, COGNIA_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 import { CogniaStore, type CogniaStores } from "./store.js";
 import { cogniaUiContribution } from "./ui.js";
 
@@ -15,7 +15,7 @@ import { cogniaUiContribution } from "./ui.js";
 export function createCogniaPlugin(): PluginDefinition {
   return { manifest: cogniaManifest,
     syncProjection: (_id, scope) => ({ records: cogniaCollection, content: createSyncJsonContent({ ...scope, ...cogniaSyncProjection }) }),
-    instructions: COGNIA_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, actions = context.services?.actions;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供知识库");
@@ -28,7 +28,7 @@ export function createCogniaPlugin(): PluginDefinition {
     const model = (): CogniaAiPorts => {
       const service = context.services?.model, state = service?.availability();
       return state?.available ? { runtimeLabel: state.runtime_label,
-        complete: (prompt, request) => service!.complete(prompt, { ...request, system: COGNIA_EVIDENCE }),
+        complete: (prompt, request) => service!.complete(prompt, { ...request, system: "cognia-evidence" }),
       } : { unavailableReason: state && !state.available ? state.reason : "请先在「模型设置」里连接文字模型" };
     };
     return { kind: "app", views: [cogniaUiContribution], routes: cogniaRoutes(context),

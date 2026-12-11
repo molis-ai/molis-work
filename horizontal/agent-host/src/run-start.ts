@@ -1,3 +1,4 @@
+import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertChildRoleTools, childRoleToolsFit } from "./child-role-tools.js";
@@ -51,12 +52,14 @@ export const EXECUTION_CAPABILITIES: Readonly<Record<AgentRoleExecution, AgentRu
   operate: [],
 };
 
-type PromptAuthority = Pick<AgentStartAuthority, "manifest" | "prompts" | "project_prompts" | "reply_language">;
+/** The round's prompts once the Host resolved them: each body is the one in force. */
+export interface PromptAuthority extends Pick<AgentStartAuthority, "manifest" | "project_prompts" | "reply_language"> {
+  prompts?: readonly AgentPromptText[];
+}
 
-/** A prompt the Agent sends on the side of its rounds (compaction, the ending review), at the version its manifest declares. */
+/** A prompt the Agent sends on the side of its rounds (compaction, the ending review). */
 function declaredSidePrompt(authority: PromptAuthority, promptId: string | undefined): AgentPromptText | undefined {
-  const declaration = promptId === undefined ? undefined : authority.manifest.prompts?.find(item => item.prompt_id === promptId);
-  const prompt = authority.prompts?.find(item => item.prompt_id === declaration?.prompt_id && item.version === declaration.version);
+  const prompt = promptId === undefined ? undefined : authority.prompts?.find(item => item.prompt_id === promptId);
   return prompt?.body.trim() ? { ...prompt } : undefined;
 }
 
@@ -90,10 +93,7 @@ export function composeRolePrompts(
   const available = authority.prompts ?? [];
   const named = role.prompts;
   const own = named === undefined
-    ? (() => {
-      const declared = new Set((authority.manifest.prompts ?? []).map((item) => item.prompt_id));
-      return available.filter((prompt) => declared.has(prompt.prompt_id) && prompt.prompt_id !== authority.manifest.compaction?.prompt_id && prompt.prompt_id !== authority.manifest.ending_review?.prompt_id);
-    })()
+    ? available.filter((prompt) => prompt.prompt_id !== authority.manifest.compaction?.prompt_id && prompt.prompt_id !== authority.manifest.ending_review?.prompt_id)
     : named.flatMap((promptId) => {
       const found = available.find((prompt) => prompt.prompt_id === promptId);
       return found === undefined ? [] : [found];
@@ -108,7 +108,10 @@ export function composeRolePrompts(
   const prompts: AgentFrozenRole["prompts"] = orderPromptsByLayer([...own, ...project]).map(prompt => ({
     ...prompt, position: prompt.layer === "project" || prompt.layer === "task" ? "after_character" : undefined,
   }));
-  if (authority.reply_language) prompts.push({ ...authority.reply_language.prompt, position: "round_tail" });
+  if (authority.reply_language) {
+    const body = replyLanguageLine(authority.reply_language.name);
+    prompts.push({ prompt_id: "reply-language", body, hash: promptHash(body), position: "round_tail" });
+  }
   return prompts;
 }
 
@@ -402,7 +405,7 @@ export async function frozenMcp(request: AgentStartRequest, execution: AgentRole
   return { mcp, sources };
 }
 
-/** The prompts sent beside the round — context compaction and the ending review — at the versions the manifest declares. */
+/** The prompts sent beside the round — context compaction and the ending review — as the manifest names them. */
 export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: PromptAuthority) {
   let compaction: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number } | undefined;
   const declaredCompaction = authority.manifest.compaction;
@@ -411,7 +414,7 @@ export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: Promp
     const validRatio = declaredCompaction.window_ratio === undefined
       || (typeof declaredCompaction.window_ratio === "number" && Number.isFinite(declaredCompaction.window_ratio) && declaredCompaction.window_ratio > 0 && declaredCompaction.window_ratio < 1);
     if (!prompt || !Number.isSafeInteger(declaredCompaction.above_tokens) || declaredCompaction.above_tokens < 1 || !validRatio) {
-      throw agentErrors.capability_unavailable("上下文整理声明缺少对应版本的正文或有效阈值");
+      throw agentErrors.capability_unavailable("上下文整理声明缺少对应的正文或有效阈值");
     }
     compaction = {
       prompt,
@@ -420,7 +423,7 @@ export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: Promp
     };
   }
   const endingReview = declaredSidePrompt(authority, authority.manifest.ending_review?.prompt_id);
-  if (authority.manifest.ending_review && !endingReview) throw agentErrors.capability_unavailable("收尾核对声明缺少对应版本的正文");
+  if (authority.manifest.ending_review && !endingReview) throw agentErrors.capability_unavailable("收尾核对声明缺少对应的正文");
   return { compaction, endingReview };
 }
 
@@ -521,7 +524,7 @@ export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boo
     || character !== undefined && JSON.stringify(handle.frozen.host_tools) !== JSON.stringify(hostTools)
     || JSON.stringify(handle.frozen.mcp_sources ?? []) !== JSON.stringify(sources)
     || JSON.stringify(handle.frozen.mcp_tools) !== JSON.stringify(mcp)
-    || JSON.stringify(handle.frozen.compaction) !== JSON.stringify(compaction && { prompt_id: compaction.prompt.prompt_id, version: compaction.prompt.version, above_tokens: expectedAboveTokens })
+    || JSON.stringify(handle.frozen.compaction) !== JSON.stringify(compaction && { prompt_id: compaction.prompt.prompt_id, hash: compaction.prompt.hash, above_tokens: expectedAboveTokens })
     || handle.frozen.role_id !== role.role_id
     || handle.frozen.execution !== execution
     || handle.frozen.reply_locale !== replyLocale

@@ -1,8 +1,7 @@
 import { DEFAULT_BODY_TOKEN, WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 export { WORKFLOW_PAYLOAD_FIELDS, type WorkflowPayloadField } from "./template-fields.js";
 import { randomBytes } from "node:crypto";
-import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { WORKFLOWS_AI_HANDOFF } from "./prompts.js";
+import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionAvailability, ActionResultPresentation, DeclaredUndo, WorkflowContentBinding, WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workflowsErrors } from "./error.js";
@@ -432,8 +431,8 @@ export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, no
   return { title, body: body.join("\n").trim(), url: input.url ?? null, source: input.source ?? null };
 }
 
-export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): InstructedPrompt {
-  return instructed(WORKFLOWS_AI_HANDOFF, [
+export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): PromptCall {
+  return { prompt_id: "workflows.ai-handoff", data: [
     `上一步：${from}；下一步：${to}。`,
     `这段交接的要求：${link.instructions.trim()}`,
     "",
@@ -443,7 +442,7 @@ export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from
       ...(input.url ? { url: input.url } : {}),
       body: input.body,
     }, randomBytes(8).toString("hex")),
-  ].join("\n"));
+  ].join("\n") };
 }
 
 export function startInstanceSteps(chain: WorkflowChain, first: WorkflowStepItem, at: string): WorkflowStep[] {

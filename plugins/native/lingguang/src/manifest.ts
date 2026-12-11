@@ -1,3 +1,4 @@
+import { lingguangPrompts } from "./prompts.js";
 import { LINGGUANG_ACTIONS, LINGGUANG_ACTION_PERMISSIONS } from "./actions.js";
 import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
@@ -16,6 +17,7 @@ const BODY_BYTES = 1_000_000;
 const SPARK_BYTES = MATERIAL_BYTES;
 
 export const lingguangManifest: PluginManifest = {
+  prompts: lingguangPrompts,
   plugin_uuid: LINGGUANG_PLUGIN_ID,
   sync: lingguangSync,
   name: "灵光",

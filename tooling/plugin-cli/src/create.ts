@@ -116,8 +116,8 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
           write_permission: "storage:private",
         },
       },
+      prompts: [{ prompt_id: "helper", kind: "agent", class: "editable", reply_language: "follow", title: { key: owner + ".agent-prompt.helper.title" } }],
       agent: {
-        prompts: [{ prompt_id: "helper", version: 1 }],
         roles: [{ role_id: "helper", name: "Helper", prompts: ["helper"], execution: "read-only" }],
       },
       methods: [{

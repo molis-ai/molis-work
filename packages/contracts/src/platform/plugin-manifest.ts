@@ -264,7 +264,12 @@ export interface PluginManifest {
   routes?: PluginRouteDeclaration[];
   /** Capability contracts required before activation. */
   requires?: PluginRequirementDeclaration[];
-  /** roles, prompts, skills and subagents for an Agent-backed Plugin. */
+  /**
+   * Every text this Plugin gives a model: the prompts its Agent's roles are composed from and the instructions of its direct model
+   * calls. One declaration per `prompts/<prompt_id>.md` in the package, the same for every plugin (specs/prompt-governance §3.10).
+   */
+  prompts?: readonly import("./model-prompts.js").PromptDeclaration[];
+  /** roles, skills and subagents for an Agent-backed Plugin; its prompts are in `prompts`. */
   agent?: AgentManifest;
   /**
    * Methods this Plugin offers to other Agents for business work (the Assistant, a Character): how to do something

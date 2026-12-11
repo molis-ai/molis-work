@@ -1,8 +1,9 @@
 import {
-  AGENT_PROMPT_LAYERS, SUBMIT_RESULT_TOOL, BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS,
+  SUBMIT_RESULT_TOOL, BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS,
   type AgentManifest, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { promptDeclarationProblems, type PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertJsonSchema } from "./json-schema.js";
 import { validToken, validVersion } from "./declaration-problems.js";
 import { skillFieldProblems } from "./skill-declarations.js";
@@ -28,23 +29,26 @@ interface ReviewedRoles extends Reviewed {
  */
 export function inspectAgentDeclaration(
   agent: AgentManifest | undefined,
+  prompts: unknown,
   declaredInputPorts: readonly string[],
   methods: unknown,
 ): Array<string | PluginDeclarationProblem> {
-  if (!agent) return [];
-  const prompts = reviewPrompts(agent);
-  const roles = reviewRoles(agent, prompts.ids);
+  const declared = reviewPrompts(prompts);
+  if (!agent) return declared.problems;
+  const promptIds = declared.agentIds;
+  const roles = reviewRoles(agent, promptIds);
   return [
     ...agentPortProblems(agent, declaredInputPorts),
-    ...agentRolePromptProblems(agent),
-    ...prompts.problems,
+    ...agentRolePromptProblems(agent, promptIds),
+    ...declared.problems,
+    ...instructionRoleProblems(declared.instructions, roles.ids),
     ...roles.problems,
     ...agentCharacterProblems(agent, roles.ids),
-    ...agentCompactionProblems(agent, prompts.ids),
-    ...(agent.ending_review && !prompts.ids.has(agent.ending_review.prompt_id) ? [`Agent 收尾核对 Prompt ${agent.ending_review.prompt_id} 未声明`] : []),
+    ...agentCompactionProblems(agent, promptIds),
+    ...(agent.ending_review && !promptIds.has(agent.ending_review.prompt_id) ? [`Agent 收尾核对 Prompt ${agent.ending_review.prompt_id} 未声明`] : []),
     ...agentSkillProblems(agent),
     ...agentSkillMethodProblems(agent, methods),
-    ...agentSubagentProblems(agent, roles.ids, prompts.ids, roles.workspaceParents),
+    ...agentSubagentProblems(agent, roles.ids, promptIds, roles.workspaceParents),
   ];
 }
 
@@ -67,10 +71,9 @@ function agentPortProblems(agent: AgentManifest, declaredInputPorts: readonly st
   return problems;
 }
 
-/** A role may only name prompts the block declares. */
-function agentRolePromptProblems(agent: AgentManifest): string[] {
+/** A role may only name `agent` prompts the Manifest declares. */
+function agentRolePromptProblems(agent: AgentManifest, declaredPromptIds: ReadonlySet<string>): string[] {
   const problems: string[] = [];
-  const declaredPromptIds = new Set((agent.prompts ?? []).map((prompt) => prompt.prompt_id));
   for (const role of agent.roles ?? []) {
     for (const promptId of role.prompts ?? []) {
       if (!declaredPromptIds.has(promptId)) {
@@ -81,27 +84,27 @@ function agentRolePromptProblems(agent: AgentManifest): string[] {
   return problems;
 }
 
-function reviewPrompts(agent: AgentManifest): Reviewed {
-  const problems: string[] = [];
-  const ids = new Set<string>();
-  for (const prompt of agent.prompts ?? []) {
-    if (!validToken(prompt.prompt_id) || !validVersion(prompt.version)) {
-      problems.push("Agent Prompt 声明不合法");
-      continue;
-    }
-    if (ids.has(prompt.prompt_id)) problems.push(`Agent Prompt 重复：${prompt.prompt_id}`);
-    if (prompt.layer !== undefined && !AGENT_PROMPT_LAYERS.includes(prompt.layer)) {
-      problems.push(`Agent Prompt ${prompt.prompt_id} 的层级不合法：${String(prompt.layer)}`);
-    }
-    if (prompt.layer === "task") {
-      // The task is what the user typed this time. A package that ships one is
-      // putting words in their mouth, and the surface that shows "your task"
-      // would be showing somebody else's.
-      problems.push(`Agent Prompt ${prompt.prompt_id} 不能声明为 task 层：任务是用户这一次写的`);
-    }
-    ids.add(prompt.prompt_id);
+/** The Manifest's `prompts`, whichever calls use them: the ids a role may be composed from, and the instructions of direct calls. */
+function reviewPrompts(prompts: unknown): { problems: string[]; agentIds: Set<string>; instructions: PromptDeclaration[] } {
+  const problems: string[] = [], seen = new Set<string>(), agentIds = new Set<string>(), instructions: PromptDeclaration[] = [];
+  if (prompts !== undefined && !Array.isArray(prompts)) return { problems: ["prompts must be a list of prompt declarations"], agentIds, instructions };
+  for (const prompt of prompts ?? []) {
+    const found = promptDeclarationProblems(prompt, "plugin");
+    problems.push(...found);
+    if (found.length) continue;
+    const declared = prompt as PromptDeclaration;
+    if (seen.has(declared.prompt_id)) problems.push(`Prompt ${declared.prompt_id}: declared twice`);
+    seen.add(declared.prompt_id);
+    if (declared.kind === "agent") agentIds.add(declared.prompt_id);
+    else instructions.push(declared);
   }
-  return { problems, ids };
+  return { problems, agentIds, instructions };
+}
+
+/** An instruction that works for a role works for one this Manifest declares. */
+function instructionRoleProblems(instructions: readonly PromptDeclaration[], roleIds: ReadonlySet<string>): string[] {
+  return instructions.filter(prompt => prompt.role_id !== undefined && !roleIds.has(prompt.role_id))
+    .map(prompt => `Prompt ${prompt.prompt_id}: role ${prompt.role_id} is not declared`);
 }
 
 function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): ReviewedRoles {

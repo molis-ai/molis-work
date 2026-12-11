@@ -1965,7 +1965,6 @@
     "coding.round-settings.title": "Turn settings",
     "coding.rules.project": "Project instructions",
     "coding.rules.project-prompt": "Project instructions confirmed in space settings",
-    "coding.rules.version": "Version {version}",
     "coding.rules.project-none": "This project has no project instructions.",
     "coding.rules.no-round": "This session hasn’t run a round yet.",
     "coding.rules.files": "Repository instruction files",
@@ -2523,6 +2522,8 @@
     "coding.action.writers-remove.description": "Request removal approval. Uncommitted files are lost after approval; committed branches remain.",
     "coding.worktrees.remove": "Remove",
     "coding.worktrees.review-removal": "Review the removal below. The directory stays until you approve.",
-    "coding.worktrees.removed": "Worktree removed"
+    "coding.worktrees.removed": "Worktree removed",
+    "coding.agent-prompt.coding-session-title.title": "Conversation title",
+    "coding.agent-prompt.coding-session-title.purpose": "Name a coding conversation from its first request; you can change the name, and your words stay as they are"
   }
 }

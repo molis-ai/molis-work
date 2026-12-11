@@ -23,7 +23,7 @@ export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefres
 export { inspectContentPlugin } from "./content-plugin.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
 export { readPackagedSkills, type PackagedSkillBody, type PackagedSkills } from "./skill-files.js";
-export { agentPromptPath, readPackagedPrompts, type PackagedPrompts } from "./agent-prompt-files.js";
+export { promptBodyPath, readPackagedPrompts, type PackagedPrompts } from "./agent-prompt-files.js";
 export { skillTranslationPath } from "./skill-declarations.js";
 /** The one refusal of a declaration or package check (`plugin.declaration_invalid`): outside paths quoted and cut short, at most 30 problems listed. */
 export { refuseDeclarations } from "./declaration-problems.js";
@@ -124,9 +124,9 @@ export type {
   PluginIdempotencyRecord, PluginIdempotencyPut,
   PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelSchemaOutput,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-/** The Host's text model for a plugin it runs itself: `context.services.model`, with the instructions the plugin registers (`PluginDefinition.instructions`). */
-export { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-export type { InstructionPrompt, InstructedPrompt, PromptPlaceArg, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+/** What a plugin tells a model: its Manifest's `prompts`, and what `context.services.model` is handed for one of them. */
+export { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+export type { PromptCall, PromptClass, PromptDeclaration, PromptPlaceArg, PromptPlaceText, PromptReplyLanguage } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 export type { OpenRecordRequest, ToolbarActionEvent, UiIconDeclaration, UiViewToolbarActionDeclaration, UiPluginClientHost, UiClientScope, UiClientTranslate, UiRequest, UiContribution, UiContributionDeclaration, UiContributionDescriptor, UiRenderRequest, UiPageActions, UiPageView, UiPageWorkspaces, UiPageReviewQuery, UiPageReviewOutcome, UiPageReviews, UiPageDrafts, UiPageDialogs, UiPageMessage, UiPageMessages, UiPageFiles, UiTerminalCommand, UiTerminalEvent, UiTerminalView, UiTerminalMountOptions, UiPageTerminal, UiConnectionNeedTarget, UiConnectionNeedOutcome, UiReturnNeed, UiReturnCarry, UiReturnOutcome, UiPageReturns } from "@molis-ai/molis-work-contracts/platform/ui";
 

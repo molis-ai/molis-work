@@ -148,21 +148,26 @@ test("MEM-35 production source assembly checks the current Coding installation w
   const candidate = await propose();
   assert.deepEqual(candidate.sources, [{ ...sources[0], speaker: { kind: "person", id: owner.actor_id }, derivation: "original",
     occurred_at_ms: Date.parse(view.original_input!.occurred_at) }]);
-  // Batch 109-3: Coding's installation is the Home's one install row, and its lifecycle in this project is the partition instance's; the
-  // source read checks that instance's current record (memory-runtime `sourceSessionAllowed`), so the case changes the record it reads.
+  // Change the partition's installation record directly so a restart or repair during the proposal is observable.
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
   const platform = await f.host.withProject(reference, runtime => runningPluginPlatform(runtime.store, owner.project_id, owner.plugin_id));
   assert.ok(platform, "Coding runs in its project's partition");
   const installs = platform.installRecords;
   {
     const original = installs.get(owner.install_id); assert.ok(original); assert.equal(original.state, "running");
-    for (const patch of [{ state: "disabled" as const }, { state: "uninstalled" as const }]) {
-      const stopped: PluginInstanceRecord = { ...original, ...patch }; installs.save(stopped);
-      await assert.rejects(propose(), { code: "MEMORY_NOT_ACCEPTED" });
-      assert.deepEqual(installs.get(owner.install_id), stopped, "a source read cannot repair grants or restart an installation");
-      assert.equal((await memory.candidates.list("project", owner.project_id)).length, 1);
+    for (const [state, code] of [
+      // Changing only the instance state leaves its scene declared. Source resolution requires a running installation.
+      ["disabled", "MEMORY_NOT_ACCEPTED"],
+      // Uninstall removes the manifest from P1. The caller's coding scene loses authority before source resolution.
+      ["uninstalled", "MEMORY_SCOPE_DENIED"],
+    ] as const) {
+      const stopped: PluginInstanceRecord = { ...original, state };
+      installs.save(stopped);
+      await assert.rejects(propose(), { code }, `proposal with installation state ${state}`);
+      assert.deepEqual(installs.get(owner.install_id), stopped, "a proposal cannot repair grants or restart an installation");
+      installs.save(original);
+      assert.deepEqual((await memory.candidates.list("project", owner.project_id)).map(row => row.candidate_id), [candidate.candidate_id]);
     }
-    installs.save(original);
     const grant = (allowed: boolean) => f.call(owner.project_id, "/api/memory/prefs", { scope: "project",
       prefs: { plugins: { [owner.plugin_id]: { allowed, kinds: ["convention"] } } } });
     assert.equal((await grant(false)).status, 200);

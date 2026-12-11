@@ -21,6 +21,7 @@ import {
 import { assertContributionMatchesManifest, installIdentity, resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { builtinIntegrationDrivers } from "./builtin-drivers.js";
+import { installedAuthPins } from "./connectors/install-auth.js";
 import type { ConnectorConnectionDeclarer } from "./connectors/store.js";
 import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { BUILTIN_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
@@ -50,6 +51,10 @@ export interface OAuthServiceOwner {
   readonly install_id: string;
   readonly method: PluginAuthMethodDeclaration | null;
   readonly word?: ConnectorWordReader;
+  readonly declarer?: ConnectorConnectionDeclarer;
+  readonly installation_generation?: string;
+  readonly requestService?: ConnectorRequestService;
+  readonly accountOrigins?: readonly string[];
 }
 
 /** The actual running Host instance that contributes a remote MCP method. */
@@ -58,6 +63,7 @@ export interface McpServiceOwner {
   readonly install_id: string;
   readonly installation_generation: string;
   readonly state: "running";
+  readonly declarer?: ConnectorConnectionDeclarer;
   readonly method: PluginMcpMethodDeclaration;
 }
 
@@ -132,6 +138,7 @@ interface IntegrationDriver {
   readonly instances?: Map<string, PackageInstance>;
   /** The declarations the package's instances were attached with: a release that declares otherwise replaces them. */
   readonly declared?: string;
+  readonly installation_generation?: string;
   currentContribution(partitionId?: string): PluginContribution | null;
   ensureContribution(partitionId?: string): Promise<PluginContribution | null>;
 }
@@ -220,6 +227,7 @@ export class IntegrationRegistry {
         declarer: { plugin_id: parsed.plugin_uuid, install_id: installId, plugin_title: parsed.name },
         instances,
         declared,
+        installation_generation: randomUUID(),
         currentContribution: pick,
         ensureContribution: async (partition?: string) => pick(partition),
       };
@@ -251,16 +259,14 @@ export class IntegrationRegistry {
   }
 
   /**
-   * Refuses a package whose plugin id, services or integrations are another's, or that carries an OAuth/MCP flow as data:
-   * asked before anything of its install is written (S-101).
+   * Validates a package's authorization pins and checks for ids held by another plugin before install.
    */
   assertFree(manifest: PluginManifest): void {
     const parsed = parsePluginManifest(manifest);
     if (this.drivers.get(parsed.plugin_uuid)?.enabled || this.reserved?.has(parsed.plugin_uuid)) {
       throw pluginErrors.integration_declaration_conflict(`插件 ${parsed.plugin_uuid} 已由宿主自带的集成占用；请给这个包换一个插件 ID`);
     }
-    const carried = parsed.connection_services?.find(service => service.auth.methods.some(method => (method.kind === "oauth" || method.kind === "mcp") && Object.keys(method).length > 1));
-    if (carried) throw pluginErrors.declaration_invalid(`插件安装包不能写带数据的 OAuth 或 MCP 方法：${carried.service_id} 的授权流程只由宿主构建的插件声明`);
+    installedAuthPins(parsed);
     // Shipped service/integration ids stay reserved even if a shipped integration is disabled or failed to start, preventing an
     // attached package from hijacking unpinned shipped-service credentials (C-02, C-04, S-69, S-95, T-134).
     this.reserved?.assertFree(parsed);
@@ -272,23 +278,24 @@ export class IntegrationRegistry {
    * (W5-11 §3.2, S-101). An authorization is pinned to this when it starts and refused at its callback once any of it changed.
    */
   oauthOwner(serviceId: string, grant: OAuthGrant = "authorization_code"): OAuthServiceOwner | undefined {
-    const service = this.declarations.connectionService(serviceId), enabled = service && this.drivers.get(service.owner)?.enabled;
-    if (!service || !enabled) return undefined;
+    const service = this.declarations.connectionService(serviceId), owner = service && this.authOwner(service.owner);
+    if (!service || !owner) return undefined;
     const method = service.declaration.auth.methods.find(entry => entry.kind === "oauth" && entry.grant === grant) ?? null;
-    return { plugin_id: service.owner, install_id: enabled.install_id, method, word: service.word };
+    return { ...owner, method, word: service.word, ...(owner.declarer ? { requestService: connectorRequestServiceFrom(service.declaration), accountOrigins: service.declaration.account_origins } : {}) };
   }
 
   mcpOwner(serviceId: string): McpServiceOwner | undefined {
-    const service = this.declarations.connectionService(serviceId), enabled = service && this.drivers.get(service.owner)?.enabled;
+    const service = this.declarations.connectionService(serviceId), owner = service && this.authOwner(service.owner);
     const method = service?.declaration.auth.methods.find((entry): entry is PluginMcpMethodDeclaration => entry.kind === "mcp" && "endpoint" in entry);
-    if (!service || !enabled || !method) return undefined;
-    return {
-      plugin_id: service.owner,
-      install_id: enabled.install_id,
-      installation_generation: enabled.installation_generation,
-      state: "running",
-      method,
-    };
+    return owner && method ? { ...owner, method, state: "running" } : undefined;
+  }
+
+  private authOwner(plugin_id: string) {
+    const driver = this.drivers.get(plugin_id);
+    if (driver?.enabled) return { plugin_id, install_id: driver.enabled.install_id, installation_generation: driver.enabled.installation_generation };
+    const declarer = driver?.declarer;
+    if (!declarer || !driver.installation_generation || ![...driver.instances!.values()].some(instance => instance.live())) return undefined;
+    return { plugin_id, install_id: declarer.install_id, installation_generation: driver.installation_generation, declarer };
   }
 
   /**

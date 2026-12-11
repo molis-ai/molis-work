@@ -459,7 +459,7 @@ export class ConnectorConnectionStore {
   }
 
   /** Register only after the protocol adapter has completed its real handshake. */
-  saveProtocol(input: ConnectorProtocolConnectionInput): ConnectorConnectionRecord {
+  saveProtocol(input: ConnectorProtocolConnectionInput, declarer?: ConnectorConnectionDeclarer): ConnectorConnectionRecord {
     if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) throw connectorErrors["connector.connection.invalid"]("连接标识无效");
     const displayName = requiredText(input.displayName, "连接名称");
     let endpoint: URL | null = null;
@@ -484,6 +484,7 @@ export class ConnectorConnectionStore {
         expires_ref=excluded.expires_ref,disconnected_at=NULL,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at`)
         .run(input.connectionId, input.serviceId, displayName, null, "mcp", input.credentialRef,
           input.refreshRef ?? null, input.expiresRef ?? null, "managed", null, existing?.created_at ?? now, now, now);
+      if (declarer) this.declarers.pin(input.connectionId, declarer);
       if (endpoint) this.db.prepare("INSERT INTO connector_connection_targets(connection_id,origin) VALUES (?,?) ON CONFLICT(connection_id) DO UPDATE SET origin=excluded.origin").run(input.connectionId, endpoint.origin);
       else this.db.prepare("DELETE FROM connector_connection_targets WHERE connection_id=?").run(input.connectionId);
       return Boolean(existing);
@@ -497,7 +498,7 @@ export class ConnectorConnectionStore {
     connectionId: string; serviceId: string; displayName: string; accountLabel?: string | null;
     accessRef: string; refreshRef: string | null; expiresRef?: string | null;
     stableAccountValidated?: boolean;
-  }): ConnectorConnectionRecord {
+  }, declarer?: ConnectorConnectionDeclarer): ConnectorConnectionRecord {
     if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) {
       throw connectorErrors["connector.connection.invalid"]("OAuth 连接标识无效");
     }
@@ -529,6 +530,7 @@ export class ConnectorConnectionStore {
           input.accountLabel?.trim() || existing?.account_label || null, "oauth",
           input.accessRef, input.refreshRef, input.expiresRef ?? null, "managed", null,
           existing?.created_at ?? now, now, now);
+      if (declarer) this.declarers.pin(input.connectionId, declarer);
       return Boolean(existing);
     });
     if (hadExisting) this.onChange?.(input.connectionId);
@@ -728,6 +730,7 @@ export interface ConnectorProtocolConfiguration {
   connectionId: string;
   serviceId: string;
   protocol: "mcp" | "oauth" | "cli";
+  declarer?: ConnectorConnectionDeclarer;
 }
 export interface ConnectorAuthorizationSession<T extends ConnectorProtocolConfiguration> {
   state: string;
@@ -777,47 +780,57 @@ export class ConnectorProtocolStore {
     return state;
   }
   update(state: string, configuration: ConnectorProtocolConfiguration): void {
-    this.db.prepare("UPDATE connector_authorization_sessions SET configuration_json=? WHERE state=?").run(JSON.stringify(configuration), state);
+    this.db.prepare("UPDATE connector_authorization_sessions SET configuration_json=CASE WHEN json_extract(configuration_json,'$.claimed')=1 THEN json_set(?,'$.claimed',1) ELSE ? END WHERE state=?")
+      .run(JSON.stringify(configuration), JSON.stringify(configuration), state);
+  }
+  sessionsForInstallation(installId: string): string[] {
+    const rows = this.db.prepare("SELECT state FROM connector_authorization_sessions WHERE json_extract(configuration_json, '$.declarer.install_id')=?")
+      .all(installId) as Array<{ state: string }>;
+    return rows.map(row => row.state);
   }
   discard(state: string): void {
-    const row = this.db.prepare("DELETE FROM connector_authorization_sessions WHERE state=? RETURNING configuration_json").get(state) as { configuration_json: string } | undefined;
+    const row = this.db.prepare("SELECT configuration_json FROM connector_authorization_sessions WHERE state=?").get(state) as { configuration_json: string } | undefined;
     if (row) this.clearStage(row.configuration_json);
+    this.db.prepare("DELETE FROM connector_authorization_sessions WHERE state=?").run(state);
   }
   /** A device authorization may be polled; only its final commit consumes the session. */
   read<T extends ConnectorProtocolConfiguration>(state: string, origin: string, now = Date.now()): ConnectorAuthorizationSession<T> {
     if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw new Error("授权状态无效，请重新连接");
-    const row = this.db.prepare("SELECT created_at,configuration_json FROM connector_authorization_sessions WHERE state=? AND origin=?")
+    const row = this.db.prepare("SELECT created_at,configuration_json FROM connector_authorization_sessions WHERE state=? AND origin=? AND COALESCE(json_extract(configuration_json, '$.claimed'),0)=0")
       .get(state, origin) as { created_at: number; configuration_json: string } | undefined;
     if (!row || now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) throw new Error("授权会话不存在或已过期，请重新连接");
     return { state, origin, createdAt: row.created_at, configuration: JSON.parse(row.configuration_json) as T };
   }
-  /** Atomic removal before exchanging a code makes callbacks one-use, including after a restart. */
-  consume<T extends ConnectorProtocolConfiguration>(state: string, origin: string, now = Date.now()): ConnectorAuthorizationSession<T> {
+  /** Consume only the matching method, with its original origin for MCP and device authorization. */
+  consume<T extends ConnectorProtocolConfiguration>(state: string, origin: string, now = Date.now(), method?: "mcp" | "device"): ConnectorAuthorizationSession<T> {
+    return this.claim(state, now, origin, method);
+  }
+  /** The OAuth callback checks its origin after taking the state (S-101). */
+  take<T extends ConnectorProtocolConfiguration>(state: string, now = Date.now(), method?: "oauth"): ConnectorAuthorizationSession<T> {
+    return this.claim(state, now, null, method);
+  }
+  private claim<T extends ConnectorProtocolConfiguration>(state: string, now: number, origin: string | null, method?: "oauth" | "mcp" | "device"): ConnectorAuthorizationSession<T> {
     if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw new Error("授权状态无效，请重新连接");
-    const row = this.db.prepare("DELETE FROM connector_authorization_sessions WHERE state=? AND origin=? RETURNING created_at,configuration_json")
-      .get(state, origin) as { created_at: number; configuration_json: string } | undefined;
+    const match = `state=? AND (? IS NULL OR origin=?) AND (? IS NULL OR
+      CASE WHEN json_extract(configuration_json, '$.grant')='device' THEN 'device' ELSE json_extract(configuration_json, '$.protocol') END=?)
+      AND COALESCE(json_extract(configuration_json, '$.claimed'),0)=0`;
+    // Keep the installation's staging reference discoverable until commit or refusal, including while network I/O is in flight.
+    const params = [state, origin, origin, method ?? null, method ?? null];
+    const installed = this.db.prepare(`UPDATE connector_authorization_sessions SET configuration_json=json_set(configuration_json,'$.claimed',1)
+      WHERE ${match} AND json_extract(configuration_json,'$.declarer.install_id') IS NOT NULL RETURNING origin,created_at,configuration_json`).get(...params);
+    const row = (installed ?? this.db.prepare(`DELETE FROM connector_authorization_sessions WHERE ${match}
+      AND json_extract(configuration_json,'$.declarer.install_id') IS NULL RETURNING origin,created_at,configuration_json`).get(...params)) as
+      { origin: string; created_at: number; configuration_json: string } | undefined;
     if (!row) throw new Error("授权会话不存在或已使用，请重新连接");
     if (now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) {
-      this.clearStage(row.configuration_json);
+      if (installed) this.discard(state);
+      else this.clearStage(row.configuration_json);
       throw new Error("授权已过期，请重新连接");
     }
-    return { state, origin, createdAt: row.created_at, configuration: JSON.parse(row.configuration_json) as T };
+    const { claimed: _, ...configuration } = JSON.parse(row.configuration_json);
+    return { state, origin: row.origin, createdAt: row.created_at, configuration: configuration as T };
   }
-  /**
-   * Atomic removal by the state alone (W5-11 §3.3): the caller compares the origin afterwards, so a callback that reaches another
-   * local origin still ends the record instead of leaving it to be tried again.
-   */
-  take<T extends ConnectorProtocolConfiguration>(state: string, now = Date.now()): ConnectorAuthorizationSession<T> {
-    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw new Error("授权状态无效，请重新连接");
-    const row = this.db.prepare("DELETE FROM connector_authorization_sessions WHERE state=? RETURNING origin,created_at,configuration_json")
-      .get(state) as { origin: string; created_at: number; configuration_json: string } | undefined;
-    if (!row) throw new Error("授权会话不存在或已使用，请重新连接");
-    if (now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) {
-      this.clearStage(row.configuration_json);
-      throw new Error("授权已过期，请重新连接");
-    }
-    return { state, origin: row.origin, createdAt: row.created_at, configuration: JSON.parse(row.configuration_json) as T };
-  }
+
 }
 
 // ---------------------------------------------------------------------------

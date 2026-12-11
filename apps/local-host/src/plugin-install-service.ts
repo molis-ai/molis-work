@@ -1,3 +1,4 @@
+import { installedAuthPins } from "./connectors/install-auth.js";
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
@@ -139,6 +140,7 @@ export interface PluginInstallPreviewResult {
    * origins the installed version did not have: none of them receives a request until the person confirms this preview.
    */
   origins?: Array<{ service_id: string; title: string; origins: string[]; added?: string[] }>;
+  auth_pins?: Array<{ title: string; method: string; addresses: string[]; added?: string[] }>;
   /**
    * The package's own code reads and writes this computer's files or goes online by itself (Manifest `local_access`, spec §3.4), with its
    * reason in the person's language: confirming records it as a lasting allow the person can turn off item by item.
@@ -303,6 +305,13 @@ export class PluginInstallService {
       const added = before && destinations.filter(origin => !before.get(service.service_id)?.has(origin));
       return { service_id: service.service_id, title: word(service.title), origins: [...destinations], ...(added?.length ? { added } : {}) };
     });
+    const serviceTitles = new Map(manifest.connection_services?.map(service => [service.service_id, word(service.title)]));
+    const previousPins = installedManifest && installedAuthPins(installedManifest);
+    const auth_pins = installedAuthPins(manifest).map(({ service_id, method, addresses }) => {
+      const prior = previousPins?.find(pin => pin.service_id === service_id && pin.method === method);
+      const added = previousPins && addresses.filter(address => !prior?.addresses.includes(address));
+      return { title: serviceTitles.get(service_id) ?? service_id, method, addresses, ...(added?.length ? { added } : {}) };
+    });
     const local = manifest.local_access, local_access = local && (local.files || local.network)
       ? { files: local.files === true, network: local.network === true, reason: resolveManifestText(pluginTextOwner(manifest), '', local.reason_text, resolve) } : undefined;
     let predecessor: PluginInstallPreviewResult['predecessor'];
@@ -327,7 +336,7 @@ export class PluginInstallService {
       ...(!replacing && previous ? { takes_over_uninstalled: { data_kept: leftData, agreements_kept: leftAgreements } } : {}),
       already_installed: prior?.package_digest === digest,
       already_installed_here: here?.record.package_digest === digest, ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
-      ...(origins.length ? { origins } : {}), ...(local_access ? { local_access } : {}), ...(predecessor ? { predecessor } : {}),
+      ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}), ...(local_access ? { local_access } : {}), ...(predecessor ? { predecessor } : {}),
       publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
       preview: { plugin_id: manifest.plugin_uuid,
         permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest) } };

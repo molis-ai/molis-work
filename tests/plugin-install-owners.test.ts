@@ -24,7 +24,8 @@ test("RAC-380 nothing a plugin writes makes it owned", () => {
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ISOLATED_OWNERS });
   const claimed = definition(Object.assign(manifest(), { bundled: true }));
   assert.equal(runtime.owns(claimed), false);
-  assert.equal(runtime.install({ definition: claimed, deployment: "local", grants: [] }).install.state, "installed");
+  // A field outside the Manifest contract is refused by name (decision 92 ③), so the claim cannot even install.
+  assert.throws(() => runtime.install({ definition: claimed, deployment: "local", grants: [] }), { code: "plugin.manifest_invalid" });
   // A copy of an owned definition is not the object the Host registered.
   const owned = definition(manifest()), owners = ownersOf([owned]);
   assert.equal(new PluginRuntime(undefined, undefined, { owners }).owns(definition(manifest())), false);

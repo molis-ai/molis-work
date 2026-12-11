@@ -71,6 +71,7 @@ export interface PageInstallView {
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
    * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
+  auth_pins?: Array<{ title: string; method: string; addresses: string[]; added?: string[] }>;
   /** The Agent prompts the package brings, by title with the opening of each body, and in an upgrade each one's change: the same the
    * settings page's sheet lists under 带来的角色说明. Publisher text. */
   agent_prompts?: Array<{ prompt_id: string; title: string; excerpt: string; change?: "added" | "body_changed" | "removed" }>;
@@ -144,6 +145,7 @@ export async function pagePackageInstall(
       ...(shown.local_access ? { local_access: shown.local_access } : {}),
       ...(shown.predecessor ? { predecessor: shown.predecessor } : {}),
       // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
+      ...(shown.auth_pins?.length ? { auth_pins: shown.auth_pins } : {}),
       ...(shown.origins?.length ? { origins: shown.origins.map(({ title, origins, added }) => ({ title, origins, ...(added ? { added } : {}) })) } : {}),
       artifact_reads: shown.preview.artifact_reads,
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),

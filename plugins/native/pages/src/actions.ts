@@ -1,3 +1,4 @@
+import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pagesDisplayTitle } from "./presentation.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -75,9 +76,6 @@ const read = ["pages:read"], write = ["pages:write"];
 const MATERIALS_READ = "materials:read";
 type Fields = { title?: string; body?: PagesBody; folder_id?: string; starred?: boolean; goal_id?: string };
 type WrittenFields = Fields & { markdown?: string };
-/** What Pages can start documents from: text it reads, and the Word, CSV and ZIP (e.g. Notion export) files it parses. */
-export const PAGES_READABLE_EXTENSIONS = [".md", ".markdown", ".txt", ".html", ".htm", ".csv", ".docx", ".zip"];
-export const PAGES_READABLE_FILE = new RegExp(`(?:${PAGES_READABLE_EXTENSIONS.map(extension => extension.replace(".", "\\.")).join("|")})$`, "iu");
 const afterCommit = { invalidates: [] } as const;
 function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions: readonly string[], execution?: ActionDefinition["action"]["execution"], scheduling?: ActionDefinition["action"]["scheduling"]): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`pages.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
@@ -131,7 +129,7 @@ export const pagesActions = {
   artifactContinue: withAction(defineArtifactContinueAction("pages.artifacts.continue", "文档", [...read, ...write, MATERIALS_READ], { item_kind: PAGES_SUBJECT_KIND,
     // Its own documents, and the imported files it can read (artifact-positioning A3, A4b; PG-079).
     artifact_types: [{ artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION }, ...IMPORTED_DOCUMENT_READ_TYPES],
-    file: { extensions: PAGES_READABLE_EXTENSIONS, stored_text: true } }), { ...afterCommit, scheduling: "concurrent" }),
+    file: { extensions: documentExtensions, stored_text: true } }), { ...afterCommit, scheduling: "concurrent" }),
   /** 「被谁引用」 (artifact-positioning 五.1): documents whose text links to a version in the 成果库. */
   artifactReferrers: defineArtifactReferrersAction("pages.artifacts.referrers", "文档", read),
   /**
@@ -223,7 +221,7 @@ function diffFixedVersions(ports: PagesActionPorts, input: InferActionInput<type
  * the text read out of it, as Markdown.
  */
 function continuedFiles(file: ReturnType<typeof importedDocumentFile>): { name: string; data: string }[] {
-  if (!file || !(file.stored ? file.text?.trim() : PAGES_READABLE_FILE.test(file.filename))) throw pagesErrors.unsupported("Pages 读不了这一版：支持 Markdown、TXT、HTML、CSV、Word 与 ZIP");
+  if (!file || !(file.stored ? file.text?.trim() : materialFormatOf(file.filename)?.document)) throw pagesErrors.unsupported(`Pages 读不了这一版。可导入的文件类型为 ${documentExtensions.join("、")}`);
   return [file.stored ? { name: file.filename.replace(/\.[^.]*$/u, "") + ".md", data: Buffer.from(file.text!, "utf8").toString("base64") }
     : { name: file.filename, data: file.data_base64 ?? Buffer.from(file.text ?? "", "utf8").toString("base64") }];
 }

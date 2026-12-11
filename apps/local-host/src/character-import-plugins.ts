@@ -1,3 +1,4 @@
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -11,6 +12,12 @@ const component = (value: string) => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/.test(v
 /** Read installation metadata only; never scan orphaned cache versions for Skills. */
 export function installedPluginSkillRoots(source: PluginSources): string[] {
   const { runtime, root, text, entries, warn } = source, result = new Set<string>();
+  const layout = externalTool(runtime).character_import.plugin_index;
+  if (!layout) {
+    if (existsSync(join(root, "plugins"))) warn("暂不支持读取该 AI 工具的插件索引，仅导入独立技能文件。");
+    return [];
+  }
+  // R8 third-party fixed formats: each reader decodes its installation index within the verified cache.
   const json = (path: string): Record<string, unknown> | null => {
     if (!existsSync(path)) return null;
     try { const body = text(path); if (body === null) return null; const value: unknown = JSON.parse(body);
@@ -18,13 +25,13 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
       return value as Record<string, unknown>;
     } catch { warn(`${path}：插件索引无法解析，未导入其技能`); return null; }
   };
-  const add = (pluginRoot: string, manifestName: string) => {
+  const add = (pluginRoot: string) => {
     if (!isDir(pluginRoot)) { warn(`${pluginRoot}：安装索引引用的插件目录不存在`); return; }
     const cacheRoot = join(root, "plugins/cache");
     if (!isDir(cacheRoot) || !inside(realpathSync(cacheRoot), realpathSync(pluginRoot))) { warn(`${pluginRoot}：插件索引路径越出缓存，未导入`); return; }
-    const manifest = json(join(pluginRoot, manifestName));
+    const manifest = json(join(pluginRoot, layout.manifest));
     if (!manifest) { warn(`${pluginRoot}：没有有效插件 manifest，未猜测技能目录`); return; }
-    const values = manifest.skills === undefined ? ["./skills"] : [...(runtime === "claude-code" ? ["./skills"] : []), ...(Array.isArray(manifest.skills) ? manifest.skills : [manifest.skills])];
+    const values = manifest.skills === undefined ? ["./skills"] : [...(layout.include_default_skills ? ["./skills"] : []), ...(Array.isArray(manifest.skills) ? manifest.skills : [manifest.skills])];
     for (const value of values) {
       if (typeof value !== "string" || isAbsolute(value) || value.includes("\0") || value.includes("\\")) { warn(`${pluginRoot}：不支持的插件技能路径`); continue; }
       const path = resolve(pluginRoot, value);
@@ -32,7 +39,7 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
       if (isDir(path)) result.add(path);
     }
   };
-  if (runtime === "claude-code") {
+  if (layout.format === "installed-json") {
     const index = json(join(root, "plugins/installed_plugins.json")), settings = json(join(root, "settings.json"));
     const enabled = { ...(settings?.enabledPlugins as Record<string, unknown> | undefined),
       ...(source.projectRoot ? json(join(source.projectRoot, ".claude/settings.json"))?.enabledPlugins as Record<string, unknown> | undefined : {}),
@@ -48,7 +55,7 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
         if (install && typeof install.installPath === "string" && isAbsolute(install.installPath)) {
           const cache = join(root, "plugins/cache");
           if (!isDir(install.installPath) || !isDir(cache) || !inside(realpathSync(cache), realpathSync(install.installPath))) { warn(`${id}：插件索引路径越界或不存在`); continue; }
-          const manifest = json(join(install.installPath, ".claude-plugin/plugin.json"));
+          const manifest = json(join(install.installPath, layout.manifest));
           const split = id.lastIndexOf("@"), name = id.slice(0, split), market = id.slice(split + 1);
           const location = (marketplaces?.[market] as Record<string, unknown> | undefined)?.installLocation;
           let marketDefault: unknown;
@@ -58,11 +65,11 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
             if (Array.isArray(registry?.plugins)) marketDefault = registry.plugins.find(entry => entry && entry.name === name)?.defaultEnabled;
           }
           const defaultEnabled = typeof marketDefault === "boolean" ? marketDefault : manifest?.defaultEnabled !== false;
-          if (enabled[id] === true || (enabled[id] !== false && defaultEnabled)) add(install.installPath, ".claude-plugin/plugin.json");
+          if (enabled[id] === true || (enabled[id] !== false && defaultEnabled)) add(install.installPath);
         }
       }
     }
-  } else if (runtime === "codex") {
+  } else if (layout.format === "enabled-toml") {
     const enabled = new Map<string, boolean>(), config = text(join(root, "config.toml")) ?? "";
     for (const match of config.matchAll(/^\[plugins\."([^"\r\n]+)"\]\s*\r?\n([\s\S]*?)(?=^\[|$(?![\s\S]))/gm)) {
       const value = match[2]!.match(/^enabled\s*=\s*(true|false)\s*(?:#.*)?$/m)?.[1];
@@ -84,10 +91,10 @@ export function installedPluginSkillRoots(source: PluginSources): string[] {
       const split = id.lastIndexOf("@"), name = id.slice(0, split), market = id.slice(split + 1);
       if (split < 1 || !component(name) || !component(market)) { warn(`${id}：插件标识无法安全解析`); continue; }
       const parent = join(cache, market, name);
-      const versions = entries(parent).filter(version => component(version) && isDir(join(parent, version)) && existsSync(join(parent, version, ".codex-plugin/plugin.json")));
+      const versions = entries(parent).filter(version => component(version) && isDir(join(parent, version)) && existsSync(join(parent, version, layout.manifest)));
       if (versions.length !== 1) { warn(`${id}：安装索引未唯一确定缓存版本（${versions.length} 个），未自动选取技能`); continue; }
-      add(join(parent, versions[0]!), ".codex-plugin/plugin.json");
+      add(join(parent, versions[0]!));
     }
-  } else if (existsSync(join(root, "plugins"))) warn("暂不支持读取该 AI 工具的插件索引，仅导入独立技能文件。");
+  }
   return [...result];
 }

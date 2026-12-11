@@ -1,5 +1,5 @@
 import { bindActionHandler, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { externalTool, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { defineKitReportAction, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KIT_AGENT_MCP_PROVIDER_ID, KIT_MCP_ACCESS_PROVIDER_ID, KIT_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/kit";
@@ -112,8 +112,8 @@ export async function mcpAccessKitEntries(service: UnifiedPermissionService | un
   const grants = service ? await listClientGrants(service, caller) : [];
   const open = [...new Set(grants.filter(grant => grant.effect === "allow").map(grantClientId))];
   return { entries: open.map((clientId): KitReportedEntry => {
-    const runtime = clientId.startsWith("runtime:") ? clientId.slice("runtime:".length) as ExternalToolId : undefined;
-    const known = runtime ? externalTool(runtime) as ReturnType<typeof externalTool> | undefined : undefined;
+    const runtime = clientId.startsWith("runtime:") ? clientId.slice("runtime:".length) : undefined;
+    const known = runtime ? externalTool(runtime) : undefined;
     const title = (known?.display_name ?? (clientId === "agent:prologue" ? say.prologue : clientId));
     return { kind: "mcp", entry_id: `outbound/${clientId}`, name: `${say.server} → ${title}`, description: say.serverAbout, version: { label: PRODUCT_VERSION },
       declares: NONE, scope: "home", where: [title], availability: { available: true }, usage: { kind: "none" }, manage: { href: `/settings/runtimes?client=${encodeURIComponent(clientId)}`, label: say.access },

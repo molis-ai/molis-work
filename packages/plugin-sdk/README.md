@@ -14,7 +14,7 @@
   - `limits.public_feed_pull` 为公开订阅源拉取声明默认预算。可选字段为 `max_items`（最多保存的材料数）、`max_bytes`（最多保存的正文总字节数）和 `deadline_ms`（毫秒），均须为正的安全整数。单次请求可逐项覆盖，双方都省略时沿用服务默认行为。搜索层的上限和传输层的读取保护始终生效。
   - `databases.partition`：声明独立 WAL 分区库（落盘 `<partition>/libraries/<plugin_uuid>.db`），业务事务使用 `database.transaction(caller.beforeEffect, tx => ...)`（回调必须同步）。
   - `overview_projection`：声明首页总览行投影（`overviewRows(tx)`、`overviewEventWindowEnd`），零唤醒直读，不写 `databases.home` 或 `databases.project`。
-  - `file_handlers`：声明插件支持打开/处理的文件类型与对应动作入口（A3）。
+  - `file_handlers` 声明插件能处理的扩展名或 MIME 类型。材料读取器用 `extract_action` 引用本插件已声明的动作，可用 `skip_directories` 列出要跳过的目录名。持有 `materials:read` 的调用方通过 `context.services.materials.extractors({ path, mime_type })` 查询本分区的匹配项，省略参数可列出全部。调用返回的插件动作仍走已有动作权限。
   - `ui.icon`：声明打包内的自定义 SVG 图标，宿主按 `C-05` 消毒后注入工作台导航与卡片（A3）。
   - `toolbar_actions`：声明插件挂接到工作台顶栏的快捷动作入口（A3）。
   - `ui.locales`：仅包含 `default`、`available`（符合 `LOCALE_TAG`）与 `text_prefix`（不可为 `common` 或平台保留前缀）；语言文件为 `locales/<lang>.json`，由 `owner`（`plugin_uuid`）标识，工具 `localizeManifestActions` / `localizeManifestPermissions` 辅助补全键引用（见 [src/manifest-text.ts](src/manifest-text.ts) 与 [Feed 动作词表](../../plugins/native/feed/src/manifest-action-text.ts)）。

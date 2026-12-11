@@ -1,3 +1,5 @@
+import type { PluginManifest } from "../platform/plugin-manifest.js";
+import catalog from "./material-catalog.json" with { type: "json" };
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus } from "./conversation-attachments.js";
 
 export { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus };
@@ -79,39 +81,95 @@ export interface MaterialSourceContent {
   segments?: MaterialExtraction["segments"];
 }
 
-/**
- * The kinds of file the Host's material extractor reads, by lowercase suffix with its dot: the one list (hardcoding-remediation P7).
- * Every reader and picker asks here (`materialTypeOf`) rather than keeping its own, so a kind the extractor learns is taken
- * everywhere at once. `text` is words as written (plain text, Markdown); `data` is text kept as written (a table, JSON, a log);
- * `html` is a web page read for its visible text; `pdf` is read by its text layer, recognized on this Mac when it has none;
- * `image` is recognized for its words on this Mac. Audio, video and anything else are kept as originals with no text read out.
- */
-export function extractableMaterialTypes() {
-  return {
-    text: [".txt", ".md", ".markdown"],
-    data: [".csv", ".json", ".log"],
-    html: [".html", ".htm"],
-    pdf: [".pdf"],
-    image: [".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".tif", ".tiff", ".bmp", ".gif"],
-  } as const;
+export type MaterialType = "text" | "data" | "html" | "pdf" | "image";
+export interface MaterialFormat {
+  readonly extensions: readonly string[];
+  readonly extractor?: MaterialType;
+  readonly mime?: string;
+  readonly office?: string;
+  readonly document?: MaterialDocument["format"] | "word" | "archive";
+  readonly linked_media?: boolean;
+  readonly editable_source?: boolean;
+  readonly skip_onboarding?: boolean;
 }
-export type MaterialType = keyof ReturnType<typeof extractableMaterialTypes>;
 
-/** The kind of material a file is by its name's suffix (`extractableMaterialTypes`); null when the extractor does not read it. */
+// R8 catalog data: suffixes, MIME types and reader capabilities describe supported file formats.
+// Desktop embeds the same catalog to filter entries before reading bytes from a granted folder.
+export const materialFormats = catalog.formats as readonly MaterialFormat[];
+const byExtension = new Map(materialFormats.flatMap(format => format.extensions.map(ext => [ext, format] as const)));
+export function materialFormatOf(fileName: string): MaterialFormat | undefined {
+  const suffix = /(?<=[^/\\])\.[^./\\]+$/u.exec(fileName)?.[0]?.toLowerCase();
+  return suffix ? byExtension.get(suffix) : undefined;
+}
+
 export function materialTypeOf(fileName: string): MaterialType | null {
-  const suffix = /(?<=[^/\\])\.[^./\\]+$/u.exec(fileName)?.[0]?.toLowerCase() ?? "";
-  const types: Readonly<Record<MaterialType, readonly string[]>> = extractableMaterialTypes();
-  return (Object.keys(types) as MaterialType[]).find(type => types[type].includes(suffix)) ?? null;
+  return materialFormatOf(fileName)?.extractor ?? null;
 }
 
-/**
- * A folder that is never walked for material, wherever a folder is walked (onboarding, a knowledge import): any hidden folder, and
- * dependencies, build output and caches by these names, in any case. The one list (hardcoding-remediation P7). Self-contained for
- * the same reason as `contextFileSkip`: the onboarding page runs it as its source text.
- */
-export function isSkippedFolder(name: string): boolean {
-  const skipped = ["node_modules", "vendor", "dist", "build", "target", "out", "coverage", "__pycache__", "venv", "pods", "carthage"];
-  return name.startsWith(".") || skipped.includes(name.toLowerCase());
+export const documentExtensions = materialFormats.filter(format => format.document).flatMap(format => format.extensions);
+
+export type MaterialWalk = "material" | "workspace" | "mentions" | "linked";
+
+// R8 catalog data: preserve the directory exclusions and the recognized hidden files of each reader.
+export const materialFileRules = {
+  directories: catalog.directories,
+  hiddenFilesKept: catalog.hidden_files_kept,
+  unreadable: materialFormats.filter(format => format.skip_onboarding).flatMap(format => format.extensions),
+};
+
+/** A capability listing, with the provider identity needed to disambiguate equal action IDs. */
+export interface MaterialExtractorEntry {
+  readonly plugin_uuid: string | null;
+  readonly extractor: string;
+  readonly extensions: readonly string[];
+  readonly mime_types: readonly string[];
+  readonly skip_directories: readonly string[];
+  readonly skip_hidden_directories: boolean;
+}
+
+export interface MaterialExtractorQuery { path: string; mime_type?: string }
+
+const hostReaders = new Map<string, { extensions: string[]; mime_types: Set<string> }>();
+for (const format of materialFormats) {
+  const readers = [format.extractor, format.office && "office", format.document && "documents"];
+  for (const reader of readers) {
+    if (!reader) continue;
+    const entry = hostReaders.get(reader) ?? { extensions: [], mime_types: new Set<string>() };
+    entry.extensions.push(...format.extensions);
+    if (format.mime) entry.mime_types.add(format.mime);
+    hostReaders.set(reader, entry);
+  }
+}
+
+/** All readers in the caller's effective partition, optionally matched to one file. Overlapping declarations are kept. */
+export function materialExtractors(manifests: readonly Pick<PluginManifest, "plugin_uuid" | "file_handlers">[], file?: MaterialExtractorQuery): MaterialExtractorEntry[] {
+  const skip = materialFileRules.directories.filter(group => group.walks.includes("material")).flatMap(group => group.names);
+  const readers: MaterialExtractorEntry[] = Array.from(hostReaders, ([extractor, format]) => ({
+    plugin_uuid: null, extractor, extensions: [...format.extensions], mime_types: [...format.mime_types],
+    skip_directories: skip, skip_hidden_directories: true,
+  }));
+  for (const manifest of manifests) for (const handler of manifest.file_handlers ?? []) {
+    if (handler.extract_action) readers.push({
+      plugin_uuid: manifest.plugin_uuid, extractor: handler.extract_action, extensions: [...handler.extensions ?? []],
+      mime_types: [...handler.mime_types ?? []], skip_directories: [...handler.skip_directories ?? []], skip_hidden_directories: false,
+    });
+  }
+  if (!file) return readers;
+  const directories = file.path.split(/[\\/]/u), name = (directories.pop() ?? "").toLowerCase();
+  const mime = file.mime_type?.split(";", 1)[0]?.trim().toLowerCase();
+  return readers.filter(reader => {
+    if (directories.some(dir => reader.plugin_uuid === null ? isSkippedFolder(dir) : reader.skip_directories.includes(dir))) return false;
+    if (reader.extensions.some(ext => name.length > ext.length && name.endsWith(ext))) return true;
+    // Host parsers dispatch by filename. Plugin file_handlers may independently opt into MIME matching.
+    return reader.plugin_uuid !== null && !!mime
+      && reader.mime_types.some(pattern => pattern.endsWith("/*") ? mime.startsWith(pattern.slice(0, -1)) : mime === pattern);
+  });
+}
+
+export function isSkippedFolder(name: string, walk: MaterialWalk = "material"): boolean {
+  if (walk !== "mentions" && name.startsWith(".")) return true;
+  const key = walk === "material" ? name.toLowerCase() : name;
+  return materialFileRules.directories.some(group => group.walks.includes(walk) && group.names.includes(key));
 }
 
 /**
@@ -121,21 +179,19 @@ export function isSkippedFolder(name: string): boolean {
  * programs, fonts, the office formats without a reader). Everything else, a stranger suffix or none at all, is read for what it holds;
  * the reader says why a file it takes turns out not to be text (`decodeMaterialText`), so nothing readable disappears unseen.
  *
- * Self-contained on purpose, but for `isSkippedFolder`: the onboarding page runs this same function as its source text (beside
- * `isSkippedFolder`), and the Host checks the selection with it, so the page and the Host never keep two lists (as `platform/loopback` is the one test of a local address). The desktop
- * shell walks a granted folder natively with its own copy (`apps/desktop/adapters/tauri/src/context_directory_files.rs`), held to
- * the same cases by its test `file_rule_matches_the_hosts`.
+ * The onboarding page embeds this function, isSkippedFolder and materialFileRules. The Host checks the selection with
+ * the same rules. The desktop shell embeds the format catalog when walking a granted folder.
  */
 export function contextFileSkip(path: string): "ignored" | "secret" | "unreadable" | null {
   const parts = path.split("/"), name = (parts.at(-1) ?? "").toLowerCase(), envTpl = /^\.env\.(example|sample|template)$/u.test(name);
-  if (parts.slice(0, -1).some(isSkippedFolder)) return "ignored";
-  const hiddenKept = [".gitignore", ".gitattributes", ".editorconfig", ".dockerignore", ".prettierrc", ".eslintrc", ".nvmrc", ".node-version", ".tool-versions"];
+  if (parts.slice(0, -1).some(part => isSkippedFolder(part))) return "ignored";
+  const hiddenKept = materialFileRules.hiddenFilesKept;
+  // R8 C-02/C-03: veto credential and private-key names before any file bytes enter onboarding.
   if ((!envTpl && /^\.env(\..+)?$/u.test(name)) || /\.(pem|key|p12|pfx|keystore|jks|tfvars)$/u.test(name) || /\.tfstate(\..+)?$/u.test(name)
     || /^(id_(rsa|ed25519|ecdsa|dsa)(\.pub)?|(credentials|service[-_]account|client_secret).*\.json|auth\.json|\.(npmrc|netrc|pypirc|pgpass)|secrets?\..+)$/u.test(name)) return "secret";
   if (!envTpl && name.startsWith(".") && !hiddenKept.some(kept => name === kept || name.startsWith(kept + "."))) return "ignored";
   const ext = /\.([a-z0-9]+)$/u.exec(name)?.[1] ?? "";
-  const bin = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "ico", "icns", "psd", "sketch", "fig", "mp3", "wav", "m4a", "aac", "aiff", "aif", "flac", "ogg", "mp4", "mov", "m4v", "webm", "avi", "mkv", "zip", "gz", "tgz", "bz2", "xz", "7z", "rar", "tar", "dmg", "pkg", "iso", "jar", "war", "exe", "dll", "so", "dylib", "a", "o", "obj", "class", "pyc", "wasm", "bin", "dat", "db", "sqlite", "sqlite3", "woff", "woff2", "ttf", "otf", "eot", "doc", "xls", "ppt", "numbers", "pages"];
-  return bin.includes(ext) ? "unreadable" : null;
+  return materialFileRules.unreadable.includes("." + ext) ? "unreadable" : null;
 }
 
 /**

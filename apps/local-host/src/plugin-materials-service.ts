@@ -1,3 +1,5 @@
+import { materialExtractors } from "@molis-ai/molis-work-contracts/services/materials";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import type { PluginDefinition, PluginStartContext, PluginMaterialsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginMaterialsClient } from "@molis-ai/molis-work-plugin-runtime";
 import { extractHomeMaterial } from "./material-home.js";
@@ -21,6 +23,7 @@ export function pluginMaterialsFor(home: PluginPlatformHome | null | undefined, 
   assertActive: () => void, project_id: string | null): PluginMaterialsClient | undefined {
   if (!home) return undefined;
   return createPluginMaterialsClient(definition.manifest, {
+    extractors: file => materialExtractors(effectivePluginManifests(project_id, home.directory), file),
     extract: (source, options) => extractHomeMaterial(source, options),
     readDocuments: (files, options) => readMaterialUploads(files, { signal: options.signal, timeoutMs: options.timeoutMs }),
     // The same passive check the Host's own screens use; it starts no helper.

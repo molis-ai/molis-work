@@ -1,4 +1,4 @@
-import type { ConversationAttachment, ConversationAttachmentContent, ConversationAttachmentRequest, ConversationAttachmentUploadRequest, MaterialDocumentBatch, MaterialDocumentOptions, MaterialExtraction, MaterialExtractionOptions, MaterialSource, MaterialSourceContent, MaterialUpload } from "../services/materials.js";
+import type { ConversationAttachment, ConversationAttachmentContent, ConversationAttachmentRequest, ConversationAttachmentUploadRequest, MaterialExtractorEntry, MaterialExtractorQuery, MaterialDocumentBatch, MaterialDocumentOptions, MaterialExtraction, MaterialExtractionOptions, MaterialSource, MaterialSourceContent, MaterialUpload } from "../services/materials.js";
 import type { MaterialRef } from "./project-materials.js";
 
 export type { MaterialSourceContent } from "../services/materials.js";
@@ -48,6 +48,8 @@ export interface PluginOriginalRangeContent {
  * The plugin must still call beforeEffect before saving a result against the version it read.
  */
 export interface PluginMaterialsClient {
+  /** Passive P7 discovery in this activation's partition, under the same grant as the other reader queries. */
+  extractors?(file?: MaterialExtractorQuery): readonly MaterialExtractorEntry[];
   /** Present for materials:read. Reads already-authorized bytes, never an arbitrary filesystem path. */
   extract?(source: MaterialSource, request?: PluginMaterialRequest): Promise<MaterialExtraction>;
   /**

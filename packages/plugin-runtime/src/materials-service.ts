@@ -1,6 +1,6 @@
 import { ActionError, defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialSourceContent, PluginLocalPageRequest, PluginManifest, PluginMaterialDocumentsRequest, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialsClient, PluginOriginalContent, PluginOriginalRangeContent, PluginOriginalRangeRequest, PluginOriginalRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ConversationAttachment, ConversationAttachmentContent, ConversationAttachmentRequest, ConversationAttachmentUploadRequest, MaterialDocumentBatch, MaterialExtraction, MaterialSource, MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
+import type { ConversationAttachment, ConversationAttachmentContent, ConversationAttachmentRequest, ConversationAttachmentUploadRequest, MaterialExtractorEntry, MaterialExtractorQuery, MaterialDocumentBatch, MaterialExtraction, MaterialSource, MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { currentPluginAction, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
 
@@ -32,6 +32,7 @@ export interface PluginOriginalFileKey {
  * A member the Host does not provide is a method the client does not have, whatever the Manifest declares.
  */
 export interface PluginMaterialsPort {
+  extractors?(file?: MaterialExtractorQuery): readonly MaterialExtractorEntry[];
   extract(source: MaterialSource, options: PluginMaterialsDispatch): Promise<MaterialExtraction>;
   readSource(url: string, options: PluginMaterialsDispatch, caller: ActionExecutionContext): Promise<MaterialSourceContent>;
   readDocuments(files: readonly MaterialUpload[], options: PluginMaterialsDispatch): Promise<MaterialDocumentBatch>;
@@ -110,6 +111,10 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
     readDocuments: (files: readonly MaterialUpload[], request: PluginMaterialDocumentsRequest = {}) =>
       run("materials:read", request, options => port.readDocuments(files, options)),
     // A fact about the machine, not about a material: no action, nothing read, nothing written. The permission service is still asked.
+    ...(port.extractors ? { extractors: (file?: MaterialExtractorQuery) => {
+      gate.assertActive(); gate.requireGrant("materials:read");
+      return port.extractors!(file);
+    } } : {}),
     ...(port.imageTextAvailable ? { imageTextAvailable: () => {
       gate.assertActive(); gate.requireGrant("materials:read");
       return port.imageTextAvailable!();

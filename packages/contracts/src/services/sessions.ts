@@ -138,6 +138,7 @@ export type ExternalSessionSource = ExternalSessionSourceSummary & {
   /** Always set on a local source; null only on a cloud source with no connection chosen. */
   location_key: string | null;
   skipped_count: number;
+  login_command?: string;
   progress: { read: number; total: number | null } | null;
 };
 
@@ -481,7 +482,7 @@ const personRow = { ...row, required: [...row.required, "identity", "attribution
 
 /** One object, so a caller given the summary and the person given all of it read one shape, as `row` does; the branches only pair a state with its reasons. */
 const source = { type: "object", properties: { entry_id: entryId, display_name: text, state: { enum: EXTERNAL_SESSION_SOURCE_STATES }, reason: { type: ["string", "null"] },
-  session_count: count, completed_at: nullableText, next_step: { enum: [...EXTERNAL_SESSION_NEXT_STEPS, null] }, location_key: nullableLocationKey, skipped_count: count,
+  session_count: count, completed_at: nullableText, next_step: { enum: [...EXTERNAL_SESSION_NEXT_STEPS, null] }, location_key: nullableLocationKey, skipped_count: count, login_command: { type: "string" },
   progress: { anyOf: [{ type: "null" }, { type: "object", properties: { read: count, total: { type: ["integer", "null"], minimum: 0 } }, required: ["read", "total"] }] } },
   required: ["entry_id", "display_name", "state", "reason", "session_count", "completed_at", "next_step"],
   anyOf: EXTERNAL_SESSION_SOURCE_STATES.map(state => {

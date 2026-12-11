@@ -176,6 +176,10 @@ export interface PluginFileHandlerDeclaration {
   readonly preview_view?: string;
   /** Action `capability_id` declared in `actions[]` that imports matching files. */
   readonly import_action?: string;
+  /** Registered material reader. Discovery carries no authority to pass file bytes to its action. */
+  readonly extract_action?: string;
+  /** Directory basenames this extractor skips when matching a relative path. */
+  readonly skip_directories?: readonly string[];
   /** Action `capability_id` declared in `actions[]` that exports matching files. */
   readonly export_action?: string;
 }

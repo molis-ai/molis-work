@@ -1,4 +1,5 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import type {SyncAuthority} from './index.js';
 import {isTransportBackoff,type syncTransportBackoff} from './transport-backoff.js';
 import {syncQuotaError,syncResponseCode,syncResponseDetails} from './quota.js';
@@ -68,7 +69,7 @@ export function syncTransport(ports:{
       const finishWrite=method==='GET'?undefined:ports.onWrite();
       try{
         return await untilAborted(ports.fetch()(new URL(route,ports.endpoint()),{
-          method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':type}),...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
+          method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,...(authority.team?{[TEAM_ID_HEADER]:authority.team.id}:{}),...(body===undefined?{}:{'Content-Type':type}),...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
           ...(body===undefined?{}:{body}),
         }),signal);
       }catch{
@@ -93,15 +94,17 @@ export function syncTransport(ports:{
       await untilAborted(ports.backoff.check(response,()=>{
         signal.throwIfAborted();
         check();
+      }, code => {
+        if(response.status===503 && code==='TEAM_SEAT_UNCONFIRMED')authority.team?.readOnly?.();
       }),signal);
     }catch(error){
       if(isTransportBackoff(error))ports.onBackoff?.();
       throw error;
     }
-    return {response,signal};
+    return {response,signal,team:authority.team};
   };
   const requestJson=async<T>(route:string,body:string|undefined,method:string,check:()=>void,after?:number,isolateRejection=false,signalOverride?:AbortSignal):Promise<T>=>{
-    const {response,signal}=await send(route,body,method,'application/json',check,after,signalOverride);
+    const {response,signal,team}=await send(route,body,method,'application/json',check,after,signalOverride);
     const text=await untilAborted(response.text(),signal);
     check();
     if(text.length>4*1024*1024)throw new ActionError('sync.response_too_large', 'SYNC_RESPONSE_TOO_LARGE', {kind: 'internal'});
@@ -113,6 +116,14 @@ export function syncTransport(ports:{
     }catch{throw syncError('invalid','sync.response_invalid');}
     if(!response.ok){
       const details = syncResponseDetails(result.error, response.status);
+      if(team && response.status===403 && (result.error==='TEAM_SEAT_REVOKED'||result.error==='TEAM_MEMBERSHIP_REVOKED')){
+        await team.revoke(result.error);
+        throw syncError('scope','sync.unavailable',details);
+      }
+      if(team && response.status===409 && result.error==='TEAM_SYNC_READ_ONLY'){
+        team.readOnly?.();
+        throw syncError('scope','sync.maintenance',details);
+      }
       if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(syncResponseCode(result.error));
       if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','sync.item_purged',details);
       if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseCode(result.error),details);

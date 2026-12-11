@@ -6,7 +6,7 @@ The Wrangler configurations watch the App and `server/src` during local developm
 
 The Workflows collection carries definitions and run history. Imported runs remain observation-only and cannot dispatch work on the receiving device. Jelly transfers the personal calendar, notes and their links; device-specific import receipts, undo history and previews stay local.
 
-Rust/WASM + D1 transport for space-scoped incremental replication. Auth validates the Bearer token; the server derives the space from issuer, application and user. The request cannot choose another owner. No real cloud resources are created by these instructions.
+Rust/WASM + D1 transport for space-scoped incremental replication. The server derives a personal space from the Auth issuer, application and user. Team catalog and guidance use the same storage and two-field collection identities after live Auth membership, role and Billing seat checks.
 
 The approved scope and delivery plan are in [Personal cloud sync](../../specs/personal-cloud-sync/spec.md). Device opt-in, trusted HTTPS, shared D1/R2 quota, resumable private content, per-item isolation and record-tombstone retention are implemented for local verification. Runtime lifecycle discovery and Shelf files have actual owner/Host round-trip evidence. Complete project lifecycle/copy/recovery and production acceptance remain outstanding. The personal/main integration removes the retired Work/Sessions owner and migrates current consumers through public Runtime services; its verification results are recorded separately from earlier runs.
 
@@ -25,7 +25,7 @@ With no explicit endpoint or local flag the client stays disconnected. A new dev
 
 ## Test deployment
 
-`wrangler.test.jsonc` deploys `molis-work-test` at `https://work.test.molis.ai` with its own D1 and private R2. The application ID matches the existing registration in `https://auth.test.molis.ai`. The Worker validates Work access tokens through Auth and requires no Worker secret for this flow.
+`wrangler.test.jsonc` targets `molis-work-test` at `https://work.test.molis.ai` with its own D1 and private R2. The application ID matches the existing registration in `https://auth.test.molis.ai`. Team sync additionally uses the environment's `AuthInternal` and `BillingInternal` service bindings, `BILLING_ORIGIN` and the managed `AUTH_INTERNAL_SECRET` shared with Auth's internal endpoint. Personal sync uses Auth access-token validation.
 
 Verify the test D1 has the current v1 baseline (`0001_sync.sql`) before deployment. From `examples/personal-sync-tools`, use the locked tooling with `npx wrangler deploy --cwd ../../apps/sync-worker --config wrangler.test.jsonc`. The deployment does not apply migrations. Cron starts disabled. Use the test account in a test Work Home to run a sync round after deployment.
 

@@ -1,0 +1,195 @@
+use crate::error::{ApiResult, Failure, require};
+use serde_json::Value;
+use worker::*;
+
+pub(super) const SEAT_UNCONFIRMED: Failure = Failure(503, "TEAM_SEAT_UNCONFIRMED");
+const UNAVAILABLE: Failure = Failure(503, "SYNC_BILLING_UNAVAILABLE");
+
+enum Operation {
+    Entitlement,
+    Balance,
+}
+
+async fn request(
+    env: &Env,
+    bearer: &str,
+    owner_id: &str,
+    operation: Operation,
+) -> ApiResult<Value> {
+    let origin = env
+        .var("BILLING_ORIGIN")
+        .map_err(|_| UNAVAILABLE)?
+        .to_string();
+    let mut url = Url::parse(&origin).map_err(|_| UNAVAILABLE)?;
+    require(
+        url.origin().ascii_serialization() == origin
+            && (url.scheme() == "https"
+                || (env.var("DEPLOYMENT_MODE")?.to_string() == "local"
+                    && url.scheme() == "http"
+                    && url.host_str() == Some("127.0.0.1"))),
+        503,
+        "INVALID_BILLING_CONFIG",
+    )?;
+    let path = match operation {
+        Operation::Entitlement => "/api/v1/entitlements/check",
+        Operation::Balance => "/api/v1/credits/balance",
+    };
+    url.set_path(path);
+    url.query_pairs_mut()
+        .append_pair("product", "WORK")
+        .append_pair("ownerKind", "TENANT")
+        .append_pair("ownerId", owner_id);
+    let headers = Headers::new();
+    headers.set("Authorization", bearer)?;
+    let mut init = RequestInit::new();
+    if matches!(operation, Operation::Entitlement) {
+        headers.set("Content-Type", "application/json")?;
+        init.with_method(Method::Post).with_body(Some("{}".into()));
+    }
+    let request = Request::new_with_init(
+        url.as_str(),
+        init.with_headers(headers)
+            .with_redirect(RequestRedirect::Manual),
+    )?;
+    let mut response = match env.service("BillingInternal") {
+        Ok(binding) => binding.fetch_request(request).await,
+        Err(_) if env.var("DEPLOYMENT_MODE")?.to_string() == "local" => {
+            Fetch::Request(request).send().await
+        }
+        Err(_) => return Err(UNAVAILABLE),
+    }
+    .map_err(|_| UNAVAILABLE)?;
+    match response.status_code() {
+        200 => Ok(response.json::<Value>().await.map_err(|_| UNAVAILABLE)?["data"].clone()),
+        401 if matches!(operation, Operation::Entitlement) => Err(Failure(401, "UNAUTHORIZED")),
+        403 if matches!(operation, Operation::Entitlement) => Err(Failure(403, "FORBIDDEN")),
+        429 => Err(Failure(429, "SYNC_BILLING_UNAVAILABLE")),
+        _ => Err(UNAVAILABLE),
+    }
+}
+
+pub(super) struct TenantEntitlement {
+    pub active: bool,
+    pub sync_enabled: bool,
+    pub limit: i64,
+    pub plan: Option<String>,
+}
+
+fn validate_owner(data: &Value, tenant: &str) -> ApiResult<()> {
+    if data.get("ownerId").is_some_and(|id| id != tenant)
+        || data.get("ownerKind").is_some_and(|kind| kind != "TENANT")
+        || data.get("product").is_some_and(|product| product != "WORK")
+    {
+        return Err(UNAVAILABLE);
+    }
+    Ok(())
+}
+
+impl TenantEntitlement {
+    fn parse(data: &Value, tenant: &str) -> ApiResult<Self> {
+        validate_owner(data, tenant)?;
+        let active = data["active"].as_bool().ok_or(UNAVAILABLE)?;
+        let assigned = data["seatAssigned"].as_bool().ok_or(UNAVAILABLE)?;
+        let actual_seat = data.get("mySeatAssigned");
+        let plan = data["planId"].as_str().map(str::to_owned);
+        if !active {
+            if assigned || data.get("entitlements") != Some(&Value::Null) {
+                return Err(UNAVAILABLE);
+            }
+            // seatAssigned describes the service period; only mySeatAssigned attests to a retained seat.
+            let retained = actual_seat
+                .and_then(Value::as_bool)
+                .ok_or(SEAT_UNCONFIRMED)?;
+            require(retained, 403, "TEAM_SEAT_REVOKED")?;
+            return Ok(Self {
+                active,
+                sync_enabled: false,
+                limit: 0,
+                plan,
+            });
+        }
+        // Old active responses use seatAssigned alone. Conflicting evidence cannot authorize eviction.
+        if actual_seat.is_some_and(|value| value.as_bool() != Some(assigned)) {
+            return Err(UNAVAILABLE);
+        }
+        if !assigned {
+            if data.get("entitlements") != Some(&Value::Null) {
+                return Err(UNAVAILABLE);
+            }
+            return Err(Failure(403, "TEAM_SEAT_REVOKED"));
+        }
+        let sync_enabled = match data["entitlements"]["syncEnabled"].as_bool() {
+            Some(value) => value,
+            None => return Err(UNAVAILABLE),
+        };
+        let limit = match data["entitlements"].get("storageLimitBytes") {
+            None if !sync_enabled => 0,
+            Some(value) => value
+                .as_i64()
+                .filter(|n| (0..=9_007_199_254_740_991).contains(n))
+                .ok_or(UNAVAILABLE)?,
+            None => return Err(UNAVAILABLE),
+        };
+        Ok(Self {
+            active,
+            sync_enabled,
+            limit,
+            plan,
+        })
+    }
+
+    pub fn read_only(&self) -> bool {
+        !self.active || !self.sync_enabled
+    }
+}
+
+pub(super) async fn tenant(env: &Env, bearer: &str, tenant: &str) -> ApiResult<TenantEntitlement> {
+    let data = request(env, bearer, tenant, Operation::Entitlement).await?;
+    TenantEntitlement::parse(&data, tenant)
+}
+
+pub(super) async fn credits(env: &Env, bearer: &str, tenant: &str) -> ApiResult<i64> {
+    let data = request(env, bearer, tenant, Operation::Balance).await?;
+    validate_owner(&data, tenant)?;
+    data["available"]
+        .as_i64()
+        .filter(|n| (0..=9_007_199_254_740_991).contains(n))
+        .ok_or(UNAVAILABLE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn tenant_downgrade_seat_and_binding_are_distinct() {
+        let mut data = json!({"active":true,"seatAssigned":true,"entitlements":{"syncEnabled":true,"storageLimitBytes":5}});
+        let parse = |v: &Value| TenantEntitlement::parse(v, "t");
+        assert!(!parse(&data).unwrap().read_only());
+        data["entitlements"]["syncEnabled"] = json!(false);
+        assert!(parse(&data).unwrap().read_only());
+        data["seatAssigned"] = json!(false);
+        data["entitlements"] = Value::Null;
+        assert!(matches!(
+            parse(&data),
+            Err(Failure(403, "TEAM_SEAT_REVOKED"))
+        ));
+        data["active"] = json!(false);
+        assert!(matches!(parse(&data), Err(SEAT_UNCONFIRMED)));
+        data["mySeatAssigned"] = json!("true");
+        assert!(matches!(parse(&data), Err(SEAT_UNCONFIRMED)));
+        data["mySeatAssigned"] = json!(false);
+        assert!(matches!(
+            parse(&data),
+            Err(Failure(403, "TEAM_SEAT_REVOKED"))
+        ));
+        data["mySeatAssigned"] = json!(true);
+        data["planId"] = json!("team-standard");
+        let expired = parse(&data).unwrap();
+        assert_eq!(expired.plan.as_deref(), Some("team-standard"));
+        assert!(!expired.active && expired.read_only());
+        data["ownerKind"] = json!("USER");
+        assert!(matches!(parse(&data), Err(UNAVAILABLE)));
+        assert!(matches!(parse(&json!({"active":false})), Err(UNAVAILABLE)));
+    }
+}

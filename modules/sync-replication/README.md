@@ -2,6 +2,7 @@
 
 空间级策略、增量传输、重试和状态。插件通过公共条目适配器提供格式与落库；不认识 Pages 的表结构。
 
+Personal and team registrations name every collection by the same `[plugin_uuid, collection_id]` pair. A trusted team authority adds its tenant selector to the existing transport and handles confirmed revocation. A team round must carry the server's read-only bit. Read-only rounds pull selected collections and keep uploads queued.
 
 ## 副本段、聚合与复制（110-2 从 storage 与 plugin-runtime 移入）
 

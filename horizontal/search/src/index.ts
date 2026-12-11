@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID, type PartitionLabel } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readSubjectContext, pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -63,7 +64,7 @@ export interface SearchServiceOptions {
    * person finds it from any project. Only a caller acting as that person (audience `user`) reaches it from elsewhere;
    * agents, workflows and MCP clients of another project do not.
    */
-  personalSpace?: string;
+  personalSpace?: typeof PERSONAL_SPACE_PROJECT_ID;
   /**
    * This Home's projects by name, for the local person's `everywhere` scope (BLIND-21). `open`: its partition is open for ordinary work
    * now (not asleep, not woken only for one due entry). Only open ones are searched, each read with the person's own access to it; a
@@ -72,6 +73,8 @@ export interface SearchServiceOptions {
   projects?(): Promise<readonly { project_id: string; title: string; open: boolean }[]>;
   onError?(error: unknown, where: string): void;
 }
+
+type ProjectCatalog = Awaited<ReturnType<NonNullable<SearchServiceOptions["projects"]>>>;
 
 interface SourceView {
   key: string;
@@ -155,12 +158,15 @@ function defaultOpen(source: SourceView, kind: string, id: string) {
   return surface ? { surface, id } : null;
 }
 
-function searchHits(matches: readonly SearchIndexMatch[], sources: readonly SourceView[]): SearchHit[] {
+function searchHits(matches: readonly SearchIndexMatch[], sources: readonly SourceView[], titles: ReadonlyMap<string, string>): SearchHit[] {
   const byKey = new Map(sources.map(source => [source.key, source]));
   return matches.flatMap(match => {
     const source = byKey.get(match.source_key);
     if (!source) return [];
-    return [{ hit_id: encodeSearchHitId({ project_id: source.project_id, provider_id: source.reference.provider_id, capability_id: source.reference.capability_id,
+    const id = source.project_id;
+    const partition_label: PartitionLabel | null = id === null ? null : id === PERSONAL_SPACE_PROJECT_ID
+      ? { kind: "personal", partition_id: id } : { kind: "project", partition_id: id, title: titles.get(id) ?? id };
+    return [{ partition_label, hit_id: encodeSearchHitId({ project_id: source.project_id, provider_id: source.reference.provider_id, capability_id: source.reference.capability_id,
       kind: match.kind, id: match.object_id }), subject: { kind: match.kind, id: match.object_id }, project_id: source.project_id,
       plugin_id: source.view.provider.plugin_id ?? source.reference.provider_id, plugin_title: source.view.provider.title, source: source.reference,
       title: match.title, snippet: match.snippet, highlights: match.highlights, revision: match.revision, updated_at: match.updated_at,
@@ -272,7 +278,8 @@ export class SearchService {
     await this.removeSources(disabledSearchSources(this.options.index, before.all), observedAt);
     await this.catchUp(before.visible, scoped, access.caller, false, before.reached.map(other => other.project_id));
     await authority.validate();
-    const { views, all, visible: current } = await this.callerSources(access, scoped, input);
+    const catalog = await this.options.projects?.() ?? [];
+    const { views, all, visible: current } = await this.callerSources(access, scoped, input, catalog);
     // No await between this original-authority fence and disclosing indexed content/locators (ACA005).
     authority.assertCurrent();
     const projects = before.projects ? { projects: before.projects } : {};
@@ -281,7 +288,7 @@ export class SearchService {
     const allowed = visible.map(source => ({ source_key: source.key,
       readable_kinds: [...source.kinds.keys()].filter(kind => authority.canRead(source, kind, views)) }));
     const found = this.options.index.search({ query, reader: pageCaller(access.caller), selection: [scoped, [...(input.plugins ?? [])].sort()], sources: allowed, ...(input.kinds?.length ? { kinds: input.kinds } : {}), cursor: input.cursor, limit });
-    const hits = searchHits(found.matches, visible);
+    const hits = searchHits(found.matches, visible, new Map(catalog.map(project => [project.project_id, project.title])));
     const sources = searchStatuses(this.options, all);
     const pending = sources.some(source => source.state === "indexing");
     const degraded = sources.some(source => ["failed", "stale", "unavailable", "indexing"].includes(source.state));
@@ -346,20 +353,20 @@ export class SearchService {
    * with `everywhere` each other open project (a closed one is listed as not searched, never opened for this). `projects` names every
    * other project for `everywhere`, and is absent otherwise.
    */
-  private async reachedFrom(access: SearchAccess, scoped: Scoped): Promise<{ reached: Reached[]; projects?: SearchProjectReach[] }> {
+  private async reachedFrom(access: SearchAccess, scoped: Scoped, catalog?: ProjectCatalog): Promise<{ reached: Reached[]; projects?: SearchProjectReach[] }> {
     const space = this.options.personalSpace, caller = access.caller;
     const personal = space && scoped.personal && caller.project_id !== space && caller.audience === "user" ? await this.reach(space) : null;
     const reached = personal ? [personal] : [];
     if (!scoped.elsewhere) return { reached };
-    const others = (await this.options.projects?.() ?? []).filter(project => project.project_id !== caller.project_id && project.project_id !== space);
+    const others = (catalog ?? await this.options.projects?.() ?? []).filter(project => project.project_id !== caller.project_id && project.project_id !== space);
     const found = await Promise.all(others.map(project => project.open ? this.reach(project.project_id) : null));
     for (const other of found) if (other) reached.push(other);
     return { reached, projects: others.map((project, at) => ({ project_id: project.project_id, title: project.title, searched: Boolean(found[at]) })) };
   }
 
   /** The caller's sources in scope, from its catalog as it is now (with the partitions it reaches, for the local person), narrowed by a query's filters. */
-  private async callerSources(access: SearchAccess, scoped: Scoped, input?: SearchQueryRequest) {
-    const views = await access.client.discover(access.caller), { reached, projects } = await this.reachedFrom(access, scoped);
+  private async callerSources(access: SearchAccess, scoped: Scoped, input?: SearchQueryRequest, catalog?: ProjectCatalog) {
+    const views = await access.client.discover(access.caller), { reached, projects } = await this.reachedFrom(access, scoped, catalog);
     const all = [...entrySources(views, access.caller), ...reached.flatMap(other => other.sources)].filter(source => inSearchScope(source, scoped, this.options.personalSpace)
       && (!input?.plugins?.length || input.plugins.includes(source.view.provider.plugin_id ?? source.reference.provider_id))
       && (!input?.kinds?.length || [...source.kinds.keys()].some(kind => input.kinds!.includes(kind))));

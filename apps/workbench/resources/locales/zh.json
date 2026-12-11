@@ -3202,6 +3202,7 @@
     "workbench.global-search.item-was-deleted-archived-has-been-removed-results": "这条内容已被删除或归档，已从结果中移除",
     "workbench.global-search.no-content-matches": "内容里没有找到",
     "workbench.global-search.no-matching-items": "没有匹配的内容",
+    "workbench.global-search.source-and-place": "{source} · {place}",
     "workbench.global-search.personal-space": "个人空间",
     "workbench.global-search.plugin": "插件",
     "workbench.global-search.plugin-market": "插件市场",

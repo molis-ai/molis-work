@@ -1,8 +1,7 @@
-import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { ProjectsSqliteDatabase } from "./sqlite.js";
 
 /** A draft refers to a project event and disappears when its outgoing change is acknowledged. */
-export function createTeamProjectTitleDraftSchema(db: SqliteDatabase): void {
+export function createTeamProjectTitleDraftSchema(db: Pick<ProjectsSqliteDatabase, "exec">): void {
   db.exec(`CREATE TABLE IF NOT EXISTS team_project_title_drafts (
     change_seq INTEGER PRIMARY KEY REFERENCES project_catalog_replica_changes(seq) ON DELETE CASCADE,
     event_id TEXT NOT NULL UNIQUE REFERENCES project_events(event_id) ON DELETE CASCADE

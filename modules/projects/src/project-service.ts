@@ -1,7 +1,6 @@
 import { projectCatalogErrors as catalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { readDatabaseSpace } from "@molis-ai/molis-work-storage";
 
 import { insertProjectOutput } from "./project-output.js";
 import type {
@@ -37,6 +36,7 @@ export class ProjectService {
     private readonly id: (prefix: string) => string,
     /** Which Plugins exist is a Host fact. Projects only validates against it. */
     private readonly plugins: ProjectPluginRegistry,
+    private readonly trackTeamDrafts: boolean,
   ) {}
 
   list(): ProjectRecord[] {
@@ -205,8 +205,7 @@ export class ProjectService {
   }
 
   private recoverableTitle(record: ProjectRecord, actor: string, author: PermissionCaller): boolean {
-    return actor === LOCAL_PERSON_ACTOR_ID && isDirectHuman(author) &&
-      record.data_class === "user" && readDatabaseSpace(this.repository.db)?.kind === "team";
+    return this.trackTeamDrafts && actor === LOCAL_PERSON_ACTOR_ID && isDirectHuman(author) && record.data_class === "user";
   }
 
   touch(projectId: string, eventType: string, actorId: string, payload: Record<string, unknown>): ProjectRecord {

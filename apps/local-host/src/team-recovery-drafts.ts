@@ -1,16 +1,16 @@
 import { insertedText } from "./team-draft-text.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionRootsOnDisk, pendingTeamGuidanceRevisions, pendingTeamProjectTitleRevisions, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
-import { homeSqlitePath, PROJECT_DATABASE_FILENAME, readDatabaseSpace, readSqliteStore, readStorageSpace } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, PROJECT_DATABASE_FILENAME, readDatabaseSpace, readSqliteStore, readStorageSpace, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME } from "./assistant/assistant-store.js";
 import { recoverPageDrafts } from "./team-page-drafts.js";
 
 export interface TeamDraft { owner: string; projectId: string | null; key: string; revision: number; text: string }
+type Reader = PartitionLibrary["reader"];
 
-function catalogDrafts(db: DatabaseSync): TeamDraft[] {
+function catalogDrafts(db: Reader): TeamDraft[] {
   return pendingTeamProjectTitleRevisions(db).flatMap(row => {
     if (typeof row.previous !== "string" || typeof row.title !== "string" || typeof row.revision !== "number") throw new Error("TEAM_DRAFT_UNREADABLE");
     const text = insertedText(row.title, row.previous);
@@ -18,7 +18,7 @@ function catalogDrafts(db: DatabaseSync): TeamDraft[] {
   });
 }
 
-function guidanceDrafts(db: DatabaseSync): TeamDraft[] {
+function guidanceDrafts(db: Reader): TeamDraft[] {
   const rows = pendingTeamGuidanceRevisions(db);
   const result: TeamDraft[] = [];
   for (const row of rows) {
@@ -32,7 +32,7 @@ function guidanceDrafts(db: DatabaseSync): TeamDraft[] {
 }
 
 /** The device's composer starts empty. Sending clears its matching draft; questions retain the unanswered fields. */
-function assistantDrafts(db: DatabaseSync): TeamDraft[] {
+function assistantDrafts(db: Reader): TeamDraft[] {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_works'").get()) return [];
   const rows = db.prepare(`SELECT work_id, json_extract(body,'$.project_ref.project_id') AS project_id,
     json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_revision') AS revision,
@@ -54,7 +54,7 @@ export function* pendingTeamDrafts(teamHome: string, spaceId: string): Generator
   const team = readStorageSpace(teamHome);
   if (team?.kind !== "team" || team.spaceId !== spaceId) throw new Error("SPACE_OWNERSHIP_MISMATCH");
 
-  function read(file: string, extract: (db: DatabaseSync) => TeamDraft[]) {
+  function read(file: string, extract: (db: Reader) => TeamDraft[]) {
     const stat = lstatSync(file, {throwIfNoEntry: false});
     if (!stat) return [];
     if (!stat.isFile() || realpathSync(file) !== file) throw new Error("SPACE_DIRECTORY_UNSAFE");

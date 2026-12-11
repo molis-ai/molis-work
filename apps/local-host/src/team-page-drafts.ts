@@ -1,6 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
-import { homeTransaction, readStorageSpace, withHomeDatabase, type HomeTables } from '@molis-ai/molis-work-storage';
+import { homeTransaction, readStorageSpace, withHomeDatabase, type HomeTables, type PartitionLibrary } from '@molis-ai/molis-work-storage';
 import { insertedText } from './team-draft-text.js';
 import type { TeamDraft } from './team-recovery-drafts.js';
 
@@ -99,7 +98,7 @@ export function teamPageDraft(home: string, owner: Owner, body: Record<string, u
   });
 }
 
-export function recoverPageDrafts(db: DatabaseSync): TeamDraft[] {
+export function recoverPageDrafts(db: PartitionLibrary['reader']): TeamDraft[] {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_page_drafts'").get()) return [];
   const result: TeamDraft[] = [];
   for (const row of db.prepare('SELECT * FROM team_page_drafts WHERE actor=? ORDER BY plugin,install,project,key').iterate(LOCAL_PERSON_ACTOR_ID)) {

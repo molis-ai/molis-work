@@ -17,6 +17,8 @@ export const INPUT_RECEIPTS_STYLES = `
 .mw-receipt:is([data-state=unread],[data-state=waiting]) .mw-receipt__fact,.mw-receipt__ask{color:var(--amber)}
 .mw-receipt[data-state=withdrawn] .mw-receipt__fact::before{background:none;box-shadow:inset 0 0 0 1px currentColor}
 .mw-receipt__ask,.mw-receipt__link{flex-basis:100%;padding-left:8px}
+.mw-receipt__link{min-width:0;overflow-wrap:anywhere}
+.mw-receipt:not([open]) .mw-receipt__link{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-receipt__body{display:grid;gap:8px;margin-top:8px}
 .mw-receipt__body :where(dl,dd,p,ul){margin:0}
 .mw-receipt__body dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px}

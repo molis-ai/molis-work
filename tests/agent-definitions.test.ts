@@ -265,6 +265,10 @@ test("A role instruction that outgrows its model window is readable in full only
     args: { prompt: "editor", offset, characters: 20_000 }, origin: { session },
   } as Parameters<typeof reader.run>[0]) as string) as { text: string; next_offset: number | null };
   await assert.rejects(read("other", 0), /unavailable in this session/u, "another session cannot read this role instruction");
+  const book = body.indexOf("📚");
+  await assert.rejects(read("mine", book + 1), /offset splits a character/u);
+  assert.ok((await read("mine", book)).text.startsWith("📚"));
+  assert.ok((await read("mine", book + "📚".length)).text.startsWith("\n\t"));
   let copy = "", cursor: number | null = 0;
   while (cursor !== null) {
     const page = await read("mine", cursor);
@@ -280,12 +284,17 @@ test("a run starts with the person's version of a registered prompt, and its rec
   const home = await mkdtemp(join(tmpdir(), "molis-definitions-"));
   const requests: any[] = [];
   const prefix = "📚章节\n".repeat(16_000), tail = "过长角色指令末尾";
-  let readPrompt = false;
+  const materialBody = "附".repeat(30_000), materialTail = "本轮资料最后一句";
+  let nextRead: "role" | "material" | null = null;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
-    if (readPrompt) {
-      readPrompt = false;
+    if (nextRead === "role") {
+      nextRead = "material";
       return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: "assistant-base", offset: prefix.length, characters: 100 } });
+    }
+    if (nextRead === "material") {
+      nextRead = null;
+      return cogniaScriptedResponse({ name: "read-round-text", input: { id: "material-document", offset: materialBody.length, length: 200 } });
     }
     return reply("好的。");
   });
@@ -311,12 +320,16 @@ test("a run starts with the person's version of a registered prompt, and its rec
 
     definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, prefix + tail, "web-user");
     const first = requests.length;
-    readPrompt = true;
-    const long = await service.send({ text: "读指令", request_id: "req-00000202" }, {});
+    nextRead = "role";
+    const long = await service.send({ text: "读指令与资料", request_id: "req-00000202", materials: [
+      { material_id: "document", title: "长文", kind: "text", explicit: true, text: materialBody + materialTail },
+    ] }, {});
     for (let i = 0; i < 400 && (await service.read(long.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.ok(JSON.stringify(requests[first]?.system).includes("read-role-prompt"), "the long instruction points to its reader");
     assert.ok(!JSON.stringify(requests[first]).includes(tail));
     assert.ok(requests.slice(first + 1).some(request => JSON.stringify(request.messages).includes(tail)), "the model receives the last page of the saved instruction");
+    assert.ok(!JSON.stringify(requests[first]).includes(materialTail));
+    assert.ok(requests.slice(first + 2).some(request => JSON.stringify(request.messages).includes(materialTail)), "the same round reads its document through its own reader");
     const longSession = await adapter.readSession({ runtime_id: "prologue", session_id: store.get("web-user", long.work.work_id).session_id! });
     assert.ok(longSession.latest_run?.frozen.text_materials.some(m => m.material_id === "role-prompt:assistant-base" && m.delivery === "on-demand"));
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }

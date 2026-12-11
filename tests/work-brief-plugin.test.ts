@@ -1030,6 +1030,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   class FakeObserver { observe() {} disconnect() {} unobserve() {} takeRecords() { return []; } }
   const homeCtx = vm.createContext({
     window: homeWin,
+    crypto,
     document: homeDoc,
     location: homeLocation,
     history: homeWin.history,

@@ -23,8 +23,8 @@ export function memoryActor(caller: MemoryCaller): MemoryActor {
 
 /** What a work's memory use is called in 最近用于: the work, the caller's own label, or the consumer. */
 export function useTitle(caller: MemoryCaller, usedFor?: string): string {
-  const label = typeof usedFor === "string" ? usedFor.replace(/\s+/g, " ").trim().slice(0, 80) : "";
-  if (caller.work) return `工作「${caller.work.title.slice(0, 40)}」`;
+  const label = typeof usedFor === "string" ? usedFor.trim() : "";
+  if (caller.work) return `工作「${caller.work.title}」`;
   if (label) return label;
   return caller.consumer === "plugin" && caller.plugin_id ? `插件 ${caller.plugin_id}` : CONSUMER_LABELS[caller.consumer];
 }

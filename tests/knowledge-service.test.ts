@@ -99,10 +99,9 @@ test("PMAT-45 grep shows a long line around its match, not only its first 400 ch
 });
 
 test("RAC-2431 section titles and grep context lines keep whole characters, never leaving half of one", () => {
-  // One 🙂 (U+1F642) is one character and two UTF-16 units: a cut of 59 whole characters lands on the first unit of the next one.
-  const wide = "🙂", head = "x".repeat(59);
-  assert.equal(outlineOf("# " + head + wide + "尾\n正文")[0]!.title, head, "a Markdown heading's title keeps whole characters");
-  assert.equal(outlineOf(head + wide + "尾")[0]!.title, head, "a heading-less section's first line keeps whole characters");
+  const wide = "🙂", title = "x".repeat(59) + wide + "尾";
+  assert.equal(outlineOf("# " + title + "\n正文")[0]!.title, title, "the full Markdown heading becomes the title");
+  assert.equal(outlineOf(title)[0]!.title, title, "a section without a heading keeps its whole first line");
   const line = "y".repeat(399) + wide + "z";
   const [hit] = grepLines(line + "\n尾行标记\n", ["尾行标记"], 1, 5).hits;
   assert.equal(hit?.before[0], "y".repeat(399) + "…", "a grep context line excerpt keeps whole characters and still says it was cut");

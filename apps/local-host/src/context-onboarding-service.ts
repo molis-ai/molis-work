@@ -45,7 +45,7 @@ import { sessionReadRefusal } from "./context-onboarding-sessions.js";
 import { readContextMaterials, type SessionReadGuard } from "./context-onboarding-read.js";
 import { partTitle, textParts } from "./context-onboarding-parts.js";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
-import { cutCharacters, cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { assertOnboardingWritable, completeMolisWorkOnboarding } from "./onboarding.js";
 import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -527,16 +527,15 @@ async function summarizeContext(
 
 /**
  * The model's proposal, kept as it came back for the person to review (decision 70: an answer is not refused for its shape or size).
- * A leading heading of at most 120 characters over some text is the title; otherwise the whole answer is the body and the title is its
- * first line, at most 120 characters, for the person to change. `[S<n>]` marks the materials it cites; a label of no material cites nothing.
+ * A leading heading over some text is the title; otherwise the whole answer is the body and the title is its
+ * first line, for the person to change. `[S<n>]` marks the materials it cites; a label of no material cites nothing.
  */
 export function parseContextSummary(raw: string, references: ContextReference[]): NonNullable<ContextJourney["summary"]> {
   const text = raw.trim();
   if (!text) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试");
   const heading = /^#{1,6}[ \t]+([^\r\n]+)\r?\n([\s\S]*\S[\s\S]*)$/u.exec(text);
-  const titled = heading && !exceedsCharacters(heading[1]!.trim(), 120) ? heading : null;
-  const body = titled ? titled[2]!.trim() : text;
-  const title = titled ? titled[1]!.trim() : cutCharacters(text.split(/\r?\n/u, 1)[0]!.replace(/^#+[ \t]*/u, "").trim(), 120).trim();
+  const body = heading ? heading[2]!.trim() : text;
+  const title = heading ? heading[1]!.trim() : text.split(/\r?\n/u, 1)[0]!.trim();
   const cited = new Set([...body.matchAll(/\[S(\d+)\]/gu)].map(m => "S" + m[1]));
   return { title, body, references: references.map(r => ({ ...r, used_in_summary: cited.has(r.label) })) };
 }
@@ -643,7 +642,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
     && !(input.materials_only === true && journey.phase === "failed" && journey.sources.some(s => s.selected && s.references?.length))) throw new Error("请先完成整理");
   const title = journey.adoption?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
   const body = journey.adoption?.body ?? (input.blank === true ? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
-  if (!title || [...title].length > 120) throw new Error("请输入 1–120 字的项目名称");
+  if (!title) throw new Error("请输入项目名称");
   // A round for an existing project only adds what it read: no blank start, and no folder handed on as a new project's.
   if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw new Error("给已有项目补的材料只能采用整理结果");
   // The round ends by writing down that onboarding is done. A record this build may not replace refuses here, before the accepted text is
@@ -731,7 +730,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
 export function updateContextDraft(home: string, id: string, input: Record<string, unknown>): ContextJourney {
   const journey = readContextJourney(home, id);
   if (journey.phase !== "review" || !journey.summary || journey.adoption) throw new Error("这份摘要暂时不能修改");
-  if (typeof input.title !== "string" || [...input.title].length > 120 || typeof input.body !== "string") throw new Error("摘要内容过长或无效");
+  if (typeof input.title !== "string" || typeof input.body !== "string") throw new Error("摘要内容无效");
   journey.summary.title = input.title; journey.summary.body = input.body;
   return withContextJourneys(home, store => store.save(journey));
 }

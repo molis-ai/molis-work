@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -688,13 +689,15 @@ test("PWA-130: viewing a background task's progress does not change where the co
   const { projectId } = browser;
   const post = (body: object) => browser.evaluate<AssistantSendResult>(`fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/send`)}, { method: 'POST', headers: molisWorkControlHeaders(),
     body: JSON.stringify(${JSON.stringify({ ...body, scope: { kind: "project", project_id: projectId } })}) }).then(r => r.json())`);
-  const talk = (await post({ text: "你好", request_id: crypto.randomUUID() })).work.work_id;
-  await waitWork(browser, talk, view => view.work.state === "completed");
+  const greeting = "你好";
+  const talk = (await post({ text: greeting, request_id: crypto.randomUUID() })).work.work_id;
+  // The fixture model uses each request as its title. Wait for that title before checking the recipient displayed by the composer.
+  await waitWork(browser, talk, view => view.work.state === "completed" && view.work.title === greeting);
   // From here every Assistant call is held, so the task stays under way and stands in the task table.
   let release!: () => void;
   behavior.held = new Promise<void>(resolve => { release = resolve; }); t.after(() => release());
   const TASK = "整理季度预算对比表", task = (await post({ text: TASK, request_id: crypto.randomUUID() })).work.work_id;
-  await waitWork(browser, task, view => view.rounds.at(-1)?.phase === "running");
+  await waitWork(browser, task, view => view.rounds.at(-1)?.phase === "running" && view.work.title === TASK);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/` }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')");
   await openWork(browser, talk);
@@ -702,15 +705,19 @@ test("PWA-130: viewing a background task's progress does not change where the co
   const receiver = () => browser.evaluate<{ about: string; current: string; to: string; leave: boolean }>(`({ about: document.querySelector('[data-assistant-head]')?.dataset.about,
     current: ${CURRENT_WORK}, to: ${TO}.textContent.trim(), leave: Boolean(${TO}.querySelector('[data-tag-remove]')) })`);
   const before = await receiver();
-  assert.deepEqual({ ...before, to: before.to.includes("你好") }, { about: talk, current: talk, to: true, leave: true }, "the conversation is in front, sending to it");
+  assert.deepEqual({ ...before, to: before.to.includes(greeting) }, { about: talk, current: talk, to: true, leave: true }, "the conversation is in front, sending to it");
   const SAID = "PWA-130 对话的补充：预算按季度拆开";
   await putInput(browser, SAID);
 
   // The task's row in the information column opens its card: what it is doing now, and its controls.
+  const attention = await browser.evaluate<{ tasks: BackgroundTasksReadResult }>(
+    `fetch(${JSON.stringify(`/projects/${projectId}/api/attention`)}, { headers: molisWorkControlHeaders() }).then(r => r.json())`);
+  const taskRow = attention.tasks.tasks.find(row => row.subject.id === task);
+  assert.ok(taskRow, "the running task is in the task table");
   const CARD = "document.querySelector('[data-work-task-float] [data-task-card]')";
   const REACH = `(() => {
-    if (${CARD}?.textContent.includes(${JSON.stringify(TASK)})) return true;
-    const rows = [...document.querySelectorAll('[data-assistant-side] [data-task-open]')].filter(row => row.textContent.includes(${JSON.stringify(TASK)}));
+    if (${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)}) return true;
+    const rows = [...document.querySelectorAll('[data-assistant-side] [data-task-open]')].filter(row => row.dataset.taskOpen === ${JSON.stringify(taskRow.id)});
     const seen = rows.find(row => row.getClientRects().length), list = rows[0]?.closest('[data-work-list-rows]');
     if (seen) seen.click();
     else if (list) document.querySelector('[data-work-counts] [data-work-list="' + list.dataset.workListRows + '"]')?.click();

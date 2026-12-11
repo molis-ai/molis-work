@@ -43,7 +43,7 @@ export interface ComposerPickOutput { items: ComposerPickItem[] }
 
 // Fixed by the platform: a declaration must carry these exactly, so a provider cannot widen the input under the same type name.
 export const COMPOSER_PICK_INPUT_SCHEMA: ActionSchema = inputSchemaFor<ComposerPickInput>()(closed({
-  query: { type: "string", maxLength: 200 },
+  query: { type: "string" },
   limit: { type: "integer", minimum: 1, maximum: 50 },
   near: ACTION_SUBJECT_SCHEMA,
 }, ["query", "limit"]));

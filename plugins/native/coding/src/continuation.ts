@@ -100,9 +100,8 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
       if (!output.timed_out && !output.cancelled && output.exit_code === 0) lastPassedCommandIndex = idx;
       commands.push(`已运行：${clip(output.command, 200)} → ${state}`);
     } else if ((entry.name === "run-command" || entry.name === "start-command") && entry.state === "completed" && output === undefined) {
-      const code = /^exit (-?\d+)/.exec(entry.output ?? "")?.[1];
-      if (code === "0") lastPassedCommandIndex = idx;
-      else if (!code) commands.push(`退出状态未知，请先核对：${clip(entry.target, 200)}`);
+      if (entry.command_end === 0) lastPassedCommandIndex = idx;
+      else if (entry.command_end === undefined || entry.command_end === "signal") commands.push(`退出状态未知，请先核对：${clip(entry.target, 200)}`);
     }
   });
   if (lastEditIndex >= 0 && lastPassedCommandIndex >= 0 && lastEditIndex > lastPassedCommandIndex) {

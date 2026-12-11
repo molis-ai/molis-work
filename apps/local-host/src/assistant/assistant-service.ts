@@ -40,7 +40,7 @@ import { readComposerMaterials, sendScope } from "./assistant-composer-materials
 import { assertSameWorkItem, eventServes, lineEventsFor, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
 import { AssistantMaterialAccess } from "./assistant-attachments.js";
-import { RUNTIME, MAX_TEXT, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
 import { recoveryView, type CapabilityTitles } from "./assistant-present.js";
 import { AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
@@ -119,7 +119,7 @@ export class AssistantService {
       personUndo: (work, view, output) => this.outcomes.recordUndo(work, view, output),
       readSubject: (work, subject) => this.materials.readSubject(work, subject), authority: work => ports.authority(work, { source: "card" }), jobs: this.jobs, personRan: (work, view, input, output) => this.outcomes.recordResult(work, view, input, output, false),
       createWork: (title, scope, context, caller) => this.createWork(title, scope, context, caller, undefined), fail: (code, message) => assistantErrors[code.slice("assistant.".length) as keyof typeof assistantErrors](message) });
-    this.followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now: () => this.now(), textLimit: MAX_TEXT, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
+    this.followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now: () => this.now(), ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
       work: workId => store.get(actorId, workId), notify: (notice, dedupe) => store.raiseNotice(actorId, notice, dedupe) !== null,
       holdWork: async work => {
         const local = store.permissionTransitions.holdWorkInput(work.work_id);
@@ -221,7 +221,7 @@ export class AssistantService {
    * outcome and does nothing more. A round whose words the person did not write is marked (`writtenBy` for Host code, `input.written_by` from a page).
    */
   async send(input: AssistantSendInput, caller: AssistantCaller, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean): Promise<AssistantSendResult> {
-    const text = input?.reask !== undefined ? reaskTask() : checkText(input?.text, "要发送的内容", MAX_TEXT);
+    const text = input?.reask !== undefined ? reaskTask() : checkText(input?.text, "要发送的内容");
     if (input?.work_id && input.work_item_id !== undefined) assertSameWorkItem(this.store.get(this.actorId, input.work_id), workItemIdOf(input.work_item_id));
     const original_input = sentOriginal(input, caller.original_input, writtenBy);
     let materials = this.materialAccess.checkSend(input.materials);
@@ -367,7 +367,7 @@ export class AssistantService {
   }
 
   saveDraft(workId: string, draft: string, expectedDraftRevision?: number): AssistantWork {
-    if (typeof draft !== "string" || draft.length > MAX_TEXT) throw assistantErrors.invalid("草稿过长");
+    if (typeof draft !== "string") throw assistantErrors.invalid("草稿须为文字");
     const current = this.store.get(this.actorId, workId);
     if (expectedDraftRevision !== undefined && current.draft_revision !== expectedDraftRevision) {
       return this.reads.publicWork(current, "idle");

@@ -10,7 +10,7 @@ import { agentErrors } from "../errors.js";
 const invalid = () => agentErrors.capability_unavailable("原始输入身份或正文不一致，不能重建本人来源");
 function validate(input: AgentOriginalInputDraft): void {
   if (!input || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(input.input_id) || typeof input.text !== "string"
-    || !input.text.trim() || input.text.length > 100_000 || !["person", "host"].includes(input.written_by)
+    || !input.text.trim() || !["person", "host"].includes(input.written_by)
     || typeof input.occurred_at !== "string" || !Number.isFinite(Date.parse(input.occurred_at))) throw invalid();
 }
 

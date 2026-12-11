@@ -19,6 +19,7 @@ export function endingReviewAnswer(body: { system?: unknown; messages?: unknown 
   const systemText = JSON.stringify(system);
   // The Host's other background call beside a round: a new work's automatic title. Answered here too, so a script spends no turn on it.
   if (isWorkTitle(systemText)) return WORK_TITLE;
+  if (isCodingSessionTitle(systemText)) return CODING_SESSION_TITLE_ANSWER;
   if (!systemText.includes("在这一轮结束时对用户说的话") && !systemText.includes("at the end of this round")) return undefined;
   return reviewAnswer(judge(JSON.stringify(body.messages ?? [])));
 }
@@ -43,8 +44,7 @@ export function asideReply(raw: string): string | undefined {
   return endingReviewReply(raw)
     ?? (isKnowledgeOrganize(raw) ? organizedCardFor(raw) : undefined)
     ?? (isMemoryExtract(raw) ? MEMORY_EXTRACT_EMPTY : undefined)
-    ?? (isWorkTitle(raw) ? WORK_TITLE : undefined)
-    ?? (isCodingSessionTitle(raw) ? CODING_SESSION_TITLE_ANSWER : undefined);
+    ?? (isWorkTitle(raw) ? WORK_TITLE : undefined);
 }
 
 /**

@@ -2357,7 +2357,6 @@
     "workbench.capability-library.system-placement--placement-link.title": "Use in project",
     "workbench.capability-library.system-placement--placement-unlink.title": "Remove link",
     "workbench.capability-library.system-project-workspaces--projects-directories-get.title": "Project directory",
-    "workbench.composer-source-picker.query-too-long": "The search term is too long. Shorten it to {limit} characters to search.",
     "workbench.composer.pending-confirmation": "Pending confirmation",
     "workbench.composer.add": "Add (↵)",
     "workbench.composer.check": "Check",

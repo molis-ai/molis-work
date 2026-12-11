@@ -611,13 +611,13 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
   } finally { server.close(); }
 });
 
-// RAC-2165 to RAC-2167: what the Host sends to the platform memory is cut again after the request was read, by UTF-16 units; a cut between the two halves of a character drops the lone half.
+// User text is passed to memory whole. Bounded signal labels end on a whole character.
 const PAIR = "\u{1F600}"; // U+1F600: two UTF-16 units (a high and a low half), one character
 const fill = (count: number) => "a".repeat(count);
 const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/; // a half with no other half beside it
 const seen = (text: string, expected: string) => ({ units: text.length, same: text === expected, lone: LONE.test(text) });
 
-test("RAC-2165 the words asked of memory.recall are cut at 300 units without leaving half a character, and the whole character that fits is kept", async () => {
+test("RAC-2165 decision 91: memory.recall receives the heading and complete selection, including text past the former limit", async () => {
   const memory = provider("system.memory", "记忆");
   const asked: string[] = [];
   const actions = { discover: async () => [view(memory, "memory.recall")], invoke: async (_reference: ActionReference, input: unknown) => {
@@ -628,11 +628,9 @@ test("RAC-2165 the words asked of memory.recall are cut at 300 units without lea
     await recallForJudgment(focus({ surroundings: { heading_path: ["标题"] }, targets: [{ kind: "text_range", role: "paragraph", text }] }), { directory: `rac-2165-${asked.length}`, actions });
     return asked.at(-1)!;
   };
-  const head = "标题 "; // the heading and the space that joins it to the part: 3 units, so the part starts at unit 3
-  assert.deepEqual(seen(await queryFor(fill(296) + PAIR + "z".repeat(10)), head + fill(296)), { units: 299, same: true, lone: false }, "unit 299 is the first half of a pair: the cut at 300 falls between the halves, the half goes");
-  assert.deepEqual(seen(await queryFor(fill(295) + PAIR), head + fill(295) + PAIR), { units: 300, same: true, lone: false }, "exactly 300 units: untouched, the pair ends on the limit");
-  assert.deepEqual(seen(await queryFor(fill(295) + PAIR + "z"), head + fill(295) + PAIR), { units: 300, same: true, lone: false }, "301 units, the cut falls after a whole character: it stays");
-  assert.deepEqual(seen(await queryFor(fill(10) + "\uD83D"), head + fill(10) + "\uD83D"), { units: 14, same: true, lone: true }, "a half character the page itself sent, within the limit, is not the Host's cut: left as it came");
+  for (const selection of [fill(296) + PAIR + "z".repeat(3100), fill(295) + PAIR, fill(10) + "\uD83D"]) {
+    assert.equal(await queryFor(selection), "标题 " + selection);
+  }
 });
 
 test("RAC-2166 decision 91: a recalled memory reaches the judgment whole, its kind untouched", async () => {

@@ -13,7 +13,7 @@ export const gitOperation = { oneOf: [
   object({ action: { const: "branch-create" }, name: limited(200), checkout: boolean }),
   object({ action: { const: "branch-switch" }, name: limited(200) }),
   object({ action: { const: "push" }, remote: limited(200), set_upstream: boolean }),
-  object({ action: { const: "pr-create" }, base: limited(200), title: text, body: limited(20_000), draft: boolean }),
+  object({ action: { const: "pr-create" }, base: limited(200), title: text, body: text, draft: boolean }),
   object({ action: { const: "merge" }, branch: limited(200) }),
   object({ action: { const: "pull" } }),
   object({ action: { const: "resolve" }, path: limited(1000), content: limited(1024 * 1024) }),

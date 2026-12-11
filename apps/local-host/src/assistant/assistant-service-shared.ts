@@ -119,7 +119,7 @@ export interface AssistantCaller {
   /**
    * The comment's document and thread as their owner read them for this reply, recorded with the round. Set by the discussion controller,
    * never read from HTTP input: it is not text a page brings, so a Send's material budget does not count it, and the round gets it whole
-   * in parts (`threadReplyMaterials`, decision 91).
+   * through its per-round reader when too large to inline (`threadReplyMaterials`, decision 91).
    */
   thread_context?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantMaterial;
   beforeStart?: () => Promise<void>;
@@ -128,9 +128,9 @@ export interface AssistantCaller {
 
 export const sessionRef = (work: StoredWork): AgentSessionRef => ({ session_id: work.session_id!, runtime_id: RUNTIME });
 
-export function checkText(value: unknown, field: string, max: number): string {
+export function checkText(value: unknown, field: string, max?: number): string {
   if (typeof value !== "string" || !value.trim()) throw assistantErrors.invalid(`${field}不能为空`);
-  if (value.length > max) throw assistantErrors.invalid(`${field}超过 ${max} 字，请缩短或作为附件添加`);
+  if (max !== undefined && value.length > max) throw assistantErrors.invalid(`${field}超过 ${max} 字，请缩短或作为附件添加`);
   return value;
 }
 

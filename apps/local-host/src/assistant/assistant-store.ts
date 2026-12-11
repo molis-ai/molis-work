@@ -88,6 +88,8 @@ function assistantNoticeReceipts(db: DatabaseSync) {
 
 export interface StoredRound {
   run_id: string;
+  /** This run's initial task included the Host's handover brief; its first user turn displays `text`. */
+  handover?: true;
   /** Set for a round run in the work's plugin session; the others ran in the Assistant's own session. */
   executor?: "plugin";
   /** The Character that carried it, as frozen at its start. */

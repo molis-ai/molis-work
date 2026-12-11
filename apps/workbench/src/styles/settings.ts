@@ -489,6 +489,7 @@ export const PROJECT_GUIDANCE_SETTINGS_STYLES = `
   .guidance-history-row { padding: 16px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 16px; }
   .guidance-history-row strong { font-size: 11px; }
   .guidance-history-row p { margin: 4px 0 0; color: var(--ink-soft); font-size: 11px; line-height: 1.55; white-space: pre-wrap; }
+  .guidance-history-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .guidance-history-row time { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .guidance-history-state { margin-top: 4px; color: var(--ink-soft); font-size: 11px; font-weight: 400; }
   .guidance-history-state--inactive { color: var(--muted); }

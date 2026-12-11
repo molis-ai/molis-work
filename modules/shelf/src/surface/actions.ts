@@ -65,7 +65,7 @@ export const shelfActions = {
   // Version 2 names no original folder: a folder has no 原件已变 check, and only the platform keeps a path (`original`).
   admitFolder: define<{ name: string; entries: { relative: string; bytes_base64: string; mime?: string }[]; sensitive?: boolean }, { item: ShelfItemRecord }>("items.admit-folder", "放进文件夹",
     "把本机界面选中的整个文件夹复制进置物架，最多 32 MB", "local_write",
-    object({ name: { type: "string", minLength: 1, maxLength: 500 }, entries: { type: "array", minItems: 1, items: object({ relative: { type: "string", minLength: 1, maxLength: 1000 },
+    object({ name: { type: "string", minLength: 1 }, entries: { type: "array", minItems: 1, items: object({ relative: { type: "string", minLength: 1, maxLength: 1000 },
       bytes_base64: text, mime: { type: "string", maxLength: 200 } }, ["relative", "bytes_base64"]) }, sensitive: { type: "boolean" } }, ["name", "entries"]),
     object({ item }), write, LOCAL),
   capture: define<{ url: string }, ShelfWebsiteReceipt>("items.capture", "抓取网页放进 Shelf",

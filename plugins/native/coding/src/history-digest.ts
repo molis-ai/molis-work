@@ -66,9 +66,8 @@ function commandReceiptEnd(item: AgentRunView["activity"][number]): "ok" | "fail
   if (!["run-command", "start-command"].includes(item.name)) return null;
   if (item.state === "failed") return "failed";
   if (item.state !== "completed") return "unknown";
-  const line = /^exit (\S+)/.exec(item.output ?? "")?.[1];
-  if (line && /^-?\d+$/.test(line)) return Number(line) === 0 ? "ok" : "failed";
-  return line === "timed-out" ? "failed" : "unknown";
+  if (typeof item.command_end === "number") return item.command_end === 0 ? "ok" : "failed";
+  return item.command_end === "timed-out" ? "failed" : "unknown";
 }
 
 function roundVerificationFacts(run: AgentRunView): {

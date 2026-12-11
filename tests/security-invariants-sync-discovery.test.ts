@@ -47,7 +47,7 @@ function fixture(t: import('node:test').TestContext) {
 test('S-136 PCSYNC-14 SDK original-byte unavailability does not quarantine or starve another dynamically registered asset',async t=>{
  const f=fixture(t);f.unavailable(true);f.healthy();await f.service.save({...f.service.policy(),selections:[f.selection()]});await f.service.run();
  assert.equal(f.calls().mutations,1);const status=f.service.status();assert.equal(status.collections[0]!.pending,1);assert.deepEqual(status.collections[0]!.failures,[]);
- assert.equal(status.error?.[0]?.code,'plugin.sync_unavailable');assert.doesNotMatch(JSON.stringify(status.error),/PRIVATE_ORIGINAL_PATH/);assert.equal(JSON.parse(f.raw()!).data.note,'local original');
+ assert.equal(status.error?.[0]?.code,'sync.asset_unavailable');assert.doesNotMatch(JSON.stringify(status.error),/PRIVATE_ORIGINAL_PATH/);assert.equal(JSON.parse(f.raw()!).data.note,'local original');
  f.unavailable(false);await f.service.run();assert.equal(f.calls().mutations,2);assert.equal(f.service.status().error,null);assert.equal(f.service.status().collections[0]!.pending,0);
 });
 

@@ -26,7 +26,7 @@ const ENVELOPE_REQUIRED = ["format", "spaceId", "record"] as const;
 const RECORD_REQUIRED = ["character_id", "owner_actor_id", "state", "title", "instructions", "host_tools", "created_at", "updated_at"] as const;
 const RECORD_OPTIONAL = ["action_tools", "import_snapshot"] as const;
 
-function invalid(): never { throw syncError("invalid", "角色草稿同步数据不合法"); }
+function invalid(): never { throw syncError("invalid", "sync.character_draft_invalid"); }
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
   return value as Record<string, unknown>;
@@ -106,7 +106,7 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
   spaceId: string; authorize(): void; conflictState?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState;
 }): SyncReplicaAdapter {
   const binding = readDatabaseSpace(db);
-  if (binding?.kind !== "personal" || binding.spaceId !== context.spaceId) throw syncError("scope", "角色草稿不属于当前个人空间");
+  if (binding?.kind !== "personal" || binding.spaceId !== context.spaceId) throw syncError("scope", "sync.character_space_mismatch");
   const ledger = namespacedReplicaDatabase(db, "characters");
   const idFromKey = (key: string): string => {
     let parts: unknown;
@@ -138,7 +138,7 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
         owner_actor_id: string; record: string;
       } | undefined;
       if (!row) return null;
-      if (row.owner_actor_id !== actorId) throw syncError("scope", "角色标识已属于另一位用户");
+      if (row.owner_actor_id !== actorId) throw syncError("scope", "sync.character_owner_mismatch");
       const { record } = parseRecord(JSON.parse(row.record), id, actorId);
       const extras = readReplicaExtras(ledger, key) as CharacterExtras | undefined;
       return mergeCharacterExtras({ format: 1, spaceId: context.spaceId, record }, extras);
@@ -153,7 +153,7 @@ export function createCharactersReplica(db: DatabaseSync, actorId: string, conte
       const current = db.prepare("SELECT owner_actor_id FROM character_records WHERE character_id=?").get(id) as {
         owner_actor_id: string;
       } | undefined;
-      if (current && current.owner_actor_id !== actorId) throw syncError("scope", "角色标识已属于另一位用户");
+      if (current && current.owner_actor_id !== actorId) throw syncError("scope", "sync.character_owner_mismatch");
       if (value === null) {
         db.prepare("DELETE FROM character_records WHERE character_id=? AND owner_actor_id=?").run(id, actorId);
         writeReplicaExtras(ledger, key, undefined);

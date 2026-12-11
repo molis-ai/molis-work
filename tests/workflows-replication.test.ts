@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openWorkflowsStore} from "./fixtures/plugin-sync-stores.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -93,7 +94,7 @@ test("out-of-order instance waits for its definition and a local active instance
   f.deliver({ ...f.take(), revision: 4 });
   assert.equal(f.replicas[1]!.counts().conflicts, 1);
   assert.equal(b!.instance(local.instance_id).title, "本地运行");
-  assert.throws(() => f.replicas[1]!.resolve(f.replicas[1]!.conflicts()[0]!.key, "remote"), /不能被远端覆盖/);
+  assert.throws(() => f.replicas[1]!.resolve(f.replicas[1]!.conflicts()[0]!.key, "remote"), syncRefusal('workflows.error.sync_instance_running'));
 });
 
 test("workflow data is scoped to personal space and malformed payloads cannot replace a valid definition", t => {

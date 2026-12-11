@@ -27,7 +27,7 @@ function pick<T extends object>(row: T, fields: Record<keyof T, true>): T {
 export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaration {
   const object = syncRecord(value);
   if (object.protocol_version !== 1 || !Array.isArray(object.collections)
-    || !object.collections.length || object.collections.length > 100) fail("同步声明须包含 1–100 个集合");
+    || !object.collections.length || object.collections.length > 100) fail("sync.collection_count_invalid");
   const ids = new Set<string>();
   const collections = object.collections.map((item): PluginSyncCollection => {
     const row = syncRecord(item);
@@ -36,7 +36,7 @@ export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaratio
       || !Number.isSafeInteger(row.schema_version) || Number(row.schema_version) < 1
       || !Array.isArray(row.requires) || row.requires.length > 100
       || row.requires.some(id => typeof id !== "string") || new Set(row.requires).size !== row.requires.length) {
-      fail("同步集合的身份、版本或依赖不合法");
+      fail("sync.collection_declaration_invalid");
     }
     ids.add(row.id);
     const sections = row.sections !== undefined ? parseSyncSections(row.sections) : undefined;
@@ -53,7 +53,7 @@ export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaratio
  * (44B). The platform reads and digests those rows itself.
  */
 function parseApprovalOutcomes(value: unknown, sections: SyncSectionsDeclaration | undefined): readonly SyncApprovalOutcomeDeclaration[] {
-  const invalid = () => fail("审批结果声明须指向本集合分区里已声明的表与列");
+  const invalid = () => fail("sync.approval_declaration_invalid");
   if (!sections || !Array.isArray(value) || !value.length || value.length > 20) invalid();
   const column = (section: unknown, table: unknown, name: unknown) => {
     const found = sections!.business.find(row => row.id === section)?.tables.find(row => row.name === table);
@@ -88,8 +88,8 @@ function expand(declaration: PluginSyncDeclaration, selected: readonly string[])
   const visiting = new Set<string>();
   const visit = (id: string) => {
     const item = byId.get(id);
-    if (!item) fail(`未知的同步集合：${id}`);
-    if (visiting.has(id)) fail(`同步集合依赖成环：${id}`);
+    if (!item) fail("sync.collection_unknown", {collection_id:id});
+    if (visiting.has(id)) fail("sync.dependency_cycle", {collection_id:id});
     if (visited.has(id)) return;
     visiting.add(id);
     for (const dependency of item.requires) visit(dependency);
@@ -101,10 +101,10 @@ function expand(declaration: PluginSyncDeclaration, selected: readonly string[])
 }
 
 function syncRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) fail("同步声明须是对象");
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail("sync.declaration_object_required");
   return value as Record<string, unknown>;
 }
 function exactKeys(value: Record<string, unknown>, allowed: string[]): void {
-  if (Object.keys(value).some(key => !allowed.includes(key))) fail("同步声明包含未知字段");
+  if (Object.keys(value).some(key => !allowed.includes(key))) fail("sync.declaration_field_unknown");
 }
-function fail(message: string): never { throw syncError("invalid", message); }
+function fail(reason: `sync.${string}`, details?: {collection_id: string}): never { throw syncError("invalid", reason, details); }

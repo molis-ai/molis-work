@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
@@ -54,7 +55,7 @@ test('PSD-01 S-132 two retired plugin declarations are rejected and the platform
     const retired = structuredClone(manifest);
     const collection = retired.sync!.collections.find(row => row.sections)!;
     Object.assign(collection, { sections: { ...collection.sections, platform: ['attention'] } });
-    assert.throws(() => parsePluginManifest(retired), /同步分区声明不合法/);
+    assert.throws(() => parsePluginManifest(retired), syncRefusal('sync.section_declaration_invalid'));
   }
   const { source, target } = await syncOwnerPair(t, []);
   await source.sync.run(); await target.sync.run();

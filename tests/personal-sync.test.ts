@@ -104,7 +104,7 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
   const [a,b]=runtimes.map(runtime=>runtime.sync);
   await a.save({spaceId:f.space.spaceId,revision:0,selections:[selection]});await a.run();await b.run();assert.equal(b.status().error,null);
   const waiting=b.status().collections.find(c=>c.selection.plugin_uuid===selection.plugin_uuid)!.conflicts;
-  assert.equal(waiting.length,1);assert.equal(waiting[0].waiting,true);assert.equal(waiting[0].reason,'pages.sync_dependencies');
+  assert.equal(waiting.length,1);assert.equal(waiting[0].waiting,true);assert.equal(waiting[0].reason,'pages.error.sync_artifact_pending');
   assert.equal(f.withStore(1,s=>s.list().length,project.project_id),0);
   await assert.rejects(()=>b.resolve(syncNamespace(selection),waiting[0].key,'local'),syncRefusal('sync.dependency_pending'));
   // Artifact history is a platform owner; selecting it does not install or enable a plugin.

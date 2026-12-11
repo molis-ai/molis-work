@@ -283,7 +283,7 @@ test("F-pm3-13: Pages sync allows same-project portable object links and refuses
     a.update(page.id, { body: linkBody([href]) });
     assert.throws(
       () => source.next(),
-      (error: unknown) => error instanceof ActionError && error.details?.reason === "pages.sync_dependencies",
+      (error: unknown) => error instanceof ActionError && error.details?.reason === "pages.error.sync_local_link",
     );
   }
   const envelope = event.value as { project: unknown; record: Record<string, unknown> };
@@ -296,7 +296,7 @@ test("F-pm3-13: Pages sync allows same-project portable object links and refuses
   });
   assert.equal(target.conflicts().length, 1);
   assert.equal(target.conflicts()[0]!.waiting, true);
-  assert.equal(target.conflicts()[0]!.reason, "pages.sync_dependencies");
+  assert.equal(target.conflicts()[0]!.reason, "pages.error.sync_local_link");
   assert.deepEqual(b.get(page.id).body, page.body);
 });
 

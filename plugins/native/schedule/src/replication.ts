@@ -10,7 +10,7 @@ const TASK_COLUMNS = [
 type Row = Record<string, unknown>;
 
 function invalid(): never {
-  throw syncError("invalid", "定时任务同步数据不合法");
+  throw syncError("invalid", "schedule.error.sync_record_invalid");
 }
 function record(value: unknown): Row {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
@@ -68,7 +68,7 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
       const id = keyId(key);
       const current = db.prepare("SELECT enabled,job_id FROM schedule_conversation_tasks WHERE task_id=?").get(id) as Row | undefined;
       if (current?.enabled === 1 && current.job_id) {
-        throw syncError("busy", "本机定时任务正在启用，不能被远端记录覆盖");
+        throw syncError("busy", "schedule.error.sync_task_active");
       }
       if (value === null) {
         db.prepare("DELETE FROM schedule_conversation_turns WHERE task_id=?").run(id);

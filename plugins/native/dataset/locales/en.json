@@ -3,6 +3,8 @@
   "owner": "2c190cf4-acdf-4090-b805-ddfbc6327da3",
   "locale": "en",
   "messages": {
+    "dataset.error.sync-artifact-pending": "Waiting for the artifact version linked to this dataset.",
+    "dataset.error.sync-record-invalid": "The dataset contains invalid sync data.",
     "dataset.action.delete": "Delete",
     "dataset.action.export-csv": "Export CSV",
     "dataset.action.export-json": "Export JSON",

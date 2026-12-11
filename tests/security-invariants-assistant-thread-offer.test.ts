@@ -198,6 +198,8 @@ test("RAC-916-L1 decision 91: a long comment with a long unsaved draft is saved 
   assert.equal(side.saves, 1, "the comment is saved once");
   assert.equal(side.framed.sent.length, 1, "the offer crosses the bridge");
   const offer = side.framed.sent[0]!;
+  assert.equal(offer.source!.plugin_id, PAGES);
+  assert.deepEqual(offer.object, { kind: "pages_document", id: "doc-1", title: '周报"\n草稿' });
   assert.equal(offer.text, body, "the comment is handed as written");
   assert.deepEqual(offer.thread, { thread_id: side.threads[0]!.thread_id, message_id: side.threads[0]!.messages[0]!.message_id, draft: { text: draft, revision: "7" } }, "the draft is handed whole");
   assert.equal(side.threads[0]!.messages[0]!.body, body, "the saved comment is whole");
@@ -205,6 +207,8 @@ test("RAC-916-L1 decision 91: a long comment with a long unsaved draft is saved 
   assert.equal(side.node("error").hidden, true);
   assert.equal(side.node("run").textContent, HANDED);
   assert.deepEqual([side.assistant.steps.length, side.assistant.replied.length], [1, 0], "the real Assistant row still waits for a human press");
+  side.assistant.steps[0]!.click();
+  assert.equal(side.assistant.replied.length, 1);
 });
 
 test("RAC-916-L2: an ordinary comment beside a long draft reads no draft and offers nothing", async () => {

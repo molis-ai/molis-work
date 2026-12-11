@@ -1,4 +1,3 @@
-import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ComposerDown, ComposerSourcePickItem, ComposerSourcePickerUp } from "./composer-bridge.js";
@@ -277,13 +276,7 @@ export function pageComposerSourcePicker(
         });
       };
 
-      const trigger = (query: string, wait: number, fromPage = false) => {
-        // S-composer-source-call bounds source queries. The same bound applies to a page's initial handoff.
-        if ((mode === "sources" || fromPage) && exceedsCharacters(query, MAX_TEXT)) {
-          clearQuery();
-          group.replaceChildren(makeLine(globalThis.t.text("workbench.composer-source-picker.query-too-long", { limit: MAX_TEXT })));
-          return;
-        }
+      const trigger = (query: string, wait: number) => {
         if (!runWhenEmpty && !query.trim()) {
           clearQuery();
           group.replaceChildren(makeLine(labels.nothing));
@@ -316,7 +309,7 @@ export function pageComposerSourcePicker(
         }
       });
       input.focus?.();
-      trigger(preset, 0, true);
+      trigger(preset, 0);
     };
 
     const renderSourcePick = (root: HTMLDivElement, source: ListedSource, backToSources: () => void) => {

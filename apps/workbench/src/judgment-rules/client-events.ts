@@ -262,7 +262,7 @@ export const FUNCTIONS_CLIENT_EVENTS_PART = `  const getRule = async (id) => (aw
         const payload = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples/delete", { sample_id: row.dataset.sampleId });
         remember(payload.function, origin);
         if (removedSample) {
-          offerUndoAction(globalThis.t.text("common.control.undo"), removedSample.label || removedSample.input.slice(0, 60), async () => {
+          offerUndoAction(globalThis.t.text("common.control.undo"), removedSample.label || removedSample.input, async () => {
             const restored = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", removedSample);
             remember(restored.function, { id: origin.id, revision: editRevision });
           });

@@ -289,7 +289,7 @@ test("accepted bound removal is discoverable on its bound page and the reopened 
   // (decision 88 / D6), so without one it replays the result.
   await assert.rejects(web.post(prefix + "/api/memory/change", { ...body, action: "disable" }), { code: "memory.conflict" });
   const { expected_version: _version, ...missing } = body;
-  assert.equal((await web.post<{ memory: unknown }>(prefix + "/api/memory/change", missing)).memory, null);
+  assert.deepEqual(await web.post(prefix + "/api/memory/change", missing), continued);
   } finally { await close(); }
 });
 

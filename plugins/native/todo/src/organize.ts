@@ -1,6 +1,6 @@
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorKey, finishPage, pageSize } from "./pagination.js";
-import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoRawReply, TodoSource } from "./contract.js";
@@ -401,7 +401,7 @@ function carriedBatch(record: PlacementRecord): BatchRow {
   if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) throw invalid();
   const row = { batch_id: "carried", ...record } as BatchRow;
   if (!["assistant", "onboarding", "manual"].includes(row.origin) || typeof row.method !== "string" || row.method.length > 200 || typeof row.title !== "string"
-    || exceedsCharacters(row.title, 120) || !["open", "done"].includes(row.status) || typeof row.created_at !== "string" || typeof row.updated_at !== "string"
+    || !["open", "done"].includes(row.status) || typeof row.created_at !== "string" || typeof row.updated_at !== "string"
     || !Number.isSafeInteger(row.revision) || row.revision < 1 || (row.request_id !== null && typeof row.request_id !== "string") || typeof row.body_json !== "string") throw invalid();
   let body: BatchBody;
   try { body = JSON.parse(row.body_json) as BatchBody; } catch { throw invalid(); }

@@ -560,12 +560,12 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const sourceBar = document.querySelector("[data-discussion-source]"), sourceCopy = document.querySelector("[data-discussion-source-copy]");
     if (sourceBar && sourceCopy) {
       sourceBar.hidden = !state.sourceMessage;
-      if (state.sourceMessage) sourceCopy.textContent = say("from-source", { text: (state.sourceMessage.body || "").slice(0, 80) });
+      if (state.sourceMessage) sourceCopy.textContent = say("from-source", { text: (state.sourceMessage.body || "") });
     }
     const quoteBar = document.querySelector("[data-discussion-quote]"), quoteCopy = document.querySelector("[data-discussion-quote-copy]");
     if (quoteBar && quoteCopy) {
       quoteBar.hidden = !state.quote;
-      if (state.quote) quoteCopy.textContent = say("quoting", { author: state.quote.author, text: state.quote.body.slice(0, 60) });
+      if (state.quote) quoteCopy.textContent = say("quoting", { author: state.quote.author, text: state.quote.body });
     }
 
     // Right-rail dock (View E)
@@ -577,12 +577,12 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     const dockSource = document.querySelector("[data-discussion-dock-source]"), dockSourceCopy = document.querySelector("[data-discussion-dock-source-copy]");
     if (dockSource && dockSourceCopy) {
       dockSource.hidden = !state.sourceMessage;
-      if (state.sourceMessage) dockSourceCopy.textContent = say("from-source", { text: (state.sourceMessage.body || "").slice(0, 80) });
+      if (state.sourceMessage) dockSourceCopy.textContent = say("from-source", { text: (state.sourceMessage.body || "") });
     }
     const dockQuote = document.querySelector("[data-discussion-dock-quote]"), dockQuoteCopy = document.querySelector("[data-discussion-dock-quote-copy]");
     if (dockQuote && dockQuoteCopy) {
       dockQuote.hidden = !state.quote;
-      if (state.quote) dockQuoteCopy.textContent = say("quoting", { author: state.quote.author, text: state.quote.body.slice(0, 60) });
+      if (state.quote) dockQuoteCopy.textContent = say("quoting", { author: state.quote.author, text: state.quote.body });
     }
     const dockInput = document.querySelector("[data-discussion-dock-input]");
     if (dockInput && document.activeElement !== dockInput && dockInput.dataset.draftFor !== draftKey()) {
@@ -894,7 +894,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
           const res = await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/search?q=" + encodeURIComponent(q) + "&page_size=12"
             + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
           const rows = (res?.items || []).map((m) => {
-            const b = el("button", "mw-disc-topic-item", (m.author?.display_name || "") + ": " + (m.body || "").slice(0, 60));
+            const b = el("button", "mw-disc-topic-item", (m.author?.display_name || "") + ": " + (m.body || ""));
             b.type = "button";
             b.addEventListener("click", () => { void selectTarget(m.thread_id || ""); searchResults.hidden = true; });
             return b;

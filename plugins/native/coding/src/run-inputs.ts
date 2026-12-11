@@ -80,10 +80,10 @@ export function text(value: unknown, label: string, maximum = 200, keepWhitespac
   return keepWhitespace ? value : value.trim();
 }
 
-/** What the person wrote in a field with no length of its own (decision 91): present and not only spaces, kept whole with its ends trimmed. */
-export function filled(value: unknown, label: string): string {
+/** Keep the whole nonblank field. Command prompts also keep the whitespace the command supplied. */
+export function filled(value: unknown, label: string, keepWhitespace = false): string {
   if (typeof value !== "string" || !value.trim()) throw codingFailure("coding.server.field-empty", { label: { key: label } });
-  return value.trim();
+  return keepWhitespace ? value : value.trim();
 }
 
 /**
@@ -208,7 +208,7 @@ export function roundImages(value: unknown): AgentImageMaterial[] {
       throw codingFailure("coding.server.image-reference");
     const media_type = text(one.media_type, "coding.field.image", 100);
     if (!(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(media_type)) throw codingFailure("coding.server.image-only");
-    return { material_id: text(one.material_id, "coding.field.image", 200), title: text(one.title, "coding.field.image", 300), media_type,
+    return { material_id: text(one.material_id, "coding.field.image", 200), title: filled(one.title, "coding.field.image"), media_type,
       attachment: { subject: { kind: attachment.subject.kind, id: attachment.subject.id }, pin: { mode: "current", read_revision: String(attachment.pin.read_revision) } } };
   });
 }

@@ -294,7 +294,7 @@ test("W4-2-05: 拆成目标步骤 always comes back as a draft for a card, and n
     assert.deepEqual([out.created, out.undo_token, out.draft.basis, out.draft.missing], [false, undefined, "prepared", []]);
     const input = out.draft.input as { items: { kind: string; payload: { title?: string } }[]; idempotency_key: string; summary: string };
     assert.equal(input.idempotency_key, "req-goal");
-    assert.deepEqual(input.items.filter(item => item.kind === "goal").map(item => item.payload.title), ["下周三前完成新手引导改版", "周五发给二十个老用户试用并收集反馈"]);
+    assert.deepEqual(input.items.filter(item => item.kind === "goal").map(item => item.payload.title), [PASSAGE], "one selected range becomes one draft step, including its punctuation");
     assert.match(out.draft.summary ?? "", /提交后要在 Goals 里确认才会生效/u);
     assert.equal(await proposals(), before, "choosing it files nothing: only the card's submit does");
   } finally { await close(); }

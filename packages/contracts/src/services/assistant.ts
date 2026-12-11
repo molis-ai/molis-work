@@ -139,11 +139,7 @@ export interface AssistantPluginMessage {
   object?: { kind: string; id: string; title?: string; version?: number | string | null };
   /** For suggest/delegate: the request in the person's words. For background: what the page shows now. */
   text?: string;
-  /**
-   * Text the request brings along: as with every material, past `CONVERSATION_ATTACHMENT_LIMITS.material_text_chars` the shell keeps its
-   * beginning and says so in its title. `url`: for a web page, where it came from (http or https), kept as a field so the person can open
-   * it again; the text's own words about it are never read back for it.
-   */
+  /** Text and titles the page brings to the Assistant in full. */
   materials?: Array<{ title: string; text: string; url?: string }>;
   /** For reply (and to continue a work on delegate): the work it belongs to. */
   work_id?: string;
@@ -829,7 +825,7 @@ export interface AssistantThreadDraft {
 export interface AssistantThreadContext {
   title: string;
   revision: string;
-  /** The document and its comment thread as the owner reads them, whole: the Host hands them to the round in parts, never cut (decision 91). */
+  /** The document and its comment thread as the owner reads them, whole: long text is available to the round by range (decision 91). */
   text: string;
   message: { message_id: string; body: string; request_id: string };
 }

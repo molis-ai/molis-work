@@ -14,7 +14,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { buildInboxUiEntries } from "@molis-ai/molis-work-plugin-inbox";
-import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseAiHandoff, parseChain, removeStation, setLink, workflowsManifest, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsManifest, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { assertPageWords, pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -68,7 +68,7 @@ test("没配好的衔接不算接上：Function 要有规则，AI 要有要求�
   assert.equal(linkReadiness(ai("整理"), model).ready, true);
 });
 
-test("Function 按规则填占位，AI 的第一行当标题", () => {
+test("Function 按规则填占位", () => {
   const input = { title: "原标题", body: "正文内容", url: "https://example.com/a", source: "Gmail", source_ref: { kind: "feed_item", id: "item-1" } };
   const out = applyFunctionRule(fn("来源：{来源}\n{正文}\n{未知}", "{日期} {标题}"), input, new Date("2026-09-24T08:00:00"));
   assert.equal(out.title, "2026-09-24 原标题");
@@ -77,10 +77,6 @@ test("Function 按规则填占位，AI 的第一行当标题", () => {
   assert.equal(applyFunctionRule(fn("{正文}"), input).title, "原标题");
   const bare = applyFunctionRule(fn("来源：{来源}\n链接：{链接}\n\n{正文}"), { ...input, url: null });
   assert.equal(bare.body, "来源：Gmail\n\n正文内容", "a line whose placeholders are all empty is left out");
-  const parsed = parseAiHandoff("# 一页说明\n\n- 要点一\n- 要点二", input);
-  assert.equal(parsed.title, "一页说明");
-  assert.equal(parsed.body, "- 要点一\n- 要点二");
-  assert.equal(parsed.url, input.url);
 });
 
 test("工作流程是分区插件（第 107 批起），排在左边栏，客户端脚本能解析，英文词条齐", () => {
@@ -120,10 +116,10 @@ async function withProject(t: test.TestContext, run: (ctx: {
   home: string;
   prompts: string[];
   projectId: string;
-}) => Promise<void>): Promise<void> {
+}) => Promise<void>, modelReply = () => JSON.stringify({ title: "给 Pages 的一页", body: "结论：可以推进。\n\n- 背景\n- 要点" })): Promise<void> {
   const prompts: string[] = [];
   const served = await openTestHome(t, { catalogPolicy: false, host: {
-    completeText: async (prompt) => { prompts.push(prompt); return "给 Pages 的一页\n\n结论：可以推进。\n\n- 背景\n- 要点"; } } });
+    completeText: async (prompt) => { prompts.push(prompt); return modelReply(); } } });
   const project = await served.createProject("Workflows route", ["feed", "inbox", "pages", "lingguang", "workflows"]);
   const projectId = project.project_id;
   const db = new LocalProjectDatabase(project.database_path);
@@ -140,6 +136,40 @@ async function withProject(t: test.TestContext, run: (ctx: {
   };
   try { await run({ call, db, home: served.home, prompts, projectId }); } finally { db.close(); }
 }
+
+test("AI 交接沿用输入标题，结构不合或夹带说明的回答按原文交接", async t => {
+  let reply = "";
+  await withProject(t, async ({ call }) => {
+    const created = await call("POST", "/workflows", { title: "交接", chain: {
+      stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [ai("整理材料")],
+    } });
+    const { workflow_id } = created.body.workflow as { workflow_id: string };
+    const [item] = (await call("GET", "/workflows/stations/feed/items")).body.items as Array<{ item_id: string }>;
+    const start = async () => {
+      const started = await call("POST", `/workflows/${workflow_id}/instances`, { item_id: item!.item_id });
+      assert.equal(started.status, 200, JSON.stringify(started.body));
+      return `/workflows/instances/${(started.body.instance as WorkflowInstance).instance_id}`;
+    };
+    const body = "そのまま引き継ぐ本文";
+    const structured = JSON.stringify({ title: "", body });
+    const emptyBody = JSON.stringify({ title: "只写了标题", body: "" });
+    const wrapped = `  Here is the handoff:\r\n${JSON.stringify({ title: "Inside", body })}\r\nEnd of reply.  `;
+    for (const [answer, expectedBody] of [[structured, body], [emptyBody, emptyBody], [wrapped, wrapped]] as const) {
+      reply = answer;
+      const path = await start();
+      const delivered = await call("POST", path + "/continue");
+      assert.equal(delivered.status, 200, JSON.stringify(delivered.body));
+      const saved = (await call("GET", path)).body.instance as WorkflowInstance;
+      assert.equal(saved.status, "done");
+      const handoff = saved.steps[0]!.handoff!;
+      assert.equal(handoff.output.title, handoff.input.title);
+      assert.equal(handoff.output.body, expectedBody);
+    }
+    reply = "  \r\n  ";
+    const blank = await call("POST", (await start()) + "/continue");
+    assert.equal(blank.body.code, "workflows.invalid", "a blank answer hands nothing over");
+  }, () => reply);
+});
 
 test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，各次内容不串，历史能回看", async t => {
   await withProject(t, async ({ call, db, home, prompts, projectId: PROJECT }) => {

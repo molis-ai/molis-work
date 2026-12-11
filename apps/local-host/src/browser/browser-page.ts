@@ -547,9 +547,9 @@ export class BrowserPage {
     })()`, assertCurrent);
     requireSynchronous(assertCurrent?.());
     const parsed = typeof value === "string" ? JSON.parse(value) as { selection: boolean; text: string; title: string } : { selection: false, text: "", title: "" };
-    const text = parsed.text.replace(/\n{3,}/gu, "\n\n").trim();
+    const text = parsed.selection ? parsed.text : parsed.text.replace(/\n{3,}/gu, "\n\n").trim();
     return { url: this.url, origin: originOf(this.url), title: parsed.title || this.title, captured_at: new Date().toISOString(),
-      selection: parsed.selection, text: text.slice(0, MAX_CAPTURE_CHARS), truncated: text.length > MAX_CAPTURE_CHARS };
+      selection: parsed.selection, text: parsed.selection ? text : cutHead(text, MAX_CAPTURE_CHARS), truncated: !parsed.selection && text.length > MAX_CAPTURE_CHARS };
   }
 
   /** Evaluate an expression in the shown page; the value must be JSON-serializable. */

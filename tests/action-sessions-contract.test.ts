@@ -207,7 +207,8 @@ test("SRB-02: a read asks for one direction at a time, and a search for real wor
   for (const from of [{ before: "p:1" }, { after: "p:1" }, { around: "p:1" }]) assertActionInput(input, { session_key: KEY, from });
   assert.throws(() => assertActionInput(input, { session_key: KEY, from: { before: "p:1", after: "p:2" } }), { code: "actions.input_invalid" });
   assert.throws(() => assertActionInput(input, { session_key: KEY, query: "   " }), { code: "actions.input_invalid" });
-  assert.throws(() => assertActionInput(input, { session_key: KEY, query: "词".repeat(201) }), { code: "actions.input_invalid" });
+  const longSearch = { session_key: KEY, query: "词".repeat(201) + "句尾" };
+  assert.deepEqual(assertActionInput(input, longSearch), longSearch);
   assert.throws(() => assertActionInput(input, { session_key: KEY, limit: 201 }), { code: "actions.input_invalid" });
   assert.throws(() => assertActionInput(sessionsActions.list.action.input_schema, { view: "project", limit: 101 }), { code: "actions.input_invalid" });
   assert.throws(() => assertActionInput(sessionsActions.list.action.input_schema, { view: "everything" }), { code: "actions.input_invalid" });
@@ -315,8 +316,10 @@ test("SRB-02, SRB-06: the search source is the person's: a declared source, titl
 
 test("SRB-02, SRB-06: a tool's own search names a source, not a path, and only the person's whole rows come back", () => {
   const input = sessionsActions.toolSearch.action.input_schema, base = { entry_id: "droid", location_key: "local:default" };
-  for (const query of ["登录页", "a-b", "  词"]) assertActionInput(input, { ...base, query });
-  for (const query of ["-rf", "--dangerously-skip", "  -x", "   ", "词".repeat(201)]) assert.throws(() => assertActionInput(input, { ...base, query }), Error, query);
+  for (const query of ["登录页", "a-b", "  词", "词".repeat(201) + "句尾"]) {
+    assert.deepEqual(assertActionInput(input, { ...base, query }), { ...base, query });
+  }
+  for (const query of ["-rf", "--dangerously-skip", "  -x", "   "]) assert.throws(() => assertActionInput(input, { ...base, query }), Error, query);
   assert.throws(() => assertActionInput(input, { ...base, location_key: "/Users/me/.codex", query: "词" }), { code: "actions.input_invalid" });
   assert.deepEqual(assertActionInput(input, { ...base, native_id: "0190-abc", query: "词" }), { ...base, query: "词" }, "a native id is dropped (W1-b)");
   const schema = output(sessionsActions.toolSearch), found = row({ state: "unfiled", reason: "no_relation", candidates: [], suggestion: null });

@@ -224,9 +224,10 @@ test("content protocol rejects lying schemas and preserves provider identity at 
 test("W5-01-WORKFLOWS-08 a model answer is recorded only while its original call is current: the check runs inside the commit, and a refused answer leaves no handoff", async () => {
   let answers = 0;
   const current = { value: false };
+  const value = { title: "# 标题：" + "😀".repeat(20_000), body: "模型整理的正文" };
   const options: WorkflowsPortOptions = { textModel: { available: true }, complete: async () => {
     answers++;
-    return { text: "模型整理的标题\n\n模型整理的正文", validateResult() { if (!current.value) throw new ActionError("actions.cancelled", "原调用已经结束"); } };
+    return { text: "原始响应", value, validateResult() { if (!current.value) throw new ActionError("actions.cancelled", "原调用已经结束"); } };
   } };
   await fixture(async ({ actions, store, db }) => {
     const flow = (await actions.invoke(w.create, { title: "模型交接", chain: { stations: [{ plugin: "unknown-drafts" }, { plugin: "unknown-drafts" }],
@@ -243,7 +244,8 @@ test("W5-01-WORKFLOWS-08 a model answer is recorded only while its original call
     const done = (await actions.invoke(w.continue, { id: run.instance_id })).instance as WorkflowInstance;
     assert.equal(done.status, "done");
     assert.equal(done.steps[0]!.handoff?.actor, "ai");
-    assert.equal(done.steps[0]!.handoff?.output.title, "模型整理的标题");
+    assert.equal(done.steps[0]!.handoff?.output.title, value.title);
+    assert.equal(done.steps[0]!.handoff?.output.body, value.body);
   }, options);
 });
 

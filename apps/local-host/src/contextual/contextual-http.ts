@@ -84,7 +84,7 @@ export async function recallForJudgment(
   const view = memoryAction(await directory(caller), "memory.recall");
   if (!view) return { state: "ok", items: [] };
   signal?.throwIfAborted();
-  const query = cutHead([focus.surroundings?.heading_path.at(-1), ...focus.targets.map(target => target.text)].filter(Boolean).join(" "), 300);
+  const query = [focus.surroundings?.heading_path.at(-1), ...focus.targets.map(target => target.text)].filter(Boolean).join(" ");
   const out = await caller.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
     query, situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind,
       objects: [{ plugin_id: focus.plugin_id, kind: focus.object.kind, id: focus.object.id },

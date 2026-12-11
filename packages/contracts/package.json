@@ -10,6 +10,10 @@
   },
   "sideEffects": false,
   "exports": {
+    "./text-range": {
+      "types": "./dist/text-range.d.ts",
+      "import": "./dist/text-range.js"
+    },
     "./modules/sync-replication": {
       "types": "./dist/modules/sync-replication.d.ts",
       "import": "./dist/modules/sync-replication.js"
@@ -121,6 +125,18 @@
     "./platform/public-address": {
       "types": "./dist/platform/public-address.d.ts",
       "import": "./dist/platform/public-address.js"
+    },
+    "./platform/diagnostic-logger": {
+      "types": "./dist/platform/diagnostic-logger.d.ts",
+      "import": "./dist/platform/diagnostic-logger.js"
+    },
+    "./platform/partition-scope": {
+      "types": "./dist/platform/partition-scope.d.ts",
+      "import": "./dist/platform/partition-scope.js"
+    },
+    "./platform/push-publication": {
+      "types": "./dist/platform/push-publication.d.ts",
+      "import": "./dist/platform/push-publication.js"
     },
     "./platform/package": {
       "types": "./dist/platform/package.d.ts",

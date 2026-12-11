@@ -55,10 +55,9 @@ export async function handleModelSettingsHttp(
       let result: Awaited<ReturnType<typeof testConfiguredModel>>;
       try { result = await testConfiguredModel(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: closed.signal }); }
       catch (error) {
-        const raw = error instanceof Error ? error.message : "";
-        if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "failed", modelCheckReason(raw));
+        if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "failed", modelCheckReason(error));
         // The person reads the same reason a save would give, not the provider's raw error (PF-A04).
-        throw new Error(modelCheckProblem(raw));
+        throw new Error(modelCheckProblem(error));
       }
       if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "connected");
       sendLocalWebJson(response, 200, result);

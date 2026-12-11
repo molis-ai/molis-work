@@ -314,8 +314,15 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
   assert.match(first, /从个人助理转交给你继续/);
   assert.match(first, /写一个加法函数，放在 calc\.js/);
   assert.match(first, /用户现在的要求：开始吧/);
+  assert.equal(store.rounds(work.work_id).at(-1)?.handover, true);
+  const firstRun = exec.sessions.get(sessionId)!.runs[0]!;
+  firstRun.turns[0]!.text = "A localized handover brief with different wording";
+  firstRun.turns.push({ turn_id: "later-person", kind: "user", text: "【这项工作从个人助理转交给你继续。这一句是本人写的", at: null });
+  const handedTurns = (await service.read(work.work_id)).rounds[0]!.turns.filter(turn => turn.kind === "user");
+  assert.deepEqual(handedTurns.map(turn => turn.text), ["开始吧", "【这项工作从个人助理转交给你继续。这一句是本人写的"]);
   await service.send({ work_id: work.work_id, text: "再补测试", request_id: randomUUID() }, { project_ref });
   assert.doesNotMatch(exec.started.at(-1)!.task, /转交/, "told once");
+  assert.equal(store.rounds(work.work_id).at(-1)?.handover, undefined);
 
   let view = await service.read(work.work_id);
   assert.deepEqual(view.rounds.map(round => round.executor), ["plugin", "plugin"]);

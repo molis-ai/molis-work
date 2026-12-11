@@ -106,7 +106,7 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
         read: () => null,
         snapshot: (projectId: string) => [{ key: JSON.stringify([projectId, 'item']), value: { ok: true } }],
         references: () => [],
-        fork: (asset: { key: string; value: unknown }, identity: { targetProjectId: string | null }) => ({ key: JSON.stringify([identity.targetProjectId, 'item']), value: asset.value }),
+        fork: (asset: { key: string; value: unknown }, identity: { targetProjectId: string }) => ({ key: JSON.stringify([identity.targetProjectId, 'item']), value: asset.value }),
         apply() {
           if (failOnce) {
             failOnce = false;

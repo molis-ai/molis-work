@@ -1,3 +1,5 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { withPageText } from "./fixtures/page-text.js";
 import {openDatasetCopyOwner, openDatasetStore, openFormCopyOwner, openFormStore, openLingguangCopyOwner, openLingguangStore, openPptCopyOwner, openPptStore, openPartitionedCopyOwner} from "./fixtures/plugin-sync-stores.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -22,9 +24,9 @@ function source(ownerId:string,roots:Map<string,ProjectCopyAsset[]>,links:Map<st
 }
 
 test('copy preview closes typed dependencies, deduplicates cycles and refuses stale or revoked confirmation',()=>{
- const records=new Map([['p1',[{key:'one',value:{body:'Complete original one'}}]],['p2',[{key:'two',value:{body:'Complete original two'}}]],['home',[{key:'home-note',value:{body:'Only explicitly referenced home data'}}]]]);
- const link=(id:string,projectId:string|null)=>({kind:'example.publisher:record',id,projectId});
- const port=source('example.publisher',records,new Map([['one',[link('two','p2'),link('home-note',null)]],['two',[link('one','p1')]]]));
+ const records=new Map([['p1',[{key:'one',value:{body:'Complete original one'}}]],['p2',[{key:'two',value:{body:'Complete original two'}}]],[PERSONAL_SPACE_PROJECT_ID,[{key:'home-note',value:{body:'Only explicitly referenced home data'}}]]]);
+ const link=(id:string,projectId:string)=>({kind:'example.publisher:record',id,projectId});
+ const port=source('example.publisher',records,new Map([['one',[link('two','p2'),link('home-note',PERSONAL_SPACE_PROJECT_ID)]],['two',[link('one','p1')]]]));
  let authorized=true;const input={sourceSpaceId:'space_local',projectIds:['p2','p1'],sources:[port],authorize(){if(!authorized)throw new Error('REVOKED');}};
  const preview=previewProjectCopy(input);assert.equal(preview.view.assetCount,3);assert.equal(preview.view.dependencies.length,3);assert.deepEqual(preview.view.blockers,[]);assert.deepEqual(preview.view.projectIds,['p1','p2']);
  assert.doesNotMatch(JSON.stringify(preview.view),/Complete original/,'UI view has no saved bodies');
@@ -38,7 +40,7 @@ test('copy preview closes typed dependencies, deduplicates cycles and refuses st
 });
 
 test('copy preview reports missing, unavailable and unselected references without importing a partial graph',()=>{
- const roots=new Map([['p1',[{key:'one',value:{body:'retained'}}]]]),reference=(kind:string,id:string,projectId:string|null)=>({kind,id,projectId});
+ const roots=new Map([['p1',[{key:'one',value:{body:'retained'}}]]]),reference=(kind:string,id:string,projectId:string)=>({kind,id,projectId});
  const port=source('example.publisher',roots,new Map([['one',[reference('unavailable.owner:record','unknown','p1'),reference('example.publisher:record','missing','p1'),reference('example.publisher:record','external','p2')]]]));
  const preview=previewProjectCopy({sourceSpaceId:'space_local',projectIds:['p1'],sources:[port],authorize(){}});
  assert.deepEqual(preview.view.blockers.map(item=>item.reason).sort(),['missing','owner_unavailable','unselected_project']);
@@ -89,7 +91,15 @@ test('copy identity is stable across retries and separates projects, accounts, o
  assert.equal(first.project('p1'),again.project('p1'));assert.notEqual(first.project('p1'),first.project('p2'));assert.match(first.project('p1'),/^project-[a-f0-9-]{36}$/);
  const identity=first.forProject('p1'),id=identity.id('example.publisher:record','same');assert.equal(id,again.forProject('p1').id('example.publisher:record','same'));assert.notEqual(id,first.forProject('p2').id('example.publisher:record','same'));assert.notEqual(id,identity.id('example.publisher:other','same'));
  assert.notEqual(id,projectCopyIdentities({...input,targetSpaceId:'space_bob'}).forProject('p1').id('example.publisher:record','same'));assert.notEqual(id,projectCopyIdentities({...input,operationId:'durable-operation-2'}).forProject('p1').id('example.publisher:record','same'));
- assert.throws(()=>identity.project('unselected'),{code:'placement.copy_scope'});assert.throws(()=>identity.id('kind','id','unselected'),{code:'placement.copy_scope'});assert.throws(()=>projectCopyIdentities({...input,targetSpaceId:input.sourceSpaceId}),{code:'placement.copy_scope'});assert.equal(first.forProject(null).targetProjectId,null);
+ assert.throws(()=>identity.project('unselected'),{code:'placement.copy_scope'});assert.throws(()=>identity.id('kind','id','unselected'),{code:'placement.copy_scope'});assert.throws(()=>projectCopyIdentities({...input,targetSpaceId:input.sourceSpaceId}),{code:'placement.copy_scope'});assert.throws(() => first.forProject(null as never), { code: "placement.copy_scope" });
+ for (const [locale, title] of [["zh", "个人空间"], ["en", "Personal space"], ["ja", "個人スペース"]] as const) {
+  const personal = withPageText(locale, [], () => first.forProject(PERSONAL_SPACE_PROJECT_ID));
+  assert.equal(personal.targetTitle, title);
+  assert.equal(personal.sourceProjectId, PERSONAL_SPACE_PROJECT_ID);
+  assert.equal(personal.targetProjectId, personal.project(PERSONAL_SPACE_PROJECT_ID));
+  assert.equal(personal.targetProjectId, PERSONAL_SPACE_PROJECT_ID);
+  assert.notEqual(personal.id("kind", "id"), identity.id("kind", "id"));
+ }
 });
 
 test('two real local projects preview and fork all four supported owners independently without changing source bytes',t=>{

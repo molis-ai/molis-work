@@ -423,7 +423,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
         if(bootstrapping&&selected.session!.space==='account'){initialLease!.assertCurrent();return;}
         throw new Error('REPLICA_ACCOUNT_MISMATCH');
       });
-      const releaseAi=teamId&&surfaceLease?bindTeamAi(directory,{
+      const releaseAi=teamId&&surfaceLease?bindTeamAi(directory,home,{
         lease:surfaceLease,teamId,assertCurrent:()=>{
           assertAccountCurrent();
           const page=webSurfaceSession();

@@ -50,9 +50,10 @@ export function registeredInstructionBody(homeDirectory: string | undefined, ins
 }
 
 /** The declaration was selected from the exact activation by the caller, never accepted from request data. */
-export function declaredInstructionBody(home: string, instruction: InstructionPrompt, caller: string, locale: string): string {
+export function declaredInstructionBody(home: string, instruction: InstructionPrompt, caller: string, locale: string,
+  deferUse?: (record: () => void) => void): string {
   return agentDefinitionsFor(home, builtinRegistrations)
-    .instructionForDeclaration(instruction.owner_id, { ...instruction, kind: "instruction" }, caller, locale).body;
+    .instructionForDeclaration(instruction.owner_id, { ...instruction, kind: "instruction" }, caller, locale, deferUse).body;
 }
 
 /**

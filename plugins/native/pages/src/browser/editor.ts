@@ -65,12 +65,13 @@ function ensureEditor(page: PagesPage, body: unknown) {
       const record = page.records.find((item) => item.id === id);
       if (record) void openDocument(page, record).catch((error) => noteFailure(page, error, uiText.text("pages.error.save")));
     },
-    runAi: async (input) => {
+    runAi: async (input, signal) => {
       if (!page.sel) throw new Error(uiText.text("pages.error.request"));
       const id = page.sel.id;
       if (page.saveTimer || page.dirty) await persist(page);
+      signal.throwIfAborted();
       if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
-      const result = await page.api<{ text: string; not_shorter?: boolean }>("POST", pageTail(id, "/ai"), input);
+      const result = await page.api<{ text: string; not_shorter?: boolean }>("POST", pageTail(id, "/ai"), input, signal);
       // Typing meanwhile keeps the result: the candidate lands at the frozen range, which follows the edits. Another document open now has nowhere for it.
       if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
       return result;
@@ -218,6 +219,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
 }
 
 function leaveRoom(page: PagesPage) {
+  if (page.editor) page.Editor.endPagesTransients(page.editor.view);
   page.roomKey = undefined;
   page.closeRoom?.();
   page.closeRoom = undefined;

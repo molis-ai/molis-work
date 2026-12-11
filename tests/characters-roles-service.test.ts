@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterTemplateAdoptionInput } from "@molis-ai/molis-work-contracts/modules/characters";
-import { createCharactersActionHandlers, openCharacters, purgeCharactersProject } from "@molis-ai/molis-work-module-characters";
+import { forgetHomeProject } from "@molis-ai/molis-work-storage";
+import { CHARACTERS_HOME_TABLES, createCharactersActionHandlers, openCharacters } from "@molis-ai/molis-work-module-characters";
 
 // The role service (specs/onboarding-coverage/role-service-design.md §2–§4, §9): members whose two sections each follow the original
 // or are the project's own, the prompt when the original changes, how a new task's role is chosen, template adoption and the reads
@@ -209,7 +210,7 @@ test("the same adoption request in the person layer and personal space replays i
   assert.deepEqual(service.roles.read(project, queries), [personalReceipt, { kind: "receipt", receipt: member, current: member.role }]);
   assert.deepEqual(service.roles.read(null, queries), [personalReceipt, { kind: "missing" }]);
   assert.deepEqual(await handlers.fromTemplate({ ...template, layer: "project" }), member);
-  purgeCharactersProject(home, project);
+  forgetHomeProject(home, CHARACTERS_HOME_TABLES, project);
   assert.deepEqual(service.roles.read(project, queries), [personalReceipt, { kind: "missing" }]);
   assert.deepEqual(await handlers.fromTemplate({ ...template, layer: "personal" }), mine);
 });

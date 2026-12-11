@@ -7,14 +7,15 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantService, AssistantStore, LocalHost, assistantRelatedAction, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import { skillCatalogActions, SKILLS_PERMISSIONS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import type { AssistantMethod, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { describeObjects } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { contextWords } from "../apps/local-host/dist/assistant/assistant-context-words.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
-import { grantPartitionFixture, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -104,15 +105,20 @@ test("a plugin in the personal space finds the result of a Home work, while the 
   }
 });
 
-test("Home lists the personal space's plugin roles and capabilities, even when another partition has removed the plugin", async t => {
+test("Home lists the personal space's plugin roles, selected methods and capabilities, even when another partition has removed the plugin", async t => {
   const f = await serveHomeRuntime(t);
-  await f.personal(["todo"]);
+  const space = await f.personal(["todo"]), client = f.host.actionClient(space.reference), caller = person(SKILLS_PERMISSIONS, space.project_id);
+  const catalog = await client.invoke(caller, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
+  const method = catalog.skills.find(row => row.pack.plugin_id === TODO_PLUGIN_ID && row.ref.skill_id === "todo-organize");
+  assert.ok(method);
+  await client.invoke(caller, skillCatalogActions.setState, { scope: "home", install_id: method.ref.install_id, skill_id: method.ref.skill_id, state: "manual" });
   const other = await f.project("No Todo here", ["todo"]);
   await f.web.delete(`/api/settings/projects/${other.project_id}/plugins`, { plugin_id: "todo", expected_revision: await projectPluginRevision(f.web, other.project_id) });
   for (const [prefix, expected] of [["", true], ["/projects/personal", true], [`/projects/${other.project_id}`, false]] as const) {
-    const { methods } = await f.web.get<{ methods: Array<{ kind: string; plugin_id?: string; role_id?: string }> }>(prefix + "/api/assistant/methods");
+    const { methods } = await f.web.get<{ methods: AssistantMethod[] }>(prefix + "/api/assistant/methods");
     const { capabilities } = await f.web.get<{ capabilities: Array<{ capability_id: string }> }>(prefix + "/api/assistant/capabilities");
     assert.equal(methods.some(row => row.kind === "role" && row.plugin_id === TODO_PLUGIN_ID && row.role_id === "organizer"), expected, prefix);
+    assert.equal(methods.some(row => row.kind === "skill" && row.skill.ref.install_id === method.ref.install_id && row.skill.ref.skill_id === method.ref.skill_id), expected, prefix);
     assert.equal(capabilities.some(row => row.capability_id === todoActions.list.capability_id), expected, prefix);
   }
 });

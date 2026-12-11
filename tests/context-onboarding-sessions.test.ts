@@ -1,3 +1,4 @@
+import { platformPromptBody } from "./fixtures/prompt-body.js";
 import { CONTEXT_ONBOARDING_SESSIONS_PART } from "../apps/workbench/dist/scripts/context-onboarding-sessions.js";
 import { onboardingProposal } from "./fixtures/onboarding-model.js";
 // Batch 35 item 1 (SRB-09, specs/sessions-rebuild/spec.md; contract design §7.4 and §12 row 16): onboarding brings existing work in AI
@@ -152,12 +153,13 @@ test("SRB-09 a failed organizing keeps the sessions read, a retry reads none of 
   assert.equal(kept[0]!.title, "Pick the database");
   const reads: string[] = [];
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { reads }),
-    model: async () => ({ completeText: async (input: PromptCall) => { prompts.push(input.data); return onboardingProposal("App", "## 决定\n用 Postgres（2026-09-01）\n## 未完成\n登录页", ["S1"]); } }) });
+    model: async () => ({ completeText: async (input: PromptCall) => { prompts.push(`${input.prompt_id}\n${input.data}`); return onboardingProposal("App", "## 决定\n用 Postgres（2026-09-01）\n## 未完成\n登录页", ["S1"]); } }) });
   const review = await waitContextJourney(dir, id);
   assert.deepEqual(reads, [], "reauthorizing cached materials does not read original history again");
   assert.equal(review.phase, "review", review.error ?? "");
   assert.deepEqual(review.summary!.references.map(reference => [reference.label, reference.title, reference.used_in_summary]), [["S1", "Pick the database", true]]);
-  assert.match(prompts.join("\n"), /已定的决定|已经定下的决定|decisions already made/u, "the organizer is told to keep decisions and results with when they happened");
+  assert.ok(prompts.every(prompt => /^onboarding\.(?:notes|proposal)\n/.test(prompt)), "each call names one of onboarding's own prompts");
+  assert.match(platformPromptBody("onboarding.notes"), /decisions already made/u, "the organizer is told to keep decisions and results with when they happened");
   assert.match(prompts.join("\n"), /Let's use Postgres, not SQLite\./);
   updateContextDraft(dir, id, { title: "App", body: "## 决定\n用 Postgres，不用 SQLite（2026-09-01）[S1]" });
   assert.match(readContextJourney(dir, id).summary!.body, /不用 SQLite/, "the person corrects the result before it is kept");

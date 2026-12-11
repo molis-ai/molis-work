@@ -3,6 +3,7 @@ import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { codingText } from "./words.js";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 
 const key = (ref: ExactActionReference) => JSON.stringify([ref.capability_id, ref.provider_id]);
@@ -66,7 +67,7 @@ export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: 
   if (!listed.length) return null;
   return {
     material_id: "coding-auto-skills",
-    title: "Skills this round may use on its own",
+    title: codingText("coding.auto-skills.title"),
     text: JSON.stringify(listed),
     instruction_prompt_id: "coding.auto-skill-catalog",
   };

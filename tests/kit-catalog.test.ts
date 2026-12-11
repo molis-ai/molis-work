@@ -72,7 +72,7 @@ test("XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your charac
   assert.ok(kit.entries.some(row => row.kind === "role" && row.ref.kind === "personal" && row.ref.character_id === character.character_id));
   for (const row of kit.entries) {
     if (row.source.kind === "character" || row.kind === "role") assert.equal(row.version, undefined, "a role or Character always refers to its current content");
-    else if (row.kind === "skill") assert.equal(row.version?.label ?? "", "", "a Skill is versionless and always refers to its latest content");
+    else if (row.kind === "skill" || row.kind === "prompt") assert.equal(row.version?.label ?? "", "", "a Skill or a prompt is versionless and always refers to its latest content");
     else assert.ok(row.version?.label, "each versioned entry names its version");
   }
 });

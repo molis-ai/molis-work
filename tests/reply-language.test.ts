@@ -126,7 +126,7 @@ async function servedHome(t: TestContext, standIn: Parameters<typeof startModelS
   /** What the latest model call told it, and what the work's latest round recorded. */
   const lastRound = async (workId: string, locale: WebLocale) => {
     const { rounds } = await (await request("/api/assistant/diagnostics", locale)).json() as { rounds: Array<{ work_id: string; frozen: { prompts: Array<{ prompt_id: string; hash: string }> } | null }> };
-    return { record: rounds.findLast(item => item.work_id === workId)!.frozen!.prompts, body: JSON.parse(model.bodies.at(-1)!) as { messages: Array<{ role: string; content: unknown }> } };
+    return { record: rounds.find(item => item.work_id === workId)!.frozen!.prompts, body: JSON.parse(model.bodies.at(-1)!) as { messages: Array<{ role: string; content: unknown }> } };
   };
   /**
    * The record cannot be written while `step` runs. A page's use of a language moves the record first, so a round that
@@ -160,7 +160,7 @@ test("FSS-71 a round from an English page is told English and from a Chinese pag
   assertToldOnly({ system }, "en", "the English page");
   assert.ok(!system.includes("forged"), "words in the body reach no prompt");
   const base = "You are the person's work assistant in Molis Work.";
-  assert.ok(system.includes(base), "the running role uses its English body");
+  assert.ok(system.includes(base), "the running role's body");
   assert.match(system, /reply language for the entire newly written response and deliverable, including headings, lists and tables/u);
   assert.ok(system.indexOf(base) < system.indexOf(sayEnglish), "the language authority follows the base instructions");
   assert.equal(readUiLocale(home), "en", "sending is using the language");
@@ -171,7 +171,7 @@ test("FSS-71 a round from an English page is told English and from a Chinese pag
   const chinese = await round("zh", "second question");
   assert.deepEqual(chinese.record.filter(prompt => prompt.prompt_id === "reply-language").map(prompt => prompt.hash), [promptHash(ZH)]);
   assertToldOnly(systemOf(chinese.body), "zh", "the Chinese page");
-  assert.match(told(systemOf(chinese.body)), /你是 Molis Work 的个人工作助理/);
+  assert.match(told(systemOf(chinese.body)), /You are the person's work assistant in Molis Work/);
   assert.equal(readUiLocale(home), "zh");
 
   // A window left open in another language only reads: the record moves when the person acts, not when a page opens.
@@ -328,7 +328,7 @@ test("FSS-71 a Home with no record gets the default language, and the base instr
   const sent = await a.service.send({ text: "hi", request_id: "req-default-1" }, {});
   await a.completed(sent.work.work_id, 1);
   assertToldOnly(a.requests[0], "zh", "a Home with no record");
-  assert.match(told(a.requests[0]), /按本轮说明的回复语言写整份新内容，包括正文、标题、列表和表格/u);
+  assert.match(told(a.requests[0]), /Use the round's reply language for the entire newly written response and deliverable, including headings, lists and tables/u);
   assert.doesNotMatch(told(a.requests[0]), /- 用用户使用的语言/, "the old sentence is gone");
 });
 

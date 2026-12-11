@@ -432,7 +432,7 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "a no-workspace role that writes", agent: roleOf({ workspace: "none", execution: "text-edit" }), expected: "无工作区角色 reader 必须为不使用工具或子任务的只读推理" },
   { rule: "a no-workspace role with tools", agent: roleOf({ workspace: "none", host_tools: ["read-file"] }), expected: "无工作区角色 reader 必须为不使用工具或子任务的只读推理" },
   { rule: "a role with no prompt of its own and none named", agent: { roles: [reader] }, expected: "Agent 角色 reader 既没有声明 prompts，也没有同名 Prompt" },
-  { rule: "a role that names its prompts", agent: { roles: [{ ...reader, prompts: ["shared"] }] }, expected: "" },
+  { rule: "a role that names its prompts", agent: { roles: [{ ...reader, prompts: ["shared"] }], prompts: [promptOf("shared")] }, expected: "" },
   { rule: "a parent of own workspaces that is not read-only", agent: roleOf({ subagent_workspaces: "required", execution: "text-edit" }), expected: "Agent 角色 reader 要求独立子目录时必须是只读父角色" },
   { rule: "characters with another selection", agent: agentOf({ characters: { selection: "any", scope: "owner", role_ids: ["reader"] } }), expected: "Agent Character 必须声明本人范围、角色选择和已声明的角色" },
   { rule: "characters naming no role", agent: agentOf({ characters: { selection: "optional-role", scope: "owner", role_ids: [] } }), expected: "Agent Character 必须声明本人范围、角色选择和已声明的角色" },

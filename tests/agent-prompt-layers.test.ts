@@ -1,5 +1,5 @@
-import { codingPrompts } from "./fixtures/shipped-prompts.js";
-import { resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { codingPrompts, schedulePrompts } from "./fixtures/shipped-prompts.js";
+import { agentPrompt, declarationsOf, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -54,23 +54,21 @@ test("排序只决定哪一组在前，不打乱组内顺序", () => {
     "角色点名 prompt 的顺序是它有意排的，分层不该洗牌");
 });
 
+const withLayer = (layer: string) => manifestProblems(declarationManifest({ agent: { roles: [{ role_id: "r", name: "r", prompts: ["p"] }] },
+  prompts: declarationsOf([agentPrompt("p", "", { layer: layer as never })]) }));
+
 test("包里不能声明 task 层的 prompt：任务是用户这一次写的", () => {
-  const manifest: AgentManifest = {
-    roles: [{ role_id: "r", name: "r", prompts: ["p"] }],
-  };
-  assert.match(manifestProblems(declarationManifest({ agent: manifest })), /不能声明为 task 层/);
+  assert.equal(withLayer("project"), "");
+  assert.match(withLayer("task"), /layer task cannot be declared/);
 });
 
 test("不认识的层级被拒，而不是当成默认值收下", () => {
-  const manifest = {
-    roles: [{ role_id: "r", name: "r", prompts: ["p"] }],
-  } as unknown as AgentManifest;
-  assert.match(manifestProblems(declarationManifest({ agent: manifest })), /层级不合法/);
+  assert.match(withLayer("system"), /layer system cannot be declared/);
 });
 
 test("Coding 自己的声明是合法的，且 base 那一段独立成层", () => {
-  assert.equal(manifestProblems(declarationManifest({ agent: codingAgentManifest })), "");
-  assert.equal(manifestProblems(declarationManifest({ agent: scheduleAgentManifest })), "");
+  assert.equal(manifestProblems(declarationManifest({ agent: codingAgentManifest, prompts: declarationsOf(codingPrompts) })), "");
+  assert.equal(manifestProblems(declarationManifest({ agent: scheduleAgentManifest, prompts: declarationsOf(schedulePrompts) })), "");
   const base = codingPrompts.find((prompt) => prompt.prompt_id === "coding-base");
   assert.equal(base?.layer, "base", "产品约束不能被角色的措辞悄悄顶替");
   const roleOnly = codingPrompts.filter((prompt) => prompt.prompt_id !== "coding-base");
@@ -80,8 +78,8 @@ test("Coding 自己的声明是合法的，且 base 那一段独立成层", () =
   assert.ok(codingAgentManifest.roles.every((role) => role.host_tools?.includes("list")), "every Coding role can list a directory");
   assert.doesNotMatch(base!.body, /search 只在文件内容里找文字|offset、limit/);
   // Reading through commands costs a review each; rewriting through commands skips the diff preview.
-  assert.match(base!.body, /不要用 cat、sed -n、grep、wc 这类命令代替/);
-  assert.match(base!.body, /改文件只用 edit 或 write/);
+  assert.match(base!.body, /not commands like cat, sed -n, grep or wc/);
+  assert.match(base!.body, /Edit only through edit or write/);
 });
 
 // BL-304：从 Coding 提示词里删掉的三句约束由工具自己的说明承担（Prologue #42、#43，C4）。

@@ -878,6 +878,7 @@
     "coding.intent.parallel": "Parallel writing",
     "coding.intent.plan": "Plan",
     "coding.intent.review": "Review",
+    "coding.auto-skills.title": "Skills available automatically",
     "coding.list.joiner": ", ",
     "coding.list.semicolon": "; ",
     "coding.live.awaiting-input": "Waiting for your answer to the question above",

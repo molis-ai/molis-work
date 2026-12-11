@@ -108,7 +108,7 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
       definitions.prompts.save(promptKey, edited, "owner");
       await draftText(options, { ...named, prompt: prompt.prompt_id }, { pluginId });
       assert.match(JSON.stringify(bodies.at(-1).system), new RegExp(prompt.prompt_id));
-      assert.ok(JSON.stringify(bodies.at(-1).system).includes(edited));
+      assert.ok(JSON.stringify(bodies.at(-1).system).includes(edited.trim()), "the whole text, up to its closing blank");
       assert.doesNotMatch(JSON.stringify(bodies.at(-1).system), /UNTRUSTED_MATERIAL/);
       assert.match(JSON.stringify(bodies.at(-1).messages), /UNTRUSTED_MATERIAL/);
       assert.deepEqual(definitions.prompts.uses(promptKey).map(use => [use.hash, use.user_revision, use.caller]), [[promptHash(prompt.body), 1, pluginId]]);

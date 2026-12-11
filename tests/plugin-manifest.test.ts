@@ -94,6 +94,7 @@ function currentManifest(): Record<string, unknown> {
         ],
       },
     },
+    prompts: declarationsOf(["reader", "writers", "subagent-writer"].map(id => agentPrompt(id, ""))),
   };
 }
 

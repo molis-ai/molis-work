@@ -450,7 +450,7 @@ export class AgentHost implements AgentHostApi {
     try {
     request = { ...request, original_input: trustedOriginalInput(request, authority.original_input), continued_from: request.continued_from && structuredClone(request.continued_from), budget: parseAgentRunBudget(request.budget), execution_plan: freezeExecutionPlan(request) };
     // What runs is the registered prompt as the person left it: their version when they edited it, otherwise the
-    // default. Same id and version either way — the frozen record says which, and no text widens what the role may do.
+    // default. Same id either way — the frozen record says which, and no text widens what the role may do.
     const resolve = this.#prompts, promptCaller = `agent:${request.plugin_id}`;
     const recordMaterialInstructionUses: Array<() => void> = [];
     const resolvedTextMaterials = request.text_materials?.flatMap(material => {

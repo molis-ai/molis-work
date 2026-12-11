@@ -94,7 +94,10 @@ async function opener(item: Awaited<ReturnType<typeof fixture>>) {
  */
 async function directoryReader(item: Pick<Awaited<ReturnType<typeof fixture>>, "localHost" | "reference" | "store">, name: string, agent?: NonNullable<ReturnType<typeof callerPlugin>["definition"]["manifest"]["agent"]>) {
   const plugin = callerPlugin(name, {});
-  if (agent) plugin.definition.manifest.agent = agent;
+  if (agent) {
+    const prompts = [...new Set(agent.roles.flatMap(role => role.prompts ?? [role.role_id]))].map(id => agentPrompt(id, id));
+    Object.assign(plugin.definition, { manifest: { ...plugin.definition.manifest, agent, prompts: declarationsOf(prompts) }, prompt_bodies: bodiesOf(prompts) });
+  }
   await startPlugin(item.localHost, item.reference, item.store, plugin);
   return plugin.actions(item.reference.project_id);
 }

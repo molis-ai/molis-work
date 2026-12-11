@@ -176,10 +176,10 @@ function framingLocaleOf(locale?: string): FramingLocale {
   return (primary ? FRAMING_LOCALES[primary] : undefined) ?? "zh";
 }
 
-function wordingLocaleOf(wording: JudgmentWording, requested?: string): FramingLocale {
+/** The language the program's own words around one question are in: that question's. The other question may be in another one. */
+function wordingLocaleOf(text: string, requested?: string): FramingLocale {
   const target = framingLocaleOf(requested);
-  const sample = `${wording.next}\n${wording.surface}`;
-  const han = /\p{Script=Han}/u.test(sample), kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(sample);
+  const han = /\p{Script=Han}/u.test(text), kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
   // The shipped wording is English, whatever language the page is in; only words the person wrote in another script change the framing.
   if (!han && !kana) return "en";
   return target === "ja" && !kana ? "zh" : target;
@@ -414,6 +414,19 @@ function splitNext(next: string): { before: string; after: string } {
   return blank ? { before: next.slice(0, blank.index).trim(), after: next.slice(blank.index + blank[0].length).trim() } : { before: next.trim(), after: "" };
 }
 
+/** What the program says around the wording of `next`: the opening, the hint for a single word, and how an option reads. */
+const NEXT_FRAMING_BY_LOCALE: Readonly<Record<FramingLocale, {
+  readonly passage: string; readonly passages: string; readonly word: string; readonly joint: string;
+  readonly option: (candidate: ContextualCandidate) => string;
+}>> = {
+  zh: { passage: "用户在文档里选中了一段内容，想对它做一件事。", passages: "用户在文档里选中了几段内容，想对它做一件事。",
+    word: "他只选中了一个词：更可能想弄清它的意思或查证它。", joint: "", option: candidate => `${candidate.title}（${candidate.provider_title}）：${candidate.hint}` },
+  en: { passage: "The user selected a passage in the document and wants to act on it.", passages: "The user selected several passages in the document and wants to act on it.",
+    word: "They selected a single word: they are more likely trying to clarify its meaning or verify it.", joint: " ", option: candidate => `${candidate.title} (${candidate.provider_title}): ${candidate.hint}` },
+  ja: { passage: "ユーザーはドキュメント内で1か所を選択し、それに対して操作を行おうとしています。", passages: "ユーザーはドキュメント内で複数の箇所を選択し、それに対して操作を行おうとしています。",
+    word: "単語を1つだけ選択しています：意味を確認したいか裏付けを取りたい可能性が高いです。", joint: "", option: candidate => `${candidate.title}（${candidate.provider_title}）：${candidate.hint}` },
+};
+
 /**
  * One request, two questions (spec §5.2, settled by the §5.4 evaluation): what to do next, and whether the Assistant
  * should take part in some form. The model first reads what the passage is; the layout derives intents from `next`.
@@ -422,44 +435,16 @@ export function judgmentQuestions(candidates: readonly ContextualCandidate[], fo
   const available = judgedCandidates(candidates, focus);
   const many = (focus?.targets.length ?? 1) > 1;
   const { before, after } = splitNext(wording.next);
-  const lang = wordingLocaleOf(wording, locale);
-  switch (lang) {
-    case "en": {
-      const opening = `The user ${many ? "selected several passages" : "selected a passage"} in the document and wants to act on it.`;
-      const hint = focus ? (focus.granularity === "word" ? "They selected a single word: they are more likely trying to clarify its meaning or verify it." : ACTIVITY_HINTS_BY_LOCALE.en[focus.activity] ?? "") : "";
-      return {
-        next: {
-          type: "choice",
-          instructions: [opening, before, hint, after].filter(Boolean).join(" "),
-          criteria: Object.fromEntries(available.map(candidate => [candidate.key, `${candidate.title} (${candidate.provider_title}): ${candidate.hint}`])),
-        },
-        surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE.en } },
-      };
-    }
-    case "ja": {
-      const opening = `ユーザーはドキュメント内で${many ? "複数の箇所を選択" : "1か所を選択"}し、それに対して操作を行おうとしています。`;
-      const hint = focus ? (focus.granularity === "word" ? "単語を1つだけ選択しています：意味を確認したいか裏付けを取りたい可能性が高いです。" : ACTIVITY_HINTS_BY_LOCALE.ja[focus.activity] ?? "") : "";
-      return {
-        next: {
-          type: "choice",
-          instructions: [opening, before, hint, after].join(""),
-          criteria: Object.fromEntries(available.map(candidate => [candidate.key, `${candidate.title}（${candidate.provider_title}）：${candidate.hint}`])),
-        },
-        surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE.ja } },
-      };
-    }
-    case "zh": {
-      const hint = focus ? (focus.granularity === "word" ? "他只选中了一个词：更可能想弄清它的意思或查证它。" : ACTIVITY_HINTS_BY_LOCALE.zh[focus.activity] ?? "") : "";
-      return {
-        next: {
-          type: "choice",
-          instructions: [`用户在文档里${many ? "选中了几段内容" : "选中了一段内容"}，想对它做一件事。`, before, hint, after].join(""),
-          criteria: Object.fromEntries(available.map(candidate => [candidate.key, `${candidate.title}（${candidate.provider_title}）：${candidate.hint}`])),
-        },
-        surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE.zh } },
-      };
-    }
-  }
+  const lang = wordingLocaleOf(wording.next, locale), said = NEXT_FRAMING_BY_LOCALE[lang];
+  const hint = focus ? (focus.granularity === "word" ? said.word : ACTIVITY_HINTS_BY_LOCALE[lang][focus.activity] ?? "") : "";
+  return {
+    next: {
+      type: "choice",
+      instructions: [many ? said.passages : said.passage, before, hint, after].filter(Boolean).join(said.joint),
+      criteria: Object.fromEntries(available.map(candidate => [candidate.key, said.option(candidate)])),
+    },
+    surface: { type: "choice", instructions: wording.surface.trim(), criteria: { ...SURFACE_CRITERIA_BY_LOCALE[wordingLocaleOf(wording.surface, locale)] } },
+  };
 }
 
 function record(value: unknown): Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}; }

@@ -1,6 +1,6 @@
 # Characters
 
-Characters owns personal roles, their membership in each project and the native launches made with them. The Home library is `characters/characters.sqlite`. Each original has one current record. A project member stores its original ID, the sections it overrides and the original section values it last acknowledged.
+Characters owns personal roles, their membership in each project and the native launches made with them. Its tables are in `home/home.db` (`CHARACTERS_HOME_TABLES`). Each original has one current record. A project member stores its original ID, the sections it overrides and what the original said when it changed them. The instructions themselves are the person's own prompts: `horizontal/prompts` keeps their text (`OwnPromptTexts`, owner `system:characters`), written in the same transaction as the record, and the record holds everything else. A member keeps only the hash of the original's instructions, to tell when they have moved on.
 
 The editor saves directly. It can restore the preceding field values through the same save action from the workbench undo toast. For a member, changing the original and which sections follow it is one transaction. Settings, Assistant and Coding read the same catalog. A new round resolves the current role. A running round uses the instructions and tools admitted at its start. The Host checks the actor, project and original when resolving a member and checks live authority before effects.
 
@@ -11,7 +11,7 @@ An imported role retains the selected local source files. Native launches resolv
 - 负责：Owns personal role records, project memberships and defaults, and native run records.
 - 不负责：The Host owns process execution and permission decisions. Agent Host owns the content captured for a running round.
 - 公开入口：`@molis-ai/molis-work-module-characters` exports through `src/index.ts`. Public role and action shapes live in `@molis-ai/molis-work-contracts/modules/characters`.
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-service-prompts`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。
 - 不变量：
   - Saving replaces the current content under the same role ID. The next round reads that content and a running round keeps its admitted instructions and tools.
   - A member belongs to its owner and project. Its work style and capabilities each follow or override the original independently.

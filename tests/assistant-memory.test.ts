@@ -1156,7 +1156,7 @@ test("a weekly report the person asked to have drafted is the reply's content: i
     const whole = JSON.stringify(body);
     const review = endingReviewAnswer(body, () => {
       reviews.push(whole);
-      return whole.includes("交给用户的正文") && whole.includes("帮我起草这周的周报") ? [] : ["kept", "changed"];
+      return whole.includes("is deliverable body text") && whole.includes("帮我起草这周的周报") ? [] : ["kept", "changed"];
     });
     if (review) return reply(undefined, review);
     requests.push(body);

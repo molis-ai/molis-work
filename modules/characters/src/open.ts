@@ -1,9 +1,10 @@
-import { ensureStorageSpace, openHomeBlockDatabase, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, openHomeBlockDatabase, registerHomeTables, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { replicaSchemaSql } from "@molis-ai/molis-work-sync-journal";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { DatabaseSync } from "node:sqlite";
 import { CharactersService } from "./service.js";
 import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";
+import { PROMPT_HOME_TABLES } from "@molis-ai/molis-work-service-prompts";
 import { CharactersRepository } from "./repository.js";
 import { createCharactersReplica, initializeCharactersReplication, CHARACTERS_SYNC_TRIGGERS } from "./replication.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -70,6 +71,8 @@ export function createCharactersReplicationBinding(homeDirectory: string, userId
 
 function openStore(homeDirectory: string, actorId: string): DatabaseSync {
   if (!actorId.trim() || actorId.length > 200) throw characterErrors.invalid("角色库缺少有效所有者");
+  // The roles' instructions live in the prompt package's tables of the same file, so a role and its text are one transaction.
+  registerHomeTables(PROMPT_HOME_TABLES);
   const db = openHomeBlockDatabase(homeDirectory, CHARACTERS_HOME_TABLES);
   try {
     const space = ensureStorageSpace(homeDirectory);

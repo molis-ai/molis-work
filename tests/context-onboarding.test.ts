@@ -35,7 +35,7 @@ import { handleConnectorApiMethodsHttp, withConnectorConnections } from "@molis-
 import { handleLocalConnectorsSettingsHttp } from "../apps/local-host/dist/web-connectors-settings.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, wireSystem } from "./fixtures/recording-text-model.js";
 import { authorizeLocalWebRequest, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
 import { observed } from "./fixtures/observation-block.js";
 
@@ -196,7 +196,7 @@ test('ONB-LIM-10 the summary counts all its calls from the start, times each one
 // instructions. The served Host's real path (register, configured model, HTTP) now runs them as onboarding's own.
 test('the person\'s versions of both onboarding instructions are what the model reads, with no other owner\'s role, recorded as onboarding\'s use', { timeout: 60_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'molis-context-')), id = randomUUID();
-  const model = await recordingTextModel(t, dir, request => /PERSON_NOTES_EDIT/.test(wireText(request)) ? '# 笔记\n要点 [S1]' : JSON.stringify({ title: "项目", body: "要点", cited: ["S1"] }));
+  const model = await recordingTextModel(t, dir, request => /PERSON_NOTES_EDIT/.test(wireSystem(request)) ? '# 笔记\n要点 [S1]' : JSON.stringify({ title: "项目", body: "要点", cited: ["S1"] }));
   const definitions = homeAgentDefinitions(dir);
   definitions.prompts.save('system:onboarding/onboarding.notes', 'PERSON_NOTES_EDIT 只记要点。', 'person');
   definitions.prompts.save('system:onboarding/onboarding.proposal', 'PERSON_PROPOSAL_EDIT 写成项目建议。', 'person');
@@ -220,15 +220,15 @@ test('the person\'s versions of both onboarding instructions are what the model 
     journey = await (await fetch(`${served.origin}/api/onboarding/context/${id}`)).json() as typeof journey;
   }
   assert.equal(journey.phase, 'review', journey.error ?? journey.phase);
-  const notes = model.requests.filter(request => wireText(request).startsWith('PERSON_NOTES_EDIT'));
-  const proposals = model.requests.filter(request => wireText(request).startsWith('PERSON_PROPOSAL_EDIT'));
+  const notes = model.requests.filter(request => wireSystem(request).startsWith('PERSON_NOTES_EDIT'));
+  const proposals = model.requests.filter(request => wireSystem(request).startsWith('PERSON_PROPOSAL_EDIT'));
   assert.ok(notes.length >= 2, 'the long material went through batch notes'); assert.equal(proposals.length, 1);
   // Beside them, Todo's organizer drafts todos from the same material under its own instruction (its own owner).
-  const todo = model.requests.filter(request => wireText(request).includes(TODO_BASIC.body.slice(0, 80)));
+  const todo = model.requests.filter(request => wireSystem(request).includes(TODO_BASIC.body.slice(0, 80)));
   assert.equal(notes.length + proposals.length + todo.length, model.requests.length, 'every onboarding call opens with the person\'s version of its instruction');
   for (const request of model.requests.filter(request => !todo.includes(request))) {
-    assert.equal(request.system, undefined, 'onboarding sends no system role of its own or another owner\'s');
-    assert.doesNotMatch(wireText(request), /这是完整材料中的一批|这份项目建议是/, 'the shipped default does not run beside the person\'s version');
+    assert.match(wireSystem(request), /^PERSON_(?:NOTES|PROPOSAL)_EDIT [^\n]+\n\nReply language: [^\n]+$/, 'the person\'s version and the reply language are all the system prompt says: no role of another owner\'s');
+    assert.doesNotMatch(wireSystem(request), /This is one batch of a larger set of materials|This proposal is the brief the person reads first/, 'the shipped default does not run beside the person\'s version');
   }
   for (const key of ['system:onboarding/onboarding.notes', 'system:onboarding/onboarding.proposal']) {
     assert.equal(definitions.prompts.view(key).last_used?.caller, 'system:onboarding', `${key} is recorded as onboarding's use`);
@@ -494,7 +494,7 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
   const pendingTodo = Promise.withResolvers<void>();
   let todoSent = false, summaries = 0;
   const model = await recordingTextModel(t, dir, async request => {
-    if (wireText(request).includes(TODO_BASIC.body.slice(0, 80))) {
+    if (wireSystem(request).includes(TODO_BASIC.body.slice(0, 80))) {
       todoSent = true;
       await pendingTodo.promise;
       return JSON.stringify({ reference_only: [], candidates: [] });
@@ -542,7 +542,7 @@ test("QEA-132 a model change during real onboarding note staging prevents public
   const marker = "QEA132_NOTES";
   let notes = 0;
   const model = await recordingTextModel(t, dir, request => {
-    const prompt = wireText(request);
+    const prompt = wireSystem(request);
     if (prompt.includes(TODO_BASIC.body.slice(0, 80))) return JSON.stringify({ reference_only: [], candidates: [] });
     if (prompt.includes(marker)) return ++notes === 1 ? "# 失效笔记\n原结果 [S1]" : "# 新笔记\n跟进项目进度 [S1]";
     return JSON.stringify({ title: "当前模型摘要", body: "保留的项目进度", cited: ["S1"] });

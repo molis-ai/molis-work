@@ -872,6 +872,7 @@
     "coding.intent.parallel": "並列書き込み",
     "coding.intent.plan": "計画",
     "coding.intent.review": "レビュー",
+    "coding.auto-skills.title": "自動で使えるスキル",
     "coding.list.joiner": "、",
     "coding.list.semicolon": "、",
     "coding.live.awaiting-input": "上の質問への回答待ち",

@@ -185,8 +185,9 @@ export class AgentDefinitions {
 
   roles(): AgentRoleView[] {
     return [...this.owners.values()].flatMap(owner => owner.roles.map(role => {
-      const prompt_keys = role.prompt_ids.map(id => keyOf(owner.owner_id, id));
-      const edited = role.prompt_ids.some(id => !this.prompts.isInternal(keyOf(owner.owner_id, id)) && this.prompts.edit(keyOf(owner.owner_id, id)) !== null);
+      // The parts the person can open; an internal one is never shown, so it is not counted either.
+      const prompt_keys = role.prompt_ids.map(id => keyOf(owner.owner_id, id)).filter(key => !this.prompts.isInternal(key));
+      const edited = prompt_keys.some(key => this.prompts.edit(key) !== null);
       return { key: keyOf(owner.owner_id, `role:${role.role_id}`), owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
         name: role.name, purpose: role.purpose, execution: role.execution, workspace: role.workspace, subagent: Boolean(role.subagent),
         prompt_keys, edited };

@@ -6,8 +6,8 @@ export const PROMPT_EDITS_NAMESPACE = "personal_prompt_edits";
 export const promptEditsJournal = personalConfigJournal(PROMPT_EDITS_NAMESPACE, "prompt_edits", row => `${row}.key`);
 
 /**
- * What the prompt register keeps in `home/home.db`: the person's current version of each prompt, every version they saved, and each
- * prompt's recent uses. Shipped bodies are never stored: they are read from the code and the packages that ship them.
+ * What the prompt register keeps in `home/home.db`: the person's current version of each prompt, every version they saved, each prompt's
+ * recent uses, and the texts the person wrote themselves (`OwnPromptTexts`). Shipped bodies are never stored: they are read from the code and the packages that ship them.
  */
 export const PROMPT_TABLES_SQL = `
 CREATE TABLE IF NOT EXISTS prompt_edits (
@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS prompt_calls (
   key TEXT NOT NULL, at TEXT NOT NULL, hash TEXT NOT NULL, user_revision INTEGER, caller TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS prompt_calls_by_key ON prompt_calls(key, at);
+CREATE TABLE IF NOT EXISTS prompt_own_texts (
+  owner_id TEXT NOT NULL, prompt_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (owner_id, prompt_id)
+);
 ${promptEditsJournal.schema}`;
 
 export const PROMPT_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/prompts", schema: PROMPT_TABLES_SQL };

@@ -6,6 +6,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { asideReply } from "./ending-review.js";
+import { systemTextOf } from "./prompt-body.js";
 
 /** The request body an Anthropic-compatible model receives. */
 export interface ModelWire { system?: unknown; tools?: unknown; messages: Array<{ role: string; content: unknown }> }
@@ -50,6 +51,9 @@ export async function recordingTextModel(t: TestContext, home: string, answer: (
   }));
   return { requests, base };
 }
+
+/** The instructions a request gives the model: its system prompt. */
+export const wireSystem = (request: ModelWire): string => systemTextOf(request);
 
 /** The text of a request's messages, joined. */
 export function wireText(request: ModelWire): string {

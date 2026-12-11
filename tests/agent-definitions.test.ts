@@ -51,10 +51,9 @@ test("FSS-35 an Agent display preview's cold lookup does not create an Agent sto
 
 function registry(now = () => new Date("2026-09-28T00:00:00.000Z")) {
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now);
-  for (const agent of builtinAgents()) definitions.register(agentRegistration(agent.owner_id, agent.source, agent.manifest, agent.prompts));
+  for (const owner of builtinRegistrations()) if (owner.roles.length) definitions.register(owner);
   // A plugin's Agent comes with its running definition (PG-051): Coding's, as its definition registers it.
-  definitions.register(agentRegistration(codingManifest.plugin_uuid, { kind: "plugin", plugin_id: codingManifest.plugin_uuid,
-    title: codingManifest.name, state: "enabled" }, codingManifest.agent!, codingPrompts), "coding-install");
+  definitions.register(pluginAgentRegistration(createCodingPlugin())!, "coding-install");
   return definitions;
 }
 
@@ -93,18 +92,18 @@ const NEXT_KEY = "system:contextual/contextual.next", SURFACE_KEY = "system:cont
 test("ADH-12 ADH-13 the base decides where 「记一下」 goes by one judgment, and each judgment the round's materials no longer carry is said once, in one layer", () => {
   const body = (id: string) => ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body;
   const layers = { base: body("assistant-base"), work: body("assistant-work"), delegated: body("assistant-delegated") };
-  assert.deepEqual(layers.base.split("\n").filter(line => line.includes("记一下")),
-    ["- 用户让你“记一下”“记下来”“别忘了”时，选目录里用途和要记的东西相符的能力；用户点名了地方就记在那里，分不清记到哪里时用 ask-user 问。项目里的工作记在当前项目，个人工作或用户说是私事的才放个人空间。"]);
-  assert.doesNotMatch(layers.base, /待办|日程|日历|笔记|灵感/, "no table of kinds: the directory says what each capability is for");
+  assert.deepEqual(layers.base.split("\n").filter(line => line.includes("note this")),
+    ["- For “note this,” “record this,” or “don't forget,” pick the directory capability suited to the item; use the named destination or ask-user if unclear. Keep project work in the current project and personal or private items in personal space."]);
+  assert.doesNotMatch(layers.base, /\b(?:calendar|diary|notebook|inspiration|to-do item)\b/i, "no table of kinds: the directory says what each capability is for");
   const once = (text: string, layer: keyof typeof layers) => {
     for (const [name, words] of Object.entries(layers)) assert.equal(words.includes(text), name === layer, `${text}: ${name}`);
   };
-  once("用户撤销过的修改，除非用户再次要求，不再做。", "base");
-  once("「可用的方法」里有适合这件事的方法时，先读取它的步骤再照着做，并告诉用户用了哪个方法；不适合就不用。", "base");
-  once("这项工作的对象已不存在或被移走时，先告诉用户它的现状；除非用户明确要求，不在这里重新创建，也不按旧内容改写。", "base");
+  once("Do not redo a change the person undid unless requested again.", "base");
+  once("If an available method fits, read its steps before applying it and tell the person which method was used.", "base");
+  once("If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked.", "base");
   // "Do not hand it out again" is said once for every round on the board, in the task-board prompt (horizontal/agent-host/prompts/taskboard.md).
-  once("用户收回的子任务由这项工作接着做完（可以读取它们已产出的对象），不再对它们追加要求。", "work");
-  once("「允许记住」关着时，用户本轮提供的内容仍可作本次材料，并告诉用户没有长期记下、在哪里可以打开。", "work");
+  once("Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions.", "work");
+  once("When remembering is turned off, what the person provides this round can still be used as material for this work; say it was not kept long term and where to enable it.", "work");
 });
 
 test("the two questions of the selection bar are listed under 选区推荐 with their default text, and what the person leaves in them is read back without recording a use", async t => {
@@ -354,7 +353,7 @@ test("the ending review runs with the person's version of its instructions, and 
   });
   const shipped = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-ending-review")!;
   const definitions = registry(), key = `${ASSISTANT_PLUGIN_ID}/assistant-ending-review`;
-  assert.deepEqual([definitions.prompts.view(key).title, definitions.prompts.view(key).used_by], ["收尾核对", ["收尾核对"]], "the person finds it among the prompts");
+  assert.deepEqual([definitions.prompts.view(key).title, definitions.prompts.view(key).used_by], ["收尾核对", []], "the person finds it among the prompts");
   definitions.prompts.save(key, "测试用的收尾核对：对照事实读这段话。", "web-user");
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions.prompts });
@@ -384,12 +383,12 @@ test("PMAT-25 PMAT-30 the Assistant's and Coding's base say once when to look in
   const assistant = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-base")!.body;
   const coding = codingPrompts.find(prompt => prompt.prompt_id === "coding-base")!.body;
   for (const [name, body] of Object.entries({ assistant, coding })) {
-    for (const title of ["列出项目资料", "查找项目资料", "查看资料结构", "读取资料原文", "在资料里逐行查找"]) assert.ok(body.includes(`「${title}」`), `${name}: ${title}`);
-    assert.match(body, /卡片[^。]*(只用来找|只是指路)/u, `${name}: a card points the way`);
-    assert.match(body, /原文/u);
-    assert.match(body, /行号/u, `${name}: a line found leads to where reading starts`);
+    // Every step from the directory down to the source: list, find cards by words, look line by line, inspect the outline, read.
+    for (const step of [/project materials directory/, /\blist\b/, /cards/, /line by line|line search/, /sections?/]) assert.match(body, step, `${name}: ${step}`);
+    assert.match(body, /before (?:answering, quoting or writing|drawing a conclusion)/u, `${name}: a card points the way, the original is what is quoted`);
+    assert.match(body, /by section or (?:matched )?line/u, `${name}: a line found leads to where reading starts`);
   }
-  for (const id of ["assistant-work", "assistant-delegated"]) assert.doesNotMatch(ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body, /项目资料/u, "said once, in the base");
+  for (const id of ["assistant-work", "assistant-delegated"]) assert.doesNotMatch(ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body, /project materials/iu, "said once, in the base");
 });
 
 
@@ -533,8 +532,8 @@ test("CPK-13: the Shelf shows each recipe's usage place in the reader's language
       }
     }
   }
-  // Remembered declarations do not carry a live reader. Their authored fallback is still visible.
+  // Remembered declarations do not carry a live reader. The default-language words they took along are still shown.
   definitions.register(structuredClone(registration));
-  assert.deepEqual(definitions.prompts.view(`${SHELF_PLUGIN_ID}/shelf.summarize.short`, "en").used_by, ["总结文件"]);
-  assert.deepEqual(definitions.prompts.view(`${SHELF_PLUGIN_ID}/shelf.shortcut`, "ja").used_by, [SHELF_SHORTCUT_RECIPE.label]);
+  assert.deepEqual(definitions.prompts.view(`${SHELF_PLUGIN_ID}/shelf.summarize.short`, "en").used_by, ["置物架 · 总结文件"]);
+  assert.deepEqual(definitions.prompts.view(`${SHELF_PLUGIN_ID}/shelf.shortcut`, "ja").used_by, [`置物架 · ${SHELF_SHORTCUT_RECIPE.label}`]);
 });

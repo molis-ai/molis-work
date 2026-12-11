@@ -1,4 +1,4 @@
-import { agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declarationsOf, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost, emptyCapabilityMatrix, subagentExecution, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
@@ -88,11 +88,11 @@ test("Character none-tools and inherit-tools stay distinct; adapter expansion is
 });
 
 test("Character declaration cannot name undeclared roles or imply latest-version selection", () => {
-  const f = fixture(); assert.equal(manifestProblems(declarationManifest({ agent: f.authority.manifest })), "");
+  const f = fixture(); assert.equal(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts) })), "");
   f.authority.manifest.characters!.role_ids = ["missing"];
-  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest })), /Character/);
+  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts) })), /Character/);
   f.authority.manifest.characters = { selection: "latest" as never, scope: "owner", role_ids: ["reader"] };
-  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest })), /Character/);
+  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts) })), /Character/);
 });
 
 test("a selected method cannot restore a tool removed by the Character", async () => {
@@ -186,7 +186,7 @@ test("ROLE-07 ROLE-08: the role guard is carried to dispatch; turning the role o
   f.authority.actions = async (_runtime, validate) => { dispatchGuard = validate; return { discover: async () => [actionView], invoke: async () => ({}) }; };
   const result = await f.host.start("probe", f.request, f.authority), history = structuredClone(result.frozen);
   const prompts = f.captured[0]!.role!.prompts;
-  assert.equal(prompts.find(prompt => prompt.prompt_id === "reader")?.body, "Read only.");
+  assert.equal(prompts.find(prompt => prompt.prompt_id === "reader")?.body, "reader");
   assert.deepEqual(prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.prompt_id), ["project"]);
   assert.deepEqual(prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.prompt_id), ["reply-language"]);
   assert.ok(dispatchGuard); await dispatchGuard();

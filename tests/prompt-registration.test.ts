@@ -132,8 +132,9 @@ function namedPromptCalls(path: string): Array<{ where: string; prompt_id: strin
 test("every prompt a built-in plugin's call names is one its own Manifest declares, so the person can see and edit it", () => {
   const packages = new Set(PLUGINS.map(path => path.split("/").slice(0, 4).join("/")));
   const calls = [...packages].flatMap(source => {
-    const files = PLUGINS.filter(path => path.startsWith(`${source}/`)), texts = files.filter(path => /manifest|identity/.test(path)).map(read).join("\n");
-    const declared = new Set(DEFINITIONS.filter(definition => texts.includes(`plugin_uuid: "${definition.manifest.plugin_uuid}"`) || texts.includes(`= "${definition.manifest.plugin_uuid}"`))
+    const files = PLUGINS.filter(path => path.startsWith(`${source}/`)), texts = files.map(read).join("\n");
+    // The package's own id is a constant its manifest is built from; another plugin's it only refers to, so each call must still find its id there.
+    const declared = new Set(DEFINITIONS.filter(definition => new RegExp(`(?:plugin_uuid: |PLUGIN_ID = )"${definition.manifest.plugin_uuid}"`).test(texts))
       .flatMap(definition => definition.manifest.prompts ?? []).map(prompt => prompt.prompt_id));
     return files.flatMap(namedPromptCalls).map(call => ({ ...call, declared: declared.has(call.prompt_id) }));
   });

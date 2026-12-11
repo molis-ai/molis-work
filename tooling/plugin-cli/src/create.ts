@@ -66,18 +66,21 @@ const APP_SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string>>
     "main.delivered": "Delivered reminders: {count}",
     "permission.storage-private.reason": "Save private state for this app plugin",
     "permission.ui-register.reason": "Show the app plugin page in the workbench",
+    "agent-prompt.helper.title": "Helper",
   },
   zh: {
     "main.title": "本地应用插件",
     "main.delivered": "已送达提醒：{count}",
     "permission.storage-private.reason": "保存此应用插件的私有状态",
     "permission.ui-register.reason": "在工作台中显示此应用插件页面",
+    "agent-prompt.helper.title": "小助手",
   },
   ja: {
     "main.title": "ローカルアプリプラグイン",
     "main.delivered": "配信済みリマインダー：{count}",
     "permission.storage-private.reason": "このアプリプラグインの専用状態を保存します。",
     "permission.ui-register.reason": "ワークベンチにこのアプリプラグインのページを表示します。",
+    "agent-prompt.helper.title": "ヘルパー",
   },
 };
 

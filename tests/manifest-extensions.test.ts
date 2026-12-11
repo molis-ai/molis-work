@@ -1378,6 +1378,7 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
   await writeFile(join(srcDir, "src/index.ts"), `export default { kind: "app", actions: {}, views: [] };\n`, "utf8");
   const manifest = makeManifest({
     name: "SVG Pack Test",
+    prompts: [{ prompt_id: "role", kind: "agent", class: "editable", reply_language: "follow", title: { literal: "Role" } }],
     agent: {
       roles: [{ role_id: "role", name: "Role", workspace: "none" }],
       skills: [{

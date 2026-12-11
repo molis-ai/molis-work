@@ -99,7 +99,7 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   assert.equal(text("task"), "Summarise the release notes");
   assert.deepEqual(started.conditions.model, { provider: "openai-compatible", model_id: "scripted" });
   assert.deepEqual(started.conditions.tools, ["context-remaining"], "the start says which tools the role ran with");
-  assert.deepEqual(started.conditions.prompts, [{ key: "reader.base", version: 4 }]);
+  assert.deepEqual(started.conditions.prompts, [{ key: "reader.base", version: resolvedPrompt("reader.base", "Read carefully; answer in one line.").hash }]);
   assert.deepEqual(started.conditions.skills, [{ id: `${plugin}/release-notes` }]);
   // OCL-06: the bodies in force when the round started, not their names alone.
   assert.equal(text("prompt:reader.base", find("agent.instructions")), "Read carefully; answer in one line.");

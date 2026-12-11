@@ -230,20 +230,23 @@ test("judgment service screens what leaves the machine and records it; recall of
 
 // ---- the wording of the two questions (设置 › 提示词, W3-04) --------------------------------------------------------------------
 // What the judgment was asked before the wording could be edited, word for word. The default registered in 设置 › 提示词 must read as this.
-const FROZEN_OPENING = (many: boolean) => `用户在文档里${many ? "选中了几段内容" : "选中了一段内容"}，想对它做一件事。`;
-const FROZEN_FIRST = "先看内容本身是什么：观点或判断（需要检验或推敲）、事实或数据（可以作为依据）、计划或步骤（需要落地跟踪）、风险、进展、用户原话、结论、术语，或者是正在写的草稿。";
-const FROZEN_SECOND = "再结合所在位置和当前对象，从选项里选出他此刻最可能要做的一件事。不要只看选区的长短。";
-const FROZEN_SURFACE = "助手应该以什么形式参与？如果用户只是在浏览、或者动作已经很明确，选 none。";
-const FROZEN_HINTS = {
-  word: "他只选中了一个词：更可能想弄清它的意思或查证它。",
-  editing: "他没有选中文字，而是正在写这一段：更可能需要写作上的帮助（改写、接着写、换个角度看），除非这段明显是在记录计划或进展。",
-  completed: "他刚把这一步勾选为完成：更可能想记下进展，或者看接下来该推进什么。",
-  comparing: "他特意把两处内容放在一起：更可能想比较、建立联系或合并。",
+const FROZEN_FIRST = "First identify what the content is: an opinion or judgment (to be tested or refined); a fact or data (usable as evidence); a plan or steps (to be carried out and tracked); a risk; progress; the person's exact words; a conclusion; a term; or a draft in progress.";
+const FROZEN_SECOND = "Then, from where it appears and the object it is in, choose the one option the person is most likely to want right now. Do not decide only from the length of the selection.";
+const FROZEN_SURFACE = "How should the Assistant take part? Choose none if the person is only browsing or the next action is already clear.";
+const SHIPPED_HINTS = {
+  word: "They selected a single word: they are more likely trying to clarify its meaning or verify it.",
+  editing: "They did not select text and are actively writing this passage: writing help (rewrite, continue, another angle) is more likely unless it clearly logs a plan or progress.",
+  completed: "They just checked this step off as completed: they are more likely to log progress or look at what to move forward next.",
+  comparing: "They placed two pieces of content side by side: they are more likely trying to compare, relate, or merge them.",
 } as const;
-const frozenNext = (many: boolean, hint = "") => FROZEN_OPENING(many) + FROZEN_FIRST + hint + FROZEN_SECOND;
+// Around words the person wrote in Chinese, the program's own are Chinese too.
+const FROZEN_OPENING = (many: boolean) => `用户在文档里${many ? "选中了几段内容" : "选中了一段内容"}，想对它做一件事。`;
+const FROZEN_HINTS = { word: "他只选中了一个词：更可能想弄清它的意思或查证它。", completed: "他刚把这一步勾选为完成：更可能想记下进展，或者看接下来该推进什么。" } as const;
+const frozenNext = (many: boolean, hint = "") =>
+  [`The user selected ${many ? "several passages" : "a passage"} in the document and wants to act on it.`, FROZEN_FIRST, hint, FROZEN_SECOND].filter(Boolean).join(" ");
 const nextOf = (questions: Record<string, unknown>) => (questions.next as { instructions: string }).instructions;
 
-test("the judgment's default wording reads exactly as the questions always did; the program adds the opening and the hint around it", () => {
+test("the judgment's default wording is what the questions ask, in English whatever the page's language; the program adds the opening and the hint around it", () => {
   assert.equal(DEFAULT_JUDGMENT_WORDING.next, `${FROZEN_FIRST}\n\n${FROZEN_SECOND}`);
   assert.equal(DEFAULT_JUDGMENT_WORDING.surface, FROZEN_SURFACE);
   const candidates = fragmentCandidates(directory(), focus());
@@ -251,10 +254,10 @@ test("the judgment's default wording reads exactly as the questions always did; 
   const cases: Array<[string, SurfaceFocus | undefined, string]> = [
     ["no focus", undefined, frozenNext(false)],
     ["a range", focus(), frozenNext(false)],
-    ["a word", focus({ granularity: "word" }), frozenNext(false, FROZEN_HINTS.word)],
-    ["editing without a selection", focus({ activity: "editing" }), frozenNext(false, FROZEN_HINTS.editing)],
-    ["a step just ticked", focus({ activity: "completed" }), frozenNext(false, FROZEN_HINTS.completed)],
-    ["two things side by side", focus({ activity: "comparing", granularity: "objects", targets: two }), frozenNext(true, FROZEN_HINTS.comparing)],
+    ["a word", focus({ granularity: "word" }), frozenNext(false, SHIPPED_HINTS.word)],
+    ["editing without a selection", focus({ activity: "editing" }), frozenNext(false, SHIPPED_HINTS.editing)],
+    ["a step just ticked", focus({ activity: "completed" }), frozenNext(false, SHIPPED_HINTS.completed)],
+    ["two things side by side", focus({ activity: "comparing", granularity: "objects", targets: two }), frozenNext(true, SHIPPED_HINTS.comparing)],
     ["several blocks", focus({ granularity: "blocks", targets: two }), frozenNext(true)],
   ];
   for (const [what, at, expected] of cases) {
@@ -277,6 +280,10 @@ test("the wording the person left is what is asked: the hint goes at the first b
   assert.equal(questions.surface.instructions, "助手要不要出面？不确定就选 none。");
   assert.deepEqual(Object.keys(questions.next.criteria).sort(), candidates.map(item => item.key).sort());
   assert.deepEqual(Object.keys(questions.surface.criteria), ["none", "suggest", "options", "preview", "compare"]);
+  // Each question is framed in its own language: an edit to one leaves the words around the other as they were.
+  const half = judgmentQuestions(candidates, focus(), { ...DEFAULT_JUDGMENT_WORDING, surface: edited.surface }) as { surface: { criteria: Record<string, string> } };
+  assert.equal(nextOf(half as Record<string, unknown>), frozenNext(false));
+  assert.match(half.surface.criteria.none!, /\p{Script=Han}/u);
   // No blank line: one paragraph, and the hint follows it. Extra blank lines and trailing space do not leak in.
   assert.equal(nextOf(judgmentQuestions(candidates, focus({ activity: "completed" }), { ...edited, next: "只看内容。\n" }) as Record<string, unknown>), FROZEN_OPENING(false) + "只看内容。" + FROZEN_HINTS.completed);
   assert.equal(nextOf(judgmentQuestions(candidates, focus({ activity: "completed" }), { ...edited, next: "一。\n \n\n二。\n\n三。\n" }) as Record<string, unknown>), FROZEN_OPENING(false) + "一。" + FROZEN_HINTS.completed + "二。\n\n三。");

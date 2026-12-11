@@ -1,3 +1,4 @@
+import { pluginPromptBody } from "./fixtures/prompt-body.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
@@ -5195,8 +5196,9 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
   assert.deepEqual(longer, { text: longerText, command: "rewrite", style: "concise", not_shorter: true }, "the paid result comes back, marked, for the person to decide");
   assert.match(prompt, /命令：改写 · 更短/);
   assert.match(prompt, /BEGIN_[0-9a-f]{16}/);
-  assert.match(prompt, /不添加原文没有的事实、人名、日期、时间、数字/);
-  assert.match(prompt, /结果必须比原文短/);
+  const told = pluginPromptBody("pages", "pages.writing-assistant");
+  assert.match(told, /Do not add facts, people, dates, times, numbers, requirements or conclusions not present/);
+  assert.match(told, /For a shorter rewrite, the result must actually be shorter/);
   const shorter = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async () => "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.text, "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.not_shorter, undefined, "a shorter one carries no mark");

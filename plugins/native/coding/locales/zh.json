@@ -842,6 +842,7 @@
     "coding.intent.parallel": "并行写入",
     "coding.intent.plan": "规划",
     "coding.intent.review": "评审",
+    "coding.auto-skills.title": "可自动使用的技能",
     "coding.list.joiner": "、",
     "coding.list.semicolon": "；",
     "coding.live.awaiting-input": "等你回答上面的问题",

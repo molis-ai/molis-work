@@ -26,7 +26,8 @@ test("W3-06-F-03 Home model actions use the shared instruction registry and loca
   const saved = await homeRequest("/api/agent-definitions/prompt", { method: "POST", body: { key, body: "本人修改后的指令。" } });
   assert.equal(saved.status, 200, await saved.clone().text());
   assert.equal(await client.invoke(caller, probe.ask, {}), "Home answer");
-  assert.equal(calls[0]!.prompt, "本人修改后的指令。\n\n  原始材料\n");
+  assert.equal(calls[0]!.options.system, "本人修改后的指令。", "the person's version is the system prompt");
+  assert.equal(calls[0]!.prompt, "  原始材料\n", "the data goes as it is, apart from it");
   assert.ok(calls[0]!.options.signal instanceof AbortSignal);
   assert.equal(typeof calls[0]!.options.beforeDispatch, "function");
   assert.equal(Object.hasOwn(calls[0]!.options, "call_id"), false, "the model binding receives no Host diagnostic number");

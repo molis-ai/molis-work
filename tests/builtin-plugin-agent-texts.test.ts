@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
-import { BUILTIN_DEFINITIONS, BUILTIN_WITHOUT_DEFINITION } from "./fixtures/builtin-definitions.js";
+import { BUILTIN_DEFINITIONS } from "./fixtures/builtin-definitions.js";
 
 /**
  * A Manifest names its prompts and methods; the plugin's definition ships their bodies beside it (`prompt_bodies`, `agent_skills`,
@@ -9,9 +9,9 @@ import { BUILTIN_DEFINITIONS, BUILTIN_WITHOUT_DEFINITION } from "./fixtures/buil
  * The other way round is as quiet: a prompt file no Manifest declares is never registered, so it never reaches the person's settings.
  */
 
-test("RAC-192 the built-in definitions and the plugins without one are the whole catalog", () => {
+test("RAC-192 the built-in definitions are the whole catalog", () => {
   // A platform part the runtime hosts (`system.*`, Shelf since 44B) ships a definition too, but is no catalog entry.
-  const listed = [...new Set(BUILTIN_DEFINITIONS.map(definition => definition.manifest.plugin_uuid)), ...Object.keys(BUILTIN_WITHOUT_DEFINITION)]
+  const listed = BUILTIN_DEFINITIONS.map(definition => definition.manifest.plugin_uuid)
     .filter(id => !id.startsWith("system.")).sort();
   assert.deepEqual(listed, BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid).sort(), "a new built-in plugin is added to tests/fixtures/builtin-definitions.ts");
 });

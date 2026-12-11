@@ -38,3 +38,38 @@ test("W1-18-CHARACTER-SCHEMA-01 C-11 a foreign-space home.db refuses openCharact
     assert.deepEqual(readFileSync(filename), bytes);
   } finally { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
 });
+
+test("a role's instructions are kept once, by the prompt package, and saved with the record or not at all", () => {
+  const home = mkdtempSync(join(tmpdir(), "character-text-"));
+  try {
+    const opened = openCharacters(home, "owner"), { service } = opened;
+    const draft = service.create({ title: "核对者", instructions: "先核对证据。\n\n  缩进也是原样。", host_tools: null });
+    const member = service.transaction(() => service.roles.addMember("p1", draft.character_id)), memberId = member.current.member_id;
+    service.saveMember("p1", { member_id: memberId, work_style: { instructions: "本项目只看合同。" } });
+    const read = <Row>(sql: string): Row[] => { const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true }); try { return db.prepare(sql).all() as Row[]; } finally { db.close(); } };
+    const stored = () => read<{ text: string }>("SELECT record AS text FROM character_records UNION ALL SELECT sections FROM character_members").map(row => row.text).join("\n");
+    const texts = () => read<{ prompt_id: string; body: string }>("SELECT prompt_id, body FROM prompt_own_texts WHERE owner_id = 'system:characters' ORDER BY prompt_id");
+    assert.doesNotMatch(stored(), /核对证据|只看合同/, "no copy in the role's own rows");
+    const both = [{ prompt_id: `character.${draft.character_id}`, body: draft.instructions }, { prompt_id: `member.${memberId}`, body: "本项目只看合同。" }];
+    assert.deepEqual(texts().map(row => ({ ...row })), both);
+
+    // The record and its text are one save: when the rest of it fails, the old text is still there.
+    assert.throws(() => service.transaction(() => {
+      service.update(draft.character_id, { title: "改过", instructions: "改过的正文", host_tools: null });
+      throw new Error("stopped");
+    }), /stopped/);
+    assert.deepEqual(texts().map(row => ({ ...row })), both);
+    assert.equal(service.get(draft.character_id)!.instructions, draft.instructions);
+
+    // The member keeps its own text and is told that the original has moved on; following it again leaves no text behind.
+    const sections = () => service.roles.memberRole("p1", memberId)!.sections.work_style;
+    assert.deepEqual(sections(), { mode: "override", original_changed: false });
+    service.update(draft.character_id, { title: "核对者", instructions: "", host_tools: null });
+    assert.deepEqual(sections(), { mode: "override", original_changed: true });
+    assert.equal(service.roles.content("p1", member.current).content.instructions, "本项目只看合同。");
+    service.saveMember("p1", { member_id: memberId, follow: ["work_style"] });
+    assert.deepEqual(texts().map(row => ({ ...row })), [{ prompt_id: `character.${draft.character_id}`, body: "" }]);
+    assert.equal(service.roles.content("p1", member.current).content.instructions, "");
+    opened.close();
+  } finally { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
+});

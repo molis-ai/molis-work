@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "./timer.js";
 import { ActionError } from "./action-errors.js";
 
 /** Provider-owned execution facts. Omitted cost means unknown, never free. */
@@ -13,7 +14,7 @@ export function validActionExecutionPolicy(value: unknown): value is ActionExecu
   const policy = value as Record<string, unknown>;
   if (Object.keys(policy).some(key => !["timeout_ms", "cost", "max_calls_per_minute"].includes(key))) return false;
   const positive = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-  return (policy.timeout_ms === undefined || (positive(policy.timeout_ms) && Number(policy.timeout_ms) <= 2_147_483_647))
+  return (policy.timeout_ms === undefined || (positive(policy.timeout_ms) && Number(policy.timeout_ms) <= MAX_TIMER_MS))
     && (policy.max_calls_per_minute === undefined || positive(policy.max_calls_per_minute))
     && (policy.cost === undefined || (typeof policy.cost === "string" && ["none", "metered", "unknown"].includes(policy.cost)));
 }

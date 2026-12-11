@@ -27,7 +27,7 @@ const slideFields = { id: text, ...outlineSlide.properties, order: { type: "inte
 const slide = object({ ...slideFields, added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(slideFields));
 const recordFields = { id, project_id: id, title: text, description: text, color_primary: color, color_background: color, color_text: color,
   slides: array(slide), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
-const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }), untitled: { const: true } }, Object.keys(recordFields));
+const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
 const changed = object({ presentation: record }), identity = { id };
 const read = ["ppt:read"], write = ["ppt:read", "ppt:write"];
 const outlineInput = object({ ...identity, read_version: version, text: { ...text, minLength: 1 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
@@ -111,7 +111,7 @@ function applyOutline(store: PptStore, input: { id: string; replace?: boolean },
   const kept = replace || isBlank(current) ? [] : current.slides.map(slide => ({ id: slide.id, title: slide.title, bullets: slide.bullets, notes: slide.notes }));
   // The store assigns IDs and revision stamps to new slides. Only outline content goes into the write.
   const slides = [...kept, ...outline.slides.map(({ title, bullets, notes }) => ({ title, bullets, notes }))];
-  const named = current.untitled && outline.title && outline.title !== current.title;
+  const named = !current.title && outline.title;
   const presentation = store.update(input.id, { slides, ...(named ? { title: outline.title } : {}) });
   return { presentation, slide_count: outline.slides.length };
 }
@@ -149,7 +149,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     bind(pptActions.delete, (input, caller) => changedWrite(caller, store => { store.delete(input.id); return { ok: true }; })),
     bind(pptActions.export, (input) => ports.read(store => {
       const presentation = deckContent(store.get(input.id));
-      return { filename: presentation.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
+      return { filename: (presentation.title || t.text("ppt.deck.untitled")).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
     })),
     bind(pptActions.promote, async (input, caller) => await promote(input.id, caller), publishable),
     bind(pptActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); notify(ports, caller, input.subject_id); return { artifact, recovered }; }, publishable),
@@ -167,7 +167,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       (payload, object) => sameArtifactFields(pinnedDeckContent(payload), object, ["title", "description", "color_primary", "color_background", "color_text", "slides"])),
     bind(pptActions.pptx, (input) => ports.read(store => {
       const presentation = store.get(input.id);
-      return { filename: pptxFilename(presentation.title), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };
+      return { filename: pptxFilename(presentation.title || t.text("ppt.deck.untitled")), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };
     })),
     bind(pptActions.outlinePages, async (input, caller) => {
       const { size, after } = pageWindow(input, pptErrors.invalid);

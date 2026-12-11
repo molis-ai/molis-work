@@ -34,7 +34,7 @@ export function watchPluginManifests(view: PluginManifestView, projectId = view.
 export interface PluginDeclaration {
   readonly plugin_id: string;
   readonly manifest?: PluginManifest;
-  readonly record?: Pick<PluginInstanceRecord, "install_id" | "state">;
+  readonly record?: Pick<PluginInstanceRecord, "install_id" | "state" | "execution">;
   readonly source: "builtin" | "installed";
   /** Q3: absent without a confirmed installation of this declaration; an empty grant set is valid. */
   readonly confirmedGrants?: readonly string[];
@@ -44,7 +44,7 @@ export interface PluginDeclaration {
 // stays live so a repaired or removed file can never be vouched for by an old cache entry.
 const storedDeclarations = new WeakMap<object, ReadonlyArray<{ record: PluginInstanceRecord; manifest: PluginManifest | null }>>();
 
-function readPluginDeclarations(home: string | undefined, selection: "effective" | "installed" | "reach"): Map<string, PluginDeclaration> {
+function readPluginDeclarations(home: string | undefined, selection: "effective" | "installed" | "reach" | "export"): Map<string, PluginDeclaration> {
   // R8 product decision Q3: the current build confirms its own Manifest. A package uses only its locally confirmed installation.
   const entries = new Map<string, PluginDeclaration>(shippedParts().map(({ manifest }) =>
     [manifest.plugin_uuid, { plugin_id: manifest.plugin_uuid, manifest, source: "builtin",
@@ -54,8 +54,22 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
     let stored = storedDeclarations.get(db);
     if (!stored) {
       stored = readPluginRuntimeRecords(db)
-        .map(record => ({ record, manifest: record.state === "uninstalled" ? null : readInstalledManifest(db, record) }));
+        .map(record => ({ record, manifest: record.state !== "uninstalled" || record.retain_private_data ? readInstalledManifest(db, record) : null }));
       storedDeclarations.set(db, stored);
+    }
+    if (selection === "export") {
+      // The current installation owns the data. Retained data is readable only without a current installation.
+      const ordered = [...stored].sort((a, b) => Number(b.record.state === "uninstalled") - Number(a.record.state === "uninstalled")
+        || a.record.updated_at.localeCompare(b.record.updated_at) || a.record.install_id.localeCompare(b.record.install_id));
+      const quarantined = new Set(ordered.filter(({ record }) => record.state === "quarantined").map(({ record }) => record.plugin_id));
+      for (const { record, manifest } of ordered) {
+        // C-10: no installation can replace the build's authority over its own UUID.
+        if (entries.get(record.plugin_id)?.source === "builtin" || quarantined.has(record.plugin_id)) continue;
+        if (record.state === "uninstalled" && !record.retain_private_data) continue;
+        const verified = manifest ?? packages.installedManifest(record);
+        if (verified) entries.set(record.plugin_id, { plugin_id: record.plugin_id, source: "installed", manifest: verified, record });
+      }
+      return;
     }
     for (const { record, manifest: storedManifest } of stored) {
       if (selection === "effective" && record.state !== "installed" && record.state !== "running") {
@@ -63,7 +77,7 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
         continue;
       }
       const shipped = entries.get(record.plugin_id);
-      const installation = { install_id: record.install_id, state: record.state };
+      const installation = { install_id: record.install_id, state: record.state, execution: record.execution };
       if (record.state === "uninstalled") {
         if (selection === "reach") {
           entries.set(record.plugin_id, { plugin_id: record.plugin_id, record: installation, source: shipped?.source ?? "installed",
@@ -85,6 +99,10 @@ function readPluginDeclarations(home: string | undefined, selection: "effective"
     }
   });
   return entries;
+}
+
+export function exportablePluginDeclarations(home: string) {
+  return readPluginDeclarations(home, "export");
 }
 
 export function installedPluginDeclarations(home?: string): PluginDeclaration[] {
@@ -121,7 +139,7 @@ export function effectivePluginManifests(projectId?: string | null, home = scope
   const unscoped = !home || !projectId || (reach === undefined && everyShippedPluginWithoutCatalog(home));
   const declarations = new Map<string, PluginManifest>();
   const include = (manifest: PluginManifest, source: PluginDeclaration["source"]) => {
-    if (home && projectId === null) return isPersonalScopePackage(manifest);
+    if (home && projectId === null) return HOST_SURFACE_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === manifest.plugin_uuid);
     // R8, directory data: a bare Home without a partition catalog still has the build's declarations. Its scoped runtime supplies active installations below.
     if (reach === undefined) return unscoped || source === "builtin";
     return !!reach && partitionReachesPlugin(projectKeyOf(manifest), manifest, reach.reachable, reach.disabled);

@@ -521,9 +521,9 @@ test("RAC-2547 a service declares one oauth method per grant: the same grant twi
   assert.throws(() => parsePluginManifest(withMethods([method(), { kind: "token", label: "Token" }, { kind: "token", label: "Token again" }])), { code: "plugin.declaration_invalid", message: /接入方式重复：token/u }, "every other kind is still once");
 });
 
-test("RAC-2547 auth_kind is oauth, feishu, token or none: the per-service values of the dedicated flows are refused", () => {
-  for (const kind of ["oauth", "feishu", "token", "none"]) assert.ok(parsePluginManifest(withMethods([method()], kind)), kind);
-  for (const kind of ["github", "gmail", "notion", "slack", ""]) {
+test("RAC-2547 auth_kind accepts authentication mechanisms and rejects provider names", () => {
+  for (const kind of ["oauth", "token", "none"]) assert.ok(parsePluginManifest(withMethods([method()], kind)), kind);
+  for (const kind of ["feishu", "github", "gmail", "notion", "slack", ""]) {
     assert.throws(() => parsePluginManifest(withMethods([method()], kind)), { code: "plugin.declaration_invalid", message: /auth_kind 不合法/u }, kind);
   }
 });

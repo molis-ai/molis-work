@@ -1,10 +1,9 @@
 import type { MaterialExtraction, MaterialSource, MaterialSourceContent } from "../services/materials.js";
 import type { TextArg } from "./ui-text.js";
-import type { ConnectorMethodOption } from "../services/connector-host.js";
 import type { WebSearchResult } from "../services/web-search.js";
 import type { ImportedDocumentWarning } from "../modules/artifacts.js";
 import type { IntegrationProviderPort, PluginDefinition } from "./plugin.js";
-import type { IntegrationBinding, PluginConnectionLink, PluginConnectionWord } from "./plugin-integrations.js";
+import type { IntegrationBinding } from "./plugin-integrations.js";
 import type { PublicFeedAddressedDefinition, RepositoryReadRequest, RepositoryReadResult, RssFetchReceipt, SourceCatalogEntry } from "./plugin-source-pull.js";
 
 /**
@@ -53,14 +52,7 @@ export interface IntegrationHostPorts {
 export type IntegrationDriverDefinition = PluginDefinition & { readonly connectionText?: IntegrationConnectionText };
 export interface IntegrationConnectionText {
   readonly readLocale: (path: string) => string | null;
-  readonly guides: Readonly<Record<string, readonly IntegrationConnectionGuide[]>>;
 }
-export type IntegrationConnectionGuide = Pick<ConnectorMethodOption, "kind" | "support"> & {
-  readonly note: PluginConnectionWord;
-  readonly connected_note?: PluginConnectionWord;
-  readonly links: readonly PluginConnectionLink[];
-};
-
 /** A credential in hand (a check, a preview, a key not saved yet), sent only through `fetch` when the Host gives one. */
 export interface AccountAccess {
   readonly token: string;

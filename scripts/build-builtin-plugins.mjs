@@ -254,8 +254,7 @@ for (const dirName of integrationPackageEntries) {
       const text = definition.connectionText?.readLocale(rel) ?? null;
       if (text !== null) locales[rel] = text;
     }
-    const guides = definition.connectionText?.guides ?? {};
-    shippedIntegrationRecords.push({ plugin_uuid: uuid, manifest, locales, guides });
+    shippedIntegrationRecords.push({ plugin_uuid: uuid, manifest, locales });
 
     if (runtimeAlias) {
       runtimeCases.push(`  [${JSON.stringify(uuid)}, ${runtimeAlias}],`);

@@ -620,7 +620,10 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         return { status: 200, body: await service.checkSubtaskRequest(workId, parts[4]!) };
       }
       if (method === "GET" && parts.length === 3 && parts[2] === "recovery") return { status: 200, body: await service.recovery(workId) };
-      if (method === "GET" && parts.length === 3 && parts[2] === "surroundings") return { status: 200, body: await surroundings(workId) };
+      if (method === "GET" && parts.length === 3 && parts[2] === "surroundings") {
+        const size = url.searchParams.get("page_size");
+        return { status: 200, body: await surroundings(workId, { cursor: url.searchParams.get("cursor"), ...(size === null ? {} : { page_size: Number(size) }) }) };
+      }
       if (method === "GET" && parts.length === 4 && parts[2] === "materials") return { status: 200, body: { material: await service.materialAccess.material(workId, parts[3]!) } };
       if (method === "GET" && parts.length === 5 && parts[2] === "materials" && parts[4] === "image") return { status: 200, body: { image: await service.materialAccess.materialImage(workId, parts[3]!) } };
       if (method === "GET" && parts.length === 5 && parts[2] === "materials" && parts[4] === "original") {

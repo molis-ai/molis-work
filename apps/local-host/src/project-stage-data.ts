@@ -2,7 +2,7 @@ import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-c
 import { stageDataAction, stageDataInput } from "@molis-ai/molis-work-app-workbench";
 import { stageRequestParams } from "@molis-ai/molis-work-plugin-sdk";
 import type { ProjectPageRoute } from "./page-routes.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { effectivePluginManifests, projectKeyOf } from "./effective-plugin-manifests.js";
 import { optionalPluginQuery } from "./web-view.js";
 
 /**
@@ -14,11 +14,13 @@ import { optionalPluginQuery } from "./web-view.js";
  * page's to show.
  */
 export async function declaredStageData(shown: readonly string[], bind: (action: ActionDefinition) => BoundActionClient,
-  requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}): Promise<Record<string, unknown>> {
+  requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
+  partition?: { projectId: string; home: string }): Promise<Record<string, unknown>> {
   const showing = new Set(shown);
-  const reads = PLATFORM_PLUGIN_REGISTRATIONS.flatMap(entry => {
-    const action = showing.has(entry.project_plugin_id) ? stageDataAction(entry.manifest) : undefined;
-    return action ? [{ id: entry.project_plugin_id, action }] : [];
+  const reads = effectivePluginManifests(partition?.projectId, partition?.home).flatMap(manifest => {
+    const id = projectKeyOf(manifest);
+    const action = showing.has(id) ? stageDataAction(manifest) : undefined;
+    return action ? [{ id, action }] : [];
   });
   const answers = await Promise.all(reads.map(async ({ id, action }) => [id, await optionalPluginQuery(bind(action), action, requests[id] ?? {})] as const));
   return Object.fromEntries(answers.filter(([, answer]) => answer !== undefined));

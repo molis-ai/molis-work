@@ -219,3 +219,25 @@ test("A4-2 CLS-03: the cause of an unchecked write is the one thrown with it; wo
     assert.deepEqual(checked.checks.diagnostics, { state: "unchecked", cause: "failed", reason: words }, words);
   }
 });
+
+test("ending a round during its write check refuses the write and records the unfinished check", async t => {
+  const { root, intelligence } = round(t);
+  const started = Promise.withResolvers<void>();
+  const result = Promise.withResolvers<Awaited<ReturnType<typeof intelligence.checkWrite>>>();
+  t.mock.method(intelligence, "checkWrite", () => { started.resolve(); return result.promise; });
+  const roundEnd = new AbortController(), store = new Map();
+  let handle!: (context: { toolName: string; input: unknown }) => Promise<{ kind: string }>;
+  const hooks = { register: (hook: { handler: typeof handle }) => { handle = hook.handler; }, unregister() {} };
+  const stop = registerWriteChecks({ hooks } as never, store, { sessionId: "closing", rootPath: root, intelligence, signal: roundEnd.signal });
+  t.after(stop);
+  const path = "src/save.go", text = "package save";
+  const checked = handle({ toolName: "write", input: { path, text } });
+  await started.promise;
+  roundEnd.abort();
+  assert.equal((await checked).kind, "deny");
+  const key = writeCheckKey("closing", path, text);
+  assert.equal(store.get(key)?.diagnostics.cause, "incomplete");
+  result.reject(new Error("server closed"));
+  await result.promise.catch(() => undefined);
+  assert.equal(store.get(key)?.formatting.cause, "incomplete");
+});

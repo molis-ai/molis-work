@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "../platform/timer.js";
 import { AGENT_USAGE_UNAVAILABLE_CODES } from "./agent-host-run-view.js";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "./agent-interaction.js";
 import type { ActionDefinition, ActionView } from "../platform/actions.js";
@@ -239,7 +240,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   skills: { type: "array", items: skillSelectionSchema }, auto_skills: { const: false },
   mcp_tools: { type: "array", items: { type: "object", required: ["server", "tool", "version", "configuration_version"], properties: { ...mcpRef, tool: entryId, version: entryId } } },
   mcp_sources: { type: "array", items: { type: "object", required: ["server", "configuration_version"], properties: mcpRef } },
-  budget: { type: "object", properties: { max_turns: count, max_output_tokens: count, max_total_tokens: count, max_duration_ms: { type: "integer", minimum: 1, maximum: 2_147_483_647 }, context_window_tokens: count } },
+  budget: { type: "object", properties: { max_turns: count, max_output_tokens: count, max_total_tokens: count, max_duration_ms: { type: "integer", minimum: 1, maximum: MAX_TIMER_MS }, context_window_tokens: count } },
   workspace: workspaceKind, directory: directoryInput } } as const;
 /** Offered to plugins only, which reach them through `services.actions` as the permission service allows. */
 const mcpServerInput = { type: "object", required: ["expected_version", "label", "enabled", "timeout_ms", "transport"], properties: {

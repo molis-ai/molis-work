@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "../platform/timer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
 /** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
 import type { UiLanguageTag } from "../platform/ui-text.js";
@@ -243,7 +244,7 @@ export function parseAgentRunBudget(value: AgentRunBudget | undefined): AgentRun
   for (const field of ["max_turns", "max_output_tokens", "max_total_tokens", "max_duration_ms", "context_window_tokens"] as const) {
     const limit = value[field];
     if (limit === undefined) continue;
-    if (!Number.isSafeInteger(limit) || limit < 1 || field === "max_duration_ms" && limit > 2_147_483_647) throw new Error(`执行预算 ${field} 必须为有效的正整数`);
+    if (!Number.isSafeInteger(limit) || limit < 1 || field === "max_duration_ms" && limit > MAX_TIMER_MS) throw new Error(`执行预算 ${field} 必须为有效的正整数`);
     budget[field] = limit;
   }
   return budget;

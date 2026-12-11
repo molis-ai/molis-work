@@ -1915,7 +1915,7 @@ test("RAC2878 remote configurations and complete MCP method options preserve the
       const options = cards.find(row => row.connector_id === id)!.method_options!;
       const actual = options.find(method => method.kind === "mcp")!;
       const definition = connectorDefinition(id), text = connectorText(definition);
-      const guides = definition.connectionText.guides[id];
+      const guides = definition.manifest.connection_services?.find(service => service.service_id === id)?.guides;
       assert.ok(guides, id);
       assert.deepEqual(options.map(method => method.kind), guides.map(method => method.kind), id + " method order");
       const guide = guides.find(method => method.kind === "mcp");

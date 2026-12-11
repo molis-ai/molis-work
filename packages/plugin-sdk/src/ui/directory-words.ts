@@ -177,6 +177,8 @@ function connectionFields(service: PluginConnectionServiceDeclaration): readonly
     [at + "title", service.title], [at + "summary", service.summary], [at + "auth_help", service.auth_help],
     [at + "outbound_note", service.outbound_note], ...service.capabilities.map(item => [at + "capability label", item.label] as const),
     ...(service.setup_links ?? []).map(link => [at + "link label", link.label] as const),
+    ...(service.guides ?? []).flatMap(guide => [[at + "guide note", guide.note] as const, [at + "connected note", guide.connected_note] as const,
+      ...guide.links.map(link => [at + "guide link", link.label] as const)]),
     ...service.auth.methods.flatMap(method => method.kind === "token"
       ? [[at + "token label", method.label] as const, [at + "token placeholder", method.placeholder] as const]
       : method.kind === "oauth" ? [[at + "oauth note", method.note] as const, ...(method.settings ?? []).flatMap(setting =>

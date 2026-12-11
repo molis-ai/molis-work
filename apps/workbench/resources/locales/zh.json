@@ -7221,6 +7221,7 @@
     "workbench.agent-review.checks-line": "第 {line} 行",
     "workbench.agent-review.checks-unchecked-no-server": "这次没查错误：这种文件没有检查工具",
     "workbench.agent-review.checks-unchecked-missing": "这次没查错误：检查工具不在这台电脑上",
+    "workbench.agent-review.checks-unchecked-incomplete": "检查未完成",
     "workbench.agent-review.checks-unchecked-failed": "这次没查错误：检查工具出错了",
     "workbench.agent-review.checks-unchecked-silent": "这次没查错误：检查工具没及时给出结果",
     "workbench.agent-review.checks-as-written": "看格式化前",

@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isInstructedPrompt, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -6,7 +7,6 @@ import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginIns
 /** Sending a request to the model: the action declares it, the installation holds it. */
 const MODEL_INVOKE = "model:invoke";
 /** The longest a JavaScript timer waits (signed 32-bit milliseconds): a longer timeout waits this long. */
-const LONGEST_TIMER_MS = 2_147_483_647;
 /** Reading the list of models and whether one can be reached, and nothing more: no request goes out under it. */
 const MODEL_READ = "model:read";
 
@@ -209,7 +209,7 @@ function checkRequest(pluginId: string, prompt: InstructedPrompt, request: Plugi
   if (!positive(request.timeout_ms)) throw pluginModelErrors.model_request_invalid("timeout_ms 要是正整数");
   if (!positive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens 要是正整数");
   // The one bound left is physical: a JavaScript timer waits at most 2^31-1 ms.
-  const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, LONGEST_TIMER_MS);
+  const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, MAX_TIMER_MS);
   return { output, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
 }
 

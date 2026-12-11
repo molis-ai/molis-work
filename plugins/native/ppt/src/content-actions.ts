@@ -1,3 +1,4 @@
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -65,13 +66,13 @@ export function slidesFromMarkdown(markdown: string, fallbackTitle = ""): PptOut
 export function createPptContentHandlers(stores: PptStores): ActionHandlerBinding[] {
   const receive = notifyingWrite(stores);
   return bindWorkflowContentHandlers(pptContentActions, {
-    list: (request, caller) => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deck.title, caption: deck.slides.length + " 页", at: deck.updated_at })), request, 100, caller)),
-    read: ({ item_id }) => stores.read(store => { const deck = store.get(item_id); return { title: deck.title, body: pptMarkdown(deck), source: "演示稿" }; }),
+    list: (request, caller) => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deck.title || t.text("ppt.deck.untitled"), caption: deck.slides.length + " 页", at: deck.updated_at })), request, 100, caller)),
+    read: ({ item_id }) => stores.read(store => { const deck = store.get(item_id); return { title: deck.title || t.text("ppt.deck.untitled"), body: pptMarkdown(deck), source: "演示稿" }; }),
     receive: ({ title, body, request_id }, caller) => receive(caller, store => {
       const outline = slidesFromMarkdown(body, title);
       const deck = store.receive(request_id, outline.title, outline.slides);
-      return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title };
+      return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title || t.text("ppt.deck.untitled") };
     }),
-    create: ({ title }, caller) => stores.write(caller, store => { const deck = store.create({ title }); return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title }; }),
+    create: ({ title }, caller) => stores.write(caller, store => { const deck = store.create({ title }); return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title || t.text("ppt.deck.untitled") }; }),
   });
 }

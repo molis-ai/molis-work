@@ -88,7 +88,7 @@ function planWork(at: Iso): { view: AssistantWorkView; surroundings: AssistantWo
       { connection_id: "wecom", title: "企业微信", account: null, state: "needs-authorization", tools: "blocked" },
     ],
     tools: { executor: "assistant", callable: [{ provider: "日程", count: 4 }, { provider: "Notebook", count: 6 }, { provider: "Checklist", count: 3 }],
-      unavailable: [{ title: "查找联系人", provider: "通讯录", reason: "未获授权" }] },
+      unavailable: { items: [{ title: "查找联系人", provider: "通讯录", reason: "未获授权" }], next_cursor: null } },
     read_at: at(1),
   };
   return { view, surroundings };
@@ -125,7 +125,7 @@ function codingWork(at: Iso): { views: AssistantWorkView[]; surroundings: Assist
       { connection_id: "github", title: "GitHub", account: "yijunw0212", state: "connected", tools: "callable" },
       { connection_id: "linear", title: "Linear", account: null, state: "needs-authorization", tools: "blocked" },
     ],
-    tools: { executor: "plugin", callable: [{ provider: "GitHub MCP", count: 3 }], unavailable: [{ title: "create_issue", provider: "Linear MCP", reason: "服务未连接" }] },
+    tools: { executor: "plugin", callable: [{ provider: "GitHub MCP", count: 3 }], unavailable: { items: [{ title: "create_issue", provider: "Linear MCP", reason: "服务未连接" }], next_cursor: null } },
     read_at: at(1),
   };
   return { views, surroundings };
@@ -152,7 +152,7 @@ export function assistantBoardSamples(now: number, text: BoardSampleText = "zh")
     works: views.map((view) => view.work),
     views: Object.fromEntries(views.map((view) => [view.work.work_id, view])),
     surroundings: { [plan.view.work.work_id]: plan.surroundings, [coding.views[0]!.work.work_id]: coding.surroundings,
-      ...Object.fromEntries(others.map((view) => [view.work.work_id, { ...plan.surroundings, connections: [], tools: { executor: "assistant" as const, callable: [], unavailable: [] } }])) },
+      ...Object.fromEntries(others.map((view) => [view.work.work_id, { ...plan.surroundings, connections: [], tools: { executor: "assistant" as const, callable: [], unavailable: { items: [], next_cursor: null } } }])) },
     next: { [coding.views[0]!.work.work_id]: coding.views.slice(1) },
     answered: { [rest[0]!.work.work_id]: boardAnswered(at, rest[0]!) },
     closed: { [cut.view.work.work_id]: cut.closed },

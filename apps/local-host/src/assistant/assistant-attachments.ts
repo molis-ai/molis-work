@@ -1,3 +1,4 @@
+export { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../office-archive-limits.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantMaterialText } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -9,7 +10,7 @@ import type { AssistantStore } from "./assistant-store.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "../material-attachments.js";
 import { MATERIAL_PART_UNITS, materialParts } from "./assistant-material-parts.js";
-export { extractOoxmlText, OOXML_LIMITS, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason, type OoxmlLimits } from "./ooxml-extract.js";
+export { extractOoxmlText, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason } from "./ooxml-extract.js";
 
 /** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
 export const ATTACHMENT_CHUNK_CHARS = MATERIAL_PART_UNITS;

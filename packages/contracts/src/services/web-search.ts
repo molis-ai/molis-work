@@ -57,5 +57,3 @@ export interface WebSearchQueryResponse {
   readonly results: readonly WebSearchResult[];
   readonly searched_at: string;
 }
-
-export const WEB_SEARCH_QUERY_MAX_CHARS = 400;

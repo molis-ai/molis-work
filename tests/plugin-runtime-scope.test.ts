@@ -24,7 +24,7 @@ const manifest = (runtime: unknown, extra: Partial<PluginManifest> = {}): Plugin
 const definition = (value: PluginManifest): PluginDefinition =>
   ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} }) as PluginDefinition;
 const sandboxed = (value: PluginManifest): PluginDefinition => ({ ...definition(value), execution: "sandbox" }) as PluginDefinition;
-const runtimeOf = (scope?: "home" | "project") => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS, ...(scope ? { scope } : {}) });
+const runtimeOf = () => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
 
 test("RAC-739 a Manifest says it runs in the Home with runtime.scope alone; the dual-instance mark is gone (batch 109-3, S-80)", () => {
   assert.equal(parsePluginManifest(manifest(undefined)).runtime, undefined, "a project plugin writes nothing");
@@ -60,11 +60,9 @@ test("RAC-740 the Home plugins the Host ships say so in their Manifests, and the
 
 test("RAC-741 runtime.scope home is installed only for the Host's own build: code the Host does not own that would run in its process is refused", () => {
   const home = definition(manifest({ scope: "home" }));
-  for (const scope of [undefined, "home", "project"] as const) {
-    const refused = runtimeOf(scope);
-    assert.throws(() => refused.install({ definition: home, deployment: "local", grants: [] }), code("plugin.home_scope_unavailable"), `in a ${scope ?? "silent"} Runtime`);
-    assert.deepEqual(refused.list(), [], "nothing is recorded for a refused install");
-  }
+  const refused = runtimeOf();
+  assert.throws(() => refused.install({ definition: home, deployment: "local", grants: [] }), code("plugin.home_scope_unavailable"));
+  assert.deepEqual(refused.list(), []);
   // A copy of an owned definition is not the owned one.
   const owners = ownersOf([home]);
   assert.throws(() => new PluginRuntime(undefined, undefined, { owners }).install({ definition: { ...home }, deployment: "local", grants: [] }), code("plugin.id_namespace_conflict"));
@@ -75,34 +73,20 @@ test("RAC-741 runtime.scope home is installed only for the Host's own build: cod
 
 test("RAC-960 a sandboxed package may write runtime.scope home, and a packaged sandboxed definition never installs as host-owned", () => {
   const home = sandboxed(manifest({ scope: "home" }));
-  assert.equal(runtimeOf("home").install({ definition: home, deployment: "local", grants: [] }).install.state, "installed");
+  assert.equal(runtimeOf().install({ definition: home, deployment: "local", grants: [] }).install.state, "installed");
   // Shipped built-ins run in the confined ExtensionHost with no `package_digest` (113-5 ②), while an installed code package carrying
   // `package_digest` is still refused as host-owned (S-34), leaving no record.
   const packaged = { ...home, package_digest: "0".repeat(64) } as PluginDefinition;
-  const owned = new PluginRuntime(undefined, undefined, { owners: ownersOf([packaged]), scope: "home" });
+  const owned = new PluginRuntime(undefined, undefined, { owners: ownersOf([packaged]) });
   assert.throws(() => owned.install({ definition: packaged, deployment: "local", grants: [] }), code("plugin.grant_denied"));
   assert.deepEqual(owned.list(), []);
 });
 
-test("RAC-961 the Runtime a package is installed into is the one its Manifest names: Home and project cannot cross", () => {
-  const home = sandboxed(manifest({ scope: "home" })), project = sandboxed(manifest(undefined));
-  const projectRuntime = runtimeOf("project"), homeRuntime = runtimeOf("home");
-  // Project-only sandboxed packages cannot cross into a Home-only runtime.
-  assert.throws(() => homeRuntime.install({ definition: project, deployment: "local", grants: [] }), code("plugin.home_scope_unavailable"));
-  assert.deepEqual(homeRuntime.list(), [], "a refused install leaves no record");
-  // User A5-1 (#74): external sandboxed personal-space (`scope: "home"`) code packages run in partitions alongside personal Skill packs.
-  assert.equal(projectRuntime.install({ definition: home, deployment: "local", grants: [] }).install.plugin_id, home.manifest.plugin_uuid);
-  assert.equal(runtimeOf("project").install({ definition: project, deployment: "local", grants: [] }).install.plugin_id, project.manifest.plugin_uuid);
-  assert.equal(homeRuntime.install({ definition: home, deployment: "local", grants: [] }).install.plugin_id, home.manifest.plugin_uuid);
-  // A personal Skill pack (content, no code) is a member of every partition (user decision 2026-11-28): its Home scope runs in a partition.
+test("a partition runs both an external personal skill pack and a project-only package", () => {
   const content = sandboxed(contentPackageParts("scope-fixture", { scope: "home" }).manifest);
-  assert.equal(runtimeOf("project").install({ definition: content, deployment: "local", grants: [] }).install.plugin_id, content.manifest.plugin_uuid);
-  // The Host's own build is placed by the Host and not asked; the Host's in-process fixtures are not asked about the Home's Runtime.
-  const ownedHome = definition(manifest({ scope: "home" }));
-  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([ownedHome]), scope: "project" }).install({ definition: ownedHome, deployment: "local" }).install.state, "installed");
-  assert.equal(runtimeOf("home").install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.state, "installed");
-  // A Runtime that says nothing about where it is (the Host's own tests) asks nothing.
-  assert.equal(runtimeOf().install({ definition: project, deployment: "local", grants: [] }).install.plugin_id, project.manifest.plugin_uuid);
+  for (const candidate of [content, sandboxed(manifest(undefined))]) {
+    assert.equal(runtimeOf().install({ definition: candidate, deployment: "local" }).install.plugin_id, candidate.manifest.plugin_uuid);
+  }
 });
 
 test("RAC-742 local_tools installs the same way whoever built the plugin: the Host's own build, and code it does not own in either runtime, with the grant installing gives", () => {

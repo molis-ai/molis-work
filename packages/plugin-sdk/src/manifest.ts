@@ -14,7 +14,6 @@ import { inspectContentPlugin } from "./content-plugin.js";
 import { refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations } from "./skill-declarations.js";
 import { validateSettingsDeclaration } from "./settings-declaration.js";
-import { validateAdoptsDeclaration } from "./adopts-declaration.js";
 import { isRecord } from "./json-value.js";
 import { artifactDeclarationProblems } from "./artifact-declarations.js";
 import { backgroundDeclarationProblems } from "./background-declarations.js";
@@ -45,6 +44,7 @@ import { uiHelpDeclarationProblems } from "./ui/on-demand-help.js";
 const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const PERMISSION_ENTRY_KEYS: ReadonlySet<string> = new Set(["permission", "reason", "reason_text", "origins"]);
 const RETIRED_TOP_LEVEL_KEYS = [
+  ["adopts", "Manifest 不支持 adopts 字段"],
   ["version", "Plugin Manifest 不再使用 version 字段：请删除 version"],
   ["consumes", "Plugin Manifest 不再使用顶层 consumes 字段：请删除 consumes"],
   ["signature", "Plugin Manifest 不再使用 signature 字段：请删除 signature"],
@@ -252,7 +252,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...subjectContextProblems(parsed));
   problems.push(...localeDeclarationProblems(parsed));
   problems.push(...uiHelpDeclarationProblems(parsed));
-  problems.push(...validateSettingsDeclaration(parsed), ...blueprintDeclarationProblems(parsed, ui), ...validateAdoptsDeclaration(parsed));
+  problems.push(...validateSettingsDeclaration(parsed), ...blueprintDeclarationProblems(parsed, ui));
   problems.push(...inspectRouteDeclarations(parsed));
   problems.push(...inspectRequirementDeclarations(parsed));
   problems.push(...inspectPortPermissions(parsed));

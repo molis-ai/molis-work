@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { createHash, randomUUID } from "node:crypto";
 import { createPrologueError, isPrologueError, redactMcpError, type ExactRef, type McpRequestGuard, type Runtime, type ToolAbort } from "@prologue/sdk";
 import { realpath } from "node:fs/promises";
@@ -425,7 +426,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
       return locked(id, "save", async () => {
         const previous = input.id ? await held(owner, id) : undefined;
         // [L5] Clamp timeout only to JS 32-bit timer physical ceiling (Decision 70); no single-user CAS refusal.
-        if (typeof input.enabled !== "boolean" || !Number.isInteger(input.timeout_ms) || input.timeout_ms < 1000 || input.timeout_ms > 2_147_483_647) throw new Error("启用状态或超时无效（需为不少于 1000 毫秒的整数）");
+        if (typeof input.enabled !== "boolean" || !Number.isInteger(input.timeout_ms) || input.timeout_ms < 1000 || input.timeout_ms > MAX_TIMER_MS) throw new Error("启用状态或超时无效（需为不少于 1000 毫秒的整数）");
         const { saved, discard } = await savedConfiguration(owner, id, input, previous?.saved, options);
         // Changing configuration first closes the old transport; a failed save never implies it is still connected.
         try {

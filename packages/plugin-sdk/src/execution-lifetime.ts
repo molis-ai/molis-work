@@ -1,5 +1,6 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 /**
- * In-process cancellation, time limit and ownership monitoring for one execution. It has no dependencies. It lives in
+ * In-process cancellation, time limit and ownership monitoring for one execution. It lives in
  * the public Plugin SDK, the one package an author installs besides the contracts, so the SDK hands it to authors
  * without depending on a private package, and the Kernel, the Host and every other package that needs a time limit or
  * a cancellable wait import this one implementation from the SDK.
@@ -28,8 +29,7 @@ export interface ExecutionLifetime {
  * The longest delay a JavaScript timer keeps (2^31 - 1 ms, about 24.8 days); past it, or for a delay that is not a number, Node fires
  * after 1 ms. A physical bound of the timer, not a policy: a longer limit waits this long, which no execution outlives.
  */
-const LONGEST_TIMER_MS = 2_147_483_647;
-const timerDelay = (milliseconds: number) => Number.isFinite(milliseconds) ? Math.min(Math.max(0, milliseconds), LONGEST_TIMER_MS) : LONGEST_TIMER_MS;
+const timerDelay = (milliseconds: number) => Number.isFinite(milliseconds) ? Math.min(Math.max(0, milliseconds), MAX_TIMER_MS) : MAX_TIMER_MS;
 
 /** In-process cancellation and monitoring only. Persistence, authorization and recovery stay with the caller. */
 export function createExecutionLifetime(options: ExecutionLifetimeOptions = {}): ExecutionLifetime {

@@ -11,7 +11,7 @@ import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-wo
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, runningPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
-import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { deferred, holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -293,11 +293,18 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
         method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
           ...(authorized ? { "x-molis-work-control-token": token } : {}) }, body: JSON.stringify(body),
       });
+    const outside = await request(project.project_id, "notes", { text: "before enablement" });
+    assert.equal(outside.status, 403);
+    assert.equal((await outside.json()).code, "actions.plugin_disabled");
+    await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home },
+      catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: pluginId, actor_id: "user" }));
     assert.equal((await request(project.project_id, "notes", { text: "no token" }, false)).status, 403);
     let response = await request(project.project_id, "notes", { text: "through real Web routing" });
     assert.equal(response.status, 200, await response.clone().text());
     assert.deepEqual(await response.json(), { count: 1 });
-    assert.equal((await request(other.project_id, "notes", { text: "wrong project" })).status, 404);
+    const otherProject = await request(other.project_id, "notes", { text: "wrong project" });
+    assert.equal(otherProject.status, 403);
+    assert.equal((await otherProject.json()).code, "actions.plugin_disabled");
     // W1-b: an actor in the body is dropped before the handler, which gets only the declared text.
     response = await request(project.project_id, "notes", { text: "named", actor_id: "someone" });
     assert.equal(response.status, 200, await response.clone().text());

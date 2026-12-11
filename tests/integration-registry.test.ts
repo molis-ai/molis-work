@@ -362,7 +362,8 @@ test("P8 the SDK accepts optional catalog metadata and rejects malformed declara
 test("P8 an installed package supplies its own catalog metadata and document import", async t => {
   const home = await openTestHome(t);
   const project = await createPackageProject(home, "Integration catalog");
-  const declared = service("project-library", { category: "organization", ui_kind: "books" });
+  const guide = { kind: "token", support: "paste", note: "図書館の鍵を貼り付ける", links: [{ label: "Library", url: "https://library.example/keys" }] } as const;
+  const declared = service("project-library", { category: "organization", ui_kind: "books", guides: [guide] });
   const ordinary = service("ordinary", { project_hints: { git_hosts: ["git.corp.example"] } });
   const importer: PluginIntegrationDeclaration = { integration_id: "library-import", kind: "document_import",
     service_id: declared.service_id, document_source: "library-doc", connection_methods: ["token"] };
@@ -377,6 +378,7 @@ test("P8 an installed package supplies its own catalog metadata and document imp
   assert.equal(card.declared_by?.plugin_id, manifest.plugin_uuid);
   assert.equal(card.category, declared.category);
   assert.equal(card.ui_kind, declared.ui_kind);
+  assert.deepEqual(card.method_options, [guide]);
   assert.ok(card.uses?.includes("document_import"));
   const plain = directory.find(entry => entry.connector_id === ordinary.service_id);
   assert.ok(plain);

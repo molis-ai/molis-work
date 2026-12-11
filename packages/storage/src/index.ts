@@ -1,3 +1,4 @@
+export { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
 /** Local SQLite technical owner. */
 export { readSqliteKeysetPage } from "./sqlite-keyset-page.js";
 export { prepareOpaqueBlobStatements } from "./opaque-blob-statements.js";

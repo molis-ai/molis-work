@@ -13,7 +13,7 @@ import {
   AssistantMaterialAccess,
   ATTACHMENT_CHUNK_CHARS,
   extractOoxmlText,
-  OOXML_LIMITS,
+  OFFICE_ARCHIVE_LIMITS,
   OoxmlExtractionError,
   splitAttachmentChunks,
 } from "../apps/local-host/dist/assistant/assistant-attachments.js";
@@ -193,7 +193,7 @@ test("BLIND-20 L5 enforces strict ZIP-bomb, spoofed-header, entry-count, size, X
 
   // 4. Excessive ZIP entry count
   const manyEntries = buildZip(
-    Array.from({ length: OOXML_LIMITS.maxEntries + 1 }, (_, i) => ({
+    Array.from({ length: OFFICE_ARCHIVE_LIMITS.maxEntries + 1 }, (_, i) => ({
       name: `xl/worksheets/sheet${i + 1}.xml`,
       data: b("<w/>"),
       method: 0 as const,
@@ -206,7 +206,7 @@ test("BLIND-20 L5 enforces strict ZIP-bomb, spoofed-header, entry-count, size, X
   );
 
   // 5. XML nesting depth bound (iterative, never overflows stack)
-  const depth = OOXML_LIMITS.maxXmlDepth + 10;
+  const depth = OFFICE_ARCHIVE_LIMITS.maxXmlDepth + 10;
   const deepXml = "<x>".repeat(depth) + "boom" + "</x>".repeat(depth);
   const deepZip = buildZip([{ name: "ppt/slides/slide1.xml", data: b(deepXml), method: 0 }]);
   assert.throws(
@@ -269,7 +269,7 @@ test("BLIND-20 L5 enforces strict ZIP-bomb, spoofed-header, entry-count, size, X
     "sparse-column padding still respects cumulative maxExpandedBytes",
   );
 
-  // 11. sharedStrings fan-out OOM bomb (tiny valid stored ZIP amplifying past default 32 MiB maxExpandedBytes)
+  // 11. shared strings referenced from many cells share one cumulative output budget
   const bigSharedValue = "S".repeat(50_000);
   const fanOutCells = '<c t="s"><v>0</v></c>'.repeat(700);
   const sharedFanOutZip = buildZip([
@@ -286,9 +286,9 @@ test("BLIND-20 L5 enforces strict ZIP-bomb, spoofed-header, entry-count, size, X
   ]);
   assert.ok(sharedFanOutZip.length < 100_000, "fan-out ZIP itself is tiny (< 100 KiB)");
   assert.throws(
-    () => extractOoxmlText(sharedFanOutZip, "xlsx"),
+    () => extractOoxmlText(sharedFanOutZip, "xlsx", { limits: { maxExpandedBytes: sharedFanOutZip.length * 2 } }),
     (err: unknown) => err instanceof OoxmlExtractionError && err.reason === "expanded_too_large",
-    "sharedStrings fan-out exceeding default maxExpandedBytes aborts immediately without OOM",
+    "sharedStrings fan-out exceeding the output budget aborts immediately without OOM",
   );
 
   // 12. PPTX cumulative extracted output respects maxExpandedBytes (e.g. duplicate sldId fan-out)

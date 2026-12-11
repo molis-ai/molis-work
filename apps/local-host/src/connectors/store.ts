@@ -1,3 +1,4 @@
+import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
@@ -20,7 +21,6 @@ export {
   literalConnectorWord,
   platformConnectorWords,
   type BuiltinConnectorText,
-  type ConnectorGuide,
   type ConnectorTextSource,
   type ConnectorWordReader,
 } from "../integration-declarations.js";
@@ -1035,7 +1035,7 @@ export const CONNECTORS_HOME_TABLES: HomeTables = {
 };
 
 /** Set once on the held connection: every borrower waits for a busy file and keeps the bindings' foreign keys. */
-const prepareConnectors = (db: ConnectorsDatabase) => db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON");
+const prepareConnectors = (db: ConnectorsDatabase) => db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON`);
 
 /**
  * Runs `work` on the Home's one held connection to `home/home.db`, applying the connectors tables idempotently when missing; the caller

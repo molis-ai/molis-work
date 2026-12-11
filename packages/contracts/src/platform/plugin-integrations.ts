@@ -1,6 +1,6 @@
 import type { TextRef } from "./ui-text.js";
 
-export type ConnectorAuthKind = "oauth" | "feishu" | "token" | "none";
+export type ConnectorAuthKind = "oauth" | "token" | "none";
 /** R8 catalog data. Headings and order for the directory’s presentation kinds and ordinary service groups. */
 export const CONNECTOR_DISPLAY_GROUPS = [
   { id: "models", title: "workbench.settings-connectors.models", directory: [] },
@@ -33,6 +33,15 @@ export type ConnectorMethodKind = "oauth" | "cli" | "token" | "mcp";
 export type PluginConnectionWord = string | TextRef;
 type WithConnectionLabel<T> = Omit<T, "label"> & { readonly label: PluginConnectionWord };
 export type PluginConnectionLink = WithConnectionLabel<ConnectorSetupLink>;
+
+export type ConnectorMethodSupport = "in_app" | "paste" | "external";
+export interface IntegrationConnectionGuide {
+  readonly kind: ConnectorMethodKind;
+  readonly support: ConnectorMethodSupport;
+  readonly note: PluginConnectionWord;
+  readonly connected_note?: PluginConnectionWord;
+  readonly links: readonly PluginConnectionLink[];
+}
 
 /**
  * What a plugin says about the accounts it works with and what it does with them (PG-046, specs/archive/repository-anti-corruption/slices/
@@ -260,6 +269,7 @@ export interface PluginConnectionServiceDeclaration {
   /** What the account is used for, in and out; `fulfillment` says what works today. */
   readonly capabilities: readonly WithConnectionLabel<ConnectorCapability>[];
   readonly outbound_note?: PluginConnectionWord;
+  readonly guides?: readonly IntegrationConnectionGuide[];
   readonly setup_links?: readonly PluginConnectionLink[];
   /**
    * Exact public `https://` origins this service's requests with the person's account may reach (C-04, S-69, S-95).

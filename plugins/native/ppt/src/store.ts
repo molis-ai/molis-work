@@ -11,7 +11,6 @@ export { PPT_DATABASE };
 type PptRow = {
   id: string;
   title: string;
-  untitled: number;
   description: string;
   color_primary: string;
   color_background: string;
@@ -83,7 +82,7 @@ export class PptStore {
     const record: PptRecord = {
       id: crypto.randomUUID(),
       project_id: this.partition,
-      ...titleOf(input.title ?? ""),
+      title: input.title?.trim() ?? "",
       description: "",
       color_primary: DEFAULT_PRIMARY,
       color_background: DEFAULT_BACKGROUND,
@@ -113,12 +112,8 @@ export class PptStore {
   }): PptRecord {
     const current = this.get(id);
     const version = current.version + 1;
-    // A save that sends the title it read back unchanged leaves the deck as named (or unnamed) as it was.
-    const { untitled: _untitled, ...kept } = current;
-    const named = patch.title === undefined || patch.title.trim() === current.title ? { title: current.title, ...(current.untitled ? { untitled: true as const } : {}) } : titleOf(patch.title);
     const next: PptRecord = {
-      ...kept,
-      ...named,
+      ...current, title: patch.title?.trim() ?? current.title,
       description: patch.description !== undefined ? normalizeDescription(patch.description) : current.description,
       color_primary: patch.color_primary !== undefined ? normalizeColor(patch.color_primary) : current.color_primary,
       color_background: patch.color_background !== undefined ? normalizeColor(patch.color_background) : current.color_background,
@@ -127,7 +122,7 @@ export class PptStore {
       updated_at: new Date().toISOString(),
       version,
     };
-    if (next.title === current.title && next.untitled === current.untitled && next.description === current.description && next.color_primary === current.color_primary &&
+    if (next.title === current.title && next.description === current.description && next.color_primary === current.color_primary &&
       next.color_background === current.color_background && next.color_text === current.color_text &&
       next.slides.length === current.slides.length && next.slides.every((slide, i) => {
         const old = current.slides[i]!;
@@ -149,9 +144,9 @@ export class PptStore {
   /** One deck as the record placement carries to another partition (`placement.export`); its pinned versions stay with this place's results. */
   exportRecord(id: string): PlacementExport {
     const current = this.get(id);
-    const { title, untitled, description, color_primary, color_background, color_text, slides, created_at, updated_at, version } = current;
+    const { title, description, color_primary, color_background, color_text, slides, created_at, updated_at, version } = current;
     return { subject: { kind: PPT_SUBJECT_KIND, id }, revision: String(version),
-      record: { title, untitled: untitled === true, description, color_primary, color_background, color_text, slides_json: JSON.stringify(slides), created_at, updated_at, version } };
+      record: { title, description, color_primary, color_background, color_text, slides_json: JSON.stringify(slides), created_at, updated_at, version } };
   }
 
   /**
@@ -176,7 +171,7 @@ export class PptStore {
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
       if (this.db.get("SELECT 1 FROM presentations WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
-        const written = { ...record, title: carried.title, untitled: carried.untitled === true, description: carried.description, color_primary: carried.color_primary,
+        const written = { ...record, title: carried.title, description: carried.description, color_primary: carried.color_primary,
           color_background: carried.color_background, color_text: carried.color_text, slides_json: JSON.stringify(carried.slides) };
         if (sameCarriedRecord(this.exportRecord(targetId).record, written)) return this.get(targetId);
         throw pptErrors.conflict("目标位置已经有这份演示稿，而且内容不同；没有覆盖它");
@@ -218,14 +213,14 @@ export class PptStore {
 
   private write(record: PptRecord, insert: boolean, expectedVersion = record.version - 1): void {
     if (insert) {
-      this.db.run("INSERT INTO presentations (id, title, untitled, description, color_primary, color_background, color_text, slides_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [record.id, record.title, record.untitled ? 1 : 0, record.description, record.color_primary,
+      this.db.run("INSERT INTO presentations (id, title, description, color_primary, color_background, color_text, slides_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [record.id, record.title, record.description, record.color_primary,
           record.color_background, record.color_text, JSON.stringify(record.slides), record.created_at, record.updated_at, record.version]);
       this.changed?.(record.id);
       return;
     }
-    const result = this.db.run("UPDATE presentations SET title = ?, untitled = ?, description = ?, color_primary = ?, color_background = ?, color_text = ?, slides_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
-      [record.title, record.untitled ? 1 : 0, record.description, record.color_primary, record.color_background,
+    const result = this.db.run("UPDATE presentations SET title = ?, description = ?, color_primary = ?, color_background = ?, color_text = ?, slides_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
+      [record.title, record.description, record.color_primary, record.color_background,
         record.color_text, JSON.stringify(record.slides), record.updated_at, record.version, record.id, expectedVersion]);
     if (result.changes !== 1) throw pptErrors.conflict("演示稿已改变，请重新读取后保存");
     this.changed?.(record.id);
@@ -255,7 +250,6 @@ export function fromRow(row: PptRow, partition: string): PptRecord {
     id: row.id,
     project_id: partition,
     title: row.title,
-    ...(row.untitled ? { untitled: true as const } : {}),
     description: row.description,
     color_primary: row.color_primary,
     color_background: row.color_background,
@@ -274,11 +268,6 @@ function blankSlide(order: number): PptSlide {
   return { id: crypto.randomUUID(), title: "", bullets: [], notes: "", order };
 }
 
-/** A deck's title as written; a blank one gets the default title and is marked untitled, so nothing reads the default's words back. */
-function titleOf(value: string): { title: string; untitled?: true } {
-  const title = value.trim();
-  return title ? { title } : { title: "未命名演示稿", untitled: true };
-}
 
 function normalizeDescription(value: string): string {
   return value;
@@ -316,7 +305,7 @@ function normalizeBullets(value: unknown): string[] {
 
 /** A carried deck's record, as `exportRecord` wrote it; checked by the same rules an edit is, before a row is written. */
 function carriedDeck(record: PlacementRecord): Omit<PptRecord, "id" | "project_id" | "artifact_id" | "artifact_version"> {
-  const { title, untitled, description, color_primary, color_background, color_text, slides_json, created_at, updated_at, version } = record;
+  const { title, description, color_primary, color_background, color_text, slides_json, created_at, updated_at, version } = record;
   if (typeof title !== "string" || typeof description !== "string" || typeof color_primary !== "string" || typeof color_background !== "string"
     || typeof color_text !== "string" || typeof slides_json !== "string" || typeof created_at !== "string" || typeof updated_at !== "string"
     || !Number.isSafeInteger(version) || (version as number) < 1) throw pptErrors.invalid("带来的演示稿内容不完整");
@@ -327,8 +316,7 @@ function carriedDeck(record: PlacementRecord): Omit<PptRecord, "id" | "project_i
     normalizeColor(value);
     return value;
   };
-  // A carried deck keeps its mark; a blank carried title is unnamed like any other.
-  return { ...titleOf(title), ...(untitled === true ? { untitled: true as const } : {}), description: normalizeDescription(description), color_primary: color(color_primary),
+  return { title: title.trim(), description: normalizeDescription(description), color_primary: color(color_primary),
     color_background: color(color_background), color_text: color(color_text), slides: normalizeSlides(slides as PptSlideInput[]),
     created_at, updated_at, version: version as number };
 }

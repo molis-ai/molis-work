@@ -1,3 +1,4 @@
+import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
@@ -9,12 +10,11 @@ import type { CodeIntelligence } from "../code-intelligence/index.js";
  * The check before review of a round's writes (Coding A4-2): before a `write` or `edit` is proposed, the round's language server
  * formats the new text and reports the errors it brings. A formatted text replaces the call's input (F-1: the rewritten input is
  * the proposal the person reviews), and the facts are kept for the file card under the exact text they describe, so a card for
- * any other text gets none. A check that cannot run lets the write through unchanged; the card then simply has no check line.
+ * any other text gets none. A check that cannot run lets the write through unchanged; its card records the incomplete check.
  */
 
 /** The facts the cards of a session can still ask for: a bounded memory, oldest first out. */
 const KEPT = 200;
-const CHECK_MS = 15_000;
 
 export function writeCheckKey(sessionId: string, file: string, text: string): string {
   return `${sessionId}\u0000${path.posix.normalize(file).replace(/^\.\//u, "")}\u0000${createHash("sha256").update(text).digest("hex")}`;
@@ -41,9 +41,10 @@ async function insideDirectory(root: string, target: string): Promise<boolean> {
 }
 
 /** Register the session's hook; returns the way to take it off. Only `write` and `edit` inside the round's directory are touched. */
-export function registerWriteChecks(runtime: Runtime, store: Map<string, AgentWriteChecks>, input: { readonly sessionId: string; readonly rootPath: string; readonly intelligence: CodeIntelligence }): () => void {
+export function registerWriteChecks(runtime: Runtime, store: Map<string, AgentWriteChecks>, input: { readonly sessionId: string; readonly rootPath: string; readonly intelligence: CodeIntelligence; readonly signal?: AbortSignal }): () => void {
   const id = `molis-write-check-${input.sessionId}`;
   runtime.hooks.unregister(id);
+  const lifetime = createExecutionLifetime({ signal: input.signal });
   runtime.hooks.register({ id, event: "tool-before", blocking: true, forSession: input.sessionId, handler: async context => {
     if (context.toolName !== "write" && context.toolName !== "edit") return { kind: "allow" as const };
     const args = context.input as { path?: unknown; text?: unknown; find?: unknown; replace?: unknown } | undefined;
@@ -56,9 +57,17 @@ export function registerWriteChecks(runtime: Runtime, store: Map<string, AgentWr
     if (after === undefined) return { kind: "allow" as const };
     let checked: Awaited<ReturnType<CodeIntelligence["checkWrite"]>>;
     try {
-      checked = await Promise.race([input.intelligence.checkWrite({ path: file, before, after }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), CHECK_MS).unref?.())]);
-    } catch { return { kind: "allow" as const }; }
+      lifetime.assertActive();
+      checked = await lifetime.wait(input.intelligence.checkWrite({ path: file, before, after }));
+      lifetime.assertActive();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      keepWriteCheck(store, writeCheckKey(input.sessionId, file, after), {
+        diagnostics: { state: "unchecked", cause: "incomplete", reason },
+        formatting: { state: "unavailable", cause: "incomplete", reason },
+      });
+      return lifetime.signal.aborted ? { kind: "deny" as const, why: "Round ended before the write check finished" } : { kind: "allow" as const };
+    }
     keepWriteCheck(store, writeCheckKey(input.sessionId, file, checked.text), checked.checks);
     if (checked.text === after) return { kind: "allow" as const };
     // An edit becomes the whole-file replacement of the text it was checked against: if the file changes before it runs, the
@@ -70,6 +79,7 @@ export function registerWriteChecks(runtime: Runtime, store: Map<string, AgentWr
   return () => {
     if (stopped) return;
     stopped = true;
+    lifetime.dispose();
     runtime.hooks.unregister(id);
   };
 }

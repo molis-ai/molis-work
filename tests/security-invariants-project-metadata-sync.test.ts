@@ -199,7 +199,7 @@ test("a synced project's required external port provider is installed independen
     const pkg = readKeptPackage(bundle.payload), kept = new PluginPackageStore(home).save(bundle, pkg);
     const { db } = openHomePluginStore(home);
     try {
-      new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { owners: ISOLATED_OWNERS, scope: "project" }).install({
+      new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { owners: ISOLATED_OWNERS }).install({
         definition: { manifest: pkg.manifest, execution: "sandbox", package_digest: kept.digest, start() { assert.fail("catalog reads cannot start a plugin"); } },
         deployment: "local", grants: pkg.manifest.permissions.map(item => item.permission) });
     } finally { db.close(); }

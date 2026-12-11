@@ -69,7 +69,6 @@ export interface ImChange {
 export interface ImMutation { client_id: string }
 /** One explicit generation/rotation intent. Reuse both fields after an uncertain response. */
 export interface ImRotateInviteInput extends ImMutation { token: string }
-export const IM_MESSAGE_SUBJECT_LIMIT = 8;
 
 /**
  * All paths start with /im/api. GET /session first establishes an anonymous

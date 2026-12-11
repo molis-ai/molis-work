@@ -43,6 +43,8 @@ export interface SyncRegistration {
   hasLocalProjectChanges?(projectId:string):boolean;
   /** An owner may recheck recycled keys even after the delete event was consumed. */
   reconcilePurges?(read:(keys:readonly string[])=>Promise<readonly {key:string;revision:number;server_purged_at:number}[]>,check:()=>void):Promise<void>;
+  /** Opt-in reconciliation for a frozen team write rejected by cloud policy. */
+  reconcileRejectedUpload?(key:string,operationId:string,current:SyncEvent|null,check:()=>void):Promise<boolean>;
   /** Hold owner lifecycle admission across asynchronous waits; invoke commit exactly once under that reservation. */
   withMutation?<T>(scope:SyncMutationScope,commit:()=>T):Promise<T>;
 }
@@ -72,7 +74,8 @@ import {parseSyncRound} from './round.js';
 import {conflictPage, syncProgress} from './progress.js';
 import {syncScheduler,waitForSyncContinuation} from './scheduler.js';
 import {isTransportBackoff,syncTransportBackoff} from './transport-backoff.js';
-import {RejectedChangeBatch,syncTransport} from './transport.js';
+import {RejectedChangeBatch,TeamPolicyDenied,syncTransport} from './transport.js';
+import {parseCurrentChange} from './current-change.js';
 export { resolveSyncEndpoint } from './endpoint.js';
 
 type ChangePage = {events:SyncEvent[];more:boolean};
@@ -590,6 +593,26 @@ export class PersonalSync {
             continue;
           }
           if(batch.length!==1)throw error;
+          if(error instanceof TeamPolicyDenied&&registration.reconcileRejectedUpload){
+            try{
+              const params=new URLSearchParams({namespace,key:firstChange.key});
+              const response=await this.request(`/v1/changes?${params}`,undefined,'GET',check,undefined,registration.transportSignal);
+              const current=parseCurrentChange(response,this.options.spaceId,namespace,firstChange.key);
+              if(await registration.reconcileRejectedUpload(firstChange.key,firstChange.operationId,current,check)){
+                received=true;
+                if(registration.restoreTier==='catalog')catalogChanged=true;
+              }
+              check();
+              failures.forgetAttempt(namespace,firstChange.key,firstChange.operationId);
+              progressed=true;
+            }catch(recoveryError){
+              check();
+              if(isTransportBackoff(recoveryError))throw recoveryError;
+              transientKeys.add(firstChange.key);
+              errors.push(registration.title+': '+(recoveryError instanceof Error?recoveryError.message:'暂时无法核对云端内容'));
+            }
+            continue;
+          }
           handleUploadError(firstChange.key,isSyncItemTooLarge(error)?syncItemTooLarge(firstChange.valueBytes):error,firstChange.operationId);
           continue;
         }

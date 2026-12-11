@@ -143,6 +143,20 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
             let namespace = query(&url, "namespace");
             trace.enter("changes.selection");
             policy_store::validate_namespace(&namespace)?;
+            if let Some((_, key)) = url.query_pairs().find(|(name, _)| name == "key") {
+                require(!key.is_empty() && key.len() <= 500, 400, "INVALID_KEY")?;
+                if team.is_some() && namespace == super::team_assets::CATALOG {
+                    require(
+                        super::team_assets::project(&key),
+                        403,
+                        "TEAM_PERSONAL_ASSET",
+                    )?;
+                }
+                trace.enter("changes.current");
+                return Ok(Response::from_json(
+                    &changes::current(&db, &space, &namespace, &key).await?,
+                )?);
+            }
             let Some(after) = query(&url, "after").parse::<i64>().ok().filter(|n| *n >= 0) else {
                 // Keep the existing selection error precedence for malformed cursors.
                 policy_store::require_enabled(&db, &space, &namespace).await?;

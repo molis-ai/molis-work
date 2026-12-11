@@ -86,7 +86,11 @@ export async function teamSyncContract(t, cloudFixture) {
   role='MEMBER';
   const {revision}=await ok(call('/v1/changes',write));
   const read='/v1/changes?'+new URLSearchParams({namespace,after:'0'});
+  const current=key=>'/v1/changes?'+new URLSearchParams({namespace,key});
   assert.equal((await ok(call(read,undefined,'GET','t','bob'))).events[0].key,'p');
+  assert.deepEqual(await ok(call(current('p'),undefined,'GET','t','bob')),{spaceId:space('t'),namespace,key:'p',event:{...write.mutation,revision,attachments:[]}});
+  assert.deepEqual(await ok(call(current('missing'))),{spaceId:space('t'),namespace,key:'missing',event:null});
+  await error(call(current('p'),undefined,'GET','second'),403,'COLLECTION_DISABLED');
   assert.equal((await ok(call('/v1/quota',undefined,'GET','second'))).usedBytes,0);
   assert.equal((await ok(call('/v1/quota',undefined,'GET',''))).usedBytes,0);
   await error(call('/v1/changes',{...write,mutation:{...write.mutation,base:revision,operationId:'plugins',value:{...value,plugins:['editor']}}}),403,'TEAM_POLICY_DENIED');
@@ -144,8 +148,11 @@ export async function teamSyncContract(t, cloudFixture) {
   }
   mySeatAssigned=true;
   await ok(call('/v1/trash/purge',purge));
+  const purged=(await ok(call(current('p')))).event;
+  assert.equal(purged.revision,deleted.revision);
+  assert.equal(purged.value,null);
   mySeatAssigned=false;
-  for(const path of ['/v1/team/status','/v1/round',read,'/v1/quota','/v1/history/keys','/v1/blobs/status'])
+  for(const path of ['/v1/team/status','/v1/round',read,current('p'),'/v1/quota','/v1/history/keys','/v1/blobs/status'])
     await error(call(path),403,'TEAM_SEAT_REVOKED');
   await error(call('/v1/maintenance',{}),403,'TEAM_SEAT_REVOKED');
   await error(call('/v1/changes',write),403,'TEAM_SEAT_REVOKED');

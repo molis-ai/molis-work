@@ -133,6 +133,35 @@ test('PCSYNC-20 project change inspection includes deleted keys, frozen uploads 
  assert.throws(()=>unknown.hasProjectChanges!('empty'),/尚未提供项目变更判断/,'unsupported scope is never treated as clean');
 });
 
+test('T2-03 refused upload reconciliation leaves a later edit queued, including on the same key',t=>{
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);
+ const values=new Map<string,unknown>();
+ const replica=createSqliteReplica(db,{authorize(){},read:key=>values.get(key)??null,apply(key,value){values.set(key,value);}});
+ const current={key:'project',base:0,operationId:'cloud:original',revision:1,value:'original'};
+ replica.receive(current);
+ values.set('project','refused');queueReplicaChange(db,'project');
+ const frozen=replica.next()!;
+ values.set('project','later');queueReplicaChange(db,'project');
+ values.set('other','unrelated');queueReplicaChange(db,'other');
+ assert.equal(replica.inspectRejectedUpload('project',frozen.operationId,current),false);
+ assert.equal(replica.reconcileRejectedUpload('project',frozen.operationId,current),false);
+ assert.equal(replica.inspectCurrent!('project'),'later');
+ assert.equal(replica.counts().pending,2);
+ const later=replica.next()!;
+ assert.notEqual(later.operationId,frozen.operationId);
+ assert.equal(later.value,'later');
+ assert.equal(replica.reconcileRejectedUpload('project',frozen.operationId,current),false,'a repeat denial cannot settle a newer operation');
+ assert.throws(()=>replica.reconcileRejectedUpload('project',later.operationId,null),{code:'storage.sync_conflict'});
+ assert.equal(replica.inspectRejectedUpload('project',later.operationId,current),true);
+ const latest={...current,operationId:'cloud:second',base:1,revision:3,value:'latest'};
+ assert.equal(replica.reconcileRejectedUpload('project',later.operationId,latest),true);
+ assert.equal(replica.inspectCurrent!('project'),'latest');
+ assert.equal(replica.cursor(),1,'a point read never skips an unrelated event in the stream');
+ assert.equal(replica.headRevision('project'),3);
+ assert.equal(replica.next()?.value,'unrelated');
+ assert.equal(replica.inspectRecovery!(replica.recoveries!()[0]!.id)?.local,'later');
+});
+
 
 test('PCSYNC-20 project partition inspection uses trusted mapping and refuses unavailable partitions without opening another owner',t=>{
  const home=mkdtempSync(join(tmpdir(),'partition-project-changes-'));t.after(()=>rmSync(home,{recursive:true,force:true}));

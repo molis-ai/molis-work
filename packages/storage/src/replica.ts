@@ -119,6 +119,10 @@ export interface SqliteReplica extends SyncReplicaAdapter {
   headRevision(key:string):number;
   /** Read-only observation for asynchronous Host preparation; receive always decides again in its transaction. */
   inspectReceive(event: SyncEvent, options?: {retry?: boolean}): ReplicaReceiveDisposition;
+  /** Whether restoring the current cloud value needs owner lifecycle admission. */
+  inspectRejectedUpload(key:string,operationId:string,current:SyncEvent|null):boolean;
+  /** Reconcile a denied frozen write against a verified current head without advancing the shared cursor. */
+  reconcileRejectedUpload(key:string,operationId:string,current:SyncEvent|null):boolean;
 }
 function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaSerialization>, event: SyncEvent, options?: {retry?: boolean}, mergesConcurrent=false, ownedLocally?: (key:string)=>boolean): {kind: ReplicaReceiveDisposition; through?: number} {
   if(!Number.isSafeInteger(event.revision)||event.revision<1||typeof event.key!=='string')throw new Error('SYNC_INVALID_EVENT');
@@ -247,6 +251,24 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   const settleReassert=(key:string,through:number)=>db.prepare('DELETE FROM replica_reasserts WHERE key=? AND through_seq<?').run(key,through);
   // Once this device's deletion is accepted, what the last copy carried beyond this version's fields goes with it.
   const settleDeletion=(key:string,value:unknown)=>{if(value===null)writeReplicaExtras(db,key,undefined);};
+  const rejectedUpload=(key:string,operationId:string,current:SyncEvent|null)=>{
+    authorizeReplicaValue(owner,key,current?.value??null);
+    const row=db.prepare('SELECT operation,through_seq FROM replica_outbox WHERE key=?').get(key);
+    if(!row)return null;
+    const frozen=serial.read(row.operation,key,'outbox') as SyncMutation;
+    if(frozen.key!==key||frozen.operationId!==operationId)return null;
+    authorizeReplicaValue(owner,key,frozen.value);
+    const conflictRow=db.prepare('SELECT event FROM replica_conflicts WHERE key=?').get(key);
+    const conflictRevision=conflictRow?(serial.read(conflictRow.event,key,'conflict') as SyncEvent).revision:0;
+    if((current&&current.key!==key)||(current?.revision??0)<Math.max(head(key),frozen.base,conflictRevision))
+      throw syncError('conflict','云端项目版本已回退，原件已保留');
+    const through=Number(row.through_seq);
+    const accepted=current?.operationId===operationId;
+    if(accepted&&canonical(frozen)!==canonical({key,operationId,base:current.base,value:current.value}))
+      throw syncError('invalid','同步回执与待提交内容不一致',{sync_key:key});
+    const newer=!!db.prepare('SELECT 1 FROM replica_changes WHERE key=? AND seq>? LIMIT 1').get(key,through);
+    return {through, accepted, newer};
+  };
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value},true),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
@@ -258,6 +280,28 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     hasProjectChanges:projectId=>projectChanges(db,projectId,owner.authorize,owner.belongsToProject,serial),
     inspectReceive(event,options){return replicaTransaction(db,()=>{
       authorizeReplicaValue(owner,event.key,event.value);const decision=receiveDecision(db,serial,event,options,owner.mergesConcurrent,owned);owner.authorize();return decision.kind;
+    });},
+    inspectRejectedUpload(key,operationId,current){return replicaTransaction(db,()=>{
+      const attempt=rejectedUpload(key,operationId,current);owner.authorize();
+      return !!attempt&&!attempt.accepted&&!attempt.newer;
+    });},
+    reconcileRejectedUpload(key,operationId,current){return replicaTransaction(db,()=>{
+      const attempt=rejectedUpload(key,operationId,current);
+      if(!attempt)return false;
+      if(attempt.accepted&&current){adapter.acknowledge(key,operationId,current.revision);return false;}
+      if(attempt.newer){adapter.discardUnsubmitted(key,operationId);return false;}
+      const local=read(key),value=current?.value??null;
+      if(canonical(local)!==canonical(value)){
+        db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)')
+          .run(key,'remote',serial.write(local,key,'recovery_local'),serial.write(current,key,'recovery_remote'));
+        apply({key,value},true);
+      }
+      db.prepare('DELETE FROM replica_changes WHERE key=? AND seq<=?').run(key,attempt.through);
+      db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);
+      db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(key);
+      settleDeletion(key,value);
+      if(current)setHead(current);
+      owner.authorize();return true;
     });},
     acknowledge(key,operationId,revision){replicaTransaction(db,()=>{
       authorizeReplicaValue(owner,key);if(!Number.isSafeInteger(revision)||revision<1)throw syncError('invalid','同步回执版本无效');

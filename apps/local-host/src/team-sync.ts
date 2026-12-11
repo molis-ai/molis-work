@@ -40,10 +40,14 @@ export async function createTeamSync(input: {
     input.lifecycleService ? {
       service: input.lifecycleService, refreshChildren: () => guidance.refresh(),
       assertChildrenSettled: id => assertProjectSyncChildren([guidance], id, check),
-    } : undefined, (projectId, before, after) => {
+    } : undefined, (projectId, before, after, membershipChanged) => {
       check();
-      invalidateProjectPluginMembership(home);
+      if (membershipChanged) invalidateProjectPluginMembership(home);
       try {
+        if (!membershipChanged) {
+          pluginPagesFor(home).events.directory(projectId);
+          return;
+        }
         const moved = partitionMembersMoved(home, projectId, before, after);
         pluginPagesFor(home).events.directory(projectId);
         if (moved.packages) {

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { TEAM_ID_HEADER, type TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform/storage';
-import { createPersonalSync } from '@molis-ai/molis-work-app-local-host';
+import { createPersonalSync, ProjectDeletionService } from '@molis-ai/molis-work-app-local-host';
+import type { SyncEvent, SyncMutation } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { ensureStorageSpace, openBaselineHomeSqlite, personalConfigJournal, personalStorageSpace, teamStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
@@ -91,4 +92,91 @@ test('T2 team catalog retains a local edit during downgrade and fences the owner
   await service.run();
   assert.equal(revoked, 'TEAM_SEAT_REVOKED');
   assert.throws(() => service.status(), /TEAM_SEAT_REVOKED/);
+});
+
+test('T2-03 a denied batch rolls back only the refused directory write after a verified cloud head read', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'team-catalog-refused-'));
+  const previous = process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_LOCAL = '1';
+  t.after(() => {
+    if (previous === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL;
+    else process.env.MOLIS_WORK_SYNC_LOCAL = previous;
+    rmSync(home, {recursive:true, force:true});
+  });
+  const issuer = 'https://auth.example';
+  const team = teamStorageSpace(issuer, 'work', 'engineering');
+  ensureStorageSpace(home, team);
+  prepareSyncTestHome(home);
+  const catalog = await openMolisWorkProjectCatalog({homeDirectory:home});
+  t.after(() => catalog.close());
+  const withCatalog: ConstructorParameters<typeof ProjectDeletionService>[0] = async (_, op) => op(catalog);
+  const lifecycle = new ProjectDeletionService(withCatalog, {isPanelAlive:()=>false,isProjectBusy:()=>false,async releaseProject(){}});
+  const lease = {userId:'alice',authOrigin:issuer,applicationId:'work',signal:new AbortController().signal,
+    assertCurrent(){},accessToken:async()=>'test-bearer'};
+  const service = await createPersonalSync(home,team,lease,withCatalog,()=>{},undefined,lifecycle,op=>op(catalog),()=>{});
+  assert.ok(service);
+  t.after(() => service.close());
+  const victim = await catalog.createProject({display_name:'Shared project',actor_id:'alice'});
+  const healthy = await catalog.createProject({display_name:'Another project',actor_id:'alice'});
+  const projects = service.status().collections.find(row=>row.selection.collection_id==='projects')!.selection;
+  const namespace = syncNamespace(projects);
+  const policy = {spaceId:team.spaceId,revision:1,selections:[projects]};
+  const quota = {usedBytes:0,limitBytes:1_000_000};
+  const events: SyncEvent[] = [];
+  const deniedBatches: number[] = [];
+  let badHead = true;
+  const current = (key:string) => events.findLast(event=>event.key===key);
+  t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url = new URL(String(input));
+    if(url.pathname==='/v1/round')return Response.json({format:1,policy,quota,readOnly:false,heads:[{namespace,revision:events.length}]});
+    if(url.pathname==='/v1/quota')return Response.json(quota);
+    if(url.pathname==='/v1/trash/heads')return Response.json({spaceId:team.spaceId,namespace,policyRevision:1,items:[]});
+    assert.equal(url.pathname,'/v1/changes');
+    if(init?.method==='POST'){
+      const body=JSON.parse(String(init.body));
+      const operations:SyncMutation[]=(body.changes??[body]).map((item:{mutation:SyncMutation})=>item.mutation);
+      if(operations.some(item=>item.key===victim.project_id&&item.value===null)){
+        deniedBatches.push(operations.length);
+        return Response.json({error:'TEAM_POLICY_DENIED'},{status:403});
+      }
+      const receipts=operations.map(item=>{
+        assert.equal(item.base,current(item.key)?.revision??0);
+        const revision=events.length+1;
+        events.push({...item,revision});
+        return {accepted:true,revision};
+      });
+      return Response.json(body.changes?{receipts}:receipts[0]);
+    }
+    const key=url.searchParams.get('key');
+    if(key!==null){
+      assert.equal(key,victim.project_id);
+      const scope={spaceId:team.spaceId,namespace,key};
+      return Response.json(badHead?scope:{...scope,event:{...current(key),attachments:[]}});
+    }
+    return Response.json({events:events.slice(Number(url.searchParams.get('after'))),more:false});
+  });
+  await service.run();
+  assert.equal(service.status().error,null);
+  const bytesBefore = current(victim.project_id);
+  const archived = await lifecycle.changeRecycled(home,{project_id:victim.project_id,actor_id:'alice',operation_id:'stale-local-recycle',
+    expected_state:catalog.recycle.inspect(victim.project_id).state,recycled:true,confirmed:true},()=>{});
+  assert.equal(archived.recycled,true);
+  catalog.renameProject(healthy.project_id,'Unrelated edit','alice','Another project');
+  await service.run();
+  assert.ok(service.status().error);
+  assert.equal(catalog.recycle.inspect(victim.project_id).recycled,true);
+  assert.deepEqual(deniedBatches,[2,1]);
+  assert.equal(catalog.getProject(healthy.project_id).display_name,'Unrelated edit');
+  assert.equal((current(healthy.project_id)?.value as {project:{title:string}}).project.title,'Unrelated edit');
+  assert.equal(service.status().collections.find(row=>row.selection.collection_id==='projects')?.pending,1);
+
+  badHead=false;
+  await service.run();
+  assert.equal(service.status().error,null);
+  assert.equal(catalog.recycle.inspect(victim.project_id).recycled,false);
+  assert.equal(catalog.getProject(victim.project_id).display_name,'Shared project');
+  assert.equal(current(victim.project_id),bytesBefore);
+  assert.equal(service.status().collections.find(row=>row.selection.collection_id==='projects')?.pending,0);
+  await service.run();
+  assert.deepEqual(deniedBatches,[2,1,1]);
 });

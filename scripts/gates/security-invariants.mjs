@@ -29,19 +29,10 @@ import { LIST_FILE, QUARANTINE_FILE, parseList, parseQuarantine } from "../ci-pr
 import { DARWIN_SKIP_TEXT, hasMacOnlyCases } from "../ci-linux-probe/select.mjs";
 import { rustTestSource } from "../rust-test-source.mjs";
 import { RUST_CRATES, RUST_ROOT } from "./native-checks.mjs";
-export const SECURITY_RECORDS = "docs/system/security-invariants/";
+import { EXPECTED_COLUMNS, ROW, SECURITY_RECORDS, parseInvariantRows } from "../run-tests/security-invariant-records.mjs";
+export { SECURITY_RECORDS };
 export const SECURITY_DOC = "docs/system/SECURITY-INVARIANTS.md";
-const ROW = /^\|\s*(S-(?:\d+|[a-z][a-z0-9-]*))\s*\|/;
-// A test file in backticks, then the whole run of 「…」 title fragments that follows it (none, one or several). A test file is a
-// `tests/*.test.ts|mjs` file, or a Rust file of the desktop crate whose fragments are the names of its `#[test]` functions.
-const TEST_FILE = String.raw`(?:tests\/[^\`\s]+\.test\.(?:ts|mjs)|${RUST_ROOT}\/[^\`\s]+\.rs)`;
-const TEST_REFERENCE = new RegExp(String.raw`\`(${TEST_FILE})\`([\s\S]*?)(?=\`${TEST_FILE}\`|$)`, "g");
 const RUST_FN = /^[a-z_][a-z0-9_]*$/;
-const EXPECTED_COLUMNS = 5;
-const CODE_COLUMN = 2;
-const CI_COLUMN = 3;
-const LOCAL_COLUMN = 4;
-
 /** A test of the security table's own: its tests named `security-invariants-<slug>`, in the plain or the browser form. */
 const SECURITY_TEST = /^tests\/security-invariants-[a-z0-9-]+(?:\.e2e)?\.test\.ts$/;
 /** A `.ts` path in backticks, with an optional line or range; what has a space in it is a phrase, not a path. */
@@ -161,33 +152,12 @@ const VALID_RECORD_FILE = new RegExp(`^${SECURITY_RECORDS}S-(?:\\d+|[a-z][a-z0-9
 function parseRecordFile(file, raw) {
   const cached = recordParseCache.get(file);
   if (cached && cached.raw === raw) return cached.parsed;
-  const lines = raw.split("\n");
-  const rows = [];
-  let rowCount = 0;
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    const row = line.match(ROW);
-    if (!row) continue;
-    rowCount++;
-    const cells = line.split("|").slice(1, -1).map((cell) => cell.trim());
-    if (cells.length !== EXPECTED_COLUMNS) {
-      rows.push({ lineNumber: index + 1, id: row[1], columnCount: cells.length, codePaths: [], codeSymbols: [], ci: [], local: [] });
-      continue;
-    }
-    const codeCell = cells[CODE_COLUMN] ?? "";
-    const codePaths = [...codeCell.matchAll(CODE_PATH)].map((match) => match[1]);
-    const codeSymbols = extractCitedSymbols(codeCell);
-    rows.push({
-      lineNumber: index + 1,
-      id: row[1],
-      columnCount: cells.length,
-      codePaths,
-      codeSymbols,
-      ci: references(cells[CI_COLUMN] ?? ""),
-      local: references(cells[LOCAL_COLUMN] ?? ""),
-    });
-  }
-  const parsed = { validFilename: VALID_RECORD_FILE.test(file), rowCount, rows };
+  const rows = parseInvariantRows(raw, RUST_ROOT).map(row => ({
+    ...row,
+    codePaths: [...row.codeCell.matchAll(CODE_PATH)].map(match => match[1]),
+    codeSymbols: extractCitedSymbols(row.codeCell),
+  }));
+  const parsed = { validFilename: VALID_RECORD_FILE.test(file), rowCount: rows.length, rows };
   recordParseCache.set(file, { raw, parsed });
   return parsed;
 }
@@ -612,15 +582,6 @@ function productSubsetFiles(snapshot) {
   subsetCache.quarantine = quarantine;
   subsetCache.set = set;
   return set;
-}
-
-const NIGHTLY_MACOS_MARK = /仅夜间\s*macOS|夜间\s*macOS|nightly\s+macOS/iu;
-function references(cell) {
-  return [...cell.matchAll(TEST_REFERENCE)].map((match) => ({
-    file: match[1],
-    fragments: [...match[2].matchAll(/「([^」]+)」/g)].map((fragment) => fragment[1]),
-    nightlyMacos: NIGHTLY_MACOS_MARK.test(match[2]),
-  }));
 }
 
 /** Words of a package.json script or a workflow that name test files: `tests/foo.test.ts`, `tests/action-*.test.ts`. */

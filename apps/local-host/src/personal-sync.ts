@@ -62,7 +62,9 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   for (const registration of configuration) await registration.refresh();
   const projectConfiguration = new Set(PLATFORM_SYNC_COLLECTIONS
     .filter(row => row.owner === 'surfaces' || row.owner === 'home-layouts' || row.owner === 'attention').map(row => syncNamespace(row.selection)));
-  children = [enablement, approvals, guidance, acceptance, ...versions, ...plugins,
+  // Enablement is partition metadata beside the catalog record, not content inside the partition: a recycle keeps its rows and holds its
+  // records until restore (canUpload), so a received recycle hides nothing unsynced and never waits on it.
+  children = [approvals, guidance, acceptance, ...versions, ...plugins,
     ...configuration.filter(row => projectConfiguration.has(syncNamespace(row.selection)))];
   const runtimeAuthority=personalRuntimeSyncAuthority({home,spaceId:space.spaceId,authorize:check,policy:()=>service.policy(),withCatalog,readCatalog,hasArtifact,hasReference});
   const tagGroup = (registration: SyncRegistration): SyncRegistration => ({

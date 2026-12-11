@@ -57,7 +57,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
       kind: "web_query",
       definitionId: WEB_QUERY_DEFINITION_ID,
       config: { query },
-      configFingerprint: sha256(query.trim()),
+      configFingerprint: sha256(query),
       name: input.name?.trim() || `网页查询：${query}`,
       description: "固定公开网页查询；每次手动同步重新搜索，失败时不回退 Mock。",
     };

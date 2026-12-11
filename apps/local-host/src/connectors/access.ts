@@ -1124,16 +1124,19 @@ export async function runWebSearch(home: string, input: { query: string; count?:
 
   async function search(signal: AbortSignal): Promise<WebSearchQueryResponse> {
     const scope = provider.account;
+    // The account is read before the stop signal: a change to it aborts the request too (connector.request.changed), and the search
+    // says that change as its own (connector.web_search.changed), not as the request's generic stop.
     const current = () => {
+      if (scope) {
+        if (!scope.live()) throw webSearchErrors.source_unusable("搜索提供方已停用或改变，请重新选择来源");
+        requireAccountGrant(scope);
+        const row = withConnectorConnections(home, store => store.get(source.source_id), true);
+        if (!row || !row.enabled || row.disconnected_at || row.updated_at !== revision) throw webSearchErrors.changed("搜索期间这个账号变了，请重新搜索");
+      }
       signal.throwIfAborted();
-      if (!scope) return;
-      if (!scope.live()) throw webSearchErrors.source_unusable("搜索提供方已停用或改变，请重新选择来源");
-      requireAccountGrant(scope);
-      const row = withConnectorConnections(home, store => store.get(source.source_id), true);
-      if (!row || !row.enabled || row.disconnected_at || row.updated_at !== revision) throw webSearchErrors.changed("搜索期间这个账号变了，请重新搜索");
     };
     const lifetime = createExecutionLifetime({ signal, ...(scope ? { watch: { check: current, subscribe: changed => onHomePermissionRevoked(home, changed) } } : {}) });
-    const check = () => { lifetime.assertActive(); current(); };
+    const check = () => { current(); lifetime.assertActive(); };
     const control = { signal: lifetime.signal, current: check, beforeEffect: async () => { check(); await call.beforeEffect(); check(); } };
     try {
       await control.beforeEffect();

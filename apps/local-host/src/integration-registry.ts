@@ -75,8 +75,13 @@ interface EnabledDriver {
   granted(permission: string, partitionId?: string): boolean;
   /** Current started contribution, or `null` if not started yet or already stopped. */
   currentContribution(): PluginIntegrationContribution | null;
-  /** Starts the driver if lazy-pending, returning its live contribution. */
+  /** Starts the driver if lazy-pending, returning its live contribution. Starting it reads no account and opens no Home permission store. */
   ensureContribution(): Promise<PluginIntegrationContribution>;
+  /**
+   * Records the Home's enabled consent for this shipped driver once, before anything of it can reach an account (a source bound, a
+   * search resolved). A pure presentation never calls it, so it needs no Home (RAC-2507).
+   */
+  consent(): Promise<void>;
   end(): Promise<void>;
 }
 
@@ -348,6 +353,7 @@ export class IntegrationRegistry {
       providers.push({
         id: declaration.service_id, title: service.word(service.declaration.title), account,
         async resolve() {
+          await driver.enabled?.consent();
           const search = implementation(await driver.ensureContribution(partition));
           if (!account.live() || !search) throw pluginErrors.integration_unavailable(`集成 ${id} 的网页搜索不可用`);
           return search;
@@ -430,6 +436,7 @@ export class IntegrationRegistry {
     };
     // Captured synchronously before any await or contribution recovery: even a failure belongs to this producer instance (RAC-2615).
     retain?.(current);
+    await driver?.enabled?.consent();
     if (!contribution && driver) {
       contribution = await driver.ensureContribution(targetPartition);
     }
@@ -498,7 +505,6 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
   const startNow = async (): Promise<PluginIntegrationContribution> => {
     if (!live) throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
     try {
-      if (home) await recordHomeEnabledConsent(homePermissionServiceFor(home), [manifest]);
       const started = await definition.start(context);
       assertContributionMatchesManifest(manifest, started);
       if (started.kind !== "integration") throw pluginErrors.contribution_kind_invalid("Integration Plugin 必须返回 Integration contribution");
@@ -515,6 +521,13 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
       }
       throw error;
     }
+  };
+
+  let consented: Promise<void> | null = null;
+  const consent = (): Promise<void> => {
+    if (!home) return Promise.resolve();
+    consented ??= recordHomeEnabledConsent(homePermissionServiceFor(home), [manifest]).catch(error => { consented = null; throw error; });
+    return consented;
   };
 
   const ensureContribution = async (): Promise<PluginIntegrationContribution> => {
@@ -541,6 +554,7 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
     granted,
     currentContribution: () => (live ? contribution : null),
     ensureContribution,
+    consent,
     async end() {
       live = false;
       const inFlight = starting;

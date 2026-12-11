@@ -2299,7 +2299,7 @@
     "coding.server.plan-confirmed-unreadable": "确认计划不可读，请重新查看原计划",
     "coding.server.plan-source-mismatch": "计划来源与当前会话不一致",
     "coding.server.plan-confirm-version": "请先确认这个计划版本",
-    "coding.server.plan-answer-invalid": "回复里的代码计划格式无效，未能读出步骤",
+    "coding.server.plan-answer-invalid": "这一规划轮次没有提交有效计划",
     "coding.server.goal-unavailable": "这个目标已归档、删除或不属于当前项目，请重新选择",
     "coding.server.goal-owner-mismatch": "目标上下文归属不一致",
     "coding.server.goal-archived-deleted": "目标已归档或删除，请重新选择",

@@ -7,7 +7,7 @@ import { ensureSystemAgentService, ModelProviderStore, withConnectorConnections 
 import { applyRunEvent, applyUnknownCommandOutcomes, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
-import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 
 const CODING_PREFIX = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -26,18 +26,18 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
   let boardId = "";
   let planPrefix = "";
   let probeText = "";
-  const planJson = JSON.stringify({
+  const submitPlan = planningResponse({
     title: "后台命令对账计划",
     steps: [
       { title: "启动后台构建并核对产物", acceptance: "拿到退出码 0 且产物齐备", story_points: 3, estimate_reason: "涉及构建命令" },
       { title: "联调下游导出", acceptance: "导出端到端通过", after: [1], story_points: 5, estimate_reason: "依赖构建完成" },
     ],
-    blockers: "",
+    blockers: [],
     change_reason: "",
   });
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
-    if (phase === "plan") return cogniaModelResponse(planJson, 20);
+    if (phase === "plan") return submitPlan();
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
@@ -299,17 +299,17 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   let turn = 0;
   let boardId = "";
   let planPrefix = "";
-  const planJson = JSON.stringify({
+  const submitPlan = planningResponse({
     title: "原节点就地重跑结项计划",
     steps: [
       { title: "执行回归脚本", acceptance: "拿到退出码 0", story_points: 5, estimate_reason: "单步验证" },
     ],
-    blockers: "",
+    blockers: [],
     change_reason: "",
   });
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
-    if (phase === "plan") return cogniaModelResponse(planJson, 12);
+    if (phase === "plan") return submitPlan();
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;

@@ -1,7 +1,5 @@
-/**
- * What a plan is and how an answer is read as one: the Host reads a planner's answer with it (plans.ts), the routes check a plan a person
- * edited, and the page (src/browser/plans.ts) tells a plan from any other answer with the same functions. Pure, so the page's bundle takes it.
- */
+import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+
 /**
  * Coding's own estimate scale: a positive Fibonacci integer (1, 2, 3, 5, 8, 13, 21, 34, 55, ...). The platform takes any positive number
  * (batch 113 A-63); this scale is Coding's choice, kept here with its page words and planner prompt.
@@ -67,7 +65,7 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
     // refusing the whole answer (BP coding plan story points). Only a positive number reads as points at all.
     if (typeof one.story_points === "number" && Number.isFinite(one.story_points) && one.story_points > 0) {
       parsed.story_points = one.story_points;
-      const source = one.estimate_source ?? defaultEstimateSource;
+      const source = defaultEstimateSource === "agent" ? "agent" : one.estimate_source ?? defaultEstimateSource;
       if (source === "agent" || source === "human") parsed.estimate_source = source;
     }
     if (one.estimate_reason !== undefined && one.estimate_reason !== null) {
@@ -104,19 +102,25 @@ export function executionSteps(content: CodingPlanContent): Array<{
     ...(estimate_reason ? { estimate_reason } : {}),
   }));
 }
-export function parseCodingPlanAnswer(answer: string): CodingPlanContent {
-  // Providers may prepend commentary or revise themselves in one answer: of several JSON blocks the last one that
-  // reads as a plan is the proposal (BP coding plan answer multiple blocks).
-  const blocks = [...answer.matchAll(/^```(?:json)?[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gim)].map(block => block[1]!);
-  // Without a block, a single complete JSON object on its own final lines may follow prose. No braces are permitted
-  // in the prefix, and JSON.parse still rejects a second object or trailing commentary.
-  const trimmed = answer.trim();
-  const candidates = blocks.length ? blocks.reverse() : [trimmed.match(/^[^{}]*\n(\{[\s\S]*\})$/)?.[1] ?? trimmed];
-  let failure: unknown;
-  for (const raw of candidates) {
-    let parsed: unknown;
-    try { parsed = JSON.parse(raw); } catch { continue; }
-    try { return parseCodingPlan(parsed, "agent"); } catch (error) { failure ??= error; }
-  }
-  throw failure ?? Object.assign(new Error("模型没有返回有效计划，原回答仍保留。请补充要求让它重新规划。"), { codingKey: "coding.server.plan-answer-invalid" });
+/** The planner submits these arguments with its role's result tool. Only the person can set a human estimate. */
+export const plannerResultSchema: NonNullable<AgentRoleDeclaration["result_schema"]> = {
+  type: "object", additionalProperties: false, required: ["title", "steps", "blockers"],
+  properties: {
+    title: { type: "string" },
+    steps: { type: "array", minItems: 1, items: {
+      type: "object", additionalProperties: false, required: ["title", "acceptance"],
+      properties: {
+        title: { type: "string" }, acceptance: { type: "string" },
+        after: { type: "array", items: { type: "integer", minimum: 1 } }, parent: { type: "integer", minimum: 1 },
+        story_points: { type: "number" }, estimate_reason: { type: "string" },
+      },
+    } },
+    blockers: { type: "array", items: { type: "string" } }, change_reason: { type: "string" },
+  },
+};
+
+/** The page and the draft writer both require a completed planner round and a valid submitted proposal. */
+export function submittedPlan(run: { phase: string; frozen: { role_id: string }; submitted_result?: Record<string, unknown> }): CodingPlanContent | undefined {
+  if (run.phase !== "completed" || run.frozen.role_id !== "planner" || !Array.isArray(run.submitted_result?.blockers)) return undefined;
+  try { return parseCodingPlan(run.submitted_result, "agent"); } catch { return undefined; }
 }

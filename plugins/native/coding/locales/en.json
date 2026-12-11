@@ -2521,7 +2521,7 @@
     "coding.server.plan-confirmed-unreadable": "The confirmed plan couldn’t be read; review the original plan again",
     "coding.server.plan-source-mismatch": "The plan source doesn’t match the current session",
     "coding.server.plan-confirm-version": "Confirm this plan revision first",
-    "coding.server.plan-answer-invalid": "The coding plan format in the reply isn’t valid, so its steps couldn’t be read",
+    "coding.server.plan-answer-invalid": "This planning round did not submit a valid plan.",
     "coding.server.goal-unavailable": "This Goal is archived, deleted, or belongs to another project; choose another",
     "coding.server.goal-owner-mismatch": "The Goal context doesn’t match this project or Goal",
     "coding.server.goal-archived-deleted": "The Goal has been archived or deleted; choose another",

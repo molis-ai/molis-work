@@ -160,6 +160,8 @@ export interface FrozenSetup {
 
 /** A round as the session read gives it: loaded in full, or a summary of the rounds the page has not opened. */
 export interface RunView {
+  readonly submitted_result?: Record<string, unknown>;
+  readonly has_plan_proposal?: true;
   readonly ref: { readonly run_id: string };
   /** How Coding put the round's text together, when Coding started it (rounds.ts). */
   readonly round?: import("../../rounds.js").CodingRound;

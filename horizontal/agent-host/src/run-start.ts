@@ -13,7 +13,7 @@ import type {
   AgentRoleDeclaration,
   AgentRoleExecution,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentActionClient,
   AgentActionOffer,
@@ -116,6 +116,10 @@ export function composeRolePrompts(
 export function assertKnownRoleTools(role: AgentRoleDeclaration, manifest: AgentManifest): void {
   const children = manifest.subagents?.parent_role_ids.includes(role.role_id)
     ? manifest.subagents.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role.role_id)) : [];
+  if (Boolean(role.host_tools?.includes(SUBMIT_RESULT_TOOL)) !== (role.result_schema?.type === "object")
+    || children.some(child => child.host_tools?.includes(SUBMIT_RESULT_TOOL))) {
+    throw agentErrors.role_tool_unknown(`角色 ${role.role_id} 的结果工具须与本角色的提交契约一起声明`);
+  }
   const unknown = [role, ...children].flatMap(item => item.host_tools ?? []).find(tool => !isAgentTool(tool));
   if (unknown !== undefined) throw agentErrors.role_tool_unknown(`角色 ${role.role_id} 声明的工具 ${unknown} 不在 Agent 工具全集里`);
 }

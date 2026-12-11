@@ -22,7 +22,7 @@ const SUGGESTED_MIN_INTERVAL_MS = 1_000;
 const agentFields = { directory_input_port: true, text_sources: true, roles: true, prompts: true, compaction: true,
   ending_review: true, skills: true, mcp: true, characters: true, subagents: true } satisfies Record<keyof AgentManifest, true>;
 const roleFields = { role_id: true, name: true, execution: true, workspace: true, prompts: true,
-  host_tools: true, subagent_workspaces: true } satisfies Record<keyof AgentRoleDeclaration, true>;
+  host_tools: true, result_schema: true, subagent_workspaces: true } satisfies Record<keyof AgentRoleDeclaration, true>;
 const promptFields = { prompt_id: true, version: true, layer: true, override_policy: true } satisfies Record<keyof AgentPromptDeclaration, true>;
 const subagentFields = { parent_role_ids: true, roles: true } satisfies Record<keyof AgentSubagentsDeclaration, true>;
 const subagentRoleFields = { role_id: true, name: true, execution: true, host_tools: true,

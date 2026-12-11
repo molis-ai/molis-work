@@ -9,15 +9,15 @@ import { hostTextGeneration, type HostTextGeneration } from "../host-complete-te
 import { replyLanguagePrompt } from "../reply-language.js";
 import type { WebLocale } from "../web-locale.js";
 
-/** The longest name the person may give a work, and so the longest an automatic one may be. */
-const TITLE_CHARS = 120;
+/** An automatic title should fit on one line. The person may choose a name of any length. */
+const AUTO_TITLE_CHARS = 120;
 
 /**
  * The person names a work: every conversation can be renamed (there is no main conversation named by who it is with). An automatic title never
  * replaces theirs. A local save, so the last name wins, also while a round is running (Decision 88 / D6): no revision is compared.
  */
 export function renameWork(store: Pick<AssistantStore, "update">, actorId: string, workId: string, title: string): StoredWork {
-  return store.update(actorId, workId, null, { title: checkText(title, "标题", TITLE_CHARS).trim(), renamed: true });
+  return store.update(actorId, workId, null, { title: checkText(title, "标题").trim(), renamed: true });
 }
 
 /** Asks the text model for a work's title; null when there is no model or no usable answer. */
@@ -26,7 +26,7 @@ export type AssistantWorkTitler = (request: string, control: { locale?: WebLocal
 /**
  * The Home's titler: the registered `assistant.work-title` instruction (Settings › Prompts) with the reply language, the request as
  * fenced data, on the configured text model. A withdrawn model or a cancel drops the answer (C-09); an answer that is not one line
- * within the length the person may give is not used (it is not cut either).
+ * within the automatic title budget is not used (it is not cut either).
  */
 export function hostWorkTitler(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AssistantWorkTitler {
   return async (request, { locale, signal }) => {
@@ -38,7 +38,7 @@ export function hostWorkTitler(homeDirectory: string, generation: () => HostText
     result.validateResult();
     signal.throwIfAborted();
     const title = result.value.trim();
-    return title && !/[\r\n]/.test(title) && title.length <= TITLE_CHARS ? title : null;
+    return title && !/[\r\n]/.test(title) && title.length <= AUTO_TITLE_CHARS ? title : null;
   };
 }
 

@@ -7,7 +7,7 @@ import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/characters.js";
 import type { RunDirectories } from "../modules/projects.js";
-import type { AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
+import type { AgentRoleDeclaration, AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
 import type { SkillSelection } from "./agent-definitions.js";
 import type { AgentActionOffer } from "./agent-host-offers.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
@@ -542,6 +542,7 @@ export interface AgentActionClient {
 }
 
 export interface AgentFrozenRole {
+  result_schema?: AgentRoleDeclaration["result_schema"];
   /** Trusted Host composition only: the memories this run is given (from the platform memory's recall for its consumer). */
   memory?: AgentRecalledMemory;
   workspace?: "required" | "none" | "business";

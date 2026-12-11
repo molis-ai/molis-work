@@ -22,7 +22,7 @@ export interface InputReceiptRound { run_id?: string; awaiting_input?: readonly 
  * What the receipt reads of the round's step board (`AgentStepBoard`): the reports on each step that name an input, and the
  * steps added for one (`origins`) with their title, state, whether a person added them and who holds them. Absent: not read.
  */
-export interface InputReceiptBoard { nodes: readonly { state: AgentStepState; title?: string; inserted?: boolean; owner?: Pick<AgentStepOwner, "kind">; origins?: readonly { input_id: string }[]; reports: readonly { note: string; inputs?: readonly { input_id: string }[] }[] }[] }
+export interface InputReceiptBoard { nodes: readonly { state: AgentStepState; title?: string; inserted?: AgentStepBoard["nodes"][number]["inserted"]; owner?: Pick<AgentStepOwner, "kind">; origins?: readonly { input_id: string }[]; reports: readonly { note: string; inputs?: readonly { input_id: string }[] }[] }[] }
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 /** What the tray reads of an input waiting in the session for the next round (`AgentQueuedInput`). */
 export interface InputReceiptQueued { input_id: string; text: string }

@@ -21,13 +21,14 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   const sessions = codingSessions(home, DEMO_PROJECT_ID);
   for (const id of ["app", "other"]) { await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() }); await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, `sdk-${id}`, new Date().toISOString()); }
   const content = { title: "修复运费边界", steps: [{ title: "核对 shipping.mjs", acceptance: "10000 分免运费，9999 分收 500 分" }], blockers: "", change_reason: "" };
-  const makeRun = (id: string, role = "planner", text = JSON.stringify(content)): AgentRunView => ({
+  const makeRun = (id: string, role = "planner", text = JSON.stringify(content), submitted_result?: Record<string, unknown>): AgentRunView => ({
     ref: { session_id: "sdk-app", run_id: id }, phase: "completed", started_at: new Date().toISOString(), ended_at: new Date().toISOString(),
+    ...(submitted_result ? { submitted_result } : {}),
     turns: [{ turn_id: "u", kind: "user", text: "检查并修复边界", at: null, sequence: 1 }, { turn_id: "a", kind: "assistant", text, at: null, sequence: 2 }], activity: [], awaiting_input: [],
-    frozen: { role_id: role, execution: role === "planner" ? "read-only" : "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: ["read-file"], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true } },
+    frozen: { role_id: role, execution: role === "planner" ? "read-only" : "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: role === "planner" ? ["read-file", "submit-result"] : ["read-file"], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true } },
     usage: { tokens: { input: 0, output: 0 } },
   } as unknown as AgentRunView);
-  const runs = [makeRun("proposal", "planner", "已核对文件，计划如下：\n" + JSON.stringify({ ...content, blockers: [] })), makeRun("malformed", "planner", "我会改代码"), makeRun("ordinary", "reader")];
+  const runs = [makeRun("proposal", "planner", "已核对文件。", { ...content, blockers: [] }), makeRun("malformed", "planner", JSON.stringify(content), { ...content, steps: [], blockers: [] }), makeRun("ordinary", "reader")];
   runs.push(makeRun("ambiguous-prose", "planner", "说明\n" + JSON.stringify(content) + "\n" + JSON.stringify(content)), makeRun("trailing", "planner", "说明\n" + JSON.stringify(content) + "\n不是唯一正文"));
   const starts: AgentStartRequest[] = [];
   // The one writer directory the Host lists; the other writer actions are not asked here.
@@ -65,12 +66,17 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   };
   const start = (extra = {}) => request("/runs", "POST", { task: "伪造替代任务", intent: "execute", workspace_id: "work", provider_id: "p", model_id: "m", plan_revision: 1, ...extra });
   try {
-    assert.equal((await request("/plan")).body.plan, null);
+    const initial = await request("/plan");
+    assert.equal(initial.status, 200, JSON.stringify(initial.body));
+    assert.equal(initial.body.plan, null);
     assert.equal((await start()).status, 400);
     for (const run_id of ["malformed", "ordinary", "foreign", "ambiguous-prose", "trailing"]) assert.equal((await request("/plan", "POST", { run_id, expected_revision: 0 })).status, 400);
+    assert.equal((await request("/plan")).body.plan, null, "failed submissions left no draft");
     assert.equal((await request("/plan", "POST", { run_id: "proposal", expected_revision: 0 }, "other")).status, 400);
     let response = await request("/plan", "POST", { run_id: "proposal", expected_revision: 0, content: { title: "伪造" } });
     assert.equal(response.status, 200, JSON.stringify(response.body));assert.deepEqual(response.body.plan.content, content, "an empty blockers list means none, so the plan can be confirmed");
+    assert.equal((await request("/plan", "POST", { run_id: "malformed", expected_revision: 1 })).status, 400);
+    assert.deepEqual((await request("/plan")).body.plan, response.body.plan, "a refused submission leaves the adopted revision intact");
     assert.equal((await start()).status, 400, "draft is not executable");
     assert.equal((await request("/plan/confirm", "POST", { expected_revision: 0 })).status, 400);
     response = await request("/plan/confirm", "POST", { expected_revision: 1 });assert.equal(response.status, 200, JSON.stringify(response.body));

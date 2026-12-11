@@ -308,7 +308,12 @@ test("IM search pages through every match at the size the caller asks, newest fi
     const person = await f.person("测试"), room = (await f.post(person.session, "/rooms", { title: "搜索群" })).body.room as ImRoom;
     const sent: string[] = [];
     for (let n = 0; n < 5; n++) sent.push((await f.post(person.session, `/rooms/${room.id}/messages`, { body: `match ${n}` })).body.message.id);
-    await f.post(person.session, `/rooms/${room.id}/messages`, { body: "unrelated" });
+    const prefix = "x".repeat(201);
+    const exact = (await f.post(person.session, `/rooms/${room.id}/messages`, { body: prefix + "<10" })).body.message;
+    await f.post(person.session, `/rooms/${room.id}/messages`, { body: prefix + ">10" });
+    const specific = await f.call(person.session, "GET", `/rooms/${room.id}/search?q=${encodeURIComponent(prefix + "<10")}`);
+    assert.equal(specific.status, 200);
+    assert.deepEqual((specific.body as ImSearchPage).items.map(message => message.id), [exact.id]);
     const search = async (query: string) => (await f.call(person.session, "GET", `/rooms/${room.id}/search?q=match&${query}`)).body as ImSearchPage;
     const found: string[] = [];
     let page = await search("page_size=2"), pages = 1;

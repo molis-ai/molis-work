@@ -346,7 +346,7 @@ test("RCPT-337, 3b-2c: one tray per surface that draws it, so the Assistant and 
 const board = (inputId: string) => ({ nodes: [
   { reports: [{ note: "建好 fixture", inputs: [] }] },
   { reports: [{ note: "已按补充改用新 fixture", inputs: [{ session_id: "s", input_id: inputId }] }] },
-  { inserted: true, reports: [{ note: "补了注册接口的用例", inputs: [{ session_id: "s", input_id: inputId }] }] },
+  { inserted: { acceptance: "测试通过", author: { kind: "person", actor_id: "user" } }, reports: [{ note: "补了注册接口的用例", inputs: [{ session_id: "s", input_id: inputId }] }] },
 ] });
 
 test("RCPT-344, 3d-2: the receipt quotes each step report that names it, under the AI's own heading, keyed as on the plan card", () => {
@@ -385,7 +385,7 @@ test("RCPT-345, 3d-2: link opens a receipt this page drew, after the caller's ow
 // Stage 3d-4 (§4.3, D21): what the board records about the step added for a supplement, apart from what the AI says.
 const added = (state: string, extra: Record<string, unknown> = {}) => ({ nodes: [
   { state: "succeeded", reports: [{ note: "建好 fixture", at_ms: 1, by: { kind: "session", label: "本会话" } }] },
-  { state, title: "注册接口失败路径测试", inserted: true, origins: [{ session_id: "s", input_id: "steer-1" }], reports: [{ note: "用户插入：注册接口失败路径测试；完成条件：测试通过", at_ms: 2, by: { kind: "person", label: "用户" } }], ...extra },
+  { state, title: "注册接口失败路径测试", inserted: { acceptance: "测试通过", author: { kind: "person", actor_id: "user" } }, origins: [{ session_id: "s", input_id: "steer-1" }], reports: [{ note: "显示说明可以随时改写", at_ms: 2, by: { kind: "person", label: "用户" } }], ...extra },
 ] });
 
 // The same board with the first step's report naming the supplement, so the AI's own words sit beside the records.

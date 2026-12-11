@@ -3939,6 +3939,7 @@
     "workbench.kit.origin-business": "Built into Molis Work: reads and writes this project’s records",
     "workbench.kit.origin-gateway": "Built into Molis Work: calls actions through the platform",
     "workbench.kit.origin-plan-step": "Built into Molis Work: notes this turn’s steps",
+    "workbench.kit.origin-role-result": "The tool this role uses to submit its result",
     "workbench.kit.origin-runtime": "A tool built into Molis Work",
     "workbench.kit.origin-subagent": "Built into Molis Work: delegates a sub-task",
     "workbench.kit.outbound-closed": "Not open to anyone",

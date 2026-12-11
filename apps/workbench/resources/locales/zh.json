@@ -3631,6 +3631,7 @@
     "workbench.kit.origin-business": "Molis Work 自带的工具：读写这个项目的记录",
     "workbench.kit.origin-gateway": "Molis Work 自带的工具：经平台调用动作",
     "workbench.kit.origin-plan-step": "Molis Work 自带的工具：记下这一轮的步骤",
+    "workbench.kit.origin-role-result": "这个角色提交本轮结果的工具",
     "workbench.kit.origin-runtime": "Molis Work 自带的工具",
     "workbench.kit.origin-subagent": "Molis Work 自带工具：拆分子任务并行处理",
     "workbench.kit.outbound-closed": "没开给谁",

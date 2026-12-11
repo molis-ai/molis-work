@@ -24,8 +24,10 @@ test("D6 renaming a work is a local save: it needs no revision, a round's own wr
     // While a round runs the work keeps changing under the page (its own writes); the page's name is still saved.
     store.update(ACTOR, work.work_id, null, { draft: "typed while running" }, false);
     assert.ok(store.get(ACTOR, work.work_id).revision > work.revision);
-    const first = await service.rename(work.work_id, "  My name\tfor it  ");
-    assert.equal(first.title, "My name\tfor it", "only the outer blanks go; the rest is kept as typed");
+    const name = "My name\tfor it ".repeat(20) + "原样";
+    const first = await service.rename(work.work_id, `  ${name}  `);
+    assert.equal(store.get(ACTOR, work.work_id).title, name);
+    assert.equal(first.title, name, "only the outer blanks go; the rest is kept as typed");
     // Two pages rename at once: both saves succeed and the one that lands last is in effect.
     const [a, b] = await Promise.all([service.rename(work.work_id, "Name from page A"), service.rename(work.work_id, "Name from page B")]);
     assert.ok(a.title === "Name from page A" && b.title === "Name from page B");

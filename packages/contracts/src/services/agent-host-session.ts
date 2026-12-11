@@ -189,7 +189,7 @@ export interface AgentStepBoard {
     depends_on?: string[];
     parent_id?: string;
     /** Added by a person during the run, not part of the confirmed plan. */
-    inserted?: boolean;
+    inserted?: { acceptance: string; author: { kind: "person"; actor_id: string } };
     /** The inputs this step was added for, as the runtime's board records them (pointers only; the session owns the inputs). Absent: none. */
     origins?: import("./agent-inputs.js").AgentInputRef[];
     /** Positive story points (the plugin picks its own scale) or null when unestimated (CHO-29). */

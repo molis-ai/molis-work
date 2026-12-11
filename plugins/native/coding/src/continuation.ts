@@ -133,8 +133,7 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
   const planNote = input.plan_unfinished ? "\n\n这一轮沿用同一张任务图继续：先 board-read，从第一个没完成的步骤接着做，已完成的步骤不要重报。全部完成或遇到需要我决定的阻塞时，再说明做了什么。"
     + (decided ? "写着「用户决定」的步骤，我已经给出决定：按这个决定直接做，不要再把它报告为受阻或再问我。" : "") : "";
 
-  // A planning round's answer is the proposal itself, so it must still end as the planner prompt asks, with no report after it.
-  const closing = run.frozen.role_id === "planner" ? "最后仍按规划要求只返回一个计划 JSON 对象，前后不加说明，已读到的内容写进步骤或 blockers。"
+  const closing = run.frozen.role_id === "planner" ? "把已读到的内容写进步骤或 blockers，调用 submit-result 提交完整计划。"
     : input.plan_unfinished ? "" : "完成后说明这一轮实际做了什么、还剩什么。";
   // Blank lines keep each section its own Markdown list when the turn is rendered.
   const section = (title: string, lines: readonly string[]) => lines.length

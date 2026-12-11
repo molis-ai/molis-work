@@ -1,3 +1,4 @@
+import type { JsonSchema } from "./json.js";
 import type { LocalizedAgentBody, PromptOverridePolicy } from "./model-prompts.js";
 
 /**
@@ -25,6 +26,8 @@ export const BUSINESS_SUBAGENT_HOST_TOOLS = ["dispatch-subagent", "await-subagen
  */
 export const SKILL_TOOLS = ["find-capabilities", "read-capability", "change-capability", "suggest-action", ...BUSINESS_HOST_TOOLS] as const;
 
+export const SUBMIT_RESULT_TOOL = "submit-result";
+
 export interface AgentRoleDeclaration {
   role_id: string;
   name: string;
@@ -44,6 +47,8 @@ export interface AgentRoleDeclaration {
   prompts?: string[];
   /** Host tool names this role may call. Implementation and effect class stay with the Host. */
   host_tools?: string[];
+  /** Object schema for this role's submit-result tool. Its arguments belong to the calling round. */
+  result_schema?: Extract<JsonSchema, { type: "object" }>;
   /** Read-only parent roles that must hand each child its own directory. */
   subagent_workspaces?: "required";
 }

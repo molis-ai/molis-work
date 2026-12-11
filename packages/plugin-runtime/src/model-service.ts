@@ -213,12 +213,10 @@ function checkRequest(pluginId: string, prompt: InstructedPrompt, request: Plugi
   return { output, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
 }
 
-/** "text", "json", or the plugin's schema copied as data: a schema that is not a plain object, or a name that is not text, is refused. */
+/** "text", or the plugin's schema copied as data: a schema that is not a plain object, or a name that is not text, is refused. */
 function schemaOutput(output: PluginModelRequest["output"]): "text" | PluginModelSchemaOutput {
   if (output === "text") return output;
-  // "json" is an object of no declared shape, asked for the way a schema is (decision Q7): never decoded out of the answer's text.
-  if (output === "json") return { schema: { type: "object" } };
-  const invalid = () => pluginModelErrors.model_request_invalid(`output 只能是 "text"、"json" 或 { schema, name? }`);
+  const invalid = () => pluginModelErrors.model_request_invalid(`output 只能是 "text" 或 { schema, name? }`);
   const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
   if (!plain(output) || !plain(output.schema) || (output.name !== undefined && (typeof output.name !== "string" || !output.name.trim()))) throw invalid();
   let schema: PluginModelSchemaOutput["schema"];

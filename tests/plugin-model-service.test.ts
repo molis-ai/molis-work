@@ -481,7 +481,7 @@ test("output json: an object of no declared shape, asked for and checked the way
     const model = standIn(async () => answers.shift()!), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
       await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
-      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "json" });
+      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema: { type: "object" } } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "```json\n{\"items\":[1,2]}\n```", value: { items: [1, 2] } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"ok\":true}", value: { ok: true } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "这不是 JSON", json_invalid: true }, "the paid answer reaches the plugin");

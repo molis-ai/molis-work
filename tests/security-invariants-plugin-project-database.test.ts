@@ -13,9 +13,19 @@ import {
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import {
-  ensureStorageSpace, installReplicaTrigger, LocalSqliteStorage, nativeSqliteOwnerBoundary,
-  openHomeSqliteFile, sqliteBaselineTriggers, sqliteErrorName, type ReplicaDatabase,
+  ensureStorageSpace,
+  LocalSqliteStorage,
+  nativeSqliteOwnerBoundary,
+  openHomeSqliteFile,
+  sqliteBaselineTriggers,
+  sqliteErrorName
 } from "@molis-ai/molis-work-storage";
+import {
+  type ReplicaDatabase
+} from "@molis-ai/molis-work-sync-journal";
+import {
+  installReplicaTrigger
+} from "@molis-ai/molis-work-module-sync-replication";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";

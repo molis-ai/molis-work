@@ -12,7 +12,7 @@ const knowledgeListKey = JSON.stringify(["knowledge.list", "system.knowledge"]);
 test("BL-396 PMAT-23: project knowledge is in the Assistant's capability directory, and switching it off takes it away", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("PMAT-23 项目资料");
-  const work = { work_id: "work-pmat-23", project_ref: project.reference } as Parameters<typeof assistantRoundActions>[1];
+  const work = { work_id: "work-pmat-23", scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference } as Parameters<typeof assistantRoundActions>[1];
   let disabled = new Set<string>();
   const authority = assistantRoundActions(home.host, work, () => disabled);
   const actions = (await authority.actions!("prologue"))!;
@@ -37,7 +37,7 @@ test("BL-396 PMAT-23: project knowledge is in the Assistant's capability directo
 test("RAC-2675 RAC-2676 an action switched off for the Assistant is refused with assistant.action_revoked of kind forbidden, at dispatch and at the input check", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("RAC-2675 助理关掉的能力");
-  const work = { work_id: "work-rac-2675", project_ref: project.reference } as Parameters<typeof assistantRoundActions>[1];
+  const work = { work_id: "work-rac-2675", scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference } as Parameters<typeof assistantRoundActions>[1];
   let disabled = new Set<string>(), offAtDispatch = false;
   const authority = assistantRoundActions(home.host, work, () => disabled);
   // `validate` is the first thing the dispatch-time re-check runs, after this round's grants were worked out: switching the action off

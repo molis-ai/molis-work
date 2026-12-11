@@ -221,7 +221,7 @@ ${ASSISTANT_REVIEW_PART}
     let carried = null;
     if (round.materials && round.materials.length) {
       carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
-      const compositionHere = host.positions && work.scope.kind === "project" && work.scope.project_id === project?.id;
+      const compositionHere = host.positions && work.scope.project_id === project?.id;
       const shown = round.materials.filter(material => !material.object || !compositionHere);
       const signature = JSON.stringify(shown.map((material) => [material.material_id, material.title, material.draft]));
       if (carried.dataset.signature !== signature) {

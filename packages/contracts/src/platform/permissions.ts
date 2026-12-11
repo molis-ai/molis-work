@@ -272,8 +272,8 @@ export interface UnifiedPermissionService {
    * agreed to (`local:*`, `service:*`), or a stored `action:*` allow, records an explicit deny so the default cannot turn it back on.
    */
   revoke(caller: PermissionCaller, grantId: string): Promise<void>;
-  /** The one subscription for long or later work: it stops on revocation instead of keeping its own grant snapshot. */
-  onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
+  /** A committed withdrawal stops live work immediately. An async permission change waits for registered shutdowns before answering. */
+  onRevoked(listener: (event: PermissionRevokedEvent, waitUntil?: (ended: Promise<void>) => void) => void): () => void;
   /** A signal that aborts on the first matching revocation (C-09); it stops listening once `done` aborts. */
   revocationSignal(filter: PermissionRevocationFilter, done?: AbortSignal): AbortSignal;
   /** The grants for the permissions page, a page at a time. */

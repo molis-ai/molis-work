@@ -3,6 +3,8 @@
   "owner": "2c190cf4-acdf-4090-b805-ddfbc6327da3",
   "locale": "ja",
   "messages": {
+    "dataset.error.sync-artifact-pending": "データ表に紐づく成果物の版を待っています。",
+    "dataset.error.sync-record-invalid": "データ表の同期データが無効です。",
     "dataset.action.delete": "削除",
     "dataset.action.export-csv": "CSV をエクスポート",
     "dataset.action.export-json": "JSON をエクスポート",

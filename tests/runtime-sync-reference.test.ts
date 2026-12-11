@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ActionService } from '@molis-ai/molis-work-kernel';
-import { PluginRuntime, PluginSupervisor, bindRuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
+import { PluginRuntime, PluginSupervisor } from '@molis-ai/molis-work-plugin-runtime';
+import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginDefinition } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';

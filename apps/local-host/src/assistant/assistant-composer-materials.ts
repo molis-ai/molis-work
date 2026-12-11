@@ -1,21 +1,12 @@
 import { findSubjectReader, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantMaterial, AssistantScope, AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { assistantErrors } from "./assistant-errors.js";
-import { belongsElsewhere, type AssistantCaller, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { belongsElsewhere, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { StoredWork } from "./assistant-store.js";
 
-/** The same trusted scope for preflight and for the work it may create. */
-export function sendScope(scope: AssistantScope | undefined, caller: AssistantCaller, choice: AssistantSendInput["executor"]): AssistantScope {
-  const wanted = scope ?? (caller.project_ref ? { kind: "project" as const, project_id: caller.project_ref.project_id } : { kind: "personal" as const });
-  if (choice?.kind === "plugin" && wanted.kind !== "project") throw assistantErrors.scope("执行方插件在项目里工作；个人工作请交给助理");
-  if (wanted.kind !== "personal" && (wanted.kind !== "project" || wanted.project_id !== caller.project_ref?.project_id))
-    throw assistantErrors.scope("只能在当前打开的项目里为它新建工作；个人工作不需要项目");
-  return wanted;
-}
-
 /** B10-R5: picked references are read before work, draft, continuation or relation writes. Only their resolved text is stored. */
-export async function readComposerMaterials(materials: AssistantMaterial[], scope: Pick<StoredWork, "project_ref">, ports: AssistantServicePorts): Promise<AssistantMaterial[]> {
+export async function readComposerMaterials(materials: AssistantMaterial[], scope: Required<Pick<StoredWork, "project_ref">>, ports: AssistantServicePorts): Promise<AssistantMaterial[]> {
   if (!materials.some(item => item.reference && "material" in item.reference)) return materials;
   const actions = await ports.scopeActions?.(scope), views = await actions?.discover() ?? [];
   const unreadable: { material_id: string; reason: string }[] = [], result: AssistantMaterial[] = [];
@@ -44,7 +35,7 @@ export async function readComposerMaterials(materials: AssistantMaterial[], scop
       for (const view of candidates) {
         try {
           const item = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, { subject_id: ref.subject.id }) as ActionSubjectContext;
-          if (item.subject.kind !== ref.subject.kind || item.subject.id !== ref.subject.id || belongsElsewhere(scope, item)) {
+          if (item.subject.kind !== ref.subject.kind || item.subject.id !== ref.subject.id || belongsElsewhere(scope.project_ref.project_id, item)) {
             if (candidates.length === 1) throw assistantErrors.scope("这项工作的范围读不到所选资料");
             continue;
           }

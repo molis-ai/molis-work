@@ -1,4 +1,4 @@
-import { replicaMarkSql, replicaSchemaSql } from "@molis-ai/molis-work-storage";
+import { replicaMarkSql, replicaSchemaSql } from "@molis-ai/molis-work-sync-journal";
 
 /** The sync journal of the platform's requirements and acceptance (contract-design §10.5): one key per subject. */
 export const ACCEPTANCE_JOURNAL = "acceptance";

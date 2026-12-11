@@ -180,10 +180,10 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
   };
 }
 
-/** Member actions need a project: in personal work there are no members. */
+/** Member actions need a partition (a project or the personal space); the 本人级 layer has no members. */
 function requireProject(projectId: string): string {
   const project = projectLayerOf(projectId);
-  if (!project) throw characterErrors.invalid("个人工作里没有项目角色");
+  if (!project) throw characterErrors.invalid("成员只能在项目或个人空间里管理");
   return project;
 }
 

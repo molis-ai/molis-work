@@ -262,12 +262,8 @@ function edit(state: Plans) {
   body.append(steps);
   for (const step of draft.steps) addStep(state, editor, steps, step);
   body.append(button(state, uiText.text("coding.plan.add-step"), () => {
-    if (editor.steps.length < 20) {
-      addStep(state, editor, steps, { title: "", acceptance: "" });
-      remember(state);
-    } else {
-      q("[data-coding-plan-error]").textContent = uiText.text("coding.plan.max-steps");
-    }
+    addStep(state, editor, steps, { title: "", acceptance: "" });
+    remember(state);
   }));
   body.append(blockers.node, reason.node);
   q("[data-coding-plan-error]").textContent = saved && saved.revision !== plan.revision ? uiText.text("coding.plan.newer") : "";

@@ -1,5 +1,5 @@
 import { artifactReplicationJournalSql, processItemReplicationJournalSql } from '@molis-ai/molis-work-module-artifacts';
-import { replicaSchemaSql, replicaMarkSql } from '@molis-ai/molis-work-storage';
+import { replicaSchemaSql, replicaMarkSql } from '@molis-ai/molis-work-sync-journal';
 
 const journal = (namespace: string) => replicaSchemaSql(namespace)
   + `\nINSERT OR IGNORE INTO ${namespace}_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));`;

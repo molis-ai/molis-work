@@ -1,7 +1,7 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
-import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
+import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import { readStorageSpace } from '@molis-ai/molis-work-storage';
 import type { PluginPlatform } from './plugin-platform.js';
 import { withPluginSyncAuthority, type PluginSyncCollectionIdentity } from './plugin-sync-authority.js';

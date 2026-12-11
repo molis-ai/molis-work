@@ -5,7 +5,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createSyncDocument, createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
-import { createAtomicFileDocument, createSqliteReplica, initializeReplica, namespacedReplicaDatabase, readReplicaConflictPage, replicaSchemaSql, type ReplicaConflictCursor, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { createAtomicFileDocument } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, namespacedReplicaDatabase, readReplicaConflictPage, replicaSchemaSql, type ReplicaConflictCursor, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import {PersonalSync, syncNamespace, partitionedReplica, type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 

@@ -20,7 +20,6 @@ export interface ListedModel { model_id: string; display_name?: string }
 // R8: host-owned bounded buffer. One page of a third party's answer is read whole into memory before parsing; past it the
 // list is refused with `response_invalid` / `too_large` (the page asks for the name by hand), never cut short.
 const MAX_BODY = 4 * 1024 * 1024;
-const TIMEOUT_MS = 15_000;
 
 /**
  * The request for one page of a format's list: Anthropic's `/v1/models` beside `/v1/messages`, OpenAI's `/models` beside
@@ -73,14 +72,12 @@ export function readModelListPage(body: string): ModelListPage {
   return { models, after };
 }
 
-/** One GET: no redirect followed (the key would go along), 15 seconds, at most 4 MiB read per page. */
+/** One GET: no redirect followed (the key would go along), caller cancellation, at most 4 MiB read per page. */
 export async function fetchModelList(request: { url: URL; headers: Readonly<Record<string, string>> }, signal: AbortSignal): Promise<{ status: number; body: string }> {
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
   let response: Response;
-  try { response = await fetch(request.url, { headers: request.headers, redirect: "manual", signal: AbortSignal.any([signal, timeout]) }); }
+  try { response = await fetch(request.url, { headers: request.headers, redirect: "manual", signal }); }
   catch (error) {
     if (signal.aborted) throw signal.reason;
-    if (timeout.aborted) throw modelListErrors.timeout("一直没有等到回应。检查地址和网络后重试。");
     const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : "";
     const reason = /ENOTFOUND|EAI_AGAIN/u.test(cause) ? "dns" : /ECONNREFUSED/u.test(cause) ? "refused" : "unreachable";
     throw modelListErrors.unreachable(reason === "dns" ? "找不到这个地址的主机。检查 Base URL 有没有拼错，再看网络或代理。"
@@ -102,7 +99,6 @@ export async function fetchModelList(request: { url: URL; headers: Readonly<Reco
     }
   } catch (error) {
     if (signal.aborted) throw signal.reason;
-    if (timeout.aborted) throw modelListErrors.timeout("一直没有等到回应。检查地址和网络后重试。");
     throw error;
   }
   return { status: response.status, body: Buffer.concat(chunks).toString("utf8") };
@@ -131,7 +127,9 @@ export async function listProviderModels(
 }
 
 async function askPage(send: ModelListSend, request: { url: URL; headers: Readonly<Record<string, string>> }, signal: AbortSignal): Promise<string> {
+  signal.throwIfAborted();
   const answer = await send(request, signal);
+  signal.throwIfAborted();
   if (answer.status === 401 || answer.status === 403) throw modelListErrors.key_rejected(`服务拒绝了这个 API Key（${answer.status}）。检查 Key 有没有填对、是不是这个地址的 Key。`, { status: answer.status });
   if (answer.status === 404 || answer.status === 405) throw modelListErrors.unsupported("这个服务不提供模型列表，请手填模型名（看供应商文档）。");
   // The answer carries the status only, so a throttle and an exhausted account read the same (the 11-05 decision on 429).

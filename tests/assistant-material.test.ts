@@ -1,8 +1,9 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import { noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { defineWorkEventsAction, defineSubjectContextAction, subjectContext, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, defineWorkEventsAction, defineSubjectContextAction, subjectContext, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
@@ -11,9 +12,9 @@ import { AssistantService } from "@molis-ai/molis-work-app-local-host";
  * A project with Goals and a Feed: items the Feed shows carry the Goals they belong to, as owners report them. The
  * Assistant needs no model for this — relevance is a shared Goal, read from the owners.
  */
-test("new material that shares a Goal with a live work raises one merged notice; unrelated, repeated, its own and old items raise nothing", async () => {
+for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new material in ${projectId} that shares a Goal raises one merged notice; unrelated, repeated, its own and old items raise nothing`, async () => {
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const project = { project_id: "project", storage_key: "memory:project" };
+  const project = { project_id: projectId, storage_key: `memory:${projectId}` };
   const goals = new Map([["g-q4", "Q4 计划"], ["g-other", "别的目标"]]);
   const notes = new Map([["n1", ["g-q4"]]]);
   const feed: Array<WorkEvent & { goal_ids: string[] }> = [];
@@ -29,17 +30,17 @@ test("new material that shares a Goal with a live work raises one merged notice;
     { ...events, handle: (_c, input) => { const window = input as { from: string; to: string };
       return { source: { surface: "feed", title: "Feed", icon: "rss" }, events: feed.filter(item => item.occurred_at >= window.from && item.occurred_at < window.to).map(({ goal_ids: _goals, ...event }) => event) }; } },
   ] });
-  const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+  const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   let clock = new Date("2026-09-29T09:00:00.000Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }) }, "web-user", () => clock);
   const item = (id: string, title: string, at: string, goalIds: string[]): WorkEvent & { goal_ids: string[] } => ({ event_id: `feed:${id}`, subject: { kind: "feed_item", id }, occurred_at: at,
     placement: "occurred", category: "personal", title, summary: "", content: "", facts: [], needs_attention: false, open: null, goal_ids: goalIds });
   try {
     // A live work about note n1, which belongs to the Q4 goal.
-    const work = store.create({ actor_id: "web-user", title: "整理 Q4 计划", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });
-    store.relations.link({ work_id: work.work_id, project_id: "project" }, "material", { kind: "note", id: "n1", revision: "1" }, "测试");
+    const work = store.create({ actor_id: "web-user", title: "整理 Q4 计划", scope: projectId === PERSONAL_SPACE_PROJECT_ID ? { kind: "personal" } : { kind: "project", project_id: projectId }, origin: null, project_ref: project });
+    store.relations.link({ work_id: work.work_id, project_id: projectId }, "material", { kind: "note", id: "n1", revision: "1" }, "测试");
     // What was already there when the Assistant first looks is not news.
     feed.push(item("old", "早就在的 Q4 旧文", "2026-09-29T08:30:00.000Z", ["g-q4"]));
     assert.equal(await service.notices.scanNewMaterial(), 0, "the first look only learns what is there");
@@ -72,7 +73,8 @@ test("new material that shares a Goal with a live work raises one merged notice;
     assert.match(noticeText(merged[0]!, "en"), /There is 1 more item\./u);
 
     // What the Assistant produced itself is not news to it.
-    store.relations.link({ work_id: work.work_id, project_id: "project" }, "result", { kind: "feed_item", id: "e", revision: "1" }, "助理产出");
+    service.outcomes.recordResult(work, { capability_id: "fixture.item.create", operation: "command", provider: { kind: "plugin", provider_id: "feed", title: "Feed" },
+      action: { ...itemReader.action, kind: "operation", effect: "local_write" }, availability: { available: true } }, {}, { id: "e", revision: "1" }, false);
     feed.push(item("e", "助理自己写的 Q4 摘要", "2026-09-29T09:16:00.000Z", ["g-q4"]));
     clock = new Date("2026-09-29T09:20:00.000Z");
     assert.equal(await service.notices.scanNewMaterial(), 0, "its own result raises nothing");
@@ -138,6 +140,7 @@ test("F-host-subsystems-07 multi-plugin same-kind subject readers disambiguate u
   const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home"],
     host: async () => { throw new Error("no rounds here"); },
     authority: async () => { throw new Error("no rounds here"); },

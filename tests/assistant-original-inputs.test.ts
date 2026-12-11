@@ -5,12 +5,12 @@ import { randomUUID } from "node:crypto";
 import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 
 async function owner(home: Awaited<ReturnType<typeof openTestHome>>) {
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
-  const assistant = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: system.agentHost, agentReady: () => system.ready,
+  const assistant = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, projectReference: testProjectReference(home.host, home.home), agentHost: system.agentHost, agentReady: () => system.ready,
     projectTitle: async () => null, pages: async () => ["home"] });
   return { ...assistant, system, adapter: system.agentHost.adapter("prologue") };
 }

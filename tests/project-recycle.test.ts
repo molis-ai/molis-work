@@ -1,5 +1,5 @@
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
-import {createSqliteReplica,initializeReplica,replicaSchemaSql,replicaMarkSql} from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, replicaSchemaSql, replicaMarkSql } from '@molis-ai/molis-work-sync-journal';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -120,7 +120,7 @@ test('PCSYNC-20 receiver retains unknown project tombstones without ghost projec
   assert.equal((db.prepare('SELECT generation FROM project_recycle WHERE project_id=?').get('other-unseen') as { generation: number } | undefined)?.generation,1,'old events cannot revive or change tombstone');
   const p=projects.lifecycle.prepareRecord({display_name:'Restored',data_class:'user'});p.project_id='other-unseen';projects.lifecycle.register(p,'project.created','alice');
   const local=replica.next()!;replica.acknowledge(local.key,local.operationId,3);
-  const body={format:1,spaceId:'personal:test',project:{id:p.project_id,title:p.display_name,created_at:p.created_at,updated_at:p.updated_at},plugins:[]};
+  const body={format:1,spaceId:'personal:test',project:{id:p.project_id,title:p.display_name,created_at:p.created_at,updated_at:p.updated_at}};
   permitted=false;replica.receive({key:p.project_id,operationId:'restore-denied',base:3,revision:4,value:body});
   assert.equal(projects.recycle.isRecycled(p.project_id),true);
   permitted=true;const conflict=replica.inspectConflict!(p.project_id)!;replica.resolve(p.project_id,'remote',conflict.revision,conflict.state);

@@ -1,7 +1,7 @@
 import { type ActionCallContext, ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type IntegrationKind, type PluginConnectionCardDeclaration, type PluginConnectionServiceDeclaration, connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONNECTOR_USES, type ConnectorCardView, type ConnectorConnectionRecord, type ConnectorDirectoryEntry, type ConnectorUse, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { accountDriver } from "../builtin-drivers.js";
@@ -188,7 +188,7 @@ export function connectorSetupChecker(home: string, authorize: (scope: Connector
     authorize: async (scope, input) => {
       const request = connectorAuthorizationInitiator(home, idOf(input));
       if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !request || request.runtime_session_id !== scope.session_id || request.actor_id !== scope.actor_id
-        || (request.project_id ?? ASSISTANT_PERSONAL_OWNER) !== scope.project_id) throw new ActionError("actions.forbidden", "接入请求不属于当前助理会话");
+        || request.project_id !== scope.project_id) throw new ActionError("actions.forbidden", "接入请求不属于当前助理会话");
       await authorize(scope);
     },
     read: async (_scope, input, signal) => {

@@ -1,10 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
-import { RUNTIME, sessionRef } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import { assistantErrors } from "./assistant-errors.js";
@@ -38,7 +38,7 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     if (!lifecycle || !adapter.withEffect) throw assistantErrors.unsupported("运行时未接通会话归档与恢复，业务状态未改变");
     const found = await lifecycle.read(sessionRef(expected));
     if (found.owner.actor_id !== actorId || found.owner.plugin_id !== ASSISTANT_PLUGIN_ID || found.owner.install_id !== ASSISTANT_INSTALL_ID
-      || found.owner.project_id !== (expected.project_ref?.project_id ?? ASSISTANT_PERSONAL_OWNER)) throw assistantErrors.scope("原执行会话不属于这项助理工作");
+      || found.owner.project_id !== workPartition(expected)) throw assistantErrors.scope("原执行会话不属于这项助理工作");
     sessionArchived = found.view.state === "archived";
     const view = await adapter.readSession(sessionRef(expected));
     if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) throw assistantErrors.state("原执行会话仍在进行或待核对");
@@ -95,7 +95,7 @@ export async function assistantSessionLifecycleProblem(ports: AssistantServicePo
     if (!adapter.sessionLifecycle) return { message: "暂时无法确认会话状态，请稍后重试。" };
     const result = await adapter.sessionLifecycle.read(sessionRef(work)), owner = result.owner;
     if (owner.actor_id !== work.actor_id || owner.plugin_id !== ASSISTANT_PLUGIN_ID || owner.install_id !== ASSISTANT_INSTALL_ID
-      || owner.project_id !== (work.project_ref?.project_id ?? ASSISTANT_PERSONAL_OWNER)) return { message: "原执行会话归属无法核实，不能继续任务。" };
+      || owner.project_id !== workPartition(work)) return { message: "原执行会话归属无法核实，不能继续任务。" };
     if (work.archived !== (result.view.state === "archived")) return { message: work.archived ? "归档还没完成，请重试。" : "这项工作已重新显示，但恢复还没完成。请再点一次恢复。" };
   } catch { return { message: "暂时无法确认会话状态，请稍后重试。" }; }
   return undefined;

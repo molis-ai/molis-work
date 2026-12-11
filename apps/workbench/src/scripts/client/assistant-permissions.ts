@@ -12,7 +12,7 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
     const choice = () => snapshot?.automatic?.candidates?.[0];
     const present = value => typeof value === "string" ? value : globalThis.say.text(value);
     const selected = () => selection ?? choice()?.operations?.map(row => row.key) ?? [];
-    const route = at => (at.work.scope.kind === "project" ? "/projects/" + encodeURIComponent(at.work.scope.project_id) : "")
+    const route = at => ("/projects/" + encodeURIComponent(at.work.scope.project_id))
       + "/api/assistant/works/" + encodeURIComponent(at.work.work_id) + "/permission";
     const bodyAt = at => ({ lifetime: lifetime(), ...(at.review ? { review_id: at.review.review_id, version: at.review.version } : {}) });
     const problemAt = failure => { molisWorkRequest.show(error, failure); error.hidden = false; };
@@ -128,7 +128,7 @@ export const ASSISTANT_PERMISSIONS_PART = String.raw`
   const paintPermissionSummary = work => {
     const suggestion = island.querySelector("[data-assistant-automation]");
     if (suggestion) {
-      const projectId = work ? (work.scope.kind === "project" ? work.scope.project_id : "") : project?.id ?? "";
+      const projectId = work ? work.scope.project_id : selectedPartition();
       suggestion.dataset.automationOpen = projectId;
       suggestion.hidden = !projectId;
     }

@@ -1,3 +1,4 @@
+import { workPartition } from "./assistant-service-shared.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous, type RetainedActionAuthority, type ActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -46,7 +47,7 @@ export class AssistantThreads {
     const context = this.context(await client.invoke(caller, reader, { subject_id: input.target.subject_id, thread_id: input.target.thread_id, message_id: input.message_id,
       ...(input.draft ? { draft: input.draft } : {}) }));
     await caller.beforeEffect();
-    let work = this.store.list(this.ports.actorId, { archived: "any", limit: -1 }).find(work => work.project_ref?.project_id === project.project_id
+    let work = this.store.list(this.ports.actorId, { archived: "any", limit: -1 }).find(work => workPartition(work) === project.project_id
       && work.reply_target && identity(work.reply_target) === identity(input.target));
     if (work?.thread_round?.message_id === input.message_id) return work.thread_round.state === "failed"
       ? this.retry(work.work_id, work.revision, caller) : this.status(work.work_id, caller.project_id!);
@@ -80,7 +81,7 @@ export class AssistantThreads {
   }
 
   async list(target: StartThreadReply["target"], projectId: string): Promise<ThreadReplyStatus | null> {
-    const work = this.store.list(this.ports.actorId, { archived: "any", limit: -1 }).find(work => work.project_ref?.project_id === projectId
+    const work = this.store.list(this.ports.actorId, { archived: "any", limit: -1 }).find(work => workPartition(work) === projectId
       && work.reply_target && identity(work.reply_target) === identity(target));
     return work ? this.status(work.work_id, projectId) : null;
   }
@@ -132,8 +133,8 @@ export class AssistantThreads {
     this.assertRoundCurrent(work, restarting);
     const guard = this.guards.get(work.work_id);
     await guard?.();
-    const caller = await this.ports.caller(work.project_ref!);
-    const value = await this.ports.client(work.project_ref!).invoke(caller, work.thread_round!.reader,
+    const caller = await this.ports.caller(work.project_ref);
+    const value = await this.ports.client(work.project_ref).invoke(caller, work.thread_round!.reader,
       { subject_id: work.reply_target!.subject_id, thread_id: work.reply_target!.thread_id, message_id: work.thread_round!.message_id });
     this.context(value);
     // If an explicit stop landed while the context read was in flight, let its runtime cancel request register before
@@ -228,7 +229,7 @@ export class AssistantThreads {
       const body = run.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).at(-1)?.text.trim();
       if (!body) throw assistantErrors.empty_reply("这一轮没有可投递的回复，请查看运行结果");
       await this.authorize(work);
-      const caller = await this.ports.caller(work.project_ref!);
+      const caller = await this.ports.caller(work.project_ref);
       const retained = this.guards.get(work.work_id);
       if (!retained) throw assistantErrors.authority("宿主没有提供后台回复的授权检查");
       const assertCurrent = (reference?: ActionReference, permissions?: readonly string[]) => {
@@ -243,7 +244,7 @@ export class AssistantThreads {
         await caller.validate_authority?.(ref);
         assertCurrent(ref);
       };
-      await this.ports.client(work.project_ref!).invoke({ ...caller, signal: control.signal, validate_authority: guard, assert_authority_current: assertCurrent,
+      await this.ports.client(work.project_ref).invoke({ ...caller, signal: control.signal, validate_authority: guard, assert_authority_current: assertCurrent,
         assistant_reply: { target: work.reply_target!, message_id: work.thread_round!.message_id, request_id: work.thread_round!.request_id,
           work_id: work.work_id, run_id: run.ref.run_id, body } }, work.thread_round!.writer,
       { subject_id: work.reply_target!.subject_id, thread_id: work.reply_target!.thread_id });
@@ -278,11 +279,11 @@ export class AssistantThreads {
   }
   private owned(workId: string, projectId: string): StoredWork {
     const work = this.store.get(this.ports.actorId, workId);
-    if (!work.reply_target || !work.thread_round || work.project_ref?.project_id !== projectId) throw assistantErrors.scope("这项回复不属于当前项目的评论");
+    if (!work.reply_target || !work.thread_round || workPartition(work) !== projectId) throw assistantErrors.scope("这项回复不属于当前项目的评论");
     return work;
   }
   private assertRoundCurrent(work: StoredWork, restarting = false): StoredWork {
-    const current = this.owned(work.work_id, work.project_ref!.project_id);
+    const current = this.owned(work.work_id, work.project_ref.project_id);
     if (current.archived || !restarting && current.thread_round?.state === "stopped" || current.thread_round?.attempt_id !== work.thread_round?.attempt_id) throw new ActionError("actions.cancelled", "这次评论回复已停止或被替换");
     return current;
   }

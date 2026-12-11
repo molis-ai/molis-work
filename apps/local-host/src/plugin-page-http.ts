@@ -153,7 +153,8 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
         throw new ActionError('actions.forbidden', '需要当前团队项目页面');
       markSyncUnchanged(response);
       if (request.method === 'GET') {
-        await rooms.open(page, id, url.searchParams.get('room') ?? '', Number(url.searchParams.get('after')), response);
+        await rooms.open(page, id, url.searchParams.get('room') ?? '', Number(url.searchParams.get('after')), response,
+          lifetime => localHost.observeProjectActivity(project, lifetime));
       } else {
         const result = await rooms.send(page, id, await readLocalWebBody(request, 2 * 1024 * 1024));
         sendLocalWebJson(response, 200, result);

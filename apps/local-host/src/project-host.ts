@@ -844,6 +844,11 @@ export class MolisWorkLocalHost {
   /** Whether the project is open, asleep, closed on purpose or not opened yet, and when it was last used (`ProjectLine.rest`). */
   projectRest(storageKey: string) { return this.host.projectRest(storageKey); }
 
+  /** A foreground stream keeps its open project awake and ends with the original project or page. */
+  observeProjectActivity(reference: LocalHostProjectReference, lifetime: AbortSignal): AbortSignal {
+    return this.host.observeProjectActivity(reference, lifetime);
+  }
+
   /** Settled once no call is under way in the project or waiting for it, the first thing `sleepIfIdle` asks; nothing is opened. */
   projectUnused(reference: LocalHostProjectReference): Promise<void> {
     return this.host.projectUnused(reference.storage_key);

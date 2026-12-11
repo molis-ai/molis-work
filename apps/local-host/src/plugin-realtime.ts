@@ -20,7 +20,8 @@ export class PluginRealtimeRooms {
   private readonly streams = new Map<string, Stream>();
   constructor(private access: () => TeamRealtimeAccess, private readOnly: () => boolean, private connect = teamRealtimeSocket) {}
 
-  async open(page: Page, id: string, room: string, after: number, response: ServerResponse) {
+  async open(page: Page, id: string, room: string, after: number, response: ServerResponse,
+    observeActivity?: (lifetime: AbortSignal) => AbortSignal) {
     if (!page.project_id || !room || !Number.isSafeInteger(after) || after < 0) throw refused();
     const key = JSON.stringify([page.origin_page, id]);
     await page.beforeEffect();
@@ -29,9 +30,10 @@ export class PluginRealtimeRooms {
     const disconnect = () => disconnected.abort();
     response.once('close', disconnect);
     if (response.destroyed) disconnect();
-    const signal = AbortSignal.any([page.signal, access.lease.signal, disconnected.signal]);
+    let signal = AbortSignal.any([page.signal, access.lease.signal, disconnected.signal]);
     let socket: WebSocket | undefined;
     try {
+      if (observeActivity) signal = observeActivity(signal);
       socket = await this.connect(access, { channel: 'room', room: roomNamespace(page.project_id, page.plugin_id, room), after }, signal);
       signal.throwIfAborted();
       page.assertCurrent();
@@ -69,6 +71,7 @@ export class PluginRealtimeRooms {
       response.write('data: ' + JSON.stringify({ type: 'error', code: error.code }) + '\n\n');
     } finally {
       response.removeListener('close', disconnect);
+      disconnected.abort();
       if (socket && this.streams.get(key)?.socket === socket) this.streams.delete(key);
       socket?.terminate();
       if (response.headersSent && !response.destroyed) response.end();

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
+import { LocalHost } from '@molis-ai/molis-work-app-local-host';
 import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { ensureStorageSpace, teamStorageSpace } from '@molis-ai/molis-work-storage';
 import { watchTeamHints } from '../apps/local-host/dist/team-realtime-socket.js';
@@ -149,6 +150,70 @@ test('the iframe receives a typed denial before disconnect if its room admission
     beforeEffect: async () => {} }, 'stream', 'room', 0, output);
   assert.deepEqual(frames, ['data: {"type":"error","code":"TEAM_SEAT_REVOKED"}\n\n']);
   assert.equal(output.writableEnded, true);
+});
+
+for (const exit of ['project close', 'page revocation']) test(`TCO-RT-01: an idle room survives renewal until ${exit}`, async t => {
+  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-realtime.js');
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-12T00:00:00Z') });
+  const idle = 10 * 60_000;
+  const host = new LocalHost({ instanceId: 'room-activity', runtimeFactory: { open: reference => reference, close() {} } });
+  t.after(() => host.close());
+  const project = { project_id: 'project', storage_key: 'memory:project' };
+  const other = { project_id: 'other', storage_key: 'memory:other' };
+  for (const reference of [project, other]) await host.withRuntime(reference, () => undefined);
+  const pageLife = new AbortController();
+  const page = { origin_page: 'page', project_id: project.project_id, plugin_id: 'plugin', signal: pageLife.signal,
+    assertCurrent: () => pageLife.signal.throwIfAborted(), async beforeEffect() { this.assertCurrent(); } };
+  const lease = { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => 'test' };
+  const handshake = Promise.withResolvers<void>();
+  const sent: unknown[] = [], sockets: WebSocket[] = [], lifetimes: AbortSignal[] = [];
+  const rooms = new PluginRealtimeRooms(() => ({ endpoint: 'https://fixture.test', lease, teamId: 'tenant' }), () => false,
+    async (_scope, _channel, signal) => {
+      const socket = roomSocket(data => sent.push(JSON.parse(data)));
+      sockets.push(socket);
+      lifetimes.push(signal);
+      signal.addEventListener('abort', () => socket.terminate(), { once: true });
+      if (sockets.length === 1) await handshake.promise;
+      return socket;
+    });
+  const open = (origin: string) => rooms.open(page, origin, 'doc', 0,
+    new ServerResponse(new IncomingMessage(new Socket())), lifetime => host.observeProjectActivity(project, lifetime));
+  const canSleep = (key: string) => host.sleepIfIdle(key, idle, async () => false);
+  const serving = open('before-renewal');
+  await setImmediate();
+  try {
+    t.mock.timers.tick(idle + 1);
+    assert.equal(await canSleep(project.storage_key), false, 'admitted handshake counts as live use');
+    assert.equal(await canSleep(other.storage_key), true, 'unrelated projects can still sleep');
+    assert.equal(host.isProjectBusy(project.storage_key), false, 'the room does not block catalog lifecycle operations');
+    await host.projectUnused(project.storage_key);
+  } finally { handshake.resolve(); }
+  await setImmediate();
+  t.mock.timers.tick(idle + 1);
+  assert.equal(await canSleep(project.storage_key), false, 'an idle editor still uses its project');
+  const edit = { type: 'op', id: 'edit', value: 'new words' };
+  await rooms.send(page, 'before-renewal', edit);
+  sockets[0]!.terminate();
+  await serving;
+  t.mock.timers.tick(5000);
+  assert.equal(await canSleep(project.storage_key), false, 'disconnect leaves the existing idle window for renewal');
+
+  const renewed = open('after-renewal');
+  await setImmediate();
+  assert.equal(lifetimes[1]!.aborted, false);
+  await rooms.send(page, 'after-renewal', edit);
+  if (exit === 'project close') assert.equal(await host.closeProject(project.storage_key), true);
+  else pageLife.abort();
+  await renewed;
+  assert.equal(lifetimes[1]!.aborted, true);
+  await assert.rejects(rooms.send(page, 'after-renewal', edit), { code: 'actions.forbidden' });
+  await assert.rejects(open('stale-frame'));
+  assert.equal(sockets.length, 2, 'the stale frame cannot open another room');
+  assert.deepEqual(sent, [edit, edit], 'the terminated room sends no later operation');
+  if (exit === 'page revocation') {
+    t.mock.timers.tick(idle);
+    assert.equal(await canSleep(project.storage_key), true, 'no liveness remains after revocation');
+  }
 });
 
 test('TCO-RT-01: an open room refreshes the rejected bearer and projects only an ended login as terminal', async t => {

@@ -239,9 +239,9 @@ export interface ConnectorRequestService {
 /** Allowed HTTP methods a `source` integration may declare for read-only pulls (default `["GET", "HEAD"]`). */
 export type IntegrationSourceReadMethod = "GET" | "HEAD" | "POST";
 
-/** Whose work an account of a service brings in; the same two words as a work event's `category`. */
-export const CONNECTION_ACCOUNT_SCOPES = ["organization", "personal"] as const;
-export type ConnectionAccountScope = (typeof CONNECTION_ACCOUNT_SCOPES)[number];
+/** R8 catalog data. A service files incoming work under the same categories as a work event. */
+export const CONNECTION_SERVICE_CATEGORIES = ["organization", "personal"] as const;
+export type ConnectionServiceCategory = (typeof CONNECTION_SERVICE_CATEGORIES)[number];
 
 /** A service the plugin works with and the card shown for it where a person connects accounts. The declaring plugin owns the card. */
 export interface PluginConnectionServiceDeclaration {
@@ -276,7 +276,7 @@ export interface PluginConnectionServiceDeclaration {
   readonly refresh?: "host" | "none";
   /**
    * The kinds of work the service stands in for, written as a skill's `connector_categories` (`project-tracker`, `chat`, `calendar`): a
-   * skill that names one is resolved to a connected account of a service that declares it (§13.7, ASC-38～40). At most 8.
+   * skill that names one is resolved to a connected account of a service that declares it (§13.7, ASC-38～40).
    */
   readonly categories?: readonly string[];
   /**
@@ -284,11 +284,13 @@ export interface PluginConnectionServiceDeclaration {
    * such as notifications and mail) or `personal` (the person's own). Readers that file what a source of this service brings in, such
    * as a work event's `category`, read it here instead of keeping their own list of services. Absent means `personal`.
    */
-  readonly account_scope?: ConnectionAccountScope;
+  readonly category?: ConnectionServiceCategory;
+  /** Optional presentation identifier for a connection card, using the service-id syntax. An absent or unknown kind uses the ordinary card. */
+  readonly ui_kind?: string;
   /**
    * What in a project says the person works with this service, read by the project's automation suggestions (specs/automation-recommender
    * §7): a Git remote on one of `git_hosts`, a file or folder at one of `files` (a relative path, `/` at the end for a folder), or a
-   * dependency named in `dependencies` (a package name; `@scope/*` matches the scope). Each list at most 16 entries.
+   * dependency named in `dependencies` (a package name; `@scope/*` matches the scope).
    */
   readonly project_hints?: PluginServiceProjectHints;
   /** What the service's card says or asks beyond the shared shape; absent where the shared shape is enough. */

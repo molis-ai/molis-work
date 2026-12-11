@@ -37,8 +37,8 @@ export const githubIntegrationManifest = {
     summary: { key: "github.connection.summary" },
     auth_kind: "oauth",
     categories: ["source-control", "project-tracker"],
-    // What its account brings in is filed as organization work (work events of Feed and Inbox).
-    account_scope: "organization",
+    // R8 catalog data. This service brings in organization work.
+    category: "organization",
     project_hints: { git_hosts: ["github.com"], files: [".github/"] },
     card: { purpose: { key: "github.connection.purpose" } },
     // Two ways to sign in, side by side: the web flow for a client of the person's own, and the device flow for the product's (the person

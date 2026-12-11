@@ -1,4 +1,4 @@
-import type { ConnectorAuthKind, ConnectorDirectoryGroupId, ConnectorCapability, ConnectorSetupLink, ConnectorMethodKind } from "../platform/plugin-integrations.js";
+import type { PluginConnectionServiceDeclaration, ConnectorAuthKind, ConnectorDirectoryGroupId, ConnectorCapability, ConnectorSetupLink, ConnectorMethodKind } from "../platform/plugin-integrations.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { PluginConnectionDescription, PluginConnectionRequest, PluginConnectionResponse } from "../platform/plugin-connections.js";
 import { defineErrorCodes } from "../platform/action-errors.js";
@@ -138,7 +138,7 @@ export interface ConnectorMethodOption {
 export const CONNECTOR_USES = ["source_pull", "document_import", "assistant_read", "web_search", "category"] as const;
 export type ConnectorUse = (typeof CONNECTOR_USES)[number];
 
-export interface ConnectorDirectoryEntry {
+export interface ConnectorDirectoryEntry extends Pick<PluginConnectionServiceDeclaration, "category" | "ui_kind"> {
   readonly connector_id: string;
   readonly title: string;
   readonly availability: ConnectorDirectoryAvailability;

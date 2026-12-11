@@ -103,12 +103,16 @@ const liveCapability = (key: string) => ({ label: { key }, fulfillment: "live" a
 export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDeclaration[] = [
   {
     service_id: "model-api", title: { key: "workbench.connection-service.model-api.title" }, group_id: "work", auth_kind: "token",
+    // R8 catalog data. Presentation of this platform service in connector settings.
+    ui_kind: "models",
     summary: { key: "workbench.connection-service.model-api.summary" },
     auth: { methods: [{ kind: "token", label: { key: "workbench.connection-service.model-api.token" }, placeholder: "sk-…" }] },
     capabilities: [liveCapability("workbench.connection-service.model-api.inference"), liveCapability("workbench.connection-service.model-api.choose")],
   },
   {
     service_id: "mcp-bearer", title: { key: "workbench.connection-service.mcp-bearer.title" }, group_id: "code", auth_kind: "token",
+    // R8 catalog data. Presentation of this platform service in connector settings.
+    ui_kind: "mcp",
     summary: { key: "workbench.connection-service.mcp-bearer.summary" },
     auth: { methods: [{ kind: "token", label: "Bearer Token" }] },
     capabilities: [liveCapability("workbench.connection-service.mcp-bearer.tools"), { label: "Coding Agent", fulfillment: "live" }],

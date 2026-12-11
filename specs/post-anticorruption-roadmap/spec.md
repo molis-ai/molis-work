@@ -52,6 +52,8 @@
 
 2026-12-10 按第 `113` 批全仓评审后的用户弹窗裁定（[决定 93](reference/decisions.md#decision-93)，[依赖图 12-10](reference/dependencies.md#deps-2026-12-10-batch-129)）：新增 [129](reference/batches/129.md)，「只放这三件大迁移」，不是新范围，而是补完第 `113` 批没做完的[总规范](../slimming-and-unified-permissions/spec.md) A1（废 `D-67`）、A2（废 `D-66`）与 `C-02`——`129-1` 内置连接器驱动迁进扩展进程（`ExtensionHost`）并删除 `host-drivers.cjs`，`129-2` 内置插件页面改在浏览器隔离框里渲染、与已安装插件一致，`129-3` MCP 客户端凭据从 Home 明文文件移入密钥库（安装器回滚与快照恢复一起改）；三项都在 [`110`](reference/batches/110.md) 合入后实施，互不等待，建议先 `129-3`（约 3～5 天）、再 `129-1`（约 2～3 周），`129-2` 最大、每插件一 PR 可与 `129-1` 并行，各按[决定 86](reference/decisions.md#decision-86)拆独立小 PR；`129-1` 另等已装连接器插件自持 OAuth 与远程 MCP 及评审连接器整改，`129-2` 另等 [`91B-0`](reference/batches/91b.md#batch-91b-item-0)（隔离框管道的主人）及评审插件页面整改，`129-3` 另等评审沙箱整改；本批不挡其他批次，第 `90` 批对账范围扩至 `01～129`。
 
+2026-12-11 按用户弹窗裁定（[决定 94](reference/decisions.md#decision-94)，[依赖图 12-11](reference/dependencies.md#deps-2026-12-11-batch-129-4)）：[129](reference/batches/129.md) 加 `129-4`——授了 `local:network` 的插件不再直接联网，唯一出口是宿主转发口，宿主复用共享地址表按 `C-04` 拒掉云元数据、内网和回环，连到核过的确切地址；走代理的 HTTP/HTTPS 照常，裸 TCP、UDP、QUIC 暂不支持；安装时问一次的授权不变。来自第 `113` 批全仓评审 area-4 P0-1，只等 `110`，与另三项互不等待，不进 `113.3`，合入前登记为已知缺口。
+
 | 批次 | 批次内内容 |
 | --- | --- |
 | [01](reference/batches/01.md) | [基线、旧成果与在途需求核对](reference/batches/01.md#batch-01-item-1) |
@@ -429,6 +431,7 @@
 | [129](reference/batches/129.md) | [`129-1` · 内置连接器驱动迁进扩展进程（`ExtensionHost`），删除 `host-drivers.cjs`（凭据只以限定用途句柄交给驱动）](reference/batches/129.md#batch-129-item-1)（2026-12-10 新增，等 `110` 合入，三项互不等待，[决定 93](reference/decisions.md#decision-93)） |
 |  | [`129-2` · 内置插件页面改在浏览器隔离框里渲染，与已安装插件一致（先 Issues，再其余主视图、设置页与弹层，最后删 Local Host 侧静态渲染；另等 `91B-0`）](reference/batches/129.md#batch-129-item-2) |
 |  | [`129-3` · MCP 客户端凭据移入密钥库，安装器回滚与 Home 快照恢复一起改](reference/batches/129.md#batch-129-item-3) |
+|  | [`129-4` · 授了联网权限的插件改走宿主转发口，守住 `C-04`（macOS 与 Linux 各一条回归；2026-12-11 新增，只等 `110`，[决定 94](reference/decisions.md#decision-94)）](reference/batches/129.md#batch-129-item-4) |
 
 <a id="server-batch"></a>
 

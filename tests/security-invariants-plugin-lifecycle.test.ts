@@ -6,7 +6,9 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, PLUGIN_INSTALL_PERMISSIONS, PluginHostExecutor, PluginInstallService, PluginPackageStore, existingPartitionPluginHost, pluginControlActions, pluginInstallActions, pluginInstallProvider, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { DEMO_PROJECT_ID, LocalMcpServer, PLUGIN_INSTALL_PERMISSIONS, PluginHostExecutor, PluginInstallService, PluginPackageStore, existingPartitionPluginHost, pluginControlActions, pluginInstallActions, pluginInstallProvider, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
@@ -215,8 +217,30 @@ for (const persistentCrash of [false, true]) {
       const installed = (await project.overview()).find(row => row.plugin_id === PACKAGE_PLUGIN_ID);
       assert.equal(installed?.state, "running");
       assert.equal(installed.recovery_error, null);
+      const listed = await client.discoverOne(who, { capability_id: PACKAGE_ACTIONS.add });
+      assert.ok(listed?.availability.available);
+      const saved = { capability_id: listed.capability_id, provider_id: listed.provider.provider_id };
+      await h.grant("runtime:notes", projectId, [listed]);
+      const read = { capability_id: PACKAGE_ACTIONS.list, provider_id: saved.provider_id };
+      await h.revoke("runtime:notes", projectId, [read]);
+      const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", { projectId, databasePath: ref.storage_key, webBaseUrl: h.origin },
+        { homeDirectory: h.home, webBaseUrl: h.origin, runtimeContext: { runtime_id: "notes", host_declares_stable: true, stable_work_context_id: "notes" } }, h.host, h.origin);
+      t.after(() => mcp.close());
+      const tool = molisWorkActionToolName(saved);
+      const toolListed = async () => {
+        const response = await mcp.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+        return (response?.result as { tools: { name: string }[] }).tools.some(row => row.name === tool);
+      };
+      assert.equal(await toolListed(), true);
       await project.disable(PACKAGE_PLUGIN_ID);
-      await assert.rejects(client.invoke(who, { capability_id: PACKAGE_ACTIONS.add }, { text: "blocked" }), refused("actions.plugin_disabled"));
+      assert.equal((await client.discover(who)).some(row => row.provider.plugin_id === PACKAGE_PLUGIN_ID), false);
+      assert.equal(await client.discoverOne(who, saved), undefined);
+      assert.equal(h.host.inspectOneActionMetadata(who, saved, ref), undefined);
+      await assert.rejects(client.invoke(who, saved, { text: "blocked" }), refused("actions.plugin_disabled"));
+      await assert.rejects(mcp.callTool(tool, { text: "cached" }), refused("actions.plugin_disabled"));
+      assert.equal(await toolListed(), false);
+      await assert.rejects(mcp.callTool(tool, { text: "unlisted" }), refused("actions.plugin_disabled"));
+      await assert.rejects(mcp.callTool(molisWorkActionToolName(read), {}), refused("mcp.tool_unknown"));
       assert.equal(writes, 1, "the disabled call did not reach the handler");
       const other = await h.createProject("Without the notes plugin");
       await assert.rejects(h.host.actionClient(other.reference).invoke({ ...who, project_id: other.project_id },
@@ -229,7 +253,9 @@ for (const persistentCrash of [false, true]) {
       await h.web.post(`/projects/${projectId}/api/plugin-trust/installed/enable`, {
         plugin_id: PACKAGE_PLUGIN_ID, expected_installation: projectInstallation(row),
       });
-      assert.equal(await client.invoke(who, { capability_id: PACKAGE_ACTIONS.add }, { text: "enabled" }), true);
+      assert.equal(await toolListed(), true);
+      assert.ok((await client.discoverOne(who, saved))?.availability.available);
+      assert.equal(await client.invoke(who, saved, { text: "enabled" }), true);
       assert.equal(writes, 2);
       await project.disable(PACKAGE_PLUGIN_ID);
       await project.uninstall(PACKAGE_PLUGIN_ID);
@@ -277,6 +303,7 @@ async function upgradeWhileOff(restart: boolean) {
     await h.install(codeBundle(publisher, upgrade()));
     const after = await only(h);
     assert.equal(after.state, "disabled", "a new package never switches it on");
+    assert.equal((await h.client.discover(caller)).some(view => view.provider.plugin_id === PACKAGE_PLUGIN_ID), false);
     await assert.rejects(h.client.invoke(caller, { capability_id: PACKAGE_ACTIONS.add }, { text: "blocked" }), refused("actions.plugin_disabled"));
     await assert.rejects(h.client.invoke(caller, { capability_id: PACKAGE_ACTIONS.list }, {}), refused("actions.plugin_disabled"));
     await assert.rejects(h.client.invoke(caller, previousList, {}), refused("actions.missing"));

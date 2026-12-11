@@ -55,6 +55,12 @@ export function assertMcpToolAllowed(
     requireMcpRuntimeContextHost(state, callContext);
     return;
   }
+  assertMcpProjectConnected(state, callContext);
+}
+
+/** Named calls, including refusals for withdrawn tools, belong to the same bound project as listed tools. */
+export function assertMcpProjectConnected(state: McpAuthorityState, callContext: MolisWorkMcpToolCallContext): void {
+  if (state.audience === "management") return;
   if (!state.connectionState.explicit) {
     const host = requireMcpRuntimeContextHost(state, callContext);
     if (state.connectionState.observe(host.runtimeContext) === "refresh_required") {

@@ -47,6 +47,8 @@ export interface SearchServiceOptions {
    * indexing reads with it, so the index is independent of whoever asks. Throws when the scope is not open.
    */
   indexer(projectId: string | null): Promise<SearchAccess>;
+  /** Sources the caller may see as disabled in search status. They provide no readers or indexing authority. */
+  disabledSources?(caller: ActionCallContext): readonly (ActionView & { availability: { available: false } })[];
   clock?: () => number;
   /** How long a query waits for sources to catch up before answering with what is indexed. */
   budgetMs?: number;
@@ -333,11 +335,15 @@ export class SearchService {
     clearTimeout(timer);
   }
 
+  private sourcesForStatus(views: readonly ActionView[], caller: ActionCallContext): SourceView[] {
+    return entrySources([...views, ...(this.options.disabledSources?.(caller) ?? [])], caller);
+  }
+
   /** Another partition read with the local person's own access to it; null when it cannot be reached now. */
   private async reach(projectId: string): Promise<Reached | null> {
     try {
       const { access: own, views } = await this.owner(projectId)();
-      return { project_id: projectId, access: own, views, sources: entrySources(views, own.caller).filter(source => source.project_id === projectId) };
+      return { project_id: projectId, access: own, views, sources: this.sourcesForStatus(views, own.caller).filter(source => source.project_id === projectId) };
     } catch { return null; }
   }
 
@@ -360,7 +366,7 @@ export class SearchService {
   /** The caller's sources in scope, from its catalog as it is now (with the partitions it reaches, for the local person), narrowed by a query's filters. */
   private async callerSources(access: SearchAccess, scoped: Scoped, input?: SearchQueryRequest) {
     const views = await access.client.discover(access.caller), { reached, projects } = await this.reachedFrom(access, scoped);
-    const all = [...entrySources(views, access.caller), ...reached.flatMap(other => other.sources)].filter(source => inSearchScope(source, scoped, this.options.personalSpace)
+    const all = [...this.sourcesForStatus(views, access.caller), ...reached.flatMap(other => other.sources)].filter(source => inSearchScope(source, scoped, this.options.personalSpace)
       && (!input?.plugins?.length || input.plugins.includes(source.view.provider.plugin_id ?? source.reference.provider_id))
       && (!input?.kinds?.length || [...source.kinds.keys()].some(kind => input.kinds!.includes(kind))));
     return { views: [...views, ...reached.flatMap(other => other.views)], reached, ...(projects ? { projects } : {}), all,

@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor, HostSceneDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { CapabilityRegistry } from "./capability-registry.js";
-import { actionCandidate, ambiguityError, providerReplaced, referenceError, resolutionAvailability, resolveAction, sortedCandidates, type ActionCandidate, type ActionResolution } from "./action-resolution.js";
+import { actionCandidate, ambiguityError, providerReplaced, referenceError, requireResolvedAction, resolutionAvailability, resolveAction, sortedCandidates, type ActionCandidate, type ActionResolution } from "./action-resolution.js";
 import { assertCallerProvenance } from "./action-authorship.js";
 import { assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallInput, type CallReports } from "./action-settlement.js";
 import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, undeclaredFields, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
@@ -230,7 +230,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       if (!active) return unavailable("actions.stopped", "能力来源已停止");
       if (!context.actor_id) return unavailable("actions.unauthenticated", "缺少可信调用身份");
       if (provider.project_id && context.project_id !== provider.project_id) return unavailable("actions.scope_mismatch", "能力属于其他项目");
-      return rememberInDirectoryPass(context, registration, () => registration.availability?.(context) ?? { available: true });
+      const source: ActionAvailability = rememberInDirectoryPass(context, registration, () => registration.availability?.(context) ?? { available: true });
+      return source.available ? provider.call_refusal ?? source : source;
     };
     const dispose = () => {
       if (!active) return;
@@ -384,16 +385,23 @@ export class ActionService implements ActionClient, ActionRegistryPort {
 
   /** Resolve one visible dependency without projecting unrelated registrations. */
   discoverOne(context: ActionCallContext, reference: ActionReference): ActionView | undefined {
-    const descriptor = this.registry.descriptor(reference, context.project_id, callerSees(context)), provider = descriptor?.action_provider;
+    const descriptor = this.registry.descriptor(reference, context.project_id, callerSees(context), "offered"), provider = descriptor?.action_provider;
     if (!descriptor?.action || !provider || !visibleAction(descriptor as ActionDefinition, provider, context)) return undefined;
     return { capability_id: descriptor.capability_id, operation: descriptor.operation,
       provider, action: descriptor.action, availability: this.registry.availability(context, descriptor) };
   }
 
   /** Non-blocking counterpart to `discoverOne`. */
-  async discoverOneAsync(context: ActionCallContext, reference: ActionReference): Promise<ActionView | undefined> {
-    const descriptor = this.registry.descriptor(reference, context.project_id, callerSees(context)), provider = descriptor?.action_provider;
-    if (!descriptor?.action || !provider || !visibleAction(descriptor as ActionDefinition, provider, context)) return undefined;
+  discoverOneAsync(context: ActionCallContext, reference: ActionReference): Promise<ActionView | undefined> {
+    return this.lookupOneAsync(context, reference, "offered");
+  }
+
+  /** A call must pin the same provider the dispatcher would select, including a registration kept solely to refuse it. */
+  async lookupOneAsync(context: ActionCallContext, reference: ActionReference, purpose: "offered" | "call"): Promise<ActionView | undefined> {
+    const resolution = resolveAction(this.registry, context, reference, callerSees(context), purpose === "offered" ? purpose : undefined);
+    if (resolution.kind === "refused" && resolution.code === "actions.missing") return undefined;
+    const descriptor = requireResolvedAction(resolution), provider = descriptor.action_provider;
+    if (!descriptor.action || !provider || !visibleAction(descriptor as ActionDefinition, provider, context)) return undefined;
     return { capability_id: descriptor.capability_id, operation: descriptor.operation,
       provider, action: descriptor.action, availability: await this.registry.availabilityAsync(context, descriptor) };
   }

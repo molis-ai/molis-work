@@ -157,7 +157,9 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     assert.equal((await host.actionClient(a.reference).invoke(user("a"), issuesActions.list, {}) as { items: Issue[] }).items.length, 1);
     const running = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
     running.platform.supervisor.revoke(ISSUES_PLUGIN_ID); await running.platform.runtime.stop(running.install.install_id);
-    await assert.rejects(host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input), { code: "actions.missing" });
+    // Decision 92 ②: revoke followed by a normal stop switches this installed instance off.
+    assert.equal(running.platform.runtime.get(running.install.install_id)?.state, "disabled");
+    await assert.rejects(host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input), { code: "actions.plugin_disabled" });
     await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
     await host.actionClient(a.reference).discover(user("a"));
     const platform = await host.withProject(a.reference, runtime => runningPluginPlatform(runtime.store, "a", ISSUES_PLUGIN_ID));

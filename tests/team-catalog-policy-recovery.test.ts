@@ -148,7 +148,7 @@ test('T2-04 a team hint wakes an opted-in device and its subscription stops with
   assert.equal(subscriptions.length,1);
   const {signal,wake}=subscriptions[0]!;
   wake();
-  t.mock.timers.tick(1499);
+  t.mock.timers.tick(249);
   assert.equal(f.service.status().running,false);
   t.mock.timers.tick(1);
   assert.equal(f.service.status().running,true);

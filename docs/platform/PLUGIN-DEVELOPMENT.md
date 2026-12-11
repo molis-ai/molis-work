@@ -29,11 +29,11 @@
 
 - 交付流程与每步做完的标准：`process.md`（按模型能力伸缩：能出图就给效果图，能读图就加截图走查）。
 - 质量线（所有插件）：`ui.md`——只用 UI 目录组件、三态、一处主操作、token 配色、不重复插件名大标题。视觉统一按 [DESIGN.md](../../DESIGN.md) 的 Soft Workbench：插件共用连续的工作面，不画自己的外框卡片、不带身份色；主操作用 `--action`，焦点与链接用 `--accent`，随皮肤切换。默认柔雾皮肤的主操作为墨蓝色，焦点与链接为雾蓝色；字重 400/500/600；全局入口在底栏（Dock 与插件切换器），`navigator` Slot id 保留，没有全局侧栏。
-- 插件创作台（`horizontal/plugin-studio`）：复用同一 Prologue Coding Agent 与工作区工具，直接产出与官方/手写插件 100% 同构的标准代码包（`manifest.json`、`index.mjs`、可选 `client.mjs`、`locales/*.json`、`prompts/*.md`、`skills/*/SKILL.md`），彻底废除旧封闭 JSON 组件树 DSL；开发质量标准收口为可自由调节的软性 Advanced Settings，并在物理隔离的 Isolated Test Sandbox（临时分区独立库 + 统一 `ExtensionHost` + `srcdoc` iframe 预览）中试跑与验收，详见 `generated-code.md`、`generated-design.md` 与 `generated-experience.md`。
+- 插件创作台（`horizontal/plugin-studio`）：复用同一 Prologue Coding Agent 与工作区工具，直接产出与官方/手写插件 100% 同构的标准代码包（`manifest.json`、`index.mjs`、可选 `client.mjs`、`locales/*.json`、`prompts/*.md`、`skills/*/SKILL.md`），彻底废除旧封闭 JSON 组件树 DSL；开发质量标准收口为可自由调节的软性 Advanced Settings，并在物理隔离的 Isolated Test Sandbox（临时分区独立库 + 按 `local_access` 分档的 `ExtensionHost` + `srcdoc` iframe 预览）中试跑与验收，详见 `generated-code.md`、`generated-design.md` 与 `generated-experience.md`。
 - 能力：`capabilities.md`——统一动作服务是唯一目录；每个动作必写 `effect`，五类之一：`read`、`local_write`、`exec`、`external_send`、`destructive`，不按名字推断。`createActionDefinition(id, shape, …)` 的第二个参数就是它（`"query"` 即只读查询）。带 `agent` 受众、不是 `external_send` / `destructive` 的动作自动对生成插件开放，`plugin: false` 可退出。
 
 插件创作台生成包与手写/外部安装包走完全一致的运行时契约：
-- 安装确认单按统一权限服务展示所需能力，本人确认一次即长期有效（卸载与重装绝不清理已授权限）；动作提供方一律为裸 `plugin_uuid`，全部运行在统一 `ExtensionHost` 的独立 worker 中（`execution: "sandbox"`）。
+- 安装确认单按统一权限服务展示所需能力，本人确认一次即长期有效（卸载与重装绝不清理已授权限）；动作提供方一律为裸 `plugin_uuid`，全部运行在按 `local_access` 分档的 `ExtensionHost`（至多 4 个进程，A9）的独立 worker 中（`execution: "sandbox"`）。
 - 联网读资料（`materials:fetch`）：本人同意后可按 `C-04` 边界读取公开 HTTPS 网页（不列域名范围）；插件如需收窄单次读取可自行传 `allowedDomains`。本机代理使用 fake-IP 模式时，带名单读取放行 `198.18.0.0/15`。
 - 定时提醒（`services.due` / `reminders.*`）与定时执行（`schedules.*`）经公共目录与 Schedule 服务按分区隔离执行；外部结果不明时保留 `unknown` 状态、不自动重放，由本人核销处理。
 
@@ -124,7 +124,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 | 服务 | 声明与输入 | 行为 |
 | --- | --- | --- |
-| `services.due` + `PluginDefinition.onDue` | `due:read` / `due:write`（同域默认放行）；不再使用已退役的 `services.scheduler` 与 `background.wakeups` | 通过 `services.due.register({ entry_key, due_at })` 登记到期唤醒、`services.due.list({ cursor, page_size })` 游标分页读取；到点后由宿主冷唤醒该分区内插件并回调 `PluginDefinition.onDue(entries, context)`（内置与外装同链，调用前先查 `context.beforeEffect()`；离线错过不补跑，见 D14 与 [elements.md](../../skills/molis-plugin-dev/elements.md)）。 |
+| `services.due` + `PluginDefinition.onDue` | 不需要声明权限：只能登记、读取本插件在本分区自己的到期项（`apps/local-host/src/plugin-partition-services.ts` 的 `pluginDueFor`）；不再使用已退役的 `services.scheduler` 与 `background.wakeups` | 通过 `services.due.register({ entry_key, due_at })` 登记到期唤醒、`services.due.list({ cursor, page_size })` 游标分页读取；到点后由宿主冷唤醒该分区内插件并回调 `PluginDefinition.onDue(entries, context)`（内置与外装同链，调用前先查 `context.beforeEffect()`；离线错过不补跑，见 D14 与 [elements.md](../../skills/molis-plugin-dev/elements.md)）。 |
 | `services.installations` | `plugins:read` | 返回当前项目的安装 ID、安装代次、名称、包里写的作者和状态（无插件版本号）。`list()` 排除已卸载记录，`get(id)` 保留其最小状态，供业务主人收尾。 |
 | `services.projects` | `projects:exist`（读：同空间已启用的插件都有这项服务，每次调用问权限服务；本人收回或停用后调用被拒） | `exist(ids)` 只回答你传进来的项目 id 现在还在不在：`{id: boolean}`，每个传入的 id 一条（重复的算一条），不列项目、不返回名字或状态，也不返回你没问的 id。一次至多 200 个、每个至多 200 个字符。宿主读不到项目目录时报错，不会说成「已删除」；权限服务不放行时调用被拒（`plugin.grant_denied`），实例停用后调用没有回答。Home 实例和项目实例都能用；沙箱用 `sdk.projects.exist(ids)`，操作声明 `effects.projects: ["exist"]`。应用包清单只从已校验合同派生这一项权限，仍逐项比对完整清单形状，不接受任意新增权限；安装即授权，安装后就持有它，效果批准与 Runtime 当前 grant 同时满足才回答。用途：你自己存了项目 id 做出处，要知道出处还在不在（Shelf 据此在副本上标「项目已删除」，BL-680，S-96）。 |
 | `services.agents.run` | `agent:run` 与已声明的 role；任务、标题、可选工作区 id、时限 | 复用本 Home 的 Prologue，等待一轮完成并返回正文与运行引用。等待人工交互、超时或失去权限时取消本次运行。须在对应 concurrent command 或保留 job 内使用。 |
@@ -155,7 +155,7 @@ Schedule 是这些服务的生产消费者，工厂见 `plugins/native/schedule/
 
 ## 插件安装表、分区运行与插件 SQLite
 
-第 109 批起，所有插件（内置、本机自造、创作台生成、插件包）都按分区运行：每个项目是一个分区，个人空间是分区 `personal`。插件在哪个分区启用，就在那个分区起一个实例（内置插件按分区主库组实例运行，插件包按（包, 分区）各起一个），由 `PartitionPluginHost` 装配（`apps/local-host/src/partition-plugin-host.ts`）。没有 Home 级插件、双实例或跨项目的 `project_reach`；跨分区汇总只经平台总览（`overview_projection` 与 `overview.read`）。
+第 109 批起，所有插件（内置、本机自造、创作台生成、插件包）都按分区运行：每个项目是一个分区，个人空间是分区 `personal`。插件在哪个分区启用，就在那个分区起一个实例（内置插件与插件包一样，按（插件, 分区）各起一个），由 `PartitionPluginHost` 装配（`apps/local-host/src/partition-plugin-host.ts`）。没有 Home 级插件、双实例或跨项目的 `project_reach`；跨分区汇总只经平台总览（`overview_projection` 与 `overview.read`）。
 
 Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs`（不再有独立 `plugin-runtime.db`）：安装、替换、卸载在这里记一次，对整个 Home 生效，别的分区随之跟上；在哪个分区启用、停用记在目录库的 `partition_plugins`，本人点的「停用」重启后仍停用。安装即授权（默认长期有效，收口至 `<Home>/home/home.db` 的 `permission_grants`，卸载与重装绝不清理已授予的权限）：装上就是允许 Manifest 申报的全部权限，权限行不写 `required`（写了解析拒绝，`plugin.permission_invalid`）；同一安装在另一个分区启用时沿用已授予的权限。
 
@@ -264,7 +264,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 设置页需要额外地址参数时，在该 view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`。外壳转交地址时只保留默认 `project`/`desktop` 和当前导航声明的参数、片段；query 名为 `[A-Za-z0-9_-]{1,32}`，hash 为 `#[A-Za-z0-9][A-Za-z0-9._~-]{0,31}`，各至多 8 项且不重复。`project`、`desktop`、`settings`、`settingsPath`、`embed` 属于外壳，不能声明；非法声明由 SDK 解析拒绝。`plugin`、`q`、`filter`、`format`、`section` 并非通用设置入口控制名，可由自己的设置页显式声明。
 
-当前全局设置的贡献发现与这两项声明只对内置目录兑现；已安装 Runtime 插件仍会经过 SDK 声明校验，但尚未接上动态设置贡献与数据准备。细则见 [插件界面 Skill](../../skills/molis-plugin-dev/ui.md)。
+全局设置的贡献发现与这两项声明对内置插件和已安装插件同链兑现（宿主从运行中的 Manifest 读设置页，`apps/local-host/src/web-catalog-settings.ts`）。细则见 [插件界面 Skill](../../skills/molis-plugin-dev/ui.md)。
 
 ### 舞台的数据
 

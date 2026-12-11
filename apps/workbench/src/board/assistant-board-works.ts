@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantActivity, AssistantNotice, AssistantRecovery, AssistantRound, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
@@ -48,7 +49,7 @@ export function boardFinishedWorks(at: Iso): AssistantWorkView[] {
     awaiting_input: [BOARD_QUESTION],
     model: { model_id: "MiniMax-M2", window_tokens: 200000 },
   })]);
-  const failed = boardView(boardWork(at, "board-digest", "整理上周的 Digest 摘要", "failed", 25, { scope: { kind: "personal" }, scope_title: undefined }), [round(at, "run-digest-1", 30, {
+  const failed = boardView(boardWork(at, "board-digest", "整理上周的 Digest 摘要", "failed", 25, { scope: { kind: "project", project_id: PERSONAL_SPACE_PROJECT_ID }, scope_title: undefined }), [round(at, "run-digest-1", 30, {
     text: "把上周 Digest 里和试用有关的整理成摘要", phase: "failed", stop_reason: "模型服务暂时不可用", model: { model_id: "MiniMax-M2" },
     activity: [act("c-d1", "read", "Digest · 读取条目", "completed", { capability_id: "example.feed.items.read", sequence: 1 }), act("c-d2", "read", "Digest · 读取全文", "failed", { capability_id: "example.feed.items.content", detail: "来源返回 503", sequence: 2 }),
       // A refusal the platform classified (user 2026-10-23 ⑤): said in plain words, the runtime's own text one fold down.

@@ -1,9 +1,10 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workPartition } from "./assistant-service-shared.js";
+import type { StoredWork } from "./assistant-store.js";
 import { ledgerDatabase } from "../context-ledger-database.js";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextAccess, ContextEdge, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { ASSISTANT_RELATIONS, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRelation, type AssistantScope } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_RELATIONS, type AssistantContextSnapshot, type AssistantMaterial, type AssistantRelation } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hasExternalSessionContext, isExternalSessionMaterial } from "./assistant-external-sessions.js";
 import { hostLog } from "../host-log.js";
 
@@ -20,8 +21,8 @@ const RANK: Record<AssistantRelation, number> = { origin: 0, material: 1, sessio
 export interface WorkIdentity { work_id: string; project_id: string }
 
 /** A work as the source of its relations: the partition that owns its objects and executor sessions. */
-export function identity(work: { work_id: string; scope: AssistantScope }): WorkIdentity {
-  return { work_id: work.work_id, project_id: work.scope.kind === "project" ? work.scope.project_id : PERSONAL_SPACE_PROJECT_ID };
+export function identity(work: Pick<StoredWork, "work_id" | "scope">): WorkIdentity {
+  return { work_id: work.work_id, project_id: workPartition(work) };
 }
 
 /** A version as a relation keeps it: none when the object has no version. */
@@ -30,7 +31,7 @@ export function revisionOf(version: string | number | undefined): string | null 
 }
 
 /** The work has a source as soon as it exists, even if its first round cannot start. */
-export function linkWorkOrigin(relations: AssistantRelations, work: { work_id: string; scope: AssistantScope }, context: AssistantContextSnapshot | null, delegated?: AssistantMaterial): void {
+export function linkWorkOrigin(relations: AssistantRelations, work: Pick<StoredWork, "work_id" | "scope">, context: AssistantContextSnapshot | null, delegated?: AssistantMaterial): void {
   const object = delegated?.explicit && delegated.object && !isExternalSessionMaterial(delegated) ? delegated.object
     : context?.object && !hasExternalSessionContext(context) ? context.object : undefined;
   if (!object) return;
@@ -39,7 +40,7 @@ export function linkWorkOrigin(relations: AssistantRelations, work: { work_id: s
 }
 
 /** Record materials only once their Send has been accepted. */
-export function linkSentMaterials(relations: AssistantRelations, work: { work_id: string; scope: AssistantScope }, materials: AssistantMaterial[]): void {
+export function linkSentMaterials(relations: AssistantRelations, work: Pick<StoredWork, "work_id" | "scope">, materials: AssistantMaterial[]): void {
   const id = identity(work);
   try {
     for (const material of materials) {

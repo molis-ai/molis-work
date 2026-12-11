@@ -75,7 +75,7 @@ export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: Partiti
 /**
  * 「项目资料目录」(specs/project-knowledge §6.4, PMAT-35): titles and briefs for the model to choose from, then pull the text with
  * tools, and each knowledge action's exact identity and input so it is called without looking it up. Empty when the round may
- * not list the project's knowledge, for personal work, a catalog the Host cannot read now, and an empty one.
+ * not list the partition's knowledge, or its catalog is unavailable or empty.
  */
 export async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: string): Promise<{ text: string; control?: KnowledgeDispatchControl }> {
   const tools = offered.filter(view => view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.action.audiences.includes("agent"));

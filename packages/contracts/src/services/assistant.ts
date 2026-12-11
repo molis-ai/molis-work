@@ -23,7 +23,7 @@ import type { MemoryChange } from "./memory.js";
 export const ASSISTANT_PLUGIN_ID = "system.assistant";
 export const ASSISTANT_INSTALL_ID = "system";
 
-/** Where a work belongs. Switching pages never changes it; a new scope is a new work or an explicit handover. */
+/** Where to start a work. The personal choice selects the personal-space partition from any page. */
 export type AssistantScope =
   | { kind: "personal" }
   | { kind: "project"; project_id: string };
@@ -291,8 +291,8 @@ export interface AssistantWork {
   executor: AssistantExecutor;
   revision: number;
   title: string;
-  scope: AssistantScope;
-  /** How the person names the scope: their project's name, or absent for personal work. */
+  scope: Extract<AssistantScope, { kind: "project" }>;
+  /** Display name of the selected partition, when available. */
   scope_title?: string;
   /** Where the person started it. */
   origin: AssistantSurfaceRef | null;
@@ -416,7 +416,7 @@ export interface AssistantWorkObject {
  */
 export interface AssistantWorkSurroundings {
   environment: {
-    scope: { kind: "personal" } | { kind: "project"; project_id: string; title: string | null };
+    scope: { kind: "project"; project_id: string; title: string | null };
     /** For a work a plugin carries: its session's directory. */
     executor?: { workspace: { name: string; path: string } | null; problem?: string };
   };

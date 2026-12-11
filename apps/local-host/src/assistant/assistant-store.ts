@@ -19,6 +19,7 @@ import { AssistantObservedStates } from "./assistant-observed-states.js";
 import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantScope, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { eachListener } from "../host-log.js";
 import { attentionChanged } from "../attention-changes.js";
 
@@ -37,7 +38,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
   thread_round?: AssistantThreadRound;
   /** What the next plugin round is told of the work so far, once, after the Assistant handed it over. Never shown as the work. */
   handover_brief?: string;
-  /** Present for project work: the project it was started in, never the page it is later viewed from. */
+  /** The Host binds executable works to the destination partition when it creates them. */
   project_ref?: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
   renamed?: true;
@@ -236,7 +237,9 @@ export class AssistantStore {
   create(input: { actor_id: string; title: string; scope: AssistantScope; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref?: LocalHostProjectReference; executor?: AssistantExecutor;
     delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
     const at = this.now().toISOString();
-    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: structuredClone(input.scope), origin: input.origin ? structuredClone(input.origin) : null,
+    const projectId = input.scope.kind === "project" ? input.scope.project_id : PERSONAL_SPACE_PROJECT_ID;
+    if (input.project_ref && input.project_ref.project_id !== projectId) throw assistantErrors.scope("工作分区与项目引用不一致");
+    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: projectId }, origin: input.origin ? structuredClone(input.origin) : null,
       ...(input.scope_title ? { scope_title: input.scope_title } : {}),
       executor: input.executor ?? { kind: "assistant" },
       session_id: null, draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,

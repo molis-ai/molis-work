@@ -24,7 +24,7 @@ import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { sessionProblem } from "./assistant-parked-answer.js";
-import { RUNTIME, sessionRef, belongsElsewhere, whereNow, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, workPartition, belongsElsewhere, whereNow, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
 import { stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
@@ -52,7 +52,7 @@ export class AssistantWorkReads {
 
   /** Works started before scope titles were kept still show their project's name. */
   async named(work: StoredWork): Promise<StoredWork> {
-    if (work.scope.kind !== "project" || work.scope_title) return work;
+    if (work.scope_title) return work;
     const title = await this.ports.projectTitle?.(work.scope.project_id).catch(() => null);
     return title ? { ...work, scope_title: title } : work;
   }
@@ -150,7 +150,7 @@ export class AssistantWorkReads {
       }
       if (matched.length === 1) {
         const context = matched[0]!;
-        if (belongsElsewhere(work, context)) {
+        if (belongsElsewhere(workPartition(work), context)) {
           const moved = await whereNow(work, actions, relation.object);
           return { ...base, title: moved?.title ?? context.title ?? nameOf(relation.object), current_revision: null, state: "moved" as const, ...(moved ? { moved_to: moved.to } : {}) };
         }
@@ -244,7 +244,7 @@ export class AssistantWorkReads {
    */
   async surfaceKinds(caller: AssistantCaller): Promise<{ kinds: Record<string, string>; glyphs: Record<string, string> }> {
     let actions: PersonActions | null = null;
-    try { actions = await this.ports.scopeActions?.({ project_ref: caller.project_ref ?? undefined } as StoredWork) ?? null; } catch { return { kinds: {}, glyphs: {} }; }
+    try { actions = await this.ports.scopeActions?.({ project_ref: caller.project_ref ?? await this.ports.personalSpace() }) ?? null; } catch { return { kinds: {}, glyphs: {} }; }
     if (!actions) return { kinds: {}, glyphs: {} };
     const seen = new Map<string, Set<string>>(), glyphs: Record<string, string> = {};
     for (const view of await actions.discover().catch(() => [] as ActionView[])) {

@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { exactBoundActionView, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -143,7 +144,8 @@ export class AssistantOffers {
     if (input.work_id) {
       work = this.ports.store.get(this.ports.actorId, input.work_id);
       if (work.archived) throw this.ports.fail("assistant.state", "这项工作已归档，不能再放入操作卡");
-      if (work.scope.kind === "project" && work.scope.project_id !== caller.project_ref?.project_id) throw this.ports.fail("assistant.scope", "这项工作不在当前项目里");
+      // A card placed from Home belongs to the personal-space panel.
+      if (work.scope.project_id !== (caller.project_ref?.project_id ?? PERSONAL_SPACE_PROJECT_ID)) throw this.ports.fail("assistant.scope", "这项工作不在当前项目里");
     } else work = await this.ports.createWork(card.title, input.scope, context, caller);
     if (work.executor.kind === "plugin") throw this.ports.fail("assistant.unsupported", "执行方插件负责的工作不放操作卡，请交给助理或新开一项工作");
     const client = await (await this.ports.authority(work)).actions?.(RUNTIME);
@@ -174,7 +176,7 @@ export class AssistantOffers {
     let work: StoredWork | undefined;
     if (kept) {
       try { work = this.ports.store.get(this.ports.actorId, kept); } catch { work = undefined; }
-      if (work && (work.archived || work.executor.kind === "plugin" || (work.scope.kind === "project" ? work.scope.project_id : null) !== (input.scope.kind === "project" ? input.scope.project_id : null))) work = undefined;
+      if (work && (work.archived || work.executor.kind === "plugin" || work.scope.project_id !== (input.scope.kind === "project" ? input.scope.project_id : PERSONAL_SPACE_PROJECT_ID))) work = undefined;
     }
     if (!work) {
       work = await this.ports.createWork(input.work_title, input.scope, { source: input.source, captured_at: this.ports.now().toISOString() }, caller);

@@ -1,3 +1,4 @@
+import { personalPartition } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -72,16 +73,16 @@ test("VUX-08 VUX-09 a plugin-carried work's 工作环境 is its session's direct
 
 test("VUX-08 VUX-09 连接与工具: each connection by its own status, what the Assistant can call by provider, what it cannot with the owner's reason", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports } = owners();
-  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const read = await assistantSurroundings(store, ports, "web-user")(work.work_id);
-  assert.deepEqual(read.environment, { scope: { kind: "personal" } });
+  assert.deepEqual(read.environment, { scope: { kind: "project", project_id: personalPartition.project_id, title: "发布计划" } });
   assert.deepEqual(read.connections.map(one => [one.title, one.state, one.tools, one.account]), [["GitHub", "connected", "callable", "octo"], ["Notion", "needs-authorization", "none-discovered", null], ["Linear", "off", "callable", null]]);
   assert.deepEqual(read.tools, { executor: "assistant", callable: [{ provider: "Todo", count: 2 }, { provider: "Pages", count: 1 }], unavailable: [{ title: "mail.send", provider: "Mail", reason: "邮件连接需要重新登录" }] });
 });
 
 test("VUX-08 VUX-09 a part its owner cannot answer says why and the rest still answer; one answer serves redraws until the work changes", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports, calls, fail } = owners();
-  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, origin: null });
+  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const surroundings = assistantSurroundings(store, ports, "web-user");
   fail();
   const read = await surroundings(work.work_id);

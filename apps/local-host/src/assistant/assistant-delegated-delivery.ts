@@ -50,10 +50,10 @@ export async function hangRequirements(ports: DeliveryPorts, child: StoredWork, 
   assertCurrent();
   await port.invoke(acceptanceActions.set, { subject: acceptanceSubjectOf(child), requirements: [...listed] });
 }
-/** What a sub-task is told about its requirements in its brief: each with its id when they are recorded on its own object (it then reports against them), else as part of the brief. */
-export function requirementsBrief(listed: readonly ListedRequirement[], hung: boolean): string {
-  const items = listed.map(item => `- ${hung ? `${item.id}：` : ""}${item.statement}${item.expected ? `（预期：${item.expected}）` : ""}${item.requires_person ? "［要用户本人认可］" : ""}`);
-  return !listed.length ? "" : hung ? `逐项要求（做完之后、最后一次答复之前，用 report-delivery 逐项报告核对了什么、怎么核的、看到了什么，编号照写；没达到的照实报 contradicts）：\n${items.join("\n")}` : `逐项要求：\n${items.join("\n")}`;
+/** The requirements recorded on this sub-task and the identifiers it reports against. */
+export function requirementsBrief(listed: readonly ListedRequirement[]): string {
+  const items = listed.map(item => `- ${item.id}：${item.statement}${item.expected ? `（预期：${item.expected}）` : ""}${item.requires_person ? "［要用户本人认可］" : ""}`);
+  return !listed.length ? "" : `逐项要求（做完之后、最后一次答复之前，用 report-delivery 逐项报告核对了什么、怎么核的、看到了什么，编号照写；没达到的照实报 contradicts）：\n${items.join("\n")}`;
 }
 
 /** Where the work's requirements stand, read as the work itself; undefined when it was handed none, or the read is refused. */

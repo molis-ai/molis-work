@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -6,19 +7,19 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, LocalMcpServer, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalMcpServer, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_PERMISSION, acceptanceActions, acceptanceRequestId, type AcceptanceReadResult, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
-import { serveTestHost } from "./fixtures/test-home.js";
+import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { reply } from "./fixtures/fixture-replies.js";
 import { roundParts } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 installHostUiText();
 
@@ -77,7 +78,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, undefined, undefined, undefined, undefined, undefined, [], service.delivery(work)),
     projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { released.resolve(); service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
@@ -176,10 +177,13 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.ok(refused, "the sub-task was told why its first report of the round wrote nothing");
 });
 
-// A personal work has no project record to hang requirements on: they become part of the brief, and the round is told so.
-test("PWA-145 S-assistant-delivery-own-object: in a personal work the requirements are part of the brief and no report tool is offered", { timeout: 90_000 }, async t => {
+test("PWA-145 S-assistant-delivery-own-object: a personal sub-task records its requirements on its own object and receives the report tool", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-delegation-acceptance-personal-"));
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const f = await openTestHome(t), local = f.host;
+  const personal = await f.withCatalog({ homeDirectory: f.home }, catalog => {
+    const row = catalog.getProject(personalPartition.project_id);
+    return { project_id: row.project_id, storage_key: row.database_path };
+  });
   const requests: Array<{ child: boolean; tools: string[]; raw: string }> = [];
   let step = 0;
   const script = [() => reply({ name: "delegate-work", input: { title: "清单", brief: "起草「清单」。", acceptance: "两条", requirements: [{ statement: "列出两件事" }] } }), () => reply(undefined, "已交给子任务。")];
@@ -194,16 +198,18 @@ test("PWA-145 S-assistant-delivery-own-object: in a personal work the requiremen
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace: async () => personal, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work), undefined, undefined, undefined, undefined, undefined, undefined, [], service.delivery(work)),
     projectTitle: async () => "项目" }, "web-user");
-  t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
+  t.after(async () => { service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const sent = await service.send({ text: "把清单交给子任务", request_id: "req-personal" }, {});
   const view = await until(async () => { const now = await service.read(sent.work.work_id); return now.delegated?.length === 1 && now.delegated[0]!.state === "completed" ? now : undefined; }, "the sub-task handed back");
   const child = store.get("web-user", view.delegated![0]!.work_id);
-  assert.equal(child.delegated_by?.requirements, undefined);
+  assert.deepEqual(child.project_ref, personal);
+  assert.equal(child.delegated_by?.requirements, 1);
+  assert.deepEqual(child.serves, [{ kind: "assistant_work", id: sent.work.work_id }]);
+  assert.equal((await service.delegation(store.get("web-user", sent.work.work_id))!.status({ work_ids: [child.work_id] }))[0]?.requirements?.items[0]?.statement, "列出两件事");
   const brief = requests.find(request => request.child)!;
-  assert.match(brief.raw, /逐项要求：\\n- 列出两件事/);
-  assert.ok(!brief.tools.includes("report-delivery"));
-  assert.ok(requests.some(request => !request.child && request.raw.includes("这是个人工作，逐项要求没有单独记录")), "the delegating round is told the requirements went into the brief");
+  assert.match(brief.raw, /r1：列出两件事/);
+  assert.ok(brief.tools.includes("report-delivery"));
 });

@@ -61,8 +61,7 @@ async function executorSetup(pluginId: string, sessionId: string, person: Promis
 }
 
 async function environmentOf(work: StoredWork, ports: SurroundingsPorts, setup: Promise<ExecutorSetup> | null): Promise<AssistantWorkSurroundings["environment"]> {
-  const scope: AssistantWorkSurroundings["environment"]["scope"] = work.scope.kind === "project"
-    ? { kind: "project", project_id: work.scope.project_id, title: work.scope_title ?? await ports.projectTitle?.(work.scope.project_id).catch(() => null) ?? null } : { kind: "personal" };
+  const scope = { ...work.scope, title: work.scope_title ?? await ports.projectTitle?.(work.scope.project_id).catch(() => null) ?? null };
   if (!setup) return { scope };
   try {
     const { workspace } = await setup;

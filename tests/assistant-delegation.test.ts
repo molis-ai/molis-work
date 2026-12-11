@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -47,7 +48,7 @@ const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ON
 
 test("P1FX3-02 stopping the parent as the child settles still withdraws that child round's pending reviews", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), host = new AgentHost({ permissions: testPermissionService() });
-  const service = new AssistantService(store, { host: async () => host, pages: async () => [],
+  const service = new AssistantService(store, { personalSpace, host: async () => host, pages: async () => [],
     authority: async () => assert.fail("unexpected dispatch"), projectTitle: async () => "" }, "person");
   t.after(() => { service.continuations.close(); db.close(); });
   const base = { actor_id: "person", scope: { kind: "personal" as const }, origin: null };
@@ -95,9 +96,9 @@ test("P1AH4-01 stopping the parent during a board read creates and dispatches no
     modelConfiguration: async () => assert.fail("a child reached model selection"), resolveCredential: () => assert.fail("unexpected credential request") });
   t.after(async () => { try { await adapter.close(); } finally { db.close(); await rm(root, { recursive: true, force: true }); } });
   host.register(adapter);
-  const service = new AssistantService(store, { host: async () => host, pages: async () => [],
+  const service = new AssistantService(store, { personalSpace, host: async () => host, pages: async () => [],
     authority: async () => assert.fail("a child reached dispatch"), projectTitle: async () => "" }, "person");
-  const work = store.create({ actor_id: "person", scope: { kind: "personal" }, title: "Parent", origin: null });
+  const work = store.create({ actor_id: "person", scope: { kind: "personal" }, project_ref: personalPartition, title: "Parent", origin: null });
   const parent = store.update("person", work.work_id, null, { session_id: "parent-session", taskboard_id: "parent-board" });
   const create = t.mock.method(store, "create"), start = t.mock.method(host, "start");
   const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -147,7 +148,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   const start = host.start.bind(host);
   host.start = (async (runtime, input, authority) => { starts.push(input as never); return start(runtime, input, authority); }) as typeof host.start;
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "把这次访谈整理一下，分给子任务做", request_id: "req-delegation-1" }, { project_ref: project });
@@ -156,8 +157,8 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     const child = await service.read(done.delegated![0]!.work_id);
     assert.deepEqual(child.work.delegated_by, { work_id: sent.work.work_id, title: sent.work.title, acceptance: "恰好三条、每条一句话" });
     // WLN-32, WLN-09: the board says when each part was handed out and where it stands on the line: a part of a work that is an
-    // event of the line is done for that event unless the round placed it elsewhere (a personal work has no line).
-    assert.deepEqual([done.delegated![0]!.created_at, done.delegated![0]!.serves, done.delegated![0]!.line_event], [child.work.created_at, sent.work.scope.kind === "project" ? [{ kind: "assistant_work", id: sent.work.work_id }] : undefined, undefined]);
+    // event of the line is done for that event unless the round placed it elsewhere.
+    assert.deepEqual([done.delegated![0]!.created_at, done.delegated![0]!.serves, done.delegated![0]!.line_event], [child.work.created_at, [{ kind: "assistant_work", id: sent.work.work_id }], undefined]);
     assert.equal(child.work.state, "completed");
     assert.equal(child.rounds[0]!.materials.length, 1, "the child gets only the material handed to it");
     const handed = store.rounds(child.work.work_id)[0]!.materials[0]! as { title: string; text?: string };
@@ -229,7 +230,7 @@ test("a sub-task reports to the work that handed it over: its report keeps ident
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "分给子任务查一下能用哪些能力", request_id: "req-delegation-ids" }, { project_ref: { project_id: "board", storage_key: "memory:project" } });
@@ -260,7 +261,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   const delegatedLayer = /你在做另一项工作委托出来的一部分/;
   try {
@@ -313,7 +314,7 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "分给子任务起草", request_id: "req-delegation-stop" }, { project_ref: project });
@@ -358,7 +359,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "分给子任务起草结论", request_id: "req-delegation-takeback" }, { project_ref: project });
@@ -418,7 +419,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
   let { host, adapter } = await openHost();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   let service: AssistantService;
-  const openService = () => new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const openService = () => new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => {
       const base = assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work));
       if (!work.delegated_by) await flags.beforeAuthority?.();

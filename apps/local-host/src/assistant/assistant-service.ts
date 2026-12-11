@@ -36,11 +36,11 @@ import { assertRoundToAddress, inputsOf, withdrawInput } from "./assistant-input
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import { checkLanding } from "./assistant-landing.js";
 import { reaskMaterial, reaskTask } from "./assistant-reask.js";
-import { readComposerMaterials, sendScope } from "./assistant-composer-materials.js";
+import { readComposerMaterials } from "./assistant-composer-materials.js";
 import { assertSameWorkItem, eventServes, lineEventsFor, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
 import { AssistantMaterialAccess } from "./assistant-attachments.js";
-import { RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
+import { workReference, RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
 import { recoveryView, type CapabilityTitles } from "./assistant-present.js";
 import { AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
@@ -109,6 +109,7 @@ export class AssistantService {
   readonly subtaskReports: AssistantSubtaskReports;
   constructor(private readonly store: AssistantStore, private readonly ports: AssistantServicePorts, private readonly actorId: string,
     private readonly now = () => new Date()) {
+    if (typeof ports.personalSpace !== "function") throw new Error("Assistant requires a personalSpace partition resolver");
     this.continuations = new AssistantContinuations({ store, actorId, host: () => ports.host(),
       ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
       notify: (work, text, key) => void this.store.raiseNotice(actorId, { kind: "needs-decision", work_id: work.work_id, work_title: work.title, text }, key),
@@ -118,7 +119,7 @@ export class AssistantService {
     this.offers = new AssistantOffers({ store, actorId, now: () => this.now(), ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
       personUndo: (work, view, output) => this.outcomes.recordUndo(work, view, output),
       readSubject: (work, subject) => this.materials.readSubject(work, subject), authority: work => ports.authority(work, { source: "card" }), jobs: this.jobs, personRan: (work, view, input, output) => this.outcomes.recordResult(work, view, input, output, false),
-      createWork: async (title, scope, context, caller) => this.createWork(title, scope, context, caller, await this.partitionOf(sendScope(scope, caller, undefined), caller), undefined), fail: (code, message) => assistantErrors[code.slice("assistant.".length) as keyof typeof assistantErrors](message) });
+      createWork: async (title, scope, context, caller) => this.createWork(title, context, caller, await this.partitionOf(scope, caller), undefined), fail: (code, message) => assistantErrors[code.slice("assistant.".length) as keyof typeof assistantErrors](message) });
     this.followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now: () => this.now(), ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
       work: workId => store.get(actorId, workId), notify: (notice, dedupe) => store.raiseNotice(actorId, notice, dedupe) !== null,
       holdWork: async work => {
@@ -183,11 +184,9 @@ export class AssistantService {
   list(): Promise<AssistantWork[]> { return listWorkViews(this.store, this.ports, this.actorId, this.reads, this.notices); }
 
   /** The same business owner, without reading a Run, an executor or conversation contents. */
-  memorySessionBinding(workId: string): { session_id: string | null; project_ref: LocalHostProjectReference | null; archived: boolean } {
+  memorySessionBinding(workId: string): { session_id: string | null; project_ref: LocalHostProjectReference; archived: boolean } {
     const work = this.store.get(this.actorId, workId);
-    if (work.scope.kind === "project" && work.project_ref?.project_id !== work.scope.project_id
-      || work.scope.kind === "personal" && work.project_ref && work.project_ref.project_id !== PERSONAL_SPACE_PROJECT_ID) throw assistantErrors.conflict("原助理会话的项目归属不可确认");
-    return { session_id: work.session_id, project_ref: work.project_ref ? { ...work.project_ref } : null, archived: work.archived };
+    return { session_id: work.session_id, project_ref: { ...workReference(work) }, archived: work.archived };
   }
 
   read(workId: string): Promise<AssistantWorkView> {
@@ -252,21 +251,20 @@ export class AssistantService {
       if (existing) originalInput = this.store.permissionTransitions.holdWorkInput(existing.work_id);
       const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && !(input.delivery === "after-run" && input.target !== "answer")
         ? await holdExistingWorkLifetime(this.ports, existing) : undefined;
-      const scope = existing ?? { project_ref: await this.partitionOf(sendScope(input.scope, caller, choice), caller) };
-      const partition = scope.project_ref;
+      const partition = existing ? workReference(existing) : await this.partitionOf(input.scope, caller);
       materials = await this.materialAccess.documentInputs(materials);
-      materials = await readComposerMaterials(materials, scope, this.ports);
+      materials = await readComposerMaterials(materials, { project_ref: partition }, this.ports);
       if (caller.thread_context) materials = [...materials, caller.thread_context];
       await caller.beforeStart?.();
       assertSendCurrent(stillCurrent);
       originalInput?.assertCurrent(); assertLifetime?.();
       requireSynchronous(caller.assertBeforeStart?.());
-      const scopeActions = this.ports.scopeActions && (() => this.ports.scopeActions!({ project_ref: caller.project_ref }));
+      const scopeActions = this.ports.scopeActions && (() => this.ports.scopeActions!({ project_ref: partition }));
       const serves = existing ? undefined : await eventServes(input, scopeActions);
-      const workItemId = existing ? existing.work_item_id : await verifyWorkItem(input.work_item_id, sendScope(input.scope, caller, choice), scopeActions);
+      const workItemId = existing ? existing.work_item_id : await verifyWorkItem(input.work_item_id, scopeActions);
       originalInput?.assertCurrent(); assertLifetime?.();
       requireSynchronous(caller.assertBeforeStart?.());
-      work = existing ? this.store.get(this.actorId, existing.work_id) : await this.createWork(text, input.scope, context, caller, partition, choice, serves, workItemId);
+      work = existing ? this.store.get(this.actorId, existing.work_id) : await this.createWork(text, context, caller, partition, choice, serves, workItemId);
       if (!existing && this.ports.workTitle) titleWork(this.store, this.actorId, work, text, this.ports.workTitle, { locale: caller.reply_locale ?? this.ports.lastLocale?.(), signal: this.background.signal },
         error => hostLog.warn("assistant", "work_title_failed", error));
       this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
@@ -394,24 +392,25 @@ export class AssistantService {
     return this.reads.publicWork(work, hasSession ? await this.reads.stateSafely(work) : "idle");
   }
 
-  private async createWork(text: string, scope: AssistantScope | undefined, context: AssistantContextSnapshot | null, caller: AssistantCaller, partition: LocalHostProjectReference | undefined, choice: AssistantSendInput["executor"], serves?: StoredWork["serves"], workItemId?: string): Promise<StoredWork> {
-    const wanted = sendScope(scope, caller, choice);
+  private async createWork(text: string, context: AssistantContextSnapshot | null, caller: AssistantCaller, partition: LocalHostProjectReference, choice: AssistantSendInput["executor"], serves?: StoredWork["serves"], workItemId?: string): Promise<StoredWork> {
     // Chosen only among the executors this project offers now, and kept by the plugin's id.
-    const executor = choice?.kind === "plugin" ? await this.dispatcher.executorOf({ project_ref: caller.project_ref }, choice.plugin_id) : null;
-    const scopeTitle = wanted.kind === "project" ? await this.ports.projectTitle?.(wanted.project_id).catch(() => null) : null;
+    const executor = choice?.kind === "plugin" ? await this.dispatcher.executorOf({ project_ref: partition }, choice.plugin_id) : null;
+    const scopeTitle = await this.ports.projectTitle?.(partition.project_id).catch(() => null);
     await caller.beforeStart?.(); requireSynchronous(caller.assertBeforeStart?.());
     // Decision 91 rule 4: the work starts named by the request as it was written (a page shortens a long one on screen only); an
     // automatic title the text model writes may replace it (`titleWork`), never one the person gave.
-    return this.store.create({ actor_id: this.actorId, title: text.trim(), scope: wanted, origin: context && !hasExternalSessionContext(context) ? context.source : null, ...(scopeTitle ? { scope_title: scopeTitle } : {}), ...(workItemId ? { work_item_id: workItemId } : {}), ...(serves ? { serves } : {}),
+    return this.store.create({ actor_id: this.actorId, title: text.trim(), scope: { kind: "project", project_id: partition.project_id }, origin: context && !hasExternalSessionContext(context) ? context.source : null, ...(scopeTitle ? { scope_title: scopeTitle } : {}), ...(workItemId ? { work_item_id: workItemId } : {}), ...(serves ? { serves } : {}),
       ...(executor ? { executor: { kind: "plugin" as const, plugin_id: executor.provider.plugin_id, title: executor.provider.title, session_id: null } } : {}),
-      ...(partition ? { project_ref: partition } : {}) });
+      project_ref: partition });
   }
 
   /** The partition a new work runs in: the page's project, or for personal work the personal space (spec R15), wherever it was asked from. */
-  private async partitionOf(scope: AssistantScope, caller: AssistantCaller): Promise<LocalHostProjectReference | undefined> {
-    if (scope.kind === "project") return caller.project_ref!;
-    if (caller.project_ref?.project_id === PERSONAL_SPACE_PROJECT_ID) return caller.project_ref;
-    return this.ports.personalSpace?.();
+  private async partitionOf(scope: AssistantScope | undefined, caller: AssistantCaller): Promise<LocalHostProjectReference> {
+    if (!scope && caller.project_ref) return caller.project_ref;
+    const id = !scope || scope.kind === "personal" ? PERSONAL_SPACE_PROJECT_ID : scope.kind === "project" ? scope.project_id : undefined;
+    if (caller.project_ref && id === caller.project_ref.project_id) return caller.project_ref;
+    if (id !== PERSONAL_SPACE_PROJECT_ID) throw assistantErrors.scope("只能在当前项目或个人空间新建工作");
+    return this.ports.personalSpace();
   }
 
   /** What an interrupted round really did, from the runtime's receipts. Nothing is replayed. */
@@ -442,14 +441,13 @@ export class AssistantService {
   takeBack(childId: string, caller?: AgentActionReviewControl): Promise<AssistantWorkView> { return this.delegations.takeBack(childId, caller); }
 
   /**
-   * The roles the person may choose for a work, read once (`characters.roles.list`): this project's members in project work, their
-   * originals in personal work, with the defaults and the role a new task gets. Only the Assistant's own rounds use them.
+   * The roles the person may choose for a work, read once (`characters.roles.list`): the role catalog of the work's partition,
+   * with the defaults and the role a new task gets. Only the Assistant's own rounds use them.
    */
   async characters(workId: string | undefined, caller: AssistantCaller): Promise<CharacterRoleCatalog | null> {
     const work = workId ? this.store.get(this.actorId, workId) : undefined;
-    const project = work ? work.project_ref ?? null : caller.project_ref ?? null;
     if (!this.ports.characters || work?.executor.kind === "plugin") return null;
-    return this.ports.characters(project);
+    return this.ports.characters(work ? workReference(work) : caller.project_ref ?? await this.ports.personalSpace());
   }
 
   /** The person's choice of Character for this work from its next round on: checked now, never swapped for another. */
@@ -461,7 +459,7 @@ export class AssistantService {
 /** The effective role for a new work, kept as its stable choice; the Assistant itself keeps none. */
 async function defaultCharacter(store: AssistantStore, actorId: string, resolveRole: NonNullable<AssistantServicePorts["resolveRole"]>, work: StoredWork,
   assertCurrent?: () => void): Promise<StoredWork> {
-  const resolved = await resolveRole(work.project_ref ?? null);
+  const resolved = await resolveRole(workReference(work));
   if (!resolved) return work;
   const ref = resolved.selection.kind === "assistant" ? null : resolved.selection;
   if (!ref || !resolved.title || resolved.effective.kind !== "role") return work;
@@ -485,8 +483,8 @@ async function chooseCharacter(store: AssistantStore, actorId: string, character
   if (!ref) throw assistantErrors.invalid("角色选择无效");
   if (work.executor.kind === "plugin") throw assistantErrors.invalid("这项工作由执行方插件负责，它的角色在插件自己的会话里选择");
   if (!characters) throw assistantErrors.invalid("角色服务尚未接通");
-  const catalog = await characters(work.project_ref ?? null), found = catalog ? catalogChoice(catalog, ref) : null;
-  if (!found) throw assistantErrors.invalid(work.project_ref ? "这个项目里没有这个角色" : "没有这个角色");
+  const catalog = await characters(workReference(work)), found = catalog ? catalogChoice(catalog, ref) : null;
+  if (!found) throw assistantErrors.invalid("当前分区里没有这个角色");
   if (!found.available) {
     const originalDisabled = found.reason === "original_disabled";
     throw assistantErrors.character_unavailable(originalDisabled ? "所选角色的原件已停用，请重新选择。" : "所选角色已停用，请重新选择。",

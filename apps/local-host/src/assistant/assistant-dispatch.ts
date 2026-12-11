@@ -89,7 +89,7 @@ export class AssistantDispatch {
    */
   async carried(work: StoredWork): Promise<{ plugin_id: string; session_id: string } | null> {
     if (work.executor.kind === "plugin") return work.executor.session_id ? { plugin_id: work.executor.plugin_id, session_id: work.executor.session_id } : null;
-    if (work.scope.kind !== "project" || !this.ports.personActions) return null;
+    if (!this.ports.personActions) return null;
     const row = this.store.relations.forWork(identity(work)).filter(item => item.relation === "session").at(-1);
     const provider = row && executorProviders(await (await this.ports.personActions(work)).discover()).find(item => item.session_kind === row.object.kind);
     return row && provider ? { plugin_id: provider.plugin_id, session_id: row.object.id } : null;
@@ -126,7 +126,6 @@ export class AssistantDispatch {
 
   private async handoverToPlugin(work: StoredWork, pluginId: string, mode: string | undefined, control: AgentActionReviewControl): Promise<void> {
     if (work.executor.kind === "plugin") throw assistantErrors.invalid("这项工作已经由执行方插件承担：先交回助理，再交给别的");
-    if (work.scope.kind !== "project") throw assistantErrors.scope("执行方插件在项目里工作；个人工作不能交给它");
     const executor = await this.executorOf(work, pluginId, { control: { beforeEffect: async () => { await control.beforeEffect(); }, assert_authority_current: control.assertCurrent } });
     const brief = await this.handoverBrief(work);
     const { provider } = executor;
@@ -177,9 +176,10 @@ export class AssistantDispatch {
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control);
   }
 
-  /** The plugins that can carry a work in the project the page is on, with the ways each offers; none for personal work. */
+  /** The plugins that can carry a work in the selected partition, including the personal space on Home. */
   async executors(caller: AssistantCaller): Promise<AssistantExecutorOffer[]> {
-    return caller.project_ref && this.ports.personActions ? offerExecutors(await this.ports.personActions({ project_ref: caller.project_ref })) : [];
+    if (!this.ports.personActions) return [];
+    return offerExecutors(await this.ports.personActions({ project_ref: caller.project_ref ?? await this.ports.personalSpace() }));
   }
 
   /** A plugin-carried work's next-round mode, kept on the executor's session so both entries agree. */

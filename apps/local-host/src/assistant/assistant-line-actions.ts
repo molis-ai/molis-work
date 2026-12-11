@@ -4,7 +4,7 @@ import { bindActionHandler, defineBackgroundTasksAction, inputSchemaFor, defineT
   type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget,
   type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type WorkEvent, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest, StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
-import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview, type AssistantScope, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview, type AssistantSendInput, type AssistantWorkState, assistantUnderWay, assistantWaitsOnPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type BackgroundTasksReadResult, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { assistantErrors } from "./assistant-errors.js";
@@ -314,18 +314,14 @@ export function assertSameWorkItem(work: Pick<StoredWork, "work_item_id">, reque
 
 /**
  * Verifies a `work_item_id` against `system.mainline` as the caller before creating or routing a project work (MLN-16):
- * rejects personal scope, missing/forged ids, and ids belonging to another project.
+ * checks the mainline in the destination partition, including the personal space.
  */
 export async function verifyWorkItem(
   workItemId: string | undefined,
-  scope: AssistantScope,
   actions: (() => Promise<Pick<AgentActionClient, "invoke">>) | undefined,
 ): Promise<string | undefined> {
   const checked = workItemIdOf(workItemId);
   if (checked === undefined) return undefined;
-  if (scope.kind !== "project") {
-    throw assistantErrors.invalid("只有项目工作才能关联事项");
-  }
   const client = await actions?.();
   if (!client) throw assistantErrors.unsupported("这项工作现在读不到项目主线");
   const read = await client.invoke(

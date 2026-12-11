@@ -346,7 +346,7 @@ export function assistantRoundActions(
   };
 }
 
-/** The project's confirmed guidance as the project layer; personal work and unreadable guidance contribute nothing. */
+/** Read the confirmed guidance of the work's partition, including the personal space. */
 export async function assistantProjectPrompts(localHost: Pick<MolisWorkLocalHost, "actionClient">, work: StoredWork): Promise<AgentPromptText[]> {
   const reference = work.project_ref;
   if (!reference) return [];

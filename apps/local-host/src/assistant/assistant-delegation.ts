@@ -1,3 +1,4 @@
+import { workReference } from "./assistant-service-shared.js";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { roleKey } from "./assistant-characters.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -66,7 +67,7 @@ interface DelegationPorts {
   store: AssistantStore;
   actorId: string;
   host(): Promise<AgentHost>;
-  characters?(project: LocalHostProjectReference | null): Promise<CharacterRoleCatalog | null>;
+  characters?(project: LocalHostProjectReference): Promise<CharacterRoleCatalog | null>;
   stateOf(host: AgentHost, work: StoredWork): Promise<AssistantWorkState>;
   latestRun(host: AgentHost, work: StoredWork): Promise<AgentRunView | null>;
   /** The work's latest reply in its own words, if it gave one. */
@@ -155,7 +156,7 @@ export class AssistantDelegations {
         const host = await this.ports.host(), assertCurrent = await this.#holdParent(host, parent, signal);
         const graphs = await this.#graphs(host), taskboard_id = graphOf();
         // A professional role, when asked for: exactly one the person can choose here now — never a stand-in.
-        const role = input.character ? delegationRole(this.ports.characters ? await this.ports.characters(parent.project_ref ?? null) : null, input.character) : undefined;
+        const role = input.character ? delegationRole(this.ports.characters ? await this.ports.characters(workReference(parent)) : null, input.character) : undefined;
         const nodes = await graphs.read(taskboard_id);
         assertCurrent();
         const children = store.delegatedBy(actorId, { taskboard_id }, "any");
@@ -163,22 +164,20 @@ export class AssistantDelegations {
         // Which event it is done for is its owner's record (the `serves` relation): only an event the line shows to this work's project.
         if (input.for_event) {
           const wanted = input.for_event;
-          if (!parent.project_ref || !this.ports.lineEvents) throw assistantErrors.scope("个人工作没有事项线，子任务不能挂到事件上");
+          if (!this.ports.lineEvents) throw assistantErrors.unsupported("当前无法读取事项线，子任务无法挂到事件上");
           const events = await this.ports.lineEvents(parent);
           assertCurrent();
           if (!events.some(event => event.kind === wanted.kind && event.id === wanted.id)) throw assistantErrors.not_found("事项线上没有这个事件（或这项工作读不到它）：子任务没有开始。先读事项线，用它给出的事件对象；不属于任何事件就不要带 for_event");
         }
-        // Item-by-item requirements hang on the sub-task's own object, in its project (`modules/acceptance`); a personal work has
-        // no such record, so there they are part of the brief and the round is told so.
+        // The acceptance owner records each requirement on the sub-task in its partition.
         const listed = (input.requirements ?? []).map((item, index) => ({ id: `r${index + 1}`, statement: item.statement, ...(item.expected ? { expected: item.expected } : {}), requires_person: item.requires_person === true }));
-        const hung = listed.length > 0 && Boolean(parent.project_ref && this.ports.acceptance);
         const node_id = `p-${randomUUID().slice(0, 12)}`;
         const child = store.create({ actor_id: actorId, title: input.title, scope: parent.scope, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
-          origin: { surface: "assistant", title: `「${parent.title}」委托` }, ...(parent.project_ref ? { project_ref: parent.project_ref } : {}),
-          delegated_by: { taskboard_id, node_id, title: parent.title, acceptance: input.acceptance, ...(hung ? { requirements: listed.length } : {}) },
+          origin: { surface: "assistant", title: `「${parent.title}」委托` }, project_ref: parent.project_ref,
+          delegated_by: { taskboard_id, node_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}) },
           // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
-          ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track || !parent.project_ref ? {} : { serves: eventBehind(parent) }),
-          ...(input.track && parent.project_ref ? { line_event: true as const } : {}) });
+          ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
+          ...(input.track ? { line_event: true as const } : {}) });
         // The texts a part is handed go whole: the part's round splits a long one into parts.
         const materials: AssistantMaterial[] = (input.materials ?? []).map((material, index) => ({ material_id: `delegated-${index + 1}`, kind: "text",
           title: cutHead(material.title, 200), text: material.text, explicit: true, source: { surface: "assistant", title: parent.title } }));
@@ -189,16 +188,15 @@ export class AssistantDelegations {
           const assigned = carrier ? await this.ports.chooseCharacter(child, carrier, assertCurrent) : child;
           // What being delegated means is the delegated role's own layer; the message is only this part's brief and its bar.
           // Written as the sub-task itself, before its first round: what it is measured against stands before it starts.
-          if (hung) await hangRequirements(this.ports, child, listed, assertCurrent, signal);
+          if (listed.length) await hangRequirements(this.ports, child, listed, assertCurrent, signal);
           assertCurrent();
-          await this.ports.dispatch(assigned, [`「${parent.title}」委托的子任务`, input.brief, `验收标准：${input.acceptance}`, requirementsBrief(listed, hung)].filter(Boolean).join("\n\n"), materials, "assistant", undefined, () => { assertCurrent(); return true; });
+          await this.ports.dispatch(assigned, [`「${parent.title}」委托的子任务`, input.brief, `验收标准：${input.acceptance}`, requirementsBrief(listed)].filter(Boolean).join("\n\n"), materials, "assistant", undefined, () => { assertCurrent(); return true; });
         } catch (error) {
           // A part that never started leaves no step behind on the graph.
           await graphs.end({ taskboard_id, node_id, note: "子任务没能开始" }).catch(() => undefined);
           store.discard(actorId, child.work_id); throw error;
         }
-        const started = await view(store.get(actorId, child.work_id), await graphs.read(taskboard_id), host);
-        return listed.length && !hung ? { ...started, note: "这是个人工作，逐项要求没有单独记录，已写进交办说明；结果回来后按它们自己核对" } : started;
+        return view(store.get(actorId, child.work_id), await graphs.read(taskboard_id), host);
       },
       // Waits on the graph's own changes (a part's step ends with its round), not on a timer.
       status: async (input, signal) => {

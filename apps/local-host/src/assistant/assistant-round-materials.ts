@@ -3,7 +3,7 @@ import { format, matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roleData, PLUGIN_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { AssistantMethod, AssistantMethodSelection, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-rule-actions.js";
@@ -20,7 +20,7 @@ import { landingMaterials } from "./assistant-landing.js";
 import { formatExternalSessionObjectBackground, formatExternalSessionReferenceText, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject } from "./assistant-external-sessions.js";
 import { readPickedPiece } from "./assistant-send-materials.js";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { belongsElsewhere, whereNow, workPartition, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
+import { belongsElsewhere, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { RELATION_WORDS, describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -154,7 +154,12 @@ export class AssistantRoundMaterials {
     // Minute-level local time avoids per-second/ms cache churn across rounds within the same minute.
     const minute = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
     const local = format.date(minute.toISOString(), "datetime", { time_zone: zone });
-    const where = work.scope.kind === "personal" ? "个人空间里的工作（不属于任何项目，使用个人空间的能力与资料）"
+    const personalSituation: Record<string, string> = {
+      zh: "个人空间里的工作（使用个人空间的能力与资料。scope=project 的记忆留在个人空间，scope=personal 的本人记忆可在各分区使用）",
+      en: "work in the personal space, using its own tools and materials. Memory with scope=project stays here. Memory with scope=personal belongs to the person across partitions",
+      ja: "個人スペースの作業（このスペースの機能と資料を使う。scope=project の記憶はこのスペースに保存され、scope=personal の本人の記憶は各スペースで使える）",
+    };
+    const where = work.scope.project_id === PERSONAL_SPACE_PROJECT_ID ? personalSituation[matchLocale(locale, Object.keys(personalSituation), "zh")]!
       : `项目「${(await this.ports.projectTitle?.(work.scope.project_id).catch(() => null)) ?? work.scope.project_id}」中的工作（只使用这个项目的能力与资料）`;
     // Pictures ride only on the round they came with; history keeps the words, so say what the model saw back then.
     const pictured = [...new Set(this.store.rounds(work.work_id).flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
@@ -165,7 +170,7 @@ export class AssistantRoundMaterials {
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     const setup = this.ports.setupMaterial?.(work, offered, previousWaitWithdrawn);
     if (setup) dynamic.push(setup);
-    if (work.work_item_id && work.scope.kind === "project" && this.ports.scopeActions) {
+    if (work.work_item_id && this.ports.scopeActions) {
       const workItemBlock = await readWorkItemContextMaterial(work, this.ports.scopeActions);
       dynamic.push(...workItemBlock);
     }
@@ -199,7 +204,7 @@ export class AssistantRoundMaterials {
     if (handed) dynamic.push(handed);
     // Professional roles this work may hand a part to (choosable here now): semi-static per scope, so it sits before `situation`.
     const rolesText = !work.delegated_by && this.ports.characters && work.executor.kind !== "plugin"
-      ? (() => this.ports.characters!(work.project_ref ?? null).catch(() => null))() : Promise.resolve(null);
+      ? (() => this.ports.characters!(workReference(work)).catch(() => null))() : Promise.resolve(null);
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length).slice(-2);
     if (selected.length) dynamic.push(roundTextMaterial("page-selection", "用户在页面上选中的内容", selected.map(card =>
@@ -344,7 +349,7 @@ export class AssistantRoundMaterials {
     };
     const found = await read(object.kind, object.id);
     if (isExternalSessionObject(object)) return formatExternalSessionObjectBackground(found);
-    const context = found && belongsElsewhere(work, found) ? null : found;
+    const context = found && belongsElsewhere(workPartition(work), found) ? null : found;
     if (!context) {
       const moved = await whereNow(work, actions, object);
       return moved ? `「${moved.title}」已被移到${moved.to.kind === "personal" ? "个人空间" : "项目"}「${moved.to.title}」。这项工作的范围读不到它现在的正文；需要时请用户到那里打开，或把它放回这个项目。` : null;

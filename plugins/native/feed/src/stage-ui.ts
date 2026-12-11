@@ -58,7 +58,7 @@ function buildFeedModel(
     connector_auth: {
       github: view.data.connector_auth?.github ?? { bound: false },
       gmail: view.data.connector_auth?.gmail ?? { bound: false },
-      others: view.data.connector_auth?.others?.map(({ service_id, label_ref, bound }) => ({ service_id, title: say.text(label_ref), bound }))
+      others: view.data.connector_auth?.others?.map(({ service_id, integration_id, label_ref, bound }) => ({ service_id, integration_id, title: say.text(label_ref), bound }))
         .sort((a, b) => a.title.localeCompare(b.title)),
     },
     out_rules: (view.data.snapshot.out_rules ?? []).map((rule) => ({

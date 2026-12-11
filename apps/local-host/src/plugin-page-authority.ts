@@ -11,6 +11,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionReference, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { stageOpeningView, type PluginImageGenerationDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { homeConnectionSlot } from "./plugin-connections-service.js";
 import { pluginActivationOpen, pluginRouteMatcher, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
@@ -529,11 +530,13 @@ export function pluginPageRequest(request: IncomingMessage) {
       for (const permission of declaration.permissions) authority.page.activation.assertCurrent(permission);
       authority.check();
     },
-    connectionSlot(slotId: string) {
+    async connectionSlot(slotId: string, home: string | undefined) {
       authority.check();
-      const slot = authority.page.activation.manifest.connections?.slots?.find(item => item.slot_id === slotId && item.binding === "per_record");
-      if (!slot) throw refused();
       // Granted, not only declared (§13.5 C2): an installation the person has not given `connections:use` has no account to choose.
+      authority.page.activation.assertCurrent(PLUGIN_CONNECTIONS_PERMISSION);
+      const slot = await homeConnectionSlot(home, authority.page.activation.manifest.connections, slotId);
+      if (slot?.binding !== "per_record") throw refused();
+      authority.check();
       authority.page.activation.assertCurrent(PLUGIN_CONNECTIONS_PERMISSION);
       return { install_id: authority.page.activation.install_id, plugin_id: authority.page.activation.manifest.plugin_uuid, slot };
     },

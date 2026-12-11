@@ -7,4 +7,4 @@ export interface ConnectorAuthStatus {
   others?: readonly ConnectorAccountService[];
 }
 
-export interface ConnectorAccountService extends Pick<ConnectorSourceCatalogEntry, "service_id" | "plugin_id" | "label_ref"> { readonly bound?: boolean }
+export interface ConnectorAccountService extends Pick<ConnectorSourceCatalogEntry, "service_id" | "integration_id" | "plugin_id" | "label_ref"> { readonly bound?: boolean }

@@ -232,12 +232,12 @@ test("RAC-488 the registry names no service: the old host file is gone and the k
   assert.doesNotMatch(source("apps/local-host/src/artifact-document-import.ts"), /CONNECTOR_IDS/u, "document import reads the registry");
 });
 
-test("RAC-488 Feed keys a source by its sync kind and connector kind; the key is the only thing the registry is asked with", () => {
-  assert.equal(integrationKeyOf({ sync_kind: "github", kind: "github" }), "github");
-  assert.equal(integrationKeyOf({ sync_kind: "gmail", kind: "gmail" }), "gmail");
-  assert.equal(integrationKeyOf({ sync_kind: "connector", kind: "ext-feed" }), "ext-feed");
-  assert.equal(integrationKeyOf({ sync_kind: "public_source", kind: "rss" }), null);
-  assert.equal(integrationKeyOf({ sync_kind: "manual", kind: "manual" }), null);
+test("RAC-488 Feed uses the registered integration of an account source", () => {
+  assert.equal(integrationKeyOf({ sync_kind: "github", kind: "github", definition_id: null }), "github");
+  assert.equal(integrationKeyOf({ sync_kind: "gmail", kind: "gmail", definition_id: null }), "gmail");
+  assert.equal(integrationKeyOf({ sync_kind: "connector", kind: "ext-service", definition_id: "ext-feed" }), "ext-feed");
+  assert.equal(integrationKeyOf({ sync_kind: "public_source", kind: "rss", definition_id: "public-feed" }), null);
+  assert.equal(integrationKeyOf({ sync_kind: "manual", kind: "manual", definition_id: null }), null);
 });
 
 test("RAC-488 a plugin nothing names is registered and bound the way the built-in ones are", async () => {
@@ -249,7 +249,7 @@ test("RAC-488 a plugin nothing names is registered and bound the way the built-i
   assert.equal(registry.integration("ext-feed")?.plugin_id, "5bd088ad-f21d-48ee-bd7a-92e1889e083d");
   assert.ok(registry.hasSource("ext-feed"));
   assert.ok(connectorDirectory(registry).some(entry => entry.connector_id === "ext-feed" && entry.source_available === true));
-  const key = integrationKeyOf({ sync_kind: "connector", kind: "ext-feed" })!;
+  const key = integrationKeyOf({ sync_kind: "connector", kind: "ext-feed", definition_id: "ext-feed" })!;
   const bound = await registry.bind(key, "source", binding("source-ext"));
   assert.equal((await bound.connector_driver.health(connectorControl())).ok, true);
   assert.equal((await bound.connector_driver.poll({ cursor: null }, connectorControl())).ok, true);

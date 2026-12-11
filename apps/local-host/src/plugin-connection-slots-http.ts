@@ -73,7 +73,7 @@ export async function pageConnectionSlot(context: WebRequestContext, reference: 
       text_key: "workbench.plugin-slots.error.invalid-slot-request",
     });
   }
-  const { install_id, plugin_id, slot } = page.connectionSlot(body.slot_id);
+  const { install_id, plugin_id, slot } = await page.connectionSlot(body.slot_id, context.serverOptions.homeDirectory);
   await page.beforeEffect();
   const client = await pageOwnerClient(context, project, page);
   const record = { install_id, plugin_id, slot_id: slot.slot_id, record_key: body.record_key };
@@ -111,7 +111,7 @@ export async function pluginSlotRows(host: MolisWorkLocalHost, reference: LocalH
   const actions = bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS), rows: PluginSlotRow[] = [];
   for (const { record, manifest } of await installationsHere(host, reference)) {
     for (const slot of manifest.connections?.slots ?? []) {
-      if ((slot.binding ?? "installation") !== "installation") continue;
+      if (slot.binding === "per_record") continue;
       const { connection } = await actions.invoke(connectorPluginSlotActions.read, { install_id: record.install_id, plugin_id: record.plugin_id, slot_id: slot.slot_id });
       rows.push({ install_id: record.install_id, plugin_id: record.plugin_id, plugin_name: manifest.name, slot_id: slot.slot_id, service_id: slot.service_id,
         reason: slot.reason, connection_id: connection?.connection_id ?? null, tenant: Boolean(declaredRequestService(slot.service_id, home)?.tenant) });

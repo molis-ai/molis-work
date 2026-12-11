@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { connectorPluginSlotActions, createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, pluginInstallActions, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { FEED_PLUGIN_ID, feedManifest, feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -18,6 +19,10 @@ import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath, resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { payloadOf } from "./fixtures/code-package.js";
+import { person } from "./fixtures/home-sandbox.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // FI-4 step 4c-4 (S-97 provisional, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §12): `services.sourcePull.connector` lets a
 // plugin pull an account source through the Home's integration registry. The account is the one the person bound to the plugin's `per_record`
@@ -60,12 +65,12 @@ const total = (calls: Calls) => calls.open + calls.pull + calls.adapt + calls.ac
 interface Shape { declared?: string[]; held?: string[]; concurrent?: boolean; kind?: "query" | "command"; project_id?: string | null }
 
 /** The plugin's client over `port`, and a way to run code as its own action with the given declarations. */
-function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_id?: string; install_id?: string } = {}) {
+function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_id?: string; install_id?: string } = {}, connections = manifest.connections) {
   const install_id = instance.install_id ?? INSTALL;
   const state = { active: true, granted: true, allowed: true, abort: new AbortController(), beforeEffect: async (): Promise<void> => {
     if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销");
   } };
-  const client = createPluginConnectorSourceClient({ ...manifest, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
+  const client = createPluginConnectorSourceClient({ ...manifest, connections, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
     requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); },
@@ -240,6 +245,73 @@ async function hostRig(t: TestContext, options: { home?: string; sync?: (binding
   return { home, port, target, run, retained, connect, bind, switchAccount, request, bindings, syncs, registry: await registry };
 }
 const needsAuth = (receipt: ConnectorPullReceipt) => !receipt.result.ok && receipt.result.failure === "needs_auth";
+
+test("S-97 S-71 E2 Feed binds and pulls an installed catalog source only for the person's record and while its provider is installed", async t => {
+  const h = await openTestHome(t), project = await h.createProject("Catalog accounts", ["feed", "inbox"]);
+  const client = typedActionClient(h.host.actionClient(project.reference));
+  const installer = person(project.project_id), owner = { ...await h.host.localPersonContext(project.reference), locale: "ja" as const };
+  const service = "field-notes", integration_id = "new-observations", secondSource = "field-reports", nonSource = "archived-documents";
+  const base = integrationPackage(undefined, { serviceId: service, integrationId: integration_id, connectionsUse: true }).payload.manifest;
+  const provider = { ...base, connection_services: [...base.connection_services!, { ...base.connection_services![0]!, service_id: nonSource }],
+    integrations: [...base.integrations!, { kind: "source" as const, service_id: service, integration_id: secondSource },
+      { kind: "document_import" as const, service_id: nonSource, integration_id: nonSource, document_source: nonSource, connection_methods: ["token" as const] }] };
+  // The installed driver asks its scoped account client which account the person selected. Only the resulting event goes to Feed.
+  const entry = `export default { start() { return { kind: "integration", bind({ source_id }) {
+    return { connector_driver: { driver_id: "observations", async health() { return { ok: true, status: "connected" }; },
+      async poll(_request, control) {
+        const account = await control.account.describe(), at = new Date().toISOString();
+        return { ok: true, mode: "live", cursor_after: source_id, events: [{ raw_event_id: source_id, provider_dedupe_id: source_id,
+          occurred_at: at, observed_at: at, payload: { externalId: source_id, title: account.display_name, summary: source_id } }] };
+      } },
+      signal_adapter: { adapter: { plugin_id: ${JSON.stringify(base.plugin_uuid)} }, toSignalDraft(event) {
+        return { kind: "update", occurred_at: event.occurred_at, observed_at: event.observed_at, payload: event.payload, provenance: {} };
+      } } };
+  } }; } };`;
+  const offers = async () => (await client.invoke(owner, feedQueryActions.connections, {})).others ?? [];
+  assert.ok(!(await offers()).some(row => row.service_id === service));
+  const { preview_id } = await client.invoke(installer, pluginInstallActions.preview, { bundle: { payload: payloadOf(provider, { "index.mjs": entry }) } });
+  await client.invoke(installer, pluginInstallActions.confirm, { preview_id, consent: true });
+  const accountName = "観測用アカウント";
+  const { connection } = await h.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections",
+    { service_id: service, display_name: accountName, token: SECRET_VALUE });
+  assert.ok((await offers()).some(row => row.service_id === service && row.integration_id === integration_id && row.bound));
+  const name = "観測  メモ";
+  const { source } = await client.invoke(owner, feedSourceActions.add_account, { service, integration_id, name });
+  const second = await client.invoke(owner, feedSourceActions.add_account, { service, integration_id: secondSource, name });
+  assert.equal(source.name, name);
+  assert.notEqual(second.source.source_id, source.source_id);
+  const record = { plugin_id: FEED_PLUGIN_ID, install_id: FEED_PLUGIN_ID, slot_id: service, service_id: service, record_key: source.source_id, connection_id: connection.connection_id };
+  const api = `/projects/${project.project_id}/api/host`;
+  const { page_id } = await h.web.post<{ page_id: string }>(api + "/plugin-pages", { plugin_id: FEED_PLUGIN_ID });
+  const picked = await fetch(h.origin + api + "/plugin-page-slot", { method: "POST", headers: { origin: h.origin, "content-type": "application/json",
+    "x-molis-context-page": page_id, "x-molis-work-control-token": h.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() },
+    body: JSON.stringify({ mode: "bind", slot_id: service, record_key: source.source_id, connection_id: connection.connection_id }) });
+  assert.equal(picked.status, 200, await picked.clone().text());
+  assert.equal((await picked.json()).connection.connection_id, connection.connection_id);
+  const pulled = await client.invoke(owner, feedSourceActions.sync, { source_id: source.source_id, idempotency_key: "external-source" });
+  assert.equal(pulled.run.outcome, "completed");
+  assert.ok((await client.invoke(owner, feedQueryActions.snapshot, {})).items.some(item => item.source_id === source.source_id && item.title === accountName));
+
+  const port = createConnectorSourcePort({ home: h.home, registry: () => homeIntegrationRegistry(h.home) });
+  const other = rig(port, { project_id: project.project_id, plugin_id: FEED_PLUGIN_ID, install_id: "another-installation" }, feedManifest.connections);
+  const request = { slot_id: service, integration_id, record_key: source.source_id, cursor: null };
+  const pull = (input: typeof request) => other.inAction(() => other.client.pull(input), { project_id: project.project_id });
+  assert.ok(needsAuth(await pull(request)), "the identical project, slot and record do not share another installation's account");
+  assert.ok(!(await offers()).some(row => row.service_id === nonSource));
+  await assert.rejects(client.invoke(owner, connectorPluginSlotActions.bindRecord, { ...record, service_id: nonSource, slot_id: nonSource }), code("connector.plugin_slots.slot_undeclared"));
+  await assert.rejects(pull({ ...request, slot_id: nonSource, integration_id: nonSource }), code("connector.source_pull.integration_unavailable"));
+  await assert.rejects(pull({ ...request, integration_id: nonSource }), code("connector.source_pull.integration_unavailable"));
+
+  const { plugins } = await client.invoke(installer, pluginInstallActions.installed, {});
+  const target = plugins.find(row => row.plugin_id === provider.plugin_uuid)?.uninstall_target;
+  assert.ok(target);
+  await h.web.post(`/projects/${project.project_id}/api/plugin-trust/installed/uninstall`, { plugin_id: provider.plugin_uuid, keep_data: true, target });
+  assert.ok(!(await offers()).some(row => row.service_id === service));
+  await assert.rejects(client.invoke(owner, connectorPluginSlotActions.bindRecord, record), code("connector.plugin_slots.slot_undeclared"));
+  // Even the installation that still has the person's binding cannot use the withdrawn service.
+  const feed = rig(port, { project_id: project.project_id, plugin_id: FEED_PLUGIN_ID, install_id: FEED_PLUGIN_ID }, feedManifest.connections);
+  await assert.rejects(feed.inAction(() => feed.client.pull(request), { project_id: project.project_id }), code("connector.source_pull.integration_unavailable"));
+});
 
 test("S-97 RAC-1022: a record's pull uses the account the person bound to it, resolved by the platform, and the receipt names none of it", { timeout: 60_000 }, async t => {
   const f = await hostRig(t), account = f.connect();

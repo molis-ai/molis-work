@@ -264,7 +264,7 @@ export function feedSources(page: FeedPage) {
     const service = event.target instanceof HTMLSelectElement && event.target.matches("[data-feed-account-service]") ? event.target : null; if (!service) return;
     const card = service.closest("[data-feed-setup-kind]"), option = service.selectedOptions[0], name = card && q<HTMLInputElement>("[data-feed-account-name]", card), link = card && q<HTMLAnchorElement>("[data-feed-account-settings]", card);
     if (name && !name.dataset.edited) name.value = option?.dataset.feedAccountTitle || service.value;
-    if (link) { const url = new URL(link.href, location.href); url.searchParams.set("connector", service.value); link.href = url.pathname + url.search; }
+    if (link && option?.dataset.serviceId) { const url = new URL(link.href, location.href); url.searchParams.set("connector", option.dataset.serviceId); link.href = url.pathname + url.search; }
   });
   page.listen("submit", event => {
     const form = event.target instanceof HTMLFormElement ? event.target : null; if (!form?.matches("[data-feed-add-account],[data-feed-add-form]")) return;
@@ -273,9 +273,10 @@ export function feedSources(page: FeedPage) {
     void run(button, async () => {
       if (!form.reportValidity()) return;
       const check = page.guard();
-      const account = form.matches("[data-feed-add-account]") ? form.dataset.feedAddAccount || field(form, "[data-feed-account-service]") : "", kind = button.dataset.feedSourceRegister || "";
+      const option = form.querySelector<HTMLSelectElement>("[data-feed-account-service]")?.selectedOptions[0];
+      const account = form.dataset.feedAddAccount || option?.dataset.serviceId, kind = button.dataset.feedSourceRegister || "";
       const sourceValue = kind === "rss" ? field(form, "[data-feed-rss-definition]") : field(form, '[data-feed-source-value="' + CSS.escape(kind) + '"]');
-      const body = account ? { service: account, name: field(form, "[data-feed-account-name]") } : { kind, name: field(form, "[data-feed-add-name]").trim(), ...(kind === "rss" ? { definition_id: sourceValue } : kind === "research_library" ? { repository: sourceValue, research_source: field(form, "[data-feed-research-source]") } : kind === "web_query" ? { query: sourceValue } : kind === "youtube_channel" ? { channel_id: sourceValue } : { feed_url: sourceValue }) };
+      const body = account ? { service: account, ...(option ? { integration_id: option.value } : {}), name: field(form, "[data-feed-account-name]") } : { kind, name: field(form, "[data-feed-add-name]").trim(), ...(kind === "rss" ? { definition_id: sourceValue } : kind === "research_library" ? { repository: sourceValue, research_source: field(form, "[data-feed-research-source]") } : kind === "web_query" ? { query: sourceValue } : kind === "youtube_channel" ? { channel_id: sourceValue } : { feed_url: sourceValue }) };
       let id = form.dataset.createdSourceId;
       if (!id) { const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body); id = result.source.source_id; form.dataset.createdSourceId = id; if (account) added(id); else show("setup", kind); }
       const minutes = Number(field(form, "[data-feed-create-frequency]"));

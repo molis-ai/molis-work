@@ -39,7 +39,7 @@ export const feedSourceActions = {
       definition_id: text, query: text, channel_id: text, feed_url: text }, required: ["kind"] },
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   add_account: define<AddFeedAccountSourceInput, FeedSourceRegistered>("add_account", "添加账号来源", "为一个服务添加账号来源（service 是集成目录中可按账号拉取的服务 id）；同一服务同名时返回原来源。账号由本人在来源设置里选，选好之前不能拉取", "local_write",
-    closed({ service: { type: "string", minLength: 1 }, name: { type: "string", minLength: 1 } }, ["service", "name"]),
+    closed({ service: { type: "string", minLength: 1 }, integration_id: { type: "string", minLength: 1 }, name: { type: "string", minLength: 1 } }, ["service", "name"]),
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   // The account is not a field of the source: it is the person's binding on the platform.
   update: define<{ source_id: string; name?: string; description?: string; scope?: string; feed_url?: string }, { source: FeedSourceRecord }>("update", "修改来源", "修改来源名称、说明、范围或订阅地址", "local_write",
@@ -120,9 +120,11 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       return ports.sources(caller).register(registration);
     }),
     bindWaiting(a.add_account, async (input, caller) => {
-      const available = await ports.accountSources?.catalog();
-      if (!available?.some(entry => entry.integration_id === input.service && entry.service_id === input.service)) throw feedErrors.source_invalid_configuration("该服务暂时没有可用的账号来源");
-      return ports.sources(caller).addAccount(input);
+      const sources = (await ports.accountSources?.catalog())?.filter(entry => entry.service_id === input.service);
+      const entry = input.integration_id === undefined && sources?.length === 1 ? sources[0]
+        : sources?.find(entry => entry.integration_id === (input.integration_id ?? input.service));
+      if (!entry) throw feedErrors.source_invalid_configuration("请选择该服务在目录中登记的账号来源");
+      return ports.sources(caller).addAccount({ ...input, integration_id: entry.integration_id });
     }),
     bind(a.update, (input, caller) => {
       const { source_id, ...patch } = input;

@@ -9,7 +9,7 @@ import { listenerErrors } from "./store/listener.js";
 import type { ConnectorAuthStatus } from "./connector-auth-status.js";
 import type { FeedApplication } from "./application.js";
 import { FeedConnectorSync } from "./connector-sync.js";
-import { integrationKeyOf } from "./integration-key.js";
+import { connectorSlotOf, integrationKeyOf } from "./integration-key.js";
 import type { FeedSourceRecord } from "./projection.js";
 import { ListenerHost, readListenerCheckpoint, type FeedRawEventAdapter, type FeedSql } from "./store/index.js";
 
@@ -22,9 +22,6 @@ export interface RuntimeConnectorServices {
   readonly connector: PluginConnectorSourceClient;
   readonly connections: PluginConnectionsClient;
 }
-
-/** The slot a source's account is bound to: one per service, named for it. The integration is the service's too. */
-export const connectorSlotOf = (source: Pick<FeedSourceRecord, "sync_kind" | "kind">): string | null => integrationKeyOf(source);
 
 export interface RuntimeConnectorSyncPorts {
   readonly feed: FeedApplication;
@@ -41,14 +38,14 @@ export interface RuntimeConnectorSyncPorts {
 const unavailable = (): never => { throw pluginErrors.integration_unavailable("Runtime 里的 Feed 不直接使用连接器"); };
 
 /** A connector host that pulls through the platform: `invoke` is the only part a listener uses. */
-function platformConnector(services: RuntimeConnectorServices, source: FeedSourceRecord, slot: string, signal: AbortSignal | undefined): ConnectorHostApi {
+function platformConnector(services: RuntimeConnectorServices, source: FeedSourceRecord, slot: string, integration_id: string, signal: AbortSignal | undefined): ConnectorHostApi {
   // Gmail's range is the source's own setting; the account, its tokens and everything else about it are the platform's.
   const settings = source.sync_kind === "gmail" && typeof source.config.scope === "string" ? { scope: source.config.scope } : undefined;
   return {
     registerDriver: unavailable, connect: unavailable, test: unavailable, revoke: unavailable,
     async invoke(input) {
       const sync_mode = typeof input.intent?.sync_mode === "string" ? input.intent.sync_mode : undefined;
-      const receipt = await services.connector.pull({ slot_id: slot, integration_id: slot, record_key: source.source_id, cursor: input.cursor,
+      const receipt = await services.connector.pull({ slot_id: slot, integration_id, record_key: source.source_id, cursor: input.cursor,
         ...(sync_mode ? { intent: { sync_mode } } : {}), ...(settings ? { settings } : {}) }, signal ? { signal } : undefined);
       return { ...receipt, connection_id: input.connection_id };
     },
@@ -75,15 +72,15 @@ export function createRuntimeConnectorSync(ports: RuntimeConnectorSyncPorts): Fe
       };
     },
     async createListener(source, afterAccepted, checked) {
-      const slot = connectorSlotOf(source);
-      if (slot === null) throw pluginErrors.integration_unavailable(`来源 ${source.source_id} 没有可用的账号集成`);
-      const { adapter } = await services.connector.open(slot, slot);
+      const slot = connectorSlotOf(source), integration_id = integrationKeyOf(source);
+      if (slot === null || integration_id === null) throw pluginErrors.integration_unavailable(`来源 ${source.source_id} 没有可用的账号集成`);
+      const { adapter } = await services.connector.open(slot, integration_id);
       const described = await services.connections.describe(slot, source.source_id);
       if (described.display_name) labels.set(source.source_id, described.display_name);
       const raw: FeedRawEventAdapter = { adapter, toSignalDraft: (event, context) =>
-        services.connector.adapt({ slot_id: slot, integration_id: slot, record_key: context.source_id, event }) };
+        services.connector.adapt({ slot_id: slot, integration_id, record_key: context.source_id, event }) };
       return {
-        run: (operationId, mode, execution) => new ListenerHost(ports.sql, platformConnector(services, source, slot, execution?.signal), ports.signals, {
+        run: (operationId, mode, execution) => new ListenerHost(ports.sql, platformConnector(services, source, slot, integration_id, execution?.signal), ports.signals, {
           commit: checked ?? ports.commit,
           afterSignalAccepted: (event, receipt) => afterAccepted(providerItemOf(event.payload), receipt.signal, event.occurred_at),
         }).run({ ...execution, project_id: projectId, source_id: source.source_id, connection_id: `source:${source.source_id}`, operation_id: operationId,
@@ -220,10 +217,10 @@ export function authorizeRuntimeSource(connections: PluginConnectionsClient | un
 export async function runtimeConnectorStatus(connector: PluginConnectorSourceClient): Promise<ConnectorAuthStatus> {
   const [catalog, answer] = await Promise.all([connector.catalog(), connector.accounts()]);
   // R8 product preset (BL-917): GitHub notifications and Gmail scopes have dedicated setup forms.
-  const others = catalog.filter(entry => entry.integration_id === entry.service_id && entry.service_id !== "github" && entry.service_id !== "gmail")
-    .map(({ service_id, plugin_id, label_ref }) => {
+  const others = catalog.filter(entry => entry.integration_id !== entry.service_id || (entry.service_id !== "github" && entry.service_id !== "gmail"))
+    .map(({ service_id, integration_id, plugin_id, label_ref }) => {
       const status = Object.hasOwn(answer, service_id) ? answer[service_id] : undefined;
-      return { service_id, plugin_id, label_ref, ...(status ? { bound: status.bound } : {}) };
+      return { service_id, integration_id, plugin_id, label_ref, ...(status ? { bound: status.bound } : {}) };
     });
   return { github: { bound: answer.github?.bound === true }, gmail: { bound: answer.gmail?.bound === true }, others };
 }

@@ -397,3 +397,11 @@ export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_
     request.on("error", reject);
   });
 }
+
+// A successful POST can commit local bookkeeping without changing any portable content.
+// This hint is set by the route owner, never by an incoming header or request body.
+const unchangedSyncResponses = new WeakSet<ServerResponse>();
+export function markSyncUnchanged(response: ServerResponse): void { unchangedSyncResponses.add(response); }
+export function shouldNotifySync(response: ServerResponse): boolean {
+  return response.statusCode >= 200 && response.statusCode < 300 && !unchangedSyncResponses.has(response);
+}

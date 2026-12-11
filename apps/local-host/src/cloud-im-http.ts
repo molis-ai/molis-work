@@ -196,19 +196,32 @@ export async function cloudImHttp(
       }
       throw cloudImFailure(403);
     }
-    const link = client.cache((c) => c.link(id)),
-      body = get ? null : await readLocalWebBody(req);
+    let link = client.cache((c) => c.link(id));
+    if (get && op === "/state" && client.teamId && !link) {
+      await client.bind(id, project.title, client.teamId, id);
+      link = client.cache(c => c.link(id));
+    }
+    if (client.teamId && link && (link.tenant !== client.teamId || link.remote !== id)) throw cloudImFailure(403);
+    const body = get ? null : await readLocalWebBody(req);
     let result: unknown;
-    if (get && op === "/state")
+    if (get && op === "/state") {
+      if (client.teamId && link && !link.revoked) {
+        try { await client.pull(link); }
+        catch (error) {
+          link=client.cache(c=>c.link(id));
+          if(!link?.revoked)throw error;
+        }
+      }
       result = {
         available: true,
+        teamProject: Boolean(client.teamId),
         linked: !!link && !link.revoked,
         revoked: !!link?.revoked,
         ...(link?.revoked
-          ? { drafts: client.cache((c) => c.drafts(link.room)), room: link.room, member: client.member.id }
+          ? { drafts: client.cache((c) => c.drafts(link!.room)), room: link.room, member: client.member.id }
           : {}),
       };
-    else if (get && op === "/teams") result = await client.teams();
+    } else if (get && op === "/teams") result = await client.teams();
     else if (get && op === "/shares") result = await client.shares(text(url.searchParams.get("tenantId")));
     else if (body && (op === "/publish" || op === "/join"))
       result = await client.bind(
@@ -221,7 +234,10 @@ export async function cloudImHttp(
     else if (body && op === "/revoke") {
       await client.revoke(link);
       result = {};
-    } else result = await roomAction(client, link, op, url, body);
+    } else {
+      if (client.teamId && get) await client.pull(link);
+      result = await roomAction(client, link, op, url, body);
+    }
     if (!res.headersSent) sendLocalWebJson(res, 200, result);
     return true;
   } catch (err) {

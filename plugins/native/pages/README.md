@@ -91,3 +91,7 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 评论回归：`node scripts/run-tests.mjs tests/pages-comments.test.ts tests/assistant-thread-reply.test.ts`。第二项经过真实 Host/Prologue（本机流式模型夹具）。
 
 评论浏览器控制器位于现有 Pages 编辑器资源包。目录工厂用 getter 提供当前编辑器状态；侧栏文档在挂载前加载同一份已声明的客户端依赖，首次独立打开侧栏也可用。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论、块备注与引用的原文按输入原样整段保存，输入框、动作 schema（`src/comment-actions.ts`）和库（`src/comments-store.ts`）都不设字数上限、不截断；只去掉首尾空白。交给助理的评论上下文受宿主 100,000 单位上限约束：正文与较早的讨论各取至多 30,000 单位并标明只取了部分，引用原文不截断，放不下时明确拒绝。
+
+### Team editing
+
+Pages opts into SDK realtime rooms for shared editing. The editor tracks text operations and presence separately, reconnects using its last observed sequence and retains unsent text for recovery. Room access follows the signed-in member’s current tenant and seat.

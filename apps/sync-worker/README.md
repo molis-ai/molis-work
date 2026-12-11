@@ -16,7 +16,7 @@ Registered local business adapters currently cover Goals (project graph, work re
 
 1. At repository root run `pnpm install --frozen-lockfile` and `pnpm build`.
 2. Install Rust's `wasm32-unknown-unknown` target and `worker-build` 0.8.6 (`cargo install worker-build --version 0.8.6 --locked`).
-3. The Rust application is not a Node workspace package. In `examples/personal-sync-tools` run `npm ci`; this directory owns only the locked Wrangler/Miniflare toolchain. `worker-build` writes the runtime bundle to `apps/sync-worker/dist`, not a second workspace package.
+3. The Rust application is not a Node workspace package. In `examples/personal-sync-tools` run `npm ci`; this directory owns only the locked Wrangler/Miniflare toolchain. The existing build entry emits `apps/sync-worker/dist/index.js` for Wrangler, with the compiled Rust handler and JavaScript realtime and AI routes.
 4. In `wrangler.jsonc` set `APPLICATION_ID` to the Auth application's ID, not its login client ID. Keep `AUTH_ORIGIN` pointing to your local Auth instance.
 5. From `examples/personal-sync-tools` run `npm run build`, `npm run db:migrate`, then `npm run dev`. This starts the isolated local Worker/D1 at `http://127.0.0.1:8788`.
 6. Set `MOLIS_WORK_SYNC_LOCAL=1` in the local work launcher environment and restart molis-work. Log in, enter the personal space, then open **Settings → Sync**, select the desired collections (including Goals) and save. **Retained versions → Cloud history** finds account-scoped retained keys and their paginated versions, even on a device without a local conflict journal. **Local history** remains an explicit separate view.
@@ -27,7 +27,11 @@ With no explicit endpoint or local flag the client stays disconnected. A new dev
 
 `wrangler.test.jsonc` targets `molis-work-test` at `https://work.test.molis.ai` with its own D1 and private R2. The application ID matches the existing registration in `https://auth.test.molis.ai`. Team sync additionally uses the environment's `AuthInternal` and `BillingInternal` service bindings, `BILLING_ORIGIN` and the managed `AUTH_INTERNAL_SECRET` shared with Auth's internal endpoint. Personal sync uses Auth access-token validation.
 
-Verify the test D1 has the current v1 baseline (`0001_sync.sql`) before deployment. From `examples/personal-sync-tools`, use the locked tooling with `npx wrangler deploy --cwd ../../apps/sync-worker --config wrangler.test.jsonc`. The deployment does not apply migrations. Cron starts disabled. Use the test account in a test Work Home to run a sync round after deployment.
+Use a fresh test D1 with the current baseline files (`0001_sync.sql` through `0004_team_approvals.sql`) before switching to the merged team Worker. From `examples/personal-sync-tools`, use the locked tooling with `npx wrangler deploy --cwd ../../apps/sync-worker --config wrangler.test.jsonc`. The deployment does not apply the D1 baseline. Cron starts disabled. Use the test accounts in separate Work Homes to validate replication after deployment.
+
+The Worker exposes an authenticated WebSocket for team realtime rooms and payload-free change hints. Realtime and the AI invocation state each use their own SQLite Durable Object class. The realtime authority checks the live Auth role policy and Billing seat at join, before writes and before delivery. The public Worker only exposes the product routes.
+
+The team BYOK path uses the Worker to check access, then calls the selected local provider from Work. The managed path also needs a private `ManagedInference` binding and the managed `BILLING_INTERNAL_SECRET` shared with Billing's hold endpoint. A missing inference binding makes managed requests unavailable before a hold is created.
 
 For signed polling, deploy Auth first with an environment-specific Ed25519 private JWK in `SYNC_READ_SIGNING_JWK`. Auth publishes its public key at `/.well-known/molis-sync-jwks.json`. Set `SYNC_READ_AUTH=signed` in the sync service for that environment after Auth is ready. Signed reads use proofs valid for at most 30 seconds and never outlive the issuing access token. History, attachment access and all mutations continue validating live session state. Set `SYNC_READ_AUTH=live` to use live session validation for polling as well.
 
@@ -50,7 +54,7 @@ Production configuration enables invocation logs at 100% sampling and Issues, wi
 
 ## D1 baseline and accounting
 
-Before releasing a Worker with team discussions, apply `server/migrations/0002_im.sql` to that environment’s `DB` binding. From `apps/sync-worker`, use `wrangler d1 migrations list DB --remote --config <environment-config>` to check the pending files, then `wrangler d1 migrations apply DB --remote --config <environment-config>`. Use the same config for the Worker release and verify the migration is recorded in `d1_migrations`. For a branch with automatic Workers Builds, complete this step before the Git push or merge that triggers the release.
+The fresh baseline uses `0001_sync.sql` for replication, `0002_im.sql` for discussions, `0003_team_memory.sql` for publications and `0004_team_approvals.sql` for votes. Initialize and verify these files on the designated fresh D1 before changing the Worker's binding. The team-memory baseline creates its unique revision index directly.
 
 The current fresh D1 baseline is **v1**, recorded by `sync_schema.version` in `../../server/migrations/0001_sync.sql` (including the `sync_heads_revision(space, namespace, revision)` covering index for `/v1/round`). It includes immutable losing-branch archives, retained-version pins, exact restore-source receipts and 30-day retention of replaced owner graphs. Requests require the exact baseline and never create or alter tables. The local `sync/sync.db` is also **v1** for parts, receipts, permanent quarantine, protected per-namespace downloads, persistent retry deadlines and stream cursors. During pre-development (2026-11-26 decision 68), incompatible dev databases are refused and recreated cleanly rather than migrated.
 

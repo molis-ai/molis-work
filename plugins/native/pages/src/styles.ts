@@ -12,6 +12,9 @@ const TONE_RULES = PAGES_TONES.map((tone) => `
 `).join("");
 
 export const PAGES_STYLES = `
+  .pages-peer-selection { background: var(--hue-cyan-soft); }
+  .pages-peer-caret { position: relative; display: inline-block; width: 0; height: 1em; border-inline-start: 2px solid var(--hue-cyan); vertical-align: baseline; pointer-events: none; }
+  .pages-peer-caret::before { content: attr(aria-label); position: absolute; inset-block-end: 100%; inset-inline-start: -2px; white-space: nowrap; background: var(--hue-cyan-soft); color: var(--ink); font-size: 11px; padding-inline: .3em; }
   .pages-stage-chrome { gap: 8px; }
   [data-pages="workbench"] { --plugin-tint: var(--ink-soft); }
   [data-pages="workbench"] .pages-slash,

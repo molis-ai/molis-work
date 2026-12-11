@@ -1,4 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
 import { actionErrorFromResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import { platformChanged } from "./platform-changes.js";
@@ -12,6 +13,15 @@ import {
   type CloudImCache,
 } from "./cloud-im-cache.js";
 
+const clients = new Map<string, Set<CloudImClient>>();
+
+/** Revoke only this tenant's bindings and fence any of its in-flight room requests. */
+export function revokeCachedTeamIm(home: string, tenant: string): void {
+  for (const client of clients.get(home) ?? []) client.fenceTenant(tenant);
+  withImCache(home, cache => cache.purgeTenant(tenant));
+  platformChanged(home, "cloud-im");
+}
+
 export function cloudImFailure(status: number) {
   return actionErrorFromResponse(status, { error: "Discussion request failed", details: { upstreamStatus: status } });
 }
@@ -24,13 +34,19 @@ type Page = { messages: CloudMessage[]; threads: CloudThread[]; afterSequence: n
 export class CloudImClient {
   private inflight = new Map<string, Promise<void>>();
   private closed = false;
+  private tenantEpochs = new Map<string, number>();
   private readonly origin: string;
   constructor(
     private home: string,
     origin: string,
     private lease: PersonalAccountLease,
+    readonly teamId?: string,
+    private readOnly = () => false,
   ) {
     this.origin = origin; // Resolved exclusively by the Host cloudServiceEndpoint configuration.
+    const members = clients.get(home) ?? new Set<CloudImClient>();
+    members.add(this);
+    clients.set(home, members);
     lease.signal.addEventListener("abort", () => this.close(), { once: true });
   }
   get member() {
@@ -43,18 +59,26 @@ export class CloudImClient {
   }
   private assertLink(link: Binding) {
     const current = this.cache((c) => c.link(link.project));
-    if (!current || current.revoked || current.room !== link.room) throw cloudImFailure(403);
+    if (!current || current.revoked || current.room !== link.room || current.tenant !== link.tenant
+      || this.teamId && (link.tenant !== this.teamId || link.remote !== link.project)) throw cloudImFailure(403);
   }
+  fenceTenant(tenant: string) { this.tenantEpochs.set(tenant, (this.tenantEpochs.get(tenant) ?? 0) + 1); }
   private async request<T>(
     path: string,
     body?: unknown,
     link?: Binding,
     etag?: string,
     auth = false,
+    tenant = link?.tenant ?? this.teamId,
   ): Promise<T | null> {
-    this.lease.assertCurrent();
+    const epoch = tenant ? this.tenantEpochs.get(tenant) : undefined;
+    const check = () => {
+      this.lease.assertCurrent();
+      if (this.closed || tenant && epoch !== this.tenantEpochs.get(tenant)) throw cloudImFailure(403);
+    };
+    check();
     const token = await this.lease.accessToken();
-    this.lease.assertCurrent();
+    check();
     if (link) this.assertLink(link);
     const res = await fetch((auth ? this.lease.authOrigin : this.origin) + path, {
       redirect: "manual",
@@ -62,24 +86,30 @@ export class CloudImClient {
       method: body === undefined ? "GET" : "POST",
       headers: {
         Authorization: "Bearer " + token,
+        ...(!auth && this.teamId ? { [TEAM_ID_HEADER]: this.teamId } : {}),
         ...(etag ? { "If-None-Match": etag } : {}),
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!res.ok && res.status !== 304) {
-      if (link && (res.status === 403 || res.status === 401)) {
+      const failure = res.status===403 ? await res.json().catch(()=>null) as { error?: string } | null : null;
+      check();
+      if (tenant && (failure?.error==='TEAM_MEMBERSHIP_REVOKED'||failure?.error==='TEAM_SEAT_REVOKED')) {
+        revokeCachedTeamIm(this.home,tenant);
+      } else if (link && (res.status === 403 || res.status === 401) && (!this.teamId || body === undefined)) {
         this.cache((c) => c.revoke(link.room));
         this.notifyChanged();
       }
       throw cloudImFailure(res.status);
     }
     const value: T | null = res.status === 304 || res.status === 204 ? null : ((await res.json()) as T);
-    this.lease.assertCurrent();
+    check();
     if (link) this.assertLink(link);
     return value;
   }
   async teams() {
+    if (this.teamId) throw cloudImFailure(403);
     const teams: { tenantId: string; name: string }[] = [];
     let cursor = "";
     do {
@@ -98,20 +128,26 @@ export class CloudImClient {
     return teams;
   }
   async shares(tenant: string) {
+    if (this.teamId && tenant !== this.teamId) throw cloudImFailure(403);
     return this.request<{ projects: { projectId: string; title: string; ownerId: string }[] }>(
       "/v1/im/shares?tenantId=" + encodeURIComponent(tenant),
+      undefined, undefined, undefined, false, tenant,
     );
   }
   async bind(project: string, title: string, tenant: string, remote?: string) {
+    if (this.teamId && (tenant !== this.teamId || remote !== project)) throw cloudImFailure(403);
+    const epoch = this.tenantEpochs.get(tenant);
     const shared =
       remote ??
       (await this.request<{ projectId: string }>("/v1/im/shares", {
         tenantId: tenant,
         localProjectId: project,
         title,
-      }))!.projectId;
-    const room = (await this.request<CloudRoom>("/v1/im/rooms/ensure", { tenantId: tenant, projectId: shared }))!;
-    const snapshot = (await this.request<Snapshot>("/v1/im/rooms/" + room.id + "/bootstrap"))!;
+      }, undefined, undefined, false, tenant))!.projectId;
+    const room = (await this.request<CloudRoom>("/v1/im/rooms/ensure", { tenantId: tenant, projectId: shared }, undefined, undefined, false, tenant))!;
+    const snapshot = (await this.request<Snapshot>("/v1/im/rooms/" + room.id + "/bootstrap", undefined, undefined, undefined, false, tenant))!;
+    if (epoch !== this.tenantEpochs.get(tenant) || room.tenantId !== tenant || room.projectId !== shared || snapshot.room.id !== room.id)
+      throw cloudImFailure(403);
     this.cache((c) => {
       c.bind(project, room);
       c.save(room.id, snapshot.messages, snapshot.threads, snapshot.room.lastSequence);
@@ -121,6 +157,7 @@ export class CloudImClient {
     return room;
   }
   async revoke(link: Binding) {
+    if (this.teamId) throw cloudImFailure(403);
     await this.request("/v1/im/shares/revoke", { tenantId: link.tenant, projectId: link.remote });
     this.cache((c) => c.revoke(link.room));
     this.notifyChanged();
@@ -150,6 +187,7 @@ export class CloudImClient {
     return { messages: result!.messages, next: result!.nextBeforeSequence };
   }
   async read(link: Binding, msg: CloudMessage) {
+    if (this.readOnly()) return;
     const result = await this.request<{ target: string; sequence: number }>(
       "/v1/im/rooms/" + link.room + "/read",
       { target: msg.threadId ? "thread:" + msg.threadId : "main", sequence: msg.sequence },
@@ -158,6 +196,7 @@ export class CloudImClient {
     this.cache((c) => c.read(link.room, result!.target, result!.sequence));
   }
   async submit(link: Binding, operation: string, client: string, body: Record<string, unknown>, ownBody: string) {
+    if (this.readOnly()) throw cloudImFailure(409);
     this.assertLink(link);
     this.cache((c) => c.enqueue(link.room, client, operation, { ...body, clientId: client }, ownBody));
     const previous = this.inflight.get(link.room);
@@ -167,15 +206,17 @@ export class CloudImClient {
     if (!sent) throw cloudImFailure(503);
     return sent;
   }
-  refresh(link: Binding): Promise<void> {
+  refresh(link: Binding, incomingOnly = false): Promise<void> {
     const old = this.inflight.get(link.room);
     if (old) return old;
-    const work = this.sync(link).finally(() => this.inflight.delete(link.room));
+    const work = this.sync(link, incomingOnly).finally(() => this.inflight.delete(link.room));
     this.inflight.set(link.room, work);
     return work;
   }
-  private async sync(link: Binding) {
-    for (const row of this.cache((c) => c.pending(link.room))) {
+  pull(link: Binding): Promise<void> { return this.refresh(link, true); }
+  private async sync(link: Binding, incomingOnly: boolean) {
+    for (const row of incomingOnly || this.readOnly() ? [] : this.cache((c) => c.pending(link.room))) {
+      if (this.readOnly()) break;
       try {
         const result = await this.request<{ message: CloudMessage }>(
           "/v1/im/rooms/" + link.room + "/" + row.operation,
@@ -192,6 +233,7 @@ export class CloudImClient {
         throw err;
       }
     }
+    this.assertLink(link);
     let after = this.cache((c) => c.link(link.project))!.cursor;
     while (!this.closed) {
       const page = await this.request<Page>(
@@ -212,5 +254,8 @@ export class CloudImClient {
   }
   close() {
     this.closed = true;
+    const members = clients.get(this.home);
+    members?.delete(this);
+    if (!members?.size) clients.delete(this.home);
   }
 }

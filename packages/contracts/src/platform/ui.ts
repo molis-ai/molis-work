@@ -708,6 +708,7 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readRefusal(status: number, code: unknown): string;
   confirmBox(dialog: Dialog, ok: Element, run?: () => Promise<unknown>): Promise<boolean>;
   interaction(card: Element, options: { onSubmit?: () => void }): UiPageInteraction;
+  readonly realtime?: import("./realtime.js").RealtimeBridge;
   readonly drafts: UiPageDrafts;
   /** Settings for what a step needs, and the way back to this page with the step named (specs/draft-and-return §2.4). */
   readonly returns: UiPageReturns;

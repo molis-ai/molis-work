@@ -3,6 +3,7 @@ import { LocalPersonalSync } from './personal-sync-settings-status.js';
 import { databaseStamp } from './sync-status-revision.js';
 import { homeSqlitePath } from '@molis-ai/molis-work-storage';
 import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
+import { createTeamSync } from './team-sync.js';
 import { personalRuntimeSyncAuthority } from './personal-runtime-sync-authority.js';
 import type {ProjectDeletionService} from './project-deletion-service.js';
 import {assertProjectSyncChildren} from './project-sync-children.js';
@@ -11,7 +12,7 @@ import { builtinPluginByProjectKey, shippedPartByManifestId } from './plugin-reg
 import { readHomePluginInstallations } from './home-plugin-store.js';
 import { personSettingsInstallations } from './partition-platform-services.js';
 import { hostSurfaceByProjectKey } from './host-surfaces.js';
-import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
+import type { StorageSpace, TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform/storage';
 import type { PersonalAccountLease } from './personal-auth.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
@@ -23,10 +24,16 @@ import {createAcceptanceSyncRegistration,createProjectApprovalSyncRegistration,c
 import { personalConfigRegistrations } from './personal-config-sync.js';
 
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
-export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void)=>Promise<readonly LocalSyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
+export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void)=>Promise<readonly LocalSyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader,
+  team?: { readOnly():void; revoke(reason:TeamRevocationCode):void|Promise<void> }) {
   const endpoint = cloudServiceEndpoint();
   if(!endpoint)return null;
   const check=()=>{lease.assertCurrent();assertActive();};
+  if(space.kind==='team'){
+    if(!space.teamId||!team)throw new Error('SYNC_TEAM_AUTHORITY_MISSING');
+    return createTeamSync({home,space,teamId:space.teamId,endpoint,lease,withCatalog,check,lifecycleService,readCatalog,...team});
+  }
+  if(space.kind!=='personal')return null;
   let children:readonly SyncRegistration[]=[],discovered:readonly LocalSyncRegistration[]=[];
   const hasPluginReference=(projectId:string,reference:{owner:string;collectionId?:string;assetId:string;version?:number})=>{
     check();

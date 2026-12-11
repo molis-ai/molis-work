@@ -106,6 +106,14 @@ export class CloudImCache {
     this.db.prepare("UPDATE cloud_im_outbox SET held=1,payload='{}' WHERE room=?").run(room);
     this.db.prepare("UPDATE cloud_im_links SET title='',cursor=0,revoked=1 WHERE room=?").run(room);
   }
+  purgeTenant(tenant: string): void {
+    const rooms = this.db.prepare("SELECT DISTINCT room FROM cloud_im_links WHERE tenant=?").all(tenant);
+    for (const row of rooms) {
+      const room = String(row.room);
+      this.revoke(room);
+      this.db.prepare("DELETE FROM cloud_im_outbox WHERE room=?").run(room);
+    }
+  }
   messages(room: string, thread: string, before: number) {
     return this.db
       .prepare("SELECT data FROM cloud_im_messages WHERE room=? AND thread=? AND seq<? ORDER BY seq DESC LIMIT 51")

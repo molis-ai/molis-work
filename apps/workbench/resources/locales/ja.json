@@ -9308,6 +9308,60 @@
     "workbench.model-settings-http.operation-unsupported": "モデル設定ではこの操作はできません。",
     "workbench.settings-models.test-result": "{model}：{message}",
     "workbench.settings-web-service.preview-title": "{operation} · サービスプレビュー",
-    "workbench.settings-web-service.confirm-operation": "{operation}を確定"
+    "workbench.settings-web-service.confirm-operation": "{operation}を確定",
+    "workbench.team-memory.title": "チームメモリ",
+    "workbench.team-memory.reviewed": "{name} が確認済み",
+    "workbench.team-memory.retract": "取り消す",
+    "workbench.team-memory.review": "確認済みにする",
+    "workbench.team-memory.unpublish": "非公開にする",
+    "workbench.team-memory.publish": "公開",
+    "workbench.team-memory.confirm": "「{name}」に公開しますか？",
+    "workbench.spaces.switch": "スペースを切り替え",
+    "workbench.spaces.space": "ワークスペース",
+    "workbench.spaces.team": "チームスペース",
+    "workbench.spaces.unavailable": "一部のチーム情報を取得できません。",
+    "workbench.spaces.unknown": "取得できません",
+    "workbench.spaces.role": "役割",
+    "workbench.spaces.owner": "オーナー",
+    "workbench.spaces.admin": "管理者",
+    "workbench.spaces.member": "メンバー",
+    "workbench.spaces.plan": "プラン",
+    "workbench.spaces.active": "有効",
+    "workbench.spaces.expired": "期限切れ",
+    "workbench.spaces.storage": "ストレージ",
+    "workbench.spaces.bytes": "{limit} バイト中 {used} バイト使用",
+    "workbench.spaces.credits": "クレジット残高",
+    "workbench.agent-team-ai.source-title": "チーム AI",
+    "workbench.agent-team-ai-prompt.team-ai-reply.title": "チーム AI の回答",
+    "workbench.agent-team-ai-prompt.team-ai-reply.purpose": "依頼したメンバーが選んだ個人用モデルでチームスペースのリクエストに回答します",
+    "workbench.team-ai.title": "チーム AI",
+    "workbench.team-ai.track": "推論方法",
+    "workbench.team-ai.managed": "チームクレジット",
+    "workbench.team-ai.byok": "この端末の自分のキー",
+    "workbench.team-ai.prompt": "質問を入力",
+    "workbench.team-ai.invoke": "送信",
+    "workbench.team-ai.running": "生成中…",
+    "workbench.spaces.read-only": "同期は読み取り専用です。",
+    "workbench.spaces.auth-console": "メンバー・招待・役割 ↗",
+    "workbench.spaces.billing-console": "シート・更新・クレジット履歴 ↗",
+    "workbench.settings-sync.batch-confirm": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "「{collection}」の競合を {count} 件処理します。変更された版はスキップし、関連コンテンツを待つ項目はそのまま残します。"
+      }
+    },
+    "workbench.settings-sync.copy-owner": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{title} · {count}件 · {bytes}バイト（うち添付ファイル{attachments}バイト）"
+      }
+    },
+    "workbench.settings-sync.purge-held": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count}件のプロジェクトのクリーンアップが保留中です。未同期の変更、タスク、ターミナルを確認してから再試行してください。"
+      }
+    },
+    "common.error.team-policy-denied": "現在のチーム権限では、この操作を行えません。"
   }
 }

@@ -91,6 +91,8 @@ export interface WorkbenchShellPageView {
   enabled_plugins?: readonly string[];
   /** The Catalog observation used to draw the project's plugin picker. */
   project_plugin_revision?: string;
+  can_manage_project_plugins?: boolean;
+  team_composer_drafts?: true;
   /**
    * Directory panels rendered by Plugins the Host is actually running, keyed by
    * project plugin id.
@@ -250,7 +252,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
     <main class="immersive-workspace${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
       ${renderImmersiveHeader(primitives, sideTabs, {
         enabled: enabledPlugins,
-        rail: renderPluginRail(primitives, enabledPlugins, directory),
+        rail: renderPluginRail(primitives, enabledPlugins, directory, view.can_manage_project_plugins),
         corner: renderProjectCorner(view.project ?? null, projectOptions, "__PROJECT_INDEX__"),
         projectChrome: renderWorkspaceChrome(primitives, projectTitlebarChrome.replace("<!-- project-menu-extra -->", renderPersonalMenuItems(primitives, !!appearance))),
         hostSurfaces: true,
@@ -346,6 +348,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
         "data-project-id": view.project?.project_id || "",
         "data-project-title": view.project?.display_name || null,
         "data-project-plugin-revision": view.project_plugin_revision ?? null,
+        "data-team-composer-drafts": view.team_composer_drafts ?? null,
         "data-desktop-shell": "true",
         "data-desktop-surface": selection.initialDesktopSurface,
         "data-page-owner": selection.page?.owner ?? null,

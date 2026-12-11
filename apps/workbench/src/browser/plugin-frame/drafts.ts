@@ -13,7 +13,35 @@ const nextTask = () => new Promise<void>(resolve => {
 type Pending = { key: string; write: boolean; cas: boolean; value?: string | null;
   resolve(value: { value: string | null; swapped?: boolean }): void; reject(error: Error): void };
 
-export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts {
+export function childDrafts(port: MessagePort, scope: FrameScope, team = false): UiPageDrafts {
+  // An opaque plugin payload cannot identify what a person typed. A raw draft that
+  // exactly matches a locally edited field can carry that field's pre-edit value.
+  const originals = new WeakMap<HTMLInputElement | HTMLTextAreaElement, string>();
+  type Edit = {name: string; value: string; base: string};
+  const edited = new Map<string,Edit>();
+  let typed: Edit | undefined;
+  if (team) {
+    const beforeInput = (event: Event) => {
+      const field = event.target;
+      if (!event.isTrusted || !(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement
+          && ["text","email","url","tel","number"].includes(field.type)) || field.readOnly || field.disabled) return;
+      if (!originals.has(field)) originals.set(field,field.value);
+      typed = undefined;
+    };
+    const onInput = (event: Event) => {
+      const field = event.target;
+      if (!event.isTrusted || !(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+      const base = originals.get(field);
+      typed = base === undefined ? undefined : {name: field.name, value:field.value, base};
+      if (typed?.name) edited.set(typed.name,typed);
+    };
+    document.addEventListener("beforeinput",beforeInput,true);
+    document.addEventListener("input",onInput,true);
+    scope.own(() => {
+      document.removeEventListener("beforeinput",beforeInput,true);
+      document.removeEventListener("input",onInput,true);
+    });
+  }
   watchTypedInputs();
   let sequence = 0, issued = 0;
   const pending = new Map<number, Pending>();
@@ -46,7 +74,20 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
     }
     const id = ++sequence; if (!internal) issued++;
     pending.set(id, { key, write: value !== undefined, cas: expected !== undefined, value, resolve, reject });
-    port.postMessage({ type: "draft", id, key, ...(value === undefined ? {} : { value }), ...(expected === undefined ? {} : { expected }) } satisfies FrameUp);
+    const typedBase = typeof value === "string" && typed?.value === value ? typed.base : undefined;
+    const typedFields: {name:string; base:string}[] = [];
+    if (edited.size && typeof value === "string" && key.startsWith('form-draft:')) {
+      try {
+        const form = JSON.parse(value);
+        for (const [name, current] of Object.entries(form?.fields ?? {})) {
+          const change = edited.get(name);
+          if (change && current === change.value && typeof form.original?.[name] === 'string') {
+            typedFields.push({name, base: change.base});
+          }
+        }
+      } catch { /* A plugin can use an opaque draft format of its own. */ }
+    }
+    port.postMessage({ type: "draft", id, key, ...(typedFields.length ? {typedFields} : {}), ...(typedBase === undefined ? {} : {typedBase}), ...(value === undefined ? {} : { value }), ...(expected === undefined ? {} : { expected }) } satisfies FrameUp);
   });
   /** Whether a key this view wrote now holds something else, read back before the view answers; a read that fails counts as changed. */
   const overwritten = async (): Promise<boolean> => {
@@ -110,17 +151,29 @@ export function childDrafts(port: MessagePort, scope: FrameScope): UiPageDrafts 
     if (event.data.error) entry?.reject(new Error(event.data.error)); else entry?.resolve({ value: event.data.value ?? null, swapped: event.data.swapped });
     if (!pending.size) { for (const resolve of emptied) resolve(); emptied.clear(); }
   });
-  return { read: async key => (await call(key)).value, write: async (key, value) => { await call(key, value); },
+  return { ...(team ? {teamRecovery: true as const} : {}), read: async key => (await call(key)).value, write: async (key, value) => { await call(key, value); },
     compareAndSwap: async (key, expected, value) => (await call(key, value, expected)).swapped === true };
 }
 
 /** Cache identity comes from the server's page authorization, never from a child-supplied name or URL. */
-export function pageDrafts(port: MessagePort, scope: FrameScope, storagePrefix: string) {
+export function pageDrafts(port: MessagePort, scope: FrameScope, storagePrefix: string,
+  teamRequest?: (body: {key: string; expected?: string|null; value?: string|null; typedBase?: string; typedFields?: {name:string; base:string}[]}) => Promise<{value?: string|null; swapped?: boolean}>) {
   const store = pageDraftStore(storagePrefix + "drafts", () => scope.assertCurrent());
   return async (message: Extract<FrameUp, { type: "draft" }>): Promise<void> => {
     try {
       scope.assertCurrent();
       if (typeof message.key !== "string" || message.expected !== undefined && message.value === undefined) throw new Error("Draft refused");
+      if (teamRequest) {
+        const {id,key,value,expected,typedBase,typedFields} = message;
+        const result = await navigator.locks.request(storagePrefix + 'draft:' + key, () => {
+          scope.assertCurrent();
+          return teamRequest({key, ...(value === undefined ? {} : {value}), ...(expected === undefined ? {} : {expected}),
+            ...(typedBase === undefined ? {} : {typedBase}), ...(typedFields ? {typedFields} : {})});
+        });
+        scope.assertCurrent();
+        port.postMessage({type:'draft-result',id,value: value ?? result.value ?? null,swapped: result.swapped} satisfies FrameDown);
+        return;
+      }
       const swapped = message.expected === undefined ? undefined : await store.compareAndSwap(message.key, message.expected, message.value!);
       const value = message.value === undefined ? await store.read(message.key) : message.value;
       if (message.value !== undefined && message.expected === undefined) await store.write(message.key, message.value);

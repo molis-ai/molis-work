@@ -4,6 +4,8 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 
 import { projectDatabasePath } from "./project-paths.js";
 import { text, type ProjectsSqliteDatabase, type Row } from "./sqlite.js";
+import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
+import { recordPartitionEnablement } from './partition-enablement.js';
 
 export interface StoredPluginMembershipFacts {
   plugins: ProjectPluginId[];
@@ -12,7 +14,8 @@ export interface StoredPluginMembershipFacts {
 
 /** The rows that are the project itself: `projects`, the plugins it enabled, and its events. */
 export class ProjectRecordsRepository {
-  constructor(private readonly db: ProjectsSqliteDatabase, private readonly projectsDirectory: string, readonly spaceId?: string) {}
+  constructor(private readonly db: ProjectsSqliteDatabase, private readonly projectsDirectory: string, readonly spaceId?: string,
+    private readonly spaceKind?: StorageSpace['kind']) {}
 
   /** The person's projects: every live partition but the personal space (specs/unified-partition-plugins C2). */
   listProjects(): ProjectRecord[] {
@@ -61,15 +64,8 @@ export class ProjectRecordsRepository {
     const activeChanged = Number(this.db.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
       .run(projectId, pluginId, at, actorId).changes) > 0;
     // Only a real join is a choice to record: a member already here (on, or 「停用」) keeps its state, so what goes up always matches it.
-    if (activeChanged) this.recordEnablement(projectId, pluginId, true, at);
+    if (activeChanged) recordPartitionEnablement(this.db, projectId, pluginId, true, at);
     return activeChanged;
-  }
-
-  /** The person's own enablement choice (V4); only a change is written, so an unchanged choice marks nothing for sync. */
-  private recordEnablement(partitionId: string, pluginId: ProjectPluginId, enabled: boolean, at: string): boolean {
-    return Number(this.db.prepare(`INSERT INTO partition_enablement (partition_id, plugin_id, enabled, changed_at) VALUES (?, ?, ?, ?)
-      ON CONFLICT (partition_id, plugin_id) DO UPDATE SET enabled = excluded.enabled, changed_at = excluded.changed_at WHERE enabled <> excluded.enabled`)
-      .run(partitionId, pluginId, enabled ? 1 : 0, at).changes) > 0;
   }
 
   /** The members the person switched off here (「停用」), still members of the partition; `ORDER BY plugin_id`. */
@@ -85,14 +81,14 @@ export class ProjectRecordsRepository {
         .run(change.at, change.by, partitionId, pluginId).changes
       : this.db.prepare("UPDATE partition_plugins SET disabled_at = NULL, disabled_by = NULL WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NOT NULL")
         .run(partitionId, pluginId).changes;
-    if (Number(changes) > 0) this.recordEnablement(partitionId, pluginId, !change.disabled, change.at);
+    if (Number(changes) > 0 && this.spaceKind!=='team') recordPartitionEnablement(this.db, partitionId, pluginId, !change.disabled, change.at);
     return Number(changes) > 0;
   }
 
   removeProjectPlugin(projectId: string, pluginId: ProjectPluginId, at: string): boolean {
     const activeChanged = Number(this.db.prepare("DELETE FROM partition_plugins WHERE partition_id = ? AND plugin_id = ?")
       .run(projectId, pluginId).changes) > 0;
-    if (activeChanged) this.recordEnablement(projectId, pluginId, false, at);
+    if (activeChanged) recordPartitionEnablement(this.db, projectId, pluginId, false, at);
     return activeChanged;
   }
 

@@ -26,11 +26,13 @@ import type { ProjectsSqliteDatabase } from "./sqlite.js";
 import { normalizeProjectWorkspace, ProjectWorkspaceService, type StoredDirectoryAccess } from "./workspace.js";
 import { PROJECT_OUTPUT_PATH_PREFIX, prepareProjectOutputDirectory, projectOutputId } from "./project-output.js";
 import { ProjectDeletionSteps } from "./deletion-steps.js";
+import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
 
 export interface ProjectsModuleOptions {
   db: ProjectsSqliteDatabase;
   /** Immutable store ownership, supplied by the Host rather than project input. */
   spaceId?: string;
+  spaceKind?: StorageSpace['kind'];
   /** Where the Host keeps the project databases. The catalog stores no path: a project's is `<projects_directory>/<project_id>/molis-work.db` (W5-17). */
   projects_directory: string;
   /**
@@ -63,12 +65,12 @@ export class ProjectsModule implements ProjectsApplicationApi {
   readonly recycle: ProjectRecycle;
 
   readonly query: ProjectsQueryApi;
-  readonly commands: ProjectsCommandApi;
+  readonly commands: Omit<ProjectsCommandApi, "renameProject"> & { renameProject: ProjectService["rename"] };
 
   readonly lifecycle: {
     transaction<T>(operation: () => T): T;
     prepareRecord(input: ProjectRecordDraftInput): ReturnType<ProjectService["prepareRecord"]>;
-    register(record: ReturnType<ProjectService["prepareRecord"]>, eventType: string, actorId: string): void;
+    register: ProjectService["register"];
     rollbackRegistration(projectId: string): void;
     touch(
       projectId: string,
@@ -108,7 +110,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
   constructor(options: ProjectsModuleOptions) {
     const now = options.now ?? (() => new Date().toISOString());
     const id = options.id ?? ((prefix: string) => `${prefix}-${randomUUID()}`);
-    const repository = new ProjectsRepository(options.db, options.projects_directory, options.outputs_directory, options.spaceId);
+    const repository = new ProjectsRepository(options.db, options.projects_directory, options.outputs_directory, options.spaceId, options.spaceKind);
     this.records = new ProjectService(repository, options.projects_directory, now, id, options.plugins);
     const membership = new ProjectPluginMembershipService(repository, this.records);
     this.recycle = new ProjectRecycle(options.db, now, options.projects_directory);
@@ -148,14 +150,14 @@ export class ProjectsModule implements ProjectsApplicationApi {
       setProjectPlugin: (projectId, actorId, input) => membership.set(projectId, actorId, input),
       setPartitionPlugins: (partitionId, actorId, input) => membership.setMany(partitionId, actorId, input),
       setPartitionPluginDisabled: (partitionId, pluginId, actorId, disabled) => this.records.setPluginDisabled(partitionId, pluginId, actorId, disabled),
-      renameProject: (projectId, displayName, actorId, expectedDisplayName) => this.records.rename(projectId, displayName, actorId, expectedDisplayName),
+      renameProject: (projectId, displayName, actorId, expectedDisplayName, author) => this.records.rename(projectId, displayName, actorId, expectedDisplayName, author),
       addWorkspaceProject: (input) => this.workspaces.add(input),
       changeDirectories: (input) => this.workspaces.change(input),
     };
     this.lifecycle = {
       transaction: <T>(operation: () => T) => repository.transaction(operation),
       prepareRecord: (input) => this.records.prepareRecord(input),
-      register: (record, eventType, actorId) => this.records.register(record, eventType, actorId),
+      register: (record, eventType, actorId, author) => this.records.register(record, eventType, actorId, author),
       rollbackRegistration: (projectId) => this.records.rollbackRegistration(projectId),
       touch: (projectId, eventType, actorId, payload) =>
         this.records.touch(projectId, eventType, actorId, payload),
@@ -217,12 +219,13 @@ export type {PortableProject,ProjectReplicationOptions} from './portable-project
 export { ProjectRecycle } from "./recycle.js";
 export type { ProjectRecycleInput, ProjectRecycleObservation } from "./recycle.js";
 export { matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY, partitionDatabasePath, partitionOfDatabasePath, partitionRoot, partitionRootsOnDisk, projectDatabasePath, projectDirectoryPath, recordedStagedProjectDirectoryPath, stagedProjectDirectoryPath } from "./project-paths.js";
+export { createTeamProjectTitleDraftSchema, pendingTeamProjectTitleRevisions } from "./project-title-drafts.js";
 export { PROJECT_ROOT_SCHEMA_SQL, SINGLE_PROJECT_ROOT_SQL, writeProjectRoot, listProjectRoots, type ProjectRootDatabase, type ProjectRootRow } from "./project-root.js";
 export {
   createProjectGuidance, projectGuidanceContentHash, projectGuidancePromptPrefix, PROJECT_GUIDANCE_EVENT_PREFIX, PROJECT_GUIDANCE_OBJECT_TYPE,
   PROJECT_GUIDANCE_RECEIPTS, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_GUIDANCE_TABLES, type ProjectGuidanceJournal, type ProjectGuidancePorts, type ProjectGuidance,
 } from "./project-guidance.js";
-export { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "./project-guidance-replica.js";
+export { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica, pendingTeamGuidanceRevisions } from "./project-guidance-replica.js";
 export {
   defaultInitialProjectPluginIds,
   type DefaultProjectPluginCatalogEntry,

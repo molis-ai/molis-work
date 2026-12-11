@@ -1,6 +1,8 @@
 {
   "name": "molis-work-sync-local",
   "main": "dist/index.js",
+  "durable_objects": {"bindings":[{"name":"REALTIME_ROOMS","class_name":"RealtimeRoom"},{"name":"TEAM_AI_INVOCATIONS","class_name":"TeamAIInvocation"}]},
+  "migrations": [{"tag":"realtime-v1","new_sqlite_classes":["RealtimeRoom"]},{"tag":"team-ai-v1","new_sqlite_classes":["TeamAIInvocation"]}],
   "compatibility_date": "2026-09-19",
   "workers_dev": false,
   "preview_urls": false,

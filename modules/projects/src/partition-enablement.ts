@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PartitionEnablementEntry } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import type { ProjectsSqliteDatabase } from './sqlite.js';
@@ -49,6 +50,38 @@ export function assertPartitionEnablementReady(db:ProjectsSqliteDatabase,partiti
   if (!db.prepare('SELECT 1 FROM projects WHERE project_id=?').get(partitionId)) {
     throw errors.sync_enablement_waiting('catalog.sync_enablement_waiting', { sync_waiting: true });
   }
+}
+
+export function recordPartitionEnablement(db:ProjectsSqliteDatabase,partitionId:string,pluginId:string,enabled:boolean,at:string):void {
+  db.prepare(`INSERT INTO partition_enablement (partition_id, plugin_id, enabled, changed_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (partition_id, plugin_id) DO UPDATE SET enabled = excluded.enabled, changed_at = excluded.changed_at WHERE enabled <> excluded.enabled`)
+    .run(partitionId,pluginId,enabled?1:0,at);
+}
+
+/** Team catalog wire projection of the existing V4 choices. Local pause flags stay in partition_plugins. */
+export function teamPartitionMembers(db:ProjectsSqliteDatabase,partitionId:string):string[] {
+  return (db.prepare('SELECT plugin_id FROM partition_enablement WHERE partition_id=? AND enabled=1 ORDER BY plugin_id').all(partitionId) as {plugin_id:string}[])
+    .map(row=>row.plugin_id);
+}
+
+/** Called inside the catalog receive transaction with a previously validated and authorized team DTO. */
+export function applyTeamPartitionMembers(db:ProjectsSqliteDatabase,partitionId:string,plugins:readonly string[],at:string,authorize:()=>void):void {
+  authorize();
+  const desired=new Set(plugins);
+  const previous=(db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=?').all(partitionId) as {plugin_id:string}[]).map(row=>row.plugin_id);
+  const known=new Set([...previous,...teamPartitionMembers(db,partitionId)]);
+  const remove=db.prepare('DELETE FROM partition_plugins WHERE partition_id=? AND plugin_id=?');
+  const add=db.prepare('INSERT INTO partition_plugins (partition_id,plugin_id,enabled_at,enabled_by) VALUES (?,?,?,?) ON CONFLICT DO NOTHING');
+  const event=db.prepare('INSERT INTO project_events (event_id,project_id,type,actor_id,payload_json,created_at) VALUES (?,?,?,?,?,?)');
+  for(const pluginId of new Set([...known,...desired])){
+    const enabled=desired.has(pluginId);
+    recordPartitionEnablement(db,partitionId,pluginId,enabled,at);
+    const changed=enabled?add.run(partitionId,pluginId,at,'team-sync').changes:remove.run(partitionId,pluginId).changes;
+    if(Number(changed)>0){
+      event.run('project-event-'+randomUUID(),partitionId,enabled?'project.plugin_added':'project.plugin_removed','team-sync',JSON.stringify({plugin_id:pluginId}),at);
+    }
+  }
+  authorize();
 }
 
 /** Live here: neither a staged copy not yet published nor recycled. Only then does the catalog send it, so only then its records go up. */

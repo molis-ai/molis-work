@@ -1,4 +1,5 @@
 /** Browser-only account and space controls. No credentials are stored in this page. */
+import { openTeamSpaceSwitcher } from './team-space-switcher.js';
 import { createSyncConsent } from './sync-consent.js';
 import { accountFrameCohort } from './account-frame-cohort.js';
 import { accountTransition } from './account-transition.js';
@@ -9,7 +10,7 @@ import { pageSessionScope } from '../account-cache-key.js';
 import type { AccountIdentity } from '../account-identity.js';
 import type { UiRequestPorts } from '@molis-ai/molis-work-ui-host';
 interface AccountStatus {
-  identity: AccountIdentity | null; space?: string; configured: boolean; viewScope?: string;
+  identity: AccountIdentity | null; space?: string; teamSpace?: boolean; configured: boolean; viewScope?: string;
   browserSessionTicket?: string; loginCompleted?: boolean; offline?: boolean; expired?: boolean;
   pageBinding?: string; accountGeneration?: number; accountChanged?: boolean; ready?: boolean; switching?: boolean; error?: string; loginPending?: boolean;
   preparation?: AccountPreparation | null;
@@ -135,6 +136,24 @@ const init = () => {
     const action = button.dataset.personalAction ?? "";
     if (action === 'cancel') { try { await cancelAttempt(); } catch(error) { reportRequestFailure(error); } return; }
     if (busy) return;
+    if (action === 'spaces') {
+      menuController.close();
+      await openTeamSpaceSwitcher(async teamId => {
+        setBusy(true);
+        try {
+          const preparation=await cohort.begin('switch');
+          if(!preparation)return;
+          const params=new URLSearchParams({kind:teamId?'team':'personal',page:cohort.pageId,preparation,...(teamId?{teamId}:{})});
+          await molisWorkRequest('/api/personal/space?' + params,{method:'POST',body:{}});
+          await transition.invalidate();
+          location.replace(destination);
+        } catch(error) {
+          await cohort.cancel().catch(()=>undefined);
+          menuController.announce(errorMessage(error,uiText.text('workbench.personal-account.could-not-switch-space')));
+        } finally {setBusy(false);}
+      });
+      return;
+    }
     if (!['login', 'switch', 'logout', 'retry'].includes(action)) return;
     setBusy(true); feedback(''); feedback('', true);
     try {
@@ -183,7 +202,8 @@ const init = () => {
     checking = true;
     try {
       const statusQuery = new URLSearchParams();
-      if (cohort.pageId) statusQuery.set('page',cohort.pageId);
+      cohort.registerStatus(statusQuery);
+      if (new URLSearchParams(location.search).get('desktop') === '1' || document.body.dataset.nativeDesktop === 'true') statusQuery.set('desktop','1');
       if (attempt) { statusQuery.set('pending','1'); statusQuery.set('attempt',attempt); }
       const preparationRevision = cohort.revision, statusAttempt = attempt;
       lastCheck = Date.now();
@@ -230,10 +250,11 @@ const init = () => {
       if (state.identity) {await cohort.connect(state.pageBinding);if (preparationRevision === cohort.revision) cohort.observe(state.preparation);}
       if (document.body.hasAttribute('data-account-entry') && state.identity && state.ready) { location.replace(destination); return; }
       const pageToken = document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content;
-      const changed = (state.identity && state.viewScope && pageToken && state.viewScope !== pageSessionScope(pageToken)) || (loaded && space !== (state.space || 'local'));
+      const currentSpace = state.teamSpace ? 'team' : state.space || 'local';
+      const changed = (state.identity && state.viewScope && pageToken && state.viewScope !== pageSessionScope(pageToken)) || (loaded && space !== currentSpace);
       if (loaded && Boolean(state.expired) !== expired) menuController.announce(state.expired ? uiText.text('workbench.account-menu.login-expired-toast') : '');
       expired = Boolean(state.expired);
-      identity = state.identity; space = state.space || 'local'; configured = state.configured; loaded = true; paint();
+      identity = state.identity; space = currentSpace; configured = state.configured; loaded = true; paint();
       if(!changed)void syncConsent.update(space);
       if (changed) {
         await transition.invalidate(); closeLoginWindow(); location.assign(destination); return;

@@ -56,9 +56,11 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   /** Projected view header toolbar buttons declared in `manifest.ui.views[].toolbar_actions` (S11). */
   toolbarActions?: readonly DirectoryViewToolbarAction[];
   projection?: string;
-  authorization?: { page_id: string; storage_scope: string; refresh?: PageRefreshScope } }
+  authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
 export interface FrameConfig {
   static?: boolean;
+  teamDrafts?: boolean;
+  realtime?: boolean;
   task?: Readonly<Record<string, string>>;
   mount: UiClientMount | null;
   appearance?: AppearanceProjection;
@@ -186,7 +188,7 @@ export type FrameUp =
   | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
   | { type: "copy"; id: number; text: string; credential?: string }
   | { type: "announce"; text: string; urgent?: boolean }
-  | { type: "draft"; id: number; key: string; value?: string | null; expected?: string | null }
+  | { type: "draft"; id: number; key: string; value?: string | null; expected?: string | null; typedBase?: string; typedFields?: {name:string; base:string}[] }
   | { type: "draft-flushed"; id: number; error?: string; edited?: boolean }
   | { type: "shortcut"; keys: string } | { type: "close-side" }
   | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[]; credential?: string }

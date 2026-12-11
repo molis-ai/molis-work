@@ -23,6 +23,9 @@ function untilAborted<T>(pending:Promise<T>,signal:AbortSignal):Promise<T>{
 
 // A rejected atomic batch has no committed members. Isolate its item-level error on retry.
 export class RejectedChangeBatch extends Error {}
+export class TeamPolicyDenied extends RejectedChangeBatch {
+  constructor(){super('TEAM_POLICY_DENIED');}
+}
 
 export function syncTransport(ports:{
   endpoint():string;
@@ -66,7 +69,7 @@ export function syncTransport(ports:{
     const attempt=async(token:string)=>{
       signal.throwIfAborted();
       canSend();
-      const finishWrite=method==='GET'?undefined:ports.onWrite();
+      const finishWrite=method==='GET'||route==='/v1/changes/check'?undefined:ports.onWrite();
       try{
         return await untilAborted(ports.fetch()(new URL(route,ports.endpoint()),{
           method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,...(authority.team?{[TEAM_ID_HEADER]:authority.team.id}:{}),...(body===undefined?{}:{'Content-Type':type}),...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
@@ -124,6 +127,7 @@ export function syncTransport(ports:{
         team.readOnly?.();
         throw syncError('scope','sync.maintenance',details);
       }
+      if(team&&method==='POST'&&(route==='/v1/changes'||route==='/v1/changes/check')&&response.status===403&&result.error==='TEAM_POLICY_DENIED')throw new TeamPolicyDenied();
       if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(syncResponseCode(result.error));
       if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','sync.item_purged',details);
       if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseCode(result.error),details);
@@ -165,5 +169,6 @@ export function syncTransport(ports:{
     requestJson<T>(route,body===undefined?undefined:JSON.stringify(body),method,check,after,false,signal);
   const postChanges=<T>(body:string,isolateRejection:boolean,check:()=>void,after?:number)=>
     requestJson<T>('/v1/changes',body,'POST',check,after,isolateRejection);
-  return {binary,request,postChanges};
+  const checkChangePolicy=(body:unknown,check:()=>void)=>request<{allowed:true}>('/v1/changes/check',body,'POST',check);
+  return {binary,request,postChanges,checkChangePolicy};
 }

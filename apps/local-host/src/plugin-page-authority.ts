@@ -163,8 +163,9 @@ export function pluginPagesFor(home: string): PluginPageAuthority {
   const key = realpathSync(home);
   let authority = homes.get(key);
   if (!authority) {
-    const storageScope = createHash("sha256").update(JSON.stringify([key, readStorageSpace(key)?.spaceId ?? null])).digest("hex");
-    homes.set(key, authority = new PluginPageAuthority(storageScope));
+    const space = readStorageSpace(key);
+    const storageScope = createHash("sha256").update(JSON.stringify([key, space?.spaceId ?? null])).digest("hex");
+    homes.set(key, authority = new PluginPageAuthority(storageScope, space?.kind === 'team'));
   }
   return authority;
 }
@@ -196,7 +197,7 @@ export class PluginPageAuthority {
   private readonly pages = new Map<string, Page>();
   private readonly texts = new Map<string, TextGrant>();
   private readonly slots = new PageOwnerSlots(OPEN_LIMIT);
-  constructor(private readonly storageScope: string = randomUUID()) {}
+  constructor(private readonly storageScope: string = randomUUID(), private readonly teamDrafts = false) {}
 
   private bindOwner(activation: Activation) {
     const lifetime = new AbortController();
@@ -238,7 +239,7 @@ export class PluginPageAuthority {
     };
   }
 
-  open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection, requestedViewId?: string): { page_id: string; storage_scope: string; refresh: PageRefreshScope } {
+  open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection, requestedViewId?: string): { page_id: string; storage_scope: string; realtime?: true; team_drafts?: true; refresh: PageRefreshScope } {
     const candidates = [...this.activations].filter(item => item.manifest.plugin_uuid === pluginId && item.actor_id === actorId);
     const activation = selected ? candidates.find(item => item.install_id === selected.install_id && item.project_id === selected.project_id
       && item.instance?.installation_generation === selected.installation_generation
@@ -261,7 +262,7 @@ export class PluginPageAuthority {
     if (!owner) throw new ActionError("actions.unavailable", "打开的插件页面过多，请关闭不用的页面");
     const refreshOwner = this.owners.get(activation)!;
     this.pages.set(id, { origin_page, refreshOwner, activation, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
-    return { page_id: id, refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id,
+    return { page_id: id, ...(this.teamDrafts && projectId && manifest.realtime?.rooms === true ? {realtime: true as const} : {}), ...(this.teamDrafts ? {team_drafts: true as const} : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id,
       ...(view ? { view: { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id } } : {}) } } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
 
@@ -440,6 +441,8 @@ export class PluginPageAuthority {
     const directory = request.method === "POST" && pathname === "/api/host/directory-grants";
     const action = Boolean(page.activation.invoke) && request.method === "POST" && pathname === "/api/host/plugin-page-actions";
     const files = request.method === "POST" && pathname === "/api/host/plugin-page-files" && page.activation.resolveFiles;
+    const realtime = this.teamDrafts && page.project_id && page.activation.manifest.realtime?.rooms === true
+      && (request.method === 'GET' || request.method === 'POST') && pathname === '/api/host/plugin-realtime';
     const checkOnly = request.method === "POST" && pathname === "/api/host/plugin-page-check";
     const artifactReadPermission = page.activation.manifest.permissions?.find(
       item => item.permission === "artifacts:read" || item.permission === "artifact:read",
@@ -458,6 +461,8 @@ export class PluginPageAuthority {
     // ordinary header never opens these owner actions. Both paths retain the page's cancellation and activation.
     const contextChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
       && request.method === "POST" && ["/api/contextual/prepare", "/api/contextual/attach", "/api/placement/convert"].includes(pathname);
+    const draftChoice = this.teamDrafts && contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
+      && request.method === "POST" && pathname === "/api/host/plugin-page-drafts";
     const workspaceChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
       && Boolean(page.project_id) && request.method === "POST" && pathname === "/api/host/plugin-page-workspaces";
     const slotChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined
@@ -471,7 +476,7 @@ export class PluginPageAuthority {
     const reviewChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined && Boolean(page.project_id)
       && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
         || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname));
-    if (contextual !== undefined ? !contextChoice && !workspaceChoice && !reviewChoice && !slotChoice && !installChoice && !surfaceSlot : !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead && !artifactVersions && !artifactFrameBlock && !stageFrameBlock) throw refused();
+    if (contextual !== undefined ? !contextChoice && !draftChoice && !workspaceChoice && !reviewChoice && !slotChoice && !installChoice && !surfaceSlot : !realtime && !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead && !artifactVersions && !artifactFrameBlock && !stageFrameBlock) throw refused();
     const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : (artifactVersions || artifactFrameBlock) ? artifactReadPermission : route?.permission ?? undefined;
     const controller = new AbortController();
     const pageCurrent = () => {
@@ -501,7 +506,7 @@ export function pluginPageRequest(request: IncomingMessage) {
   const authority = requests.get(request);
   if (!authority) return undefined;
   authority.check();
-  return { origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id, plugin_id: authority.page.activation.manifest.plugin_uuid, project_key: authority.page.selection?.project_key, project_id: authority.page.project_id,
+  return { actor_id: authority.page.activation.actor_id, install_id: authority.page.activation.install_id, origin_page: authority.page.origin_page, partition_id: authority.page.activation.project_id, plugin_id: authority.page.activation.manifest.plugin_uuid, project_key: authority.page.selection?.project_key, project_id: authority.page.project_id,
     refreshOwner: authority.page.refreshOwner,
     checkRefresh: authority.checkSource,
     signal: authority.signal, assertCurrent: authority.check,

@@ -51,6 +51,10 @@ export interface PagesPage {
   records: PagesRecord[];
   folders: Pick<PagesFolder, "id" | "title">[];
   sel: PagesRecord | null;
+  sharedPreview?: PagesRecord;
+  closeRoom?: () => void;
+  roomKey?: string;
+  roomReadOnly?: boolean;
   editorEpoch: number;
   editor: PagesEditor | null;
   saveTimer: ReturnType<typeof setTimeout> | 0;

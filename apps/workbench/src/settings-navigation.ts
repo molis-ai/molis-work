@@ -11,6 +11,7 @@ export interface WebProjectNavigation {
   data_class?: "user";
   database_path?: string;
   source?: "created";
+  can_delete?: boolean;
   /** Host observation only; never an installation or activation request. */
   plugin_requirements?: readonly { plugin_id: string; installed: boolean }[];
 }

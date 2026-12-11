@@ -4,6 +4,7 @@ import { createDeletionStepsSchema } from "./deletion-steps.js";
 import { ProjectRecordsRepository } from "./project-records-repository.js";
 import type { ProjectsSqliteDatabase } from "./sqlite.js";
 import { WorkspaceRepository } from "./workspace-repository.js";
+import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
 
 /** The catalog database's table families, each read and written by its own class; the transaction spans them. */
 export class ProjectsRepository {
@@ -11,8 +12,8 @@ export class ProjectsRepository {
   readonly workspaces: WorkspaceRepository;
   readonly deletions: ProjectDeletionRepository;
 
-  constructor(readonly db: ProjectsSqliteDatabase, projectsDirectory: string, outputsDirectory: string, spaceId?: string) {
-    this.projects = new ProjectRecordsRepository(db, projectsDirectory, spaceId);
+  constructor(readonly db: ProjectsSqliteDatabase, projectsDirectory: string, outputsDirectory: string, spaceId?: string, spaceKind?:StorageSpace['kind']) {
+    this.projects = new ProjectRecordsRepository(db, projectsDirectory, spaceId, spaceKind);
     this.workspaces = new WorkspaceRepository(db, outputsDirectory);
     this.deletions = new ProjectDeletionRepository(db);
   }

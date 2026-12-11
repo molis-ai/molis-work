@@ -126,3 +126,7 @@ pnpm --filter @molis-ai/molis-work-plugin-sdk build
 ### Web search integrations
 
 Declare one `web_search` integration per searchable service in the Manifest. Each account is selectable as one search source. Supply a `web_search` entry keyed by that integration's `integration_id` on the running contribution or in `definePollingIntegrationPlugin`. Its `search({ query, count }, control)` returns `{ ok: true, results }` or a structured provider refusal. A connected provider declares `connections:use`, its service's public origins and, for a POST search, `read_methods: ["POST"]`. It sends the request through `control.account.request`. The Host attaches the selected account's credential.
+
+## Team realtime rooms
+
+Declare `realtime: { rooms: true }` to use `connectRealtimeRoom` from the SDK’s `./realtime-room` export. The Host scopes a room to the signed-in tenant, project and plugin. Submit stable operations through the room and render presence separately. Close the room when its owning view unmounts.

@@ -17,6 +17,7 @@ import type { InstalledRelease } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
 import { ensureProjectPlugins, refreshRunningProjectPlugins, runningProjectPluginState, type ProjectPluginState } from "./project-plugins.js";
+import { readCatalogAccess } from "./team-catalog-access.js";
 import { partitionMembersMoved } from "./project-workspace-actions.js";
 import { hostLog } from "./host-log.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
@@ -95,13 +96,16 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
   const runner = source.catalog?.(), home = source.options.homeDirectory;
   if (!runner || !home) return undefined;
   return async (pluginId, off) => {
-    await runner({ homeDirectory: home }, catalog => {
+    await runner({ homeDirectory: home }, async catalog => {
       if (!catalogProject(catalog, projectId)) return;
       // A personal Skill pack runs in every partition without a member row there (user decision 2026-11-28): switched off here, it gets one,
       // so the 「停用」 kept with it holds after a restart too.
-      const current = catalog.projectPluginMembershipWithRevision(projectId);
-      if (off && !current.plugins.includes(pluginId)) {
-        catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
+      if (off && !catalog.projectPluginMembershipWithRevision(projectId).plugins.includes(pluginId)) {
+        const access = await readCatalogAccess(home);
+        access.require("manageProjectPlugins");
+        const current = catalog.projectPluginMembershipWithRevision(projectId);
+        if (!current.plugins.includes(pluginId))
+          catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
       }
       catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, off);
     });
@@ -116,7 +120,9 @@ function enableInPartition(source: ProjectPluginHost, projectId: string, moved: 
   const runner = source.catalog?.(), home = source.options.homeDirectory;
   if (!runner || !home) return undefined;
   return async (pluginId, newInstallation) => {
+    const access = await readCatalogAccess(home);
     const change = await runner({ homeDirectory: home }, catalog => {
+      access.require("manageProjectPlugins");
       if (!catalogProject(catalog, projectId)) return null;
       const current = catalog.projectPluginMembershipWithRevision(projectId);
       if (current.plugins.includes(pluginId)) {
@@ -139,13 +145,17 @@ function enableInPartition(source: ProjectPluginHost, projectId: string, moved: 
 function leaveOtherPartitions(source: ProjectPluginHost, projectId: string): ((pluginId: string) => Promise<void>) | undefined {
   const runner = source.catalog?.(), home = source.options.homeDirectory;
   if (!runner || !home) return undefined;
-  return pluginId => runner({ homeDirectory: home }, catalog => {
-    for (const { project_id: other } of catalog.listPartitions()) {
-      if (other === projectId) continue;
-      const current = catalog.projectPluginMembershipWithRevision(other);
-      if (current.plugins.includes(pluginId)) catalog.setProjectPlugin(other, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: false, expected_revision: current.revision });
-    }
-  });
+  return async pluginId => {
+    const access = await readCatalogAccess(home);
+    await runner({ homeDirectory: home }, catalog => {
+      access.require("manageProjectPlugins");
+      for (const { project_id: other } of catalog.listPartitions()) {
+        if (other === projectId) continue;
+        const current = catalog.projectPluginMembershipWithRevision(other);
+        if (current.plugins.includes(pluginId)) catalog.setProjectPlugin(other, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: false, expected_revision: current.revision });
+      }
+    });
+  };
 }
 
 export async function readyAgentHost(source: Pick<ProjectPluginHost, "agents">) {
@@ -215,13 +225,19 @@ const projectScopeOpen = (source: ProjectPluginHost, projectId: string) => !sour
 export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void): Promise<void> {
   const reference = source.host.projects().find(row => row.project_id === projectId);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "安装需要一个打开的项目");
+  const access = await readCatalogAccess(source.options.homeDirectory);
+  const assertInstallCurrent = () => {
+    assertCurrent?.();
+    access.require("manageProjectPlugins");
+  };
+  assertInstallCurrent();
   await source.host.withRuntime(reference, async runtime => {
     const installed = await installedPluginsOf(source, reference, runtime);
-    assertCurrent?.();
+    assertInstallCurrent();
     const scopeOpen = () => projectScopeOpen(source, projectId);
     let companions = false;
     const enableHere = enableInPartition(source, projectId, members => { companions ||= members.builtins; }), onlyHere = leaveOtherPartitions(source, projectId);
-    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
+    await installed.installPackage(release, { consent: true, assertCurrent: assertInstallCurrent, scopeOpen, complete, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
     // A built-in plugin it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
     if (companions) await refreshRunningProjectPlugins(runtime.store, projectId)
       .catch(error => hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }));
@@ -288,6 +304,12 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
     }
     const release = installed.packageOf(pluginId);
     if (!release) throw pluginErrors.state_invalid("这个项目里没有从包装进来的这个插件");
+    if (remember && source.options.homeDirectory) {
+      const membership = await readPartitionMembership(source.options.homeDirectory,
+        catalog => catalog.projectPluginMembership(projectId).plugins.includes(pluginId));
+      if (membership.state !== "known" || !membership.value)
+        (await readCatalogAccess(source.options.homeDirectory)).require("manageProjectPlugins");
+    }
     input.assertCurrent?.();
     await installed.lifecycle(action, release, {});
     // The person's 「停用」 is kept in this partition's member row (user decision 2026-11-28): it stays off here after a Host restart until

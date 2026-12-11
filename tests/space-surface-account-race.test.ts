@@ -1,10 +1,109 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {basename,join} from 'node:path';
-import {readFileSync} from 'node:fs';
+import {existsSync,readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
-import {personalStorageSpace} from '@molis-ai/molis-work-storage';
+import {personalStorageSpace, readStorageSpace, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
+import {createSingleHomeTestWebServer} from './fixtures/local-web-core.js';
+import {agentDeclarationsFor, agentDefinitionsFor, openedAgentDefinitions} from '../apps/local-host/dist/agent-definitions/agent-definitions.js';
+import {builtinRegistrations} from '../apps/local-host/dist/agent-definitions/builtin-agents.js';
+import type {PersonalAccountLease} from '../apps/local-host/dist/personal-auth.js';
+
+test('T7 the team Home retires scoped sessions and Agent stores before a regrant reopens it', async t => {
+  const scopedLeases = new Map<string, PersonalAccountLease>();
+  const f = await accountRefreshFixture(t, (home, options) => {
+    if (options.cloudImLease) scopedLeases.set(home, options.cloudImLease);
+    return createSingleHomeTestWebServer(options);
+  });
+  const previousOrigin = process.env.MOLIS_WORK_SYNC_ORIGIN;
+  const origin = 'https://sync.example.test', teamId = 'team-home-retirement';
+  process.env.MOLIS_WORK_SYNC_ORIGIN = origin;
+  let mode: 'unconfirmed' | 'active' | 'read-only' | 'revoked' = 'unconfirmed';
+  const fixtureFetch = fetch;
+  t.mock.method(globalThis, 'fetch', (async (input, init) => {
+    const url = new URL(String(input));
+    if (url.origin !== origin) return fixtureFetch(input, init);
+    assert.equal(url.pathname, '/v1/team/status');
+    assert.equal(new Headers(init?.headers).get('x-molis-team-id'), teamId);
+    if (mode==='unconfirmed') return Response.json({error:'TEAM_SEAT_UNCONFIRMED'}, {status:503});
+    if (mode==='revoked') return Response.json({error:'TEAM_SEAT_REVOKED'}, {status:403});
+    const readOnly = mode==='read-only';
+    return Response.json({teamId,role:'ADMIN',active:!readOnly,syncEnabled:!readOnly,readOnly,seatAssigned:true,usedBytes:0,limitBytes:1000,
+      abilities:{deleteProject:true,restoreProject:true,purgeProject:true,manageProjectPlugins:true}});
+  }) as typeof fetch);
+  try {
+    await f.login('alice');
+    const personal = personalStorageSpace(f.authOrigin,'work','alice'), team = teamStorageSpace(f.authOrigin,'work',teamId);
+    const directory = join(f.home,'teams',personal.spaceId,team.spaceId);
+    const teamSelection = async () => {
+      const preparation = await f.prepare('switch');
+      return f.request('/api/personal/space?kind=team&teamId='+teamId+preparation,'POST');
+    };
+    assert.equal((await teamSelection()).status,503);
+    assert.equal(existsSync(directory),false,'an unconfirmed seat does not open a local team Home');
+    mode='active';
+    const selected = await teamSelection();
+    assert.equal(selected.status,200,await selected.clone().text());
+    assert.deepEqual(readStorageSpace(directory),team);
+    const token = () => readFileSync(join(directory,'config','web-control-token'),'utf8').trim();
+    const proof = () => ({'x-molis-work-control-token':token()});
+    const oldProof = proof(), oldLease = scopedLeases.get(directory)!;
+    const status = (headers = proof()) => f.request('/api/personal/status?page=account-refresh-page','GET',headers);
+    assert.equal((await (await status()).json()).teamSpace,true);
+    const definitions = agentDefinitionsFor(directory,builtinRegistrations);
+    const declarations = agentDeclarationsFor(directory);
+    assert.ok(definitions.prompts().length);
+    assert.deepEqual(declarations.all(),[]);
+
+    mode='read-only';
+    await status();
+    const readOnly = await f.request('/api/settings/projects','POST',proof(),{display_name:'Forbidden during read-only',user_confirmed:true});
+    assert.equal(readOnly.status,409);
+    assert.equal((await readOnly.json()).code,'TEAM_SYNC_READ_ONLY');
+    assert.equal((await f.request('/api/settings/projects','GET',proof())).status,200);
+
+    mode='revoked';
+    assert.equal((await (await status()).json()).teamSpace,false);
+    assert.ok(oldLease.signal.aborted,'the old scoped session is retired even though Auth is still signed in');
+    assert.throws(oldLease.assertCurrent, {name:'AbortError'});
+    assert.equal(openedAgentDefinitions(directory),undefined);
+    assert.throws(()=>definitions.prompts(),/not open/u);
+    assert.throws(()=>declarations.all(),/not open/u);
+    assert.equal(existsSync(directory),false,"revocation removes the retired replica before regrant");
+    assert.equal((await f.request('/api/settings/projects','GET',oldProof)).status,409);
+
+    mode='active';
+    assert.equal((await teamSelection()).status,200);
+    const newProof = proof();
+    assert.notDeepEqual(newProof,oldProof,'regrant uses a new scope credential');
+    assert.equal((await f.request('/api/settings/projects','GET',oldProof)).status,409);
+    assert.equal((await f.request('/api/settings/projects','GET',newProof)).status,200);
+    const reopened = agentDefinitionsFor(directory,builtinRegistrations);
+    assert.notEqual(reopened,definitions);
+    assert.ok(reopened.prompts().length);
+    assert.notEqual(agentDeclarationsFor(directory),declarations);
+
+    assert.equal((await status(newProof)).status,200);
+    const start = await f.request('/api/personal/prepare?action=start&page=account-refresh-page&intent=logout','POST',newProof);
+    assert.equal(start.status,200);
+    const {id} = await start.json();
+    const ack = await f.request('/api/personal/prepare?action=ack&page=account-refresh-page&id='+id,'POST',newProof);
+    assert.equal((await ack.json()).ready,true);
+    const logout = await f.request('/api/personal/logout?page=account-refresh-page&preparation='+id,'POST',newProof);
+    assert.equal(logout.status,200);
+    const result = await logout.json();
+    assert.equal(result.signedOut,true);
+    assert.equal(result.remoteRevoked,true);
+    assert.ok(scopedLeases.get(directory)?.signal.aborted);
+    assert.equal(openedAgentDefinitions(directory),undefined);
+    assert.equal((await f.status()).identity,null);
+  } finally {
+    if(previousOrigin===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;
+    else process.env.MOLIS_WORK_SYNC_ORIGIN=previousOrigin;
+    await f.close();
+  }
+});
 
 test('ASR-01/02/03/08 account handoff keeps the public listener and waits for every old resource',async t=>{
  let release!:()=>void,closed!:()=>void;const disposed=new Promise<void>(resolve=>{release=resolve;});const oldClosed=new Promise<void>(resolve=>{closed=resolve;});

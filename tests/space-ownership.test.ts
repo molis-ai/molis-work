@@ -11,7 +11,7 @@ import { createServer, type Server } from 'node:http';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {
-  ensureStorageSpace, personalStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef,
+  ensureStorageSpace, personalStorageSpace, teamStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef,
   openHomeSqliteDatabase, homeSqlitePath, openBaselineHomeSqlite, openExistingBaselineHomeSqlite,
 } from '@molis-ai/molis-work-storage';
 import { LocalProjectDatabase, RuntimeIntegrationService, MolisWorkWebServiceManager } from '@molis-ai/molis-work-app-local-host';
@@ -31,7 +31,7 @@ test('terminal jobs receive the Host space, not a caller-selected Home', async t
   await close(server);
 });
 
-test('space identity is immutable, personal IDs are portable and team spaces are reserved', () => {
+test('storage ownership is immutable, and both personal and team space IDs are portable', () => {
   const home = mkdtempSync(join(tmpdir(), 'space-identity-'));
   try {
     const local = ensureStorageSpace(home);
@@ -42,7 +42,16 @@ test('space identity is immutable, personal IDs are portable and team spaces are
     assert.notEqual(personalStorageSpace('https://auth.example', 'work', 'bob').spaceId, alice.spaceId);
     assert.notEqual(personalStorageSpace('https://other.example', 'work', 'alice').spaceId, alice.spaceId);
     assert.throws(() => ensureStorageSpace(home, alice), /SPACE_OWNERSHIP_MISMATCH/);
-    assert.throws(() => ensureStorageSpace(join(home, 'team'), {...alice, kind:'team', teamId:'team-1'}), /TEAM_SPACE_NOT_AVAILABLE/);
+    const team = teamStorageSpace('https://auth.example', 'work', 'alice');
+    assert.equal(team.ownerUserId, null);
+    assert.notEqual(team.spaceId, alice.spaceId, 'a tenant and user with the same ID occupy different spaces');
+    assert.notEqual(team.spaceId, teamStorageSpace('https://auth.example', 'other-app', 'alice').spaceId);
+    assert.notEqual(team.spaceId, teamStorageSpace('https://other.example', 'work', 'alice').spaceId);
+    assert.notEqual(team.spaceId, teamStorageSpace('https://auth.example', 'work', 'team-other').spaceId);
+    assert.deepEqual(ensureStorageSpace(join(home, 'team'), team), team);
+    assert.throws(() => ensureStorageSpace(join(home, 'team'), alice), /SPACE_OWNERSHIP_MISMATCH/);
+    assert.throws(() => ensureStorageSpace(join(home, 'invalid-team'), {...team, spaceId:alice.spaceId}), /SPACE_METADATA_INVALID/);
+    assert.equal(existsSync(join(home,'invalid-team')), false);
     assert.deepEqual(spaceAssetRef(alice, 'pages', 'page-1', 'project-1'), {
       spaceId:alice.spaceId, owner:'pages', assetId:'page-1', projectId:'project-1',
     });

@@ -9,12 +9,15 @@ import {
   type TrustedReviewReference,
 } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { assertActionInput, withTrustedDecision } from "@molis-ai/molis-work-kernel";
+import { readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
 import { servicePermission } from "./permission-host.js";
 import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
 import { bindProjectReview } from "./project-review-effect.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import type { TeamApprovalBallot } from "./team-approval-vote.js";
 
 const missing = () => new ActionError("actions.missing", "找不到当前项目和原安装的决定请求");
 const stale = () => new ActionError("actions.conflict", "待审对象、范围或选项已变化，请重新查看");
@@ -30,6 +33,7 @@ const drafts = new WeakMap<MolisWorkLocalHost, Map<string, { project: string; ac
 export interface ProtectedReviewEntry {
   readonly caller: ActionCallContext;
   readonly action: ActionUserAction & { readonly source: "web" | "management" };
+  readonly vote?: (team: string, ballot: TeamApprovalBallot, signal?: AbortSignal) => Promise<number>;
   assertCurrent(): void;
 }
 
@@ -106,6 +110,11 @@ function presentReview(held: Awaited<ReturnType<typeof loadOffer>>, record: Proj
 export async function decideProjectReview(host: MolisWorkLocalHost, project: LocalHostProjectReference, input: unknown, entry: ProtectedReviewEntry) {
   const command = structuredClone(assertActionInput(TRUSTED_REVIEW_COMMAND_SCHEMA, input)) as TrustedReviewCommand;
   if (command.reference.owner.project_id !== project.project_id) throw missing();
+  const space = await host.withProject(project, ({ store }) => readDatabaseSpace(store.db));
+  entry.assertCurrent();
+  if (space?.kind === "team" && (!space.teamId || !entry.vote || entry.action.source !== "web" || entry.caller.audience !== "user"
+    || !isDirectHuman(entry.caller) || entry.caller.principal.kind !== "human" || entry.caller.principal.entry !== "workbench" || entry.caller.host_plugin))
+    throw new ActionError("actions.forbidden", "团队审批需要本人在工作台投票");
   const locator = reviewLookup(command.reference);
   // A transport retry after a successful commit returns its stored receipt even when the owner's pending request has since closed.
   const registered = await holdCommand(host, project, locator, entry);
@@ -118,6 +127,15 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
   if (!same(held.view.reference, command.reference) || !choice?.availability.available
     || !Object.hasOwn(held.commands, command.choice_id)) throw stale();
   if (held.view.approver.actor_id && held.view.approver.actor_id !== entry.caller.actor_id) throw new ActionError("actions.forbidden", "此请求需要指定的本人决定");
+  const minimum = held.view.approver.minimum_people ?? 1;
+  if (space?.kind === "team" && space.teamId && entry.vote) {
+    if (held.view.expires_at && Date.now() >= Date.parse(held.view.expires_at)) throw stale();
+    const votes = await entry.vote(space.teamId, held.teamBallot(choice.id), entry.caller.signal);
+    held.assertCurrent();
+    if (votes < minimum) throw new ActionError("actions.conflict", `已记录 ${votes}/${minimum} 票，等待其他成员决定`);
+  } else if (minimum > 1) {
+    throw new ActionError("actions.forbidden", "多人审批需要共享团队项目");
+  }
   const frozenChoice = structuredClone(held.commands[command.choice_id]);
   const { caller } = held;
   const wholeSubject = held.wholeChoices?.includes(choice.id) ? held.view.target.subject.id : undefined;
@@ -199,7 +217,7 @@ async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectRe
     assertCurrent();
     const targetOwner = { kind: "system", scope: "project", project_id: project.project_id, provider_id: reader.provider_id } as const;
     return { caller, definition: { ...row, availability: { available: true as const } }, reader, owner,
-      targetOwner, assertCurrent };
+      sharedOwner: ["system", reader.provider_id], targetOwner, assertCurrent };
   }
   if (!row.provider.plugin_id || !row.provider.plugin_install_id) throw missing();
   const related = rows.find(view => view.capability_id === reader.capability_id
@@ -224,7 +242,7 @@ async function holdCommand(host: MolisWorkLocalHost, project: LocalHostProjectRe
   assertCurrent();
   const targetOwner = { ...owner, kind: "plugin", provider_id: reader.provider_id } as const;
   return { caller, definition: { ...row, availability: { available: true as const } }, reader, owner,
-    targetOwner, assertCurrent };
+    sharedOwner: ["plugin", installations?.manifest(install.install_id)?.plugin_uuid ?? install.plugin_id], targetOwner, assertCurrent };
 }
 
 async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry,
@@ -255,7 +273,22 @@ async function loadOffer(host: MolisWorkLocalHost, project: LocalHostProjectRefe
   const reference: TrustedReviewReference = { owner: held.owner, id: fullId(held.owner, lookup.action, lookup.request_id, round_id), version };
   const view: ReviewRequest & { reference: TrustedReviewReference } = { ...request, reference,
     target: { ...target, owner: held.targetOwner } };
-  return { ...held, view, commands, wholeChoices: whole_choices, rules, rulesRevision };
+  function teamBallot(choice: string): TeamApprovalBallot {
+    // Local installation generations guard dispatch but differ across Homes. The shared
+    // identity pins the same signed manifest and the same action, project and review round.
+    const digest = (value: unknown) => createHash("sha256").update(canonicalJsonText(value, "null")).digest("hex");
+    const reviewId = digest([project.project_id, held.sharedOwner, lookup.action, lookup.request_id, round_id]);
+    // The presentation validator has bound every requirement/evidence target to this owner.
+    // Keep referenced prior decisions exact; only remove machine-local installation locators.
+    const sharedRequirements = request.requirements.map(requirement => ({ ...requirement,
+      target: { subject: requirement.target.subject, version: requirement.target.version },
+      evidence: requirement.evidence.map(evidence => ({ ...evidence, target: { subject: evidence.target.subject, version: evidence.target.version } })),
+    }));
+    const sharedVersion = digest([reviewId, lookup.draft, rulesRevision, target, sharedRequirements, request.summary, request.approver,
+      request.choices.map(({ id, label, accepts, returns }) => [id, label, accepts, returns]), commands, whole_choices, request.expires_at]);
+    return { projectId: project.project_id, reviewId, version: sharedVersion, choice };
+  }
+  return { ...held, view, teamBallot, commands, wholeChoices: whole_choices, rules, rulesRevision };
 }
 
 function holdDraft(host: MolisWorkLocalHost, project: string, actor: string, reference: TrustedReviewReference, lookup: TrustedReviewLookup) {

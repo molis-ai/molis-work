@@ -22,9 +22,11 @@ export function pagesClient(host: PagesHost) {
   }
   const page = createPage(host, Editor);
   if (!page) return;
+  if (host.realtime) page.els("[data-pages-team-control]").forEach(element => { element.hidden = false; });
   bindContext(page);
   bindLanding(page);
   page.lifetime = host.mountPluginClient?.(page.bench);
+  page.lifetime?.signal?.addEventListener("abort", () => page.closeRoom?.(), { once: true });
   bindDocument(page);
   bindImport(page);
   bindEvents(page);

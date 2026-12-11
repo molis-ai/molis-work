@@ -18,6 +18,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { checkWorkspaceFile } from "./workspace-files.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
+import { readCatalogAccess, type CatalogAccess } from "./team-catalog-access.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
@@ -191,12 +192,18 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
     read: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved): Promise<Saved> => {
       const projectId = caller.project_id!;
       await caller.beforeEffect();
+      let access: CatalogAccess;
       const { before, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
+        access.require("manageProjectPlugins");
         const before = catalog.projectPluginMembershipWithRevision(projectId);
         requireSynchronous(caller.assert_authority_current?.());
         caller.signal?.throwIfAborted();
         return { before, saved: write(catalog, projectId) };
-      }, caller.beforeEffect));
+      }, async () => {
+        await caller.beforeEffect();
+        access = await readCatalogAccess(catalog.homeDirectory);
+        access.require("manageProjectPlugins");
+      }));
       // Only the person's own press is their agreement (C-05): a call a plugin handed in or a scene runs enables the plugins without it, and
       // never leaves the membership saved with the refresh below skipped.
       const enabled = isDirectHuman(caller) ? saved.plugins.filter(key => !before.plugins.includes(key)) : [];

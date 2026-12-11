@@ -9463,6 +9463,60 @@
     "workbench.model-settings-http.operation-unsupported": "模型设置不支持这个操作。",
     "workbench.settings-models.test-result": "{model}：{message}",
     "workbench.settings-web-service.preview-title": "{operation} · 常驻服务预览",
-    "workbench.settings-web-service.confirm-operation": "确认{operation}"
+    "workbench.settings-web-service.confirm-operation": "确认{operation}",
+    "workbench.team-memory.title": "团队记忆",
+    "workbench.team-memory.reviewed": "{name} 已审核",
+    "workbench.team-memory.retract": "收回",
+    "workbench.team-memory.review": "标记已审核",
+    "workbench.team-memory.unpublish": "下架",
+    "workbench.team-memory.publish": "发布",
+    "workbench.team-memory.confirm": "发布到「{name}」？",
+    "workbench.spaces.switch": "切换空间",
+    "workbench.spaces.space": "工作空间",
+    "workbench.spaces.team": "团队空间",
+    "workbench.spaces.unavailable": "部分团队信息暂时无法读取。",
+    "workbench.spaces.unknown": "暂无数据",
+    "workbench.spaces.role": "当前角色",
+    "workbench.spaces.owner": "所有者",
+    "workbench.spaces.admin": "管理员",
+    "workbench.spaces.member": "成员",
+    "workbench.spaces.plan": "套餐",
+    "workbench.spaces.active": "已生效",
+    "workbench.spaces.expired": "已过期",
+    "workbench.spaces.storage": "存储",
+    "workbench.spaces.bytes": "已用 {used} 字节，共 {limit} 字节",
+    "workbench.spaces.credits": "积分余额",
+    "workbench.agent-team-ai.source-title": "团队 AI",
+    "workbench.agent-team-ai-prompt.team-ai-reply.title": "团队 AI 回复",
+    "workbench.agent-team-ai-prompt.team-ai-reply.purpose": "使用发起人选择的个人模型回答团队空间里的请求",
+    "workbench.team-ai.title": "团队 AI",
+    "workbench.team-ai.track": "推理方式",
+    "workbench.team-ai.managed": "团队积分",
+    "workbench.team-ai.byok": "我在本机保存的 Key",
+    "workbench.team-ai.prompt": "输入问题",
+    "workbench.team-ai.invoke": "发送",
+    "workbench.team-ai.running": "正在生成…",
+    "workbench.spaces.read-only": "同步为只读。",
+    "workbench.spaces.auth-console": "成员、邀请与角色 ↗",
+    "workbench.spaces.billing-console": "席位、续费与积分流水 ↗",
+    "workbench.settings-sync.batch-confirm": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "将处理「{collection}」中的 {count} 个冲突。已变化的版本会跳过，等待关联内容的项目不受影响。"
+      }
+    },
+    "workbench.settings-sync.copy-owner": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{title} · {count} 项 · {bytes} 字节（含附件 {attachments} 字节）"
+      }
+    },
+    "workbench.settings-sync.purge-held": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count} 个项目尚未完成本机清理。请检查未同步的更改、任务和终端，稍后重试。"
+      }
+    },
+    "common.error.team-policy-denied": "你当前的团队权限不允许此操作。"
   }
 }

@@ -6,3 +6,7 @@
 - **Budgets are the caller's (R2)**: a service request's own `timeout_ms` / `deadline_ms` / `max_*` wins; what it leaves out comes from the Manifest's optional `limits` (today `limits.public_feed_pull: { max_items, max_bytes, deadline_ms }`, positive integers); set in neither means no platform clock or cap, only the `C-*` / `L5` physical floors.
 - After adding or changing plugin registrations, run `node scripts/generate-plugin-registry.mjs` (verified by `pnpm health:check`).
 - Update `scripts/workspace-packages.mjs` and `scripts/package-owners.mjs --write` when adding a workspace package. Never hardcode plugin names or 1-of-20 hooks in platform packages.
+
+### Opting into team collaboration
+
+A plugin can declare `realtime: { rooms: true }` and open a room through `connectRealtimeRoom` in the SDK. The plugin defines its operation payloads, conflict handling and draft persistence. The Host supplies the tenant and participant identity. Close the handle with the view. Persist unsent edits locally if the editor must recover them after access is withdrawn.

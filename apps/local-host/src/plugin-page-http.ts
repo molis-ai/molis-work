@@ -5,7 +5,7 @@ import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { actionErrorResponse, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { changePageWorkspace } from "./plugin-page-workspaces.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { markSyncUnchanged, readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
@@ -15,6 +15,7 @@ import { pageConnectionNeed } from "./plugin-connection-need-http.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
 import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
 import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from './team-page-drafts.js';
 import { handlePageLocales } from "./web-ui-locales.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -138,17 +139,43 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   if (url.pathname === "/api/ui/locales") { await handlePageLocales(context, project?.project_id ?? null, shown); return true; }
   const invalidate = request.method === "POST" && /^\/api\/plugins\/([^/]+)\/invalidate$/u.exec(url.pathname);
   const close = /^\/api\/host\/plugin-pages\/([^/]+)$/u.exec(url.pathname);
+  const realtime = url.pathname === '/api/host/plugin-realtime' && (request.method === 'GET' || request.method === 'POST');
   const action = url.pathname === "/api/host/plugin-page-actions" && request.method === "POST";
+  const drafts = url.pathname === "/api/host/plugin-page-drafts" && request.method === "POST";
   const files = url.pathname === "/api/host/plugin-page-files" && request.method === "POST";
   const check = url.pathname === "/api/host/plugin-page-check" && request.method === "POST";
   const workspace = url.pathname === "/api/host/plugin-page-workspaces" && request.method === "POST";
   const slot = url.pathname === "/api/host/plugin-page-slot" && request.method === "POST";
   const need = url.pathname === "/api/host/plugin-page-connection" && request.method === "POST";
   const install = url.pathname === "/api/host/plugin-page-install" && request.method === "POST";
-  if (!invalidate && !install && !slot && !need && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
+  if (!realtime && !drafts && !invalidate && !install && !slot && !need && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "插件页面需要 Home");
     const pages = pluginPagesFor(serverOptions.homeDirectory);
+    if (realtime) {
+      const page = pluginPageRequest(request);
+      const rooms = serverOptions.teamRealtime;
+      const id = url.searchParams.get('stream');
+      if (!rooms || !page?.project_id || project?.project_id !== page.project_id || !id)
+        throw new ActionError('actions.forbidden', '需要当前团队项目页面');
+      markSyncUnchanged(response);
+      if (request.method === 'GET') {
+        await rooms.open(page, id, url.searchParams.get('room') ?? '', Number(url.searchParams.get('after')), response);
+      } else {
+        const result = await rooms.send(page, id, await readLocalWebBody(request, 2 * 1024 * 1024));
+        sendLocalWebJson(response, 200, result);
+      }
+      return true;
+    }
+    if (drafts) {
+      const page = pluginPageRequest(request);
+      if (!page || !request.headers['x-molis-context-page'] || (project?.project_id ?? null) !== page.project_id)
+        throw new ActionError('actions.forbidden', '需要当前插件页面');
+      const input = await readLocalWebBody(request, TEAM_PAGE_DRAFT_BODY_BYTES);
+      await page.beforeEffect();
+      sendLocalWebJson(response, 200, teamPageDraft(serverOptions.homeDirectory, page, input));
+      return true;
+    }
     if (invalidate) {
       const page = pluginPageRequest(request);
       if (!page || page.plugin_id !== invalidate[1]) throw new ActionError("actions.forbidden", "刷新需要该插件自己的页面授权");
@@ -245,6 +272,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
     await assertScope();
     sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected, body.view_id));
   } catch (error) {
+    if (response.headersSent || response.destroyed) return true;
     const failed = actionErrorResponse(error); sendLocalWebJson(response, failed.status, failed.body);
   }
   return true;

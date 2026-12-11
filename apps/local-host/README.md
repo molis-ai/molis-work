@@ -42,6 +42,7 @@
 - **单一复用 SSE 刷新总线**：`GET /api/events` 推送 `platform`（`appearance`、`sync`、`connections`）与分区精准作用域 `invalidate(target)` 帧；每次直播与回放均复核会话、账号、分区与激活状态；`search` 主题在变更提交时同步通知搜索索引刷新。首页「后台任务」「定时运行」只读各分区 `molis_overview_rows`，不唤醒休眠分区。
 - **Home 热备份与离线恢复**：[src/home-backup.ts](src/home-backup.ts) 提供在线快照（`home.snapshot`）与离线恢复（`molis-work home restore`，要求单 Home 写锁并校验 `home_directory`、`space_id`、无链接路径与哈希，仅支持 `home {snapshot,restore,originals}`）；恢复即换回快照，被换下文件保留在 `<Home>/restore-originals-<op>/` 由 `home originals --remove` 清理。
 - **中央账号装配**：`src/account-host.ts`、`src/account-auth-http.ts`、`src/account-callback-http.ts` 装配 `horizontal/account`（契约以 Auth 上游为准），详见 [中央账号服务](../../docs/horizontal/account.md)。
+- The installation opens a team Home only after Work confirms the signed-in member's seat. The Home path includes both the member's personal-space ID and the tenant space ID. Leaving the Home retires its page proofs, network sessions, and storage connections. A confirmed membership or seat revocation fences the replica before retirement and recovers saved drafts to the same member's personal Shelf before removal.
 
 ### 公共材料提取
 

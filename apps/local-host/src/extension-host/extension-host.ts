@@ -22,6 +22,7 @@ import { readWorkbenchText } from "../ui-error-words.js";
 import { releaseChannelHandles, resolveLiveHandle, sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
+import type { NetworkForwarder } from "./network-forwarder.js";
 import { handleLifetime } from "./handle-lifetimes.js";
 import { encode, isAsyncRef, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
 import { Peer, type CallScope } from "./peer.js";
@@ -129,7 +130,7 @@ class PluginChannel {
   #syncWatches = 0;
   #syncTimer?: ReturnType<typeof setTimeout>;
 
-  constructor(readonly plugin: string, readonly about: ExtensionHostPlugin, private readonly host: PluginChannelHost) {
+  constructor(readonly plugin: string, readonly about: ExtensionHostPlugin, private readonly host: PluginChannelHost, readonly onEnd?: () => void) {
     this.activation = this.#hostCall();
     this.calls.set(this.activation.token, this.activation);
     this.peer = new Peer<HostCall>({
@@ -235,6 +236,8 @@ class PluginChannel {
 export interface ExtensionHostOptions {
   /** The ExtensionHost process: the confined command and its arguments (`launch.ts`). */
   readonly launch: ExtensionHostLaunch;
+  /** The Home owns the listener. Only its network tiers can issue and revoke worker credentials. */
+  readonly forwarder?: Pick<NetworkForwarder, "port" | "issue" | "revoke">;
   /** A plugin's worker ended without the Host unloading it: it crashed, did not answer in time, or the process ended. */
   readonly onExit?: (plugin: string, error: Error) => void;
   readonly silenceMs?: number;
@@ -271,12 +274,19 @@ export class ExtensionHost {
 
   constructor(private readonly options: ExtensionHostOptions) {}
 
+  get forwarder(): ExtensionHostOptions["forwarder"] { return this.options.forwarder; }
+
   /**
    * Start a worker for one running instance of a plugin (`instance`, the Host's own key: one per partition the plugin runs in) and load
    * the plugin's code in it; the definition's functions call into it. Unloading the instance ends its worker and drops every Host function
    * handed to it, so an instance stopped in one partition holds nothing of the Host's. An instance stopped or ended may be loaded again.
    */
-  async load(instance: string, entry: string, about: ExtensionHostPlugin, options: { readonly passive?: boolean } = {}): Promise<PluginDefinition> {
+  async load(instance: string, entry: string, about: ExtensionHostPlugin, options: {
+    readonly passive?: boolean;
+    readonly proxy?: string;
+    /** Host-side cleanup when the channel ends, including a worker or process crash. */
+    readonly onEnd?: () => void;
+  } = {}): Promise<PluginDefinition> {
     if (this.running(instance)) throw new Error(`The plugin instance ${instance} is already loaded`);
     const worker = workerOf(instance, ++this.#serial);
     this.#instances.set(instance, worker);
@@ -294,12 +304,12 @@ export class ExtensionHost {
       next: id => this.#next(id),
       silenceMs: () => this.#silenceMs,
       onSyncTimeout: id => { this.#notAnswering(id); },
-    });
+    }, options.onEnd);
     this.#plugins.set(worker, channel);
     this.#updateKeepAlive();
     const loaded = new Promise<PluginDefinition>((resolve, reject) => { channel.loading = { resolve, reject }; });
     const textProvider = encode(hostUiTextBridge, channel.peer.table, channel.activation);
-    this.#send({ t: "load", plugin: worker, entry, textProvider });
+    this.#send({ t: "load", plugin: worker, entry, textProvider, proxy: options.proxy });
     return loaded;
   }
 
@@ -504,6 +514,7 @@ export class ExtensionHost {
   }
 
   #fail(channel: PluginChannel, error: Error): void {
+    channel.onEnd?.();
     channel.clearSyncWatch();
     channel.loading?.reject(error);
     channel.loading = undefined;

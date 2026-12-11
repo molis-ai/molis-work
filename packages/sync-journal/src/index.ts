@@ -6,5 +6,5 @@
 export { hasReplicaBodies, hasReplicaHistory, replicaSchemaSql, initializeReplica, replicaMarkSql, replicaMarkRowsSql, queueReplicaChange, readReplicaExtras, writeReplicaExtras, replicaTransaction, createSqliteReplica, namespacedReplicaDatabase, retainLocalReplicaSnapshot, type ReplicaInputValue, type ReplicaOutputValue, type ReplicaDatabase, type SqliteReplica, type ReplicaReceiveDisposition } from './replica.js';
 export { replicaSerialization as createSyncBodySerialization } from './replica-serialization.js';
 export { forwardConflictPages, stableScopeConflictPages, registerPartitionConflictPages, readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from './replica-conflict-page.js';
-export { syncError } from './project-replica-sync-errors.js';
+export { syncError, syncFailureCode, syncActionError } from './project-replica-sync-errors.js';
 export { assertPortableConfig, personalConfigJournal, personalConfigReplica } from './personal-config-replica.js';

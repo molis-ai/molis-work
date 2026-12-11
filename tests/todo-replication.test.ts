@@ -123,7 +123,7 @@ test("PCSYNC-TODO-UNDO-02: a history gap stays non-undoable and exhausted revisi
   exhausted.item.revision = Number.MAX_SAFE_INTEGER;
   f.replicas[1]!.receive({ ...first, operationId: "exhausted", revision: 2, value: exhausted });
   assert.equal(f.replicas[1]!.counts().conflicts, 1);
-  assert.match(f.replicas[1]!.conflicts()[0]!.reason, /安全范围/);
+  assert.equal(f.replicas[1]!.conflicts()[0]!.reason, 'todo.sync_invalid');
   assert.deepEqual(b!.get(created.item.id, access), before);
   assert.deepEqual(b!.history(created.item.id, access), history);
 });

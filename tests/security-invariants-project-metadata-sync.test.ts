@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
 import {defaultPrefs} from '@molis-ai/molis-work-service-memory';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
@@ -95,7 +96,7 @@ test('PCSYNC-15 project metadata user edits, conflict retention, stale confirmat
   f.projects.commands.renameProject(p.project_id,'本机编辑','alice','项目');f.replica.receive({key:p.project_id,operationId:'remote:1',base:1,revision:2,value:value(p.project_id)});
   assert.equal(f.projects.query.getProject(p.project_id).display_name,'本机编辑');assert.equal(f.replica.counts().conflicts,1);
   const inspected=f.replica.inspectConflict!(p.project_id)!;f.projects.commands.renameProject(p.project_id,'比较后新编辑','alice','本机编辑');
-  assert.throws(()=>f.replica.resolve(p.project_id,'remote',2,inspected.state),/比较内容已变化/);assert.equal(f.projects.query.getProject(p.project_id).display_name,'比较后新编辑');
+  assert.throws(()=>f.replica.resolve(p.project_id,'remote',2,inspected.state),syncRefusal('sync.comparison_changed'));assert.equal(f.projects.query.getProject(p.project_id).display_name,'比较后新编辑');
   f.revoke();assert.throws(()=>f.owner.apply(p.project_id,value(p.project_id)),/revoked/);assert.equal(f.projects.query.getProject(p.project_id).display_name,'比较后新编辑');
 });
 

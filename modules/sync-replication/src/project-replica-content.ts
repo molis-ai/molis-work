@@ -62,11 +62,11 @@ export function validateProjectContentReplication(value:unknown,definitions:read
 export function createProjectContentReplicaFactory(definitions:readonly ProjectReplicaDefinition[],namespace:string,kind:string){
  if(!definitions.length||definitions.some(d=>d.assetKind!==kind))invalid();
  return (db:ReplicaDatabase,context:{spaceId:string;projectId:string;title:string;authorize():void;conflictState?:import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState})=>{
-  const bound=readDatabaseSpace(db);if(bound?.kind!=='personal'||bound.spaceId!==context.spaceId)throw errors.sync_sections_scope('项目同步空间不匹配');
+  const bound=readDatabaseSpace(db);if(bound?.kind!=='personal'||bound.spaceId!==context.spaceId)throw errors.sync_sections_scope('sync.space_mismatch',{reason:'sync.space_mismatch'});
   const sections=definitions.map(d=>createProjectReplicaSection(db,d,context.projectId));
   const replica=namespacedReplicaDatabase(db,namespace);
   const key=JSON.stringify([context.projectId,kind,context.projectId]);
-  const check=(input:string)=>{if(input!==key)throw errors.sync_sections_scope('项目同步资产不匹配');};
+  const check=(input:string)=>{if(input!==key)throw errors.sync_sections_scope('sync.project_asset_mismatch',{reason:'sync.project_asset_mismatch'});};
   const wire=(title:string,facts:Record<string,ProjectReplicaRows>)=>({...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:context.projectId,title},facts});
   return createSqliteReplica(replica,{authorize:context.authorize,conflictState:context.conflictState,
    read(input){check(input);const facts=Object.fromEntries(definitions.map((d,i)=>[d.id,sections[i]!.validate(sections[i]!.read())]));if(!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;return withProjectSectionsExtras(wire(context.title,facts),definitions,readReplicaExtras(replica,key) as ProjectSectionsExtras|undefined);},
@@ -85,4 +85,4 @@ export function createProjectContentReplicaFactory(definitions:readonly ProjectR
 /** Every declared table empty: writing it removes the section. */
 export function emptyProjectReplicaRows(definition:ProjectReplicaDefinition):ProjectReplicaRows{return Object.fromEntries(definition.tables.map(table=>[table.name,[]]));}
 const empty=emptyProjectReplicaRows;
-function invalid():never{throw errors.sync_sections_invalid('项目同步内容、归属或关联无效');}
+function invalid():never{throw errors.sync_sections_invalid('sync.project_sections_invalid',{reason:'sync.project_sections_invalid'});}

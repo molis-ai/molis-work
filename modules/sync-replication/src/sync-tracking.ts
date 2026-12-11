@@ -1,10 +1,11 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SyncTrackedTable, SyncKeyPart } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import { replicaMarkRowsSql } from '@molis-ai/molis-work-sync-journal';
-const name = (value: string) => { if (!/^[a-z][a-z0-9_]*$/u.test(value)) throw new Error('INVALID_SYNC_IDENTIFIER'); return `"${value}"`; };
+const name = (value: string) => { if (!/^[a-z][a-z0-9_]*$/u.test(value)) throw new ActionError('sync.invalid_sync_identifier', 'INVALID_SYNC_IDENTIFIER', {kind: 'internal'}); return `"${value}"`; };
 const literal = (value: string | number | null): string => {
   if (value === null) return 'NULL';
-  if (typeof value === 'number') { if (!Number.isFinite(value)) throw new Error('INVALID_SYNC_LITERAL'); return String(value); }
-  if (typeof value !== 'string') throw new Error('INVALID_SYNC_LITERAL');
+  if (typeof value === 'number') { if (!Number.isFinite(value)) throw new ActionError('sync.invalid_sync_literal', 'INVALID_SYNC_LITERAL', {kind: 'internal'}); return String(value); }
+  if (typeof value !== 'string') throw new ActionError('sync.invalid_sync_literal', 'INVALID_SYNC_LITERAL', {kind: 'internal'});
   return "'" + value.replaceAll("'", "''") + "'";
 };
 const key = (parts: readonly SyncKeyPart[], row: string, namespace: string) => `json_array(${parts.map(part => 'column' in part ? `${row}.${name(part.column)}` : 'scope' in part ? `(SELECT project_id FROM ${name(namespace + "_context")} WHERE id=1)` : literal(part.literal)).join(',')})`;

@@ -1,8 +1,8 @@
+import { syncActionError } from '@molis-ai/molis-work-sync-journal';
 import { checkedSyncSections, validateSyncSections } from "./sync-sections-validation.js";
 import { isDeepStrictEqual } from 'node:util';
 import { syncAggregateDeclaration } from '@molis-ai/molis-work-plugin-sdk';
 import { validateSyncTracking } from './sync-tracking-validation.js';
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginSyncClient, SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 
@@ -13,7 +13,7 @@ export interface PluginSyncServicePort extends PluginSyncClient {
   assertActive(): void;
 }
 const identifier = /^[A-Za-z_][A-Za-z0-9_]*$/u;
-function denied(): never { throw new ActionError('actions.input_invalid', '同步声明超出当前插件的数据归属'); }
+function denied(): never { throw syncActionError('actions.input_invalid', 'sync.declaration_outside_plugin'); }
 
 /** The same admission for built-in and independently installed Runtime plugins. No SQL string or connection crosses this boundary. */
 export function createPluginSyncService(port: PluginSyncServicePort): PluginSyncClient {

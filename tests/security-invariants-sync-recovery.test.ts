@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
@@ -12,8 +13,8 @@ test('S-127 PCSYNC-15 missing comparison port refuses user confirmation and pres
  queueLocal();function queueLocal(){db.prepare('INSERT INTO replica_changes(key) VALUES (?)').run('asset');}
  const r=createSqliteReplica(db,{authorize(){},read:()=>({body:'unique local'}),apply(){applied++;}});
  r.receive({key:'asset',operationId:'remote',base:0,revision:1,value:{body:'remote'}});
- assert.throws(()=>r.inspectConflict!('asset'),/未接入内容比较指纹/);
- assert.throws(()=>r.resolve('asset','remote',1,'a'.repeat(64)),/未接入内容比较指纹/);
+ assert.throws(()=>r.inspectConflict!('asset'),syncRefusal('sync.fingerprint_unsupported'));
+ assert.throws(()=>r.resolve('asset','remote',1,'a'.repeat(64)),syncRefusal('sync.fingerprint_unsupported'));
  assert.equal(applied,0);assert.equal(r.counts().pending,1);assert.equal(r.conflicts().length,1);assert.deepEqual(r.recoveries!(),[]);
 });
 
@@ -23,14 +24,14 @@ test('S-127 PCSYNC-16 conflict decisions bind the inspected revision; unchosen c
  const owner={authorize(){},read:(key:string)=>db.prepare('SELECT value FROM content WHERE key=?').get(key)?.value??null,apply(key:string,value:unknown){db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key,value as string);}};
  const r=replica(db,owner);db.prepare('INSERT INTO content VALUES (?,?)').run('asset','unique local');
  r.receive({key:'asset',operationId:'remote:1',base:0,revision:1,value:'remote'});
- const {state,...view}=r.inspectConflict!('asset')!;assert.match(state,/^[a-f0-9]{64}$/);assert.deepEqual(view,{key:'asset',revision:1,reason:'两台设备修改了同一项，双方内容均已保留',local:'unique local',remote:'remote'});
+ const {state,...view}=r.inspectConflict!('asset')!;assert.match(state,/^[a-f0-9]{64}$/);assert.deepEqual(view,{key:'asset',revision:1,reason:'sync.concurrent_edits',local:'unique local',remote:'remote'});
  r.receive({key:'asset',operationId:'remote:2',base:1,revision:2,value:'newer remote'});
- assert.throws(()=>r.resolve('asset','remote',1),/冲突版本已变化/);assert.equal(owner.read('asset'),'unique local');assert.equal(r.conflicts().length,1);
+ assert.throws(()=>r.resolve('asset','remote',1),syncRefusal('sync.conflict_version_changed'));assert.equal(owner.read('asset'),'unique local');assert.equal(r.conflicts().length,1);
  r.resolve('asset','remote',2);assert.equal(owner.read('asset'),'newer remote');
  const retained=r.recoveries!()[0]!;assert.equal(r.inspectRecovery!(retained.id)!.local,'unique local');
  r.restoreRecovery!(retained.id,'local',retained.revision);assert.equal(owner.read('asset'),'unique local');
  const mutation=r.next()!;assert.equal(mutation.value,'unique local');assert.equal(mutation.base,2);r.receive({...mutation,revision:3});
- assert.throws(()=>r.restoreRecovery!(retained.id,'local',2),/已有新修改/);assert.equal(owner.read('asset'),'unique local');assert.equal(r.counts().pending,0);
+ assert.throws(()=>r.restoreRecovery!(retained.id,'local',2),syncRefusal('sync.recovery_pending_changes'));assert.equal(owner.read('asset'),'unique local');assert.equal(r.counts().pending,0);
 });
 test('S-127 PCSYNC-06/16 a revoked restore rolls back content, applying flag, history and upload queue',t=>{
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());db.exec(replicaSchemaSql());initializeReplica(db);db.exec('CREATE TABLE content(key TEXT PRIMARY KEY,value TEXT);CREATE TRIGGER dirty AFTER INSERT ON content BEGIN '+replicaMarkSql('NEW.key')+' END;');
@@ -46,7 +47,7 @@ test('S-127 PCSYNC-19/26 receipt acknowledgement never drops a later local edit 
  let active=true,applies=0;const owner={authorize(){if(!active)throw new Error('REVOKED');},read:(key:string)=>db.prepare('SELECT value FROM content WHERE key=?').get(key)?.value??null,apply(key:string,value:unknown){applies++;db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key,value as string);}};
  const r=replica(db,owner);db.prepare('INSERT INTO content VALUES (?,?)').run('asset','first');const frozen=r.next()!;
  db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run('asset','later edit');
- assert.throws(()=>r.acknowledge('asset','foreign operation',7),/不一致/);assert.equal(r.next()!.operationId,frozen.operationId);assert.equal(r.cursor(),0);
+ assert.throws(()=>r.acknowledge('asset','foreign operation',7),syncRefusal('sync.receipt_mismatch'));assert.equal(r.next()!.operationId,frozen.operationId);assert.equal(r.cursor(),0);
  active=false;assert.throws(()=>r.acknowledge('asset',frozen.operationId,7),/REVOKED/);active=true;
  r.acknowledge('asset',frozen.operationId,7);assert.equal(r.cursor(),0);assert.equal(owner.read('asset'),'later edit');assert.equal(r.counts().pending,1);
  r.receive({...frozen,revision:7});assert.equal(owner.read('asset'),'later edit');assert.equal(applies,0,'a replay of the acknowledged head is not an edit or a conflict');assert.equal(r.conflicts().length,0);
@@ -61,7 +62,7 @@ test('S-127 PCSYNC-15/16 a comparison confirmed after a later local edit is refu
  const r=replica(db,owner);db.prepare('INSERT INTO content VALUES (?,?)').run('asset','before comparison');
  r.receive({key:'asset',operationId:'remote',base:0,revision:1,value:'remote content'});const shown=r.inspectConflict!('asset')!;
  db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run('asset','new unique local edit');
- assert.throws(()=>r.resolve('asset','remote',shown.revision,shown.state),/比较内容已变化/);
+ assert.throws(()=>r.resolve('asset','remote',shown.revision,shown.state),syncRefusal('sync.comparison_changed'));
  assert.equal(owner.read('asset'),'new unique local edit');assert.equal(r.conflicts().length,1);assert.deepEqual(r.recoveries!(),[]);
  const current=r.inspectConflict!('asset')!;r.resolve('asset','remote',current.revision,current.state);
  assert.equal(owner.read('asset'),'remote content');assert.equal(r.inspectRecovery!(r.recoveries!()[0]!.id)!.local,'new unique local edit');
@@ -112,7 +113,7 @@ test('retained bodies keep their original scope after the current row disappears
   db.prepare('INSERT INTO replica_changes(key) VALUES (?)').run(key);
   const frozen = { key, value: event.value, operationId: 'frozen', base: 0 };
   db.prepare('INSERT INTO replica_outbox(key,through_seq,operation) VALUES (?,?,?)').run(key, 1, JSON.stringify(frozen));
-  assert.throws(() => r.next(), /hidden project/, 'a frozen upload cannot borrow the moved current row scope');
+  assert.throws(() => r.next(), syncRefusal('retained_owner.hidden'), 'a frozen upload cannot borrow the moved current row scope');
   assert.throws(() => r.acknowledge(key, 'frozen', 2), /hidden project/, 'a late receipt cannot settle the revoked original scope');
   assert.throws(() => r.receive(event), /hidden project/);
   assert.equal(r.cursor(), 0);

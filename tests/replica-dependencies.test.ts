@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
@@ -101,7 +102,7 @@ test('PCSYNC-20 receive inspection preserves frozen receipts and rechecks newer 
   queueReplicaChange(db,'project');const pending=replica.next()!;const event={...pending,revision:3};
   const before=db.prepare('SELECT * FROM replica_outbox').all();
   assert.equal(replica.inspectReceive(event),'acknowledge');assert.deepEqual(db.prepare('SELECT * FROM replica_outbox').all(),before);assert.equal(replica.cursor(),0);
-  assert.throws(()=>replica.inspectReceive({...event,value:{text:'forged'}}),/回执/);assert.deepEqual(db.prepare('SELECT * FROM replica_outbox').all(),before);
+  assert.throws(()=>replica.inspectReceive({...event,value:{text:'forged'}}),syncRefusal('sync.receipt_mismatch'));assert.deepEqual(db.prepare('SELECT * FROM replica_outbox').all(),before);
   replica.acknowledge(event.key,event.operationId,event.revision);
   assert.equal(replica.inspectReceive(event),'cursor');assert.equal(replica.cursor(),0);
   replica.receive(event);assert.equal(replica.cursor(),3);assert.equal(applied,0);
@@ -130,7 +131,7 @@ test('PCSYNC-20 project change inspection includes deleted keys, frozen uploads 
  assert.equal(replica.conflicts()[0].waiting,true);
  allowed=false;assert.throws(()=>replica.hasProjectChanges!('b'),/REVOKED/);
  const unknown=createSqliteReplica(db,{authorize(){},read:()=>null,apply(){}});
- assert.throws(()=>unknown.hasProjectChanges!('empty'),/尚未提供项目变更判断/,'unsupported scope is never treated as clean');
+ assert.throws(()=>unknown.hasProjectChanges!('empty'),syncRefusal('sync.project_check_unsupported'),'unsupported scope is never treated as clean');
 });
 
 
@@ -147,8 +148,8 @@ test('PCSYNC-20 project partition inspection uses trusted mapping and refuses un
  assert.equal(scoped.hasProjectChanges!('a'),true,'frozen upload alone remains pending in its project partition');
  replica.acknowledge(mutation.key,mutation.operationId,1);
  assert.equal(scoped.hasProjectChanges!('a'),false);assert.deepEqual(opened,['trusted:a','trusted:a','trusted:a']);
- available=false;assert.throws(()=>scoped.hasProjectChanges!('a'),/暂不可用/);assert.equal(opened.length,3);
- assert.throws(()=>partitionedReplica({...options,projectPartition:undefined}).hasProjectChanges!('a'),/尚未提供项目分区判断/);
+ available=false;assert.throws(()=>scoped.hasProjectChanges!('a'),syncRefusal('sync.partition_unavailable'));assert.equal(opened.length,3);
+ assert.throws(()=>partitionedReplica({...options,projectPartition:undefined}).hasProjectChanges!('a'),syncRefusal('sync.partition_check_unsupported'));
 });
 
 test('PCSYNC-20 retained project inspection honors sealed bindings and revocation without changing receipts',t=>{
@@ -166,7 +167,7 @@ test('PCSYNC-20 retained project inspection honors sealed bindings and revocatio
  assert.equal(replica.hasProjectChanges!('old'),true);assert.equal(opens,1);
  revokeOnOpen=true;assert.throws(()=>replica.hasProjectChanges!('old'),/REVOKED/);assert.deepEqual(db.prepare('SELECT * FROM replica_outbox').all(),before);
  revoked=false;revokeOnOpen=false;db.prepare('UPDATE replica_outbox SET operation=?').run(JSON.stringify(frozen));
- assert.throws(()=>replica.hasProjectChanges!('old'),/未使用当前本机保护/,'protected inspection must refuse plaintext fallback');
+ assert.throws(()=>replica.hasProjectChanges!('old'),syncRefusal('sync.body_unprotected'),'protected inspection must refuse plaintext fallback');
 });
 
 test('PCSYNC-20 passive project inspection reads retained partitions without enabling upload or receive',t=>{

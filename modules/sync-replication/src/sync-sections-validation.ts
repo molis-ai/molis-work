@@ -1,9 +1,9 @@
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { syncActionError } from '@molis-ai/molis-work-sync-journal';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncSectionsDeclaration, SyncSectionsDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import { validateSyncTracking } from './sync-tracking-validation.js';
 import { canonicalJsonText, syncSectionsDeclaration, syncSectionsTracking } from '@molis-ai/molis-work-plugin-sdk';
-function denied(): never { throw new ActionError('actions.input_invalid','同步分区超出当前插件的服务或数据归属'); }
+function denied(): never { throw syncActionError('actions.input_invalid', 'sync.sections_outside_plugin'); }
 const id = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-z0-9_]*$/u.test(value);
 /** The declaration is checked before opening a library, and the executable definition must match it on start. */
 export function validateSyncSections(manifest: PluginManifest, value: SyncSectionsDeclaration, tables: ReadonlyMap<string, ReadonlySet<string>>): void {

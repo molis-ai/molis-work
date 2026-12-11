@@ -1,4 +1,4 @@
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { syncActionError } from '@molis-ai/molis-work-sync-journal';
 import type { PluginInstanceRecord, PluginSyncBinding, PluginSyncCollection, PluginSyncIdentity } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncContentCodec, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
@@ -32,19 +32,19 @@ export async function bindRuntimeSyncCollection(lifecycle: PluginHostLifecycle, 
   const installed = authority.record(instance.install_id), digest = pluginManifestDigest(manifest);
   const check = () => {
     authority.authorize();
-    if (!instance.active()) throw new ActionError('actions.forbidden', '同步插件实例已停止或已替换');
+    if (!instance.active()) throw syncActionError('actions.forbidden', 'sync.instance_replaced');
     const current = authority.record(instance.install_id), currentManifest = lifecycle.manifest(pluginId);
     if (!installed || !current || current.state !== 'running' || current.install_id !== instance.install_id || current.plugin_id !== manifest.plugin_uuid || current.installation_generation !== installed.installation_generation
       || current.package_digest !== installed.package_digest
       || !current.grants.includes('storage:private')
-      || !currentManifest || pluginManifestDigest(currentManifest) !== digest) throw new ActionError('actions.forbidden', '同步安装、授权或数据格式已变化');
+      || !currentManifest || pluginManifestDigest(currentManifest) !== digest) throw syncActionError('actions.forbidden', 'sync.installation_changed');
   };
   check();
   return Object.freeze({ plugin_uuid: manifest.plugin_uuid, collection: frozenCollection(collection), dependencies: Object.freeze(manifest.sync!.collections.filter(row => collection.requires.includes(row.id)).map(frozenCollection)),
     available() { try { check(); return true; } catch { return false; /* Directory state, never a replacement authorization. */ } }, ...guardBinding(binding, check, () => {
       check();
       const record = authority.record(instance.install_id);
-      if (!record) throw new ActionError('actions.forbidden', '同步安装已撤销');
+      if (!record) throw syncActionError('actions.forbidden', 'sync.installation_revoked');
       return JSON.stringify([record.installation_generation, [...record.grants].sort()]);
     }) });
 }
@@ -60,14 +60,14 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
     ...(source.conflictWindow ? { conflictWindow: query => invoke(() => {
       const permissions = grants();
       const page = source.conflictWindow!({ ...query, permissionRevision: JSON.stringify([permissions, query.permissionRevision]) });
-      if (permissions !== grants()) throw new ActionError('actions.forbidden', '同步读取期间授权已改变');
+      if (permissions !== grants()) throw syncActionError('actions.forbidden', 'sync.read_permission_changed');
       return page;
     }) } : {}),
     ...(source.statusRevision ? { statusRevision: () => invoke(() => {
       const token = source.statusRevision!();
       return token === null ? null : JSON.stringify([grants(), token]);
     }) } : {}),
-    authorizeKey:(key,value)=>invoke(()=>{if(!source.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');source.authorizeKey(key,value);}),
+    authorizeKey:(key,value)=>invoke(()=>{if(!source.authorizeKey)throw syncActionError('actions.forbidden', 'sync.key_check_missing');source.authorizeKey(key,value);}),
     next: options => invoke(() => source.next(options)), acknowledge: (key, id, revision) => invoke(() => source.acknowledge(key, id, revision)),
     receive: (event, options) => invoke(() => source.receive(event, options)), cursor: () => invoke(() => source.cursor()),
     counts: () => invoke(() => source.counts()), conflicts: () => invoke(() => source.conflicts()),
@@ -90,9 +90,9 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
     } satisfies import('@molis-ai/molis-work-contracts/services/placement').ProjectCopyOwner;
   } : undefined;
   return { ...(binding.hasReference ? {hasReference(projectId:string,assetId:string,version?:number){
-    if(!projectId||projectId.length>80||!assetId||assetId.length>200||version!==undefined&&(!Number.isSafeInteger(version)||version<1))throw new ActionError('actions.input_invalid','同步引用标识无效');
+    if(!projectId||projectId.length>80||!assetId||assetId.length>200||version!==undefined&&(!Number.isSafeInteger(version)||version<1))throw syncActionError('actions.input_invalid', 'sync.reference_id_invalid');
     const result=invoke(()=>binding.hasReference!(projectId,assetId,version));
-    if(typeof result!=='boolean')throw new ActionError('actions.input_invalid','引用主人须返回存在性判断');return result;
+    if(typeof result!=='boolean')throw syncActionError('actions.input_invalid', 'sync.reference_result_invalid');return result;
   }} : {}), ...(binding.prepareUploads ? {async prepareUploads(){check();const result=await binding.prepareUploads!();check();return result;}} : {}), replica: Object.freeze(replica), ...(copy ? {copy} : {}), ...(content ? { content: Object.freeze({
     ...(content.prepare ? {async prepare(key:string,value:unknown) { check(); await content.prepare!(key,value); check(); }} : {}),
     encode: (key, value) => invoke(() => content.encode(key, value)),

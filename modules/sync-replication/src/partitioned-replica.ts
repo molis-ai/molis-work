@@ -1,3 +1,4 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import {syncError} from './sync-errors.js';
 import {withSyncDatabase} from './database.js';
 import type {SyncReplicaAdapter} from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -22,10 +23,10 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
     locate(key){options.authorize();return options.withPartition(options.partition(key),p=>p.locate?.(key)??null,true);},
     hasProjectChanges(projectId){
       options.authorize();
-      if(!options.projectPartition)throw syncError('unsupported','此集合尚未提供项目分区判断，原件已保留');
+      if(!options.projectPartition)throw syncError('unsupported','sync.partition_check_unsupported');
       const id=options.projectPartition(projectId);
       if(options.projectAbsent?.(projectId)===true){options.authorize();return false;}
-      if(!(options.projectPartitions?.()??options.partitions()).includes(id))throw syncError('unavailable','此项目分区暂不可用，不能确认内容已同步');
+      if(!(options.projectPartitions?.()??options.partitions()).includes(id))throw syncError('unavailable','sync.partition_unavailable');
       const counts=options.withPartition(id,p=>p.counts(),true);options.authorize();
       return counts.pending>0||counts.conflicts>0;
     },
@@ -43,7 +44,7 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
     inspectConflict(key){options.authorize();return options.withPartition(options.partition(key),p=>p.inspectConflict?.(key)??null);},
     recoveries(){return options.partitions().flatMap(id=>{options.authorize();return options.withPartition(id,p=>(p.recoveries?.()??[]).map(row=>({...row,id:JSON.stringify([id,row.id])})));});},
     inspectRecovery(id){options.authorize();const [partition,local]=recoveryId(id);return options.withPartition(partition,p=>{const row=p.inspectRecovery?.(local);return row?{...row,id}:null;});},
-    restoreRecovery(id,choice,revision){options.authorize();const [partition,local]=recoveryId(id);options.withPartition(partition,p=>{if(!p.restoreRecovery)throw new Error('SYNC_RECOVERY_UNAVAILABLE');p.restoreRecovery(local,choice,revision);});},
+    restoreRecovery(id,choice,revision){options.authorize();const [partition,local]=recoveryId(id);options.withPartition(partition,p=>{if(!p.restoreRecovery)throw new ActionError('sync.restore_unsupported', 'SYNC_RECOVERY_UNAVAILABLE', {kind: 'internal'});p.restoreRecovery(local,choice,revision);});},
   };
   if (options.singlePartitionConflictPages) readPartitionedConflictPage.set(adapter, after => {
     options.authorize();
@@ -55,4 +56,4 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
   });
   return adapter;
 }
-function recoveryId(id:string):[string,string]{const value:unknown=JSON.parse(id);if(!Array.isArray(value)||value.length!==2||value.some(part=>typeof part!=='string'||!part||part.length>500))throw new Error('SYNC_RECOVERY_INVALID');return value as [string,string];}
+function recoveryId(id:string):[string,string]{const value:unknown=JSON.parse(id);if(!Array.isArray(value)||value.length!==2||value.some(part=>typeof part!=='string'||!part||part.length>500))throw new ActionError('sync.recovery_id_invalid', 'SYNC_RECOVERY_INVALID', {kind: 'internal'});return value as [string,string];}

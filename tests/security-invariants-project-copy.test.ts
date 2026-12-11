@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openDatasetCopyOwner, openDatasetStore, openFormCopyOwner, openFormStore, openLingguangCopyOwner, openLingguangStore, openPptCopyOwner, openPptStore} from "./fixtures/plugin-sync-stores.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -48,7 +49,7 @@ for(const [name,open] of [['form',openFormStore],['dataset',openDatasetStore],['
  const exported=a.snapshot('original');assert.equal(exported.length,1);assert.throws(()=>a.snapshot('unselected'),/FOREIGN_PROJECT/);const copied=a.fork(exported[0]!,f.identity),again=a.fork(exported[0]!,f.identity);assert.deepEqual(copied,again);const wire=copied.value as Wire;
  assert.notEqual(wire.record.id,original.id);assert.equal('project_id' in wire.record,false,'a partition library row names no project');assert.equal(wire.project.id,'copied');assert.equal(wire.spaceId,f.identity.targetSpaceId);assert.equal(wire.record.title,'Keep literal source ID '+original.id,'text is not searched/replaced for IDs');
  b.apply(copied);b.apply(copied);assert.equal(target.list().length,1);assert.equal(target.get(String(wire.record.id)).title,wire.record.title);assert.deepEqual(readFileSync(partitionLibraryFile(f.source,'original',PLUGIN_UUIDS[name])),before,'source database bytes do not change');
- assert.throws(()=>a.apply(copied), { code: "storage.sync_scope" });assert.throws(()=>b.apply(exported[0]!), { code: "storage.sync_scope" });target.update(String(wire.record.id),{title:'Independent later edit'});assert.throws(()=>b.apply(copied),/目标副本已经变化/);assert.equal(target.get(String(wire.record.id)).title,'Independent later edit');
+ assert.throws(()=>a.apply(copied), { code: "storage.sync_scope" });assert.throws(()=>b.apply(exported[0]!), { code: "storage.sync_scope" });target.update(String(wire.record.id),{title:'Independent later edit'});assert.throws(()=>b.apply(copied),syncRefusal('sync.copy_target_changed'));assert.equal(target.get(String(wire.record.id)).title,'Independent later edit');
  f.revoke();assert.throws(()=>a.snapshot('original'),/REVOKED/);assert.throws(()=>b.apply(copied),/REVOKED/);
 });
 

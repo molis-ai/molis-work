@@ -89,11 +89,13 @@ test("ROLE-05: a new task's role is the task's own, else the project's, else the
   service.roles.setDefault(PROJECT, { layer: "project", selection: null });
   assert.equal(service.roles.effective(PROJECT).source, "personal");
   assert.deepEqual(service.roles.defaults(PROJECT).project, null);
-  // Personal work has no project layer: it starts at the person's default and refuses a project default.
-  for (const personal of [null, PERSONAL_SPACE_PROJECT_ID]) {
-    assert.equal(service.roles.effective(personal).source, "personal");
-    assert.throws(() => service.roles.setDefault(personal, { layer: "project", selection: { kind: "assistant" } }), refused("characters.invalid"));
-  }
+  // Work with no partition has only the person's layer and refuses a partition default.
+  assert.equal(service.roles.effective(null).source, "personal");
+  assert.throws(() => service.roles.setDefault(null, { layer: "project", selection: { kind: "assistant" } }), refused("characters.invalid"));
+  // The personal space is an ordinary partition (110-1e): it inherits the person's default until it sets its own.
+  assert.equal(service.roles.effective(PERSONAL_SPACE_PROJECT_ID).source, "personal");
+  service.roles.setDefault(PERSONAL_SPACE_PROJECT_ID, { layer: "project", selection: { kind: "assistant" } });
+  assert.deepEqual(service.roles.effective(PERSONAL_SPACE_PROJECT_ID), { kind: "assistant", source: "project" });
 });
 
 test("B36F-05 saving to the original and undoing use one guarded write for both roles", async t => {
@@ -224,9 +226,11 @@ test("ROLE-13: one roles.list read holds everything the picker and both settings
     [["核对者", "override", [], { available: true }]]);
   assert.deepEqual(catalog.defaults, { personal: { kind: "personal", character_id: mine.character_id }, project: null });
   assert.equal(catalog.effective.source, "personal");
-  // Personal work: the same read, with no members and no project layer.
+  // The personal space: the same read, with its own (still empty) partition layer (110-1e).
   const personal = service.roles.catalog(PERSONAL_SPACE_PROJECT_ID, service.list());
-  assert.deepEqual([personal.in_project, personal.members, personal.defaults.project], [false, [], null]);
+  assert.deepEqual([personal.in_project, personal.members, personal.defaults.project], [true, [], null]);
+  // No partition at all: only the person's layer.
+  assert.deepEqual(service.roles.catalog(null, service.list()).in_project, false);
 });
 
 test("ROLE-15: the kit catalog reads originals Home-wide with how many projects use them, and this project's members with the sections they changed", async t => {

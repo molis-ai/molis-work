@@ -163,6 +163,8 @@ export interface RunView {
   readonly ref: { readonly run_id: string };
   /** How Coding put the round's text together, when Coding started it (rounds.ts). */
   readonly round?: import("../../rounds.js").CodingRound;
+  readonly proposed_plan?: import("../../plan-content.js").CodingPlanContent;
+  readonly has_proposed_plan?: boolean;
   readonly phase: string;
   readonly stop_reason?: string;
   readonly turns: TurnView[];

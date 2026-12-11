@@ -29,9 +29,9 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     // Its route actions plus the preview of its run reports (artifact-positioning A4): exactly what the Manifest declares for a person.
     // The text of a fixed result (`coding.results.document`) is declared too, but only a plugin can ask for it (W5-01-CODING-01), so a person's directory does not list it.
     // So is `memory.learning.run` (MEM-FORM): Coding's own durable learning task re-enters it, and its audience is plugins only.
-    const pluginOnly = new Set(["coding.results.document", "memory.learning.run"]);
+    const nonPerson = new Set(["coding.results.document", "memory.learning.run", "coding.plan.propose"]);
     const forPerson = codingManifest.actions!.filter(row => row.action.audiences.includes("user"));
-    assert.deepEqual(forPerson.map(row => row.capability_id).sort(), codingManifest.actions!.map(row => row.capability_id).filter(id => !pluginOnly.has(id)).sort());
+    assert.deepEqual(forPerson.map(row => row.capability_id).sort(), codingManifest.actions!.map(row => row.capability_id).filter(id => !nonPerson.has(id)).sort());
     assert.deepEqual(directory.map(row => row.capability_id).sort(), forPerson.map(row => row.capability_id).sort());
 
     const remove = find("coding.remove-writer-directory");

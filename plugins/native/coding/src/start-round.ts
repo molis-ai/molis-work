@@ -20,6 +20,7 @@ import { autoSkillMaterial, autoSkillsOf, withSkillTools } from "./skill-tools.j
 import { materialSelection, resolveMaterials, savedMaterials } from "./materials.js";
 import { modelUnavailableMessage } from "./models.js";
 import { attachMentions, workspaceFileReader } from "./mentions.js";
+import { planningTools } from "./plan-proposal.js";
 import { executionSteps } from "./plan-content.js";
 import { confirmedPlan, planMaterial } from "./plans.js";
 import { reaskMaterial } from "./reask.js";
@@ -292,7 +293,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     body.auto_skills !== false ? autoSkillsOf(context.services?.actions, control) : Promise.resolve([]),
     roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree),
   ]);
-  const action_tools = withSkillTools(withKnowledgeTools(chosenActions, offered, characterTools), offered, characterTools, auto.length > 0);
+  const selectedActions = withKnowledgeTools(chosenActions, offered, characterTools);
+  const scopedActions = role === "planner" ? planningTools(context.provider_id, selectedActions, offered, chosenMcpTools.length, characterTools) : selectedActions;
+  const action_tools = withSkillTools(scopedActions, offered, characterTools, auto.length > 0);
   // Validate the session's Goal, picked materials and reask source before listing project knowledge so unreadable picks fail fast.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
   const text_materials = await resolveMaterials(context, selectedMaterials, control);

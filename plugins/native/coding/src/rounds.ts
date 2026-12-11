@@ -1,4 +1,5 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { CodingPlanContent } from "./plan-content.js";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
@@ -24,7 +25,7 @@ export interface CodingRound {
 }
 
 /** A run as the Agent Host returned it, with Coding's record of how its text was put together when Coding started it. */
-export type CodingRunView = AgentRunView & { readonly round?: CodingRound };
+export type CodingRunView = AgentRunView & { readonly round?: CodingRound; readonly proposed_plan?: CodingPlanContent };
 
 type Storage = NonNullable<NonNullable<PluginStartContext["services"]>["storage"]>;
 const key = (ref: AgentRunView["ref"]) => `round:${ref.session_id}:${ref.run_id}`;
@@ -39,10 +40,17 @@ export function readRound(storage: Storage | undefined, ref: AgentRunView["ref"]
   return undefined;
 }
 
-/** The run with its record attached, when Coding started it and kept one. */
+/** Kept separately from the start receipt: a fast tool call may arrive before startRound saves that receipt. */
+export function savePlanProposal(storage: Storage, ref: AgentRunView["ref"], plan: CodingPlanContent): void {
+  storage.set(`plan-proposal:${key(ref)}`, JSON.stringify(plan));
+}
+
+/** The run with its Coding records attached. */
 export function withRound(context: Pick<PluginStartContext, "services">, run: AgentRunView): CodingRunView {
   const round = readRound(context.services?.storage, run.ref);
-  return round ? { ...run, round } : run;
+  const proposal = run.frozen.role_id === "planner" && context.services?.storage?.get(`plan-proposal:${key(run.ref)}`);
+  if (!round && !proposal) return run;
+  return { ...run, ...(round ? { round } : {}), ...(proposal ? { proposed_plan: JSON.parse(proposal) as CodingPlanContent } : {}) };
 }
 
 /** A run as any of Coding's readers holds it: the Host's view, or the page's copy of it. */

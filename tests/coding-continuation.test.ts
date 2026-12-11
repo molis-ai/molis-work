@@ -64,11 +64,10 @@ test("服务中断后继续时，说明是中断而不是模型出错（按停�
   assert.doesNotMatch(next.task, /。。/);
 });
 
-test("规划轮次继续时仍只返回计划本身，不在计划后附报告", () => {
+test("规划轮次继续时仍用规划工具提交提案", () => {
   const next = codingContinuation({ number: 1, run: run({ frozen: { role_id: "planner" } as never, phase: "failed", stop_reason: "本轮因中断结束。" }), reviews: [], commands: [] });
   assert.equal(next.intent, "plan");
-  assert.match(next.task, /只返回一个计划 JSON 对象，前后不加说明/);
-  assert.doesNotMatch(next.task, /完成后说明这一轮实际做了什么/);
+  assert.ok(next.task.includes("coding.plan.propose"));
 });
 
 test("RC-07: 计划的原任务是开始规划的那句话；续上的规划轮不算，后来的规划要求作为补充、不说已体现（G14）", () => {

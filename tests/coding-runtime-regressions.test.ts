@@ -144,9 +144,13 @@ test("Coding activation resumes a persisted SDK wait without opening a page and 
 // W2-18-CODING-REPORT-01: current SDK inserted graph -> user verdict -> immutable report, including SDK reopening.
 test("a real inserted SDK step and its verdict are saved in a fixed report that later evaluation cannot rewrite", { timeout: 45_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A");
-  fixture.answerModel(async () => cogniaModelResponse(JSON.stringify({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: "", change_reason: "" })));
+  // Seed a draft bound to a real planning round to exercise the SDK's insertion, verdict and report.
+  fixture.answerModel(async () => cogniaModelResponse("Read the fixture and record the evidence."));
   const planning = await start(fixture, "A", "Plan this task.", "plan");
-  body(await fixture.call("/sessions/A/plan", { run_id: planning.run_id, expected_revision: 0 }));
+  await fixture.sessions.savePlan(async () => {}, DEMO_PROJECT_ID, "A", undefined, {
+    revision: 0, confirmed: null, source: { session_id: "A", run_id: planning.run_id, task: "Plan this task.", workspace_path: fixture.home },
+    content: { title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: "", change_reason: "" },
+  });
   const confirmed = body<{ plan: { revision: number } }>(await fixture.call("/sessions/A/plan/confirm", { expected_revision: 1 }));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let turn = 0, execution: AgentRunRef;
   t.after(() => release.resolve());

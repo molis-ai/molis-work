@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { ProcessItemsModule, createProcessItemReplication } from "@molis-ai/molis-work-module-artifacts";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { pageText } from "./fixtures/page-text.js";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { CODING_PLAN_TYPE, codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -21,14 +22,15 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   const sessions = codingSessions(home, DEMO_PROJECT_ID);
   for (const id of ["app", "other"]) { await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() }); await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, `sdk-${id}`, new Date().toISOString()); }
   const content = { title: "修复运费边界", steps: [{ title: "核对 shipping.mjs", acceptance: "10000 分免运费，9999 分收 500 分" }], blockers: "", change_reason: "" };
-  const makeRun = (id: string, role = "planner", text = JSON.stringify(content)): AgentRunView => ({
+  const makeRun = (id: string, role = "planner", text = "已核对文件。"): AgentRunView => ({
     ref: { session_id: "sdk-app", run_id: id }, phase: "completed", started_at: new Date().toISOString(), ended_at: new Date().toISOString(),
     turns: [{ turn_id: "u", kind: "user", text: "检查并修复边界", at: null, sequence: 1 }, { turn_id: "a", kind: "assistant", text, at: null, sequence: 2 }], activity: [], awaiting_input: [],
-    frozen: { role_id: role, execution: role === "planner" ? "read-only" : "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: ["read-file"], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true } },
+    frozen: { role_id: role, execution: role === "reader" ? "read-only" : "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: ["read-file"], text_materials: [], budget: null, directory: { canonical_path: home, realpath_verified: true } },
     usage: { tokens: { input: 0, output: 0 } },
   } as unknown as AgentRunView);
-  const runs = [makeRun("proposal", "planner", "已核对文件，计划如下：\n" + JSON.stringify({ ...content, blockers: [] })), makeRun("malformed", "planner", "我会改代码"), makeRun("ordinary", "reader")];
-  runs.push(makeRun("ambiguous-prose", "planner", "说明\n" + JSON.stringify(content) + "\n" + JSON.stringify(content)), makeRun("trailing", "planner", "说明\n" + JSON.stringify(content) + "\n不是唯一正文"));
+  const example = "示例（含原始缩进）：\n```json\n" + JSON.stringify({ ...content, blockers: [] }, null, 2) + "\n```\n这只是一个例子。";
+  const planning = makeRun("proposal");
+  const runs = [planning, makeRun("example", "planner", example), makeRun("ordinary", "reader")];
   const starts: AgentStartRequest[] = [];
   // The one writer directory the Host lists; the other writer actions are not asked here.
   const writerActions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), definition => {
@@ -43,7 +45,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: home }, { workspace_id: "foreign", canonical_path: home + "-other" }] as Output;
       if (definition.capability_id === agent.availableRoles.capability_id) return ["planner", "builder", "reader", "writers"].map(role_id => ({ role_id, available: true })) as Output;
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
-      if (definition.capability_id === agent.readSession.capability_id) return { runs: input[0].session_id === "sdk-app" ? runs.map(run => run.ref) : [] } as Output;
+      if (definition.capability_id === agent.readSession.capability_id) return { runs: input[0].session_id === "sdk-app" ? runs.map(run => run.ref) : [], latest_run: planning.phase === "running" ? planning : null } as Output;
       if (definition.capability_id === agent.readRun.capability_id) return structuredClone(runs.find(run => run.ref.run_id === input[1].run_id)) as Output;
       if (definition.capability_id === agent.listSubagents.capability_id) return [{subagent_id:"child",role_id:"writer",role_name:"运费子任务",state:"completed",task:"补边界测试",result:"写入已返回，尚未检查",workspace_path:home+"-other"}] as Output;
       if (definition.capability_id === agent.startRun.capability_id) {
@@ -67,8 +69,39 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   try {
     assert.equal((await request("/plan")).body.plan, null);
     assert.equal((await start()).status, 400);
-    for (const run_id of ["malformed", "ordinary", "foreign", "ambiguous-prose", "trailing"]) assert.equal((await request("/plan", "POST", { run_id, expected_revision: 0 })).status, 400);
+    for (const run_id of ["example", "ordinary", "foreign", "proposal"]) assert.equal((await request("/plan", "POST", { run_id, expected_revision: 0 })).status, 400);
     assert.equal((await request("/plan", "POST", { run_id: "proposal", expected_revision: 0 }, "other")).status, 400);
+    const caller = { audience: "agent" as const, actor_id: "agent:prologue", principal: { kind: "plugin" as const, plugin_uuid: codingManifest.plugin_uuid },
+      project_id: DEMO_PROJECT_ID, runtime_session_id: planning.ref.session_id, call_id: "planning-call", permissions: ["storage:private"] };
+    const action = writerActions.registry.discover(caller).find(view => view.capability_id === "coding.plan.propose")!;
+    const proposal = { capability_id: action.capability_id, provider_id: action.provider.provider_id };
+    Object.assign(planning.frozen, { call_id: caller.call_id, action_tools: [proposal] });
+    planning.phase = "running";
+    const submit = (steps: unknown[], who = caller) => writerActions.client.invoke(who, proposal, { ...content, steps, blockers: [] });
+    const forbidden = { message: pageText("zh", "coding")("coding.server.plan-caller") };
+    await assert.rejects(submit(content.steps, { ...caller, call_id: "different-round" }), forbidden);
+    planning.frozen.role_id = "builder";
+    await assert.rejects(submit(content.steps), forbidden);
+    planning.frozen.role_id = "planner";
+    await submit(content.steps);
+    for (const steps of [[], Array.from({ length: 21 }, () => content.steps[0])]) {
+      await assert.rejects(submit(steps), { message: pageText("zh", "coding")("coding.server.plan-steps-count") });
+    }
+    planning.phase = "completed";
+    await assert.rejects(submit(content.steps), forbidden);
+    const shown = (await request()).body.runs;
+    assert.deepEqual(shown.find((run: AgentRunView) => run.ref.run_id === "proposal").proposed_plan, content);
+    const ordinary = shown.find((run: AgentRunView) => run.ref.run_id === "example");
+    assert.equal(ordinary.proposed_plan, undefined);
+    assert.equal(ordinary.turns.at(-1).text, example);
+    for (const tools of [
+      { action_tools: [{ ...proposal, capability_id: "coding.sessions.update" }] },
+      { mcp_tools: [{ server: "local", tool: "write", version: "v1", configuration_version: 1 }] },
+    ]) {
+      const refused = await request("/runs", "POST", { task: "制定计划", intent: "plan", workspace_id: "work", provider_id: "p", model_id: "m", ...tools });
+      assert.equal(refused.status, 400);
+      assert.equal(refused.body.error, pageText("zh", "coding")("coding.server.plan-tools"));
+    }
     let response = await request("/plan", "POST", { run_id: "proposal", expected_revision: 0, content: { title: "伪造" } });
     assert.equal(response.status, 200, JSON.stringify(response.body));assert.deepEqual(response.body.plan.content, content, "an empty blockers list means none, so the plan can be confirmed");
     assert.equal((await start()).status, 400, "draft is not executable");
@@ -119,7 +152,6 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     }
     assert.equal((await start({ workspace_id: "foreign" })).status, 409, "a plan made in the output does not run in another of the project's folders");
     const wrongIntent = await start({ intent: "discuss" }); assert.equal(wrongIntent.status, 400, JSON.stringify(wrongIntent.body));
-    const planning = runs.find(run => run.ref.run_id === "proposal")!;
     planning.phase = "running"; assert.equal((await start()).body.code, "coding.plan_origin_unavailable"); planning.phase = "completed";
     planning.frozen.role_id = "reader"; assert.equal((await start()).body.code, "coding.plan_origin_unavailable"); planning.frozen.role_id = "planner";
     const originRef = planning.ref; planning.ref = { ...originRef, session_id: "different-runtime-session" };
@@ -164,6 +196,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(changed.subagents.at(-1).children[0].state,"completed","user rework is distinct from original execution state");
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);store.close();store = new LocalProjectDatabase(dbPath);
     const reopened=(await request()).body;
+    assert.deepEqual(reopened.runs.find((run: AgentRunView) => run.ref.run_id === "proposal").proposed_plan, content);
     assert.deepEqual(reopened.taskboard_plans,changed.taskboard_plans);assert.deepEqual(reopened.subagents,changed.subagents);
     const unreadable=makeRun("lost-plan","builder");unreadable.frozen.text_materials=[{material_id:"lost",title:"lost",source_artifact_id:"coding-plan:app:999",source_version:1},{material_id:"foreign",title:"foreign",source_artifact_id:"coding-plan:other:1",source_version:1}];runs.push(unreadable);
     const lost=(await request()).body.taskboard_plans.at(-1);

@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { LocalSqliteJournal, nativeSqliteOwnerBoundary, sqliteBaselineTriggers, type LibraryTransactionHooks, type SqliteDatabase } from '@molis-ai/molis-work-storage';
 import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
-import type { ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import type { ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type {
   PluginDatabase, PluginDatabaseDeclaration, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";

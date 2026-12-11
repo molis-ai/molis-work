@@ -3,6 +3,8 @@
   "owner": "320281a5-951e-4d88-8059-982a0578e75e",
   "locale": "ja",
   "messages": {
+    "form.error.sync-artifact-pending": "フォームに紐づく成果物の版を待っています。",
+    "form.error.sync-record-invalid": "フォームの同期データが無効です。",
     "form.action.delete": "削除",
     "form.action.new": "新規フォーム",
     "form.action.reload": "再読み込み",

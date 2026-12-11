@@ -51,21 +51,9 @@ LocalSqliteStorage 打开连接并配置 `WAL`、`synchronous=NORMAL`、外键�
 
 `ensureStorageSpace(home)` 持久化不可变的 Home 归属；`personalStorageSpace(issuer, applicationId, userId)` 生成稳定个人空间标识。`bindDatabaseSpace` 为 Store 绑定归属并拒绝重标记，`spaceAssetRef` 生成带空间的资产引用。业务记录和附件继承其 Store/Home，不由 storage 解释插件 payload；独立夹具数据库不自动归入进程默认 Home。详见 [空间归属](../../docs/platform/STORAGE-AND-EXCHANGE.md#12-空间归属2026-09-30)。
 
-借用连接的 Journal 不负责关闭连接；连接拥有者负责释放。Secret/body 存储跟随创建时的 Home，不能靠切换全局变量混用用户目录。`replica.ts` 提供借用 owner 连接的事务变更日志、持久 Outbox、游标和冲突备份，不解释业务字段或调用网络；业务写入须在同事务内记录变更。
-
-`borrowedReplicaDatabase` 为返回 unknown 的 SQLite 驱动提供同一个严格行类型桥，只接受 SQLite 标量和字节，不读取业务表；`hasReplicaBodies` 检查该技术日志的待发送、冲突及恢复正文是否仍存在，供可信密钥 owner 使用，不解密或创建业务数据。
-
-首次初始化才调用 `initializeReplica(db,true)`（默认）；已经通过当前 owner 版本检查的库可用 `initializeReplica(db,false)` 验证既有状态，状态缺失即拒绝，不重新生成设备身份或清空下载位置。Work 的同一正常/被动打开器使用此区分。
-
-私密 owner 可由可信组合根向 `createSqliteReplica` 注入 contracts 的 `SyncLocalProtection` 端口。待发送 operation、冲突及恢复的双方正文均经同一个序列化器保护，绑定稳定键与用途，解码严格验证 UTF-8/JSON；保护模式拒绝明文，密钥不可用或撤权时不清队列、不尝试明文读取。序列化器不创建密钥。owner 必须将此模式固定在自己的当前库格式与组合根中，并由提供方额外绑定 Home/空间及集合；不能把可选技术端口当成任意现有库自动切换格式的升级器。网络传输、共同下载缓存及实际 Work owner 的密钥接入仍须分别验证。
-
-`createSqliteReplica().inspectReceive` 只读观察事件当前属于忽略、游标追赶、本人回执、冲突或可应用，用于 Host 判断是否需要异步准备。它与 `receive` 使用同一份日志判断，不读取业务 owner、不改游标/队列/冲突；观察不是接纳凭证，任何等待之后 `receive` 必须在原事务中重新判断。Host 不能据旧观察绕过新编辑或新回执。验证：`tests/replica-dependencies.test.ts`。
-
-`next({deletionsOnly:true})` 供满额同步挑选独立删除，其他记录继续排队。已冻结的正向 operation 不变形，不借较新的本机编辑改写不确定的请求；新的变化在原回执确认后再生成下一份 operation。筛选不清日志、不推进游标、不跨 owner 判断是否删除。
+借用连接的 Journal 不负责关闭连接；连接拥有者负责释放。Secret/body 存储跟随创建时的 Home，不能靠切换全局变量混用用户目录。 同步用的改动日志、副本与冲突页在 `packages/sync-journal`，同步引擎在 `modules/sync-replication`（110-2）。
 
 `createAtomicFileDocument(filename, authorize)` 为可信组合根选择的普通 UTF-8 文件提供 `read/compareAndSet`。旧字节比较和既有原子文件替换在同一个 SQLite 文件互斥区执行；与密钥存储复用原有的互斥技术，锁库不保存业务内容。进程崩溃由 SQLite/操作系统释放锁，不推测并删除旧锁。不同进程争用、坏 UTF-8、文件链接或最终撤权都保留原文件；业务 owner 可把内容与同步日志放在同一条件文档。它不理解目录 schema，也不自行把旧目录转换成新格式；Shelf 目录使用这一端口，文件语义仍归 Shelf。
-
-`aggregate-replica.ts` 为 owner 明确声明的业务聚合提供事务触发器、子记录原子恢复、编辑版本高水位及冲突日志；表/字段白名单和语义验证由插件给出，不遍历或上传整个数据库。仅个人空间初始化；可信 Host 提供项目可用性和关联资产检查。公开入口为 `initializeAggregateReplication`、`createAggregateReplica` 与 `AggregateReplicaContext`。
 
 已有钥匙串加密凭据的主密钥读取失败（拒绝、取消、超时或无效返回）后，同一进程、Home 和凭据配置停止自动重试，避免页面刷新或状态轮询反复触发授权。错误为 `KeychainUnavailableError`；恢复本机钥匙串访问后重启应用或对应 MCP 连接再试。此失败只保留在进程内，不改现有密文、密钥、后端或钥匙串权限，不自动降级文件存储。不同进程的首次读取仍分别发生；这不是跨进程授权合并机制。
 

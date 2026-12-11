@@ -11,7 +11,7 @@ export function preserveSpaceSyncPolicy(input: unknown, expectedSpaceId: string)
   const { fields: value, rest: topRest } = splitFields(input, POLICY_KEYS, invalid);
   if (!("spaceId" in value) || !("revision" in value) || !("selections" in value)) invalid();
   if (typeof value.spaceId !== "string" || !value.spaceId || value.spaceId !== expectedSpaceId) {
-    throw syncError("scope", "同步配置不属于当前空间");
+    throw syncError("scope", "sync.policy_space_mismatch");
   }
   if (!Number.isSafeInteger(value.revision) || Number(value.revision) < 0
     || !Array.isArray(value.selections) || value.selections.length > 1000) invalid();
@@ -99,4 +99,4 @@ export function parseSpaceSyncPolicy(input: unknown, expectedSpaceId: string): S
   return preserveSpaceSyncPolicy(input, expectedSpaceId).policy;
 }
 
-function invalid(): never { throw syncError("invalid", "同步配置格式不合法"); }
+function invalid(): never { throw syncError("invalid", "sync.policy_invalid"); }

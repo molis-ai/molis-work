@@ -2,7 +2,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import { type PersonSettingDeclaration, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PersonSettingRecord } from "@molis-ai/molis-work-contracts/services/person-settings";
 import { readFields } from "@molis-ai/molis-work-plugin-sdk";
-import { assertPortableConfig, openHomeBlockDatabase, personalConfigJournal, personalConfigReplica, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { assertPortableConfig, personalConfigJournal, personalConfigReplica } from "@molis-ai/molis-work-sync-journal";
 
 export type { PersonSettingRecord };
 

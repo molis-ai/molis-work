@@ -3,6 +3,8 @@
   "owner": "320281a5-951e-4d88-8059-982a0578e75e",
   "locale": "zh",
   "messages": {
+    "form.error.sync-artifact-pending": "等待问卷关联的成果版本",
+    "form.error.sync-record-invalid": "问卷同步数据不合法",
     "form.action.delete": "删除",
     "form.action.new": "新建问卷",
     "form.action.reload": "重新读取",

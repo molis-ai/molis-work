@@ -13,12 +13,12 @@ interface Scope {registration:SyncRegistration;policyRevision:number;channel:Blo
 interface Ports {home:string;scope(namespace:string):Scope;run():Promise<void>}
 const positive=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0;
 const keyValid=(key:unknown)=>typeof key==='string'&&key.length>0&&key.length<=500;
-const invalid=()=>syncError('invalid','保留版本响应无效，原件已保留');
+const invalid=()=>syncError('invalid','sync.history_response_invalid');
 function page<T,C>(value:Page<T,C>,valid:(item:T)=>boolean,cursor:(value:unknown)=>boolean):Page<T,C>{
   if(!value||!Array.isArray(value.items)||value.items.length>20||typeof value.more!=='boolean'||value.items.some(item=>!item||!valid(item))||value.more&&(!value.items.length||!cursor(value.next)))throw invalid();
   return value;
 }
-function identity(key:string,source:number,current:number){if(!keyValid(key)||!positive(source)||!positive(current)||source===current)throw syncError('invalid','请选择可恢复的保留版本');}
+function identity(key:string,source:number,current:number){if(!keyValid(key)||!positive(source)||!positive(current)||source===current)throw syncError('invalid','sync.history_choice_invalid');}
 
 /** Account-scoped history is read without owner preparation, business writes or a new synchronization engine. */
 export function cloudHistory(ports:Ports){
@@ -59,7 +59,7 @@ export function cloudHistory(ports:Ports){
       await ports.run();channel.assert();return receipt;
     },
     async purge(namespace:string,key:string,sourceRevision:number,revision:number,confirm:boolean){
-      identity(key,sourceRevision,revision);if(confirm!==true)throw syncError('invalid','请确认永久删除此保留版本');
+      identity(key,sourceRevision,revision);if(confirm!==true)throw syncError('invalid','sync.confirm_purge');
       const {channel}=ports.scope(namespace),receipt=await channel.json<{accepted:boolean}>('/v1/history/purge',{namespace,key,sourceRevision,revision,confirm});channel.assert();
       if(receipt.accepted!==true)throw invalid();await ports.run();channel.assert();
     },

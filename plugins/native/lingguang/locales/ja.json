@@ -3,6 +3,10 @@
   "owner": "1664eed4-14e6-4a1d-816d-0583cff24bab",
   "locale": "ja",
   "messages": {
+    "lingguang.error.sync-conversation-conflict": "同じひらめきについて別の端末で会話が作成されています。両方の記録を保持しました。",
+    "lingguang.error.sync-reader-unavailable": "ひらめきの同期に必要な読み取りサービスを利用できません。",
+    "lingguang.error.sync-record-invalid": "ひらめきの同期データが無効です。",
+    "lingguang.error.sync-spark-pending": "この会話に紐づくひらめきを待っています。",
     "lingguang.action.brainstorm": "ブレスト",
     "lingguang.action.capture": "書き留める",
     "lingguang.action.clear": "選択を解除",

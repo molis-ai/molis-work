@@ -1,7 +1,7 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { agentDefinitionErrors, type AgentPromptView, type PromptOverridesFile } from '@molis-ai/molis-work-contracts/services/agent-definitions';
 import { readFields } from '@molis-ai/molis-work-plugin-sdk';
-import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from '@molis-ai/molis-work-storage';
+import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type { AgentDefinitions } from './agent-definitions.js';
 
 const namespace = 'personal_prompt_overrides';

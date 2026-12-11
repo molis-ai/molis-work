@@ -24,6 +24,7 @@ export class LocalPersonalSync extends PersonalSync {
 
   constructor(options: ConstructorParameters<typeof PersonalSync>[0], private readonly settings: {
     check(): void; readCatalog?: SyncCatalogReader; home: string; projectJournals: ReadonlySet<string>;
+    pluginWords?(namespace: string): import('@molis-ai/molis-work-ui-host').PluginTextReader | null;
     ownerRevision?(namespace: string): string | null; protectionRevision?(namespace: string): string | null;
     available(): string; generation?(): number;
   }) {
@@ -139,6 +140,8 @@ export class LocalPersonalSync extends PersonalSync {
       before = after;
     }
   }
+
+  readonly pluginWords = (namespace: string) => this.settings.pluginWords?.(namespace) ?? null;
 
   invalidateSettings() { this.cached = undefined; this.statusChanged(); }
 }

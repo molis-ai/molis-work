@@ -12,24 +12,24 @@ export function createPagesSyncContent(context: { spaceId: string; authorize(): 
     project(_key, input, put) {
       const projectImageSrc = (src: unknown): unknown => {
         if (isRecord(src) && Object.hasOwn(src, 'sync_image')) {
-          throw syncError('invalid', '文档包含保留的同步字段');
+          throw syncError('invalid', 'pages.error.sync_reserved_field');
         }
         if (typeof src !== 'string') return src;
         const match = DATA_IMAGE.exec(src);
         if (!match) return src;
         const bytes = Buffer.from(match[2]!, 'base64');
-        if (bytes.toString('base64') !== match[2]) throw syncError('invalid', '文档图片编码无效');
+        if (bytes.toString('base64') !== match[2]) throw syncError('invalid', 'pages.error.sync_image_encoding_invalid');
         return { sync_image: put(bytes), prefix: match[1] };
       };
       const walk = (node: unknown, depth = 0): unknown => {
-        if (depth > 100) throw syncError('invalid', '文档图片结构过深');
+        if (depth > 100) throw syncError('invalid', 'pages.error.sync_image_depth_limit');
         if (Array.isArray(node)) return node.map(child => walk(child, depth + 1));
         if (!isRecord(node)) return node;
-        if (Object.hasOwn(node, 'sync_image')) throw syncError('invalid', '文档包含保留的同步字段');
+        if (Object.hasOwn(node, 'sync_image')) throw syncError('invalid', 'pages.error.sync_reserved_field');
         const next: Record<string, unknown> = {};
         for (const [key, child] of Object.entries(node)) {
           if (node.type === 'image' && key === 'attrs' && isRecord(child)) {
-            if (Object.hasOwn(child, 'sync_image')) throw syncError('invalid', '文档包含保留的同步字段');
+            if (Object.hasOwn(child, 'sync_image')) throw syncError('invalid', 'pages.error.sync_reserved_field');
             const attrs: Record<string, unknown> = {};
             for (const [attrKey, attrVal] of Object.entries(child)) {
               attrs[attrKey] = attrKey === 'src' ? projectImageSrc(attrVal) : walk(attrVal, depth + 2);
@@ -52,23 +52,23 @@ export function createPagesSyncContent(context: { spaceId: string; authorize(): 
         if (Object.keys(src).sort().join(',') !== 'prefix,sync_image'
           || typeof src.prefix !== 'string'
           || !DATA_IMAGE_PREFIX.test(src.prefix)) {
-          throw syncError('invalid', '文档图片引用无效');
+          throw syncError('invalid', 'pages.error.sync_image_reference_invalid');
         }
         return src.prefix + Buffer.from(await read(src.sync_image as SyncBlobReference)).toString('base64');
       };
       const walk = async (node: unknown, depth = 0): Promise<unknown> => {
-        if (depth > 100) throw syncError('invalid', '文档图片结构过深');
+        if (depth > 100) throw syncError('invalid', 'pages.error.sync_image_depth_limit');
         if (Array.isArray(node)) {
           const values: unknown[] = [];
           for (const child of node) values.push(await walk(child, depth + 1));
           return values;
         }
         if (!isRecord(node)) return node;
-        if (Object.hasOwn(node, 'sync_image')) throw syncError('invalid', '文档图片引用无效');
+        if (Object.hasOwn(node, 'sync_image')) throw syncError('invalid', 'pages.error.sync_image_reference_invalid');
         const next: Record<string, unknown> = {};
         for (const [key, child] of Object.entries(node)) {
           if (node.type === 'image' && key === 'attrs' && isRecord(child)) {
-            if (Object.hasOwn(child, 'sync_image')) throw syncError('invalid', '文档图片引用无效');
+            if (Object.hasOwn(child, 'sync_image')) throw syncError('invalid', 'pages.error.sync_image_reference_invalid');
             const attrs: Record<string, unknown> = {};
             for (const [attrKey, attrVal] of Object.entries(child)) {
               attrs[attrKey] = attrKey === 'src' ? await restoreImageSrc(attrVal) : await walk(attrVal, depth + 2);

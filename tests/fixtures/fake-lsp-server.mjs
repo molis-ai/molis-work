@@ -42,6 +42,11 @@ const answer = (message) => {
     send({ id, result: [location(params?.textDocument?.uri, 2, 9)] });
     return;
   }
+  if (process.argv.includes("--many-results") && ["textDocument/references", "textDocument/documentSymbol"].includes(method)) {
+    send({ id, result: Array.from({ length: 73 }, (_, line) => method === "textDocument/references"
+      ? location(params.textDocument.uri, line, 0) : { name: "symbol-" + line, range: { start: { line } } }) });
+    return;
+  }
   if (method === "textDocument/references") {
     send({ id, result: [location(params?.textDocument?.uri, 8, 4), location(params?.textDocument?.uri, 12, 2)] });
     // A crash after the answer, so a test can see a restarted client open the same document again.

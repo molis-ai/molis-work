@@ -3,6 +3,8 @@
   "owner": "a1be8c16-c50b-45ea-9235-3bc9a4df9e89",
   "locale": "en",
   "messages": {
+    "ppt.error.sync-artifact-pending": "Waiting for the artifact version linked to this presentation.",
+    "ppt.error.sync-record-invalid": "The presentation contains invalid sync data.",
     "ppt.action.delete": "Delete",
     "ppt.action.new": "New deck",
     "ppt.action.reload": "Reload",

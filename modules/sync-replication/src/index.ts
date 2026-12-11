@@ -1,8 +1,9 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import {withSyncMutation,type SyncMutationScope} from './mutation-scope.js';
 import { withSyncCycleDatabase,withSyncDatabase } from './database.js';
 import type { SpaceSyncPolicy, SyncQuotaStatus } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 import type { SyncEvent, SyncMutation, SyncReplicaAdapter, SyncContentCodec, SyncBlobReference, SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import type {SqliteReplica} from '@molis-ai/molis-work-storage';
+import type { SqliteReplica } from '@molis-ai/molis-work-sync-journal';
 export {partitionedReplica} from './partitioned-replica.js';
 import {readOwnerConflictPage} from './partitioned-replica.js';
 export {SYNC_HOME_STORE,SYNC_HOME_TABLES,SYNC_STORE_BASELINE} from './database.js';
@@ -48,9 +49,9 @@ export interface SyncAuthority {
 export { parseSpaceSyncPolicy } from "./policy.js";
 import { buildSpaceSyncPolicyWire, parseSpaceSyncPolicy, preserveSpaceSyncPolicy } from "./policy.js";
 import { syncDevicePreference } from './device.js';
-import { syncError } from './sync-errors.js';
+import { syncError, syncProblem, type SyncProblem } from './sync-errors.js';
 import { validateSyncEndpoint } from './endpoint.js';
-import { parseSyncQuota, syncResponseMessage, isSyncQuotaError } from './quota.js';
+import { parseSyncQuota, isSyncQuotaError } from './quota.js';
 import {blobTransfer,blobReference,type BlobChannel} from './blob-transfer.js';
 import {readSyncFailures,syncItemFailures,itemFailureKey,isPermanentItemFailure,isTemporaryOwnerFailure} from './item-failures.js';
 import {assertSyncDependencies,unavailableSyncSelections} from './selection-dependencies.js';
@@ -102,7 +103,7 @@ export class PersonalSync {
   private running:Promise<void>|null=null;
   private opChain:Promise<void>=Promise.resolve();
   private controller=new AbortController();
-  private error:string|null=null;
+  private error:SyncProblem[]|null=null;
   private lastSuccess:string|null=null;
   private quota:SyncQuotaStatus|null=null;
   private lastProgress:ReturnType<typeof syncProgress>|null=null;
@@ -140,7 +141,7 @@ export class PersonalSync {
     this.registry=syncRegistrations(options.registrations,options.discover,()=>this.assert());
     this.history=cloudHistory({home:options.home,run:()=>this.run(),scope:namespace=>{
       const registration=this.selected(namespace),policyRevision=this.policy().revision,signal=this.controller.signal;
-      const check=()=>{if(signal.aborted||this.policy().revision!==policyRevision)throw syncError('scope','同步状态已变化，原件已保留');assertSyncRegistration(registration,()=>this.assert());this.selected(namespace);};
+      const check=()=>{if(signal.aborted||this.policy().revision!==policyRevision)throw syncError('scope','sync.state_changed');assertSyncRegistration(registration,()=>this.assert());this.selected(namespace);};
       return {registration,policyRevision,channel:this.createBlobChannel(check)};
     }});
   }
@@ -187,7 +188,7 @@ export class PersonalSync {
     return total.total>0?total:null;
   }
   private get isRunning(){return !!this.running||this.transfers.size>0;}
-  private assert(){this.options.authority.assertCurrent();if(this.closed||this.controller.signal.aborted)throw syncError('scope','同步已停止');}
+  private assert(){this.options.authority.assertCurrent();if(this.closed||this.controller.signal.aborted)throw syncError('scope','sync.stopped');}
   policy():SpaceSyncPolicy {
     this.assert();
     return this.db(db=>this.readPolicy(db));
@@ -212,7 +213,7 @@ export class PersonalSync {
       const known=new Map(this.registry.current().map(r=>[syncNamespace(r.selection),r.selection]));
       const previousRaw=this.db(db=>this.readRawPolicy(db));
       const old=new Map((previousRaw!==undefined?parseSpaceSyncPolicy(previousRaw,this.options.spaceId):{spaceId:this.options.spaceId,revision:0,selections:[]}).selections.map(s=>[syncNamespace(s),s]));
-      if(input.selections.some(s=>!known.has(syncNamespace(s))&&!old.has(syncNamespace(s))))throw new Error('此同步格式尚未接入');
+      if(input.selections.some(s=>!known.has(syncNamespace(s))&&!old.has(syncNamespace(s))))throw syncError('unsupported','sync.format_unsupported');
       // Host-declared properties (cascade_children) come from the registration, never from the editor's input;
       // unknown fields from previous server policy or caller input are preserved verbatim (P1-09 / Decision 105).
       const parsed:SpaceSyncPolicy={...input,selections:input.selections.map(s=>known.get(syncNamespace(s))??old.get(syncNamespace(s))!)};
@@ -238,15 +239,15 @@ export class PersonalSync {
   close(){this.closed=true;this.scheduler.stop();this.controller.abort();}
   async setDevice(automatic:unknown){
     this.assert();
-    if(typeof automatic!=='boolean')throw syncError('invalid','请选择是否自动同步');
-    if(this.changingDevice)throw syncError('busy','同步设置正在保存，请稍后重试');
+    if(typeof automatic!=='boolean')throw syncError('invalid','sync.automatic_choice_required');
+    if(this.changingDevice)throw syncError('busy','sync.settings_busy');
     this.changingDevice=true;
     this.scheduler.stop();
     this.controller.abort();
     try{
       await this.exclusive(async()=>{
         this.options.authority.assertCurrent();
-        if(this.closed)throw syncError('scope','同步已停止');
+        if(this.closed)throw syncError('scope','sync.stopped');
         this.device.write(automatic);
         this.controller=new AbortController();
         this.error=null;
@@ -261,19 +262,24 @@ export class PersonalSync {
     self=this.exclusive(async()=>{
       const signal=AbortSignal.any([this.options.authority.signal,this.controller.signal]);
       try{
-        const active=await withSyncCycleDatabase(this.options.home,signal,async()=>{
+        const {active, errors}=await withSyncCycleDatabase(this.options.home,signal,async()=>{
           try{return await this.cycle();}
           finally{
             // Keep status discovery off the resident indicator's polling path.
             if(!signal.aborted)try{this.status();}catch{this.lastProgress=null;}
           }
         });
+        if (errors.length) {
+          this.scheduler.completed(true);
+          this.error=errors;
+          return;
+        }
         this.backoff.succeeded();
         this.scheduler.completed(active);
         this.error=null;this.lastSuccess=new Date().toISOString();
       }catch(error){
         this.scheduler.completed(true);
-        this.error=error instanceof Error?error.message:'同步失败';
+        this.error=[syncProblem(error,'sync.unavailable')];
       }finally{
         if(this.running===self)this.running=null;
       }
@@ -338,7 +344,7 @@ export class PersonalSync {
         await withSyncMutation(registration,{kind:'receive',event,retry},check,r=>r.receive(event,{retry}));check();failures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
       };
       await replayDeferred(namespace,failures,wire=>incoming(wire,true),check,received);
-      const preparation=await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(registration.title+': '+(failed.error instanceof Error?failed.error.message:'内容导出暂不可用'));}
+      const preparation=await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(syncProblem(failed.error,'sync.export_unavailable',registration.title,namespace));}
       let drained=false;
       let prefetched:WriteReceipt['followup'];
       let pulls=40,pushes=40,first=true,more=false;
@@ -350,11 +356,11 @@ export class PersonalSync {
         if(isPermanentItemFailure(error)){failures.save(namespace,key,'upload',error);return;}
         if(itemFailureKey(error)!==key && !isTemporaryOwnerFailure(error))throw error;
         transientKeys.add(key);
-        errors.push(registration.title+': '+(error instanceof Error?error.message:'同步资产暂时不可用'));
+        errors.push(syncProblem(error,'sync.asset_unavailable',registration.title,namespace));
       };
       while(pulls>0||pushes>0){
         const after=Math.max(registration.withReplica(r=>r.cursor()),failures.cursor(namespace));
-        if(first&&summary.heads.get(namespace)!<after)throw syncError('conflict','云端同步版本已回退，请先核对服务恢复状态；本机原件和队列已保留');
+        if(first&&summary.heads.get(namespace)!<after)throw syncError('conflict','sync.remote_rollback');
         const pull=pulls>0&&(!first||summary.heads.get(namespace)!>after);
         first=false;
         let result:ChangePage={events:[],more};
@@ -365,17 +371,17 @@ export class PersonalSync {
         prefetched=undefined;
         if(pull)pulls--;
         more=result.more;
-        if(typeof result.more!=='boolean'||!Array.isArray(result.events)||result.events.length>20)throw new Error('SYNC_INVALID_BATCH');
+        if(typeof result.more!=='boolean'||!Array.isArray(result.events)||result.events.length>20)throw new ActionError('sync.invalid_batch', 'SYNC_INVALID_BATCH', {kind: 'internal'});
         pulled ||= result.events.length>0;
         let previous=after;
         for(const wire of result.events as (SyncEvent&{attachments?:SyncBlobReference[]})[]){
-          if(!Number.isSafeInteger(wire.revision)||wire.revision<=previous||typeof wire.key!=='string'||!wire.key||wire.key.length>500)throw new Error('SYNC_INVALID_CURSOR');
+          if(!Number.isSafeInteger(wire.revision)||wire.revision<=previous||typeof wire.key!=='string'||!wire.key||wire.key.length>500)throw new ActionError('sync.invalid_cursor', 'SYNC_INVALID_CURSOR', {kind: 'internal'});
           try{
             await incoming(wire);
           }catch(error){check();if(isTransportBackoff(error))throw error;failures.save(namespace,wire.key,'download',error,wire,!isPermanentItemFailure(error)||isSyncQuotaError(error));}
           previous=wire.revision;
         }
-        if(pull&&more&&!result.events.length)throw new Error('SYNC_EMPTY_PAGE');
+        if(pull&&more&&!result.events.length)throw new ActionError('sync.empty_page', 'SYNC_EMPTY_PAGE', {kind: 'internal'});
         if(pushes===0){
           if(!more||pulls===0)break;
           continue;
@@ -414,7 +420,7 @@ export class PersonalSync {
             const size=Buffer.byteLength(body)+(batch.length?1:0);
             if(bytes+size>maxBatchBytes){
               if(batch.length)break; // next() keeps this operation frozen for the next batch.
-              throw syncError('limit','同步内容超过批量提交上限');
+              throw syncError('limit','sync.batch_too_large');
             }
             await blobs.uploadAll(namespace,operationId,encoded.blobs);
             batch.push({key,base,operationId,body,attached:attachments.length>0});
@@ -458,7 +464,7 @@ export class PersonalSync {
         if(!Array.isArray(receipts)||receipts.length!==batch.length||batch.some((item,i)=>{
           const receipt=receipts[i];
           return receipt?.accepted!==true||!Number.isSafeInteger(receipt.revision)||receipt.revision<=item.base;
-        }))throw syncError('invalid','同步回执版本无效');
+        }))throw syncError('invalid','sync.receipt_revision_invalid');
         for(const [i,item] of batch.entries()){
           const revision=receipts[i]!.revision;
           check();
@@ -477,14 +483,14 @@ export class PersonalSync {
         // Receipts settle frozen prefixes, but every remote event is still consumed in log order.
       }
       check();registration.withReplica(r=>r.maintain?.());check();
-      if(!drained)errors.push(registration.title+': 本轮仍有内容待同步，请继续同步；原件和进度已保留');
-      if(quotaFull&&registration.withReplica(r=>r.counts().pending)>0)errors.push(registration.title+': '+syncResponseMessage('SYNC_QUOTA_EXCEEDED'));
+      if(!drained)errors.push({collection:registration.title,code:'sync.round_incomplete'});
+      if(quotaFull&&registration.withReplica(r=>r.counts().pending)>0)errors.push({collection:registration.title,code:'sync.quota_full'});
       const failed=failures.summary(namespace);
-      if(failed.count)errors.push(registration.title+': '+failed.count+' 项需要处理 · '+failed.reasons.join('；'));
+      if(failed.count)errors.push({collection:registration.title,namespace,code:'sync.items_need_attention',details:failed});
       } catch(error) {
         this.assert(); // Revocation aborts the whole cycle; an owner format error does not block unrelated collections.
         if(isTransportBackoff(error))throw error;
-        errors.push(registration.title+': '+(error instanceof Error?error.message:'同步失败'));
+        errors.push(syncProblem(error,'sync.unavailable',registration.title,namespace));
       }
     };
     const cycleAbort = new AbortController();
@@ -500,8 +506,7 @@ export class PersonalSync {
       finish();
     }
     if(this.writes!==quotaAtWrite)this.quota=parseSyncQuota(await this.request('/v1/quota'));
-    if(errors.length)throw new Error(errors.join('\n'));
-    return pulled||this.writes!==startedWrites;
+    return {errors,active:pulled||this.writes!==startedWrites};
   }
   status(){
     this.assert();
@@ -542,12 +547,12 @@ export class PersonalSync {
       this.assert();
       const policy=this.policy();
       const registration=this.registry.current().find(r=>syncNamespace(r.selection)===namespace);
-      if(!registration||!policy.selections.some(s=>syncNamespace(s)===namespace)||!['upload','download'].includes(direction))throw syncError('scope','此同步集合已关闭或不存在');
+      if(!registration||!policy.selections.some(s=>syncNamespace(s)===namespace)||!['upload','download'].includes(direction))throw syncError('scope','sync.collection_disabled');
       assertSyncDependencies(registration,this.registry.current(),policy);
       const check=()=>assertSyncRegistration(registration,()=>this.assert()),failures=syncItemFailures(this.options.home,check,registration.protection);
       pinSyncProtection(this.options.home,namespace,check,registration.protection);
       if(direction==='download'){
-        const wire=failures.event(namespace,key);if(!wire)throw syncError('invalid','待重试资产不存在');
+        const wire=failures.event(namespace,key);if(!wire)throw syncError('invalid','sync.retry_item_missing');
         const attachments=(wire as SyncEvent&{attachments?:SyncBlobReference[]}).attachments??[];
         const {onProgress,finish}=this.trackTransfer('conflict');
         const transfer=blobTransfer(this.options.home,this.createBlobChannel(check,onProgress));
@@ -566,7 +571,7 @@ export class PersonalSync {
     await this.exclusive(async()=>{
       const registration=this.selected(namespace),policyRevision=this.policy().revision,signal=this.controller.signal;
       // An operation the person started before a stop or policy change says its original was kept, before the generic stop.
-      const check=()=>{if(signal.aborted||this.policy().revision!==policyRevision)throw syncError('scope','同步状态已变化，原件已保留');assertSyncRegistration(registration,()=>this.assert());this.selected(namespace);};
+      const check=()=>{if(signal.aborted||this.policy().revision!==policyRevision)throw syncError('scope','sync.state_changed');assertSyncRegistration(registration,()=>this.assert());this.selected(namespace);};
       await registration.refresh();check();
       const {onProgress,finish}=this.trackTransfer('conflict');
       try{
@@ -581,7 +586,7 @@ export class PersonalSync {
     });
     await this.run();
   }
-  private selected(namespace:string){this.assert();const registration=this.registry.current().find(r=>syncNamespace(r.selection)===namespace);if(!registration||!this.policy().selections.some(s=>syncNamespace(s)===namespace))throw syncError('scope','此同步集合已关闭或不存在');return registration;}
+  private selected(namespace:string){this.assert();const registration=this.registry.current().find(r=>syncNamespace(r.selection)===namespace);if(!registration||!this.policy().selections.some(s=>syncNamespace(s)===namespace))throw syncError('scope','sync.collection_disabled');return registration;}
   listConflicts(namespace: string, after?: import('./progress.js').ConflictCursor) {
     return this.selected(namespace).withReplica(replica => readOwnerConflictPage(replica, after) ?? conflictPage(replica.conflicts(), after));
   }
@@ -591,12 +596,12 @@ export class PersonalSync {
   async restoreRecovery(namespace:string,id:string,choice:'local'|'remote',revision:number){
     await this.exclusive(async()=>{
       const registration=this.selected(namespace),policyRevision=this.policy().revision;
-      const check=()=>{assertSyncRegistration(registration,()=>this.assert());this.selected(namespace);if(this.policy().revision!==policyRevision)throw syncError('scope','同步状态已变化，原件已保留');};
+      const check=()=>{assertSyncRegistration(registration,()=>this.assert());this.selected(namespace);if(this.policy().revision!==policyRevision)throw syncError('scope','sync.state_changed');};
       await registration.refresh();check();
       const inspection=registration.withReplica(r=>r.inspectRecovery?.(id)??null);
-      if(!inspection||inspection.revision!==revision)throw syncError('conflict','保留版本已变化，请重新查看');
+      if(!inspection||inspection.revision!==revision)throw syncError('conflict','sync.history_changed');
       await registration.content?.prepare?.(inspection.key,choice==='local'?inspection.local:inspection.remote);check();
-      await withSyncMutation(registration,{kind:'restore-recovery',id,choice,revision},check,r=>{if(!r.restoreRecovery)throw syncError('unsupported','此集合未提供版本恢复');r.restoreRecovery(id,choice,revision);});
+      await withSyncMutation(registration,{kind:'restore-recovery',id,choice,revision},check,r=>{if(!r.restoreRecovery)throw syncError('unsupported','sync.restore_unsupported');r.restoreRecovery(id,choice,revision);});
     });
     await this.run();
   }
@@ -693,3 +698,19 @@ async function runBounded<T>(items:readonly T[],concurrency:number,work:(item:T)
   await Promise.all(Array.from({length:Math.min(concurrency,items.length)},worker));
   if(failed)throw failure;
 }
+
+// The sync engine's replica sections, aggregates, copies and runtime binding, moved here from packages/storage and plugin-runtime (110-2 ⑥).
+export { installReplicaTrigger, replicaTriggerDefinitions, shareReplicaTriggerDefinitions } from './replica-triggers.js';
+export { borrowedReplicaDatabase } from './borrowed-replica.js';
+export { initializeAggregateReplication, createAggregateReplica, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
+export { createProjectReplicaSection, installProjectReplicaJournal, receiveProjectReplicaRows, validateProjectReplicaRows, withProjectReplicaExtras, type ProjectReplicaExtras } from './project-replica.js';
+export { PROJECT_SECTIONS_INLINE_ENCODING, createProjectContentReplicaFactory, emptyProjectReplicaRows, receiveProjectSections, validateProjectContentReplication, withProjectSectionsExtras, type ProjectSectionsExtras } from './project-replica-content.js';
+export { createProjectReplicaJournal, validateProjectReplicaJournal } from './project-replica-journal.js';
+export { mapReplicaSequences } from './replica-sequences.js';
+export { createAggregateCopy, type AggregateCopyContext } from './aggregate-copy.js';
+export { compileSyncTrackingSql, syncTrackingSeedSql } from './sync-tracking.js';
+export { compileAggregateTrackingSql, aggregateTrackingSeedSql } from './aggregate-tracking.js';
+export { createCollectionCopy } from './collection-copy.js';
+export { createPluginSyncService, assertPluginSyncDeclarations, type PluginSyncServicePort } from './plugin-sync-service.js';
+export { validateSyncSections } from './sync-sections-validation.js';
+export { bindRuntimeSyncCollection, type RuntimeSyncCollection, type RuntimeSyncAuthority } from './sync-binding.js';

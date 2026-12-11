@@ -264,16 +264,17 @@ test("S-protected-position-commands IUI-08: preparing and cancelling a real inst
   assert.ok(row?.read.state === "ok" && "revision" in row.read);
   const db = new DatabaseSync(homeSqlitePath(f.home, "home"), { readOnly: true });
   t.after(() => db.close());
-  const placement = () => ({ titles: db.prepare("SELECT kind,id,title,seen_at FROM placement_titles").all(),
-    belonging: db.prepare("SELECT edge_key,revision FROM context_edges WHERE relation_type = 'placement.belongs_to'").all() });
+  const placement = () => ({ titles: db.prepare("SELECT * FROM placement_titles ORDER BY kind,id").all(),
+    edges: db.prepare("SELECT * FROM context_edges WHERE scope_id = 'placement' OR relation_type LIKE 'placement.%' ORDER BY scope_kind,scope_id,edge_key,revision").all() });
   const initial = placement();
-  assert.deepEqual(initial, { titles: [], belonging: [] });
+  assert.deepEqual(initial, { titles: [], edges: [] });
   const prepared = await body<{ kind: string; offers: { prepared: string; choices: { key: string }[] } }>(await post("/click", { owner_plugin_id: owner,
     target: { kind: "place", subject: row.subject, revision: row.read.revision, installation: row.installation } }));
   assert.equal(prepared.kind, "placement", JSON.stringify(prepared));
   assert.ok(prepared.offers?.choices.length > 0, "the original reader reached a real current project choice");
   assert.deepEqual(placement(), initial);
   await body(await post("", { offer: { intent: "cancel", prepared: prepared.offers.prepared } }));
+  assert.deepEqual(placement(), initial);
   await body(await post("", { offer: { intent: "confirm", prepared: prepared.offers.prepared, choice: prepared.offers.choices[0]!.key } }), 409);
   assert.deepEqual(placement(), initial);
 });

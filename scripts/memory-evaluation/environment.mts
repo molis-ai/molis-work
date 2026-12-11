@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryBackendPort } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryBackendPort,
+  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { memoryRuntimePolicy, memoryExtractor, prologueMemoryBackend, type HostTextGeneration, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
-import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { MEMORY_EVALUATION_CORPUS, type MemoryEvaluationSeed, type MemoryEvaluationCase } from "../../tests/fixtures/memory-evaluation-corpus.js";
 import { sameProjectBoards } from "../../tests/fixtures/board-permission.js";
 import { testPermissionService } from "../../tests/fixtures/test-permissions.js";

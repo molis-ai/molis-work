@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import {createHash} from 'node:crypto';
 import {defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions';
 import {canonicalJsonText,compareCodeUnits} from '@molis-ai/molis-work-plugin-sdk';
@@ -13,7 +14,7 @@ export interface ProjectCopyPreviewInput {
  authorize():void;
 }
 export interface ProjectCopyBlocker {readonly reason:'owner_unavailable'|'missing'|'unselected_project';readonly reference:ProjectCopyReference}
-export interface ProjectCopyPreviewEntry {readonly ownerId:string;readonly projectId:string|null;readonly asset:ProjectCopyAsset}
+export interface ProjectCopyPreviewEntry {readonly ownerId:string;readonly projectId:string;readonly asset:ProjectCopyAsset}
 export interface ProjectCopyPreviewView {
  readonly sourceSpaceId:string;
  readonly fingerprint:string;
@@ -55,13 +56,13 @@ function canonical(value:unknown):string {
 }
 const referenceKey=(ref:ProjectCopyReference)=>JSON.stringify([ref.kind,ref.projectId,ref.id]);
 function checkedReference(input:ProjectCopyReference):ProjectCopyReference {
- if(!input||Object.keys(input).sort().join(',')!=='id,kind,projectId'||typeof input.kind!=='string'||input.kind.length>240||!input.kind.includes(':')||typeof input.id!=='string'||!input.id||input.id.length>240||input.projectId!==null&&(typeof input.projectId!=='string'||!input.projectId||input.projectId.length>80))throw errors.copy_invalid('复制关联标识无效');
+ if(!input||Object.keys(input).sort().join(',')!=='id,kind,projectId'||typeof input.kind!=='string'||input.kind.length>240||!input.kind.includes(':')||typeof input.id!=='string'||!input.id||input.id.length>240||typeof input.projectId!=='string'||!input.projectId||input.projectId.length>80)throw errors.copy_invalid('复制关联标识无效');
  return {kind:input.kind,id:input.id,projectId:input.projectId};
 }
 function capture(input:ProjectCopyPreviewInput){
  input.authorize();
  const projects=[...input.projectIds].sort();
- if(!input.sourceSpaceId||!input.sources.length||projects.length<1||projects.length>100||new Set(projects).size!==projects.length||projects.some(id=>typeof id!=='string'||!id||id==='personal'||id.length>80))throw errors.copy_invalid('请选择有效的独立项目');
+ if(!input.sourceSpaceId||!input.sources.length||projects.length<1||projects.length>100||new Set(projects).size!==projects.length||projects.some(id=>typeof id!=='string'||!id||id===PERSONAL_SPACE_PROJECT_ID||id.length>80))throw errors.copy_invalid('请选择有效的独立项目');
  const byKind=new Map<string,ProjectCopySource>(),byOwner=new Map<string,ProjectCopySource>();
  for(const source of input.sources){
   if(!source.ownerId||byOwner.has(source.ownerId))throw errors.copy_invalid('复制 owner 重复或无效');byOwner.set(source.ownerId,source);
@@ -70,7 +71,7 @@ function capture(input:ProjectCopyPreviewInput){
  }
  const entries=new Map<string,ProjectCopyPreviewEntry>(),queue:{source:ProjectCopySource;entry:ProjectCopyPreviewEntry}[]=[],dependencies=new Map<string,ProjectCopyReference>(),blockers=new Map<string,ProjectCopyBlocker>();
  let savedBytes=0;
- const add=(source:ProjectCopySource,projectId:string|null,asset:ProjectCopyAsset)=>{
+ const add=(source:ProjectCopySource,projectId:string,asset:ProjectCopyAsset)=>{
   if(!asset||Object.keys(asset).sort().join(',')!=='key,value'||typeof asset.key!=='string'||!asset.key||asset.key.length>2000)throw errors.copy_invalid('复制资产标识无效');
   const key=JSON.stringify([source.ownerId,asset.key]),body=canonical(asset.value),old=entries.get(key);
   if(old){if(old.projectId!==projectId||canonical(old.asset.value)!==body)throw errors.copy_stale('读取关联内容期间原件已变化，请重新预览');return;}
@@ -84,7 +85,7 @@ function capture(input:ProjectCopyPreviewInput){
   for(const raw of source.owner.references(structuredClone(entry.asset))){
    const reference=checkedReference(raw),key=referenceKey(reference);if(dependencies.has(key))continue;dependencies.set(key,reference);
    let reason:ProjectCopyBlocker['reason']|null=null;
-   if(reference.projectId!==null&&!projects.includes(reference.projectId))reason='unselected_project';
+   if(reference.projectId!==PERSONAL_SPACE_PROJECT_ID&&!projects.includes(reference.projectId))reason='unselected_project';
    const target=byKind.get(reference.kind);if(!reason&&!target)reason='owner_unavailable';
    if(reason){blockers.set(key,{reason,reference});continue;}
    input.authorize();const asset=target!.owner.read(reference);input.authorize();

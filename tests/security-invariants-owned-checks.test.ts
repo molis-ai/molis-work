@@ -104,7 +104,7 @@ test("ASC-18: a transient owner read failure is unknown and retried without disc
 async function connectionFixture(t: TestContext) {
   const home = await openTestHome(t), db = openHomeSqliteDatabase(home.home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
   t.after(() => db.close());
-  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等待账号修复", scope: { kind: "personal" }, project_ref: await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID), origin: null });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等待账号修复", scope: PERSONAL_SPACE_PROJECT_ID, project_ref: await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID), origin: null });
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "connection-wait" });
   const row = withConnectorConnections(home.home, connections => connections.createToken({ serviceId: "github", displayName: "Editable label is not identity", token: "fixture-connection-ready-secret" }));
   const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID, install_id: "assistant", session_id: "connection-wait" };

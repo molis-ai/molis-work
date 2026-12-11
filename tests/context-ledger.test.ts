@@ -17,6 +17,31 @@ const reference = (module: ObjectRef["module"], id: string, version: number | nu
 const pluginObject = (plugin: "goals" | "feed", object_type: string, id: string): ObjectRef =>
   ({ module: "plugins", plugin_id: plugin === "goals" ? "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" : "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type, id, version: null, scope: access.scope });
 
+test("listing a target uses its index and returns only matching current edges in key order", t => {
+  const db = openTestSqlite(":memory:");
+  t.after(() => db.close());
+  createContextLedgerSchema(db);
+  const ledger = createContextLedger(db, { authorize: () => true });
+  const target = reference("projects", "p");
+  for (const [key, to] of [["z", target], ["a", target], ["removed", target], ["away", reference("projects", "q")]] as const) {
+    ledger.commands.put(access, { key, type: "placement.used_in", source: pluginObject("feed", "item", key), target: to, cause: "test" });
+  }
+  ledger.commands.remove(access, "removed", "test");
+  const prepare = db.prepare.bind(db);
+  const plans: string[] = [];
+  t.mock.method(db, "prepare", (sql: string) => {
+    const statement = prepare(sql);
+    const all = statement.all.bind(statement);
+    return { ...statement, all(...args: Parameters<typeof all>) {
+      const plan = prepare("EXPLAIN QUERY PLAN " + sql).all(...args) as { detail: string }[];
+      plans.push(...plan.map(row => row.detail));
+      return all(...args);
+    } };
+  });
+  assert.deepEqual(ledger.query.list(access, { type: "placement.used_in", target }).map(edge => edge.key), ["a", "z"]);
+  assert.ok(plans.some(step => step.includes("USING INDEX context_edges_target_idx")), plans.join("\n"));
+});
+
 test("Ledger retains exact reference revisions, idempotent replay, removal and scope isolation", () => {
   const db = openTestSqlite(":memory:");
   try {

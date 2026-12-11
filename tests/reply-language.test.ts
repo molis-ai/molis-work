@@ -117,7 +117,7 @@ async function servedHome(t: TestContext, standIn: Parameters<typeof startModelS
   assert.equal(saved.status, 200, await saved.text());
   const work = async (workId: string, locale: WebLocale) => await (await request(`/api/assistant/works/${workId}`, locale)).json() as AssistantWorkView;
   const send = async (locale: WebLocale, text: string, extra: object = {}) => {
-    const sent = await request("/api/assistant/send", locale, { text, request_id: randomUUID(), scope: { kind: "personal" }, ...extra });
+    const sent = await request("/api/assistant/send", locale, { text, request_id: randomUUID(), scope: PERSONAL_SPACE_PROJECT_ID, ...extra });
     assert.equal(sent.status, 200, "the send is taken");
     return (await sent.json() as AssistantSendResult).work.work_id;
   };

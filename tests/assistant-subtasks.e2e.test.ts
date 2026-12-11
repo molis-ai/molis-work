@@ -1,6 +1,7 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AssistantNotice, AssistantScope, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantNotice, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -38,7 +39,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.navigate(() => browser.command("Page.navigate", { url: place === "project" ? `${browser.origin}/projects/${browser.projectId}/` : `${browser.origin}/` }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')", 20_000);
   const base = place === "project" ? `/projects/${browser.projectId}/api/assistant` : "/api/assistant";
-  const scope: AssistantScope = place === "project" ? { kind: "project", project_id: browser.projectId! } : { kind: "personal" };
+  const scope = place === "project" ? browser.projectId! : PERSONAL_SPACE_PROJECT_ID;
   assert.equal(await browser.evaluate("!!document.querySelector('script[data-assistant-subtasks]')"), false, "subtask program is not fetched before first opening");
   const sent = await browser.evaluate<AssistantSendResult>(`fetch(${JSON.stringify(base + "/send")}, {method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({text:${JSON.stringify(`PARENT_${source}_59`)},scope:${JSON.stringify(scope)},request_id:crypto.randomUUID()})}).then(r=>r.json())`);
   assert.ok(sent.work, JSON.stringify(sent));

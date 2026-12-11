@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID, type PartitionLabel } from "../platform/partition-scope.js";
 import type { Page, PageRequest } from "../platform/refresh.js";
 import type { ActionDefinition, ActionSubject } from "../platform/actions.js";
 import { ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "../platform/actions.js";
@@ -20,9 +21,9 @@ export const SEARCH_PROVIDER_UNAVAILABLE = {
 } as const;
 
 /**
- * `all` is the caller's project plus personal content; a caller without a project only has personal content. `everywhere` is `all`
- * plus every other project of this Home that is open now; only the local person acting directly reaches it (the workbench's ⌘K,
- * BLIND-21), and any other caller (an agent, workflow, MCP client, plugin page or background task) is refused `actions.forbidden` (C-11).
+ * `project` searches the caller's partition. `personal` covers accessible personal-space and Home-level sources.
+ * `all` combines these scopes. A plugin stays in its own partition. Only the local person acting directly can use
+ * `everywhere`, which also reaches the other currently open projects without waking closed ones (C-11).
  */
 export type SearchScope = "project" | "personal" | "all" | "everywhere";
 export interface SearchQueryRequest {
@@ -43,6 +44,8 @@ export interface SearchHit {
    * the platform's own Home modules (such as Shelf), which belongs to no partition (batch 110: never "null = personal").
    */
   project_id: string | null;
+  /** Home-level content has no partition label. */
+  partition_label: PartitionLabel | null;
   plugin_id: string;
   plugin_title: string;
   source: { capability_id: string; provider_id: string };
@@ -127,13 +130,16 @@ const scope = { enum: ["project", "personal", "all", "everywhere"] };
 const sourceStatus = { type: "object", properties: { plugin_id: text, title: text, scope: { enum: ["project", "personal", "home"] },
   state: { enum: ["ready", "indexing", "stale", "failed", "unavailable", "disabled"] }, reason: nullableText, indexed_at: nullableText, entries: { type: "integer", minimum: 0 } },
   required: ["plugin_id", "title", "scope", "state", "reason", "indexed_at", "entries"] };
-const hit = { type: "object", properties: { hit_id: { type: "string", minLength: 1 }, subject: ACTION_SUBJECT_SCHEMA, project_id: nullableText, plugin_id: text, plugin_title: text,
+const hit = { type: "object", properties: { hit_id: { type: "string", minLength: 1 }, subject: ACTION_SUBJECT_SCHEMA, project_id: nullableText,
+  partition_label: { anyOf: [{ type: "null" },
+    { type: "object", properties: { kind: { const: "personal" }, partition_id: { const: PERSONAL_SPACE_PROJECT_ID } }, required: ["kind", "partition_id"] },
+    { type: "object", properties: { kind: { const: "project" }, partition_id: text, title: text }, required: ["kind", "partition_id", "title"] }] }, plugin_id: text, plugin_title: text,
   source: { type: "object", properties: { capability_id: text, provider_id: text }, required: ["capability_id", "provider_id"] },
   title: text, snippet: text, highlights: { type: "array", items: { type: "array", items: { type: "integer", minimum: 0 }, minItems: 2, maxItems: 2 } },
   revision: text, updated_at: nullableText, open: { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] },
   locator: { type: "object", properties: { field: { enum: ["title", "summary", "content"] }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 0 }, text },
     required: ["field", "offset", "length", "text"] } },
-  required: ["hit_id", "subject", "project_id", "plugin_id", "plugin_title", "source", "title", "snippet", "highlights", "revision", "updated_at", "open", "locator"] };
+  required: ["hit_id", "subject", "project_id", "partition_label", "plugin_id", "plugin_title", "source", "title", "snippet", "highlights", "revision", "updated_at", "open", "locator"] };
 const sources = { type: "array", items: sourceStatus };
 
 const metadata = {

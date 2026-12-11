@@ -31,7 +31,7 @@ export interface RuntimeProjectApplicationApi {
   listProjects(): ProjectRecord[];
   /** Every live partition, the personal space included. */
   listPartitions(): ProjectRecord[];
-  bindRuntimeContext(input: BindRuntimeWorkContextInput): MolisWorkRuntimeContextResolution;
+  bindRuntimeContext(input: BindRuntimeWorkContextInput, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution;
   unbindRuntimeContext(input: UnbindRuntimeWorkContextInput): MolisWorkRuntimeContextUnbindResult;
   rejectRuntimeContextSuggestion(input: RejectRuntimeContextSuggestionInput): MolisWorkRuntimeContextSuggestionRejectionResult;
   createProjectAndBindRuntimeContext(input: CreateAndBindRuntimeContextInput): Promise<MolisWorkRuntimeContextResolution>;

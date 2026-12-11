@@ -39,7 +39,7 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     placement: "occurred", category: "personal", title, summary: "", content: "", facts: [], needs_attention: false, open: null, goal_ids: goalIds });
   try {
     // A live work about note n1, which belongs to the Q4 goal.
-    const work = store.create({ actor_id: "web-user", title: "整理 Q4 计划", scope: projectId === PERSONAL_SPACE_PROJECT_ID ? { kind: "personal" } : { kind: "project", project_id: projectId }, origin: null, project_ref: project });
+    const work = store.create({ actor_id: "web-user", title: "整理 Q4 计划", scope: projectId, origin: null, project_ref: project });
     store.relations.link({ work_id: work.work_id, project_id: projectId }, "material", { kind: "note", id: "n1", revision: "1" }, "测试");
     // What was already there when the Assistant first looks is not news.
     feed.push(item("old", "早就在的 Q4 旧文", "2026-09-29T08:30:00.000Z", ["g-q4"]));
@@ -151,7 +151,7 @@ test("F-host-subsystems-07 multi-plugin same-kind subject readers disambiguate u
   }, "web-user");
   try {
     // 1. SLIM-08 disambiguation: two plugins declare `note`, only Notes B owns `n1` -> resolves cleanly without false missing/unavailable.
-    const work = store.create({ actor_id: "web-user", title: "多插件同名对象", scope: { kind: "project", project_id: project.project_id }, origin: null, project_ref: project });
+    const work = store.create({ actor_id: "web-user", title: "多插件同名对象", scope: project.project_id, origin: null, project_ref: project });
     store.relations.link({ work_id: work.work_id, project_id: project.project_id }, "material", { kind: "note", id: "n1", revision: "1" }, "测试");
     const disambiguated = await service.reads.workObjects(work);
     assert.equal(disambiguated.length, 1);

@@ -7,7 +7,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from 
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryRecallResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 

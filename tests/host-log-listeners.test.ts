@@ -67,7 +67,7 @@ test("RAC-1110 W5-13-12 a listener that throws does not stop the others or what 
   store.onChange(() => { throw failure("fixture.store_listener"); });
   store.onChange(id => changed.push(id));
   // A new work tells the listeners too, so the failing one is written when it starts failing there, and not again on the next write.
-  const created = await captured(() => store.create({ actor_id: "web-user", title: "整理", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project }));
+  const created = await captured(() => store.create({ actor_id: "web-user", title: "整理", scope: "project", origin: null, project_ref: project }));
   const work = created.value;
   assert.deepEqual(created.entries.map(entry => [entry.area, entry.fields?.of]), [["assistant", "work_changes"]]);
   const written = await captured(() => store.update("web-user", work.work_id, null, { title: "整理周报" }));
@@ -98,7 +98,7 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "0c1f8b2c-705b-4a0b-8af6-71cef923d6f0", kind: "plugin", title: "Relation" }, definitions: [command],
     handlers: [{ ...command, handle: () => ({ changed: ++changes }) }] });
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const work = store.create({ actor_id: "web-user", title: "改一处", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });
+  const work = store.create({ actor_id: "web-user", title: "改一处", scope: "project", origin: null, project_ref: project });
 
   // A command the assistant ran: its relation to the work fails to record, the change is still returned as made.
   const authority = assistantRoundActions(local, work, () => new Set(), undefined, () => { throw failure("fixture.relation_store"); });
@@ -151,7 +151,7 @@ test("RAC-1112 W5-13-14 settling a job's cards: a card changed meanwhile is expe
   t.after(() => service.continuations.close());
   let cards = 0;
   // Each case its own work, so only its own card waits on the job.
-  const card = () => store.addCard({ card_id: `card-${++cards}`, work_id: store.create({ actor_id: "web-user", title: "导出", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project }).work_id, revision: 1, run_id: null, title: "导出", summary: "", provider: "Export",
+  const card = () => store.addCard({ card_id: `card-${++cards}`, work_id: store.create({ actor_id: "web-user", title: "导出", scope: "project", origin: null, project_ref: project }).work_id, revision: 1, run_id: null, title: "导出", summary: "", provider: "Export",
     capability_title: "导出", effect: "local_write", reference: { capability_id: "fixture.export.start", provider_id: "940c2f10-61a7-486e-9228-eb1e7e4cec07" }, input: {}, input_schema: {},
     editable: [], missing: [], status: "running", created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
   const update = store.updateCard.bind(store);
@@ -186,7 +186,7 @@ test("RAC-1114 W5-13-16 a background look that keeps failing (a source of new ma
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw failure("fixture.runtime_down"); }, authority: noRounds,
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover(person), invoke: (action, input) => local.actionClient(project).invoke(person, action, input) }) }, "web-user");
   t.after(() => service.continuations.close());
-  const work = store.create({ actor_id: "web-user", title: "整理", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: project });
+  const work = store.create({ actor_id: "web-user", title: "整理", scope: "project", origin: null, project_ref: project });
   store.relations.link({ work_id: work.work_id, project_id: "project" }, "material", { kind: "note", id: "n1", revision: "1" }, "测试");
 
   // New material: each look asks the source, which fails; it is written once, then again only after it answered.

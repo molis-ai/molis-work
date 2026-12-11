@@ -150,3 +150,31 @@ export const PLACEMENT_HOME_TABLES: HomeTables = {
   owner: "apps/local-host",
   schema: PLACEMENT_SCHEMA,
 };
+
+const OUTBOUND_MCP_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS outbound_mcp_state (
+    kind TEXT NOT NULL CHECK (kind IN ('connector_seen', 'external_seen')),
+    scope_key TEXT NOT NULL,
+    project_id TEXT,
+    payload_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (kind, scope_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_outbound_mcp_state_project
+    ON outbound_mcp_state (project_id)
+    WHERE project_id IS NOT NULL;
+`;
+
+/** Unified outbound MCP discovery cache in `home/home.db` (`SLIM-09`). */
+export const OUTBOUND_MCP_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "apps/local-host",
+  schema: OUTBOUND_MCP_SCHEMA,
+  forgetProject: {
+    id: "outbound-mcp",
+    label: null,
+    forget(db, projectId) {
+      db.prepare("DELETE FROM outbound_mcp_state WHERE project_id = ?").run(projectId);
+    },
+  },
+};

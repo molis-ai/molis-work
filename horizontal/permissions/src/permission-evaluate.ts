@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import {
-  ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, PERSONAL_CLIENT_PROMPT_KEY, capability as capabilities, editableAssetKindOf, isDirectHuman, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
+  ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, PERSONAL_CLIENT_PROMPT_KEY, capability as capabilities, editableAssetKindOf, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
   type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -124,7 +124,8 @@ function clientTurnedOn(request: PermissionCheckRequest, subjectKey: string, gra
  * asked again; turning the switch on in settings lifts that deny.
  */
 function personalClientAsk(request: PermissionCheckRequest, subjectKey: string, grants: GrantLookup): PermissionDecision | undefined {
-  if (request.subject.kind !== "mcp_client" || clientSpace(request) !== PERSONAL_SPACE_PROJECT_ID) return undefined;
+  if (request.capability !== capabilities.clientUse || request.subject.kind !== "mcp_client"
+    || !isExternalRuntimeClient(request.subject.clientId) || clientSpace(request) !== PERSONAL_SPACE_PROJECT_ID) return undefined;
   const scopeKey = permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID });
   if (grants.find(scopeKey, subjectKey, capabilities.clientUse).deny) return undefined;
   return { verdict: "prompt", promptKey: PERSONAL_CLIENT_PROMPT_KEY, defaultLifespan: "permanent", allowedLifespans: ["permanent", "conversation"] };

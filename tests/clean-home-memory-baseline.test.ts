@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { MEMORY_LEDGER_STORE, acquireStorageOwner, describeSqliteSchema, homeSqlitePath, initializeMemoryForgetting, openMemoryLedger, ensureStorageSpace, personalStorageSpace, readDatabaseSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, describeSqliteSchema, homeSqlitePath, ensureStorageSpace, personalStorageSpace, readDatabaseSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { isMemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
-import { MemoryService } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, MEMORY_LEDGER_STORE, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 
 test("RAC-2372 SLIM-05 memory ledger creates and reopens tables in unified home/home.db with zero upgrades", () => {
   const home = mkdtempSync(join(tmpdir(), "clean-memory-baseline-"));

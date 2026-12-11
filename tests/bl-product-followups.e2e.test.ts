@@ -148,7 +148,10 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
     await c.evaluate("document.querySelector('[data-coding-writer-directory-reviews]').scrollIntoView({block:'center'})");
     await b.waitFor("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].some(n => getComputedStyle(n).visibility === 'visible' && n.getBoundingClientRect().height > 0)", 20000);
     const reviewId = await b.evaluate<string>("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].find(n => getComputedStyle(n).visibility === 'visible').dataset.agentReviewApprove");
-    await b.click(`[data-agent-review-approve="${reviewId}"]`);
+    // The card follows the conversation, which is still laying itself out: approve from the keyboard, where its place does not matter.
+    await b.evaluate(`document.querySelector('[data-agent-review-approve="${reviewId}"]').focus()`);
+    for (const type of ["keyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, b.sessionId);
+    await b.waitFor("!!document.querySelector('[data-page-dialog=confirm] [type=submit]')", 20000);
     await b.click("[data-page-dialog=confirm] [type=submit]");
     try { await b.waitFor(`document.querySelector('[data-agent-review-item="${reviewId}"]')?.dataset.agentReviewPhase === '${phase}'`, 20000); } catch (error) { t.diagnostic(await b.evaluate("[...document.querySelectorAll('[data-host-review-slot]')].map(n=>n.innerText).join(String.fromCharCode(10))")); throw error; }
   };

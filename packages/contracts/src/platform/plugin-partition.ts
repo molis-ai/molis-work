@@ -1,3 +1,4 @@
+import type { PushLocalRefDeclaration } from "./push-publication.js";
 /**
  * Manifest fields of the unified partitions (specs/unified-partition-plugins §4–§7, batch 106): where the plugin is listed in the market,
  * which other plugins it relies on, the settings that follow the person rather than a partition, and what it can push from the personal
@@ -62,7 +63,7 @@ export interface PluginPushKindDeclaration {
   /** One of this plugin's actions, declared with `defineObjectPutAction` (input `molis.push.put.input.v1`, `PUSH_PUT_INPUT_TYPE`). */
   readonly put_action: string;
   readonly revision: string;
-  readonly local_refs?: readonly { readonly path: string; readonly on_push: "strip" | "remap" }[];
+  readonly local_refs?: readonly PushLocalRefDeclaration[];
   readonly children?: readonly string[];
 }
 /** A JSON pointer into the exported record: `/field` or `/field/sub`, no escapes. */

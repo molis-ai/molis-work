@@ -1,3 +1,4 @@
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -1402,6 +1403,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
   const requests: Array<{ url: string; body: unknown; headers?: Record<string, string> }> = [];
   const parentGlobal: Record<string, unknown> = {
     window: { innerWidth: 1280, innerHeight: 800 },
+    t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
     document: fakeDocument,
     setTimeout, clearTimeout,
     AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math,
@@ -1429,12 +1431,12 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
         return {
           hits: [
             {
-              hit_id: "h1", title: "Private Note", snippet: "TOP_SECRET_SNIPPET_NEVER_LEAK",
+              partition_label: { kind: "project", partition_id: "p", title: "Editorial" }, hit_id: "h1", title: "Private Note", snippet: "TOP_SECRET_SNIPPET_NEVER_LEAK",
               plugin_id: "notes-uuid", plugin_title: "Notes", revision: "rev-1",
               subject: { kind: "note", id: "n-1" }, source: { capability_id: "notes.read", provider_id: "p-notes" },
             },
             {
-              hit_id: "h2", title: "Sibling Secret Hit", snippet: "OTHER_SECRET",
+              partition_label: { kind: "personal", partition_id: "personal" }, hit_id: "h2", title: "Sibling Secret Hit", snippet: "OTHER_SECRET",
               plugin_id: "feed-uuid", plugin_title: "Feed", revision: "rev-2",
               subject: { kind: "feed_item", id: "f-2" }, source: { capability_id: "feed.read", provider_id: "p-feed" },
             },
@@ -1605,6 +1607,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     await tick();
     assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === typedMention));
     assert.equal(overlay3.querySelectorAll("[data-composer-picker-item]").length, 2);
+    assert.deepEqual(overlay3.querySelectorAll("[data-composer-picker-item]").map(button => button.children[1]?.textContent), ["Notes · Editorial", "Feed · Personal space"]);
     overlay3.querySelector("[data-composer-picker-item='0']")!.click();
     const mentioned = await mentionPromise;
     assert.deepEqual(JSON.parse(JSON.stringify(mentioned)), {

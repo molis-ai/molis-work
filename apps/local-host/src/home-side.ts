@@ -9,7 +9,7 @@ import type { HostCompleteText } from "./host-complete-text.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import type { InProcessAdmission, PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginOwnerFilesEntry } from "./plugin-owner-files-entries.js";
-import type { PluginPlatformEntry } from "./plugin-platform.js";
+import type { PartitionPluginEntry, PluginPlatformEntry } from "./plugin-platform.js";
 import type { StoredServiceAllows } from "./plugin-service-allow.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions } from "./project-host.js";
 import { ensureSystemAgentService, releaseSystemAgentService } from "./system-agent-service.js";
@@ -128,13 +128,16 @@ export type PluginFixture = PluginDefinition | PluginOwnerFilesEntry;
  * The test fixtures the Host bound to this Home was given, as start entries for a project's platform. A fixture is not
  * code the Host's build owns, so it may take no shipped plugin's id and runs in the Host's process only as the object the Host admitted.
  */
-export function projectFixtureEntries(homeDirectory: string | undefined): PluginPlatformEntry[] {
+export function projectFixtureEntries(homeDirectory: string | undefined): PartitionPluginEntry[] {
   return pluginFixtureEntries(fixtureDeclarationsFor(homeDirectory, "project"));
 }
 
 /** Pure projection for cross-scope declaration checks; unrelated execution checks stay at the original startup entry. */
-export function pluginFixtureDeclarations(fixtures: readonly PluginFixture[]): PluginPlatformEntry[] {
-  return fixtures.map(fixture => "manifest" in fixture ? { definition: fixture } : { ...fixture });
+export function pluginFixtureDeclarations(fixtures: readonly PluginFixture[]): PartitionPluginEntry[] {
+  return fixtures.map(fixture => ({
+    ...("manifest" in fixture ? { definition: fixture } : fixture),
+    async preparePartitionSync() { /* The fixture is already loaded in this process. */ },
+  }));
 }
 
 /**
@@ -157,12 +160,12 @@ export function bundledDirectoryFor(homeDirectory: string | undefined): string |
 }
 
 /** A Host's test fixtures run in each partition beside the built-ins (batch 109-3): there is no Home start list for them. */
-export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope: "home" | "project"): PluginPlatformEntry[] {
+export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope: "home" | "project"): PartitionPluginEntry[] {
   return scope === "home" ? [] : pluginFixtureDeclarations(homeDirectory ? sides.get(sideKey(homeDirectory))?.options.pluginFixtures?.project ?? [] : []);
 }
 
 /** Both scopes use the same in-process fixture declarations, which the Host does not own. */
-export function pluginFixtureEntries(fixtures: readonly PluginFixture[]): PluginPlatformEntry[] {
+export function pluginFixtureEntries(fixtures: readonly PluginFixture[]): PartitionPluginEntry[] {
   return pluginFixtureDeclarations(fixtures).map(entry => {
     const { definition } = entry;
     if (definition.execution === "sandbox") throw new Error(`夹具插件 ${definition.manifest.plugin_uuid} 是装进来的代码包；夹具是宿主自己运行的测试插件`);

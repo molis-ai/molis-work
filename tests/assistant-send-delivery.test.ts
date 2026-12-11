@@ -64,10 +64,10 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   t.after(async () => { held.resolve(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
 
   // UIC-12: refused before anything is written — a new work, an answer, a value nobody knows.
-  await assert.rejects(service.send({ text: "新工作", request_id: id("new"), scope: { kind: "personal" }, delivery: "interrupt" }, {}), code("assistant.invalid"), "UIC-12 a new work takes no delivery");
+  await assert.rejects(service.send({ text: "新工作", request_id: id("new"), scope: personalPartition.project_id, delivery: "interrupt" }, {}), code("assistant.invalid"), "UIC-12 a new work takes no delivery");
   assert.equal((await service.list()).length, 0, "UIC-12 nothing was created");
 
-  const started = await service.send({ text: "帮我整理这周的周报", request_id: id("start"), scope: { kind: "personal" } }, {});
+  const started = await service.send({ text: "帮我整理这周的周报", request_id: id("start"), scope: personalPartition.project_id }, {});
   const workId = started.work.work_id;
   // B10-R3: status reads are actor scoped and do not claim or replay a request.
   const pendingId = id("pending-check");
@@ -107,7 +107,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
 
   // UIV-17: a work that never had a round has nothing to interrupt or wait behind; refused before anything is written —
   // no session, no input hold, no link to the material it carried.
-  const empty = store.create({ actor_id: "web-user", title: "还没开始", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
+  const empty = store.create({ actor_id: "web-user", title: "还没开始", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   const note = { material_id: "m1", kind: "object" as const, title: "背景", explicit: true, object: { kind: "note", id: "bg", version: 4 }, text: "背景" };
   for (const delivery of ["interrupt", "after-run"] as const) {
     await assert.rejects(service.send({ work_id: empty.work_id, text: "先别做", request_id: id(`empty-${delivery}`), delivery, materials: [note] }, {}), code("assistant.state"), `UIV-17 ${delivery} with no round is refused`);
@@ -132,7 +132,7 @@ test("UIC-12 UIV-17: the HTTP Send refuses delivery on a new work, with an answe
     assert.equal(response.status, 400, JSON.stringify(body));
     assert.equal((await response.json() as { code?: string }).code, "assistant.invalid", JSON.stringify(body));
   };
-  await t.test("UIC-12 a new work takes no delivery", () => refused({ scope: { kind: "personal" }, delivery: "interrupt" }));
+  await t.test("UIC-12 a new work takes no delivery", () => refused({ scope: personalPartition.project_id, delivery: "interrupt" }));
   await t.test("UIC-12 an answer takes no delivery", () => refused({ work_id: "w1", target: "answer", delivery: "next-boundary" }));
   await t.test("UIC-12 a value outside the three is refused, not taken as the default", async () => {
     for (const delivery of ["now", "", null, 1]) await refused({ work_id: "w1", delivery });

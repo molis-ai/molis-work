@@ -139,7 +139,7 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
   const { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop"), { LocalHostHttpClient } = await import("@molis-ai/molis-work-test-kit/local-host-http");
   const { createSingleHomeTestWebServer } = await import("./fixtures/local-web-core.js");
-  const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-storage");
+  const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-service-memory");
   const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "Retained owner purge continuation" });
   const business = created.body.session.session_id, base = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${business}`;

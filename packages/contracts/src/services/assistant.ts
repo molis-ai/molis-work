@@ -17,16 +17,12 @@ import type { OwnedTextRef } from "../platform/ui-text.js";
 import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
+import type { PartitionId } from "../platform/partition-scope.js";
 import type { MemoryChange } from "./memory.js";
 
 /** The identity the Assistant's sessions are owned by. It is a system module, not an installed Plugin. */
 export const ASSISTANT_PLUGIN_ID = "system.assistant";
 export const ASSISTANT_INSTALL_ID = "system";
-
-/** Where to start a work. The personal choice selects the personal-space partition from any page. */
-export type AssistantScope =
-  | { kind: "personal" }
-  | { kind: "project"; project_id: string };
 
 /** What a work is doing, as the person can act on it. Derived from the real run, never from model prose. */
 export type AssistantWorkState =
@@ -172,7 +168,7 @@ export interface AssistantPageCardInput {
   /** An existing work in this scope; omitted starts a new work named after the card. */
   work_id?: string;
   /** For a new work; defaults to the current project, or personal work outside one. */
-  scope?: AssistantScope;
+  scope?: PartitionId;
 }
 
 export interface AssistantEffectDetail {
@@ -291,7 +287,7 @@ export interface AssistantWork {
   executor: AssistantExecutor;
   revision: number;
   title: string;
-  scope: Extract<AssistantScope, { kind: "project" }>;
+  scope: { kind: "project"; project_id: PartitionId };
   /** Display name of the selected partition, when available. */
   scope_title?: string;
   /** Where the person started it. */
@@ -519,8 +515,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   executor_session_id?: string;
   /** The role to carry this and later rounds (null: the Assistant itself); omitted keeps the work's choice (a new work takes the effective default). */
   character?: AssistantCharacterRef | null;
-  /** Required for a new work; ignored for an existing one, whose scope never changes. */
-  scope?: AssistantScope;
+  /** A new work defaults to the page's partition. An existing work keeps its own. */
+  scope?: PartitionId;
   text: string;
   context?: AssistantContextSnapshot;
   materials?: AssistantMaterial[];

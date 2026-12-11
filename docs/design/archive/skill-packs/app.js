@@ -1,7 +1,7 @@
 // Batch-08 prototype: skill packs — install preview, enable / manual-only, and the shared catalog
 // (spec: specs/skill-packs/spec.md; contract draft: specs/skill-packs/contract-design.md §5–§9).
 // Fixed already: installing, importing or opening a skill never enables it; enabling only goes through
-// skills.settings.set@1 and is kept per scope (project or personal space); upgrades keep "manual only".
+// skills.settings.set@1. Since the 2026-12-11 ruling, each partition (including personal space) can override the person’s setting.
 // The three options differ in WHEN you enable and in how the catalog is laid out:
 //   A  enable as the next step, in the same place, right after install — catalog grouped by pack, three-way choice per row
 //   B  pick inside the install confirmation (switches default off)     — catalog grouped by pack, switch + "manual only"

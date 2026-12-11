@@ -1,7 +1,7 @@
 import { memoryWorkEvents, memoryWorkEventsAction } from "./memory-work-events.js";
 import { type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
+import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemorySourceRef, AgentMemoryUseReceipt, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -26,7 +26,7 @@ import {
   type MemoryWriteRequest,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { decodePreferenceSetting, MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memoryErrors,
-  MemoryService, type MemoryCaller, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
+  MemoryService, type MemoryCaller, type MemoryServicePorts, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
@@ -382,7 +382,7 @@ function projectSessionPluginTitles(localHost: MolisWorkLocalHost, caller: Actio
  * invoked with the local person's own context in this page's scope (the project page reaches that project's memories).
  */
 export async function handleMemoryHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef?: LocalHostProjectReference; personalSpace?(): Promise<LocalHostProjectReference>; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
+  ports: { localHost: MolisWorkLocalHost; projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
   const abort = new AbortController();
   let releaseSession: (() => void) | undefined;
   const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "调用已取消")); };
@@ -391,8 +391,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
     async handle({ method, pathname, body: rawBody }) {
       if (!memoryHostFor(ports.localHost)) return { status: 503, body: { error: "记忆服务还没有就绪，请稍后再试", code: "memory.unavailable" } };
       let parts = pathname.slice("/api/memory/".length).split("/").map(decodeURIComponent);
-      // Home's own Assistant-session page manages that session in the personal space. Global settings keep the person layer.
-      const projectRef = ports.projectRef ?? (parts[0] === "sessions" && parts[1] === "assistant" ? await ports.personalSpace?.() : undefined);
+      const { projectRef } = ports;
       const client = projectRef ? ports.localHost.actionClient(projectRef) : ports.localHost.homeActionClient();
       const { body, operation_id } = memoryCommandBody(rawBody);
       // N42: one person context serves this whole request, prepared when the route first really calls an action; a path this

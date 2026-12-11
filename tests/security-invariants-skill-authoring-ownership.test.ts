@@ -6,8 +6,8 @@ import test from "node:test";
 import { contentPackageParts } from "./fixtures/content-package.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { actionReachesAudience, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAuthoringActions, skillCatalogActions, skillWorkshopActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { MolisWorkLocalHost, SkillAuthoringService, SkillCatalog, SkillImportService, homeAgentDefinitions, molisWorkHostProjectReference, type CatalogSkill, type SkillAuthoringPorts, type SkillImportPorts } from "@molis-ai/molis-work-app-local-host";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAuthoringActions, skillCatalogActions, skillWorkshopActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { MolisWorkLocalHost, SkillAuthoringService, SkillImportService, molisWorkHostProjectReference, type SkillAuthoringPorts, type SkillImportPorts } from "@molis-ai/molis-work-app-local-host";
 
 // S-skill-authoring: saving and every other authoring and workshop action are the person's alone and are not MCP/Agent/plugin/workflow
 // tools; the Assistant has no write to Skills or known answers at all. Who may change an own Skill is the permission service's answer.
@@ -125,7 +125,7 @@ test("UPP-31 R22 SkillImportService refuses scope: project in personal space and
   assert.equal(previews, 1);
 });
 
-test("UPP-31 R22 personal space refuses scope: project known answers/settings and unifies reading and writing skill settings onto global home layer", async () => {
+test("UPP-31 personal space keeps authored known answers scoped and rejects a missing Skill in its partition settings", async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-skill-r22-"));
   let host: MolisWorkLocalHost | undefined;
   try {
@@ -150,46 +150,9 @@ test("UPP-31 R22 personal space refuses scope: project known answers/settings an
     await assert.rejects(
       client.invoke(personalCaller, { ...skillCatalogActions.setState, provider_id: SKILLS_PROVIDER_ID },
         { scope: "project", install_id: "install-own-home", skill_id: "weekly", state: "auto" }),
-      { code: "skills.scope_mismatch" },
-      "Host skills.settings.set@1 refuses scope: project in personal space",
+      { code: "skills.not_found" },
+      "the personal partition checks the requested Skill against its own catalog",
     );
-
-    // Verify SkillCatalog + SkillSettingsStore unify personal space onto "home" rather than creating a split "personal" row.
-    const definitions = homeAgentDefinitions(home);
-    const sampleSkill: CatalogSkill = {
-      ref: {
-        source: { kind: "plugin", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home },
-        skill_id: "weekly", install_id: "install-own-home",
-      },
-      declaration: { skill_id: "weekly", name: "周报", summary: "写周报", description: "写周报时用。", tools: [], applies_to: "assistant" },
-      body: "# 周报\n先梳理重点。",
-      pack: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, title: "我的技能", publisher_label: "这台电脑", authored_here: true, scope: "home" },
-      availability: { available: true },
-      assertCurrent: () => {},
-    };
-    const catalog = new SkillCatalog({
-      definitions,
-      withSkills: async (_caller, use) => use([sampleSkill]),
-      resource: () => { throw new Error("unused"); },
-    });
-    const execPersonal: ActionExecutionContext = { ...personalCaller, beforeEffect: async () => {} };
-    await assert.rejects(
-      catalog.setState(execPersonal, { scope: "project", install_id: sampleSkill.ref.install_id, skill_id: "weekly", state: "auto" }),
-      { code: "skills.scope_mismatch" },
-      "personal space refuses setting project-scoped skill state",
-    );
-    const updated: SkillCatalogEntry = await catalog.setState(execPersonal, { scope: "home", install_id: sampleSkill.ref.install_id, skill_id: "weekly", state: "auto" });
-    assert.equal(updated.state, "auto");
-    assert.equal(updated.enabled?.scope, "home");
-    assert.deepEqual(definitions.skills.scopes(sampleSkill.ref.install_id), ["home"], "stored solely under global home layer, never split into personal");
-
-    const fromPersonal = await catalog.list(personalCaller, {});
-    const fromHome = await catalog.list({ ...personalCaller, project_id: null }, {});
-    assert.equal(fromPersonal.skills[0]?.state, "auto", "listing from personal space sees global home setting");
-    assert.equal(fromPersonal.skills[0]?.settings_revision, updated.settings_revision);
-    assert.equal(fromHome.skills[0]?.state, "auto");
-    assert.equal(fromHome.skills[0]?.settings_revision, updated.settings_revision);
-    assert.deepEqual(definitions.skills.setting(PERSONAL_SPACE_PROJECT_ID, sampleSkill.ref.install_id, "weekly"), definitions.skills.setting("home", sampleSkill.ref.install_id, "weekly"));
   } finally {
     await host?.close();
     await rm(home, { recursive: true, force: true });

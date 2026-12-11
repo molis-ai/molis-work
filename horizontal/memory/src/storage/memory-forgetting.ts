@@ -1,12 +1,11 @@
+import {
+  assertStorageOwner, atomicWriteFileSync, hasOnlyStorageOwnerFiles, readSnapshotFile, readStorageSpace, snapshotFileStat,
+  type HomeStoreDeclaration, type StorageOwner,
+} from "@molis-ai/molis-work-storage";
 import { isDeepStrictEqual } from "node:util";
 import { readdirSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import type { MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
-import type { HomeStoreDeclaration } from "../home-stores.js";
-import { readSnapshotFile, snapshotFileStat } from "../snapshot-files.js";
-import { atomicWriteFileSync } from "./atomic-write.js";
-import { assertStorageOwner, hasOnlyStorageOwnerFiles, type StorageOwner } from "./storage-owner.js";
-import { readStorageSpace } from "../space.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 export const MEMORY_FORGETTING_HOME_STORE: HomeStoreDeclaration = { path: "memory-forgetting.json" };

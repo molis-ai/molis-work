@@ -4,7 +4,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { createHomeSnapshot, createMolisWorkLocalHost, runV1Cli } from "@molis-ai/molis-work-app-local-host";
-import { acquireStorageOwner, openMemoryLedger } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
+import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** The parent releases this exact production boundary by writing one byte, never by a timer. */

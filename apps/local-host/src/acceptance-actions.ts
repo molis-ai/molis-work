@@ -10,7 +10,7 @@ import { attentionChanged } from "./attention-changes.js";
 import { commitProjectReview } from "./project-review-commit.js";
 import { projectReviewForSystemWrite } from "./project-review-effect.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { HOST_PROVIDER_ID } from "./local-host.js";
+import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
 
 // Both pinned to their owner (batch 113 W1-f): only the platform judges evidence, and a same-named plugin action never answers it.

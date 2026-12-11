@@ -385,8 +385,8 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const readOnly = () => space.kind==='team' && (teamChoice?.owner!==initialLease?.signal || teamChoice?.id!==space.teamId || teamChoice.status?.readOnly!==false);
     const assertAccountCurrent = () => {
       if(stopping)throw new ActionError("actions.unavailable","the service is stopping",{text_key:"common.error.service-stopping"});
-      retired.signal.throwIfAborted();
       initialLease?.assertCurrent();
+      retired.signal.throwIfAborted();
       if(initialLease&&selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');
     };
     const surfaceLease=initialLease?{...initialLease,assertCurrent:assertAccountCurrent,signal:AbortSignal.any([initialLease.signal,retired.signal])}:undefined;

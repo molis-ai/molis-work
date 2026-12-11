@@ -17,7 +17,7 @@ import { arriveAtProjectPage } from "./web-settings-arrival.js";
 import { ARTIFACT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-artifacts";
 import { readArtifactDisplayFor } from "./artifact-display-words.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { sqliteErrorName } from "@molis-ai/molis-work-storage";
+import { readStorageSpace, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
@@ -248,7 +248,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     // The page, its refresh and its fragments use the current membership and the project halves supplied by the Host.
     const { shown, revision } = await shownPluginSelection(options.projectId, projectOpen);
     view = { ...view, shown_plugins: shown, project_plugin_revision: revision };
-    if (scope === "shell" && serverOptions.homeDirectory) {
+    if (scope === "shell" && serverOptions.homeDirectory && readStorageSpace(serverOptions.homeDirectory)?.kind === "team") {
       const access = await readCatalogAccess(serverOptions.homeDirectory);
       view = { ...view, can_manage_project_plugins: access.allows("manageProjectPlugins"),
         project: view.project && { ...view.project, can_delete: access.allows("deleteProject") } };

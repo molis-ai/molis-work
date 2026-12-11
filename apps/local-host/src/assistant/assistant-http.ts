@@ -519,15 +519,13 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
     async handle({ method, pathname, body }) {
       if (composerDraft) {
         const project = ports.projectRef;
-        if (method !== "POST" || !project) return null;
-        if (!body || Array.isArray(body) || Object.keys(body).some(key => key !== "key" && key !== "value" && key !== "expected"))
+        if (method !== "POST" || !project || project.project_id === PERSONAL_SPACE_PROJECT_ID) return null;
+        if (!body || Array.isArray(body) || Object.keys(body).some(key => !["key", "value", "expected", "typedBase"].includes(key)))
           throw assistantErrors.invalid("草稿无效");
         markSyncUnchanged(response);
-        // The empty composer starts with the person's own draft, with no shared baseline to subtract.
-        const edit = typeof body.value === "string" ? { ...body, typedBase: "" } : body;
         policyControl.assertCurrent();
         return { status: 200, body: teamPageDraft(ports.homeDirectory,
-          { actor_id: WEB_ACTOR, plugin_id: "assistant", install_id: ASSISTANT_INSTALL_ID, project_id: project.project_id }, edit) };
+          { actor_id: WEB_ACTOR, plugin_id: "assistant", install_id: ASSISTANT_INSTALL_ID, project_id: project.project_id }, body) };
       }
       const { service, store, surroundings } = assistantServiceFor(ports);
       const parts = pathname.slice("/api/assistant/".length).split("/").map(decodeURIComponent);

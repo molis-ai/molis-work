@@ -38,8 +38,18 @@ test("T7: unsent project Home assistant text reaches personal Shelf after revoca
   } });
   let browser: ChromeHarness | undefined;
   const input = { personalHome, teamHome, userId, assertCurrent() {} };
+  const shared = "Words filled from a team page:";
   const draft = "  My unsent project Home text\nwith two lines";
   try {
+    await assert.rejects(host.web.post("/api/assistant/composer-draft", { key, value: "outside a project" }), { status: 404 });
+    const personalHost = await serveTestHost(null, { home: personalHome });
+    try {
+      const project = await personalHost.createProject("Personal project");
+      await assert.rejects(personalHost.web.post("/projects/" + encodeURIComponent(project.project_id) + "/api/assistant/composer-draft",
+        { key, value: "outside a team Home" }), { code: "actions.forbidden" });
+    } finally {
+      await personalHost.close();
+    }
     browser = await ChromeHarness.start(installation, { executable });
     const page = await browser.page();
     const selector = "[data-assistant-composer] .mw-composer__input";
@@ -51,16 +61,31 @@ test("T7: unsent project Home assistant text reaches personal Shelf after revoca
       const schedule = window.setTimeout;
       window.setTimeout = (fn, wait, ...args) => schedule(fn, wait === 500 ? 60_000 : wait, ...args);
       const request = globalThis.molisWorkRequest;
+      window.testComposerWrites = [];
       globalThis.molisWorkRequest = Object.assign((path, options) => {
         const result = request(path, options);
-        if (path.endsWith("/api/assistant/composer-draft") && typeof options.body?.value === "string")
-          result.then(() => { window.testSavedComposerDraft = options.body.value; },
-            () => { window.testRefusedComposerDraft = options.body.value; });
-        return result;
+        if (!path.endsWith("/api/assistant/composer-draft") || typeof options.body?.value !== "string") return result;
+        testComposerWrites.push(options.body.value);
+        const gated = testComposerWrites.length === 1
+          ? result.then(async saved => { await new Promise(resolve => window.releaseFirstComposerWrite = resolve); return saved; })
+          : result;
+        gated.then(() => { window.testSavedComposerDraft = options.body.value; },
+          () => { window.testRefusedComposerDraft = options.body.value; });
+        return gated;
       }, request);
     }`);
-    await page.fill(selector, draft);
-    await page.wait(`window.testSavedComposerDraft === ${JSON.stringify(draft)}`);
+    await page.evaluate(`${field}.value = ${JSON.stringify(shared)};
+      ${field}.dispatchEvent(new Event("input", { bubbles: true }));`);
+    await page.wait("!!window.releaseFirstComposerWrite");
+    await page.click(selector);
+    await page.evaluate(`${field}.setSelectionRange(${shared.length}, ${shared.length})`);
+    await page.command("Input.insertText", { text: draft.slice(0, 11) });
+    await page.command("Input.insertText", { text: draft.slice(11, 26) });
+    await page.command("Input.insertText", { text: draft.slice(26) });
+    assert.deepEqual(await page.evaluate("testComposerWrites"), [shared]);
+    await page.evaluate("window.releaseFirstComposerWrite()");
+    await page.wait(`window.testSavedComposerDraft === ${JSON.stringify(shared + draft)}`);
+    assert.deepEqual(await page.evaluate("testComposerWrites"), [shared, shared + draft]);
     assert.equal(await page.evaluate(`localStorage.getItem(${JSON.stringify(key)})`), null);
     assert.deepEqual(await host.web.post("/projects/" + encodeURIComponent(otherProjectId) + "/api/assistant/composer-draft", { key }), { value: null });
     markTeamRevoked(input);
@@ -79,6 +104,6 @@ test("T7: unsent project Home assistant text reaches personal Shelf after revoca
   assert.equal(contents.length, 1);
   const [source, body] = contents[0]!.split("\n\n");
   assert.deepEqual(JSON.parse(source!), { teamId: team.teamId, spaceId: team.spaceId, userId, owner: "assistant",
-    projectId, key: JSON.stringify(["system", key, null]), revision: 1 });
+    projectId, key: JSON.stringify(["system", key, null]), revision: 2 });
   assert.equal(body, draft);
 });

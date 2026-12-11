@@ -219,35 +219,49 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
       if (!host.teamComposerDrafts) return { read: async () => store.get(key) || "", write: async (text) => store.set(key, text || null) };
       const route = host.route("/api/assistant/composer-draft");
       const change = (draft) => api("", "POST", { key, ...draft }, route);
-      let pending, current;
+      let pending, queued, current, typed;
+      // Keep the latest edit while a save is in flight. Intermediate snapshots need no separate requests.
       const queue = (draft) => {
-        const saved = (pending ?? Promise.resolve()).catch(() => undefined).then(() => change(draft));
+        if (queued) { queued.draft = draft; return pending; }
+        const next = queued = { draft };
+        const saved = (pending ?? Promise.resolve()).catch(() => undefined).then(() => {
+          queued = undefined;
+          return change(next.draft);
+        });
         pending = saved;
         void saved.catch(() => { if (pending === saved) pending = undefined; });
         return saved;
       };
       const write = (text) => {
-        const value = text || null;
-        if (current === value && pending) return pending;
-        current = value;
-        return queue({ value });
+        const value = text || null, typedBase = value !== null && typed?.value === value ? typed.base : undefined;
+        if (current?.value === value && current.typedBase === typedBase && pending) return pending;
+        return queue(current = { value, ...(typedBase === undefined ? {} : { typedBase }) });
       };
-      return { write, capture: write,
+      return { write,
+        capture(text, before) {
+          if (before !== undefined) typed = { value: text, base: typed?.value === before ? typed.base : before };
+          else if (typed?.value !== text) typed = undefined;
+          return write(text);
+        },
         async read() {
-          const queued = pending;
-          await queued?.catch(() => undefined);
+          const loading = current;
+          await pending?.catch(() => undefined);
           const { value } = await change({});
-          if (pending === queued && value !== current) {
-            current = value;
+          if (current === loading && value !== current?.value) {
+            current = { value };
+            typed = undefined;
             pending = undefined;
           }
           return value ?? "";
         },
         async sent() {
-          const expected = current;
-          if (!expected) return;
-          current = null;
-          const clearing = queue({ expected, value: null });
+          const snapshot = current;
+          if (!snapshot?.value) return;
+          await pending?.catch(() => undefined);
+          if (current !== snapshot) return;
+          current = { value: null };
+          typed = undefined;
+          const clearing = queue({ expected: snapshot.value, value: null });
           const { swapped } = await clearing;
           if (!swapped && pending === clearing) pending = undefined;
         },
@@ -291,9 +305,15 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
       },
     };
   };
-  // Start the local Host write on the input event, before losing the view can prevent a delayed draft flush.
-  input.addEventListener("input", () => {
-    if (draftHere?.capture) void draftHere.capture(input.value).catch(() => undefined);
+  // Capture the person's edit before the view can close. A programmatic fill alone carries no recovery evidence.
+  let beforeEdit;
+  input.addEventListener("beforeinput", event => {
+    beforeEdit = event.isTrusted && draftHere?.capture ? { draft: draftHere, value: input.value } : undefined;
+  });
+  input.addEventListener("input", event => {
+    const base = event.isTrusted && beforeEdit?.draft === draftHere ? beforeEdit?.value : undefined;
+    beforeEdit = undefined;
+    if (draftHere?.capture) void draftHere.capture(input.value, base).catch(() => undefined);
   });
   /** One Send from the composer: the work it is for is the one in front now, whatever the person opens while it is on its way. */
   const sendNow = async (sent) => {

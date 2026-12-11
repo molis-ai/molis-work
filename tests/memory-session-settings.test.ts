@@ -53,9 +53,9 @@ async function browserOpening(t: TestContext) {
   browser = await ChromeHarness.start(directory, { executable, extraArgs: ["--use-mock-keychain", "--password-store=basic"] });
   const page = await browser.page();
   return {
-    async opening(search: string, embedded = false) {
+    async opening(search: string, embedded = false, path = "/") {
       requested = []; firstRead = Promise.withResolvers<void>();
-      await page.command("Page.navigate", { url: origin + (embedded ? "/embedded?memory_session_kind=forged" : "/" + search) });
+      await page.command("Page.navigate", { url: origin + (embedded ? "/embedded?memory_session_kind=forged" : path + search) });
       await page.wait("document.readyState === 'complete' && typeof globalThis.molisWorkBindMemorySettings === 'function'");
       if (embedded) await page.evaluate(`(async () => {
         const html=await (await fetch('/project-fragment')).text(), doc=new DOMParser().parseFromString(html,'text/html');
@@ -81,7 +81,7 @@ async function browserOpening(t: TestContext) {
 
 test("A4-M the first Memory request uses the complete protected business selection, including embedded settings", async t => {
   const browser = await browserOpening(t);
-  const personal = await browser.opening("?memory_session_kind=assistant&memory_session_id=work%2Fa"); await personal.pendingRead();
+  const personal = await browser.opening("?memory_session_kind=assistant&memory_session_id=work%2Fa", false, "/projects/personal/settings/memory"); await personal.pendingRead();
   assert.deepEqual(personal.requested, ["/projects/personal/api/memory/sessions/assistant/work%2Fa/overview?scope=project"]);
   const embedded = await browser.opening("?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session%2Fb", true); await embedded.pendingRead();
   assert.deepEqual(embedded.requested, ["/projects/project%2Fa/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/session%2Fb/overview?scope=project"]);

@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantStore, DEMO_PROJECT_ID, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -50,6 +52,29 @@ test("A4-M binding: Assistant's own session is single-assignment without freezin
   assert.equal(executor.session_id, bound.session_id);
   db.close(); db = new DatabaseSync(file); store = new AssistantStore(db);
   assert.deepEqual(store.get("person", work.work_id), executor);
+});
+
+test("global Assistant memory settings redirect only the person's work to its stored partition", async t => {
+  const f = await serveHomeRuntime(t), personal = await f.personal(), project = await f.project("Atlas");
+  const store = f.host.assistantStore!();
+  const get = (id: string, credential = f.token) => fetch(f.origin + "/settings/memory?" + new URLSearchParams({
+    memory_session_kind: "assistant", memory_session_id: id, project: "ignored",
+  }), { redirect: "manual", headers: { "x-molis-work-control-token": credential } });
+  for (const space of [personal, project]) {
+    const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, scope: space.project_id, project_ref: space.reference, title: "Draft", origin: null });
+    const response = await get(work.work_id);
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), `/projects/${space.project_id}/settings/memory?memory_session_kind=assistant&memory_session_id=${work.work_id}`);
+    const refused = await get(work.work_id, "invalid");
+    assert.equal(refused.status, 403);
+    assert.equal(refused.headers.get("location"), null);
+  }
+  const other = store.create({ actor_id: "another-person", scope: project.project_id, project_ref: project.reference, title: "Private", origin: null });
+  for (const id of [other.work_id, "missing-work"]) {
+    const response = await get(id);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("location"), null);
+  }
 });
 
 test("a Home Assistant session writes partition memory in the personal space and an ordinary project cannot read it", { timeout: 60_000 }, async t => {

@@ -1,4 +1,3 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { renderMemoryPreferences } from "./settings-memory-preferences.js";
 import { escapeHtml, localDate, t as uiText, renderListToolbar, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MEMORY_EDITORS_CLIENT_SCRIPT } from "./settings-memory-editors.js";
@@ -85,12 +84,6 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     const validTarget = !sessionMode || sessionKind && singleId("memory_session_id", sessionId) && params.getAll("memory_session_kind").length === 1
       && (kind === "assistant" ? !params.has("memory_session_plugin") && !params.has("memory_session_provider")
         : Boolean(project) && singleId("memory_session_plugin", pluginId) && (!params.has("memory_session_provider") || singleId("memory_session_provider", providerId)));
-    if (sessionMode && validTarget && !project && kind === "assistant") {
-      const path = "/projects/" + ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)} + "/settings/memory";
-      const query = new URLSearchParams({ memory_session_kind: kind, memory_session_id: sessionId });
-      location.replace(path + "?" + query);
-      return;
-    }
     const targetBase = target => (target.project_id ? "/projects/" + encodeURIComponent(target.project_id) : "")
       + "/api/memory/sessions/" + (target.kind === "assistant" ? "assistant/" : encodeURIComponent(target.kind) + "/" + encodeURIComponent(target.plugin_id) + "/")
       + encodeURIComponent(target.id);

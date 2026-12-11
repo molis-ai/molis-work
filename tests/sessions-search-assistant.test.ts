@@ -333,7 +333,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
             },
           ],
         },
-        { project_ref: await assistant.service.partitionOf(undefined) },
+        {},
       ),
     (err: unknown) => err instanceof ActionError && err.code === "assistant.state",
   );

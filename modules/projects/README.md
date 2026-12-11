@@ -106,4 +106,6 @@ node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-directori
 
 Final removal after an authenticated server purge retains the recycle marker through the physical DELETE so the catalog never queues an echo. Normal queries exclude staged copies. Copy membership is checked within the hidden project lifecycle.
 
+The team catalog applies its accepted plugin list to the project membership in the same replica transaction. The Host supplies the local plugin registry. Unavailable entries remain in the portable list and do not become members. Applying a catalog snapshot does not install a package, copy permissions, lift a retained plugin's local pause, or queue a second upload. Personal sync keeps its portable plugin list separate from the receiving partition's membership.
+
 Personal project copy reuses the guidance owner's replica projection, validation and transaction. Both entries and revisions receive new identities. A repeated apply must match the existing guidance exactly.

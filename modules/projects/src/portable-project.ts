@@ -10,7 +10,14 @@ export interface PortableProject {
   /** Desired content dependencies, not installation, activation or permission grants. */
   plugins:string[];
 }
-export interface ProjectReplicationOptions {spaceId:string;authorize():void;excludedProjectIds:readonly string[];authorizeLifecycle?(key:string,recycled:boolean):void}
+export interface ProjectReplicationOptions {
+  spaceId: string;
+  authorize(): void;
+  excludedProjectIds: readonly string[];
+  authorizeLifecycle?(key: string, recycled: boolean): void;
+  /** A team shares project membership for packages already available in this Home. */
+  teamPluginAvailable?(pluginId: string): boolean;
+}
 const record=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const exact=(v:Record<string,unknown>,keys:string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const date=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
@@ -39,6 +46,11 @@ export function projectReplicationOwner(db:ProjectsSqliteDatabase,options:Projec
   options.authorize();
   for(const sql of ['SELECT project_id,display_name,created_at,updated_at,data_class FROM projects LIMIT 0','SELECT project_id,plugin_id FROM project_portable_plugins LIMIT 0','SELECT partition_id,plugin_id FROM partition_plugins LIMIT 0'])db.prepare(sql).all();
   return {authorize:options.authorize,
+    readMembership(key: string): readonly string[] {
+      validateProjectSyncKey(key, options);
+      return (db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=? ORDER BY plugin_id').all(key) as { plugin_id: string }[])
+        .map(row => row.plugin_id);
+    },
     belongsToProject(key:string,projectId:string){options.authorize();return key===projectId;},
     canUpload(key:string){options.authorize();const p=db.prepare('SELECT data_class FROM projects WHERE project_id=?').get(key) as {data_class:string}|undefined;return !options.excludedProjectIds.includes(key)&&(!p||p.data_class==='user');},
     read(key:string):PortableProject|null {
@@ -65,9 +77,26 @@ export function projectReplicationOwner(db:ProjectsSqliteDatabase,options:Projec
       db.prepare('UPDATE projects SET display_name=?,created_at=?,updated_at=? WHERE project_id=?').run(v.project.title,v.project.created_at,v.project.updated_at,key);
       db.prepare('DELETE FROM project_portable_plugins WHERE project_id=?').run(key);
       for(const plugin of v.plugins)db.prepare('INSERT INTO project_portable_plugins(project_id,plugin_id) VALUES(?,?)').run(key,plugin);
-      // Do not change partition_plugins, local paths, bindings, authorizations or execution state.
+      if (options.teamPluginAvailable) {
+        applyTeamPluginMembership(db, v, options.teamPluginAvailable, options.authorize);
+      }
     },
   };
+}
+
+/** The team catalog controls membership. Local installations, permissions and pause state keep their own owners. */
+function applyTeamPluginMembership(db: ProjectsSqliteDatabase, project: PortableProject, available: (id: string) => boolean, authorize: () => void): void {
+  const { id, updated_at } = project.project;
+  const enabled = new Set(project.plugins.filter(available));
+  authorize();
+  const existing = db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=?').all(id) as { plugin_id: string }[];
+  const remove = db.prepare('DELETE FROM partition_plugins WHERE partition_id=? AND plugin_id=?');
+  for (const { plugin_id } of existing) {
+    if (!enabled.has(plugin_id)) remove.run(id, plugin_id);
+  }
+  const add = db.prepare(`INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by)
+    VALUES (?, ?, ?, 'team-sync') ON CONFLICT DO NOTHING`);
+  for (const pluginId of enabled) add.run(id, pluginId, updated_at);
 }
 
 /** Local availability is a separate observation. Unknown independent plugins remain visible without being installed. */

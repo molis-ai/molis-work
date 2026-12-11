@@ -451,6 +451,8 @@ Local project copy includes guidance and project-default approval rules in the p
 
 A successful HTTP mutation normally schedules a debounced sync. A route that only recorded a local check and found no portable changes can mark its own response with `markSyncUnchanged`. Clients cannot set this marker. Real writes and new offers still notify the scheduler.
 
+An accepted team project catalog revision reconciles the receiving partition's plugin membership against the local registry. Actual membership changes notify the same runtime and directory used by local edits after the replica transaction commits. The Worker checks `work.plugin.manage` against the exact previous catalog revision before publishing a different plugin list.
+
 ### Desktop first launch
 
 The installer and the memory preflight use the same fresh Home check. Before launch the desktop may already own an empty single-instance lock and a live Unix socket under `run`. Other runtime records, symlinks, nonempty lock files or business data prevent fresh initialization. Installation never recreates missing preferences in an existing Home.

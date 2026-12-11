@@ -7,6 +7,10 @@ import { createProjectGuidanceSyncRegistration } from './personal-project-approv
 import { assertProjectSyncChildren } from './project-sync-children.js';
 import { LocalPersonalSync } from './personal-sync-settings-status.js';
 import { pluginPagesFor } from './plugin-page-authority.js';
+import { invalidateProjectPluginMembership } from './project-catalog.js';
+import { partitionMembersMoved } from './project-workspace-actions.js';
+import { existingPartitionPluginHost } from './partition-plugin-host.js';
+import { hostLog } from './host-log.js';
 import type { PersonalAccountLease } from './personal-auth.js';
 import type { ProjectDeletionService } from './project-deletion-service.js';
 import type { SyncCatalogReader } from './personal-runtime-sync-authority.js';
@@ -35,7 +39,18 @@ export async function createTeamSync(input: {
     input.lifecycleService ? {
       service: input.lifecycleService, refreshChildren: () => guidance.refresh(),
       assertChildrenSettled: id => assertProjectSyncChildren([guidance], id, check),
-    } : undefined);
+    } : undefined, (projectId, before, after) => {
+      check();
+      invalidateProjectPluginMembership(home);
+      try {
+        partitionMembersMoved(home, projectId, before, after);
+        pluginPagesFor(home).events.directory(projectId);
+      } catch (error) {
+        hostLog.warn('projects', 'team_plugin_membership_refresh_failed', error, { project_id: projectId });
+      }
+      void existingPartitionPluginHost(home)?.refresh(projectId)
+        .catch(error => hostLog.warn('projects', 'team_plugin_membership_refresh_failed', error, { project_id: projectId }));
+    });
   // The tenant Worker admits inspectable project DTOs only. Opaque blob encodings have no team owner here.
   const inline = ({content: _content, ...owner}: SyncRegistration): SyncRegistration => ({...owner, group: 'platform'});
   const registrations = [inline({...catalog,restoreTier:'catalog'}),inline(guidance)];

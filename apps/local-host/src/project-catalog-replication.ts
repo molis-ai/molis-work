@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {assertCurrentCatalog,assertOwnedCatalog,assertCatalogMetadata} from './catalog-schema.js';
 import {PERSONAL_SPACE_PROJECT_ID} from './personal-space.js';
 import {projectCatalogJournal as journal} from './project-catalog-replication-schema.js';
+import {homeProjectPlugins} from './project-plugin-registry.js';
 
 /** Refuse old/foreign stores read-only before a writer can change journal_mode or create sidecars. */
 export function preflightProjectCatalog(databasePath:string){
@@ -23,10 +24,29 @@ function open(home:string,authorize:()=>void){
   }catch(error){store.close();throw error;}
 }
 const borrow = syncOwnerConnection<ReturnType<typeof open>>();
-export function withProjectCatalogReplica<T>(home:string,authorize:()=>void,protection:SyncLocalProtection,run:(replica:SqliteReplica)=>T,authorizeLifecycle?:(key:string,recycled:boolean)=>void):T{
+export type SyncedPluginMembership = (projectId: string, before: readonly string[], after: readonly string[]) => void;
+export function withProjectCatalogReplica<T>(home:string,authorize:()=>void,protection:SyncLocalProtection,run:(replica:SqliteReplica)=>T,
+  authorizeLifecycle?:(key:string,recycled:boolean)=>void,membershipChanged?:SyncedPluginMembership):T{
   authorize();
   const {db:{store,space},release}=borrow(home,()=>open(home,authorize),join(home,'projects','catalog.db'));
-  try{return run(createSqliteReplica(journal(store.db),{...projectReplicationOwner(store.db,{spaceId:space.spaceId,authorize,authorizeLifecycle,excludedProjectIds:[PERSONAL_SPACE_PROJECT_ID]}),protection,conflictState:createSyncConflictState}));}finally{release();}
+  try {
+    const owner = projectReplicationOwner(store.db, {
+      spaceId: space.spaceId, authorize, authorizeLifecycle, excludedProjectIds: [PERSONAL_SPACE_PROJECT_ID],
+      ...(space.kind === 'team' ? { teamPluginAvailable: homeProjectPlugins(home).has } : {}),
+    });
+    const membership = new Map<string, readonly string[]>();
+    const apply = (key: string, value: unknown) => {
+      if (space.kind === 'team' && membershipChanged && value !== null && !membership.has(key)) membership.set(key, owner.readMembership(key));
+      owner.apply(key, value);
+    };
+    const result = run(createSqliteReplica(journal(store.db), { ...owner, apply, protection, conflictState: createSyncConflictState }));
+    // Receive can roll back an attempted apply and record a conflict. Publish only the committed difference.
+    for (const [id, before] of membership) {
+      const after = owner.readMembership(id);
+      if (before.length !== after.length || before.some((plugin, i) => plugin !== after[i])) membershipChanged?.(id, before, after);
+    }
+    return result;
+  } finally { release(); }
 }
 export function projectCatalogHasProtectedData(home:string):boolean{
   const path=join(home,'projects','catalog.db');preflightProjectCatalog(path);

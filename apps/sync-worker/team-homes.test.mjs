@@ -80,10 +80,26 @@ for(const withdrawal of ['membership','seat']) test('two signed-in Homes synchro
   const start = performance.now();
   const run = await a.http.json('/api/sync/run', {});
   assert.equal(run.error, null);
+  const projectPlugins = async side => (await side.http.json('/api/settings/project-plugins')).projects
+    .find(project => project.project_id === id)?.plugins;
   await t.test('hint wakes the member without a manual pull', async () => {
     await until(async () => (await b.http.json('/api/settings/projects')).projects.some(row => row.project_id === id));
     assert.ok(f.events.slice(eventStart).some(row => row.credential === bob && row.type === 'change-hint'));
     t.diagnostic('Member observed the team project after ' + Math.round(performance.now() - start) + ' ms');
+  });
+  await t.test('T2-01 authorized project plugin membership reaches an existing member', async () => {
+    await until(async () => (await projectPlugins(b))?.includes('pages'));
+    assert.deepEqual(await projectPlugins(b), await projectPlugins(a));
+    for (const enabled of [false, true]) {
+      const expected_revision = await projectPluginRevision({get:path => a.http.json(path)}, id);
+      const result = await a.http.request('/api/settings/projects/' + id + '/plugins', {
+        method: enabled ? 'POST' : 'DELETE', body: JSON.stringify({plugin_id:'pages', expected_revision}),
+      });
+      assert.equal(result.status, 200, await result.text());
+      assert.equal((await a.http.json('/api/sync/run', {})).error, null);
+      await until(async () => (await projectPlugins(b))?.includes('pages') === enabled);
+      assert.deepEqual(await projectPlugins(b), await projectPlugins(a));
+    }
   });
   await t.test('remote catalog retains the team project identity', async () => {
     const receiver = await b.http.json('/api/sync/run', {});

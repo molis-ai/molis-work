@@ -5,12 +5,13 @@ import {partitionDatabasePath,validatePortableProject,validateProjectSyncKey} fr
 import {partitionHasPendingPluginSync,ensureStorageSpace,createLocalPayloadProtection,createLazyFileSecretStore,sqliteErrorName} from '@molis-ai/molis-work-storage';
 import {createSyncJsonContent} from '@molis-ai/molis-work-plugin-sdk';
 import {syncNamespace,hasProtectedSyncPayloads,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
-import {withProjectCatalogReplica,projectCatalogHasProtectedData} from './project-catalog-replication.js';
+import {withProjectCatalogReplica,projectCatalogHasProtectedData,type SyncedPluginMembership} from './project-catalog-replication.js';
 import {PERSONAL_SPACE_PROJECT_ID} from './personal-space.js';
 import type {LocalWebCatalogRunner} from './web-project-settings.js';
 
 /** Project facts are owned by Projects, not by Goals or a synthetic plugin. No discovery or network side effects. */
-export function createPersonalCatalogRegistration(home:string,spaceId:string,userId:string,authorize:()=>void,withCatalog:LocalWebCatalogRunner,publisherId:string,lifecycle?:CatalogSyncLifecycle):SyncRegistration {
+export function createPersonalCatalogRegistration(home:string,spaceId:string,userId:string,authorize:()=>void,withCatalog:LocalWebCatalogRunner,publisherId:string,lifecycle?:CatalogSyncLifecycle,
+  membershipChanged?:SyncedPluginMembership):SyncRegistration {
   authorize();const space=ensureStorageSpace(home);
   if(space.kind==='local'||space.spaceId!==spaceId||space.kind==='personal'&&space.ownerUserId!==userId)throw new Error('项目资料不属于当前个人空间');
   const selection={plugin_id:modulesProjectsContract.contractId,publisher_id:publisherId,publisher_signature:'official-project-catalog-binding',collection_id:'projects',schema_version:1};
@@ -52,7 +53,7 @@ export function createPersonalCatalogRegistration(home:string,spaceId:string,use
       if(held.length)throw new Error(uiText.text('workbench.settings-sync.purge-held',{count:held.length}));
     },
     async refresh(){authorize();try{await withCatalog({homeDirectory:home},()=>{});withProjectCatalogReplica(home,authorize,protection,()=>{});available=true;}catch(error){authorize();const code=error&&typeof error==='object'&&'code' in error?error.code:undefined;const name=sqliteErrorName(error);if(name==='SQLITE_BUSY'||name==='SQLITE_LOCKED'||code==='storage.catalog_probe_busy')throw error;available=false;}},
-    withReplica(run){authorize();if(!available)throw new Error('项目资料库暂不可用，原件已保留');return withProjectCatalogReplica(home,authorize,protection,run,admission.authorizeLifecycle);},
+    withReplica(run){authorize();if(!available)throw new Error('项目资料库暂不可用，原件已保留');return withProjectCatalogReplica(home,authorize,protection,run,admission.authorizeLifecycle,membershipChanged);},
     async prepare(event,receiveOptions){validateProjectSyncKey(event.key,options);if(event.value===null)return;const value=validatePortableProject(event.key,event.value,options);if(withProjectCatalogReplica(home,authorize,protection,r=>r.inspectReceive(event,receiveOptions))!=='apply')return;await withCatalog({homeDirectory:home},async catalog=>{authorize();if(catalog.recycle.isRecycled(event.key)){try{catalog.recycle.inspect(event.key);return;}catch(error){if(!error||typeof error!=='object'||!('code' in error)||error.code!=='catalog.recycle_missing')throw error;}}if(catalog.listPartitions().some(p=>p.project_id===event.key))return;const input={project_id:event.key,display_name:value.project.title,actor_id:userId};if(catalog.recycle.isRecycled(event.key))await catalog.prepareSyncedProjectRestore(input,authorize,space.kind==='team'?space.spaceId:undefined);else await catalog.ensureSyncedProject(input,authorize,space.kind==='team'?space.spaceId:undefined);authorize();});authorize();},
   };
 }

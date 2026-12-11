@@ -20,10 +20,10 @@ import {createPersonalCatalogRegistration,CATALOG_SCHEMA_VERSION,ProjectDeletion
 import {withMolisWorkProjectCatalog,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 
 const spaceId='personal:alice',at='2026-10-19T00:00:00.000Z';
-function moduleFixture(t:TestContext){
+function moduleFixture(t:TestContext, teamPluginAvailable?: (id: string) => boolean){
   const db=openTestSqlite(':memory:');t.after(()=>db.close());db.pragma('foreign_keys = ON');createProjectsSchema(db);db.exec(replicaSchemaSql());
   const ledger=borrowedReplicaDatabase({exec:sql=>db.exec(sql),prepare:sql=>db.prepare(sql)});initializeReplica(ledger);installProjectReplicationJournal(db,replicaMarkSql);
-  let current=true;const authorize=()=>{if(!current)throw new Error('revoked');},options={spaceId,authorize,excludedProjectIds:['personal-root']};
+  let current=true;const authorize=()=>{if(!current)throw new Error('revoked');},options={spaceId,authorize,excludedProjectIds:['personal-root'],teamPluginAvailable};
   const projects=new ProjectsModule({db,spaceId,projects_directory:'/source/private-only',outputs_directory:'/source/private-only-outputs',now:()=>at,plugins:{has:id=>['goals','pages'].includes(id),initial:()=>['goals'],companions:()=>[]}});
   const owner=projectReplicationOwner(db,options),replica=createSqliteReplica(ledger,{...owner,conflictState:createSyncConflictState});
   const create=(id:string,synced=false)=>{const p=projects.lifecycle.prepareRecord({project_id:id,display_name:'项目',data_class:'user'});projects.lifecycle.register(p,synced?'project.sync_prepared':'project.created','alice');return p;};
@@ -110,6 +110,23 @@ test('PCSYNC-20 portable Projects preserve desired plugin facts separately from 
   const projection=f.owner.read(p.project_id)!;assert.deepEqual(projection.plugins,['a9aae3ce-a316-4218-8198-f2ee2ab87167','goals','pages']);
   assert.doesNotMatch(JSON.stringify(projection),/private-only|database_path|actor_id|canonical_path/);
   f.projects.commands.renameProject(p.project_id,'再次改名','alice','新名称');assert.deepEqual((f.replica.next()!.value as typeof projection).plugins,projection.plugins,'renaming does not lose unavailable desired plugins');
+});
+
+test('T2-01 team catalog applies only available shared membership and never queues a feedback write', t => {
+  const f = moduleFixture(t, id => ['goals', 'pages'].includes(id));
+  const { project_id: key } = f.create('project-a', true);
+  const other = f.create('project-b', true);
+  const unknown = 'a9aae3ce-a316-4218-8198-f2ee2ab87167';
+  f.replica.receive({key, operationId:'remote:1', base:0, revision:1, value:value(key, [unknown, 'pages'])});
+  assert.deepEqual(f.projects.query.listProjectPlugins(key), ['pages'], 'incoming membership replaces the receiver defaults');
+  assert.deepEqual(f.owner.read(key)?.plugins, [unknown, 'pages'], 'unknown declarations remain portable');
+  assert.deepEqual(f.projects.query.listProjectPlugins(other.project_id), ['goals']);
+  f.projects.commands.setPartitionPluginDisabled(key, 'pages', 'alice', true);
+  f.replica.receive({key, operationId:'remote:2', base:1, revision:2, value:value(key, [unknown, 'pages'])});
+  assert.deepEqual(f.projects.query.disabledPartitionPlugins(key), ['pages'], 'retained membership preserves the local pause');
+  f.replica.receive({key, operationId:'remote:3', base:2, revision:3, value:value(key, [unknown])});
+  assert.deepEqual(f.projects.query.listProjectPlugins(key), []);
+  assert.deepEqual(f.replica.counts(), {pending:0, conflicts:0});
 });
 
 test('PCSYNC-15 project metadata user edits, conflict retention, stale confirmations and revocation use the common journal atomically',t=>{

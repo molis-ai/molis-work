@@ -12,12 +12,8 @@ import { acquireUpgradedHomeOwner } from "./home-storage-lifetime.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ManagedProjectFiles } from "./managed-project-files.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId } from "./plugin-registry.js";
-import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { isInstalledPackage } from "./installed-plugin-common.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
+import { homeProjectPlugins } from "./project-plugin-registry.js";
+import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
 import { PersonalProjectProvisioner } from './personal-project-provisioner.js';
 import {preflightProjectCatalog,projectPluginRequirements} from './project-catalog-replication.js';
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
@@ -46,7 +42,6 @@ import type {
   AddProjectPluginInput,
   ProjectPluginId,
   ProjectPluginMembership,
-  ProjectPluginRegistry,
   RemoveProjectPluginInput,
   VersionedPartitionPluginMembership, VersionedProjectPluginMembership,
   AddWorkspaceProjectInput,
@@ -168,38 +163,6 @@ async function prepareCatalogStorage(options: MolisWorkProjectCatalogOptions) {
   }
   const storage = new LocalSqliteStorage(databasePath);
   return { homeDirectory, databasePath, existed, storage };
-}
-
-/**
- * The registry a Home's partitions validate against. Which Plugins a partition may enable comes from what this build ships, not from a list
- * compiled into Projects; there is nothing a partition has on without enabling it (batch 109).
- */
-/**
- * What a partition may enable (`partition_plugins`): the build's plugins, and the signed packages the Home's one install table holds (batch
- * 109-3), each by its Manifest id. A signed package enables with it what its verified Manifest marks `enable_with` (V9), the build's under
- * their catalog key and another installed package under its own id; what is not there is left out, as for a built-in.
- */
-function homeProjectPlugins(homeDirectory: string): ProjectPluginRegistry {
-  const installed = (pluginId: string): PluginManifest | undefined => {
-    if (BUILTIN_PLUGIN_REGISTRY.has(pluginId) || builtinPluginByManifestId(pluginId)) return undefined;
-    return withReadOnlyHomePluginStore(homeDirectory, db => {
-      const record = readPluginRuntimeRecords(db).find(item => item.plugin_id === pluginId && item.state !== "uninstalled" && isInstalledPackage(item));
-      return record ? new PluginPackageStore(homeDirectory).installedManifest(record) : undefined;
-    }) ?? undefined;
-  };
-  const enabledWith = (pluginId: string, only: "all" | "required") => (installed(pluginId)?.dependencies ?? []).flatMap(dependency => {
-    if (!dependency.enable_with || dependency.plugin_uuid === pluginId || (only === "required" && dependency.optional)) return [];
-    const builtin = builtinPluginByManifestId(dependency.plugin_uuid);
-    if (builtin) return [builtin.project_plugin_id];
-    return installed(dependency.plugin_uuid) ? [dependency.plugin_uuid] : [];
-  });
-  return {
-    has: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) || installed(pluginId) !== undefined,
-    initial: projectId => BUILTIN_PLUGIN_REGISTRY.initial?.(projectId) ?? [],
-    companions: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) ? BUILTIN_PLUGIN_REGISTRY.companions(pluginId) : enabledWith(pluginId, "all"),
-    // An optional companion may be removed alone (V10); only what a member cannot work without takes it along.
-    requires: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) ? (BUILTIN_PLUGIN_REGISTRY.requires?.(pluginId) ?? []) : enabledWith(pluginId, "required"),
-  };
 }
 
 /** Local catalog resource lifetime and explicit composition of Project, Session and platform owners. */
@@ -602,17 +565,16 @@ let nextCatalogInstance = 0;
 
 /** Display membership version per Home for the N44 short cache; a successful membership write bumps it for every catalog of that Home. */
 const membershipEpochs = new Map<string, number>();
-const membershipEpochKey = (catalog: MolisWorkProjectCatalog) => path.resolve(catalog.homeDirectory);
 export function projectPluginEpoch(catalog: MolisWorkProjectCatalog): number {
-  return membershipEpochs.get(membershipEpochKey(catalog)) ?? 0;
+  return membershipEpochs.get(path.resolve(catalog.homeDirectory)) ?? 0;
 }
-function bumpProjectPluginEpoch(catalog: MolisWorkProjectCatalog): void {
-  const key = membershipEpochKey(catalog);
+export function invalidateProjectPluginMembership(home: string): void {
+  const key = path.resolve(home);
   membershipEpochs.set(key, (membershipEpochs.get(key) ?? 0) + 1);
+  advanceReadCheckGeneration();
 }
 function bumpAnd<T>(catalog: MolisWorkProjectCatalog, run: () => T): T {
   const result = run();
-  bumpProjectPluginEpoch(catalog);
-  advanceReadCheckGeneration();
+  invalidateProjectPluginMembership(catalog.homeDirectory);
   return result;
 }

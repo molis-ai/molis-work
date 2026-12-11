@@ -238,7 +238,8 @@ for (const exit of ['project close', 'page revocation']) test(`TCO-RT-01: an idl
   await renewed;
   assert.equal(lifetimes[1]!.aborted, true);
   await assert.rejects(rooms.send(page, 'after-renewal', edit), { code: 'actions.forbidden' });
-  await assert.rejects(open('stale-frame'));
+  await assert.rejects(open('stale-frame'), exit === 'project close'
+    ? { code: 'host.project_closing' } : { name: 'AbortError' });
   assert.equal(sockets.length, 2, 'the stale frame cannot open another room');
   assert.deepEqual(sent, [edit, edit], 'the terminated room sends no later operation');
   if (exit === 'page revocation') {

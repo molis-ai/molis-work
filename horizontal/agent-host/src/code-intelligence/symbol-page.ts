@@ -20,7 +20,7 @@ function pageOf<T>(rows: readonly T[], root: string, query: string[], input: Sym
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0) throw new Error("page_size must be a positive integer");
   if (input.cursor !== undefined && typeof input.cursor !== "string") throw new Error("cursor must be a string");
   const revision = createHash("sha256").update(JSON.stringify(rows)).digest("base64url");
-  const cursor = pageCursor(["integer"], root, ["coding.find-symbol", ...query, revision]);
+  const cursor = pageCursor(["integer"], root, ["code-intelligence.symbols", ...query, revision]);
   const start = cursor.decode(input.cursor)?.[0] ?? 0;
   const end = Math.min(rows.length, start + size);
   return { rows: rows.slice(start, end), remaining: rows.length - end, next_cursor: end < rows.length ? cursor.encode(end) : null };

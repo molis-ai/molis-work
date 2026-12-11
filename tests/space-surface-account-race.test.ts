@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {basename,join} from 'node:path';
-import {existsSync,readFileSync} from 'node:fs';
+import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {personalStorageSpace, readStorageSpace, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
@@ -10,7 +10,7 @@ import {agentDeclarationsFor, agentDefinitionsFor, openedAgentDefinitions} from 
 import {builtinRegistrations} from '../apps/local-host/dist/agent-definitions/builtin-agents.js';
 import type {PersonalAccountLease} from '../apps/local-host/dist/personal-auth.js';
 
-test('T7 the team Home retires scoped sessions and Agent stores before a regrant reopens it', async t => {
+test('T6/T7 the team Home enforces live Billing state and retires scoped sessions and Agent stores before regrant', async t => {
   const scopedLeases = new Map<string, PersonalAccountLease>();
   const f = await accountRefreshFixture(t, (home, options) => {
     if (options.cloudImLease) scopedLeases.set(home, options.cloudImLease);
@@ -29,8 +29,8 @@ test('T7 the team Home retires scoped sessions and Agent stores before a regrant
     if (mode==='unconfirmed') return Response.json({error:'TEAM_SEAT_UNCONFIRMED'}, {status:503});
     if (mode==='revoked') return Response.json({error:'TEAM_SEAT_REVOKED'}, {status:403});
     const readOnly = mode==='read-only';
-    return Response.json({teamId,role:'ADMIN',active:!readOnly,syncEnabled:!readOnly,readOnly,seatAssigned:true,usedBytes:0,limitBytes:1000,
-      abilities:{deleteProject:true,restoreProject:true,purgeProject:true,manageProjectPlugins:true}});
+    return Response.json({teamId,role:'MEMBER',active:!readOnly,syncEnabled:!readOnly,readOnly,seatAssigned:true,usedBytes:0,limitBytes:1000,
+      abilities:{deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}});
   }) as typeof fetch);
   try {
     await f.login('alice');
@@ -56,12 +56,34 @@ test('T7 the team Home retires scoped sessions and Agent stores before a regrant
     assert.ok(definitions.prompts().length);
     assert.deepEqual(declarations.all(),[]);
 
+    const created = await f.request('/api/settings/projects','POST',proof(),{display_name:'Writable team project'});
+    assert.equal(created.status,201,await created.clone().text());
+    const {project} = await created.json();
+    const projectDirectories = () => readdirSync(join(directory,'projects'), {withFileTypes:true})
+      .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+    const before = projectDirectories();
+
     mode='read-only';
-    await status();
+    // No intervening status request: the current Home still has its previous writable observation.
     const readOnly = await f.request('/api/settings/projects','POST',proof(),{display_name:'Forbidden during read-only',user_confirmed:true});
     assert.equal(readOnly.status,409);
     assert.equal((await readOnly.json()).code,'TEAM_SYNC_READ_ONLY');
-    assert.equal((await f.request('/api/settings/projects','GET',proof())).status,200);
+    const renamePath = `/api/settings/projects/${encodeURIComponent(project.project_id)}/rename`;
+    const rename = await f.request(renamePath,'POST',proof(),{display_name:'Forbidden rename'});
+    assert.equal(rename.status,409);
+    assert.equal((await rename.json()).code,'TEAM_SYNC_READ_ONLY');
+    const listed = await f.request('/api/settings/projects','GET',proof());
+    assert.equal(listed.status,200);
+    assert.deepEqual((await listed.json()).projects.map((item: {display_name:string}) => item.display_name), ['Writable team project']);
+    assert.deepEqual(projectDirectories(),before,'a refused creation never stages or promotes project files');
+
+    assert.equal((await status()).status,200,'record the expired entitlement in the periodic surface state');
+    mode='active';
+    const writable = await f.request(renamePath,'POST',proof(),{display_name:'Writable after renewal'});
+    assert.equal(writable.status,200,await writable.clone().text());
+    assert.equal((await writable.json()).project.display_name,'Writable after renewal');
+    const renewedCreate = await f.request('/api/settings/projects','POST',proof(),{display_name:'Created after renewal'});
+    assert.equal(renewedCreate.status,201,await renewedCreate.clone().text());
 
     mode='revoked';
     assert.equal((await (await status()).json()).teamSpace,false);

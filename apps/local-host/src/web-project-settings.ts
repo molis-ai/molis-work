@@ -11,7 +11,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { createProjectDeletionHttp } from "./web-project-deletion.js";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 import { projectPluginMembershipForPage } from "./web-owner-unavailable.js";
-import { readCatalogAccess } from "./team-catalog-access.js";
+import { readCatalogAccess, type CatalogAccess } from "./team-catalog-access.js";
 import type { WebServerOptions } from "./web-types.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { hostErrors } from "./host-errors.js";
@@ -40,10 +40,16 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
     const expectedName = typeof body.expected_display_name === "string" ? body.expected_display_name : undefined;
     await withCatalog({ homeDirectory }, async catalog => {
       const id = decodeURIComponent(projectId);
+      let access: CatalogAccess;
       const project = await catalog.commit(() => {
         sessionCurrent();
+        access.requireWritable();
         return catalog.renameProject(id, displayName, LOCAL_PERSON_ACTOR_ID, expectedName,
           { principal: {kind: "human", entry: "workbench"}, project_id: id });
+      }, async () => {
+        sessionCurrent();
+        access = await readCatalogAccess(catalog.homeDirectory);
+        access.requireWritable();
       });
       sendJson(response, 200, { project: settingsProject(project) });
     });
@@ -89,7 +95,9 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
           });
         });
       } catch (error) {
-        sendJson(response, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") });
+        const failure = error instanceof ActionError ? localizeActionErrorResponse(error)
+          : { status: 400, body: { error: localizeWebErrorMessage(error, "common.error.invalid") } };
+        sendJson(response, failure.status, failure.body);
       }
       return true;
     }

@@ -58,6 +58,8 @@ S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权
 
 多调用方复用同一在途 Promise（in-flight dedupe / coalescing）前，必须先同步完成当前调用方的权限、范围、撤权与 `AbortSignal` 核验；采用引用计数控制共享取消（仅当所有等待者均取消时才中止底层操作），绝不让单方取消杀伤同伴或把有权限者的结果泄漏给无权或已取消的调用方，见 [S-inflight-dedupe](security-invariants/S-inflight-dedupe.md)。
 
+Team project creation and renaming use the current Billing entitlement from the selected Team Home's authenticated status. Creation checks it before staging files, including when an external work context provisions a project. A read-only entitlement returns `TEAM_SYNC_READ_ONLY` without changing the catalog. The session and selected team still have to be current when the catalog commits. `tests/space-surface-account-race.test.ts` covers expiry and renewal while the surface still holds its earlier status.
+
 ### C-09 取消 / 撤权 / 停用零业务写入的精确四条封闭例外
 
 取消、撤权或停用后零业务写入（`C-09`），全仓仅限以下四条用户裁定的封闭例外，严禁私增第五条：

@@ -64,6 +64,8 @@ function refuseTeamWrite(entry: Surface, request: IncomingMessage, response: Ser
   if (!entry.readOnly() || ['GET', 'HEAD'].includes(request.method ?? '')) return false;
   const route = url.pathname.replace(/^\/projects\/[^/]+(?=\/api\/)/u,'');
   if (request.method === 'POST') {
+    // Both catalog commands confirm the current entitlement before writing.
+    if (route === '/api/settings/projects' || /^\/api\/settings\/projects\/[^/]+\/rename$/u.test(route)) return false;
     // The unified action gateway checks the actual operation before invoking an effect.
     if (route === ACTION_GATEWAY_PATH && ['discover', 'discoverOne', 'invoke'].includes(actionGatewayOperation(request) ?? '')) return false;
     if (['/api/host/plugin-page-actions','/api/host/plugin-pages','/api/host/plugin-page-check','/api/host/plugin-page-files',

@@ -7,7 +7,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import { PLUGIN_SCENES_PERMISSION, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule, createPluginArtifactClient } from "@molis-ai/molis-work-module-artifacts";
-import { assertPluginActionCurrent } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginActionCurrent, registerPluginOffHere } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { CALLERS_READ as READ, CALLERS_WRITE as WRITE, callAs, callerPlugin, issuedCaller, probeActions, registerProbe, startProjectPlugins, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -112,6 +112,19 @@ async function projectSetup(t: TestContext, consumers: readonly CallerPlugin[]) 
   };
   return { host: home.host, open };
 }
+
+test("G3 S-15 a plugin calling a disabled dependency through its SDK gets the disabled refusal", async t => {
+  const reader = consumer("callerreader", "undeclared"), target = callerPlugin("offtarget");
+  const { host, open } = await projectSetup(t, [reader]);
+  const project = await open("Disabled dependency");
+  const action = { ...project.probe.peek, capability_id: "offtarget.read" };
+  const withdraw = registerPluginOffHere(host.actionRegistry(project.reference), { ...target.definition.manifest, actions: [action] },
+    { provider_id: target.id, plugin_install_id: target.id, project_id: project.project_id });
+  t.after(withdraw);
+  const caller = await issuedCaller(project.probe, reader, project.project_id);
+  assert.equal(await host.actionClient(project.reference).discoverOne(callAs(caller, [READ]), action), undefined);
+  await assert.rejects(reader.actions(project.project_id).invoke(action, {}), { code: "actions.plugin_disabled" });
+});
 
 test("PG110-01 S-15 the gateway refuses a plugin call without a caller the Host issued: none, a copy, a forged one, or one a person's call carries", async t => {
   const reader = consumer("callerreader", "required");

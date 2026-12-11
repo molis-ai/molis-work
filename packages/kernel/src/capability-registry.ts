@@ -154,15 +154,15 @@ export class CapabilityRegistry<Context> {
   }
 
   /**
-   * The registered descriptors, in capability order, in a new array. Each is the registration's own snapshot, deeply frozen, so
+   * The offered descriptors (or the registrations kept only to refuse named calls), in capability order, in a new array. Each is the registration's own snapshot, deeply frozen, so
    * a reader shares it instead of copying it (the directory is read on every page and call, and Goals alone is about
    * 350 KB of schema) and no reader can change it: a write to it throws. A reader that needs to change one copies it.
    */
-  descriptors(match?: (descriptor: Readonly<HostCapabilityDescriptor>) => boolean): HostCapabilityDescriptor[] {
+  descriptors(match?: (descriptor: Readonly<HostCapabilityDescriptor>) => boolean, registrations: "offered" | "refused" = "offered"): HostCapabilityDescriptor[] {
     // Capability first, then provider and scope, so one capability's providers sit together in the directory.
     this.ordered ??= [...this.entries.entries()].map(([key, entry]) => [`${identityKey(entry.descriptor)}${key}`, entry.descriptor] as const)
       .sort(([left], [right]) => left.localeCompare(right)).map(([, descriptor]) => descriptor);
-    return match ? this.ordered.filter(match) : [...this.ordered];
+    return this.ordered.filter(descriptor => (registrations === "refused") === !!descriptor.action_provider?.call_refusal && (!match || match(descriptor)));
   }
 
   /** Every registration of this identity and version, of any provider and scope (`resolveAction` reads it). */
@@ -176,8 +176,8 @@ export class CapabilityRegistry<Context> {
    * provider named is the visible `actions.provider_ambiguous`, never a first pick, naming only the candidates `seen` lets the caller
    * see (`callerSees`). The descriptor is frozen, as in `descriptors`.
    */
-  descriptor(reference: ActionResolutionReference, projectId?: string | null, seen?: ActionCandidateFilter): HostCapabilityDescriptor | undefined {
-    const resolution = resolveAction(this, { project_id: projectId ?? null }, reference, seen);
+  descriptor(reference: ActionResolutionReference, projectId?: string | null, seen?: ActionCandidateFilter, registrations?: "offered"): HostCapabilityDescriptor | undefined {
+    const resolution = resolveAction(this, { project_id: projectId ?? null }, reference, seen, registrations);
     return resolution.kind === "refused" ? undefined : requireResolvedAction(resolution);
   }
 

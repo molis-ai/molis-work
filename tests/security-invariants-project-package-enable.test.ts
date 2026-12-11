@@ -10,7 +10,7 @@ import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_PLUGIN_ID, packageAuthor, methodBundle, codeBundle } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, methodBundle, codeBundle } from "./fixtures/code-package.js";
 import { installedPackageHost, sandboxTimeout, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
 
 const target = { plugin_id: PACKAGE_PLUGIN_ID };
@@ -307,7 +307,7 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
         // The Runtime registers the package's actions as it starts it: a refused enable takes its committed start back (user decision
         // 2026-11-28), so the installation is off again and the rejected request leaves no action published.
         assert.equal(runtime.get(row.install_id).state, "disabled");
-        assert.equal(await h.operation("notes.list"), undefined, "the rejected request publishes no action");
+        await assert.rejects(h.client.invoke(h.person, { capability_id: PACKAGE_ACTIONS.list }, {}), { code: "actions.plugin_disabled" });
         assert.equal(notifications, 0);
       } finally { gate.release.resolve(); }
     }

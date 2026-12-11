@@ -525,6 +525,16 @@ test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation 
   assert.equal(nearDone.weighted_percent, 99, "unfinished active leaf never rounds up to 100%");
 });
 
+test("Decision 91: edited plan text fields preserve long multiline values", () => {
+  const long = (label: string) => `${label}\r\n` + "具体的  说明\n\n".repeat(2_000) + "最后一行 🟢";
+  const content = {
+    title: long("标题"), blockers: long("阻塞"), change_reason: long("变更原因"),
+    steps: [{ title: long("步骤"), acceptance: long("验收"), estimate_reason: long("估算理由"), after: [] }],
+  };
+  assert.deepEqual(parseCodingPlan(content), content);
+  assert.throws(() => parseCodingPlan({ ...content, steps: [{ ...content.steps[0], after: [1] }] }), { codingKey: "coding.server.plan-after" });
+});
+
 test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and last-write-wins plan edits", { timeout: 90_000 }, async t => {
   let mode: "plan" | "exec" = "plan";
   const submitPlan = planningResponse({

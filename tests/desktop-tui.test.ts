@@ -246,12 +246,12 @@ function addProjectFeedItem(
     feedDb.prepare(`
       INSERT INTO feed_items (
         item_id, source_id, kind, title, summary, body,
-        source_kind, source_label, external_id, url, origin_status, priority,
+        source_kind, source_label, provider, external_id, url, origin_status, priority,
         tags_json, author, disposition, revision, source_created_at,
         source_updated_at, imported_at, updated_at
       ) VALUES (
         ?2, ?3, ?4, ?5,
-        '验证升格、绑定和终端上下文', '正文里包含需要核对的事实\nAuthorization: Bearer runtime-secret-token', ?6, ?7,
+        '验证升格、绑定和终端上下文', '正文里包含需要核对的事实\nAuthorization: Bearer runtime-secret-token', ?6, ?7, ?6,
         ?8, 'https://example.com/feed-item?access_token=url-secret-value', 'inbox', 'high', '["rss"]',
         '测试作者', 'inbox', 1, ?9, ?9, ?9, ?9
       )

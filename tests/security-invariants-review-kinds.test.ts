@@ -6,10 +6,12 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, type WriterIntegrationView, type WriterWorktree } from "@molis-ai/molis-work-plugin-git";
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentReviewReceipt, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -22,8 +24,11 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { serveTestHost } from "./fixtures/test-home.js";
+import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 
 import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // S-50 (PG-009, specs/coding-migration C5; batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(b)): a
 // person-reviewed operation is started only by the installation that declared its kind in its own Manifest (`reviews.kinds`) and holds
 // `review:<kind>`, and is approved and run only while that same activation still holds it. The Git plugin declares and holds the four
@@ -491,12 +496,11 @@ test("S-15 PG035-WRITER-02 the writers' actions are offered to plugins only and 
   assert.equal(h.worktrees(), 1);
 });
 
-test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plugin or installation and an extra field are dropped, no malformed operation id, no oversize merge", { timeout: 60_000 }, async t => {
+test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plugin or installation and an extra field are dropped, malformed operation ids are refused", { timeout: 60_000 }, async t => {
   const h = await openGitHost(t, true);
   const holder = await h.start("holder", [READ, VCS]);
   const invalid: Array<[string, (typeof writerActions)[number], unknown]> = [
     ["an integration with no operation id", gitActions.integrationPrepare, { ...childResult, files: [choice] }],
-    ["a merged text over 262,144 characters", gitActions.integrationPrepare, { ...integrate("integration-long"), files: [{ ...choice, resolution: "字".repeat(262_145) }] }],
     ["a worktree operation id that is too short", gitActions.writersPrepare, h.worktree("short")],
     ["a worktree operation id with a path in it", gitActions.writersPrepare, h.worktree("../../operation")],
   ];
@@ -517,6 +521,65 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plug
   }
   assert.deepEqual(h.reviews.list(h.projectId), [], "a read, or an integration of a run that does not exist, reaches no review");
   assertWrittenNowhere(h.root, "another-installation", "the installation an integration named");
+});
+
+test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed and written whole", { timeout: 60_000 }, async t => {
+  const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), builtinPluginUuid("coding")], pluginManifests: [codingManifest], host: { completeText: undefined } });
+  const { web } = await serveTestHost(t, { home: f.home, host: f.host });
+  await connectorAssistantModel(t, f.home, () => "Done.", undefined, f.withCatalog);
+  const projectApi = `/projects/${f.projectId}/api`;
+  const coding = `${projectApi}/plugins/${codingManifest.plugin_uuid}`;
+  const writers = `${coding}/workspaces/${f.workspaceId}/writers`;
+  const reviews = f.agent.agentHost.reviews;
+  const approve = async (reviewId: string) => {
+    const request = reviews.get(reviewId);
+    assert.ok(request);
+    const { receipt } = await web.post<{ receipt: AgentReviewReceipt }>(`${projectApi}/agent/reviews/decide`, {
+      review_id: reviewId, version: request.reference.version, decision: "approve",
+    });
+    assert.equal(receipt.effect_settled, true);
+  };
+
+  const prepared = await web.post<{ review_id: string; directory: { worktree_id: string } }>(writers, { operation_id: randomUUID() });
+  await approve(prepared.review_id);
+  const { directories } = await web.get<{ directories: WriterWorktree[] }>(writers);
+  const tree = directories.find(({ worktree_id }) => worktree_id === prepared.directory.worktree_id);
+  assert.ok(tree);
+  const target = join(f.repo, "README.md");
+  const existing = "Output edit\n";
+  await writeFile(target, existing);
+  await writeFile(join(tree.canonical_path, "README.md"), "Worktree edit\n");
+
+  const { session } = await web.post<{ session: { session_id: string } }>(`${coding}/sessions`, { title: "Merge resolution" });
+  const sessionApi = `${coding}/sessions/${session.session_id}`;
+  const { run } = await web.post<{ run: { ref: AgentRunRef } }>(`${sessionApi}/runs`, {
+    task: "Inspect the worktree", intent: "discuss", workspace_id: f.workspaceId, worktree_id: tree.worktree_id,
+    provider_id: "setup-fixture", model_id: "fixture",
+  });
+  const adapter = f.agent.agentHost.adapter("prologue");
+  await untilSetup(async () => (await adapter.read(run.ref)).phase === "completed" ? true : undefined, "the worktree round completes");
+  const route = `${sessionApi}/worktrees/${tree.worktree_id}/integration`;
+  const { files } = await web.get<WriterIntegrationView>(route);
+  const file = files.find(({ path }) => path.join("/") === "README.md");
+  assert.ok(file?.conflict && file.revision);
+
+  // The content exceeds the old per-file cap and fits the registered 32 MiB JSON reassembly buffer.
+  const resolution = "  保留原文🟢\t\r\n".repeat(30_000) + "末尾";
+  assert.ok(resolution.length > 262_144);
+  let posts = 0;
+  const { review_id } = await postChunkedJson({ operation_id: randomUUID(), files: [{ path: file.path, revision: file.revision, resolution }] }, async body => {
+    posts++;
+    return web.post<{ review_id: string }>(route, body);
+  });
+  assert.ok(posts > 1, "the resolution was sent in multiple POSTs");
+  const review = reviews.get(review_id);
+  assert.equal(review?.plugin_id, GIT);
+  assert.equal(review?.operation?.kind, "git-integration");
+  assert.ok(review?.document.kind === "file-changes");
+  assert.ok(review.document.files.some(file => file.path === "README.md" && file.after_text === resolution), "the review contains the complete submitted text");
+  assert.equal(await readFile(target, "utf8"), existing, "submission leaves the file untouched until approval");
+  await approve(review_id);
+  assert.ok(await readFile(target, "utf8") === resolution, "approval writes the exact resolution, including whitespace and line endings");
 });
 
 test("S-35 S-50 PG035-WRITER-04 a worktree review whose call is withdrawn, or whose caller stops, before it is created is never created", { timeout: 60_000 }, async t => {

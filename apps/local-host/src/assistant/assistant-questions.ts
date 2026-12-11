@@ -2,8 +2,6 @@ import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-glo
 import type { AssistantStore } from "./assistant-store.js";
 import { isDeepStrictEqual } from "node:util";
 
-const MAX_DRAFT = 20_000;
-
 /**
  * Half-written answers, kept with the work they belong to (not a table of their own: the work's record already travels
  * with it, and a question's draft ends with its work). Every one is kept (decision 91); an answered question's goes.
@@ -16,8 +14,8 @@ export class AssistantQuestionDrafts {
   }
 
   save(workId: string, pendingId: string, values: unknown, draftRevision?: unknown): { draft: string; draft_revision: number } {
-    if (!/^[\w:.-]{1,200}$/.test(pendingId) || !values || typeof values !== "object" || Array.isArray(values) || JSON.stringify(values).length > MAX_DRAFT) {
-      throw this.ports.fail("assistant.invalid", "草稿写法不对或过长");
+    if (!/^[\w:.-]{1,200}$/.test(pendingId) || !values || typeof values !== "object" || Array.isArray(values)) {
+      throw this.ports.fail("assistant.invalid", "草稿写法不对");
     }
     if (draftRevision !== undefined && (!Number.isSafeInteger(draftRevision) || Number(draftRevision) < 1)) throw this.ports.fail("assistant.invalid", "草稿版本无效");
     const work = this.ports.store.get(this.ports.actorId, workId);

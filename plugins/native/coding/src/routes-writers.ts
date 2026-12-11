@@ -8,6 +8,7 @@ import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingFailure } from "./words.js";
 import { codingActions, codingActionControl } from "./route-entry.js";
+import { chunkedJsonRoute } from "@molis-ai/molis-work-plugin-sdk";
 
 /** Coding routes for parallel writers: their directories, integrating a child's result, and stopping or judging a child. */
 
@@ -17,7 +18,7 @@ type RouteMaker = (a: CodingActivation) => PluginRouteBinding | PluginRouteBindi
 function integrationChoice(body: Record<string, unknown>) {
   if (!Array.isArray(body.files)) throw codingFailure("coding.server.pick-original-file");
   const files = body.files.map(file => ({ path: parseFilePath(file.path), revision: text(file.revision, "coding.field.review-version"),
-    ...(typeof file.resolution === "string" ? { resolution: file.resolution.length <= 262_144 ? file.resolution : (() => { throw codingFailure("coding.server.merge-too-long"); })() } : {}) }));
+    ...(typeof file.resolution === "string" ? { resolution: file.resolution } : {}) }));
   return { operation_id: text(body.operation_id, "coding.field.operation", 80), files };
 }
 
@@ -50,36 +51,42 @@ const ROUTES: RouteMaker[] = [
   },
   (a) => {
     const { context, route } = a;
-    return [false, true].map(prepare => route(prepare ? "coding.prepare-integration" : "coding.read-integration", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution);
-      // The atomic tasks are a Runtime's sub-agents: its own matrix says whether it has any (PG-054).
-      const runtime = (await codingActions(context, beforeWrite).invoke(agent.listRuntimes, [])).find(entry => entry.runtime_id === record.runtime_id);
-      if (!record.runtime_session_id || !runtime || !supports(runtime, "subagents")) throw codingFailure("coding.server.no-subtasks");
-      const source = { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run"), subagent_id: text(request.params.childId, "coding.field.subtask") };
-      const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
-      if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
-      return actions.invoke(needGit(a, GIT_ACTIONS.integrationPrepare), { ...source, ...integrationChoice(bodyOf(request)) }, control);
-    }));
+    return [false, true].map(prepare => {
+      const binding = route(prepare ? "coding.prepare-integration" : "coding.read-integration", async (request, _api, execution, beforeWrite) => {
+        const record = selected(a, request, execution);
+        // The atomic tasks are a Runtime's sub-agents: its own matrix says whether it has any (PG-054).
+        const runtime = (await codingActions(context, beforeWrite).invoke(agent.listRuntimes, [])).find(entry => entry.runtime_id === record.runtime_id);
+        if (!record.runtime_session_id || !runtime || !supports(runtime, "subagents")) throw codingFailure("coding.server.no-subtasks");
+        const source = { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run"), subagent_id: text(request.params.childId, "coding.field.subtask") };
+        const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
+        if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
+        return actions.invoke(needGit(a, GIT_ACTIONS.integrationPrepare), { ...source, ...integrationChoice(bodyOf(request)) }, control);
+      });
+      return prepare ? chunkedJsonRoute(binding) : binding;
+    });
   },
   // A worktree the session ran in (「用于下一轮」) comes back the same way, from the session's latest round there: the Host reads the
   // worktree from that round's frozen record, not from the page.
   (a) => {
     const { context, route } = a;
-    return [false, true].map(prepare => route(prepare ? "coding.prepare-worktree-integration" : "coding.read-worktree-integration", async (request, _api, execution, beforeWrite) => {
-      const record = selected(a, request, execution), worktreeId = text(request.params.worktreeId, "coding.field.worktree");
-      if (!record.runtime_session_id) throw codingFailure("coding.server.worktree-not-run");
-      const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id }, agents = codingActions(context, beforeWrite);
-      let runId: string | undefined;
-      for (const ref of [...(await agents.invoke(agent.readSession, [session])).runs].reverse()) {
-        const place = (await agents.invoke(agent.readRun, [session, ref])).frozen.directories?.execution;
-        if (place?.kind === "worktree" && place.worktree_id === worktreeId) { runId = ref.run_id; break; }
-      }
-      if (!runId) throw codingFailure("coding.server.worktree-not-run");
-      const source = { session_id: record.runtime_session_id, run_id: runId };
-      const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
-      if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
-      return actions.invoke(needGit(a, GIT_ACTIONS.integrationPrepare), { ...source, ...integrationChoice(bodyOf(request)) }, control);
-    }));
+    return [false, true].map(prepare => {
+      const binding = route(prepare ? "coding.prepare-worktree-integration" : "coding.read-worktree-integration", async (request, _api, execution, beforeWrite) => {
+        const record = selected(a, request, execution), worktreeId = text(request.params.worktreeId, "coding.field.worktree");
+        if (!record.runtime_session_id) throw codingFailure("coding.server.worktree-not-run");
+        const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id }, agents = codingActions(context, beforeWrite);
+        let runId: string | undefined;
+        for (const ref of [...(await agents.invoke(agent.readSession, [session])).runs].reverse()) {
+          const place = (await agents.invoke(agent.readRun, [session, ref])).frozen.directories?.execution;
+          if (place?.kind === "worktree" && place.worktree_id === worktreeId) { runId = ref.run_id; break; }
+        }
+        if (!runId) throw codingFailure("coding.server.worktree-not-run");
+        const source = { session_id: record.runtime_session_id, run_id: runId };
+        const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
+        if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
+        return actions.invoke(needGit(a, GIT_ACTIONS.integrationPrepare), { ...source, ...integrationChoice(bodyOf(request)) }, control);
+      });
+      return prepare ? chunkedJsonRoute(binding) : binding;
+    });
   },
   (a) => {
     const { context, route } = a;

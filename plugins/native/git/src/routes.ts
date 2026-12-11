@@ -1,6 +1,6 @@
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { bindPluginActionRoute, chunkedJsonRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { gitActions } from "./action-definitions.js";
 
 type InputOf<T> = T extends ActionDefinition<infer Input, unknown> ? Input : never;
@@ -25,5 +25,5 @@ export function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
     bindPluginActionRoute(context, gitActions.prSupport, named),
     bindPluginActionRoute(context, gitActions.conflict, request => ({ path: String(request.query?.path ?? ""), ...named(request) })),
     bindPluginActionRoute(context, gitActions.operations, request => paged(request, "operation_id")),
-    bindPluginActionRoute(context, gitActions.prepareOperation, request => request.body as InputOf<typeof gitActions.prepareOperation>)];
+    chunkedJsonRoute(bindPluginActionRoute(context, gitActions.prepareOperation, request => request.body as InputOf<typeof gitActions.prepareOperation>))];
 }

@@ -43,6 +43,12 @@ const BUSINESS_CLAIMS = ["changed", "kept", "forgot", "button"] as const;
 const CODING_CLAIMS = ["changed"] as const;
 export type EndingClaim = typeof BUSINESS_CLAIMS[number] | "will_do";
 
+/** The last `chars` characters of a text (whole code points) and how many leading characters were left out. */
+function tailOf(text: string, chars: number): { text: string; omitted: number } {
+  const points = [...text];
+  return points.length > chars ? { text: points.slice(-chars).join(""), omitted: points.length - chars } : { text, omitted: 0 };
+}
+
 /**
  * The claims in the round's last words that its facts do not bear out. Anything that goes wrong (no answer in time, an
  * answer outside the schema, a refused dispatch) finds none: the ending is let through, never held on a guess.
@@ -52,8 +58,10 @@ export async function reviewEnding(runtime: Runtime, model: ReviewModel, round: 
   const tools = round.facts.calls.map(call => `${call.tool}: ${call.ended}`);
   const earlier = round.facts.said.endsWith(round.reply) ? round.facts.said.slice(0, -round.reply.length) : round.facts.said;
   // The person's request goes whole (decision 91): it already reached this model as the round's task. The reply and the
-  // earlier words are the model's own, read from their end.
-  const data = { ...(round.request?.trim() ? { request: round.request } : {}), reply: round.reply.slice(-3000), ...(earlier.trim() ? { earlier: earlier.slice(-1500) } : {}),
+  // earlier words are the model's own, read from their end; a cut says how much was left out (CQ §8 R2).
+  const reply = tailOf(round.reply, 3000), before = tailOf(earlier, 1500);
+  const data = { ...(round.request?.trim() ? { request: round.request } : {}), reply: reply.text, ...(reply.omitted ? { reply_omitted_leading_chars: reply.omitted } : {}),
+    ...(earlier.trim() ? { earlier: before.text, ...(before.omitted ? { earlier_omitted_leading_chars: before.omitted } : {}) } : {}),
     facts: { tools, ...(round.memory ? { memory: round.memory } : {}), ...(round.materials.length ? { materials: round.materials } : {}) } };
   try {
     const fields = round.business ? BUSINESS_CLAIMS : CODING_CLAIMS;

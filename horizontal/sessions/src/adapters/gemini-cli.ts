@@ -1,6 +1,7 @@
-import { sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { EXTERNAL_SESSION_FILE_MAX_BYTES, sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import type { AdapterDiscoveryBatch, AdapterReadOutput, AdapterSourceContext, ExternalSessionSourceAdapter } from "../ports.js";
+import type { AdapterDiscoveryBatch, AdapterReadOutput, AdapterSourceContext, ExternalSessionSourceAdapter, SessionsPorts } from "../ports.js";
 import {
   buildCliResumeTarget,
   isValidNativeId,
@@ -9,6 +10,7 @@ import {
   normalizeTitle,
   paginateAndSearchTranscript,
   readWholeTextBounded,
+  sessionFileTooLarge,
   walkFilesUnderRoot,
   withFileTranscriptCache,
   type ParsedTranscriptResult,
@@ -25,6 +27,15 @@ function isGeminiSessionJson(_relative: string, fileName: string): { candidate: 
   }
   return { candidate: true, stem: fileName.slice(0, -".json".length) };
 }
+
+async function readGeminiRecord(files: SessionsPorts["files"], root: string, relative: string, signal: AbortSignal): Promise<unknown> {
+  const stream = await files.open(root, relative, signal);
+  const { text, truncated } = await readWholeTextBounded(stream, signal);
+  if (truncated) throw sessionFileTooLarge();
+  return JSON.parse(text) as unknown;
+}
+
+const isSizeRefusal = (error: unknown) => error instanceof ActionError && error.code === "sessions.file_too_large";
 
 function parseGeminiMessages(rawObj: Record<string, unknown>): ParsedTranscriptResult {
   const rawMessages = Array.isArray(rawObj.messages) ? rawObj.messages : [];
@@ -118,22 +129,18 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
 
     let skippedCount = startOffset === 0 ? walked.skipped : 0;
     let unsupportedVersionFiles = 0;
+    let fileGrewPastLimit = false;
     const sessions = [];
 
     for (const item of batch) {
       signal.throwIfAborted();
       const { stem } = isGeminiSessionJson(item.relative, item.entry.name);
+      if (item.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) {
+        skippedCount++;
+        continue;
+      }
       try {
-        const stream = await context.ports.files.open(context.root, item.relative, signal);
-        const { text } = await readWholeTextBounded(stream, signal, 4 * 1024 * 1024);
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(text) as unknown;
-        } catch {
-          unsupportedVersionFiles++;
-          skippedCount++;
-          continue;
-        }
+        const parsed = await readGeminiRecord(context.ports.files, context.root, item.relative, signal);
         if (!isRecord(parsed) || !Array.isArray(parsed.messages)) {
           unsupportedVersionFiles++;
           skippedCount++;
@@ -182,10 +189,14 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
         });
       } catch (error) {
         if (signal.aborted) throw error;
+        if (isSizeRefusal(error)) fileGrewPastLimit = true;
+        else if (error instanceof SyntaxError) unsupportedVersionFiles++;
         skippedCount++;
       }
     }
 
+    if (startOffset + batch.length >= candidates.length && !previous.seenSessions && !sessions.length
+      && (fileGrewPastLimit || candidates.some(item => item.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES))) throw sessionFileTooLarge();
     return {
       sessions,
       skipped_count: skippedCount,
@@ -199,68 +210,44 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
       throw sessionsErrors.not_found("外部会话不存在或已被移除");
     }
     const walked = await walkFilesUnderRoot(context.ports, context.root, signal, 4);
-    let matchedRelative: string | null = null;
-    for (const item of walked.files) {
-      const check = isGeminiSessionJson(item.relative, item.entry.name);
-      if (!check.candidate) continue;
-      if (check.stem === nativeId) {
-        matchedRelative = item.relative;
-        break;
+    const root = context.root;
+    const candidates = walked.files.map(item => ({ ...item, check: isGeminiSessionJson(item.relative, item.entry.name) })).filter(item => item.check.candidate);
+    let matched = candidates.find(item => item.check.stem === nativeId);
+    let skippedForSize = false;
+    if (!matched) for (const item of candidates) {
+      if (item.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) {
+        skippedForSize = true;
+        continue;
       }
       try {
-        const stream = await context.ports.files.open(context.root, item.relative, signal);
-        const { text } = await readWholeTextBounded(stream, signal, 4 * 1024 * 1024);
-        const obj = JSON.parse(text) as unknown;
+        const obj = await readGeminiRecord(context.ports.files, root, item.relative, signal);
         if (isRecord(obj) && obj.sessionId === nativeId) {
-          matchedRelative = item.relative;
+          matched = item;
           break;
         }
       } catch (error) {
         if (signal.aborted) throw error;
+        if (isSizeRefusal(error)) skippedForSize = true;
       }
     }
 
-    if (!matchedRelative) {
+    if (!matched) {
+      if (skippedForSize) throw sessionFileTooLarge();
       throw sessionsErrors.not_found("外部会话不存在或已被移除");
     }
+    if (matched.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) throw sessionFileTooLarge();
 
-    const root = context.root;
-    const relative = matchedRelative;
+    const relative = matched.relative;
     const transcript = await withFileTranscriptCache(context.ports, root, relative, signal, async () => {
-      const stream = await context.ports.files.open(root, relative, signal);
-      const { text, truncated } = await readWholeTextBounded(stream, signal);
       let obj: unknown;
-      try {
-        obj = JSON.parse(text);
-      } catch {
-        return {
-          entries: [],
-          activity: "unknown" as const,
-          source_byte_limit_reached: truncated,
-          partial_stop: { code: "sessions.version_unreadable", at: null, retryable: false },
-        };
+      try { obj = await readGeminiRecord(context.ports.files, root, relative, signal); }
+      catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        obj = null;
       }
-      if (!isRecord(obj) || !Array.isArray(obj.messages)) {
-        return {
-          entries: [],
-          activity: "unknown" as const,
-          source_byte_limit_reached: truncated,
-          partial_stop: { code: "sessions.version_unreadable", at: null, retryable: false },
-        };
-      }
-      const parsed = parseGeminiMessages(obj);
-      if (truncated && parsed.entries.length > 0) {
-        return {
-          ...parsed,
-          source_byte_limit_reached: true,
-          partial_stop: {
-            code: "sessions.read_failed",
-            at: parsed.entries[parsed.entries.length - 1]!.position,
-            retryable: false,
-          },
-        };
-      }
-      return parsed;
+      return isRecord(obj) && Array.isArray(obj.messages) ? parseGeminiMessages(obj) : {
+        entries: [], activity: "unknown", partial_stop: { code: "sessions.version_unreadable", at: null, retryable: false },
+      };
     });
     return paginateAndSearchTranscript(transcript, input);
   },

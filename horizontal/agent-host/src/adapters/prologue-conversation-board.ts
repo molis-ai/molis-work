@@ -158,6 +158,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   };
 
   const project = {
+    /** The title supplied by the conversation's round for this project. */
+    async title(projectId: string, session: string): Promise<string | undefined> {
+      return (await scopesOf(projectId))[session]?.title;
+    },
     /**
      * The project board's cell for this conversation: there while the conversation has something in hand — a main round
      * running, or unfinished cells on its board — and gone when it has neither. Its id is the conversation board's id, so an
@@ -166,7 +170,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     async sync(projectId: string, session: string): Promise<void> {
       const saved = await indexOf(session), mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
-      const title = (await scopesOf(projectId))[session]?.title ?? saved.title;
+      const title = await project.title(projectId, session) ?? saved.title;
       if (!closing.has(session) && (live(session) || unfinished(board))) {
         if (cell && !ENDED_CELL.includes(cell.state)) return;
         for (let tries = 0; ; tries++) {

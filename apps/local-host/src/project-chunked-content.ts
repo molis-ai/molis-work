@@ -30,7 +30,7 @@ export function createProjectChunkedContent(spaceId: string, projectId: (key: st
     check();
     const value = record(input), project = record(value.project);
     present(project, ['id', 'title']);
-    if (value.spaceId !== spaceId || project.id !== projectId(key) || typeof project.title !== 'string' || !project.title.trim() || project.title.length > 120) throw replicaError('replica_scope_mismatch');
+    if (value.spaceId !== spaceId || project.id !== projectId(key) || typeof project.title !== 'string' || !project.title.trim()) throw replicaError('replica_scope_mismatch');
     return { value, project };
   };
   return {

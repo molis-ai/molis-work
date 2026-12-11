@@ -19,7 +19,7 @@ export function projectCopyIdentities(input: ProjectCopyIdentityInput) {
   const projects = new Map(input.projects.map(project => [project.id, project.title]));
   if (!operationId || operationId.length > 200 || !sourceSpaceId || !targetSpaceId || sourceSpaceId === targetSpaceId ||
     !projects.size || projects.size !== input.projects.length || [...projects].some(([id, title]) =>
-      !id || id === PERSONAL_SPACE_PROJECT_ID || id.length > 80 || !title.trim() || title.length > 120)) {
+      !id || id === PERSONAL_SPACE_PROJECT_ID || id.length > 80 || !title.trim())) {
     throw errors.copy_scope("复制请求、空间或项目身份无效");
   }
 

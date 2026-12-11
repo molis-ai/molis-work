@@ -1,3 +1,4 @@
+import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { currentResult, selectResult } from "./result-selection.js";
 import { rememberOperation, reconcileEdits, forgetUnsentOperation } from "./draft-operations.js";
 import { loadForm, rememberForm, updateDraftButton } from "./form-drafts.js";
@@ -178,7 +179,8 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
   try {
     await rememberOperation(page, operationId, operation);
     dispatched = true;
-    answer = await request(page, "/operations", "POST", { workspace_id: workspace, operation_id: operationId, revision, operation });
+    answer = await postChunkedJson({ workspace_id: workspace, operation_id: operationId, revision, operation },
+      body => request<{ review_id: string }>(page, "/operations", "POST", body));
   } catch (error) {
     if (!dispatched || (error as { code?: string } | null)?.code === "projects.directory_read_only") forgetUnsentOperation(page, form, operationId);
     if (stillShowing()) {

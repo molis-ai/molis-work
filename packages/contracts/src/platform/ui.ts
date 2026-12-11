@@ -178,6 +178,9 @@ export interface UiPageDialogs {
   prompt(message: string, initial?: string): Promise<string | null>;
 }
 
+/** L5-16: bytes in one buffered /pty WebSocket message, including JSON framing. A paste can span messages. */
+export const PTY_MESSAGE_MAX_BYTES = 1024 * 1024;
+
 /** Page commands only address a terminal already created by this installation in the current project. */
 export type UiTerminalCommand = { type: "attach"; panelId: string; cols?: number; rows?: number }
   | { type: "write"; panelId: string; data: string } | { type: "resize"; panelId: string; cols: number; rows: number }

@@ -503,8 +503,9 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
   const policyControl = authorizationSettingsControl(request, response, ports.localHost, accountCurrent);
   const requestControl = webEffectControl(request, response, ports.localHost, accountCurrent);
   const composerDraft = url.pathname === "/api/assistant/composer-draft";
-  // A document the person brings travels as base64 (up to 8 MB of file); everything else stays small.
-  return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/assistant", maxBodyBytes: composerDraft ? TEAM_PAGE_DRAFT_BODY_BYTES : url.pathname.endsWith("/api/assistant/attachments") ? 11_500_000 : 400_000,
+  // Uploads carry base64. Sending can carry a complete unsaved Pages draft, including UTF-8 and JSON escaping.
+  const carriesMaterial = url.pathname.endsWith("/api/assistant/attachments") || url.pathname.endsWith("/api/assistant/send");
+  return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/assistant", maxBodyBytes: composerDraft ? TEAM_PAGE_DRAFT_BODY_BYTES : carriesMaterial ? 11_500_000 : 400_000,
     async handle({ method, pathname, body }) {
       if (composerDraft) {
         const project = ports.projectRef;

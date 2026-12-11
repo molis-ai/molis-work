@@ -3,7 +3,7 @@ import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, type A
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
-import { actionErrorResponse, syncReasonTextKey, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, isRecord, syncReasonTextKey, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
@@ -401,14 +401,15 @@ function isWrongLanguageForLocale(message: string, locale: string, status = 500)
   }
 }
 
-function keyForCodeAndMessage(code: string | undefined, rawMessage: string, status: number): CommonErrorKey {
+function keyForError(code: string | undefined, details: unknown, status: number): CommonErrorKey {
   if (code) {
-    if (code === "account.unavailable" && /\b(?:storage|credential|keychain)\b/iu.test(rawMessage)) {
+    const reason = isRecord(details) ? details.reason : undefined;
+    if (code === "account.unavailable" && reason === "credential_store") {
       return "common.error.account-credential-store";
     }
     if (code === "account.conflict") {
-      if (/\b(?:in progress|already)\b/iu.test(rawMessage)) return "common.error.account-busy";
-      if (/\bchanged\b/iu.test(rawMessage)) return "common.error.account-changed";
+      if (reason === "busy") return "common.error.account-busy";
+      if (reason === "changed") return "common.error.account-changed";
     }
     if (Object.hasOwn(CODE_KEYS, code)) return CODE_KEYS[code]!;
     if (code.startsWith("account.")) return "common.error.account-service-unavailable";
@@ -460,21 +461,22 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   // carries free text; any other key reads as no key. Arguments are plain strings and numbers, set into the words as text.
   const keyed = sharedRefusalWords(record, localeOverride);
   if (keyed !== null) return { ...record, error: keyed };
+  if (code?.startsWith("account.")) return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
 
   const technicalKey = classifyTechnicalMessage(raw);
   if (technicalKey) {
-    const resolvedKey = code && (code.startsWith("account.") || code.startsWith("storage.") || code === "actions.outcome_unknown")
-      ? keyForCodeAndMessage(code, raw, status)
+    const resolvedKey = code && (code.startsWith("storage.") || code === "actions.outcome_unknown")
+      ? keyForError(code, record.details, status)
       : technicalKey;
     return { ...record, error: readErrorWord(resolvedKey, locale) };
   }
 
   if (shouldAlwaysLocalizeCode(code)) {
-    return { ...record, error: readErrorWord(keyForCodeAndMessage(code, raw, status), locale) };
+    return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
   }
 
   if (locale && isWrongLanguageForLocale(raw, locale, status)) {
-    return { ...record, error: readErrorWord(keyForCodeAndMessage(code, raw, status), locale) };
+    return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
   }
 
   return value;
@@ -498,10 +500,10 @@ export function sanitizeGatewayErrorBody(status: number, value: unknown, localeO
   const code = typeof record.code === "string" ? record.code : undefined;
   const locale = localeOverride ?? activeLocale() ?? pageLocale();
   if (shouldAlwaysLocalizeCode(code)) {
-    return { ...record, error: readErrorWord(keyForCodeAndMessage(code, raw, status), locale) };
+    return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
   }
   if (/\n\s*at\s+/u.test(trimmed)) {
-    return { ...record, error: readErrorWord(keyForCodeAndMessage(code, raw, status), locale) };
+    return { ...record, error: readErrorWord(keyForError(code, record.details, status), locale) };
   }
   if (GATEWAY_OS_PATH.test(raw)) {
     GATEWAY_OS_PATH.lastIndex = 0;
@@ -628,6 +630,7 @@ export function localizeWebErrorMessage(
   const code = response.body.code;
   // A failure with nothing of its own to say names the generic sentence by its key (the SDK's fallback): here that is the caller's fallback.
   if (code === "actions.execution_failed" && response.body.text_key === "common.error.internal") return readErrorWord(fallbackKey, locale);
+  if (code?.startsWith("account.")) return readErrorWord(keyForError(code, response.body.details, response.status), locale);
   const technicalKey = classifyTechnicalMessage(raw);
   if (technicalKey) {
     const key = code === "actions.execution_failed" && fallbackKey !== "common.error.internal" && technicalKey === "common.error.internal"
@@ -636,10 +639,10 @@ export function localizeWebErrorMessage(
     return readErrorWord(key, locale);
   }
   if (shouldAlwaysLocalizeCode(code)) {
-    return readErrorWord(keyForCodeAndMessage(code, raw, response.status), locale);
+    return readErrorWord(keyForError(code, response.body.details, response.status), locale);
   }
   if (locale && isWrongLanguageForLocale(raw, locale, response.status)) {
-    const key = code === "actions.execution_failed" ? fallbackKey : keyForCodeAndMessage(code, raw, response.status);
+    const key = code === "actions.execution_failed" ? fallbackKey : keyForError(code, response.body.details, response.status);
     return readErrorWord(key, locale);
   }
   return raw;

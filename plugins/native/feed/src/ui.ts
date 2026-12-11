@@ -3,6 +3,7 @@ import type {
   AttentionEntryRecord,
 } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type {
+  FeedItemProvider,
   FeedItemRecord,
   FeedMaterialRecord,
 } from "./contract/feed.js";
@@ -25,7 +26,7 @@ import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_DISPOSITION_IDS, FEED_PROMOTE_OPTI
 export const FEED_UI_CONTRIBUTION_ID = "io.molis.work.native.feed.ui.v1";
 
 export type FeedUiPreset = "feed";
-export type FeedUiProvider = "github" | "gmail" | "rss" | "connector" | "other";
+export type FeedUiProvider = FeedItemProvider;
 
 export interface FeedUiMaterial extends FeedMaterialRecord {
   readonly content?: string | null;
@@ -58,7 +59,7 @@ export interface FeedUiEntry {
 
 export interface FeedUiSource extends SourceRecord {
   readonly item_count: number;
-  readonly ui_kind: "github" | "gmail" | "rss" | "connector" | "other";
+  readonly ui_kind: FeedUiProvider;
   readonly type_label: string;
   readonly status_kind: "active" | "attention" | "syncing" | "paused";
   readonly status_label: string;

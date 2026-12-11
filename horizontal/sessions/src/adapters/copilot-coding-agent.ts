@@ -66,12 +66,12 @@ function parseCopilotLogEntries(rawLog: string): ExternalSessionEntry[] {
     role: ExternalSessionEntry["role"];
     at: string | null;
     stepName?: string;
-    lines: string[];
+    bodyOffset: number;
   }
   let current: BlockAccumulator | null = null;
-  const flush = () => {
+  const flush = (end: number) => {
     if (!current) return;
-    const text = current.lines.join("\n").trim();
+    const text = buffer.toString("utf8", current.bodyOffset, end).trim();
     if (text) {
       entries.push(
         makeEntry({
@@ -89,39 +89,39 @@ function parseCopilotLogEntries(rawLog: string): ExternalSessionEntry[] {
   while (offset < buffer.length) {
     let lineEnd = buffer.indexOf(0x0a, offset);
     if (lineEnd < 0) lineEnd = buffer.length;
-    const rawLine = buffer.subarray(offset, lineEnd > offset && buffer[lineEnd - 1] === 0x0d ? lineEnd - 1 : lineEnd).toString("utf8");
+    const rawLine = buffer.toString("utf8", offset, lineEnd);
     const lineOffset = offset;
     offset = lineEnd + 1;
 
-    const trimmed = rawLine.trim();
-    if (!trimmed) continue;
+    const line = rawLine.trimStart();
 
     // Optional leading ISO timestamp like `2026-11-10T01:02:03Z ...`
-    const tsMatch = /^(\d{4}-\d{2}-\d{2}T[0-9:.+-]+Z?)\s+(.*)$/u.exec(trimmed);
+    const tsMatch = /^(\d{4}-\d{2}-\d{2}T[0-9:.+-]+Z?)\s+/u.exec(line);
     const ts = tsMatch ? normalizeIsoTimestamp(tsMatch[1]) : null;
-    const body = tsMatch ? tsMatch[2]! : trimmed;
+    const body = tsMatch ? line.slice(tsMatch[0].length) : line;
 
-    const userMatch = /^(?:\[user\]|user:|prompt:)\s*(.*)$/iu.exec(body);
-    const toolMatch = /^(?:\[tool(?::([^\]]+))?\]|tool(?:\(([^)]+)\))?:)\s*(.*)$/iu.exec(body);
-    const assistantMatch = /^(?:\[assistant\]|\[agent\]|assistant:|copilot:)\s*(.*)$/iu.exec(body);
+    // Third-party log envelope. Leave the content bytes between envelopes intact, including blank lines and CRLF.
+    const userMatch = /^(?:\[user\]|user:|prompt:)/iu.exec(body);
+    const toolMatch = /^(?:\[tool(?::([^\]]+))?\]|tool(?:\(([^)]+)\))?:)/iu.exec(body);
+    const assistantMatch = /^(?:\[assistant\]|\[agent\]|assistant:|copilot:)/iu.exec(body);
+    const begin = (role: ExternalSessionEntry["role"], prefixLength: number, stepName?: string) => {
+      flush(lineOffset);
+      const spanStart = rawLine.length - body.length + prefixLength;
+      current = { startOffset: lineOffset, at: ts, role, stepName, bodyOffset: lineOffset + Buffer.byteLength(rawLine.slice(0, spanStart)) };
+    };
 
     if (userMatch) {
-      flush();
-      current = { startOffset: lineOffset, role: "you", at: ts, lines: [userMatch[1]! || body] };
+      begin("you", userMatch[0].length);
     } else if (toolMatch) {
-      flush();
       const stepName = (toolMatch[1] ?? toolMatch[2] ?? "tool").trim() || "tool";
-      current = { startOffset: lineOffset, role: "tool_step", at: ts, stepName, lines: [toolMatch[3]! || body] };
+      begin("tool_step", toolMatch[0].length, stepName);
     } else if (assistantMatch) {
-      flush();
-      current = { startOffset: lineOffset, role: "tool", at: ts, lines: [assistantMatch[1]! || body] };
-    } else if (current) {
-      current.lines.push(rawLine);
-    } else {
-      current = { startOffset: lineOffset, role: "tool", at: ts, lines: [body] };
+      begin("tool", assistantMatch[0].length);
+    } else if (!current && body) {
+      begin("tool", 0);
     }
   }
-  flush();
+  flush(buffer.length);
   return entries;
 }
 
@@ -215,6 +215,7 @@ export const copilotCodingAgentAdapter: ExternalSessionSourceAdapter = {
 
     if (result.exit_code !== 0) {
       const lower = result.stderr.toLowerCase();
+      // Decision 90 fallback: GitHub CLI stderr has no structured error code for this read. Only selects the refusal shown.
       if (lower.includes("not found") || lower.includes("could not find") || lower.includes("http 404")) {
         throw sessionsErrors.not_found("外部会话不存在或已被移除");
       }

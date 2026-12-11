@@ -1,19 +1,22 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import type { HostSurfaceContext, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { browserErrors } from "./errors.js";
 import type { BrowserPage } from "./browser-host.js";
 import { BrowserSurfaceNodes } from "./surface-nodes.js";
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const unavailable = () => browserErrors.load_failed("That browser observation is unavailable. Observe the page again.");
 
-/** The retained nodes, screenshot allowlist and activity timer belong to this context, never a session name. */
+/** The retained observation, screenshot allowlist and activity timer belong to this context, never a session name. */
 export class BrowserSurfaceRound {
   readonly nodes: BrowserSurfaceNodes;
   private live = true;
   private idle: ReturnType<typeof setTimeout> | undefined;
   private readonly screens: string[] = [];
   private readonly inputs = new Set<Promise<void>>();
+  private observation?: { id: string; text?: string; assertCurrent(): void };
 
   constructor(readonly page: BrowserPage, readonly context: HostSurfaceContext,
     private readonly enabled: () => boolean, private readonly blocked: (origin: string) => boolean) {
@@ -73,6 +76,28 @@ export class BrowserSurfaceRound {
     if (this.page.controlMode === "assistant") this.page.setControl({ mode: "person", work_id: null, activity: null });
   }
 
+  beginObservation(assertCurrent: () => void) {
+    assertCurrent();
+    const observation: NonNullable<BrowserSurfaceRound["observation"]> = { id: `browser-${randomUUID()}`, assertCurrent };
+    this.observation = observation;
+    return {
+      id: observation.id,
+      retain: (text: string) => {
+        assertCurrent();
+        if (this.observation !== observation) throw unavailable();
+        observation.text = text;
+      },
+    };
+  }
+
+  readObservationText(id: string, offset: number, length: number): TextRange {
+    this.assertCurrent();
+    const observation = this.observation;
+    if (observation?.id !== id || observation.text === undefined) throw unavailable();
+    observation.assertCurrent();
+    return readTextRange(observation.text, offset, length);
+  }
+
   rememberScreen(bytes: Uint8Array): void {
     this.assertCurrent(); this.screens.push(digest(bytes));
     if (this.screens.length > 32) this.screens.shift();
@@ -94,7 +119,7 @@ export class BrowserSurfaceRound {
 
   async release(): Promise<void> {
     if (!this.live) return;
-    this.live = false; clearTimeout(this.idle); this.screens.length = 0; this.releaseControl();
+    this.live = false; this.observation = undefined; clearTimeout(this.idle); this.screens.length = 0; this.releaseControl();
     await this.drainInputs();
     await this.nodes.clear();
   }

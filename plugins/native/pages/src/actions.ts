@@ -7,8 +7,9 @@ import { ActionError, DOCUMENT_GENERATION_PROTOCOL, retainActionAuthority, FRAGM
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, pagesCommentActions } from "./comment-actions.js";
 import { createPagesLandingHandlers, definePagesLandingActions } from "./landing-actions.js";
-import { MAX_BODY_CHARS, pagesBodyChars, parsePagesBody } from "./document.js";
+import { assertPagesBodySize, MAX_BODY_CHARS, parsePagesBody } from "./document.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
+import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pagesErrors } from "./error.js";
 import { PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_PLUGIN_ID, type PagesBody, type PagesFolder, type PagesRecord, type PagesInputSnapshot, type PagesGenerationRecord } from "./contract.js";
 import { PAGES_AI_COMMANDS, type PagesAiRequest, type PagesAiResult } from "./ai.js";
@@ -46,10 +47,13 @@ const page = object({ ...pageProperties, publication_pending: object({ version: 
 const folder = object({ id, project_id: id, title: text, created_at: text, updated_at: text });
 const pagesLandingActions = definePagesLandingActions(page);
 const fields = { title: text, body, folder_id: text, starred: { type: "boolean" }, goal_id: { type: "string", maxLength: 80 } };
+/** L5-16: the Markdown converter buffers the source and parsed document together. */
+const MAX_MARKDOWN_CHARS = 1_000_000;
+const markdownInput = { type: "string", minLength: 1, description: "Markdown 原文。转换器一次最多读取 1,000,000 个 Unicode 字符" };
 // What an agent or a workflow writes: Markdown that Pages converts, or a body in Pages' own structure (checked before saving).
 const writeFields = { ...fields,
   body: { ...body, description: "Pages 自己的文档结构（ProseMirror JSON，节点名用 Pages 的：paragraph、heading、bullet_list、ordered_list、list_item、table、table_row、table_header、table_cell 等）；由助理或流程写正文时优先用 markdown" },
-  markdown: { type: "string", minLength: 1, maxLength: 1_000_000, description: "正文的 Markdown 写法（标题、列表、表格、引用、代码块都可以），由 Pages 转换成文档；与 body 只给一个" } };
+  markdown: { ...markdownInput, description: `${markdownInput.description}。支持标题、列表、表格、引用和代码块。与 body 只给一个` } };
 const files = { ...array(object({ name: text, data: text })), minItems: 1, maxItems: 100 };
 const prepared = object({ documents: array(object({ key: id, name: text, title: text, body, warnings: array(text) })), warnings: array(text) });
 const version = { type: "integer", minimum: 1 };
@@ -172,7 +176,7 @@ export const pagesActions = {
    * result never passes one document's limit: a text that converts to more gets `pages.body_too_large`, not a cut or a huge body.
    */
   bodyFromMarkdown: withAction(define<{ markdown: string }, { body: PagesBody }>("documents.body_from_markdown", "Markdown 转文档正文", "把 Markdown 转成 Pages 的文档正文；只转换，不读取也不写入任何文档。转换结果超过一篇文档能存的大小时返回 pages.body_too_large", "query",
-    object({ markdown: { type: "string", minLength: 1, maxLength: 1_000_000 } }), object({ body }), read), { audiences: ["user"], subject_kinds: [] }),
+    object({ markdown: markdownInput }), object({ body }), read), { audiences: ["user"], subject_kinds: [] }),
   generations: withAction(define<InferActionInput<typeof pageInput>, Page<PagesGenerationRecord>>("generations.list", "文稿生成记录", "分页查看当前项目生成任务的输入快照、状态和文档引用", "query", pageInput, pageOutput(generation), read), DOCUMENT_GENERATION_PROTOCOL["generations.list"]),
   generation: withAction(define<{ request_id: string }, { record: PagesGenerationRecord | null }>("generations.get", "读取文稿生成任务", "读取一个稳定请求对应的生成记录；不存在时返回空", "query", object({ request_id: requestIdentity.request_id }), object({ record: { anyOf: [generation, { type: "null" }] } }), read), DOCUMENT_GENERATION_PROTOCOL["generations.get"]),
   generate: withAction(define<{ request_id: string; request_hash: string; inputs: PagesInputSnapshot[]; title: string; instructions: string }, { document: PagesRecord; replayed: boolean }>("generate", "材料生成文稿", "按调用方提供的材料快照生成文稿并保存；同一请求重试使用原快照，保留已生成后的手工编辑", "local_write",
@@ -186,10 +190,17 @@ export const pagesActions = {
 };
 /** The body of a Markdown text: Pages' own reader, else one paragraph; never one a document could not hold. */
 function bodyFromMarkdown(markdown: string): PagesBody {
+  checkMarkdownSize(markdown);
   const blocks = blocksFromMarkdown(markdown);
   const body = { type: "doc", content: blocks ? blocks.map(pagesNodeJSON) : [{ type: "paragraph", content: [{ type: "text", text: markdown }] }] } as PagesBody;
-  if (pagesBodyChars(body) > MAX_BODY_CHARS) throw pagesErrors.body_too_large("转换后的正文超过一篇文档能存的大小");
+  assertPagesBodySize(body);
   return body;
+}
+
+function checkMarkdownSize(markdown: string): void {
+  if (exceedsCharacters(markdown, MAX_MARKDOWN_CHARS)) {
+    throw pagesErrors.body_too_large("Markdown 超过转换器一次能缓冲的 1,000,000 个字符，无法转换为一篇文档");
+  }
 }
 export const PAGES_ACTIONS: readonly ActionDefinition[] = [...Object.values(pagesCommentActions), ...Object.values(pagesLandingActions), ...Object.values(pagesActions), pagesOnboardingDocuments];
 export const PAGES_ACTION_PERMISSIONS = [...new Set(PAGES_ACTIONS.flatMap(definition => definition.action.permissions))];
@@ -409,6 +420,7 @@ function written<T extends WrittenFields>(input: T, caller: ActionCallContext, c
   const { markdown, ...rest } = input;
   if (markdown !== undefined) {
     if (rest.body !== undefined) throw pagesErrors.invalid("markdown 与 body 只给一个");
+    checkMarkdownSize(markdown);
     const converted = convertImportContent({ name: rest.title ?? "", format: "markdown", content: markdown });
     // Only a new document takes its title from the Markdown; rewriting a body must not rename what the person titled.
     return { ...rest, ...(rest.title !== undefined || !creating ? {} : { title: converted.title }), body: converted.body };

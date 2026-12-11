@@ -46,7 +46,7 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
   const management = createAuthenticationManagement(config, sessions, { get: lookup, keep, discard });
   async function exclusive<T>(handle: string, control: AccountCallControl, run: (t: AuthenticationTransaction) => Promise<T>) {
     const t = lookup(handle, control); assertAuthentication(t);
-    if (t.busy) throw accountErrors.conflict("Authentication operation in progress");
+    if (t.busy) throw accountErrors.conflict("Authentication operation in progress", { reason: "busy" });
     t.busy = true; try { return await run(t); } finally { t.busy = false; }
   }
   async function startLogin(input: unknown, control: AccountCallControl, password: boolean) {

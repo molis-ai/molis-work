@@ -153,7 +153,7 @@ class HostAccountSessions implements AccountSessionManager {
         checkAccountControl(control); this.state.assertOpen();
         if (this.state.epoch !== epoch) {
           if (this.state.load().state === "EXPIRED") return { state: "EXPIRED" };
-          throw accountErrors.conflict("Current account changed during the operation");
+          throw accountErrors.conflict("Current account changed during the operation", { reason: "changed" });
         }
         if (code(error) === "account.login_required") { this.expire(saved.user, saved.state === "ACTIVE" ? saved.tokens.session : saved.session); return { state: "EXPIRED" }; }
         if (offline(error)) return { state: "OFFLINE_CACHED", user: saved.user };
@@ -260,7 +260,7 @@ class HostAccountSessions implements AccountSessionManager {
       checkAccountControl(control); const saved = this.state.load(), keyDigest = digest(idempotencyKey);
       if (!this.ending && saved.state === "EMPTY" && saved.receipt?.scope === scope && saved.receipt.keyDigest === keyDigest) return { localCleared: true, remoteRevocation: saved.receipt.remoteRevocation };
       if (this.ending) {
-        if (this.ending.scope !== scope || this.ending.keyDigest !== keyDigest) throw accountErrors.conflict("Account logout is already in progress");
+        if (this.ending.scope !== scope || this.ending.keyDigest !== keyDigest) throw accountErrors.conflict("Account logout is already in progress", { reason: "busy" });
       } else {
         this.ending = { scope, keyDigest, snapshot: saved.state === "ACTIVE" ? saved : this.rotation?.base, rotation: this.rotation };
         this.login?.controller.abort(); this.login = undefined; this.state.invalidate();

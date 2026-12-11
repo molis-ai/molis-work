@@ -42,6 +42,7 @@ export function mapFeedItem(row: Row, projectId: string, materials: FeedMaterial
     body: optionalText(row.body),
     source_kind: text(row.source_kind),
     source_label: text(row.source_label),
+    provider: row.provider as FeedItemRecord["provider"],
     external_id: optionalText(row.external_id),
     url: optionalText(row.url),
     origin_status: text(row.origin_status),

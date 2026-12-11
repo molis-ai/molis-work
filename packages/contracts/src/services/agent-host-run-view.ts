@@ -55,6 +55,8 @@ export interface AgentToolActivity {
   name: string;
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
+  /** The round used its desktop surface for this activity. */
+  surface?: "desktop";
   state: AgentToolActivityState;
   summary: string;
   /** Why a tool did not run, recorded by its owner or original approval receipt. */

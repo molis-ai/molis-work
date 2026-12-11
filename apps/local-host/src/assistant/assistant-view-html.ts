@@ -65,7 +65,7 @@ function renderNextRow(steps: ReturnType<typeof projectNextStep>[], label: strin
  * person, then the outcome slot (§21.9); the first three, the rest folded into 「还有 N 项」, and every one of them for when
  * the person unfolds it. A caller that has the view's delivery note already passes it (null for none), so a reply works it out once.
  */
-export function assistantStepRow(view: AssistantWorkView, say: NextStepSay, note: DeliveryNote | null = deliveryNote(view)): { next_html: string; next_all_html: string } {
+export function assistantStepRow(view: AssistantWorkView, say: NextStepSay, note: DeliveryNote | null = deliveryNote(view)): { next_html: string; next_all_html: string; has_waiting_step: boolean } {
   const copy: NextStepSay<NextWord> = (key, args) => ({ value: say(key, args), ref: { key, args } });
   const waiting = copy("workbench.assistant-view-html.waiting");
   // What else waits on the person in this work: a round whose outcome must be checked, a sub-task it handed out.
@@ -77,10 +77,10 @@ export function assistantStepRow(view: AssistantWorkView, say: NextStepSay, note
   const steps = interactionNextSteps(view.rounds.flatMap(round => round.awaiting_input), view.cards,
     view.reviews.map(review => ({ review_id: review.review_id, title: readAssistantReviewWords(assistantReviewDisplay(review)?.summary ?? [review.summary], uiSay.text) })),
     [...elsewhere, ...assistantOutcomeSteps(view, copy, note)], copy).map(projectNextStep);
-  if (!steps.length) return { next_html: "", next_all_html: "" };
+  if (!steps.length) return { next_html: "", next_all_html: "", has_waiting_step: false };
   const label = say("workbench.assistant-view-html.next");
   return { next_html: renderNextRow(steps, label, 3, count => say("workbench.assistant-view-html.count-more", { count })),
-    next_all_html: renderNextRow(steps, label, steps.length) };
+    next_all_html: renderNextRow(steps, label, steps.length), has_waiting_step: steps.some(({ step }) => step.waiting) };
 }
 
 const isCard = (value: unknown): value is AssistantCard => Boolean(value) && typeof (value as AssistantCard).card_id === "string" && Array.isArray((value as AssistantCard).fields);

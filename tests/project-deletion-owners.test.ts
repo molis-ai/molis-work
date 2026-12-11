@@ -144,7 +144,8 @@ test("deleting a project clears what every Home library keeps for it and leaves 
     }
     assert.deepEqual(held(home, kept), before, "another project's data is untouched");
     assert.equal(countIn(home, "personal", "todo", "SELECT COUNT(*) n FROM todo_items"), 2, "the personal space's todos stay");
-    for (const owner of ["pages", "form", "dataset", "ppt", "workflows", "todo", "functions", "lingguang", "images", "risk"]) {
+    const pluginOwners = ["pages", "form", "dataset", "ppt", "workflows", "todo", "lingguang", "images", "risk"].map(uuidOf);
+    for (const owner of [...pluginOwners, "functions"]) {
       assert.ok(result.deletion.owner_steps.some(step => step.owner_id === owner && step.state === "complete"), `${owner} is recorded in the receipt as done`);
     }
     assert.deepEqual(catalog.listProjectDeletions()[0]?.owner_steps, result.deletion.owner_steps);
@@ -162,7 +163,7 @@ test("FSS-36 the delete dialog lists the library owners' data in the person's la
     const english = scope("en");
     assert.equal(english.length, owners.length);
     assert.ok(english.every((label, index) => label && label !== chinese[index]), "all shipped labels have their English");
-    assert.equal(english[owners.findIndex(owner => owner.id === "pages")], "Pages documents and folders");
+    assert.equal(english[owners.findIndex(owner => owner.id === uuidOf("pages"))], "Pages documents and folders");
     assert.equal(runWithLocale("en", () => say.text({ owner: "workbench", key: "pages.project-deletion.data" })),
       "This text cannot be shown right now", "the platform cannot borrow a Pages word");
   });

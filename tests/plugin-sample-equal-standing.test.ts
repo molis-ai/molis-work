@@ -8,13 +8,17 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HOST_PLUGIN_IDS, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
-import { defineSettingsActions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { defineSettingsActions, defineSubjectOffersAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { INBOX_DONE_OPTION_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import {
   defineArtifactPreviewAction, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction,
   intakeMaterial, isPlacementRelationPart, isResumeSummaryAction,
   LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, type ActionView, type ActionSceneView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -26,6 +30,7 @@ import { exerciseReview } from "./fixtures/signed-tool-review.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 
 // PEQ-05 (specs/plugin-equal-standing/contract-design.md §5): the repository's third-party sample uses only contracts and the plugin SDK, and
 // declares what the built-in plugins declare. The Host offers each to the person as it offers a built-in one, and MCP reads its resume summary.
@@ -226,6 +231,11 @@ export default {
         return { subject: { kind: 'sandbox_card', id: item.id }, revision: String(state.revision),
           title: item.title, content: item.body || item.title, truncated: false, next_cursor: null, open: { surface: PLUGIN, id: item.id } };
       },
+      'standing.cards.offers': (_caller, { subject }) => {
+        const item = card(readState(), subject.id);
+        return { offers: ['revise', 'keep'].map(offer_id => ({ offer_id, title: offer_id, action: { capability_id: 'standing.artifact.save' },
+          input: { word: item.title } })) };
+      },
       ${JSON.stringify(STANDING_RECEIVE_STATION + ".content.receive")}: (_caller, input) => {
         const state = readState();
         let item = state.items.find(item => item.request === input.request_id);
@@ -315,6 +325,8 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
       review: { kind: "accept-edit", title: "Accept the proposed wording", fields: [{ field: "word", label: "Proposed wording" }] } } } };
   const preview = defineArtifactPreviewAction(standing("artifact.preview"), "Notebook card", ["artifact:read"]);
   const reader = defineSubjectContextAction(standing("cards.read"), kind.kind, kind.title, ["storage:private"]);
+  const offers = defineSubjectOffersAction(standing("cards.offers"), [kind.kind], "Editorial options", ["storage:private"],
+    ["revise", "keep"].map(offer_id => ({ offer_id, title: offer_id, action: { capability_id: save.capability_id } })));
   const { receive } = defineWorkflowContentActions({ id: STANDING_RECEIVE_STATION, title: "Card collection", icon: "bookmark", subject_kind: kind.kind, read_permissions: [], write_permissions: ["storage:private"] });
   const search = defineSearchEntriesAction(standing("cards.search"), [{ ...kind, surface: SIGNED_SANDBOX_ID }], "Cards", ["storage:private"]);
   const resume = defineResumeSummaryAction(standing("resume.summary"), [kind.kind], "Sandbox cards", ["storage:private"]);
@@ -332,12 +344,12 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
         { permission: "storage:private", reason: "Keep the cards" }, { permission: "scenes:use", reason: "Ask the proofreading rule" },
         { permission: "artifact:read", reason: "Preview notebook records" }, { permission: "artifact:write", reason: "Keep notebook records" },
       ],
-      actions: [choose, save, preview, reader, receive, search, resume, ...relations, settings.read, settings.write],
+      actions: [choose, save, preview, reader, offers, receive, search, resume, ...relations, settings.read, settings.write],
       action_scenes: [{ scene_id: STANDING_SCENE.scene_id, version: 1, title: STANDING_SCENE.title, description: "Choose an editorial next step",
         trigger: "When the writer requests a review", scope: "project", subject_kinds: [kind.kind], permissions: ["scenes:use"], configuration_permissions: ["storage:private"],
         input_schema: content, result_type: "molis.behavior-recommendation.v1", result_schema: { type: "object", properties: recommendation, required: ["status", "suggested_behavior_ids"] },
         recommendation_labels: { revise: "Revise the note", keep: "Keep the note" },
-        default_rule: { function_key: "standing_proofread", name: STANDING_SCENE.title, instructions: "Choose revise if the note needs corrections", subject_kinds: [kind.kind],
+        default_rule: { function_key: "standing_proofread", name: STANDING_SCENE.title, instructions: "Choose revise if the note needs corrections", subject_kinds: [kind.kind], joins: [HOME_DOCK_SCENE_ID],
           options: [{ key: "revise", description: "Revise the note" }, { key: "keep", description: "Keep the note" }] } }],
       artifacts: { produces: [{ artifact_type_id: "fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0", schema_version: 1, title: "Notebook card",
         preview: { capability_id: preview.capability_id }, searchable_fields: ["special_topic"] }], consumes: [] },
@@ -356,6 +368,53 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
     });
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
+
+test("Home dock judges a newly installed package's items and withdraws its options when disabled", sandboxTimeout, async t => {
+  const home = await openTestHome(t, { host: { functions: { credential: () => "fixture", provider: { async evaluate(_credential, record) {
+    return { primitive: "choice", choice: "revise", noul: null, score: null, legend: null, probabilities: { revise: 1 }, confidence: null, model: record.model };
+  } } } } });
+  const project = await home.createProject("Home dock joins", ["feed", "inbox"].map(builtinPluginUuid));
+  const client = home.host.actionClient(project.reference);
+  const dock = () => withFunctionsService(home.home, service => service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY))!;
+  await client.invoke(await home.host.localPersonContext(project.reference), { capability_id: "home.judgment.write" }, { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY });
+  const before = dock();
+  assert.ok(before.subject_kinds.includes("inbox_entry") && before.scene_map[INBOX_DONE_OPTION_ID]);
+  withFunctionsService(home.home, service => service.addSample(before.id, { input: "My saved example" }));
+
+  const base = `/projects/${project.project_id}/api/plugin-trust`;
+  const { preview_id } = await home.web.post<{ preview_id: string }>(base + "/install/preview", { bundle: signedStandingPackage() });
+  await home.web.post(base + "/install/confirm", { preview_id, consent: true });
+  const joined = dock();
+  assert.ok(joined.subject_kinds.includes("sandbox_card"));
+  assert.ok(joined.primitive === "choice" && joined.criteria.some(option => option.key === "revise" && option.description === "Revise the note"));
+  const person = await home.host.localPersonContext(project.reference);
+  const source = (await client.discover(person)).find(view => view.capability_id === standing("cards.offers"));
+  assert.ok(source, "the installed package registered its offers");
+  const expected = subjectOfferChoiceKey({ capability_id: source.capability_id, provider_id: source.provider.provider_id },
+    { offer_id: "revise", title: "revise", action: { capability_id: standing("artifact.save") } });
+  const { judgments } = await client.invoke(person, { capability_id: "home.judgment.evaluate" },
+    { subjects: [{ kind: "sandbox_card", id: "card-1" }] }) as { judgments: JudgmentRecord[] };
+  assert.equal(judgments[0]?.outcome, "ok");
+  assert.deepEqual(judgments[0]?.suggested_behavior_ids, [expected]);
+
+  await home.web.post(base + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });
+  const after = dock();
+  assert.deepEqual(after.subject_kinds, before.subject_kinds);
+  assert.deepEqual(after.criteria, before.criteria);
+  assert.deepEqual(after.scene_map, before.scene_map);
+  assert.deepEqual(after.samples.map(sample => sample.input), ["My saved example"]);
+
+  const installation = async () => {
+    const overview = await home.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview");
+    return overview.plugins.find(row => row.plugin_id === SIGNED_SANDBOX_ID)!;
+  };
+  await home.web.post(base + "/installed/enable", { plugin_id: SIGNED_SANDBOX_ID, expected_installation: projectInstallation(await installation()) });
+  assert.equal(dock().scene_map.revise, expected);
+  await home.web.post(base + "/installed/uninstall", { plugin_id: SIGNED_SANDBOX_ID, keep_data: true, target: (await installation()).uninstall_target });
+  assert.deepEqual(dock().criteria, before.criteria);
+  assert.deepEqual(dock().subject_kinds, before.subject_kinds);
+  assert.deepEqual(dock().scene_map, before.scene_map);
+});
 
 test("P1-1: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP) and placement_relation", { ...sandboxTimeout, timeout: 90_000 }, async t => {
   const sendTitle = "Notebook delivery", sendBody = "Content delivered from the open card";

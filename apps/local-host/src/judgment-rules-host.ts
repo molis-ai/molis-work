@@ -1,8 +1,10 @@
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { createPrologueTypeSafeProvider } from "./typesafe-prologue.js";
 import { typeSafeSource } from "./typesafe-connection.js";
-import type { JudgmentRuleSceneMap, JudgmentRuleSettingsStatus } from "@molis-ai/molis-work-contracts/modules/functions";
-import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionMetadata, type ActionProvider, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleSceneMap, type JudgmentRuleSettingsStatus } from "@molis-ai/molis-work-contracts/modules/functions";
+import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionMetadata, type ActionProvider, type ActionSceneDefaultRule, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { HOME_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
   admitDeclaredRulesIn,
@@ -59,8 +61,28 @@ function declaredRuleTargets(rule: DeclaredRuleSubject, offers: readonly Subject
 /** Who a provider's declared rules are recorded under: the plugin, whichever installation registered it; the Host's own provider for a scene the Host declares. */
 export const ruleDeclarer = (provider: ActionProvider): string => provider.plugin_id ?? provider.provider_id;
 
-const declaredRules = (provider: ActionProvider, scenes: readonly ActionSceneDefinition[]): DeclaredSceneRule[] => scenes.flatMap(scene => scene.default_rule
-  ? [{ declarer: ruleDeclarer(provider), scene_id: scene.scene_id, ...(scene.recommendation_source ? { recommendation_source: scene.recommendation_source } : {}), rule: scene.default_rule }] : []);
+function homeDockDefaultRule(manifests: readonly PluginManifest[]): ActionSceneDefaultRule {
+  const kinds = new Set<string>();
+  const options = new Map<string, ActionSceneDefaultRule["options"][number]>();
+  for (const manifest of manifests) {
+    for (const scene of manifest.action_scenes ?? []) {
+      const rule = scene.default_rule;
+      if (!rule?.joins?.includes(HOME_DOCK_SCENE_ID)) continue;
+      for (const kind of rule.subject_kinds) kinds.add(kind);
+      for (const option of rule.options) if (!options.has(option.key)) options.set(option.key, option);
+    }
+  }
+  return { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY, name: "首页事项处理建议",
+    instructions: "根据事项原文，在当前可用动作中推荐完成或忽略，由用户决定是否执行。",
+    subject_kinds: [...kinds], options: [...options.values()] };
+}
+
+const declaredRules = (provider: ActionProvider, scenes: readonly ActionSceneDefinition[]): DeclaredSceneRule[] => scenes.flatMap(scene => {
+  const declarer = ruleDeclarer(provider);
+  const joined = provider.kind === "system" && declarer === HOME_PROVIDER_ID && scene.scene_id === HOME_DOCK_SCENE_ID;
+  const rule = joined ? homeDockDefaultRule([]) : scene.default_rule;
+  return rule ? [{ declarer, scene_id: scene.scene_id, recommendation_source: scene.recommendation_source, ...(joined && { joined }), rule }] : [];
+});
 
 /**
  * Refuses a provider whose scenes declare a rule key another plugin already declared, before it is registered and before anything is
@@ -76,14 +98,15 @@ export function admitSceneRules(homeDirectory: string, provider: ActionProvider,
  * Scenes without a rule do not open the library.
  */
 export function seedSceneRules(homeDirectory: string, provider: ActionProvider, scenes: readonly ActionSceneDefinition[], options: FunctionsHostOptions = {},
-  offers: readonly SubjectOfferSource[] = []): void {
-  const rules = declaredRules(provider, scenes);
+  offers: readonly SubjectOfferSource[] = []): DeclaredSceneRule[] {
+  const rules = declaredRules(provider, scenes).map(rule => resolveJoinedRule(homeDirectory, rule));
   if (rules.length) withFunctionsService(homeDirectory, service => service.seedDeclaredRules(rules, rule => declaredRuleTargets(rule, offers)), options);
+  return rules.filter(rule => rule.recommendation_source === "subject-offers");
 }
 
-/** The declared rules of these scenes whose targets are other plugins' offers: the ones `completeSceneRuleTargets` fills in later. */
-export const subjectOfferRules = (provider: ActionProvider, scenes: readonly ActionSceneDefinition[]): DeclaredSceneRule[] =>
-  declaredRules(provider, scenes).filter(rule => rule.recommendation_source === "subject-offers");
+/** The rule in the shared Functions library is Home-scoped, as is its callable action. */
+export const resolveJoinedRule = (home: string, declaration: DeclaredSceneRule): DeclaredSceneRule => declaration.joined
+  ? { ...declaration, rule: homeDockDefaultRule(effectivePluginManifests(undefined, home)) } : declaration;
 
 /**
  * Adds to subject-offers rules the targets that `offers` (the Host's registered offers now) name and the rules still lack: the providers

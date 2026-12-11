@@ -7,11 +7,10 @@ import type { HostActionClient } from "./local-host-types.js";
 import { createHash, randomUUID } from "node:crypto";
 import { judgmentRecommendationKeys, subjectOfferMismatch } from "@molis-ai/molis-work-kernel";
 import { ActionError, exactActionView, sceneConfigurationActions, requireSynchronous, ACTION_SUBJECT_SCHEMA, type ActionSubject, retainActionAuthority, type ActionExecutionContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference,
-  type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefaultRule, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRecord, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+  type ActionSceneBinding, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneHandlerBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { HOME_DOCK_SCENE_ID, type JudgmentRecord, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ruleFunctionAction, ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 
 import { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID } from "./local-provider-permissions.js";
 export { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID };
@@ -33,41 +32,6 @@ const judgmentProperties = { judgment_id: text, function_key: text, function_con
   suggested_behavior_ids: { type: "array", items: text }, error_code: { type: ["string", "null"] }, created_at: text };
 const resultSchema = { type: "object", properties: { judgments: { type: "array", items: { type: "object", properties: judgmentProperties, required: Object.keys(judgmentProperties) } } }, required: ["judgments"] };
 
-function homeDockDefaultRule(): ActionSceneDefaultRule | undefined {
-  const subject_kinds: string[] = [];
-  const options: { readonly key: string; readonly description: string }[] = [];
-  const seenKinds = new Set<string>();
-  const seenKeys = new Set<string>();
-  for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
-    for (const scene of entry.manifest.action_scenes ?? []) {
-      const contributed = scene.default_rule;
-      if (!contributed?.joins?.includes(HOME_DOCK_SCENE_ID)) continue;
-      for (const kind of contributed.subject_kinds) {
-        if (!seenKinds.has(kind)) {
-          seenKinds.add(kind);
-          subject_kinds.push(kind);
-        }
-      }
-      for (const option of contributed.options) {
-        if (!seenKeys.has(option.key)) {
-          seenKeys.add(option.key);
-          options.push(option);
-        }
-      }
-    }
-  }
-  if (!options.length) return undefined;
-  return {
-    function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY,
-    name: "首页事项处理建议",
-    instructions: "根据事项原文，在当前可用动作中推荐完成或忽略，由用户决定是否执行。",
-    subject_kinds,
-    options,
-  };
-}
-
-const HOME_DOCK_DEFAULT_RULE = homeDockDefaultRule();
-
 export const homeDockScene: ActionSceneDefinition = {
   scene_id: HOME_DOCK_SCENE_ID, version: 1, title: "首页下一步",
   description: "根据首页事项内容推荐下一步，保留判断记录，由用户选择执行。",
@@ -75,7 +39,7 @@ export const homeDockScene: ActionSceneDefinition = {
   permissions: ["home:read", "model:invoke"], configuration_permissions: ["home:write"], event_schema: subjectSchema,
   input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
   result_type: "molis.behavior-recommendation.v1", recommendation_source: "subject-offers",
-  ...(HOME_DOCK_DEFAULT_RULE ? { default_rule: HOME_DOCK_DEFAULT_RULE } : {}),
+  // The Host assembles this scene's default rule in the Home's Functions library from effective plugin manifests.
   // The shared scene service checks the rule's complete finite set against the
   // current declared choices. The consumer checks actual object inputs as well.
   result_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] },

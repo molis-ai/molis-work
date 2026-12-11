@@ -10,6 +10,7 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./fixtures/test-home.js";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 // A document that was pinned in a project, moved away and moved back: its record starts counting fixed versions again
 // (they stay with the old project), but the project's 成果库 still holds the earlier ones. The next pin must be a new
@@ -40,12 +41,12 @@ const kinds: Kind[] = [
 
 async function fixture(t: test.TestContext, kind: Kind) {
   const { home, host, createProject } = await openTestHome(t);
-  const aProject = await createProject("Project A", [kind.slug]);
-  const bProject = await createProject("Project B", [kind.slug]);
+  const aProject = await createProject("Project A", [builtinPluginUuid(kind.slug)]);
+  const bProject = await createProject("Project B", [builtinPluginUuid(kind.slug)]);
   const personalProject = await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, async catalog => {
     // A new Home's personal space starts with Schedule only (batch 108): the plugin is added there as in each project.
     const personal = await catalog.ensurePersonalSpace();
-    catalog.addProjectPlugin({ project_id: personal.project_id, plugin_id: kind.slug, actor_id: LOCAL_PERSON_ACTOR_ID });
+    catalog.addProjectPlugin({ project_id: personal.project_id, plugin_id: builtinPluginUuid(kind.slug), actor_id: LOCAL_PERSON_ACTOR_ID });
     return personal;
   });
   const personalRef = molisWorkHostProjectReference({ databasePath: personalProject.database_path, projectId: personalProject.project_id });

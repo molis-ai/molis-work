@@ -10,6 +10,7 @@ import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {openGoalBrowser, sharedGoalChrome} from './fixtures/goal-browser.js';
 import {pageConfirmAnswerer} from './fixtures/page-dialog-answers.js';
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 const sharedChrome = sharedGoalChrome();
 
@@ -56,8 +57,8 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     await page.evaluate(`(async()=>{
       const {projects}=await molisWorkRequest('/api/settings/project-plugins');
       const project=projects.find(row=>row.project_id==='personal');
-      if(!project.plugins.includes('issues')) await molisWorkRequest('/api/settings/projects/personal/plugins',
-        {body:{plugin_id:'issues',expected_revision:project.revision}});
+      if(!project.plugins.includes(${JSON.stringify(builtinPluginUuid('issues'))})) await molisWorkRequest('/api/settings/projects/personal/plugins',
+        {body:{plugin_id:${JSON.stringify(builtinPluginUuid('issues'))},expected_revision:project.revision}});
     })()`);
     stage='open personal workspace';
     await page.command('Page.navigate',{url:origin+'/projects/personal/'});

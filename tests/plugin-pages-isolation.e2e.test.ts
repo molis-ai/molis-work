@@ -6,6 +6,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 // SYS-15: every registered client must actually open through the common isolated document, the platform's framed surfaces (the studio, 47-1 C) included.
 test("SYS-15 every registered plugin opens its isolated registered page", { timeout: 180_000 }, async t => {
@@ -13,7 +14,7 @@ test("SYS-15 every registered plugin opens its isolated registered page", { time
   const packs = [...pluginSurfaceClients()].sort((a, b) => Number(a.id === "work-brief") - Number(b.id === "work-brief"));
   for (const pack of packs) await t.test(`SYS-15 ${pack.id} opens its isolated registered page`, { timeout: 25_000 }, async st => {
     // The seeded project leaves Work Brief out (it fills the home, WBR-22); its own page is opened with it added.
-    if (pack.id === "work-brief") await browser.web.post(`/api/settings/projects/${browser.projectId}/plugins`, { plugin_id: pack.id, expected_revision: await projectPluginRevision(browser.web, browser.projectId!) });
+    if (pack.id === "work-brief") await browser.web.post(`/api/settings/projects/${browser.projectId}/plugins`, { plugin_id: builtinPluginUuid(pack.id), expected_revision: await projectPluginRevision(browser.web, browser.projectId!) });
     const child = await pluginFrameBrowser(st, browser, pack.id);
     const registration = [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].find(entry => entry.project_plugin_id === pack.id)!;
     const setting = registration.manifest.ui?.views?.some(view => view.slot === "settings") && ["characters", "plugin-builder"].includes(pack.id);

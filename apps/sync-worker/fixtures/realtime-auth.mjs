@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 const schema = JSON.parse(readFileSync(new URL('../../../horizontal/account/src/upstream/schemas.json',import.meta.url)));
 const axes = schema.$defs.InternalRolePolicy.oneOf.find(row => row.properties.scopeId.const === 'molis-work').properties.grants.required;
 
-export function realtimeUpstream() {
+export function realtimeUpstream(roles = {}) {
   const state = {members:new Set(['alice','bob']), seats:new Set(['alice','bob']), active:true, sync:true, allowAI:true};
   const user = req => req.headers.get('Authorization').slice(7);
   const teamAuth = {
@@ -13,7 +13,7 @@ export function realtimeUpstream() {
         return Response.json({data:{items:member ? [{tenantId:'t'}] : [], nextCursor:null}});
       }
       if (!member) return Response.json({error:{code:'FORBIDDEN'}}, {status:403});
-      return Response.json({data:{tenantId:'t',status:'ACTIVE',myRole:'MEMBER',membershipVersion:1,version:1,membershipId:'member-' + user(req)}});
+      return Response.json({data:{tenantId:'t',status:'ACTIVE',myRole:roles[user(req)] ?? 'MEMBER',membershipVersion:1,version:1,membershipId:'member-' + user(req)}});
     },
     policy(_req, Response) {
       const grants = Object.fromEntries(axes.map(cap => [cap,{OWNER:'ALL',ADMIN:'ALL',MEMBER:'ALL',SELF:'NONE'}]));

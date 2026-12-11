@@ -53,7 +53,7 @@ test('TCO-RT-02 and TCO-RT-03: room admission, concurrent operations, replay, ac
 });
 
 test('a successful authorized team write wakes an online reader with a payload-free hint', async t => {
-  const {teamAuth} = realtimeUpstream();
+  const {teamAuth} = realtimeUpstream({alice:'ADMIN'});
   const cloud = await cloudFixture(t, {teamAuth});
   const headers = {Authorization:'Bearer alice','X-Molis-Team-Id':'t','Content-Type':'application/json'};
   const spaceId = 'space_' + createHash('sha256').update(JSON.stringify(['https://auth.example.test','work','TENANT','t'])).digest('hex');

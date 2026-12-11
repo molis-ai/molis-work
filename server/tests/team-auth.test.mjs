@@ -55,3 +55,20 @@ test('T2 each member admission revalidates a live grant; revocation and transpor
   removed=false;unavailable=true;await assert.rejects(get(),/synthetic outage/);
   unavailable=false;assert.deepEqual((await get()).data,view);
 });
+
+test('concurrent policy reads keep their own request I/O and reuse only decoded results',async()=>{
+  const gate=Promise.withResolvers();
+  let requests=0;
+  const env={AUTH_INTERNAL_SECRET:'fixture',AuthInternal:{async fetch(){
+    requests++;
+    await gate.promise;
+    return Response.json({data},{headers:{ETag:'"batch-1"'}});
+  }}};
+  const read=()=>teamAuthDocument({...env},origin,'concurrent-app','','unused','digest').then(JSON.parse);
+  const batch=Array.from({length:64},read);
+  assert.equal(requests,64);
+  gate.resolve();
+  for(const result of await Promise.all(batch)) assert.deepEqual(result.data,data);
+  assert.deepEqual((await read()).data,data);
+  assert.equal(requests,64);
+});

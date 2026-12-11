@@ -3,7 +3,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
-import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, applyToolFailures, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/announce-guard.js";
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
 import { ASSISTANT_PROCESS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-process.js";
@@ -103,26 +103,33 @@ test("a successful desktop action reads as operating an app, and the same browse
 });
 
 // User 2026-10-23 ⑤: a refused step carries what sort of failure it was and which fields broke which rule, never values.
-// Decision 90: the sort comes from the code recorded with the step when its result came in, never from searching its words.
-function refusedStep(text: string, errorCode = "HOST_RESPONSE_INVALID", name = "change-reversible") {
-  return played([{ type: "tool-call", call: { id: "c", name, input: {} } },
-    { type: "tool-result", callId: "c", name, text, outcome: "failed", errorCode }])[0]!;
+// Decision 90: the sort comes from the code the Host stored under the call id when it refused, never from searching its words.
+function refusedStep(text: string, errorCode = "HOST_RESPONSE_INVALID", name = "change-reversible", hostCode?: string) {
+  const state = emptyPrologueStreamState();
+  for (const event of [{ type: "tool-call", call: { id: "c", name, input: {} } },
+    { type: "tool-result", callId: "c", name, text, outcome: "failed", errorCode }] as PrologueEvent[]) applyRunEvent(state, event, "2026-10-10T00:00:00.000Z");
+  applyToolFailures(state.activity, { reasons: {}, codes: hostCode ? { c: hostCode } : {} });
+  return presentActivity(state.activity, undefined)[0]!;
 }
+const hostRefused = (code: string, words: string) => refusedStep(`HOST_RESPONSE_INVALID: ${code}: ${words}`, "HOST_RESPONSE_INVALID", "change-reversible", code);
 
 test("a refused step is classified from the code recorded with it, with the fields a contract refusal named", () => {
-  const hookBlocked = refusedStep('EFFECT_NOT_AUTHORIZED: Hook "molis-action-gateway-pages" blocked "change-reversible": actions.input_invalid: 输入不符合能力合同：/ additionalProperties, /title type. Nothing was executed.', "EFFECT_NOT_AUTHORIZED");
+  const hookBlocked = refusedStep('EFFECT_NOT_AUTHORIZED: Hook "molis-action-gateway-pages" blocked "change-reversible": actions.input_invalid: 输入不符合能力合同：/ additionalProperties, /title type. Nothing was executed.', "EFFECT_NOT_AUTHORIZED", "change-reversible", "actions.input_invalid");
   assert.deepEqual([hookBlocked.error_code, hookBlocked.reason, hookBlocked.failure],
     ["actions.input_invalid", undefined, { kind: "invalid", fields: [{ path: "/", rule: "additionalProperties" }, { path: "/title", rule: "type" }] }],
     "an input the Host's check refused before anyone was asked is a plain failure the round can correct, not a permission problem");
   assert.equal(hookBlocked.detail?.includes("Hook"), true, "the text itself is kept for the fold");
-  assert.deepEqual(refusedStep("HOST_RESPONSE_INVALID: actions.forbidden: 不能这样做").failure, { kind: "forbidden" });
+  assert.deepEqual(hostRefused("actions.forbidden", "不能这样做").failure, { kind: "forbidden" });
   assert.deepEqual(refusedStep("TOOL_ARGUMENTS_INVALID: 输入不符合能力合同。The input must be a JSON value matching this schema: {\"type\":\"object\"}", "TOOL_ARGUMENTS_INVALID").failure, { kind: "invalid" });
-  const owners = refusedStep("HOST_RESPONSE_INVALID: todo.item_locked: 这条待办正被别人改");
+  const owners = hostRefused("todo.item_locked", "这条待办正被别人改");
   assert.equal(owners.failure, undefined, "an owner's own code is shown as its text");
   assert.equal(owners.error_code, "todo.item_locked", "and still kept, for a page that knows it");
   // Written like a platform code, but somewhere else in the words: an owner's message that mentions one is not that refusal.
   const mentioned = refusedStep("HOST_RESPONSE_INVALID: 读不到：上一步报过 actions.forbidden，这次是另一个原因");
   assert.deepEqual([mentioned.error_code, mentioned.failure], ["HOST_RESPONSE_INVALID", undefined]);
+  // Even in the exact shape the Host writes, words with no stored code are not read back for one.
+  const unrecorded = refusedStep("HOST_RESPONSE_INVALID: actions.forbidden: 不能这样做");
+  assert.deepEqual([unrecorded.error_code, unrecorded.failure], ["HOST_RESPONSE_INVALID", undefined]);
 });
 
 test("why a step did not happen comes from how it ended and its code, never from its words", () => {
@@ -130,13 +137,13 @@ test("why a step did not happen comes from how it ended and its code, never from
   const declined = refusedStep('EFFECT_NOT_AUTHORIZED: This effect is denied; only an authorized effect may be dispatched. Policy blocked it: the decision was "rule-ask"', "EFFECT_NOT_AUTHORIZED");
   assert.equal(declined.reason, "declined");
   // Switched off for the Assistant by the time it would run: the Host's code, in whatever language its words are.
-  assert.equal(refusedStep("HOST_RESPONSE_INVALID: assistant.action_revoked: This capability was switched off for the Assistant").reason, "unavailable");
-  assert.equal(refusedStep("HOST_RESPONSE_INVALID: actions.unavailable: That capability is not offered here any more; nothing ran.").reason, "unavailable");
-  assert.equal(refusedStep("HOST_RESPONSE_INVALID: actions.outcome_unknown: 已发出但没有结束").state, "unknown", "sent and not finished is neither done nor a failure");
+  assert.equal(hostRefused("assistant.action_revoked", "This capability was switched off for the Assistant").reason, "unavailable");
+  assert.equal(hostRefused("actions.unavailable", "That capability is not offered here any more; nothing ran.").reason, "unavailable");
+  assert.equal(hostRefused("actions.outcome_unknown", "已发出但没有结束").state, "unknown", "sent and not finished is neither done nor a failure");
   assert.equal(refusedStep("EFFECT_NOT_AUTHORIZED: Policy blocked \"write\". Nothing was run.", "EFFECT_NOT_AUTHORIZED", "write").reason, "not-authorized");
   // Written like a reason, but the code says otherwise: words never decide it.
   for (const words of ["用户拒绝了这个文件名，换一个再试", "rejected by the server: declined to overwrite", "已对助理关闭的那项不是这一项", "等待批准时这一轮结束，没有执行"]) {
-    const step = refusedStep(`HOST_RESPONSE_INVALID: actions.input_invalid: ${words}`);
+    const step = hostRefused("actions.input_invalid", words);
     assert.equal(step.reason, undefined, words);
     assert.equal(step.failure?.kind, "invalid", words);
   }

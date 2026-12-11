@@ -48,14 +48,16 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
   if (record.archived === archived && (!session || executionArchived === archived)) throw codingStoreErrors.session_unknown(archived ? "会话已归档" : "会话没有归档");
   try {
     const control = { beforeEffect: async () => { await beforeWrite(); current(); }, assert_authority_current: current };
+    // The execution session changes first both ways, so the business record is listed again (and read by Search and Knowledge) only
+    // once its execution session is restored: a read that overlaps the SDK's own restore is refused as "changed while read".
     if (archived && session) {
       await api.invoke(agent.endSessionWork, [session], control);
       if (!executionArchived) await api.invoke(agent.archiveSession, [session], control);
     }
+    if (!archived && session && executionArchived) await api.invoke(agent.unarchiveSession, [session], control);
     current();
     // A later request finishing the other half finds the business record already there; the store refuses a repeat write.
     if (expected.archived !== archived) expected = await execution.sessions.archive(beforeWrite, projectId, record.session_id, nextUpdatedAt(expected.updated_at), current, archived);
-    if (!archived && session) await api.invoke(agent.unarchiveSession, [session], control);
     return current();
   } catch (error) {
     // Keep both durable facts. A later explicit request may finish either action; there is no inverse write here.

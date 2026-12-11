@@ -28,12 +28,21 @@ export function roundGateway(
   extensions: readonly RoundExtension[] = [],
 ) {
   const { state, runtime } = deps;
-  const recordRefusal = async (origin: EffectOrigin | undefined, reason: AgentToolActivity["failure_reason"] | null) => {
+  // A Host refusal is stored by call id when it happens (its label and its code), so the step never reads it back from its words.
+  const recordRefusal = async (origin: EffectOrigin | undefined, refusal: { reason?: AgentToolActivity["failure_reason"] | null; code?: string }) => {
     if (origin?.session !== input.session_id || !origin.run || !origin.toolCall || !await deps.index.read(input.session_id)) return;
     await deps.index.update(input.session_id, saved => {
       const attempt = saved.attempts.find(item => item.run_id === origin.run);
-      if (attempt) (attempt.tool_refusals ??= {})[origin.toolCall!] = reason;
+      if (!attempt) return;
+      if (refusal.reason !== undefined) (attempt.tool_refusals ??= {})[origin.toolCall!] = refusal.reason;
+      if (refusal.code) (attempt.tool_refusal_codes ??= {})[origin.toolCall!] = refusal.code;
     });
+  };
+  // The run each gateway call came from, as its hook saw it, so a refusal the tool itself raises later is stored on the same attempt.
+  const callOrigins = new Map<string, EffectOrigin>();
+  const refusedInTool = async (callId: string | undefined, code: string) => {
+    const origin = callId ? callOrigins.get(callId) : undefined;
+    if (origin) await recordRefusal(origin, { code });
   };
   const actionController = new AbortController();
   const reviews = new PrologueActionReviews(input.session_id, () => {
@@ -60,7 +69,7 @@ export function roundGateway(
     } } : {}),
   } } : input.action_gateway;
   const pinnedRevisions = none ? undefined : pinnedMaterialRevisions(input.text_materials);
-  const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions);
+  const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool);
   const extensionContext = { runtime, state, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
   const hasExtensionTools = !none && gatewayTools === undefined && extensions.some(extension => extension.contributesTools(extensionContext));
   const actionTools = none ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
@@ -82,6 +91,7 @@ export function roundGateway(
       state.gatewayHooks.add(sessionId);
       runtime.hooks.register({ id: hookId, event: "tool-before", forSession: sessionId, handler: async context => {
         if (!context.toolName) return { kind: "allow" as const };
+        if (context.origin?.toolCall) callOrigins.set(context.origin.toolCall, context.origin);
         try {
           const runId = context.origin?.run;
           const active = runId ? state.activeRuns.get(runId) : undefined;
@@ -97,12 +107,13 @@ export function roundGateway(
           await mcp?.prepare(context.origin, context.toolName, context.input);
           let reason: AgentToolActivity["failure_reason"] | null = null;
           const problem = gateway ? await gatewayProblem(gateway, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }, value => { reason = value; }) : null;
-          if (problem) { await recordRefusal(context.origin, reason); return { kind: "deny" as const, why: problem }; }
+          if (problem) { await recordRefusal(context.origin, { reason, code: problem.code }); return { kind: "deny" as const, why: problem.why }; }
           if (actionTools && "prepareReview" in actionTools) await actionTools.prepareReview(context.origin, context.toolName, context.input);
           return verdict ?? { kind: "allow" as const };
         } catch (error) {
-          await recordRefusal(context.origin, error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized");
-          // A coded refusal keeps its code first (as `gatewayProblem`'s reasons do), so the step records the code it failed with.
+          await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
+            ...(error instanceof ActionError ? { code: error.code } : {}) });
+          // The model reads the code first (as in `gatewayProblem`'s reasons); the step takes its code from the record above, not these words.
           return { kind: "deny" as const, why: error instanceof ActionError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : "原能力审查授权不可读取" };
         }
       } });

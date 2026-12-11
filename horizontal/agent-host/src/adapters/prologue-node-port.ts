@@ -753,9 +753,10 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     unexecutedApprovalCall(run, waiting) {
       return unexecutedApprovalCallOf(runtime, run, waiting);
     },
-    async readToolFailureReasons(run) {
+    async readToolFailures(run) {
       const saved = await deps.index.read(run.session_id);
-      const reasons = { ...saved?.attempts.find(attempt => attempt.run_id === run.run_id)?.tool_refusals };
+      const attempt = saved?.attempts.find(item => item.run_id === run.run_id);
+      const reasons = { ...attempt?.tool_refusals }, codes = { ...attempt?.tool_refusal_codes };
       const pendings = await runtime.effects.pendings.readByOrigin({ session: run.session_id, run: run.run_id });
       for (const pending of pendings) {
         const origin = pending.origin;
@@ -765,7 +766,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
         if (effect?.state === "denied" && effect.proposal.origin?.session === run.session_id
           && effect.proposal.origin.run === run.run_id && effect.proposal.origin.toolCall === origin.toolCall) reasons[origin.toolCall] = "declined";
       }
-      return reasons;
+      return { reasons, codes };
     },
     readStepBoard: run => stepBoards.read(run),
     messages: {

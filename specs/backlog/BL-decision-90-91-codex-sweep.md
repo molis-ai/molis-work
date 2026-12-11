@@ -32,6 +32,13 @@
 
 6. 命令文件 64 KB（`packages/plugin-sdk/src/prompt-commands.ts:24`，安全不变量 `S-prompt-commands`）：**保留**，登记进 CQ §4 上限表；列表里已明确显示「太大、读不了」。 · 已修（Codex）
 
+## 文档对账转来（2026-12-11，见 PR #3024 `specs/backlog/BL-docs-code-divergence-1211.md`）
+
+- H3 `apps/local-host/src/character-import-scan.ts:155-156` 导入角色时静默截名称 200 / 描述 8000（本人的 Skill 与提示词，决定 91）；`packages/contracts/src/modules/character-import.ts:23` 规则、Skill、文件条数上限按 CQ §4 A7 去掉，字节上限若算 L5 就登记。
+- H6 `apps/local-host/src/browser/surface-node-types.ts:2-3`、`browser/programs/surface-nodes.ts:52-60` 网页文本 6000 字截断不标出；`browser-page.ts:16` `MAX_CAPTURE_CHARS` 只说「只取了开头」没有续读；交给模型的观察文字是中文（CQ §8 R2/R6）。
+- A7 `horizontal/agent-host/src/adapters/ending-review.ts:50` `reply.slice(-3000)`、`earlier.slice(-1500)` 不标截断（R2）；等 #3013 合入后做（它也改这一处）。
+- A3 `assistant-work-title.ts` 首行正则：改派 113 评审 r-d9091 线（它正在改这个文件）。
+
 ## 逐条记录
 
 下面四张表是独立核实的结果（CONFIRMED 成立要修；REFUTED 不成立，留作记录；NEEDS-RULING 见上节）。修完一条在对应行末尾标「已修 <PR>」。

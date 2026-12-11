@@ -79,6 +79,6 @@ test("RAC-562 a copied catalog Manifest of a partition library keeps it in the p
   assert.equal(existsSync(file), true, "its library is the partition's");
   assert.equal(existsSync(join(home, "libraries", `${definition.manifest.plugin_uuid}.db`)), false, "and none in the Home");
   await platform.runtime.stop(platform.runtime.list()[0]!.install_id);
-  assert.equal(await projectDeletedHooksFor(home).clear("form", DEMO_PROJECT_ID), true);
+  assert.equal(await projectDeletedHooksFor(home).clear(definition.manifest.plugin_uuid, DEMO_PROJECT_ID), true);
   for (const suffix of ["", "-journal", "-wal", "-shm"]) assert.equal(existsSync(file + suffix), false);
 });

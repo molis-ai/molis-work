@@ -44,7 +44,7 @@ test("a running Host's owners clear what only they can: pictures being made, the
     images.close();
 
     const owners = projectDeletedHooksFor(home).owners().map(owner => owner.id);
-    for (const id of ["project-runtime", "images", "search"]) assert.ok(owners.includes(id), `${id} is registered`);
+    for (const id of ["project-runtime", IMAGES_PLUGIN_ID, "search"]) assert.ok(owners.includes(id), `${id} is registered`);
     for (const id of ["assistant", "memory"]) assert.ok(owners.includes(id), `${id} is registered`);
     assert.ok(owners.indexOf("assistant") < owners.indexOf("memory"), "the Assistant's works stop before the memories they could still add to go");
 

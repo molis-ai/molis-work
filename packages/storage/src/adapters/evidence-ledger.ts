@@ -1,9 +1,19 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { EVIDENCE_COLLECT_PERMISSION, type EvidenceHolder, type EvidenceHoldRecord } from "@molis-ai/molis-work-contracts/services/evidence";
+import { PLUGIN_EVIDENCE_COLLECT_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { withHomeDatabase, withHomeTransaction, type HomeTables } from "../home-database.js";
 import type { EvidenceContentStore } from "./evidence-content.js";
 
-export { EVIDENCE_COLLECT_PERMISSION, type EvidenceHolder, type EvidenceHoldRecord };
+/** Who holds a body: the partition and installation are the Host's, `holder_key` the plugin's (its object, e.g. a source or a material). */
+export interface EvidenceHolder {
+  readonly partition_id: string;
+  readonly owner_install: string;
+  readonly holder_key: string;
+}
+
+export interface EvidenceHoldRecord extends EvidenceHolder {
+  readonly content_ref: string;
+  readonly held_at: string;
+}
 
 /**
  * The platform's ledger of who holds which evidence body (specs/unified-partition-plugins §5, SLIM-05):
@@ -102,7 +112,7 @@ export class EvidenceLedger {
    * collection here). Whoever triggers it, what is deleted is the ledger's decision: a body any partition or installation still holds is kept.
    */
   collect(caller: { readonly permissions: readonly string[] }, content: Pick<EvidenceContentStore, "collect">, candidates: Iterable<string>): { deleted: string[]; kept: string[] } {
-    if (!caller.permissions.includes(EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "只有平台能回收没人引用的证据正文");
+    if (!caller.permissions.includes(PLUGIN_EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "只有平台能回收没人引用的证据正文");
     return withHomeDatabase(this.home, EVIDENCE_HOME_TABLES, ({ reader }) =>
       content.collect({ candidates, isReferenced: ref => heldIn(reader, ref) }));
   }
@@ -114,7 +124,7 @@ export class EvidenceLedger {
    */
   releaseAndCollect(caller: { readonly permissions: readonly string[] }, content: Pick<EvidenceContentStore, "collect">, holder: EvidenceHolder,
     refs: readonly string[] | "all", candidates: readonly string[]): { released: number; deleted: string[]; kept: string[] } {
-    if (!caller.permissions.includes(EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "只有平台能回收没人引用的证据正文");
+    if (!caller.permissions.includes(PLUGIN_EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "只有平台能回收没人引用的证据正文");
     checkHolder(holder);
     const bodies = unique(candidates);
     const named = refs === "all" ? null : unique(refs);

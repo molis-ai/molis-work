@@ -400,13 +400,98 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 
 ## 10. 验收
 
-- **行为验收**：
-  - 装一个外装测试插件，声明 `page_routes`、`observation.coverage`、`subject_offer_choices`、`memory_scene` 和 `ports`，全部生效且不用重启；
-  - 同步来的项目能正确显示第三方插件是否已装。
-- **地区验收**：界面切到 `ja`、`TZ=America/Los_Angeles` 时，日期、周、示例时间都对；提示词、工具标签全英文（127 联动）。
-- **截断验收**：超过一页的数据都有「还剩 N 条」或游标；给模型的长文本带省略标记。
-- **结构化验收**（按 Q7）：在 OpenAI 兼容与 Anthropic 兼容两条线上，模型即使习惯在答案前后多说话，插件拿到的仍是合 schema 的结构化值；只在两条原生路都不可用时才出现 `json_invalid`，且原文不丢。
-- **复查**：用附录 B 的 Prompt 对 main 再跑一次，高影响项为零；保留的写死值都带 R8 注释。
+本次在 `lane/acceptance-10`（集成基线 `51c8de608f`）运行以下五项，使用隔离的测试 Home。
+
+### 1. 外装测试插件的五项声明无需重启即可生效
+
+**验收结果 2026-12-11　PASS**
+
+| 声明 | 运行中观察到的行为 | 测试文件与用例名 |
+| --- | --- | --- |
+| `ui.page_routes` | 安装前页面返回 404，安装后页面、片段和刷新路由返回插件内容。停用或卸载后路由消失。 | [installed-page-routes.test.ts](../../tests/installed-page-routes.test.ts) · `a running project serves an external package's declared page, fragment and refresh only while enabled there` |
+| `observation.coverage`、`subject_offer_choices`、`memory_scene` | 同一个包安装后，覆盖表出现该包的事实，已有规则能选中它的推荐动作，插件会话获得声明的记忆场景并能写入、读回该场景的记忆。 | [memory-plugin-scene-installed.test.ts](../../tests/memory-plugin-scene-installed.test.ts) · `an external package supplies a rule target, observation coverage and a memory scene to the running Host` |
+| `ports` | 项目先查询动作，再安装外部包。包通过声明的输出端口发布过程项，宿主按端口返回的版本引用读回发布方、类型和原始数据。必选输入与提供方的关系另见第 2 项。 | [installed-plugin-ports.test.ts](../../tests/installed-plugin-ports.test.ts) · `a running project receives a process item published through a newly installed package's output port` |
+| 已打开的工作台 | 安装后原页面出现插件入口，浏览器确认仍是同一份 document。深链打开指定记录，卸载后入口消失。 | [workbench-installed-directory.e2e.test.ts](../../tests/workbench-installed-directory.e2e.test.ts) · `an open workbench follows a non-bundled plugin's navigation, links, rows and frame styles` |
+
+4 个用例全部通过。浏览器由公共 test-kit 启动，本次 `MOLIS_WORK_TEST_CHROME` 指向独立的 Chrome for Testing headless shell 159.0.8154.59。复跑时将该变量设为本机专用测试浏览器的绝对路径。
+
+```sh
+MOLIS_WORK_TEST_CHROME="${MOLIS_WORK_TEST_CHROME:?请指定专用测试浏览器的绝对路径}" \
+  node scripts/run-tests.mjs --jobs 2 --verbose --fail-on-all-skipped \
+  tests/installed-plugin-ports.test.ts tests/installed-page-routes.test.ts \
+  tests/memory-plugin-scene-installed.test.ts tests/workbench-installed-directory.e2e.test.ts
+```
+
+### 2. 同步来的项目正确显示本机的第三方插件安装状态
+
+**验收结果 2026-12-11　PASS**
+
+A1 用例 `a synced project's required external port provider is installed independently on each device` 在两个隔离 Home 间传递项目和启用记录。接收端选择的提供方起初为 `installed=false, active=false`，本机安装后两项均变为 `true`。两个外部插件中，接收端设置页的缺失名单只列出尚未安装的读取插件。整个文件 21 个用例通过。[security-invariants-project-metadata-sync.test.ts](../../tests/security-invariants-project-metadata-sync.test.ts)
+
+```sh
+node scripts/run-tests.mjs tests/security-invariants-project-metadata-sync.test.ts
+```
+
+### 3. 日文界面在洛杉矶时区使用正确的日期、周首日和时间示例
+
+**验收结果 2026-12-11　PASS**
+
+| 验证点 | 测试文件与用例名 |
+| --- | --- |
+| 洛杉矶晚间跨过 UTC 零点时，「今天」仍是本地日期。日文日期筛选在秋季夏令时结束当天只命中该本地日的记录，预览与实际删除一致。 | [jelly-local-day.test.ts](../../tests/jelly-local-day.test.ts) · `America/Los_Angeles: Jelly's "today" is the computer's date, and the series window rolls at its next midnight`；[observation-management.test.ts](../../tests/observation-management.test.ts) · `Japanese UI date filters preview and delete the same local civil day across the DST change` |
+| 日文日历以星期日为一周的第一天，日期与星期列顺序一致。 | [jelly-local-day.test.ts](../../tests/jelly-local-day.test.ts) · `the calendar week starts on the UI language's first day: Sunday for en-US and ja, Monday for zh-CN` |
+| 日文轮次把 `2026-11-23T07:59Z` 表示为 `2026-11-22T23:59:00-08:00`。Schedule 对缺少偏移量的输入给出格式示例 `YYYY-MM-DDTHH:mm:ss±HH:mm`。 | [assistant-methods.test.ts](../../tests/assistant-methods.test.ts) · `M3: per-round skill handle translation, 37/37 visibility, cold-to-hot ordering, minute timestamp, and pinned situation`；[schedule-one-off-tasks.test.ts](../../tests/schedule-one-off-tasks.test.ts) · `RISK-07 a one-off time is checked as a reminder's: with a time zone, not past, within a year; a daily task still needs its clock` |
+
+```sh
+TZ=America/Los_Angeles node scripts/run-tests.mjs --verbose --fail-on-all-skipped \
+  --test-name-pattern='Japanese UI date filters|the calendar week starts|Jelly.*today|per-round skill handle translation' \
+  tests/observation-management.test.ts tests/jelly-local-day.test.ts tests/assistant-methods.test.ts
+TZ=America/Los_Angeles node scripts/run-tests.mjs tests/schedule-one-off-tasks.test.ts
+```
+
+### 4. 超过一页的数据提供游标或剩余条数，发给模型的长文本标出省略量
+
+**验收结果 2026-12-11　PASS**
+
+| 验证点 | 测试文件与用例名 |
+| --- | --- |
+| 分页读齐工作及其关联对象。代码查询以游标读齐 73 条引用和符号，末页剩余量为零。 | [assistant-work-view.test.ts](../../tests/assistant-work-view.test.ts) · `works and their related objects can be followed past the first page, within the requesting person's scope`；[code-intelligence.test.ts](../../tests/code-intelligence.test.ts) · `a symbol query returns every reference and top-level symbol across pages` |
+| 文件列表越过 2,000 项仍能找到末尾文件。IM 搜索和蓝图库的后续页也能读全。 | [system-materials-actions.test.ts](../../tests/system-materials-actions.test.ts) · `sweep-02 P1-10: side panel file entries paginate past 2,000 files and >8 directory levels without silently dropping tail files`；[im-domain.test.ts](../../tests/im-domain.test.ts) · `IM search pages through every match at the size the caller asks, newest first, and says when more remain`；[blueprint-adoption-service.test.ts](../../tests/blueprint-adoption-service.test.ts) · `P1-10: the scene library pages drafts and adoptions by cursor, so every record past the first page stays reachable` |
+| `truncateForModel` 按 Unicode 字符计数，预览带省略量和材料引用。模拟提供方收到了该预览，再通过材料读取工具分页取回逐字一致的全文。 | [prologue-inference-native.test.ts](../../tests/prologue-inference-native.test.ts) · `a model preview counts whole characters and marks only material it leaves out`、`on-demand text inference exposes only the supplied material reader and returns exact pages` |
+
+```sh
+node scripts/run-tests.mjs --verbose --fail-on-all-skipped \
+  --test-name-pattern='past the first page|every reference and top-level symbol across pages|a model preview counts|on-demand text inference' \
+  tests/assistant-work-view.test.ts tests/code-intelligence.test.ts tests/prologue-inference-native.test.ts
+node scripts/run-tests.mjs --verbose --fail-on-all-skipped \
+  --test-name-pattern='file entries paginate|IM search pages through|the scene library pages' \
+  tests/system-materials-actions.test.ts tests/im-domain.test.ts tests/blueprint-adoption-service.test.ts
+```
+
+### 5. 结构化回答按 §9 决定 Q7 验收
+
+插件要求 schema 时，支持原生结构化输出的协议使用 `json_schema`，否则只提供一个必调的 `submit_answer`（`toolChoice: "required"`），校验工具参数后交给插件。只能取得文本时，宿主对完整回答做本地校验。**自由文本在 JSON 前后夹带说明时，插件收到 `json_invalid: true` 和完整原文，没有结构化值。** 模型同时提交了合规工具参数时，答案取自该次调用的参数。
+
+**验收结果 2026-12-11　PASS**
+
+- 原生请求及必调工具的请求体分别由 `a protocol with native structured output is asked natively, with no tool` 和 `without native output the model gets exactly one required submit tool, and its checked arguments are the answer, prose aside` 核对。两条协议的带说明文本分别由 `a natively asked answer with prose around it is not salvaged either: the original text is kept, marked invalid` 和 `a provider that ignores the required tool answers in text, which gets only the local check: prose around JSON is never salvaged` 核对。整个文件 7 个用例通过。[prologue-structured-answer.test.ts](../../tests/prologue-structured-answer.test.ts)
+- 插件接口对带说明的原文逐字断言 `{ text, json_invalid: true }`。用例为 `output schema: the model is asked for the plugin's structure the Host's one way (a model the Host was given for a test gets the local check), the plugin gets the decoded value when the answer fits, and an answer that does not fit or is not that JSON alone is still the plugin's, as text marked json_invalid (decision 70)`。[plugin-model-service.test.ts](../../tests/plugin-model-service.test.ts)
+- B2 的 Form 将整段原文保存成可编辑草稿。用例为 `hardcoding-remediation B2 a scene change: the model wraps its answer in prose, the Host hands it back json_invalid, and the whole text is kept`。[form-draft-questions.test.ts](../../tests/form-draft-questions.test.ts)
+
+```sh
+node scripts/run-tests.mjs tests/prologue-structured-answer.test.ts
+node scripts/run-tests.mjs --verbose --fail-on-all-skipped \
+  --test-name-pattern='native structured output|one required submit tool|ignores the required tool|a natively asked answer|output schema:|hardcoding-remediation B2' \
+  tests/prologue-structured-answer.test.ts tests/plugin-model-service.test.ts tests/form-draft-questions.test.ts
+```
+
+**工程验证（2026-12-11）**　`pnpm build` 通过。以下三项均以 0 退出，包边界检查报告 0 个错误，健康门禁通过，lint 检查了 4,481 个文件。
+
+```sh
+pnpm boundary:check && pnpm health:check && pnpm lint:ci
+```
+
+**另行验收**　第 127 批联动项（提示词、工具标签全英文）与附录 B 对 main 的复查（高影响项为零、保留的写死值都有 R8 注释）本次未执行。
 
 ## 附录 A：盘点清单
 

@@ -29,6 +29,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { codeBundle } from "./fixtures/code-package.js";
 import { snapshotReaderManifest } from "./fixtures/snapshot-reader-plugin.js";
 import { snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
+import { serveTestHost } from "./fixtures/test-home.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 
 const spaceId='personal:alice',at='2026-10-19T00:00:00.000Z';
@@ -244,6 +245,15 @@ test("a synced project's required external port provider is installed independen
   const installed = await statuses();
   assert.deepEqual(installed.get(producer.plugin_uuid), [true, true], "the chosen membership takes effect once this device installs the provider");
   assert.deepEqual(installed.get(reader.plugin_uuid), [false, false]);
+  const server = await serveTestHost(null, { home: destination });
+  try {
+    const response = await fetch(server.origin + "/projects/" + project + "/settings/general?embed=1");
+    assert.equal(response.status, 200);
+    const section = (await response.text()).match(/<section\b[^>]*\bdata-project-missing-plugins\b[^>]*>([\s\S]*?)<\/section>/u);
+    assert.ok(section, "the settings page lists the missing plugins on this device");
+    assert.ok(section[1]!.includes(reader.plugin_uuid), "the reader is still missing");
+    assert.ok(!section[1]!.includes(producer.plugin_uuid), "the installed provider is no longer missing");
+  } finally { await server.close(); }
 });
 
 for(const mode of ['DELETE','WAL'])test(`PCSYNC-20 frozen v22 ${mode} catalog is rejected byte-for-byte before writable PRAGMAs or new sidecars`,async t=>{

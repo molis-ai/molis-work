@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { markTeamRevoked, MolisWorkProjectCatalog, resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, homeSqlitePath, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { testShelfRoot } from "./shelf-direct-actions.js";
@@ -41,12 +41,14 @@ test("T7: unsent project Home assistant text reaches personal Shelf after revoca
   const shared = "Words filled from a team page:";
   const draft = "  My unsent project Home text\nwith two lines";
   try {
-    await assert.rejects(host.web.post("/api/assistant/composer-draft", { key, value: "outside a project" }), { status: 404 });
+    await assert.rejects(host.web.post("/api/assistant/composer-draft", { key, value: "outside a project" }), { status: 400 });
+    assert.equal(existsSync(homeSqlitePath(teamHome, "team-page-drafts")), false);
     const personalHost = await serveTestHost(null, { home: personalHome });
     try {
       const project = await personalHost.createProject("Personal project");
       await assert.rejects(personalHost.web.post("/projects/" + encodeURIComponent(project.project_id) + "/api/assistant/composer-draft",
         { key, value: "outside a team Home" }), { code: "actions.forbidden" });
+      assert.equal(existsSync(homeSqlitePath(personalHome, "team-page-drafts")), false);
     } finally {
       await personalHost.close();
     }

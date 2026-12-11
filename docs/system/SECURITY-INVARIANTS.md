@@ -12,6 +12,10 @@
 
 本人在可信工作台粘贴的确切网址，只授权本次请求中当前安装的直接本人动作。宿主在动作队列中保留此次登记，请求结束即清除。插件自调（含 `parent_action`）、AI 调用、伪造的正文或插件请求头都不能取得这项授权。每一跳检查全部解析结果并固定连接目标。内网域名可以解析到 RFC 1918 或普通 IPv6 ULA。要读取回环，网址主机必须是 `localhost`、`127.0.0.1` 或 `[::1]`，且全部结果均为回环。其他主机出现任一回环结果、公网网页跳往回环或内网、链路本地、已知云元数据地址（含 Google Cloud 的 `fd20:ce::254`）或工作负载凭据地址、宿主自身回环端口均拒绝。只有同一内网来源的跳转可以沿用本次授权。模型、MCP、OAuth 及 S-44 的单独本机页服务各守自己的边界。拒绝本身与上游状态见 `tests/security-invariants-plugin-local-page.test.ts`、`tests/jelly-source-providers.test.ts`。
 
+### C-08　批准文件修改前可查阅完整改动
+
+审批卡提供原提案的完整差异。较长的差异可在同一张卡片上逐页查看。无法生成完整改动时，卡片说明原因，宿主拒绝批准。[S-review-decision-provenance](security-invariants/S-review-decision-provenance.md)
+
 ## 1. 独立记录
 
 子任务重启接续的授权边界见 [S-subtask-resume-original-directory](security-invariants/S-subtask-resume-original-directory.md)；受保护安全门控提示词防覆盖及未登记提示词拒绝边界见 [S-protected-prompt-override](security-invariants/S-protected-prompt-override.md)。统一工作分区的保留分区与分区隔离见 [S-personal-partition-reserved](security-invariants/S-personal-partition-reserved.md)、[S-partition-isolation](security-invariants/S-partition-isolation.md)（含同一分区各实例之间的事件与端口只在本分区内互通，`PluginEventBus.offer` 拒收别分区和不在本日志的记录），跨分区读与提醒不叫醒不相干的分区见 [S-partition-wake-scope](security-invariants/S-partition-wake-scope.md)，随本人设置不出本机见 [S-person-settings-private](security-invariants/S-person-settings-private.md)。非本人调用方（外部工具、内置 Agent、工作流）在「执行前先问」接上前到不了删除类与对外发送动作，见 [S-irreversible-callers](security-invariants/S-irreversible-callers.md)。平台身份（项目级平台动作的名称）从宿主启动起就是平台的，插件不能在平台懒登记前抢注，见 [S-platform-identities](security-invariants/S-platform-identities.md)。

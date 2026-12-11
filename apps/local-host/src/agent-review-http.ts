@@ -8,7 +8,7 @@ import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/se
 import { isDecidable, isReviewDocumentReadable, renderAgentReviewDocument, renderAgentReviewSurface, renderAgentReviewRecovery, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { isReviewDocumentReadable, reviewSourceSummary };
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 
 import { ActionError, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
@@ -160,13 +160,15 @@ export const agentReviewProvider = () => webEntryProvider("system.agent-reviews"
 
 /** Give an authorized event card the same original document and available answers as the review surface. */
 export function projectReviewForTask(row: AgentReviewRow): BackgroundTaskHeldReview | null {
-  if (!isDecidable(row)) return null;
   const { request, decisions } = row;
+  const change = request.document.kind === "text-edit" ? reviewTextChange(request.document) : undefined;
+  const readable = isReviewDocumentReadable(request.document, change);
+  if (!isDecidable(row, readable)) return null;
   const summary = reviewSourceSummary(row).title.trim();
   return { id: request.review_id, reference: request.reference, ask: summary || uiText.text("workbench.agent-review.tool"),
-    ...(!decisions.approve.available ? { why: say.text(decisions.approve.reason) } : {}),
-    changes: [], review_html: renderAgentReviewDocument(request.document, { escape: escapeHtml, icon }),
-    answers: (["approve", "reject"] as const).filter(role => decisions[role].available).map(role => ({ role })) };
+    ...(readable && !decisions.approve.available ? { why: say.text(decisions.approve.reason) } : {}),
+    changes: [], review_html: renderAgentReviewDocument(request.document, { escape: escapeHtml, icon }, change),
+    answers: (["approve", "reject"] as const).filter(role => decisions[role].available && (role === "reject" || readable)).map(role => ({ role })) };
 }
 
 const asPerson = (request: IncomingMessage, ports: AgentReviewHttpPorts, signal: AbortSignal) => ({ host: ports.host, request, entry: { ports, page: pluginPageRequest(request) }, signal });

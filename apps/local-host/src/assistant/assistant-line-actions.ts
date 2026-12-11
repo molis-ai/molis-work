@@ -1,5 +1,5 @@
 import { withinWorkEventWindow, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionHandler, defineBackgroundTasksAction, inputSchemaFor, defineTaskServesAction, defineWorkEventsAction, assertWorkEventWindow, requireSynchronous,
   type ActionDefinition, type ActionHandlerBinding, type ActionSubject, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskDecision, type OpenTarget,
   type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type WorkEvent, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -145,8 +145,8 @@ function decisionsOf(work: StoredWork, reviews: readonly AssistantPendingReview[
          ...(reject ? [{ role: "revise" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.revise-step", said) },
            { role: "reject" as const, action, input: input("reject"), summary: uiText.text("workbench.assistant-line.reject-step", said) }] : [])];
     if (!answers.length) return [];
-    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: review.summary || uiText.text("workbench.assistant-line.step-to-approve"), why: uiText.text("workbench.assistant-line.why-ask"),
-      changes: review.fields.map(field => ({ label: field.label || uiText.text("workbench.assistant-line.content"), value: field.value })),
+    return [{ id: review.review_id, ...(review.reference ? { reference: review.reference } : {}), ask: review.summary || uiText.text("workbench.assistant-line.step-to-approve"), why: review.decisions.approve.available ? uiText.text("workbench.assistant-line.why-ask") : say.text(review.decisions.approve.reason),
+      changes: review.fields.map(field => ({ label: field.label || uiText.text("workbench.assistant-line.content"), value: field.value, ...(field.format ? { format: field.format } : {}) })),
       answers }];
   });
   const acceptAll = acceptance?.choices.find(choice => choice.id === "accept_all" && choice.availability.available);

@@ -904,13 +904,10 @@
     "workbench.agent-review.delete-file": "Delete this file",
     "workbench.agent-review.diff": "Diff",
     "workbench.agent-review.diff-coarse": "The changes are large, so the diff shows whole blocks removed and added.",
-    "workbench.agent-review.diff-long": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "Showing the first {count} line of this long diff. See full contents below.",
-        "other": "Showing the first {count} lines of this long diff. See full contents below."
-      }
-    },
+    "workbench.agent-review.full-change": "View the full change",
+    "workbench.agent-review.diff-page": "Diff lines {first}–{last} of {total}",
+    "workbench.agent-review.change-unavailable": "The full change could not be produced. This edit cannot be approved.",
+    "workbench.agent-review.no-newline": "No newline",
     "workbench.agent-review.dispatch": "Dispatch sub-task",
     "workbench.agent-review.empty": "No operations awaiting a decision",
     "workbench.agent-review.empty-file": "(Empty file)",
@@ -1885,8 +1882,6 @@
     "workbench.assistant-review.confirm-before-running": "Confirm before running",
     "workbench.assistant-review.create-file": "Create a file",
     "workbench.assistant-review.decision-hint": "Allow runs this once. If you decline, the action stays unrun and the assistant is told.",
-    "workbench.assistant-review.diff-from-line": "@@ Starting at line {line}",
-    "workbench.assistant-review.diff-truncated": "… Some changes are omitted.",
     "workbench.assistant-review.edit-file": "Edit a file",
     "workbench.assistant-review.exact-arguments-capability": "Exact arguments and capability",
     "workbench.assistant-review.field.action": "Action",
@@ -1903,7 +1898,6 @@
     "workbench.assistant-review.field.date": "Date",
     "workbench.assistant-review.field.description": "Description",
     "workbench.assistant-review.field.detail": "Details",
-    "workbench.assistant-review.field.diff": "Changes",
     "workbench.assistant-review.field.directory": "Directory",
     "workbench.assistant-review.field.due_date": "Due date",
     "workbench.assistant-review.field.effect": "Effect",

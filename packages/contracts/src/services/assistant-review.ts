@@ -20,6 +20,6 @@ export interface AssistantPendingReview {
   kind: string;
   run_id: string | null;
   summary: string;
-  fields: Array<{ label: string; value: string }>;
+  fields: Array<{ label: string; value: string; format?: "diff" }>;
   requested_at: string;
 }

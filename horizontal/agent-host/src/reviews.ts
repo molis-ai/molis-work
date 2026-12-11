@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { compareCodeUnits, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability, permissionScopeKey, subjectKeyOf,
@@ -855,6 +855,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return structuredClone(row.receipt);
   }
 
+  // Queue requests are immutable snapshots. Keep only the result of producing the diff, scoped to this exact request.
+  readonly #readableChanges = new WeakMap<AgentReviewRequest, boolean>();
+  #canProduceTextChange(request: AgentReviewRequest): boolean {
+    const known = this.#readableChanges.get(request);
+    if (known !== undefined) return known;
+    const readable = request.document.kind === "text-edit" && reviewTextChange(request.document) !== null;
+    this.#readableChanges.set(request, readable);
+    return readable;
+  }
+
   async decisions(reviewId: string): Promise<AgentReviewDecisions> {
     return (await this.#decisionProjection(reviewId))();
   }
@@ -893,6 +903,12 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       if (row.receipt.status !== "pending") return ended();
       if (!current) return unavailable("agent.pending_not_open", "workbench.agent-review.no-waiter");
       const allowed = { available: true as const };
+      if (row.request.kind === "text-edit" || row.request.document.kind === "text-edit") {
+        if (row.request.kind !== row.request.document.kind || !this.#canProduceTextChange(row.request)) {
+          return { reject: allowed, approve: { available: false, code: "agent.review_not_permitted",
+            reason: { owner: "workbench", key: "workbench.agent-review.change-unavailable" } } };
+        }
+      }
       try { requireSynchronous(handler.assertApprovalCurrent?.()); }
       catch { return { reject: allowed, approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } } }; }
       return { reject: allowed, approve: pluginOperation(row.request) && !this.#authorities.get(reviewId)?.holds()

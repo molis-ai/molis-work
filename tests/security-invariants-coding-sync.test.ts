@@ -34,9 +34,9 @@ async function fixture(t:TestContext){
  const definition=codingContentReplicationDefinition(readSavedAgentHistory);
  const contexts=owners.map(()=>({spaceId:space.spaceId,projectId:project.project_id,title:'Coding facts',authorize,conflictState:createSyncConflictState}));
  const create=async (index:number,id='session')=>(await stores[index]!.create(noEffect,{project_id:project.project_id,session_id:id,title:'Saved session',runtime_id:'source-runtime',at:'2026-10-19T00:00:00Z',goal_id:'unresolved-goal'}));
- const plan=async (index:number,id='session',expected=stores[index]!.planRevision(project.project_id,id))=>(await stores[index]!.savePlan(noEffect,project.project_id,id,expected,{revision:expected+1,
+ const plan=async (index:number,id='session',expected=stores[index]!.planRevision(project.project_id,id),task='Original complete request')=>(await stores[index]!.savePlan(noEffect,project.project_id,id,expected,{revision:expected+1,
   content:{title:'Saved plan',steps:[{title:'Inspect source',acceptance:'Report evidence'}],blockers:'',change_reason:''},
-  source:{session_id:id,run_id:'planning-run',task:'Original complete request',workspace_path:'/source-only-native-directory'},confirmed:null}));
+  source:{session_id:id,run_id:'planning-run',task,workspace_path:'/source-only-native-directory'},confirmed:null}));
  const send=(revision=1)=>{const mutation=replicas[0]!.next();assert.ok(mutation);const event={...mutation,revision};replicas[1]!.receive(event);replicas[0]!.acknowledge(mutation.key,mutation.operationId,revision);return event;};
  return {root,homes,space,project,owners,stores,replicas,definition,contexts,create,plan,send,revoke(){active=false;},allow(){active=true;}};
 }
@@ -68,6 +68,22 @@ test('S-116 PCSYNC-12/22 saved input clocks advance monotonically after adoption
  assert.equal(next.revision,4);assert.deepEqual(next.previous,{draft:'Other device input',question_drafts:{q:'All answer text'},revision:3});
  assert.equal((await f.stores[1]!.inputs.clearIfUnchanged(noEffect,'session',3)),false);assert.equal(f.stores[1]!.inputs.read('session').draft,'Typing after accepted run');
  assert.equal((await f.stores[1]!.inputs.clearIfUnchanged(noEffect,'session',4)),true);assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'',question_drafts:{q:'All answer text'},revision:5});
+});
+
+test('a long saved session title, plan request, composer and answer keep their full text through sync', async t => {
+ const f = await fixture(t), project = f.project.project_id;
+ const title = 'renamed  session '.repeat(100) + 'end';
+ const task = 'context\n\n'.repeat(12_000) + 'actual request';
+ const draft = 'more  draft\n'.repeat(9_000) + 'complete';
+ const answer = 'more\r\nanswer '.repeat(9_000) + 'complete';
+ await f.create(0);
+ await f.stores[0]!.rename(noEffect, project, 'session', title, '2026-10-19T00:01:00Z');
+ await f.plan(0, 'session', 0, task);
+ await f.stores[0]!.inputs.write(noEffect, 'session', 0, { draft, question_drafts: { question: answer } });
+ f.send();
+ assert.equal(f.stores[1]!.get(project, 'session').title, title);
+ assert.equal(f.stores[1]!.plan(project, 'session')?.source.task, task);
+ assert.deepEqual(f.stores[1]!.inputs.read('session'), { draft, question_drafts: { question: answer }, revision: 1 });
 });
 
 test('S-116 PCSYNC-23 active or uncertain local execution blocks remote overwrite and explicit adoption, then preserves its local binding',async t=>{

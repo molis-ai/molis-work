@@ -4,7 +4,7 @@ import { listBuiltInProtocols, type ExactRef, type ModelEvent, type StructuredRe
 export { decodeJsonOutput as decodePrologueJsonOutput, checkLocalStructure as checkPrologueLocalStructure } from "@prologue/sdk";
 
 export type PrologueUsageReceipt = UsageReceipt;
-export type PrologueStructuredRequest = StructuredRequest;
+export type PrologueStructuredRequest = StructuredRequest | (Omit<StructuredRequest, "mode" | "schema"> & { readonly mode: "tool"; readonly schema: NonNullable<StructuredRequest["schema"]> });
 export type PrologueRunRef = ExactRef<"run">;
 export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
   | Extract<ModelEvent, { type: "text-delta" | "model-reported" | "usage-recorded" }>;

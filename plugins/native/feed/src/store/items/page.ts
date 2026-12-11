@@ -13,10 +13,7 @@ export function feedPageSelection(page: FeedItemPage): { where: string; values: 
   else if (page.status && page.status !== "all") add("disposition = ?", page.status);
   if (page.unread) clauses.push("read_at IS NULL");
   if (page.since) add("source_updated_at >= ?", page.since);
-  if (page.provider) {
-    const text = "lower(source_kind || ' ' || kind || ' ' || source_label)";
-    add(`CASE WHEN instr(${text}, 'github') > 0 THEN 'github' WHEN instr(${text}, 'gmail') > 0 OR instr(${text}, 'mail') > 0 THEN 'gmail' WHEN instr(${text}, 'rss') > 0 OR instr(${text}, 'atom') > 0 OR instr(${text}, 'feed') > 0 THEN 'rss' ELSE 'other' END = ?`, page.provider);
-  }
+  if (page.provider) add("provider = ?", page.provider);
   if (page.source_label) add("COALESCE(NULLIF(source_label, ''), source_kind) = ?", page.source_label);
   if (page.search) add("instr(lower(title || ' ' || summary || ' ' || source_label), lower(?)) > 0", page.search);
   const sort = page.sort ?? "newest", column = feedSortColumn[sort];

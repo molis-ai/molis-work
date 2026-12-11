@@ -1,4 +1,5 @@
 import type { AgentRunRef, AgentSessionRef } from "../services/agent-host.js";
+import type { PluginModelSchemaOutput } from "./plugin-model.js";
 
 /** One awaited run of a role declared by this plugin. Identity and workspace paths come from the Host. */
 export interface PluginAgentRunInput {
@@ -6,6 +7,8 @@ export interface PluginAgentRunInput {
   title: string;
   task: string;
   workspace_id?: string;
+  /** Adds a result tool to this run. Its arguments supply value, independently of any reply text. */
+  output?: Pick<PluginModelSchemaOutput, "schema">;
   /**
    * How long the plugin waits for the answer, used as given (D-30); absent, the run has no clock of its own. It ends only the wait: a run
    * that has answered is the plugin's. Cancelling the enclosing action, stopping the plugin or revoking `agent:run` cancels the run and
@@ -18,6 +21,7 @@ export interface PluginAgentRunResult {
   session: AgentSessionRef;
   run: AgentRunRef;
   text: string;
+  value?: unknown;
 }
 
 /** Requires agent:run, a declared role and an active concurrent command or retained background job. */

@@ -414,13 +414,13 @@ function insertFeedItem(project: { database_path: string; project_id: string }, 
     feedDb.prepare(`
       INSERT INTO feed_items (
         item_id, source_id, kind, title, summary, body,
-        source_kind, source_label, external_id, url, origin_status, priority,
+        source_kind, source_label, provider, external_id, url, origin_status, priority,
         tags_json, author, disposition, revision, source_created_at,
         source_updated_at, imported_at, updated_at
       ) VALUES (
         ?2, 'source-inbox-plugin', 'article',
         '确认对象边界', '摘要不应被 Inbox 复制', '正文里包含需要核对的事实',
-        'rss', '测试 RSS', ?3, 'https://example.com/item',
+        'rss', '测试 RSS', 'rss', ?3, 'https://example.com/item',
         'inbox', 'normal', '[]', '测试作者', 'inbox', 1, ?4, ?4, ?4, ?4
       )
     `).run(project.project_id, itemId, `external-${itemId}`, now);

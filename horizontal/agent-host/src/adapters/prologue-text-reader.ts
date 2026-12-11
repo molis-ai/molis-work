@@ -4,7 +4,7 @@ import type { DynamicTool } from "@prologue/sdk";
 export const ROUND_TEXT_READER = "read-round-text";
 
 /** The owner supplies only material frozen for this invocation and checks live authority at each read. */
-export function roundTextReader(read: (id: string, offset: number, length: number) => Promise<{ text: string; next: number | null }>, sessionId?: string): DynamicTool {
+export function roundTextReader(read: (id: string, offset: number, length: number, runId?: string) => Promise<{ text: string; next: number | null }>, sessionId?: string): DynamicTool {
   return {
     registration: { name: ROUND_TEXT_READER, description: "Read a range of this round's original text by id, with UTF-16 offsets and lengths. Start at offset 0 and continue with next until it is null.",
       parameters: { type: "object", additionalProperties: false, required: ["id", "offset"], properties: {
@@ -15,7 +15,7 @@ export function roundTextReader(read: (id: string, offset: number, length: numbe
       signal?.throwIfAborted();
       const { id, offset, length = TEXT_READ_UNITS } = args;
       if (typeof id !== "string" || typeof offset !== "number" || typeof length !== "number") throw new Error("Invalid text range");
-      const result = await read(id, offset, length);
+      const result = await read(id, offset, length, origin?.run);
       signal?.throwIfAborted();
       return JSON.stringify(result);
     },

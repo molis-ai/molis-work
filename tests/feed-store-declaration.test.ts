@@ -100,7 +100,15 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete c
       "and the declaration holds the out rules, the missed pulls, attention, overview and nothing else");
     const shapeBefore = describeSqliteSchema(before as never), shapeDeclared = describeSqliteSchema(declared as never);
     for (const table of [...MOVED_TABLES, "feed_out_rules", "feed_missed_pulls"]) {
-      assert.deepEqual(shapeDeclared.tables[table], shapeBefore.tables[table], `complete independent Feed schema for ${table}`);
+      const current = shapeDeclared.tables[table]!;
+      if (table === "feed_items") {
+        const provider = current.columns.find(column => column.name === "provider");
+        const historical = shapeBefore.tables[table]!;
+        assert.ok(provider, "Feed stores the provider alongside the source label");
+        assert.equal(current.checks.length, historical.checks.length + 1);
+        assert.deepEqual({ ...current, columns: current.columns.filter(column => column !== provider),
+          checks: current.checks.filter(check => historical.checks.includes(check)) }, historical);
+      } else assert.deepEqual(current, shapeBefore.tables[table], `complete independent Feed schema for ${table}`);
     }
     assert.equal(FEED_DATABASE.version, 1);
   } finally { before.close(); declared.close(); baseline.close(); }

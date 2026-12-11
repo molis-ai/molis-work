@@ -198,7 +198,7 @@ export interface TodoActionPorts extends TodoStores {
   /** The current instant, for reminders; tests pin it. */
   now?(): Date;
   /** The Host's text model for organizing and reading quick-entry dates; absent when none is configured. */
-  completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal }): Promise<string>;
+  completeText?(prompt: InstructedPrompt, options: Pick<import("@molis-ai/molis-work-contracts/platform/plugin").PluginModelRequest, "signal" | "text_materials">): Promise<string>;
   modelAvailability?(): ActionAvailability;
 }
 

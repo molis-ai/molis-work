@@ -84,6 +84,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
   ] : role.prompts.map(promptInstruction);
   return {
     beforeStart: execution?.beforeStart,
+    output: execution?.output,
     assertBeforeStart: execution?.assertBeforeStart,
     beforeDispatch: execution?.beforeDispatch,
     subagentGateway: execution?.subagentGateway,

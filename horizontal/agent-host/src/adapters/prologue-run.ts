@@ -8,10 +8,10 @@ import { markDispatchRefusal } from "../inference.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { childSetup } from "./prologue-child-setup.js";
 import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session-opening.js";
-import { recordOriginalInput } from "./prologue-original-inputs.js";
+import { originalRunEvents, recordOriginalInput } from "./prologue-original-inputs.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isTerminalEventType, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
+import { isTerminalEventType, projectInputReceipts, type TerminalRunState, type ExactRef, type PackTool, type Runtime } from "@prologue/sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -22,6 +22,8 @@ import { projectPeerNotice } from "./prologue-peer-notices.js";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { packToDynamicTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
+import { outputTool } from "./prologue-output-tool.js";
+import { MODEL_SUBMIT_ANSWER_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AFTER_WRITE_EXECUTOR, afterWriteExecutor } from "./prologue-after-write.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
@@ -256,7 +258,8 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   }
   mcpTools.sort(compareCodeUnits);
   const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
-    ...((input.text_materials ?? []).some(item => item.read_by_range) ? [ROUND_TEXT_READER] : []),
+    ...(input.output ? [MODEL_SUBMIT_ANSWER_TOOL] : []),
+    ...(!none || (input.text_materials ?? []).some(item => item.read_by_range) ? [ROUND_TEXT_READER] : []),
     ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
   const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
   // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
@@ -458,10 +461,15 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   const { session, root, business, credentialRef, childRoles, childRoots } = parts;
   const params = runModelParams(input.model, input.provenance.frozen.budget, input.provenance.frozen.reasoning_effort);
   const cache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
-  const readers = [parts.reader, parts.promptReader].filter(tool => tool !== undefined);
+  const submit = input.output;
+  const tools = [parts.reader, parts.promptReader, submit && outputTool(submit.schema, deps.runtime.tools.limits.maxTimeoutMs, value => {
+    input.revocationSignal?.throwIfAborted();
+    requireSynchronous(input.assertBeforeDispatch?.());
+    submit.submit(value);
+  })].filter(tool => tool !== undefined);
   return {
     session: deps.effects.session(session),
-    ...(readers.length ? { tools: readers } : {}),
+    ...(tools.length ? { tools } : {}),
     ...(parts.binding ? { collaboration: { board: parts.binding.board, ...(parts.binding.node ? { node: parts.binding.node } : {}) } } : {}),
     ...(root ? { rootRef: root.ref } : business ? { workspace: "app" as const } : { workspace: "none" as const }),
     // A digest round carries earlier rounds in its task; replaying them verbatim too is what stopped long sessions.
@@ -884,14 +892,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch,
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, item.title + "\n\n" + item.text]));
-    const reader = originals.size ? roundTextReader(async (id, offset, length) => {
-      const fence = await prepareDispatch();
-      runDone.signal.throwIfAborted();
-      fence();
-      const text = originals.get(id);
-      if (text === undefined) throw new Error("本轮没有这份原文");
-      return readTextRange(text, offset, length);
-    }, index.ref.id) : undefined;
     const surfaceControl = { ...dispatchGuard,
       assertCurrent: () => { if (!accepted) requireSynchronous(input.assertBeforeStart?.(), "最终授权检查必须同步完成"); assertDispatchCurrent(); },
       beforeEffect: async () => { if (accepted) return dispatchGuard.beforeEffect(); await input.beforeStart?.(); surfaceControl.assertCurrent(); },
@@ -905,6 +905,21 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : undefined);
     if (bindActions && session) state.actionToolSessions.add(input.session_id);
     if (session === undefined) throw agentErrors.session_unknown("找不到这条会话");
+    const reader = mode.none && !originals.size ? undefined : roundTextReader(async (id, offset, length, runId) => {
+      const fence = await prepareDispatch();
+      runDone.signal.throwIfAborted();
+      fence();
+      let text = originals.get(id);
+      if (text === undefined && !mode.none && runId) {
+        // Read the currently acting Run's ledger only. A queued or withdrawn supplement cannot be reached by guessing its key.
+        const events = await originalRunEvents(session, { kind: "run", id: runId, revision: 1 });
+        text = projectInputReceipts(events).find(item => item.key === id && item.applied && item.state !== "withdrawn")?.original?.text;
+      }
+      runDone.signal.throwIfAborted();
+      fence();
+      if (text === undefined) throw new Error("本轮没有这份原文");
+      return readTextRange(text, offset, length);
+    }, index.ref.id);
     // A read-only round's directory is read-only in the runtime itself: a write, an edit or a command there is refused by the
     // directory, whatever tools the round holds (a coordinator holds the writing tools only to hand them to children in their own trees).
     const root = mode.none || mode.business ? undefined : await runtime.workspace.authorize({ path: input.root_path!,

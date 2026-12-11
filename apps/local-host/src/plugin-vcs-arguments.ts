@@ -476,7 +476,7 @@ function gh(args: readonly string[], mode: VcsMode): VcsPlan {
  * The plan for one run, or a refusal. `mode` is what the client allows: a read client only reads; a review's execution may also write.
  * Nothing in the input is used after this returns except through the plan, and the plan holds copies.
  */
-export function planVcsRun(input: { readonly program: unknown; readonly args: unknown; readonly stdin?: unknown; readonly hasScratchIndex: boolean }, mode: VcsMode,
+export function planVcsRun(input: { readonly program: unknown; readonly args: unknown; readonly stdin?: unknown; readonly hasScratchIndex: boolean; readonly reviewedBlob?: boolean }, mode: VcsMode,
   programs: ReadonlySet<PluginVcsProgram>): VcsPlan {
   const { program } = input;
   if (program !== "git" && program !== "gh") throw vcsErrors.program_not_allowed("只能运行 git 或 gh");
@@ -486,7 +486,9 @@ export function planVcsRun(input: { readonly program: unknown; readonly args: un
   const plan = program === "git" ? git(args, mode, input.hasScratchIndex) : gh(args, mode);
   if (input.stdin !== undefined) {
     if (plan.stdin === "none") throw vcsErrors.stdin_invalid("这个子命令不读标准输入");
-    if (typeof input.stdin !== "string" || input.stdin.length > VCS_LIMITS.stdin) throw vcsErrors.stdin_invalid("标准输入要是不超过上限的文本");
+    if (typeof input.stdin !== "string") throw vcsErrors.stdin_invalid("标准输入须是文本");
+    const approvedHash = input.reviewedBlob && (plan.subcommand === "hash-object" || plan.subcommand === "hash-object -w");
+    if (input.stdin.length > VCS_LIMITS.stdin && !approvedHash) throw vcsErrors.stdin_invalid("这条命令的标准输入超出宿主缓冲容量");
   } else if (plan.stdin !== "none") throw vcsErrors.stdin_invalid("这个子命令要从标准输入读内容");
   if (plan.scratchIndex === "required" && !input.hasScratchIndex) throw vcsErrors.scratch_invalid("这个子命令只在带 scratch_index 时可用");
   if (plan.scratchIndex === "forbidden" && input.hasScratchIndex) throw vcsErrors.scratch_invalid("这个子命令不用 scratch_index");

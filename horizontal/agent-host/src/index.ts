@@ -163,6 +163,7 @@ function sessionDelegation(owner: AgentSessionOwner, session: AgentSessionRef, r
 }
 
 export interface AgentStartAuthority {
+  output?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["output"];
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
   /**
@@ -544,7 +545,7 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
+    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.output ? { output: authority.output } : {}), ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),

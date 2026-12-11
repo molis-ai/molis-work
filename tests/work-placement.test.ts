@@ -19,7 +19,7 @@ import { PlacementService, PLACEMENT_LEDGER_ACCESS, placementRelationsFor } from
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { pptManifest, buildPptx, slidesFromMarkdown } from "@molis-ai/molis-work-plugin-ppt";
 import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
-import { formManifest, formFillPageHtml, formResultsCsv, FORM_ANSWER_FORMAT, questionsFromText } from "@molis-ai/molis-work-plugin-form";
+import { formManifest, formFillPageHtml, formResultsCsv, FORM_ANSWER_FORMAT } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { createDatasetContentHandlers, datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, ownDatasetStores, parseCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
@@ -546,11 +546,8 @@ test("a form collects on this computer and through answer files, honestly", asyn
   t.after(() => rm(home, { recursive: true, force: true }));
   const forms = openFormStore(home, "personal"), formsQ4 = openFormStore(home, "q4");
   let form = forms.create({ title: "Beta </script> 满意度" });
-  form = forms.update(form.id, { questions: questionsFromText("1. 最常用的功能\n- 最希望改进的地方"), read_version: form.version });
+  form = forms.update(form.id, { questions: ["最常用的功能", "最希望改进的地方"].map(title => ({ title })), read_version: form.version });
   assert.deepEqual(form.questions.map(question => question.title), ["最常用的功能", "最希望改进的地方"]);
-  const handed = Array.from({ length: 500 }, (_, index) => `- 第 ${index + 1} 题${index === 499 ? "长".repeat(250) : ""}`).join("\n");
-  assert.deepEqual(questionsFromText(handed).map(question => question.title), Array.from({ length: 500 }, (_, index) => `第 ${index + 1} 题${index === 499 ? "长".repeat(250) : ""}`),
-    "B2: a handed-over list of 500 items, one of them past 200 characters, becomes 500 questions, every one whole");
   const [q1, q2] = form.questions;
   assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), /还没有开始收集/);
   form = forms.publish(form.id);

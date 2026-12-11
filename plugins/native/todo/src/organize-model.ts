@@ -36,7 +36,7 @@ export interface TodoOrganizeParse {
 /** One model call reads at most this many characters of material; longer sets are read in parts, and a longer material in pieces. */
 const TODO_ORGANIZE_PART_CHARS = 40_000;
 
-/** Todo chooses the material budget for its own organizing batches. */
+/** Above the inline budget, the call reads the same data through its material tool. */
 export const TODO_ORGANIZE_DATA_MAX_CHARS = 180_000;
 
 const KINDS: readonly TodoCandidateKind[] = ["request", "commitment", "waiting", "suggestion"];

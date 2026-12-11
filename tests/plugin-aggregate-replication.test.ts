@@ -271,7 +271,8 @@ test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code poin
   const f=fixture(t),wide=(n:number)=>'😀'.repeat(n);
   // F-plugins-rest-01: Form has no length bound (B2 F2): an 81-emoji title, 2001-emoji description, 201-emoji question title and 4001-emoji answer sync whole.
   const fa=f.open(openFormStore,0),fb=f.open(openFormStore,1),fra=fa.replica(f.context),frb=fb.replica(f.context);
-  const form=fa.create({title:wide(81)});
+  const sourceText='2024. 回顾\r\n\r\n- '+wide(3000);
+  const form=fa.create({title:wide(81),source_text:sourceText});
   fa.update(form.id,{description:wide(2001),questions:[{id:'q1',title:wide(201),type:'text',required:true}]});
   fa.publish(form.id);
   fa.submit(form.id,{q1:wide(4001)},{requestId:'emoji-answer'});
@@ -279,15 +280,16 @@ test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code poin
   assert.equal(frb.counts().conflicts,0);
   assert.equal(fb.get(form.id).title,wide(81));
   assert.equal(fb.get(form.id).description,wide(2001));
+  assert.equal(fb.get(form.id).source_text,sourceText);
   assert.equal(fb.get(form.id).questions[0]!.title,wide(201));
   assert.equal(fb.listSubmissions(form.id)[0]!.answers.q1,wide(4001));
 
   // F-plugins-rest-w2-01 / B2 L1: Lingguang accepts a 50-emoji title and a body past the old 200000 cap (decision 70).
   const la=f.open(openLingguangStore,0),lb=f.open(openLingguangStore,1),lra=la.replica(f.context),lrb=lb.replica(f.context);
-  const longBody='长'.repeat(250_000),spark=la.create({title:wide(50),body:longBody});
+  const longBody='长'.repeat(250_000),spark=la.create({title:wide(100),body:longBody});
   f.send(lra,lrb);
   assert.equal(lrb.counts().conflicts,0);
-  assert.equal(lb.get(spark.id).title,wide(50));
+  assert.equal(lb.get(spark.id).title,wide(100));
   assert.equal(lb.get(spark.id).body,longBody);
 
   // F-plugins-rest-w2-01: Dataset accepts emoji title, column name and snapshot note; no length bound (B2 D2).

@@ -2,6 +2,8 @@ import { constants as bufferLimits } from "node:buffer";
 import { checkLocalStructure, collectRun, decodeJsonOutput, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
 import { roundTextReader } from "./prologue-text-reader.js";
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
+import { outputTool } from "./prologue-output-tool.js";
+import { MODEL_SUBMIT_ANSWER_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
@@ -98,10 +100,12 @@ export function createPrologueInference(runtime: Runtime,
       const session = await runtime.sessions.create({ ephemeral: true });
       try {
         wait.signal.throwIfAborted();
-        const readers = [];
+        const tools = [];
+        let submitted: unknown;
+        const structured = input.structured;
         const readText = input.readText;
         if (readText) {
-          readers.push(roundTextReader(async (id, offset, length) => {
+          tools.push(roundTextReader(async (id, offset, length) => {
             await check();
             const page = await readText(id, offset, length);
             input.assertDispatchCurrent?.();
@@ -109,14 +113,21 @@ export function createPrologueInference(runtime: Runtime,
             return page;
           }));
         }
-        if (input.text_materials?.length) readers.push(inferenceMaterialReader(input.text_materials, check, wait.timeoutMs));
-        const toolNames = readers.map(tool => tool.registration.name);
+        if (input.text_materials?.length) tools.push(inferenceMaterialReader(input.text_materials, check, wait.timeoutMs));
+        if (structured?.mode === "tool") tools.push(outputTool(structured.schema, wait.timeoutMs, async value => {
+          await check();
+          if (submitted !== undefined) throw new Error("The answer was already submitted");
+          submitted = value;
+          wait.answered();
+        }));
+        const toolNames = tools.map(tool => tool.registration.name);
+        const prompt = structured?.mode === "tool" ? `${input.prompt}\n\nCall ${MODEL_SUBMIT_ANSWER_TOOL} with your final answer.` : input.prompt;
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
-          params: { maxOutputTokens: input.max_output_tokens, ...(input.structured && !(readers.length && input.structured.mode === "local") ? { structured: input.structured } : {}) },
+          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user" as const, text: prompt }], timeoutMs: wait.timeoutMs,
+          params: { maxOutputTokens: input.max_output_tokens, ...(structured && structured.mode !== "tool" && !(tools.length && structured.mode === "local") ? { structured } : {}) },
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
-        const run = readers.length ? (await runtime.startAgentRun({
-          session, start, tools: readers, grants: { toolNames, paths: [] },
+        const run = tools.length ? (await runtime.startAgentRun({
+          session, start, tools, grants: { toolNames, paths: [] },
           agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], memory: { skip: true, recall: false, write: false } },
         })).run : await session.startRun(start);
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
@@ -130,7 +141,7 @@ export function createPrologueInference(runtime: Runtime,
             if (event.type === "text-delta") {
               streamedText += event.text;
               wait.answered();
-            } else if (readers.length && event.type === "tool-result") {
+            } else if (tools.length && event.type === "tool-result") {
               // Text before a tool request is commentary. The card comes from the answer after the last read.
               textBeforeLastRead += streamedText.length;
               streamedText = "";
@@ -155,7 +166,7 @@ export function createPrologueInference(runtime: Runtime,
         if (result.truncated) await run.cancel();
         const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage };
         input.onReceipt?.(execution);
-        const value = readers.length ? result.text.slice(textBeforeLastRead) : result.text;
+        const value = tools.length ? result.text.slice(textBeforeLastRead) : result.text;
         const kept = (reason: NonNullable<PrologueTextResult["kept"]>): PrologueTextResult => ({ ...execution, state: "completed", value, kept: reason });
         if (result.truncated) {
           if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
@@ -174,9 +185,12 @@ export function createPrologueInference(runtime: Runtime,
             error instanceof PrologueInferenceError ? error.status : undefined, execution);
         }
         wait.current().throwIfAborted();
+        if (structured?.mode === "tool") {
+          return submitted === undefined ? kept("structure_invalid") : { ...execution, state: "completed", value, structured: submitted };
+        }
         if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
         if (!input.structured || input.structured.mode === "none") return { ...execution, state: "completed", value };
-        if (readers.length && input.structured.schema) {
+        if (tools.length && input.structured.schema) {
           try { return { ...execution, state: "completed", value, structured: checkLocalStructure(value, input.structured.schema).value }; }
           catch { return kept("structure_invalid"); }
         }

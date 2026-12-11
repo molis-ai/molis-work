@@ -22,7 +22,7 @@ import { activePermissionService } from "./permission-host.js";
 import { whileStoredServiceAllowed, type StoredServiceAllowsOf } from "./plugin-service-allow.js";
 import { liveObservation } from "./observation-live.js";
 import {
-  DERIVED_NAME, VCS_GIT_PREFIX, checkIndexInfo, planVcsRun, validRemoteName, validRepoPath, validScratchName, type VcsMode, type VcsPlan,
+  DERIVED_NAME, VCS_GIT_PREFIX, VCS_LIMITS, checkIndexInfo, planVcsRun, validRemoteName, validRepoPath, validScratchName, type VcsMode, type VcsPlan,
 } from "./plugin-vcs-arguments.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 import {
@@ -629,7 +629,11 @@ class VcsExecutor {
     try {
       this.alive(call);
       if (!plain(input) || !exactKeys(input, ["program", "args", "directory", "stdin", "presets", "scratch_index"])) throw vcsErrors.value_invalid("运行参数只认 program、args、directory、stdin、presets、scratch_index");
-      plan = planVcsRun({ program: input.program, args: input.args, stdin: input.stdin, hasScratchIndex: input.scratch_index !== undefined }, call.mode, this.programs);
+      const document = call.review?.document, stdin = input.stdin;
+      // Hashing a large conflict resolution is limited to the exact bytes of a file the person approved in this execution.
+      const reviewedBlob = typeof stdin === "string" && stdin.length > VCS_LIMITS.stdin
+        && document?.shape === "file-changes" && document.files.some(file => file.after_text === stdin);
+      plan = planVcsRun({ program: input.program, args: input.args, stdin, hasScratchIndex: input.scratch_index !== undefined, reviewedBlob }, call.mode, this.programs);
       if (!(await this.available(plan.program))) throw vcsErrors.unavailable("这台电脑上的程序不可用或版本太低");
       const writing = plan.mode === "write";
       const place = await this.place(call, input.directory, writing);
@@ -645,7 +649,7 @@ class VcsExecutor {
       // A write that may change configuration, work tree or HEAD; the three that only fill a scratch index and the object store change none.
       const effecting = writing && plan.scratchIndex !== "required";
       await this.substitute(call, plan, place, argv, presets.pinned, configuration);
-      if (plan.stdin === "index-info") checkIndexInfo(input.stdin as string, await this.objectFormat(call, place), call.review?.reviewed ?? new Set());
+      if (plan.stdin === "index-info") checkIndexInfo(stdin as string, await this.objectFormat(call, place), call.review?.reviewed ?? new Set());
       // The two S-53 checks (real top level, configured filters), once per call and place; a run that turns no filter off (gh, a write
       // without the preset) checks only the top level when nothing is vetted yet, as it always did.
       const vet = (fresh: boolean) => filtersOff ? this.vet(call, place, fresh)
@@ -673,7 +677,7 @@ class VcsExecutor {
       started = true;
       const program = plan.program;
       const start = () => this.process({ program, argv: program === GIT ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
-        ...(typeof input.stdin === "string" ? { stdin: input.stdin } : {}),
+        ...(typeof stdin === "string" ? { stdin } : {}),
         ...(call.signal ? { signal: call.signal } : {}), purpose: "run" });
       const result = effecting ? await this.effect(call, start) : await start();
       this.record(call, { program: plan.program, args: argv, mode: plan.mode, outcome: result.exit_code === 0 ? "succeeded" : "failed", exit_code: result.exit_code });
@@ -746,7 +750,7 @@ class VcsExecutor {
       scratch_id: id,
       async write(name: string, text: string) {
         executor.alive(call);
-        if (!validScratchName(name) || typeof text !== "string" || text.length > VCS_OUTPUT_LIMIT) throw vcsErrors.scratch_invalid("临时区的名字只能是一段，内容要是文本");
+        if (!validScratchName(name) || typeof text !== "string") throw vcsErrors.scratch_invalid("临时区的名字只能是一段，内容要是文本");
         const handle = await open(path.join(area().directory, name), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
         try { await handle.writeFile(text); } finally { await handle.close(); }
       },

@@ -77,6 +77,9 @@ test("Function 按规则填占位", () => {
   assert.equal(applyFunctionRule(fn("{正文}"), input).title, "原标题");
   const bare = applyFunctionRule(fn("来源：{来源}\n链接：{链接}\n\n{正文}"), { ...input, url: null });
   assert.equal(bare.body, "来源：Gmail\n\n正文内容", "a line whose placeholders are all empty is left out");
+  const body = "原文第一行\n\n\n  第二行\r\n  尾行 🟢";
+  const filled = applyFunctionRule(fn("前言\n\n\n{正文}\n\n\n后记"), { ...input, body });
+  assert.equal(filled.body, `前言\n\n${body}\n\n后记`);
 });
 
 test("工作流程是分区插件（第 107 批起），排在左边栏，客户端脚本能解析，英文词条齐", () => {

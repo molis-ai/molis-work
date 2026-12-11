@@ -11,6 +11,7 @@ import { hostTextGeneration } from "../apps/local-host/src/host-complete-text.js
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { PrologueCredentialBridge } from "@molis-ai/molis-work-service-agent-host";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
+import { MODEL_SUBMIT_ANSWER_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -73,6 +74,47 @@ test("on-demand text inference exposes only the supplied material reader and ret
     assert.deepEqual(result.structured, { ok: true });
     assert.ok(requests[0] && !requests[0].includes("tail"));
     assert.equal(pages.join(""), material.text);
+  } finally { await adapter.close(); }
+});
+
+test("tool-structured inference reads material and accepts only tool arguments as its answer", async t => {
+  const home = await mkdtemp(join(tmpdir(), "inference-structured-tool-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const source = "2024. 回顾\r\n\r\n保留  原文。";
+  const submitted = { questions: ["2024. 回顾"] };
+  const other = JSON.stringify({ questions: ["Unsubmitted prose"] });
+  let submit = true, readText: string | undefined;
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const tools = new Set(body.tools.map((tool: { name: string }) => tool.name));
+    assert.deepEqual(tools, new Set(["read_text_material", MODEL_SUBMIT_ANSWER_TOOL]));
+    if (!submit) return cogniaScriptedResponse(undefined, other);
+    const content = body.messages.at(-1)?.content;
+    const result = Array.isArray(content) && content.find(part => part.type === "tool_result");
+    if (!result) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: "handoff", page_size: 128 } });
+    if (readText === undefined) {
+      readText = JSON.parse(typeof result.content === "string" ? result.content : result.content[0].text).text;
+      return cogniaScriptedResponse({ name: MODEL_SUBMIT_ANSWER_TOOL, input: submitted });
+    }
+    return cogniaScriptedResponse(undefined, other);
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.structured-tool.test", appVersion: "1.0.0" }, modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const run = () => generate("Prepare questions from the handoff.", {
+      text_materials: [{ material_id: "handoff", title: "Handoff", text: source, delivery: "on-demand" }],
+      structured: { mode: "tool", schema: { type: "object", required: ["questions"], properties: { questions: { type: "array", items: { type: "string" } } } } },
+    });
+    const accepted = await run();
+    assert.equal(readText, source);
+    assert.deepEqual(accepted.structured, submitted);
+    submit = false;
+    const unsubmitted = await run();
+    assert.equal(unsubmitted.structured, undefined);
+    assert.equal(unsubmitted.kept, "structure_invalid");
   } finally { await adapter.close(); }
 });
 

@@ -12,7 +12,7 @@ const chrome = sharedGoalChrome();
 
 test("FSS-35 an open Form response and a question kept from elsewhere are shown again in the chosen language with the original answer", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser?.projectId) return;
-  const project = browser.projectId, title = "原始问卷", question = "原始问题 <raw>", answer = "原始回答 <raw>";
+  const project = browser.projectId, title = "原始问卷", question = "原始问题 <raw>", answer = "原始回答 <raw>\n\n保留  原本空格";
   const store = openFormStore(browser.homeDirectory, project);
   const { form, submission, kept } = (() => {
     try {
@@ -61,6 +61,7 @@ test("FSS-35 an open Form response and a question kept from elsewhere are shown 
   const [english, original] = await response();
   assert.match(english, new RegExp(`^Response 1 · .*:\\d\\d:${seconds}\\s(?:AM|PM)`, "u"));
   assert.deepEqual(original, [question, answer]);
+  assert.equal(await child.evaluate("getComputedStyle(document.querySelector('.form-result p span:last-child')).whiteSpace"), "pre-wrap");
   // Choosing a language loads the workbench again in it; the response reads in that language and the answer stays as written.
   for (const [tag, locale] of [["zh", "zh-CN"], ["en", "en"]] as const) {
     await browser.navigate(() => browser.evaluate(`(() => { const link = document.createElement('a'); link.dataset.uiLanguage = '${tag}';

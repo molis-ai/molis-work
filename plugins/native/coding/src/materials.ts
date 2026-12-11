@@ -96,7 +96,7 @@ function classifyMaterialReadError(error: unknown): { failure_kind: "not_found" 
  *   pieces `31..N` travel as one structured on-demand directory resource with pinned `read_revision`s so mid-round `knowledge.read`
  *   still enforces single-revision consistency (`C13`, `C14`).
  */
-export async function resolveMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control?: Control): Promise<AgentTextMaterial[]> {
+async function resolveMaterialEntries(context: PluginStartContext, materials: readonly CodingMaterial[], inlineCount: number, control?: Control) {
   const actions = context.services?.actions;
   if (materials.length && !actions) {
     throw Object.assign(codingMaterialErrors.material_unreadable("现在读不到项目资料，请稍后再试或移除材料"), {
@@ -123,7 +123,7 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
       // Only the first 30 travel with their text (`C14`). A material after them is checked without reading its body:
       // `materials.read` head returns the current revision, and `knowledge.read` asks only for the first 200 characters. A body is
       // read when the model actually continues reading it through the pointer in the directory.
-      if (index < CODING_INLINE_MATERIALS_MAX) {
+      if (index < inlineCount) {
         if (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot") {
           const read = await actions!.invoke(materialsActions.read, { ref: material.ref, mode: "text" }, control);
           assertMaterialUnchanged(read);
@@ -163,6 +163,21 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
       : `材料「${first.title}」等 ${failed.length} 份读不到（${first.reason}），请移除不可读项或重新选择`;
     throw Object.assign(codingMaterialErrors.material_unreadable(summary), { details: { failed_materials: failed } });
   }
+  return resolved;
+}
+
+/** A live supplement carries the checked references only. It does not expand the selection in the user's message. */
+export async function resolveSupplementMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control: Control): Promise<import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputMaterial[]> {
+  const checked = await resolveMaterialEntries(context, materials, 0, control);
+  return checked.map(({ material, overflow }) => ({
+    via: material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot" ? "materials.read" : "knowledge.read",
+    ref: overflow!.material_ref!,
+    read_revision: overflow!.read_revision!,
+  }));
+}
+
+export async function resolveMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control?: Control): Promise<AgentTextMaterial[]> {
+  const resolved = await resolveMaterialEntries(context, materials, CODING_INLINE_MATERIALS_MAX, control);
   if (materials.length <= CODING_INLINE_MATERIALS_MAX) {
     return resolved.map(entry => entry.inline!).filter(Boolean);
   }

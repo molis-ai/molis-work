@@ -27,6 +27,7 @@ function feedItem(overrides: Partial<FeedItemRecord> = {}): FeedItemRecord {
     body: MIXED_BODY,
     source_kind: "github",
     source_label: "GitHub",
+    provider: "github",
     external_id: "11",
     url: "https://github.com/molis-ai/molis-work/pull/11",
     origin_status: "source",

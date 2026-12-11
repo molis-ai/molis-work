@@ -75,11 +75,11 @@ export function createPluginModelPort(home: PluginPlatformHome, carried: () => r
         const injected = home.completeText();
         if (injected === null) throw textModelRequired();
         const { text, system } = resolved(home.directory, owner, primary, prompt.data, systemPrompt, locale);
-        // The plugin's schema goes the way every Host caller's does: Prologue's local check after the model answers.
-        const structured: PrologueStructuredRequest | undefined = dispatch.structured && { mode: "local", name: dispatch.structured.name ?? "plugin_output", schema: dispatch.structured.schema };
+        const structured: PrologueStructuredRequest | undefined = dispatch.structured && { mode: dispatch.structured.tool ? "tool" : "local", name: dispatch.structured.name ?? "plugin_output", schema: dispatch.structured.schema };
         // What the plugin gave is used as given; what it left out comes from the model: no clock of the call's own (its signal ends
         // the wait) and a reply sized from the selected model's window (D-30).
         const options: HostTextRequestOptions = { ...(images ? { images } : {}), signal: dispatch.signal, beforeDispatch: dispatch.beforeDispatch,
+          ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
           ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window", ...(system === undefined ? {} : { system }),
           onReceipt: observeHostTextUsage(home.directory, dispatch.origin, primary.prompt_id),
           ...(dispatch.onText ? { onProgress: event => { if (event.type === "text-delta") dispatch.onText!(event.text); } } : {}) };

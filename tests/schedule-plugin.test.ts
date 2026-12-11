@@ -332,7 +332,6 @@ test("PWA-149 every round runs the one read-only reader role: project files and 
   assert.deepEqual(schedulePrompts.map(prompt => prompt.prompt_id), ["schedule-base", "schedule-reader"]);
   const reader = schedulePrompts.find(prompt => prompt.prompt_id === "schedule-reader")!.body;
   assert.match(reader.split("\n")[0]!, /只读/u, "the round is told it only reads");
-  assert.ok(reader.split("\n").some(line => line.includes("IMPORTANT")), "and how to mark what the person must see");
   // Batch 02 (N27, N29): a prompt names no action id and no version; the Agent finds what it may read in the catalog.
   for (const prompt of schedulePrompts) {
     assert.doesNotMatch(prompt.body, /\b[a-z][a-z_-]*(?:\.[a-z][a-z_-]*)+\b/u, `${prompt.prompt_id} names no action id`);
@@ -349,13 +348,15 @@ test("PWA-149 a due round starts the reader role with the task's title, and a fa
     const agents = { run: async (input: unknown) => {
       if (fails) throw new Error("后台 Agent 暂时不可用");
       runs.push(input as Record<string, unknown>);
-      return { text: "IMPORTANT: no\n今天没有到期的待办。", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1" } } as never;
+      return { value: { text: "今天没有到期的待办。", important: true }, text: "其他正文", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1" } } as never;
     } };
     const brief = createScheduleConversationTask(db, { title: "晨报", instructions: "列出到期待办", hour: 8, minute: 0, notify_important: true });
     await handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents));
     assert.deepEqual(runs.map(({ role_id, title, grant_subject }) => ({ role_id, title, grant_subject })), [{ role_id: "reader", title: "晨报", grant_subject: undefined }]);
+    assert.ok(runs[0]?.output);
     const turnsOf = (kind: string) => getScheduleConversationTask(db, brief.task_id)!.turns.filter(turn => turn.kind === kind).map(turn => turn.text);
     assert.deepEqual(turnsOf("assistant"), ["今天没有到期的待办。"]);
+    assert.equal(getScheduleConversationTask(db, brief.task_id)!.unread, true);
     fails = true;
     await assert.rejects(handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents)), /后台 Agent 暂时不可用/u);
     assert.ok(turnsOf("system").some(text => /后台 Agent 暂时不可用/u.test(text)), turnsOf("system").join(" / "));

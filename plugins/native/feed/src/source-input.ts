@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { feedErrors } from "./contract/feed.js";
 export function normalizeIdempotencyKey(value: string): string {
   const key = value.trim();
@@ -8,12 +9,11 @@ export function normalizeIdempotencyKey(value: string): string {
   return key;
 }
 
-/** The query as the person typed it (edges trimmed); its length is counted as the platform searches it, spaces folded. */
+/** Preserve the query with its edges trimmed, including spaces inside it. */
 export function normalizeQuery(value: string): string {
   const query = value.trim();
-  const length = Array.from(query.replace(/\s+/gu, " ")).length;
-  if (length < 2 || length > 500) {
-    throw feedErrors.source_query_invalid("网页查询需要 2–500 个字符");
+  if (!exceedsCharacters(query, 1)) {
+    throw feedErrors.source_query_invalid("网页查询至少需要 2 个字符");
   }
   return query;
 }

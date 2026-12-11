@@ -74,6 +74,24 @@ test("selected child changes integrate exact text, modes and deletions while pre
   } finally { await f.close(); }
 });
 
+test("an integration reviews and writes a large conflict resolution together with other large files", async t => {
+  const f = await fixture(); t.after(f.close);
+  const included = "child 🟢\n".repeat(160_000);
+  const resolution = "merged\r\n  🟢\n".repeat(100_000) + "last line";
+  await writeFile(path.join(f.child, "modify.txt"), "child\n");
+  await writeFile(path.join(f.root, "modify.txt"), "parent\n");
+  await writeFile(path.join(f.child, "large.txt"), included);
+  const view = await f.read();
+  const files = view.files.map(file => ({ path: file.path, revision: file.revision!, ...(file.conflict ? { resolution } : {}) }));
+  const prepared = await prepareWriterIntegration(f.context, { ...f.selection, files });
+  assert.equal(prepared.document.files.find(file => file.path === "modify.txt")!.after_text, resolution);
+  assert.equal(prepared.document.files.find(file => file.path === "large.txt")!.after_text, included);
+  assert.equal(await readFile(path.join(f.root, "modify.txt"), "utf8"), "parent\n");
+  await prepared.execute(f.vcs.writer({ workspace_id: "parent", document: prepared.document }));
+  assert.equal(await readFile(path.join(f.root, "modify.txt"), "utf8"), resolution);
+  assert.equal(await readFile(path.join(f.root, "large.txt"), "utf8"), included);
+});
+
 for(const change of ["source","target","grant","branch"] as const) test(`a ${change} change after preparation invalidates the selected integration`, async()=>{
   const f=await fixture();try{
     await writeFile(path.join(f.child,"modify.txt"),"proposed\n");const prepared=await f.prepare(["modify.txt"]);

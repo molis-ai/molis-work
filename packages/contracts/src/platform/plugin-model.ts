@@ -1,4 +1,5 @@
 import type { BoundedInferenceReceipt } from "../services/agent-host.js";
+import type { AgentOnDemandTextMaterial } from "../services/agent-host-start.js";
 import type { ActionAvailability, ActionError } from "./actions.js";
 import type { InstructedPrompt, InstructionPrompt } from "./model-prompts.js";
 
@@ -25,11 +26,17 @@ export interface PluginModelImage {
 export interface PluginModelSchemaOutput {
   readonly schema: { readonly [keyword: string]: unknown };
   readonly name?: string;
+  /** Require the structured arguments of the submit_answer tool; ordinary reply text does not supply a value. */
+  readonly tool?: true;
 }
+
+export const MODEL_SUBMIT_ANSWER_TOOL = "submit_answer";
 
 export interface PluginModelRequest {
   /** Copied before the first wait. How many and how large is the plugin's call; the selected model and its provider answer for what they accept. */
   readonly images?: readonly PluginModelImage[];
+  /** Full text available to this call through read_text_material; identify the material in the prompt data. */
+  readonly text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Exact selection for this call; absent uses the Host default. An unavailable selection is refused, never replaced. */
   readonly selection?: PluginModelSelection;
   /** Joined with the running action's own signal: either one ends the call. */

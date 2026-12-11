@@ -32,7 +32,7 @@ export function createTodoPlugin(): PluginDefinition {
       onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, id => store.find(id))),
       actions: createTodoActionHandlers({ ...stores, ui: context.services?.ui,
         modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-        ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal })).text } : {}) }) };
+        ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, options)).text } : {}) }) };
   } };
 }
 

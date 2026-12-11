@@ -48,7 +48,6 @@ export {
 export { scheduleErrors } from "./error.js";
 export { scheduleCollection } from "./replication.js";
 export {
-  parseScheduledAgentReply,
   composeScheduledTaskPrompt,
 } from "./reply.js";
 export {

@@ -11,6 +11,7 @@ import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
 import { hostLog } from "./host-log.js";
 import { onPluginAuthorityChanged } from "./permission-host.js";
 import { AGENT_RUN_PERMISSION } from "./plugin-service-permissions.js";
+import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 
 const permission = AGENT_RUN_PERMISSION;
 
@@ -99,6 +100,18 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
   const owner = { project_id: caller.project_id!, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id, role_id: input.role_id, ...workspace };
   const effect = <T>(operation: () => Promise<T>) => adapter.withEffect ? adapter.withEffect({ beforeEffect: async () => { await authority.beforeStart?.(); }, assert_current: check }, operation) : operation();
   let handle: AgentRunHandle | undefined, completed = false;
+  let value: unknown;
+  if (input.output) {
+    const { schema } = input.output;
+    if (schema?.type !== "object") throw new ActionError("actions.input_invalid", "Agent 输出需要对象 schema");
+    const validate = compileActionSchema(schema);
+    authority = { ...authority, output: { schema, submit(result) {
+      check();
+      if (!validate(result)) throw new ActionError("actions.output_invalid", "Agent 提交的结果不符合 schema");
+      if (value !== undefined) throw new ActionError("actions.output_invalid", "Agent 已提交本轮结果");
+      value = result;
+    } } };
+  }
   try {
     const session = await effect(() => runtime.agentHost.createSession(PROLOGUE_RUNTIME_ID, { ...owner, title: input.title }, authority));
     check();
@@ -110,8 +123,8 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
     completed = isTerminalAgentPhase(view.phase);
     if (view.phase !== "completed") throw new ActionError("actions.execution_failed", view.stop_reason || `Agent 以 ${view.phase} 结束`);
     const text = [...view.turns].reverse().find(turn => turn.kind === "assistant")?.text;
-    if (!text?.trim()) throw new ActionError("actions.output_invalid", "Agent 没有写出正文");
-    return { session, run: handle.ref, text };
+    if (value === undefined && !text?.trim()) throw new ActionError("actions.output_invalid", "Agent 没有写出正文");
+    return { session, run: handle.ref, text: text ?? "", ...(value === undefined ? {} : { value }) };
   } finally {
     // Cleanup controls only the handle created above. Revocation cannot prevent stopping that run.
     if (handle && !completed) await adapter.control(handle.ref, { kind: "cancel" }).catch(error => { hostLog.warn("plugin", "agent_cancel_failed", error); });

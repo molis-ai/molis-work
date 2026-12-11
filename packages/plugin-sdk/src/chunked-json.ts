@@ -1,0 +1,20 @@
+import { cutHead } from "./whole-units.js";
+
+/** A JSON string chunk fits a 256 KiB control request even if every UTF-16 unit needs a six-byte escape. */
+const CHUNK_UNITS = 32_000;
+
+/** Transfer one logical request in bounded POSTs. The final response is the original route's response. */
+export async function postChunkedJson<T>(body: unknown, post: (body: unknown) => Promise<T>): Promise<T> {
+  const json = JSON.stringify(body);
+  if (json.length <= CHUNK_UNITS) return post(body);
+  const id = crypto.randomUUID();
+  for (let offset = 0; offset < json.length;) {
+    const text = cutHead(json.slice(offset, offset + CHUNK_UNITS + 1), CHUNK_UNITS);
+    const final = offset + text.length === json.length;
+    const sent = post({ chunked_json: { id, offset, text, final } });
+    if (final) return sent;
+    await sent;
+    offset += text.length;
+  }
+  throw new Error("Incomplete JSON transfer");
+}

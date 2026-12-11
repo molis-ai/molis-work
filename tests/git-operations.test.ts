@@ -358,16 +358,21 @@ test("W2-18-GIT-CONFLICT-02 no-follow rejects a link installed at the final writ
   assert.equal((await f.git("show", ":nested/a.txt")).stdout, "reviewed resolution\n");
 });
 
-test("W2-18-GIT-CONFLICT-03 a busy Git index and an oversized UTF-8 resolution cause no body write", async t => {
+test("W2-18-GIT-CONFLICT-03 a busy Git index prevents the write even after a large resolution was reviewed", async t => {
   const f = await conflictedRepository(t);
-  const text = "中".repeat(350_000);
-  assert.ok(text.length < 1024 * 1024 && Buffer.byteLength(text) > 1024 * 1024);
-  await assert.rejects(prepareGitOperation(f.workspace, f.conflict.revision, { action: "resolve", path: "nested/a.txt", content: text }), /内容太长/);
+  const text = "a".repeat(9 * 1024 * 1024) + "\r\n  末行 🟢\n";
+  const large = await prepareGitOperation(f.workspace, f.conflict.revision, { action: "resolve", path: "nested/a.txt", content: text });
+  assert.ok(large.document!.files[0]!.after_text === text);
+  await assert.rejects(large.writer().run({ program: "git", args: ["hash-object", "--stdin"], directory: { workspace_id: f.workspace.workspace_id }, stdin: text + "x" }), { code: "vcs.stdin_invalid" });
   await writeFile(f.index + ".lock", "another Git writer");
-  await assert.rejects(f.prepared.execute(), { code: "vcs.index_locked" });
+  await assert.rejects(large.execute(), { code: "vcs.index_locked" });
   assert.equal(await readFile(f.file, "utf8"), f.conflict.text);
   assert.deepEqual(await readFile(f.index), f.beforeIndex);
   assert.equal(await readFile(f.index + ".lock", "utf8"), "another Git writer");
+  await rm(f.index + ".lock");
+  await large.execute();
+  assert.ok(await readFile(f.file, "utf8") === text);
+  assert.equal((await f.git("rev-parse", ":nested/a.txt")).stdout, (await f.git("hash-object", "--", "nested/a.txt")).stdout);
 });
 
 test("S-53 reading the repository and preparing a review run no filter, fsmonitor or hook, the repository's or a submodule's, whatever Git variables the Host inherited or the filter is named; the approved commit runs the repository's hooks", async t => {

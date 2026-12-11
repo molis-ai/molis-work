@@ -92,13 +92,13 @@ function renderRelations(item: GoalsRelationItem, view: GoalsRelationView, edita
   ${dependencyHistoryHtml}`;
 }
 
-function renderRelationForm(item: GoalsRelationItem, view: GoalsRelationView): string {
-  if (item.goal.archived_at) return "";
+function relationForm(item: GoalsRelationItem, view: GoalsRelationView): { kind: "empty" | "form"; html: string } {
+  if (item.goal.archived_at) return { kind: "empty", html: "" };
   const targets = sortGoals(view.goals).filter(
     (candidate) => candidate.goal.goal_id !== item.goal.goal_id,
   );
   if (!targets.length) {
-    return `<div class="relation-editor-empty">${icon("link")}<span><strong>${uiText("goals.relation-ui.there-no-other-goal-link-yet")}</strong><small>${uiText("goals.relation-ui.create-another-goal-first-then-come-back-add")}</small></span></div>`;
+    return { kind: "empty", html: `<div class="relation-editor-empty">${icon("link")}<span><strong>${uiText("goals.relation-ui.there-no-other-goal-link-yet")}</strong><small>${uiText("goals.relation-ui.create-another-goal-first-then-come-back-add")}</small></span></div>` };
   }
   const targetOptions = targets
     .map(
@@ -111,7 +111,7 @@ function renderRelationForm(item: GoalsRelationItem, view: GoalsRelationView): s
     return `<option value="${escapeHtml(type)}"${type === "depends_on" ? " selected" : ""} data-out-label="${word("out")}" data-in-label="${word("in")}" data-description="${word("description")}">${word("label")}</option>`;
   }).join("");
   const firstTarget = targets[0]!.goal;
-  return `<form class="relation-form" data-relation-form data-live-form="relation-${escapeHtml(item.goal.goal_id)}" data-goal-id="${escapeHtml(item.goal.goal_id)}" data-current-goal-name="${escapeHtml(item.goal.title)}" novalidate>
+  return { kind: "form", html: `<form class="relation-form" data-relation-form data-live-form="relation-${escapeHtml(item.goal.goal_id)}" data-goal-id="${escapeHtml(item.goal.goal_id)}" data-current-goal-name="${escapeHtml(item.goal.title)}" novalidate>
       <div class="relation-authority"><span>${icon("shield")}</span><p><strong>${uiText("goals.relation-ui.directly-editing-goal-relationships")}</strong><small>${uiText("goals.relation-ui.changes-made-here-take-effect-immediately-recorded-relationship")}<a href="/" data-work-surface-link="inbox">${"Inbox"}</a>${uiText("goals.relation-ui.take-effect-only-after-confirm-them")}</small></p></div>
       <div class="relation-builder">
         <label><span>${uiText("goals.relation-ui.what-does-relationship-mean")}</span><select name="relation_intent"><option value="needs">${uiText("goals.relation-ui.current-goal-needs-finish-before-can-close")}</option><option value="belongs">${uiText("goals.relation-ui.current-goal-part")}</option><option value="enables">${uiText("goals.relation-ui.needs-current-goal-finish-before-can-close")}</option><option value="contains">${uiText("goals.relation-ui.part-current-goal")}</option><option value="other">${uiText("goals.relation-ui.another-relationship")}</option></select></label>
@@ -128,16 +128,20 @@ function renderRelationForm(item: GoalsRelationItem, view: GoalsRelationView): s
       </details>
       <p class="form-error" data-relation-error role="alert" hidden></p>
       <footer><p>${uiText("goals.relation-ui.takes-effect-immediately-written-event-ledger-no-runtime")}</p><button class="mw-btn mw-btn--primary" type="submit">${uiText("goals.relation-ui.create-relation")}</button></footer>
-    </form>`;
+    </form>` };
+}
+
+function renderRelationForm(item: GoalsRelationItem, view: GoalsRelationView): string {
+  return relationForm(item, view).html;
 }
 
 function renderRelationEditor(item: GoalsRelationItem, view: GoalsRelationView): string {
   const editorKey = `relation-editor-${item.goal.goal_id}`;
-  const form = renderRelationForm(item, view);
-  if (!form || form.includes("relation-editor-empty")) return form;
+  const form = relationForm(item, view);
+  if (form.kind === "empty") return form.html;
   return `<details class="relation-editor" data-relation-editor data-persist-open="${escapeHtml(editorKey)}" data-live-form="${escapeHtml(editorKey)}">
     <summary><span class="relation-editor-icon">${icon("link")}</span><span><strong>${uiText("goals.relation-ui.maintain-relations")}</strong><small>${uiText("goals.relation-ui.add-relation-remove-one-above")}</small></span><span class="relation-editor-action">${uiText("goals.relation-ui.open-editor")}</span>${icon("chevron-down")}</summary>
-    ${form}
+    ${form.html}
   </details>`;
 }
 

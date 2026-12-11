@@ -10,7 +10,7 @@ import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import { SCHEDULE_READER_ROLE } from "./roles.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { handleScheduleTaskWakeup, type ScheduledTaskRunner } from "./wakeup.js";
-import { composeScheduledTaskPrompt, parseScheduledAgentReply } from "./reply.js";
+import { composeScheduledTaskPrompt, SCHEDULE_RESULT_SCHEMA } from "./reply.js";
 import { deliverScheduleReminder } from "./reminders.js";
 import { prepareScheduledOperation, runScheduledOperation } from "./operations.js";
 import { noteMissedWakeup } from "./missed-runs.js";
@@ -44,8 +44,10 @@ export function tellOpenPages(ui: Pick<PluginHostServices["ui"], "invalidate">, 
 export function scheduledTaskRunner(agents: PluginAgentClient | undefined): ScheduledTaskRunner {
   return { run: async task => {
     if (!agents) throw new ActionError("actions.connection_required", "当前 Home 的后台 Agent 尚未接通");
-    const result = await agents.run({ role_id: SCHEDULE_READER_ROLE, title: task.title, task: composeScheduledTaskPrompt(task) });
-    return parseScheduledAgentReply(result.text);
+    const result = await agents.run({ role_id: SCHEDULE_READER_ROLE, title: task.title, task: composeScheduledTaskPrompt(task), output: { schema: SCHEDULE_RESULT_SCHEMA } });
+    const reply = result.value as { text: string; important: boolean } | undefined;
+    // Keep any reply a run produced without submitting the tool. It supplies no notification decision.
+    return reply ?? { text: result.text, important: false };
   } };
 }
 

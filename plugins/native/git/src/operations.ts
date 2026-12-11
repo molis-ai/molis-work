@@ -68,7 +68,6 @@ async function effectivePushTargets(vcs: PluginVcsClient, workspaceId: string): 
   return names.flatMap((name, i) => urls[i]!.split("\n").filter(Boolean).map(url => ({ name, url })));
 }
 
-const CONFLICT_FILE_LIMIT = 1024 * 1024;
 interface ConflictSnapshot { name: string; segments: string[]; text: string; fingerprint: string; mode: GitFileMode }
 
 /** A conflicted file as it stands, through the project's folder read: plain UTF-8 text with its fingerprint and mode. */
@@ -78,7 +77,6 @@ async function readConflictSnapshot(context: GitReadContext, workspaceId: string
   if (read.outcome === "too-large") throw gitRefusal("git.error.conflict-too-large");
   if (read.outcome === "binary") throw gitRefusal("git.error.conflict-binary");
   if (read.outcome !== "text") throw gitRefusal(read.outcome === "unsupported" ? "git.error.conflict-not-utf8" : "git.error.conflict-not-file");
-  if (Buffer.byteLength(read.text) > CONFLICT_FILE_LIMIT) throw gitRefusal("git.error.conflict-too-large");
   return { name, segments, text: read.text, fingerprint: read.fingerprint, mode: read.mode ?? "100644" };
 }
 
@@ -328,7 +326,6 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       const file = operation.path.trim(), content = operation.content;
       if (!summary.conflicted.includes(file)) throw gitRefusal("git.error.no-conflict");
       if (hasConflictBlock(content)) throw gitRefusal("git.error.resolution-has-markers");
-      if (Buffer.byteLength(content) > CONFLICT_FILE_LIMIT) throw gitRefusal("git.error.resolution-too-long");
       const reviewed = await readConflictSnapshot(context, workspaceId, file);
       const index = (await vcs.indexState({ directory: where })).checksum;
       await check();

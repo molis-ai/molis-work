@@ -425,13 +425,13 @@ export function applyFunctionRule(link: WorkflowLink, input: WorkflowPayload, no
     日期: localDate(now),
   };
   const fill = (template: string) => template.replace(/\{([^{}]{1,8})\}/g, (match, name: string) => name in values ? values[name]! : match);
-  // A line whose every placeholder came out empty (「链接：{链接}」 for a message without a link) is left out, not handed over half-empty.
-  const fillLines = (template: string) => template.split("\n").flatMap((line) => {
+  // Drop lines with only empty placeholders and normalize blank template lines before inserting any original text.
+  const bodyTemplate = link.body_template.split("\n").filter((line) => {
     const names = [...line.matchAll(/\{([^{}]{1,8})\}/g)].map((match) => match[1]!).filter((name) => name in values);
-    return names.length && names.every((name) => !values[name]!.trim()) ? [] : [fill(line)];
+    return !names.length || names.some((name) => values[name]!.trim());
   }).join("\n").replace(/\n{3,}/g, "\n\n");
   const title = (link.title_template.trim() ? fill(link.title_template) : input.title).trim() || input.title;
-  return { title, body: fillLines(link.body_template).trim(), url: input.url ?? null, source: input.source ?? null };
+  return { title, body: fill(bodyTemplate).trim(), url: input.url ?? null, source: input.source ?? null };
 }
 
 export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from: string, to: string): InstructedPrompt {

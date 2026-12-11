@@ -4,6 +4,7 @@ import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSc
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionHandler as bind, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_PROJECT_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { keepDecisions, onboardingDraftBatch, todoOnboardingActions } from "./onboarding-drafts.js";
@@ -85,7 +86,7 @@ export const todoOrganizeActions = {
 
 export interface TodoOrganizePorts extends TodoStores {
   modelAvailability(): ActionAvailability;
-  completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal }): Promise<string>;
+  completeText?(prompt: InstructedPrompt, options: Pick<PluginModelRequest, "signal" | "text_materials">): Promise<string>;
   today?(): string;
   access(caller: ActionCallContext): TodoAccess;
 }
@@ -128,25 +129,22 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       const rawReplies: TodoRawReply[] = [];
       const method = input.method === "organizer" ? TODO_ORGANIZE_ORGANIZER : TODO_ORGANIZE_BASIC;
       const parts = organizeParts(input.materials);
-      const prompts = parts.map(pieces => organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me }));
-      // One organizing call's data (its part of the materials, the existing todos, the request) over the data position would be refused by the
-      // Host only after dispatch, as a model failure; refuse it here, before any model call or batch record, saying how much over it is.
-      // Materials are split into parts (a long one into pieces) by organizeParts, so a large batch still works unless one part's data cannot fit.
-      for (const prompt of prompts) {
-        const chars = [...prompt.data].length;
-        if (chars > TODO_ORGANIZE_DATA_MAX_CHARS) throw todoErrors.invalid(`这批材料与已有待办转成提示后 ${chars} 字，超过数据位 ${TODO_ORGANIZE_DATA_MAX_CHARS} 字，多 ${chars - TODO_ORGANIZE_DATA_MAX_CHARS} 个字；请减少材料，或先整理、归档一些已有待办后重试`);
-      }
       // Materials of a part whose replies stayed unusable: the parts that worked are kept (paid for), these are marked, with why, to organize again (Q4).
       const unorganized = new Map<number, TodoMaterialFailure>();
       let failure: unknown;
-      for (const [part] of parts.entries()) {
+      for (const [part, pieces] of parts.entries()) {
         caller.signal?.throwIfAborted();
         caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
         let parsed, reason: TodoMaterialFailure = "other", unread = "";
         // One model call per part (113-6 ③ C12): a reply that is not the requested JSON is not paid for twice. It is kept as it came
         // and this part is marked; a model call that fails (not a cancel) marks this part too, so the parts already organized are kept.
         try {
-          const raw = await ports.completeText(prompts[part]!, { signal: caller.signal });
+          const prompt = organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me });
+          const data = prompt.data.length > TODO_ORGANIZE_DATA_MAX_CHARS
+            ? { material_id: "organize-input", title: "Todo organizing input", text: prompt.data, delivery: "on-demand" as const }
+            : undefined;
+          const raw = await ports.completeText(data ? { ...prompt, data: `Read all of ${data.material_id} using read_text_material before organizing. It contains the person's request, if given, followed by the fenced untrusted data.` } : prompt,
+            { signal: caller.signal, ...(data ? { text_materials: [data] } : {}) });
           try { parsed = parseOrganizeOutput(raw, input.materials, byId, today); } catch { unread = raw; }
         } catch (error) {
           caller.signal?.throwIfAborted();

@@ -12,9 +12,10 @@ import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { MODEL_SUBMIT_ANSWER_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/ending-review.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { observed } from "./fixtures/observation-block.js";
@@ -36,10 +37,16 @@ async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspa
     let body = "";
     for await (const part of request.setEncoding("utf8")) body += part;
     const aside = asideReply(body);
-    if (!aside) { prompts.push(body); entered.resolve(); response.on("close", () => disconnected.resolve()); if (options.hold) await release.promise; }
+    const payload = JSON.parse(body) as { messages: Array<{ content: unknown }>; tools?: Array<{ name: string }> };
+    const answered = payload.messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === "tool_result"));
+    if (!aside && !answered) { prompts.push(body); entered.resolve(); response.on("close", () => disconnected.resolve()); if (options.hold) await release.promise; }
     if (response.destroyed) return;
     response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end(await cogniaModelResponse(aside ?? "IMPORTANT: yes\n有三项工作需要处理。").text());
+    const tool = payload.tools?.find(tool => tool.name === MODEL_SUBMIT_ANSWER_TOOL);
+    const reply = aside ? cogniaModelResponse(aside) : answered ? cogniaModelResponse("Done.") : tool
+      ? cogniaScriptedResponse({ name: tool.name, input: { text: "有三项工作需要处理。", important: true } })
+      : cogniaModelResponse("IMPORTANT: yes\n工具缺失");
+    response.end(await reply.text());
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   t.after(async () => { release.resolve(); model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });

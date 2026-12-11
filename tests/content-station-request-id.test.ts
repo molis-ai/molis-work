@@ -35,7 +35,7 @@ const STATIONS: ReadonlyArray<{ plugin: string; actions: WorkflowContentActions;
 const PERMISSIONS = [...new Set([...STATIONS.flatMap(station => Object.values(station.actions).flatMap(definition => definition.action.permissions)), ...FEED_ACTION_PERMISSIONS])];
 
 async function fixture(t: test.TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "content-station-request-id-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  const home = await mkdtemp(join(tmpdir(), "content-station-request-id-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => JSON.stringify({ description: "", questions: ["第一题？", "第二题？"] }) });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
   await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });

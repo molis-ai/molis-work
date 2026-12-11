@@ -93,6 +93,7 @@ export interface PrologueControlPort extends RoundInputs {
 export interface PrologueStartInput {
   /** Recheck original activation immediately before dispatch; never persisted. */
   beforeStart?: AgentStartExecution["beforeStart"];
+  output?: AgentStartExecution["output"];
   assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];

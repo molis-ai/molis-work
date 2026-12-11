@@ -70,6 +70,10 @@
       "types": "./dist/whole-units.d.ts",
       "import": "./dist/whole-units.js"
     },
+    "./chunked-json": {
+      "types": "./dist/chunked-json.d.ts",
+      "import": "./dist/chunked-json.js"
+    },
     "./merge": {
       "types": "./dist/merge.d.ts",
       "import": "./dist/merge.js"

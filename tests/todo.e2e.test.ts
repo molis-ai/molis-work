@@ -149,6 +149,10 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   assert.deepEqual([waiting.waiting?.who, waiting.waiting?.what], ["王总", "回电时间"]);
   assert.equal(waiting.notes, "先确认方案版本");
   assert.ok(waiting.edited_fields.includes("waiting") && waiting.edited_fields.includes("notes"));
+  const multiline = "明天前给王总回电话\n\n再问  回电时间";
+  await evaluate(`(() => { const field = document.querySelector('[data-todo-field=title]'); field.value = ${JSON.stringify(multiline)}; field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); })()`);
+  await waitFor(`document.querySelector('[data-todo-field=title]').value === ${JSON.stringify(multiline)} && document.querySelector('[data-todo-save-status]').textContent === '已保存'`);
+  assert.equal(byTitle(multiline)?.id, waiting.id);
   await noOverflow();
   await screenshot("detail");
 
@@ -162,8 +166,8 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await click("[data-todo-delete]");
   await waitFor("document.querySelector('[data-todo-confirm]').open");
   await click("[data-todo-confirm] [data-confirm-ok]");
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已删除「明天前给王总回电话」'");
-  assert.equal(byTitle("明天前给王总回电话"), undefined);
+  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(`已删除「${multiline}」`)}`);
+  assert.equal(byTitle(multiline), undefined);
   assert.equal(await evaluate("document.querySelector('[data-todo-stage-workspace]').hidden"), true);
   await idle();
   await noOverflow();

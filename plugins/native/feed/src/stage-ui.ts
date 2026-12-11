@@ -83,7 +83,7 @@ function feedEntries(view: FeedStageView, _L: FeedText["readText"]): FeedUiEntry
       inbox_entry: null,
       item: itemModel({ ...item, item_type: "feed" }),
       preset: "feed",
-      provider: provider(item),
+      provider: item.provider,
       kind_label: "Feed",
       source_label: item.source_label || item.source_kind,
       disposition: item.disposition === "inbox" ? "feed" : item.disposition,
@@ -110,6 +110,7 @@ function itemModel(item: FeedItemRecord): FeedUiItem {
     body: item.body,
     source_kind: item.source_kind,
     source_label: item.source_label,
+    provider: item.provider,
     external_id: item.external_id,
     url: item.url,
     origin_status: item.origin_status,
@@ -210,12 +211,4 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
 
 function sourceStatusLabel(status: FeedSourceRecord["status"], _L: FeedText["readText"]): string {
   return ({ active: uiText.text("feed.stage-ui.connected"), paused: uiText.text("feed.stage-ui.paused"), error: uiText.text("feed.stage-ui.needs-attention"), disconnected: uiText.text("feed.stage-ui.disconnected") } as const)[status];
-}
-
-function provider(item: FeedItemRecord): FeedUiEntry["provider"] {
-  const value = `${item.source_kind} ${item.kind} ${item.source_label}`.toLowerCase();
-  if (value.includes("github")) return "github";
-  if (value.includes("gmail") || value.includes("mail")) return "gmail";
-  if (value.includes("rss") || value.includes("atom") || value.includes("feed")) return "rss";
-  return "other";
 }

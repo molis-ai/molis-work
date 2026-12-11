@@ -19,13 +19,14 @@ test('S-128 PCSYNC-IMG-READ-01/02 restored images are readable without a local s
  const source=await imageRuntimeFixture(t,{home:homes[0]}),target=await imageRuntimeFixture(t,{home:homes[1]});
  t.after(()=>rmSync(root,{recursive:true,force:true}));
  const left=source.client('project'),right=target.client('project'),{connection}=await source.connection();
- const {job:started}=await left.invoke(imagesActions.start,{request_id:'saved-picture',connection_id:connection.id,prompt:'A saved cat'});
+ const prompt='A saved cat  \r\n'.repeat(7_000)+'tail 🟢';
+ const {job:started}=await left.invoke(imagesActions.start,{request_id:'saved-picture',connection_id:connection.id,prompt});
  const saved=await imageTerminal(left,started.id);assert.equal(saved.status,'succeeded');assert.equal(source.calls.length,1);
  const stores=await Promise.all([source,target].map(runtime=>imageSyncFixture(runtime)));t.after(()=>stores.forEach(store=>store.close()));
  const context={spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>({title:'Pictures of  our trip\n'.repeat(15)+'Album'}),hasArtifact:()=>false};
  const [x,y]=stores.map(store=>store.replica(context)),message=x!.next()!;assert.ok(message);await stores[1]!.prepare(message.key,message.value);y!.receive({...message,revision:1});assert.deepEqual(y!.conflicts(),[]);
  assert.deepEqual((await target.client(null).invoke(imagesActions.connections,{})).connections,[]);
- const {job}=await right.invoke(imagesActions.get,{id:saved.id});assert.equal(job.connection_id,'');assert.equal(job.prompt,saved.prompt);
+ const {job}=await right.invoke(imagesActions.get,{id:saved.id});assert.equal(job.connection_id,'');assert.equal(job.prompt,prompt);
  assert.deepEqual(await right.invoke(imagesActions.list,{}),{items:[job],next_cursor:null});
  const input={id:job.id,image_id:job.images[0]!.id};assert.equal((await right.invoke(imagesActions.image,input)).base64,IMAGE_PNG);
  assert.equal((await right.invoke(imagesActions.cancel,{id:job.id})).job.status,'succeeded','cancel on saved history must not require a service or restart execution');

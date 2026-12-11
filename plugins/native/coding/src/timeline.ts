@@ -19,6 +19,7 @@ export interface TimelineActivity {
   target: string;
   state: string;
   output?: string;
+  error_code?: AgentToolActivity["error_code"];
   command_end?: AgentToolActivity["command_end"];
   output_truncated?: boolean;
   /** Lines the Host left out of a display copy of the output; the timeline never shows them either. */
@@ -257,7 +258,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
    */
   const wasRetry = (item: TimelineActivity, items: TimelineActivity[]) => {
     if (item.name !== "board-report" || item.state !== "failed") return false;
-    if (!/TASKBOARD_CONFLICT/.test(item.output ?? "")) return false;
+    if (item.error_code !== "TASKBOARD_CONFLICT") return false;
     const self = items.indexOf(item);
     if (self < 0) return false;
     for (let i = self + 1; i < items.length; i += 1) {
@@ -316,7 +317,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     const text = shown ? `${shown.text}${hidden ? `\n${uiText.text("coding.timeline.more-lines", { count: hidden })}` : ""}${item.output_truncated ? `\n${uiText.text("coding.timeline.truncated")}` : ""}` : "";
     const checked = checkOf(item, checks);
     const head = `<span class="coding-tool-icon">${svg(kind.icon)}</span><span class="coding-tool-verb">${escapeHtml(kind.verb)}</span>${what}${checked ? `<span class="coding-tool-check" data-coding-write-check>${escapeHtml(checked)}</span>` : ""}<span class="coding-tool-state" data-tone="${result.tone}">${mark(result.tone)}${result.label ? `<span>${escapeHtml(result.label)}</span>` : ""}</span>`;
-    return { head, text, hint: shown && item.state === "failed" ? hintFor(output) : "", tone: result.tone };
+    return { head, text, hint: shown && item.state === "failed" ? hintFor(item.error_code) : "", tone: result.tone };
   };
   /** "Read 4 files · Ran 3 commands", or what is happening right now. */
   const sumText = (items: TimelineActivity[], ended: boolean, waiting: boolean) => {
@@ -359,7 +360,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
   const renderGroup = (detail: Element, items: TimelineActivity[], run: TimelineRun, latest: boolean) => {
     const ended = isTerminalOrReconcilingAgentPhase(run.phase), waiting = latest && run.phase === "awaiting-review";
     if (!detail.dataset.bound) { detail.dataset.bound = "true"; remember(detail, detail.dataset.codingActivity ?? ""); }
-    const signature = JSON.stringify([activeUiLocale(), run.phase, latest, items.map(item => [item.call_id, item.state, item.target, (item.output ?? "").length, item.output_hidden_lines ?? 0, checkOf(item, run.write_checks)])]);
+    const signature = JSON.stringify([activeUiLocale(), run.phase, latest, items.map(item => [item.call_id, item.state, item.error_code, item.target, (item.output ?? "").length, item.output_hidden_lines ?? 0, checkOf(item, run.write_checks)])]);
     if (detail.dataset.signature === signature) return; detail.dataset.signature = signature;
     const summary = sumText(items, ended, waiting);
     const head = `<span class="coding-tools-summary${summary.live ? " is-live" : summary.waiting ? " is-waiting" : ""}">${summary.live ? '<span class="mw-spinner" aria-hidden="true"></span>' : summary.waiting ? '<span data-mw-state="waiting" aria-hidden="true"></span>' : ""}<span>${escapeHtml(summary.text)}</span></span>`;

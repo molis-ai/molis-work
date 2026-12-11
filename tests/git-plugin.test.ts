@@ -11,6 +11,7 @@ import { HOST_EVENT_SOURCE, HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EV
   type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginEventDeliveryContext, PluginEventRecord } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
+import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import {
   GIT_PLUGIN_ID,
   createGitPlugin,
@@ -326,12 +327,23 @@ test("QEA-34: read-only conflict directory refuses resolve without writing, and 
   assert.equal(reloaded.text, changed);
   assert.notEqual(reloaded.revision, initial.revision);
 
-  const prepared = await home.web.post<{ review_id: string }>(`${gitApi}/operations`, {
+  const largeResolution = "保留🟢\t原文\r\n".repeat(120_000) + "exact tail without a final newline";
+  const pendingPath = `/projects/${encodeURIComponent(project.project_id)}/api/agent/reviews?status=pending`;
+  let uploads = 0;
+  const prepared = await postChunkedJson({
     workspace_id: ws.workspace_id,
     operation_id: randomUUID(),
     revision: reloaded.revision,
-    operation: { action: "resolve", path: "one.txt", content: resolution },
+    operation: { action: "resolve", path: "one.txt", content: largeResolution },
+  }, async body => {
+    const reply = await home.web.post<{ review_id: string }>(`${gitApi}/operations`, body);
+    if (++uploads === 1) {
+      assert.equal(reply.review_id, undefined);
+      assert.equal((await home.web.get<{ reviews: unknown[] }>(pendingPath)).reviews.length, 0);
+    }
+    return reply;
   });
+  assert.ok(uploads > 1);
   assert.ok(prepared.review_id);
   const pending = await home.web.get<{ reviews: Array<{ request: { review_id: string; reference: { version: string } } }> }>(
     `/projects/${encodeURIComponent(project.project_id)}/api/agent/reviews?status=pending`,
@@ -343,5 +355,5 @@ test("QEA-34: read-only conflict directory refuses resolve without writing, and 
     { review_id: prepared.review_id, version: review.request.reference.version, decision: "approve" },
   );
   assert.equal(decided.receipt.effect_settled, true);
-  assert.equal(await readFile(join(root, "one.txt"), "utf8"), resolution, "only the explicit review against reloaded disk commits the resolution");
+  assert.ok(await readFile(join(root, "one.txt"), "utf8") === largeResolution, "approval writes the entire reassembled resolution byte for byte");
 });

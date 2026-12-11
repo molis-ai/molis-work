@@ -58,6 +58,7 @@ export const goalsActions = {
   searchEntries: withSearchRefresh(defineSearchEntriesAction("goals.search.entries", goalSearchKinds, "目标", ["goals:read"])),
   /** What part of anything the person has in hand can do for Goals (specs/archive/contextual-interaction). */
   fragmentOffers: goalsFragmentOffersAction,
+  fragmentSplit: goalEntryActions.fragmentSplit,
   /** 「被谁引用」 in the 成果库 (BL-646): the current Goals behind the link kinds Goals declares, by title; others are left out. */
   linkSubjects: defineArtifactLinkSubjectsAction("goals.artifacts.link_subjects", "目标", ["goals:read"]),
   /** Where Goals' work stands, for an outside Agent picking a session back up (batch 44 C7). */
@@ -123,7 +124,7 @@ export const goalsActions = {
 
 export const GOALS_ACTIONS: readonly ActionDefinition[] = Object.values(goalsActions);
 /** What the person on this machine holds for Goals: the Goal permissions, and the service permissions its tree, link and deliverable actions declare (`usingServices`). */
-export const GOALS_ACTION_PERMISSIONS = ["goals:read", "goals:write", "goals:decide", "attention:write", "context-ledger:write", "artifacts:read"] as const;
+export const GOALS_ACTION_PERMISSIONS = ["goals:read", "goals:write", "goals:decide", "attention:write", "context-ledger:write", "artifacts:read", "model:invoke"] as const;
 
 /** The plugin keeps its original transaction, event history and idempotency owner. */
 export function createGoalsActionHandlers({ events, acknowledgements, projectId, history, planning, lifecycle, tree, configuration, readGoal, readSearchHeaders, readContract, collection, board, deliverables, materials, batchReader }: {

@@ -1,4 +1,4 @@
-import { WORK_ITEM_PROMOTION_PROTOCOL, type ActionDefinition, type ActionIntake, type ActionResultView, type InferActionInput, type WorkItemPromotionRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { FRAGMENT_OFFERS_INPUT_SCHEMA, type FragmentOffersInput, WORK_ITEM_PROMOTION_PROTOCOL, type ActionDefinition, type ActionIntake, type ActionResultView, type InferActionInput, type WorkItemPromotionRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -40,10 +40,10 @@ export const goalConfirmedInputSchema = object({ binding_id: text, goal_id: text
  * Where a plan in hand becomes proposed goal steps (context-program §21.10). `goals.tree.submit` only files a proposal that the person
  * approves in Goals, so the entry is `proposes`: the surface always shows a card first, there is nothing to undo (withdrawing a proposal is
  * the approval decision, `goals.tree.decide`, which an undo must not stand in for), and the rules alone never push it for a passage.
- * The query named in `prepare` computes the whole proposal from the selection without a model.
+ * The prepare query keeps the selected passage. Only the person running the card asks the model for steps.
  */
 export const GOALS_TREE_INTAKE: ActionIntake = {
-  intake_id: "breakdown", item_kind: "goal_tree_proposal", title: "目标步骤", verb: "拆成目标步骤", effect: "proposes",
+  intake_id: "breakdown", item_kind: "goal_tree_proposal", title: "目标步骤", verb: "拆成步骤", effect: "proposes",
   describe: "一段计划或一串步骤：拆成可以跟踪、验收的目标步骤，只是提议，要在 Goals 里确认才生效；不是随手记一件事，也不是已经定下的目标",
   examples: ["把这周的发布计划拆成目标步骤", "把这几条拆成可以推进的目标", "这段方案变成可以验收的步骤"],
   prepare: { capability_id: "goals.fragment.offers" },
@@ -76,7 +76,17 @@ const initialize = goalAction<{ idempotency_key: string }, InitializeBoardOutput
 const submit = goalAction<Business<GoalTreeProposalSubmitInput>, { proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }>("goals.tree.submit", "提交结构提案",
   "提交新目标及父子或依赖关系的待确认提案；提交不会创建正式目标。五项及以上变化须提供整份 narrative 和逐项 explanation。用户通过 Web 或管理入口审批后落地", "local_write", tree.treeSubmitInputSchema, tree.treeSubmitResultSchema);
 const treeSubmit: ActionDefinition<Business<GoalTreeProposalSubmitInput>, { proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }> = {
-  ...submit, action: { ...submit.action, intake: GOALS_TREE_INTAKE, result_view: GOALS_TREE_SUBMIT_RESULT } };
+  ...submit, action: { ...submit.action, result_view: GOALS_TREE_SUBMIT_RESULT } };
+export interface GoalSplitInput {
+  fragment: FragmentOffersInput["fragment"];
+  summary: string;
+  idempotency_key: string;
+}
+const split = goalAction<GoalSplitInput, { proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }
+  | { json_invalid: true; text: string }>("goals.fragment.split", GOALS_TREE_INTAKE.verb,
+  "用模型将选中的内容拆为步骤，提交提案供本人确认", "local_write",
+  object({ fragment: FRAGMENT_OFFERS_INPUT_SCHEMA.properties.fragment, summary: identifier, idempotency_key: identifier }),
+  { oneOf: [tree.treeSubmitResultSchema, object({ json_invalid: { const: true }, text })] });
 const goalTreeDecisionRef = { capability_id: "goals.tree.decide" } as const;
 const goalEventDecisionRef = { capability_id: "goals.decisions.record" } as const;
 
@@ -136,6 +146,13 @@ export const goalEntryActions = {
   /** The project's name is the directory's, not Goals', so the input no longer carries a title. */
   initialize: userOnly(initialize),
   treeSubmit,
+  // R8 product preset (A4 #27): page cards run through the Assistant. Its gateway must ask the person even under automatic approval.
+  fragmentSplit: { ...split, action: { ...split.action, audiences: ["user", "agent"] as const, scheduling: "concurrent" as const,
+    plugin: false as const, delegation: "confirmation-only" as const,
+    agent_scenario: { id: "goal-steps", title: "Propose goal steps", instructions: "Ask the person before using the model to split the selection.",
+      review: { kind: "goal-steps", title: "拆成步骤", fields: [{ field: "summary", label: "提案" }] } },
+    permissions: [...split.action.permissions, "model:invoke", "attention:write"], execution: { cost: "metered" as const },
+    intake: GOALS_TREE_INTAKE, result_view: { summary: "拆分结果", text_pointer: "/text", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
   treeRead: goalAction<Business<GoalTreeProposalListQuery>, GoalTreeProposalListResult>("goals.tree.read", "读取结构提案",
     "读取当前项目的结构提案；可按提案 ID 或根目标筛选", "query", tree.treeReadInputSchema, tree.treeReadResultSchema),
   treeCheck: goalAction<Business<GoalTreeProposalCheckInput>, GoalTreeProposalCheckResult>("goals.tree.check", "检查结构提案",

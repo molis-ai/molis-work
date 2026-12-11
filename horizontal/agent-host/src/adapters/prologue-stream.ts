@@ -402,24 +402,40 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   return true;
 }
 
-/** `<owner>.<reason>`, the shape of every platform and owner error code (`ACTION_ERROR_CODE`). */
-const CARRIED_CODE = "[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+";
-// R8 第三方固定格式兜底（决定 90）：Prologue's tool result carries only its own error codes. A refusal the Host raised crosses it in
-// one of two fixed shapes, the platform code first in the message: a gateway throw (`HOST_RESPONSE_INVALID: <code>: …`, written by
-// `guardGatewayTool`) or a Host hook's denial (`EFFECT_NOT_AUTHORIZED: Hook "<id>" blocked "<tool>": <code>: …`, the SDK's wording
-// around `gatewayProblem`'s reason). Only the code at that place is read, never the words; read once here and stored as a field.
-const HOST_CODE = new RegExp(`^(?:HOST_RESPONSE_INVALID: |EFFECT_NOT_AUTHORIZED: (?:Policy|Hook(?: "[^"]*")?) blocked "[^"]*": )(${CARRIED_CODE}): `, "u");
 // R8 第三方固定格式兜底（决定 90）：the SDK gives one code, EFFECT_NOT_AUTHORIZED, both for an effect the person declined and for one
 // policy refused; only its own fixed sentence for an effect in the `denied` state (effect-policy dispatch) tells the person's "no".
 // It only names the step as declined on the page; nothing runs or is allowed on it.
 const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
 
-/** The structured failure of a tool result: its code (the Host's carried one before the runtime's) and, for a declined effect, so. */
+/**
+ * The structured failure of a tool result as the runtime reports it: its own code and, for a declined effect, so. A refusal the Host
+ * raised is recorded by the Host under the call id when it refuses (`tool_refusal_codes`) and put on the step by `applyToolFailures`;
+ * its words crossing the runtime are never read back for it (decision 90).
+ */
 function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
-  const carried = event.errorCode === "HOST_RESPONSE_INVALID" || event.errorCode === "EFFECT_NOT_AUTHORIZED" ? HOST_CODE.exec(event.text)?.[1] : undefined;
-  const code = carried ?? event.errorCode;
+  const code = event.errorCode;
   const declined = event.errorCode === "EFFECT_NOT_AUTHORIZED" && event.text.startsWith(PERSON_DECLINED);
   return { ...(code ? { error_code: code } : {}), ...(declined ? { ended_by: "person-declined" as const } : {}) };
+}
+
+/** What the Host recorded about its own refusals of this run's calls, by SDK call id. */
+export interface ToolFailureRecords {
+  /** The permission label of a Host refusal (or an SDK decline); null is an input/tool mismatch with none. */
+  reasons: Record<string, AgentToolActivity["failure_reason"] | null>;
+  /** The platform or owner code the Host refused with, stored when it refused. */
+  codes: Record<string, string>;
+}
+
+/** Put the Host's recorded refusals on the failed steps they belong to (one step per call id; an ambiguous id is left alone). */
+export function applyToolFailures(activity: AgentToolActivity[], records: ToolFailureRecords): void {
+  for (const item of activity) {
+    if (item.state !== "failed" || activity.filter(other => other.call_id === item.call_id).length !== 1) continue;
+    if (Object.hasOwn(records.codes, item.call_id)) item.error_code = records.codes[item.call_id]!;
+    if (!Object.hasOwn(records.reasons, item.call_id)) continue;
+    const reason = records.reasons[item.call_id];
+    if (reason) item.failure_reason = reason;
+    else delete item.failure_reason;
+  }
 }
 
 /** A suggestion the round's own suggest tool recorded: its result carries the offer exactly as checked, once per id. */

@@ -535,6 +535,8 @@ test("a JSON-string input is refused like any input that does not match the cont
     assert.deepEqual(done.rounds[0]!.activity.map(item => `${item.verb}:${item.state}`), ["read:failed", "change:failed"]);
     assert.match(done.rounds[0]!.activity[0]!.detail ?? "", /you sent string: "\{\}"/);
     for (const item of done.rounds[0]!.activity) assert.match(item.detail ?? "", /must be a JSON value matching this schema/);
+    // Decision 90: the code is the one the Host stored under each call id when it refused, not one read back from these words.
+    assert.deepEqual(done.rounds[0]!.activity.map(item => item.error_code), ["actions.input_invalid", "actions.input_invalid"]);
     assert.equal(done.reviews.length, 0);
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
   } finally { await f.close(); }
@@ -1361,6 +1363,18 @@ test("a round registers the runtime timeout for gateway tools and honours a fixe
   }
 }, 180_000));
 
+test("an owner's refusal is stored as its code under the call id before it crosses the runtime as words (decision 90)", async () => {
+  const view = { capability_id: "fixture.notes.write", operation: "command", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
+    action: write.action, availability: { available: true } } as unknown as ActionView;
+  const order: string[] = [];
+  const client = { discover: async () => [view], invoke: async () => { throw new ActionError("todo.item_locked", "这条待办正被别人改"); } };
+  const { executors } = prologueActionGateway({ client, operate: true } as never, 65_000, undefined, undefined, undefined,
+    async (callId, code) => { order.push(`stored ${callId} ${code}`); });
+  await assert.rejects(Promise.resolve(executors["change-capability"]!({ callId: "call-7", args: { capability_id: "fixture.notes.write", provider_id: view.provider.provider_id, input: { text: "x" } } } as never)
+    .catch(error => { order.push(`thrown ${error.code}`); throw error; })), (error: any) => error.code === "HOST_RESPONSE_INVALID");
+  assert.deepEqual(order, ["stored call-7 todo.item_locked", "thrown HOST_RESPONSE_INVALID"]);
+});
+
 test("a dispatched change still waits after a minute and reports an unknown outcome if the runtime stops it", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const view = { capability_id: "fixture.notes.write", operation: "command", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
@@ -1495,7 +1509,7 @@ test("plain text or JSON text for an object contract is passed on as written and
   assert.equal(capabilityInput(view, null), null);
   const client = { discover: async () => [view], check: async (_ref: unknown, input: unknown) => { if (typeof input !== "object") throw new Error("输入不符合能力合同：/ type"); } };
   const problem = await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: "会后发纪要" });
-  assert.match(problem ?? "", /you sent string: "会后发纪要"/);
+  assert.match(problem?.why ?? "", /you sent string: "会后发纪要"/);
   // A suggestion with a field beside its identity records nothing and gets the contract back.
   let offered = 0;
   const { executors } = prologueActionGateway({ client: { ...client, offer: async () => { offered++; return { offer_id: "o1" }; } }, operate: true } as never);
@@ -1528,8 +1542,8 @@ test("a known capability under a provider or version that offers nothing by that
     (error: Error) => /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id; nothing ran\. It is offered here by provider "51356ef3-5972-4da7-acd6-9636384c01ff"\..*find-capabilities/.test(error.message)
       && !/any more|Do not use a different capability/.test(error.message));
   // Through the review hook too, with the identities the round has seen.
-  assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", input: { text: "x" } },
-    new Set(), offered) ?? "", /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id/);
+  assert.match((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", input: { text: "x" } },
+    new Set(), offered))?.why ?? "", /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id/);
   // An identity the round really saw offered and that is gone keeps "taken away": no stand-in from another provider.
   views = [{ ...view, provider: { ...view.provider, provider_id: "8dde6ab3-5a5b-4a86-a630-59b4f05a4ec8" } } as ActionView];
   await assert.rejects(call({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }),
@@ -1954,10 +1968,10 @@ test("ASC-28: malformed capability identity names the field and type before disc
   const client = { discover: async () => { discovered++; return []; }, invoke: async () => { invoked++; } };
   const gateway = { client, operate: true };
   const reference = { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
-  assert.match(await gatewayProblem(gateway, "read-capability", { ...reference, capability_id: 1 }) ?? "", /capability_id must be a non-empty string/);
-  assert.match(await gatewayProblem(gateway, "change-capability", { ...reference, provider_id: null }) ?? "", /provider_id must be a non-empty string/);
+  assert.match((await gatewayProblem(gateway, "read-capability", { ...reference, capability_id: 1 }))?.why ?? "", /capability_id must be a non-empty string/);
+  assert.match((await gatewayProblem(gateway, "change-capability", { ...reference, provider_id: null }))?.why ?? "", /provider_id must be a non-empty string/);
   assert.equal(discovered, 0); assert.equal(invoked, 0);
-  assert.match(await gatewayProblem(gateway, "change-capability", reference) ?? "", /No capability with that exact identity/);
+  assert.match((await gatewayProblem(gateway, "change-capability", reference))?.why ?? "", /No capability with that exact identity/);
   assert.equal(discovered, 1, "a correctly typed identity reaches the existing catalog lookup");
 });
 
@@ -1978,7 +1992,7 @@ test("a revision or other number written as text is passed on as written, and th
   const client = { discover: async () => [view], check: async () => { throw new Error("输入不符合能力合同：/expected_revision type"); } };
   const problem = await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.todo.update", provider_id: "efba883a-7685-4698-b35b-47ca86569935",
     input: { id: "t1", expected_revision: "1" } });
-  assert.match(problem ?? "", /At \/expected_revision you sent the text "1"\./);
+  assert.match(problem?.why ?? "", /At \/expected_revision you sent the text "1"\./);
 });
 
 test("a change held for review names the object this work knows by its title, not its identifier (seen with MiniMax-M3)", { timeout: 60_000 }, async t => {
@@ -2265,9 +2279,11 @@ test("capability inputs keep their declared shape, refusals explain bad input, a
   declare(view);
   assert.deepEqual((parameterBranches("change-capability") as { input: Array<{ title: string }> }).input.map(one => one.title), ["fixture.notes.write"]);
   const client = { discover: async () => [view], check: async (_ref: unknown, input: unknown) => { if (typeof (input as { text?: unknown })?.text !== "string") throw new ActionError("actions.input_invalid", "输入不符合能力合同：/text type"); } };
-  assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: ["会后发纪要"] }) ?? "",
-    /^actions\.input_invalid: Invalid input, not a permission problem; nothing ran\. .*you sent array/, "the refusal leads with its code, which the step records");
-  assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write" }) ?? "", /^actions\.reference_invalid: Invalid input, not a permission problem/);
+  assert.match((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: ["会后发纪要"] }))?.why ?? "",
+    /^actions\.input_invalid: Invalid input, not a permission problem; nothing ran\. .*you sent array/, "the refusal the model reads leads with its code");
+  assert.equal((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: ["会后发纪要"] }))?.code,
+    "actions.input_invalid", "and the step records the same code as a field (decision 90)");
+  assert.match((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write" }))?.why ?? "", /^actions\.reference_invalid: Invalid input, not a permission problem/);
   // The card: the retry key and the confirmation flag stay in 完整参数 only; every other field is on the card, an unnamed one under its own key,
   // so what the person approves is never hidden (user 2026-11-13, for every plugin's actions).
   const card = readableInput({ type: "object", properties: { text: { type: "string", title: "内容" }, idempotency_key: { type: "string" }, user_confirmed: { type: "boolean" }, x_ref_9: { type: "string" } } },

@@ -38,10 +38,11 @@ export async function handleModelSettingsHttp(
     } else if (request.method === "POST" && providerId && match[2] === "/models") {
       // The models the service offers, to pick from (§13.2). Nothing is stored; the key is resolved inside the catalog,
       // the request waits on the network outside it.
-      const form = readModelListBody(await readLocalWebBody(request));
-      const ask = await withCatalog({ homeDirectory }, (catalog) => modelListKey(catalog, homeDirectory, providerId, form));
       const closed = new AbortController();
       response.once("close", () => { if (!response.writableFinished) closed.abort(); });
+      if (response.destroyed) closed.abort();
+      const form = readModelListBody(await readLocalWebBody(request));
+      const ask = await withCatalog({ homeDirectory }, (catalog) => modelListKey(catalog, homeDirectory, providerId, form));
       sendLocalWebJson(response, 200, { models: await fetchModelsForSettings(ask, closed.signal) });
     } else if (request.method === "POST" && providerId && match[2] === "/test") {
       const body = await readLocalWebBody(request);

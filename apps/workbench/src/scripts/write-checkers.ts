@@ -1,4 +1,4 @@
-import type { AgentWriteChecker } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentWriteChecker, SavedAgentWriteChecker } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 // The after-write checkers in the project's settings, next to the workspaces (specs/prologue-adoption §6.0p.13). The page
 // reads and saves them through the person's own two actions; the page program (src/browser/write-checkers.ts, bundled into the
@@ -36,10 +36,10 @@ export function writeCheckerFromFields(fields: WriteCheckerFields, taken: readon
 }
 
 /** Quote empty arguments and those with whitespace, quotes or backslashes; only quotes/backslashes are escaped. No shell evaluation. */
-export function writeCheckerFieldsOf(checker: Required<AgentWriteChecker>): WriteCheckerFields {
+export function writeCheckerFieldsOf(checker: SavedAgentWriteChecker): WriteCheckerFields {
   const word = (arg: string) => arg === "" || /[\s"\\]/.test(arg) ? "\"" + arg.replace(/["\\]/g, "\\$&") + "\"" : arg;
   return { display_name: checker.display_name, executable: checker.executable, args: checker.args.map(word).join(" "),
-    applies_to: checker.applies_to.join(" "), cwd: checker.cwd, timeout_seconds: String(checker.timeout_ms / 1000) };
+    applies_to: checker.applies_to.join(" "), cwd: checker.cwd, timeout_seconds: checker.timeout_ms === undefined ? "" : String(checker.timeout_ms / 1000) };
 }
 
 /**

@@ -20,7 +20,7 @@ function safePath(home:string,segments:readonly string[],create:boolean){
     }
     const info=lstatSync(path,{throwIfNoEntry:false});
     if(!info)return null;
-    if(!info.isDirectory()||info.isSymbolicLink()||realpathSync(path)!==path)throw syncError('scope','同步暂存目录无效');
+    if(!info.isDirectory()||info.isSymbolicLink()||realpathSync(path)!==path)throw syncError('scope','sync.cache_directory_invalid');
   }
   return path;
 }
@@ -30,7 +30,7 @@ export function blobFiles(home:string,namespace:string,authorize:()=>void){
   const prefix=['sync','staging','v1',namespaceKey];
   const root=(digest:string,create=false)=>{
     authorize();
-    if(!HEX.test(digest))throw syncError('invalid','同步附件摘要无效');
+    if(!HEX.test(digest))throw syncError('invalid','sync.attachment_digest_invalid');
     return safePath(home,[...prefix,digest],create);
   };
   const parts=(digest:string):number[]=>{
@@ -74,7 +74,7 @@ export function blobFiles(home:string,namespace:string,authorize:()=>void){
       return directory?readdirSync(directory).filter(name=>HEX.test(name)).sort():[];
     },
     write(digest:string,part:number,checksum:string,bytes:Uint8Array){
-      if(!PART.test(String(part))||!HEX.test(checksum)||bytes.length===0||bytes.length>MAX_PART_SIZE)throw syncError('invalid','同步暂存格式无效');
+      if(!PART.test(String(part))||!HEX.test(checksum)||bytes.length===0||bytes.length>MAX_PART_SIZE)throw syncError('invalid','sync.cache_format_invalid');
       const directory=root(digest,true)!;
       const temp=join(directory,'.'+randomUUID());
       const fd=openSync(temp,constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY|constants.O_NOFOLLOW,0o600);

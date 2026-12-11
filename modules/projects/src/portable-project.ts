@@ -7,8 +7,6 @@ export interface PortableProject {
   format:1;
   spaceId:string;
   project:{id:string;title:string;created_at:string;updated_at:string};
-  /** Desired content dependencies, not installation, activation or permission grants. */
-  plugins:string[];
 }
 export interface ProjectReplicationOptions {spaceId:string;authorize():void;excludedProjectIds:readonly string[];authorizeLifecycle?(key:string,recycled:boolean):void}
 const record=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -25,19 +23,17 @@ export function validatePortableProject(key:string,value:unknown,options:Project
   options.authorize();
   if(!id(key)||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('此项目不属于可同步的项目资料');
   if(value===null)throw errors.sync_project_lifecycle('项目删除必须经过项目删除服务，原件已保留');
-  if(!record(value)||!exact(value,['format','spaceId','project','plugins'])||value.format!==1||value.spaceId!==options.spaceId
+  if(!record(value)||!exact(value,['format','spaceId','project'])||value.format!==1||value.spaceId!==options.spaceId
     ||!record(value.project)||!exact(value.project,['id','title','created_at','updated_at'])||value.project.id!==key
     ||typeof value.project.title!=='string'||!value.project.title.trim()||value.project.title.length>4096
-    ||!date(value.project.created_at)||!date(value.project.updated_at)||!Array.isArray(value.plugins)||value.plugins.length>1000
-    ||!value.plugins.every(id)||new Set(value.plugins).size!==value.plugins.length
-    ||value.plugins.some((p,i,plugins)=>i>0&&plugins[i-1]>=p))throw errors.sync_project_invalid('项目资料格式无效，原件已保留');
-  return {format:1,spaceId:options.spaceId,project:{id:key,title:value.project.title,created_at:value.project.created_at,updated_at:value.project.updated_at},plugins:[...value.plugins]};
+    ||!date(value.project.created_at)||!date(value.project.updated_at))throw errors.sync_project_invalid('项目资料格式无效，原件已保留');
+  return {format:1,spaceId:options.spaceId,project:{id:key,title:value.project.title,created_at:value.project.created_at,updated_at:value.project.updated_at}};
 }
 
 /** Projects owns the portable projection; Storage supplies only its ordinary journal/transaction machinery. */
 export function projectReplicationOwner(db:ProjectsSqliteDatabase,options:ProjectReplicationOptions){
   options.authorize();
-  for(const sql of ['SELECT project_id,display_name,created_at,updated_at,data_class FROM projects LIMIT 0','SELECT project_id,plugin_id FROM project_portable_plugins LIMIT 0','SELECT partition_id,plugin_id FROM partition_plugins LIMIT 0'])db.prepare(sql).all();
+  for(const sql of ['SELECT project_id,display_name,created_at,updated_at,data_class FROM projects LIMIT 0'])db.prepare(sql).all();
   return {authorize:options.authorize,
     belongsToProject(key:string,projectId:string){options.authorize();return key===projectId;},
     canUpload(key:string){options.authorize();const p=db.prepare('SELECT data_class FROM projects WHERE project_id=?').get(key) as {data_class:string}|undefined;return !options.excludedProjectIds.includes(key)&&(!p||p.data_class==='user');},
@@ -45,8 +41,7 @@ export function projectReplicationOwner(db:ProjectsSqliteDatabase,options:Projec
       options.authorize();const p=db.prepare('SELECT project_id,display_name,created_at,updated_at,data_class FROM projects WHERE project_id=?').get(key) as {project_id:string;display_name:string;created_at:string;updated_at:string;data_class:string}|undefined;
       if(!p||db.prepare("SELECT 1 FROM project_recycle WHERE project_id=? AND recycled=1").get(key))return null;
       if(p.data_class!=='user'||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('此项目不属于可同步的项目资料');
-      const plugins=(db.prepare('SELECT plugin_id FROM project_portable_plugins WHERE project_id=? ORDER BY plugin_id').all(key) as {plugin_id:string}[]).map(r=>r.plugin_id);
-      return validatePortableProject(key,{format:1,spaceId:options.spaceId,project:{id:p.project_id,title:p.display_name,created_at:p.created_at,updated_at:p.updated_at},plugins},options);
+      return validatePortableProject(key,{format:1,spaceId:options.spaceId,project:{id:p.project_id,title:p.display_name,created_at:p.created_at,updated_at:p.updated_at}},options);
     },
     apply(key:string,value:unknown){
       if(value===null){
@@ -63,22 +58,23 @@ export function projectReplicationOwner(db:ProjectsSqliteDatabase,options:Projec
       }
       options.authorize();
       db.prepare('UPDATE projects SET display_name=?,created_at=?,updated_at=? WHERE project_id=?').run(v.project.title,v.project.created_at,v.project.updated_at,key);
-      db.prepare('DELETE FROM project_portable_plugins WHERE project_id=?').run(key);
-      for(const plugin of v.plugins)db.prepare('INSERT INTO project_portable_plugins(project_id,plugin_id) VALUES(?,?)').run(key,plugin);
-      // Do not change partition_plugins, local paths, bindings, authorizations or execution state.
+      // Which plugins are on is the partition enablement kind's (V4); never partition_plugins, local paths, bindings, authorizations or execution state.
     },
   };
 }
 
-/** Local availability is a separate observation. Unknown independent plugins remain visible without being installed. */
+/**
+ * What the person turned on in a partition (`partition_enablement`, on this or another of their devices) against what runs here. A
+ * plugin chosen elsewhere but not installed here shows as needing installation and not active, and takes effect once installed (V4).
+ */
 export function projectPluginRequirements(db:ProjectsSqliteDatabase,projectId:string,installed:(id:string)=>boolean){
-  const active=new Set((db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=?').all(projectId) as {plugin_id:string}[]).map(p=>p.plugin_id));
-  return (db.prepare('SELECT plugin_id FROM project_portable_plugins WHERE project_id=? ORDER BY plugin_id').all(projectId) as {plugin_id:string}[])
-    .map(p=>({plugin_id:p.plugin_id,installed:installed(p.plugin_id),active:active.has(p.plugin_id)}));
+  const active=new Set((db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=? AND disabled_at IS NULL').all(projectId) as {plugin_id:string}[]).map(p=>p.plugin_id));
+  return (db.prepare('SELECT plugin_id FROM partition_enablement WHERE partition_id=? AND enabled=1 ORDER BY plugin_id').all(projectId) as {plugin_id:string}[])
+    .map(p=>{const here=installed(p.plugin_id);return {plugin_id:p.plugin_id,installed:here,active:here&&active.has(p.plugin_id)};});
 }
 
 /** Trusted SQL expressions only; no payload enters trigger SQL. All marks share the owner's business transaction. */
 export function installProjectReplicationJournal(db:ProjectsSqliteDatabase,mark:(key:string,condition:string)=>string){
-  db.exec(`CREATE TRIGGER projects_sync_events AFTER INSERT ON project_events BEGIN ${mark('NEW.project_id',`NEW.type IN ('project.created','project.renamed','project.plugin_added','project.plugin_removed','project.recycled','project.restored') AND EXISTS(SELECT 1 FROM projects WHERE project_id=NEW.project_id AND data_class='user')`)} END;`);
+  db.exec(`CREATE TRIGGER projects_sync_events AFTER INSERT ON project_events BEGIN ${mark('NEW.project_id',`NEW.type IN ('project.created','project.renamed','project.recycled','project.restored') AND EXISTS(SELECT 1 FROM projects WHERE project_id=NEW.project_id AND data_class='user')`)} END;`);
   db.exec(`CREATE TRIGGER projects_sync_delete AFTER DELETE ON projects BEGIN ${mark('OLD.project_id',"OLD.data_class='user'")} END;`);
 }

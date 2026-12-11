@@ -1,7 +1,8 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createHash } from 'node:crypto';
 import type { SyncLocalProtection, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { ReplicaDatabase } from './replica.js';
-import { rollbackPreservingError } from './transaction-errors.js';
+import { rollbackPreservingError } from '@molis-ai/molis-work-storage';
 
 export interface ReplicaConflictCursor {
   key: string;
@@ -143,7 +144,7 @@ export function registerProtectedConflictPages(adapter: SyncReplicaAdapter, db: 
     const token = JSON.stringify([snapshot, protection.accessRevision!()]);
     if (authenticatedJournals.get(protection) !== token) {
       if (adapter.conflicts().length !== total) return false;
-      if (JSON.stringify([snapshot, protection.accessRevision!()]) !== token) throw new Error('SYNC_PROTECTION_CHANGED');
+      if (JSON.stringify([snapshot, protection.accessRevision!()]) !== token) throw new ActionError('sync.protection_changed', 'SYNC_PROTECTION_CHANGED', {kind: 'internal'});
       authenticatedJournals.set(protection, token);
     }
     return true;
@@ -216,7 +217,7 @@ export function registerReplicaConflictPage(adapter: SyncReplicaAdapter, db: Rep
     db.exec('SAVEPOINT replica_conflict_page_read');
     try {
       const state = db.prepare('SELECT snapshot,decisions,waiting FROM replica_conflict_page_state WHERE id=1').get();
-      if (!state) throw new Error('SYNC_CONFLICT_PAGE_STATE_MISSING');
+      if (!state) throw new ActionError('sync.conflict_page_state_missing', 'SYNC_CONFLICT_PAGE_STATE_MISSING', {kind: 'internal'});
       const snapshot = String(state.snapshot);
       const total = Number(state.waiting) + Number(state.decisions);
       if (wholeScope && !wholeScope(snapshot, total)) {
@@ -228,7 +229,7 @@ export function registerReplicaConflictPage(adapter: SyncReplicaAdapter, db: Rep
       const rows = readWindowRows(db, after, wireOrder);
       const conflicts = rows.map(row => ({ key: String(row.key), reason: String(row.reason), waiting: !!row.waiting }));
       authorize();
-      if (wholeScope && !wholeScope(snapshot, total)) throw new Error('SYNC_CONFLICT_SCOPE_CHANGED');
+      if (wholeScope && !wholeScope(snapshot, total)) throw new ActionError('sync.conflict_scope_changed', 'SYNC_CONFLICT_SCOPE_CHANGED', {kind: 'internal'});
       db.exec('RELEASE replica_conflict_page_read');
       return {
         conflicts, waitingCount: Number(state.waiting), decisionCount: Number(state.decisions), snapshot,

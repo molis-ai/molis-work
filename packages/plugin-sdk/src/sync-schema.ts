@@ -1,6 +1,6 @@
 import type { SyncAggregateDeclaration, SyncAggregateDefinition, SyncTrackedTable } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import { syncError } from './sync-errors.js';
-function fail(): never { throw syncError('invalid', '同步库声明不合法'); }
+function fail(): never { throw syncError('invalid', 'sync.schema_declaration_invalid'); }
 const id = (v: unknown) => typeof v === 'string' && /^[a-z][a-z0-9_]*$/u.test(v);
 function row(v: unknown, keys: readonly string[]): Record<string, unknown> {
   if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some(k => !keys.includes(k))) fail();

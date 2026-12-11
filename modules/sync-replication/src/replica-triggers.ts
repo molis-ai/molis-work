@@ -1,4 +1,4 @@
-import type { ReplicaDatabase } from './replica.js';
+import type { ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { replicaError } from './project-replica-errors.js';
 
 // Authority is process-local and comes only from owner-declared installers, never from database contents.

@@ -1,21 +1,6 @@
 type SQLInputValue = null | number | bigint | string | NodeJS.ArrayBufferView;
 type SQLOutputValue = null | number | bigint | string | Uint8Array<ArrayBuffer>;
 import type {SyncReplicaAdapter,SyncContentCodec} from './sync-transport.js';
-/** Pure validation only: discovering content owners must not open an execution runtime. */
-export interface ProjectSyncServices {
-  validateSavedHistory(json:string):{sessionId:string};
-}
-/** The Host binds identity and authority; plugins cannot select another project's history reader. */
-export interface ProjectSyncUploadContext extends ProjectSyncServices {
-  readonly projectId:string;
-  authorize():void;
-  readSavedHistory(runtimeSessionId:string):Promise<string>;
-}
-/** A module owner reference, or a plugin-owned definition and optional upload preparation. */
-export type ProjectSyncContentOwner = string | {
-  create(services:ProjectSyncServices):import('./sync-transport.js').ProjectReplicaDefinition;
-  prepareUpload?(db:ReplicaDatabase,context:ProjectSyncUploadContext):Promise<void>;
-};
 export interface ReplicaDatabase {
   exec(sql:string):unknown;
   prepare(sql:string):{get(...params:SQLInputValue[]):Record<string,SQLOutputValue>|undefined;all(...params:SQLInputValue[]):Record<string,SQLOutputValue>[];run(...params:SQLInputValue[]):unknown};
@@ -50,16 +35,17 @@ export interface SyncDocumentStorage {
   withReadLock?<R>(read:(current:string|null)=>R):R;
 }
 /**
- * Trusted owner bindings. Declaring one never grants synchronization or execution authority. A `home-document` binding's `path` is one of the
- * plugin's declared top-level files (`owner_files`), relative to its own folder `<Home>/plugin-files/<plugin_uuid>/`; `open` receives that folder.
+ * The platform's own Home binding (Shelf's copies, `system.shelf`). Declaring one never grants synchronization or execution authority. Its `path`
+ * is one of the surface's declared top-level files (`owner_files`), relative to its own folder `<Home>/plugin-files/<plugin_uuid>/`; `open`
+ * receives that folder. Partition content (platform tables, plugin libraries, partition files) is never bound here: a plugin's collections are
+ * served by its running instance or read-only discovery (`PARTITION_SYNC_SCOPES`), and the Home system store syncs through its own owner.
  */
-export type BuiltinSyncBinding = ({ readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec; readonly scope:'home'|'home-with-projects'|'projects'; readonly keyPrefix?: string; open(home:string,ownerId:string):{close():void;replica(context:AggregateReplicaContext):SyncReplicaAdapter} }
-  | {readonly content?: (context:{spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'home-store';readonly path:string;readonly owner:string}
-  | {readonly content?: (context:{spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'project-fixed-versions';readonly store:'library'|'process'}
-  | {readonly content?: (context:{spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'home-document';readonly path:string;
-    /** Visible conflict metadata and pending counts depend only on this document and the live Host scope. */
-    readonly statusScope?: 'document';
-    open(root:string,context:{spaceId:string;storage:SyncDocumentStorage;authorize():void}):SyncReplicaAdapter}
-  | {readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'project-database';readonly kind:string;install?(db:ReplicaDatabase,projectId:string):void;create(db:ReplicaDatabase,context:{spaceId:string;projectId:string;title:string;authorize():void}):SyncReplicaAdapter}
-  | {readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'project-sections';readonly kind:string;readonly namespace:string;readonly owners:readonly ProjectSyncContentOwner[]}
-  | {readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec;readonly scope:'project-library';readonly kind:string;open(home:string,projectId:string):{close():void;replica(context:{spaceId:string;projectId:string;title:string;authorize():void}):SyncReplicaAdapter}}) & {readonly copy?:(home:string,context:AggregateCopyContext)=>{owner:import('../services/placement.js').ProjectCopyOwner;close():void}|null;readonly locate?:(key:string)=>string|null};
+export interface BuiltinSyncBinding {
+  readonly scope: Extract<import('../modules/sync-replication.js').HomeSyncScope, 'home-document'>;
+  readonly path: string;
+  readonly content?: (context: {spaceId:string;authorize():void})=>SyncContentCodec;
+  /** Visible conflict metadata and pending counts depend only on this document and the live Host scope. */
+  readonly statusScope?: 'document';
+  readonly locate?: (key:string)=>string|null;
+  open(root:string,context:{spaceId:string;storage:SyncDocumentStorage;authorize():void}):SyncReplicaAdapter;
+}

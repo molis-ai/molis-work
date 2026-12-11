@@ -1,9 +1,9 @@
 import { compileAggregateTrackingSql, aggregateTrackingSeedSql, aggregateNamesProject } from './aggregate-tracking.js';
-import {readDatabaseSpace} from './space.js';
-import { syncError } from './project-replica-sync-errors.js';
+import {readDatabaseSpace} from '@molis-ai/molis-work-storage';
+import { syncError } from '@molis-ai/molis-work-sync-journal';
 import { portableCell, readRow, splitFields } from '@molis-ai/molis-work-plugin-sdk';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { createSqliteReplica, initializeReplica, readReplicaExtras, replicaTransaction, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
+import { createSqliteReplica, initializeReplica, readReplicaExtras, replicaTransaction, writeReplicaExtras, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 
 import type { SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition, SyncPortableRow as PortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 export type { SyncPortableRow as PortableRow, SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
@@ -27,7 +27,7 @@ export function initializeAggregateReplication(db: ReplicaDatabase, definitions:
 
 export function createAggregateReplica(db: ReplicaDatabase, definitions: readonly AggregateDefinition[], context: AggregateReplicaContext): SyncReplicaAdapter {
   const binding=db.prepare('SELECT space_id,descriptor FROM molis_storage_space WHERE singleton=1').get();
-  if(!binding||JSON.parse(String(binding.descriptor)).kind!=='personal'||binding.space_id!==context.spaceId)throw syncError("scope",'同步空间不匹配');
+  if(!binding||JSON.parse(String(binding.descriptor)).kind!=='personal'||binding.space_id!==context.spaceId)throw syncError("scope",'sync.space_mismatch');
   return createSqliteReplica(db,createAggregatePortableOwner(db,definitions,context,{keepsUnknown:true}));
 }
 /**
@@ -42,11 +42,11 @@ type AggregateEnvelope={format:1;spaceId:string;project:{id:string;title:string}
  * (the sync journal's owner) what another version's copy carries beyond the declaration is kept by key and sent again with this row.
  */
 export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:readonly AggregateDefinition[],context:AggregateReplicaContext,options:{keepsUnknown?:boolean}={}){
-  const binding=readDatabaseSpace(db);context.authorize();if(!binding||binding.spaceId!==context.spaceId)throw syncError('scope','保存内容不属于当前空间');
+  const binding=readDatabaseSpace(db);context.authorize();if(!binding||binding.spaceId!==context.spaceId)throw syncError('scope','sync.content_space_mismatch');
   // A partition's own library holds one partition: the platform bound it (`sync_context` is the collection's own context row).
   const partition=()=>{
     const row=db.prepare('SELECT project_id FROM sync_context WHERE id=1').get();
-    if(typeof row?.project_id!=='string'||!row.project_id)throw syncError('scope','这个库还没有绑定分区');
+    if(typeof row?.project_id!=='string'||!row.project_id)throw syncError('scope','sync.partition_unbound');
     return row.project_id;
   };
   const decode=(key:string) => {
@@ -54,13 +54,13 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
     if(!Array.isArray(parts)||parts.length!==3||!parts.every(v=>typeof v==='string'&&v.length>0&&v.length<=80))invalid();
     const [projectId,kind,id]=parts as string[];
     const definition=definitions.find(d=>d.kind===kind);if(!definition)invalid();
-    if(!aggregateNamesProject(definition!)&&projectId!==partition())throw syncError("scope",'资产属于其他分区');
+    if(!aggregateNamesProject(definition!)&&projectId!==partition())throw syncError("scope",'sync.asset_partition_mismatch');
     return {projectId:projectId!,id:id!,definition:definition!};
   };
   const local=(d:AggregateDefinition,id:string,projectId:string) => {
     const row=db.prepare(`SELECT * FROM ${d.table} WHERE id=?`).get(id);
-    if(row&&aggregateNamesProject(d)&&row.project_id!==projectId)throw syncError("scope",'资产标识已属于其他项目');
-    if(row&&d.busyColumn&&row[d.busyColumn])throw syncError("busy",'请先恢复本机尚未完成的发布');
+    if(row&&aggregateNamesProject(d)&&row.project_id!==projectId)throw syncError("scope",'sync.asset_project_mismatch');
+    if(row&&d.busyColumn&&row[d.busyColumn])throw syncError("busy",'sync.publication_pending');
     return row;
   };
   const records=(d:AggregateDefinition,id:string,row:Record<string,unknown>):AggregateRecords=>({record:readRow(row,d.columns,invalid),children:Object.fromEntries(d.children.map(c=>[c.table,db.prepare(`SELECT ${c.columns.join(',')} FROM ${c.table} WHERE ${c.parent}=? ORDER BY ${c.orderBy}`).all(id).map(row=>readRow(row,c.columns,invalid))]))});
@@ -139,7 +139,7 @@ export function createAggregatePortableOwner(db:ReplicaDatabase,definitions:read
       for(const c of d.children)for(const result of parsed.children[c.table]??[]){
         const identity=c.identityColumns??['id'],values=identity.map(k=>result[k]!);
         const existing=db.prepare(`SELECT ${c.parent} FROM ${c.table} WHERE ${identity.map(k=>`${k}=?`).join(' AND ')}`).get(...values);
-        if(existing&&existing[c.parent]!==id)throw syncError("scope",'子记录标识已属于其他资产');
+        if(existing&&existing[c.parent]!==id)throw syncError("scope",'sync.child_asset_mismatch');
       }
       if(d.timestampVersionColumn){
         const col=d.timestampVersionColumn;
@@ -178,4 +178,4 @@ function present(fields:Partial<Record<string,unknown>>):PortableRow {
   return fields as PortableRow;
 }
 function put(target:Record<string,unknown>,key:string,value:unknown){Object.defineProperty(target,key,{value,enumerable:true,writable:true,configurable:true});}
-function invalid():never{throw syncError("invalid",'同步资产格式不合法');}
+function invalid():never{throw syncError("invalid",'sync.asset_format_invalid');}

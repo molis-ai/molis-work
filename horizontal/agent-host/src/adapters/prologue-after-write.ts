@@ -75,6 +75,7 @@ export function afterWriteExecutor(round: AfterWriteRound): ToolRunner {
     call.signal?.throwIfAborted();
     await round.note(about, { checker_id: checker.checker_id, display_name: checker.display_name, version, ...(about.writeCallId ? { write_call_id: about.writeCallId } : {}) }, call.signal);
     checks += 1;
-    return JSON.stringify({ command: { executable: checker.executable, argv: checker.args.map(arg => arg === FILE ? file : arg), cwd: checker.cwd, timeoutMs: checker.timeout_ms } });
+    return JSON.stringify({ command: { executable: checker.executable, argv: checker.args.map(arg => arg === FILE ? file : arg), cwd: checker.cwd,
+      ...(checker.timeout_ms === undefined ? {} : { timeoutMs: checker.timeout_ms }) } });
   };
 }

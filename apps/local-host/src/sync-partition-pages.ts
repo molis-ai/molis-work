@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { partitionedReplica } from '@molis-ai/molis-work-module-sync-replication';
-import { registerPartitionConflictPages } from '@molis-ai/molis-work-storage';
+import { registerPartitionConflictPages } from '@molis-ai/molis-work-sync-journal';
 
 const filter = new AsyncLocalStorage<string>();
 export function withConflictPartition<T>(id: string | null, run: () => T): T {

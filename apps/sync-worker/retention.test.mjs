@@ -272,18 +272,18 @@ test('PCSYNC-OPT-10 body compression and continuous-edit folding cut quota growt
  // Zip-bomb / tampered compressed payload rejection
  const sample=codec.encode('doc-opt10',{x:'a'.repeat(10_000)});
  assert.equal(sample.value.encoding,'deflate-raw');
- await assert.rejects(()=>codec.decode('doc-opt10',{...sample.value,size:100},async()=>{throw new Error('unexpected');}),/同步内容/);
+ await assert.rejects(()=>codec.decode('doc-opt10',{...sample.value,size:100},async()=>{throw new Error('unexpected');}),error=>(error.details?.reason??error.code)==='sync.decompression_failed');
  // Oversized compressed chunk ref (> PART + 1024) and dead compressed_digest envelope must be rejected before reading.
  const largeDoc={id:'doc-amp',body:'alpha-beta-gamma-'.repeat(8000)};
  const encodedLarge=codec.encode('doc-amp',largeDoc);
  assert.equal(encodedLarge.value.encoding,'deflate-raw-chunks');
  await assert.rejects(
   ()=>codec.decode('doc-amp',{...encodedLarge.value,parts:[{digest:'a'.repeat(64),size:2*1024*1024}]},async()=>{throw new Error('must not download oversized compressed part');}),
-  /同步分块长度无效/,
+  error=>(error.details?.reason??error.code)==='sync.chunk_size_invalid',
  );
  await assert.rejects(
   ()=>codec.decode('doc-amp',{sync_content:1,encoding:'deflate-raw',spaceId:f.space('alice'),key:'doc-amp',size:100000,digest:'a'.repeat(64),compressed_size:100,compressed_digest:'b'.repeat(64),parts:[{digest:'c'.repeat(64),size:100}]},async()=>{throw new Error('dead envelope must not read');}),
-  /同步内容与空间或资产不匹配/,
+  error=>(error.details?.reason??error.code)==='sync.content_binding_mismatch',
  );
 });
 

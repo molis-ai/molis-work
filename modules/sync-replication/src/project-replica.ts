@@ -2,8 +2,8 @@ import { portableCell, splitFields } from '@molis-ai/molis-work-plugin-sdk';
 import { installReplicaTrigger } from './replica-triggers.js';
 import { replicaError } from './project-replica-errors.js';
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows, ProjectReplicaSection, ProjectReplicaTable } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import type { ReplicaDatabase } from './replica.js';
-import { initializeReplica, namespacedReplicaDatabase, replicaMarkSql, replicaTransaction } from './replica.js';
+import type { ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
+import { initializeReplica, namespacedReplicaDatabase, queueReplicaChange, replicaMarkSql, replicaTransaction } from '@molis-ai/molis-work-sync-journal';
 import { createProjectReplicaJournal } from './project-replica-journal.js';
 
 /** Installs the technical journal from owner declarations, without granting upload permission. */
@@ -25,7 +25,7 @@ export function installProjectReplicaJournal(db: ReplicaDatabase, namespace: str
       if(typeof projectId!=='string'||!projectId||projectId.length>80)throw replicaError('replica_identifier_invalid');
       const sections = definitions.map(d => createProjectReplicaSection(db, d, projectId).read());
       if (!sections.some(section => Object.entries(section).some(([table, rows]) => table !== root?.name && rows.length > 0))) continue;
-      namespacedReplicaDatabase(db, namespace).prepare('INSERT INTO replica_changes(key) VALUES (?)').run(JSON.stringify([projectId, kind, projectId]));
+      queueReplicaChange(namespacedReplicaDatabase(db, namespace), JSON.stringify([projectId, kind, projectId]));
     }
   });
 }

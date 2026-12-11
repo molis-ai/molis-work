@@ -29,7 +29,7 @@ node scripts/run-tests.mjs tests/functions-system-capability.test.ts
 - 负责：判断规则（保存即生效）、样本与判断记录。
 - 不负责：TypeSafe HTTP、插件界面、场景执行。
 - 公开入口：`@molis-ai/molis-work-module-judgment-rules`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/modules/functions`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-plugin-sdk`（动作声明 `createActionDefinition`、`objectSchema`，对象判断 `isRecord`，排序 `compareCodeUnits`）。方向：依赖公共合同及底层共享包；不导入另一个 Module 的实现或 Store，自己的库也不出包入口（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`、`@molis-ai/molis-work-plugin-sdk`（动作声明 `createActionDefinition`、`objectSchema`，对象判断 `isRecord`，排序 `compareCodeUnits`）。方向：依赖公共合同及底层共享包；不导入另一个 Module 的实现或 Store，自己的库也不出包入口（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 一条规则一份，保存即生效（D-16）：`update(id, patch)` 后保存的为准，没有草稿/发布、版本号或比对版本的拒绝；输入里多带的 `updated_at`、`expected_updated_at` 忽略不拒。规则内容齐全（`isReadyToEvaluate`）才登记为 `functions.rule.<key>`，不齐的调用得 `functions.not_found`。
   - 试跑可选，不是生效前提；`last_preview` 只在 `config_hash` 与当前规则一致时保留。

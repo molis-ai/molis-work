@@ -10,7 +10,9 @@ import { HOME_LAYOUT_JOURNAL, homeLayoutOwner, SURFACE_CONFIG_JOURNAL, surfaceCo
 import { personSettingsChanged } from './plugin-partition-services.js';
 import { PERSON_SETTINGS_HOME_TABLES, personSettingsConfigReplica, type PersonSettingsInstallation } from './person-settings/index.js';
 import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
-import { forwardConflictPages, stableScopeConflictPages, assertPortableConfig, createProjectContentReplicaFactory, openHomeBlockDatabase, personalConfigReplica, readStorageSpace, validateProjectContentReplication } from '@molis-ai/molis-work-storage';
+import { openHomeBlockDatabase, readStorageSpace } from '@molis-ai/molis-work-storage';
+import { forwardConflictPages, stableScopeConflictPages, assertPortableConfig, personalConfigReplica } from '@molis-ai/molis-work-sync-journal';
+import { createProjectContentReplicaFactory, validateProjectContentReplication } from '@molis-ai/molis-work-module-sync-replication';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncReplicaAdapter, SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { AGENT_DEFINITIONS_HOME_TABLES } from './agent-definitions/agent-definitions.js';

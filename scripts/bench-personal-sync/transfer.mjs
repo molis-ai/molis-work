@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
-import { createSqliteReplica, ensureStorageSpace, initializeReplica, personalStorageSpace, queueReplicaChange, replicaSchemaSql } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, initializeReplica, queueReplicaChange, replicaSchemaSql } from '@molis-ai/molis-work-sync-journal';
 import { openAccount } from './account.mjs';
 import { openWorker } from './worker.mjs';
 

@@ -1,6 +1,6 @@
 import {ActionError, defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions';
 import {parseRetryAfter} from '@molis-ai/molis-work-plugin-sdk';
-import {syncResponseMessage} from './quota.js';
+import {syncResponseCode,syncResponseDetails} from './quota.js';
 import {syncError} from './sync-errors.js';
 
 const errors = defineErrorCodes('sync_replication', {transport_backoff: 'unavailable'});
@@ -12,7 +12,9 @@ export function syncTransportBackoff() {
   let failures = 0;
   let retryAt = 0;
   let notBefore = 0;
-  let message = syncResponseMessage(undefined);
+  let reason = 'sync.unavailable';
+  let responseDetails: ReturnType<typeof syncResponseDetails> | undefined;
+  const failure = () => errors.transport_backoff(reason, {...responseDetails, reason});
   const delay = (header: string | null) => {
     const now = Date.now();
     const exponential = 15_000 * 2 ** Math.min(failures++, 5);
@@ -22,15 +24,16 @@ export function syncTransportBackoff() {
   return {
     delay: () => retryAt - Date.now(),
     assertReady() {
-      if (Date.now() < notBefore) throw errors.transport_backoff(message);
+      if (Date.now() < notBefore) throw failure();
     },
     currentError() {
-      return errors.transport_backoff(message);
+      return failure();
     },
-    offline(cause: unknown) {
+    offline() {
       delay(null);
-      message = cause instanceof Error ? cause.message : syncResponseMessage(undefined);
-      return errors.transport_backoff(message);
+      reason = 'sync.offline';
+      responseDetails = undefined;
+      return failure();
     },
     async check(response: Response, authorize: () => void) {
       if (response.status !== 429 && response.status < 500) return;
@@ -43,10 +46,11 @@ export function syncTransportBackoff() {
       }
       authorize();
       // A corrupt part belongs to one item. Preserve isolation even when the server reports it as 503.
-      if (response.status !== 429 && code === 'SYNC_BLOB_CORRUPT') throw syncError('invalid', syncResponseMessage(code));
+      if (response.status !== 429 && code === 'SYNC_BLOB_CORRUPT') throw syncError('invalid', syncResponseCode(code), syncResponseDetails(code,response.status));
       delay(header);
-      message = syncResponseMessage(typeof code === 'string' ? code : response.status === 429 ? 'SYNC_RATE_LIMITED' : undefined);
-      throw errors.transport_backoff(message);
+      responseDetails = syncResponseDetails(code,response.status);
+      reason = response.status === 429 ? 'sync.rate_limited' : syncResponseCode(code);
+      throw failure();
     },
     succeeded() {
       if (Date.now() < notBefore) return;

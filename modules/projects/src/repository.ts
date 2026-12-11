@@ -105,10 +105,14 @@ export function createProjectsSchema(db: ProjectsSqliteDatabase): void {
       CHECK ((disabled_at IS NULL) = (disabled_by IS NULL)),
       PRIMARY KEY (partition_id, plugin_id)
     );
-    CREATE TABLE IF NOT EXISTS project_portable_plugins (
-      project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+    -- The person's own choice of which plugins are on in a partition (V4, S-sync-enablement-own-choice): written by every local enable,
+    -- remove and 「停用」, synced as its own kind, personal space included. A received row is applied to partition_plugins here.
+    CREATE TABLE IF NOT EXISTS partition_enablement (
+      partition_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
       plugin_id TEXT NOT NULL,
-      PRIMARY KEY (project_id, plugin_id)
+      enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+      changed_at TEXT NOT NULL,
+      PRIMARY KEY (partition_id, plugin_id)
     );
     CREATE TABLE IF NOT EXISTS project_events (
       event_id TEXT PRIMARY KEY,

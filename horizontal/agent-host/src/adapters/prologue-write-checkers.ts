@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isPrologueError, type Runtime } from "@prologue/sdk";
-import type { AgentWriteChecker, AgentWriteCheckerList, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { SavedAgentWriteChecker, AgentWriteCheckerList, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 
 const KIND = "molis-write-checkers";
@@ -8,13 +8,13 @@ const KIND = "molis-write-checkers";
 const recordId = (projectId: string, workspaceId: string) => createHash("sha256").update(JSON.stringify([projectId, workspaceId])).digest("hex");
 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === "string");
-/** A kept checker has exactly these fields, the defaults filled in; anything else is not the current shape. */
-const KEPT_FIELDS = ["applies_to", "args", "checker_id", "cwd", "display_name", "executable", "timeout_ms"].join();
-function keptChecker(value: unknown): value is Required<AgentWriteChecker> {
+const KEPT_FIELDS = new Set(["applies_to", "args", "checker_id", "cwd", "display_name", "executable", "timeout_ms"]);
+function keptChecker(value: unknown): value is SavedAgentWriteChecker {
   if (typeof value !== "object" || value === null) return false;
   const row: Record<string, unknown> = { ...value };
-  return Object.keys(row).sort().join() === KEPT_FIELDS && ["checker_id", "display_name", "executable", "cwd"].every(key => typeof row[key] === "string")
-    && typeof row.timeout_ms === "number" && strings(row.args) && strings(row.applies_to);
+  return Object.keys(row).every(key => KEPT_FIELDS.has(key)) && ["checker_id", "display_name", "executable", "cwd"].every(key => typeof row[key] === "string")
+    && strings(row.args) && strings(row.applies_to) && (row.timeout_ms === undefined ||
+      (typeof row.timeout_ms === "number" && Number.isSafeInteger(row.timeout_ms) && row.timeout_ms > 0));
 }
 
 /**

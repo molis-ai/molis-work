@@ -28,7 +28,7 @@ export interface PluginObservationCoverageDeclaration {
 }
 
 
-export type {BuiltinSyncBinding,ReplicaDatabase,AggregateReplicaContext,AggregateCopyContext,SyncDocumentStorage,ProjectSyncServices,ProjectSyncUploadContext,ProjectSyncContentOwner} from './plugin-sync-registration.js';
+export type {BuiltinSyncBinding,ReplicaDatabase,AggregateReplicaContext,AggregateCopyContext,SyncDocumentStorage} from './plugin-sync-registration.js';
 
 /**
  * One plugin this build ships: its Manifest and the factory each partition's instance is started from (PG-067). This declaration grants

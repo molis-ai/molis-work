@@ -269,7 +269,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     const newer=!!db.prepare('SELECT 1 FROM replica_changes WHERE key=? AND seq>? LIMIT 1').get(key,through);
     return {through, accepted, newer};
   };
-  const adapter: SqliteReplica = {
+  const adapter: SqliteReplica & Required<Pick<SyncReplicaAdapter, "discardUnsubmitted">> = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value},true),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
     headRevision(key){owner.authorize();return head(key);},

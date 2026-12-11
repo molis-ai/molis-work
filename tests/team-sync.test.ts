@@ -9,6 +9,7 @@ import type { SyncEvent, SyncMutation } from '@molis-ai/molis-work-contracts/pla
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { ensureStorageSpace, openBaselineHomeSqlite, personalConfigJournal, personalStorageSpace, teamStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
+import { bindTeamCatalogAuthority } from '../apps/local-host/dist/team-catalog-access.js';
 import { prepareSyncTestHome } from './fixtures/runtime-personal-sync.js';
 
 test('T2 personal configuration writes in a tenant Home never enqueue a private preference', t => {
@@ -158,9 +159,19 @@ test('T2-03 a denied batch rolls back only the refused directory write after a v
   await service.run();
   assert.equal(service.status().error,null);
   const bytesBefore = current(victim.project_id);
+  let mayDelete = true;
+  t.after(bindTeamCatalogAuthority(home, {
+    assertCurrent: lease.assertCurrent,
+    readStatus: async () => ({
+      teamId: 'engineering', role: mayDelete ? 'ADMIN' : 'MEMBER', active: true, seatAssigned: true,
+      syncEnabled: true, readOnly: false, limitBytes: quota.limitBytes, usedBytes: 0, planCode: null, creditBalance: null,
+      abilities: {deleteProject: mayDelete, restoreProject: false, purgeProject: false, manageProjectPlugins: false},
+    }),
+  }));
   const archived = await lifecycle.changeRecycled(home,{project_id:victim.project_id,actor_id:'alice',operation_id:'stale-local-recycle',
     expected_state:catalog.recycle.inspect(victim.project_id).state,recycled:true,confirmed:true},()=>{});
   assert.equal(archived.recycled,true);
+  mayDelete = false;
   catalog.renameProject(healthy.project_id,'Unrelated edit','alice','Another project');
   await service.run();
   assert.ok(service.status().error);

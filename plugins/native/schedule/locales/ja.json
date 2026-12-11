@@ -223,6 +223,8 @@
     "schedule.actions.runs-decide.description": "見逃した定期実行を今すぐ 1 回実行するか、スキップするかを決めます。",
     "schedule.project-deletion.data": "定期タスクとリマインダー",
     "schedule.wakeup.ok": "実行しました",
+    "schedule.wakeup.awaiting-input": "回答待ち",
+    "schedule.wakeup.awaiting-review": "レビュー待ち",
     "schedule.wakeup.already-handled": "今回の実行は処理済みです",
     "schedule.wakeup.operation-cancelled": "定期実行はキャンセルされました",
     "schedule.wakeup.operation-inactive": "定期実行は一時停止中か完了しています",

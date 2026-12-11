@@ -7,7 +7,7 @@ const TASK_COLUMNS = [
   "enabled", "unread", "last_run_at", "last_error", "created_at", "updated_at",
   "repeat", "run_at", "subject_kind", "subject_id",
 ] as const;
-const TURN_COLUMNS = ["turn_id", "task_id", "kind", "text", "important", "created_at"] as const;
+const TURN_COLUMNS = ["turn_id", "task_id", "kind", "text", "important", "created_at", "runtime_id", "session_id", "run_id"] as const;
 type Row = Record<string, unknown>;
 
 function invalid(): never {
@@ -48,7 +48,8 @@ function validateTurns(value: unknown, taskId: string): Row[] {
     const turn = record(input);
     exact(turn, TURN_COLUMNS);
     if (!str(turn.turn_id, 100) || !String(turn.turn_id) || ids.has(String(turn.turn_id))
-      || turn.task_id !== taskId || !["user", "assistant", "system"].includes(String(turn.kind))
+      || turn.task_id !== taskId || !["user", "assistant", "system", "awaiting-input", "awaiting-review"].includes(String(turn.kind))
+      || ![turn.runtime_id, turn.session_id, turn.run_id].every(id => turn.kind === "awaiting-input" || turn.kind === "awaiting-review" ? typeof id === "string" && id.length > 0 : id === null)
       || typeof turn.text !== "string" || turn.kind === "user" && !turn.text.trim()
       || (turn.important !== 0 && turn.important !== 1) || !date(turn.created_at)) invalid();
     ids.add(String(turn.turn_id));

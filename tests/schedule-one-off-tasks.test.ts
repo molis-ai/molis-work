@@ -30,7 +30,7 @@ function scheduleDatabase() {
 
 const subject = { kind: "risk", id: "risk_1" };
 
-function harness(run: (input: { subject?: { kind: string; id: string } | null }) => Promise<{ text: string; important: boolean }>) {
+function harness(run: ReturnType<typeof scheduledTaskRunner>["run"]) {
   const db = scheduleDatabase();
   const clock = { now: new Date() };
   const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
@@ -41,6 +41,26 @@ function harness(run: (input: { subject?: { kind: string; id: string } | null })
 }
 
 const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
+
+for (const phase of ["awaiting-input", "awaiting-review"] as const) {
+  test(`Schedule retains the original Agent references when a one-off round is ${phase}`, async () => {
+    const session = { runtime_id: "prologue", session_id: "session" }, run = { session_id: session.session_id, run_id: "round" };
+    const runner = scheduledTaskRunner({ run: async () => phase === "awaiting-input"
+      ? { phase, session, run, questions: [{ pending_id: "q1", kind: "clarification", prompt: "Which day?", options: [], allows_free_text: true }] }
+      : { phase, session, run } });
+    const h = harness(runner.run);
+    try {
+      const created = await h.actions.invoke(scheduleActions.createTask, { title: "Brief", instructions: "Check", repeat: "none", at: inAnHour() });
+      h.clock.now = new Date(created.task.run_at!);
+      await h.schedule.tick();
+      const task = getScheduleConversationTask(h.db, created.task.task_id)!;
+      const waiting = task.turns.at(-1)!;
+      assert.deepEqual([waiting.kind, waiting.session, waiting.run], [phase, session, run]);
+      assert.equal(waiting.text, phase === "awaiting-input" ? "Which day?" : "");
+      assert.deepEqual([task.enabled, task.last_error, task.unread], [false, null, false]);
+    } finally { h.db.close(); }
+  });
+}
 
 test("RISK-07 a one-off task about a risk runs once at its time, names the risk in its round, then stops and is not woken again", async () => {
   const subjects: unknown[] = [];
@@ -218,7 +238,7 @@ test("RISK-07 tasks.list with a subject lists only that object's tasks, whole; w
 
 test("RISK-07 the reader's round carries the task's object; a task without one carries none", async () => {
   const asked: Array<{ role_id: string; title: string; task: string }> = [];
-  const agents = { run: async (request: { role_id: string; title: string; task: string }) => { asked.push(request); return { text: "IMPORTANT: no\n没有变化。" }; } };
+  const agents = { run: async (request: { role_id: string; title: string; task: string }) => { asked.push(request); return { phase: "completed", text: "IMPORTANT: no\n没有变化。" }; } };
   const runner = scheduledTaskRunner(agents as never);
   const h = harness(input => runner.run(input as never));
   try {

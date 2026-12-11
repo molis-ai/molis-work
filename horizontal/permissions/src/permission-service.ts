@@ -1,7 +1,7 @@
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
   type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
@@ -309,18 +309,32 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     },
   };
 
-  async function recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }> {
+  async function recordGrant(caller: PermissionCaller, input: PermissionGrantInput, assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }> {
     requirePerson(caller);
     const lifespan: GrantLifespan = input.lifespan ?? "permanent", effect = input.effect ?? "allow";
+    const check = (db: DatabaseSync) => {
+      if (!assertBeforeStore) return;
+      const scopeKey = permissionScopeKey(input.scope);
+      const rows = db.prepare("SELECT * FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
+        .all(scopeKey, input.subjectKey, input.capability).map(rowOf);
+      // A conditional store must compare and replace the rows in this transaction, including a denial written by another owner.
+      const cached = index.get(keyOf(scopeKey, input.subjectKey, input.capability));
+      if (cached?.allow) forget(cached.allow);
+      if (cached?.deny) forget(cached.deny);
+      for (const row of rows) remember(row);
+      const current = rows.find(row => row.effect === "deny") ?? rows[0];
+      requireSynchronous(assertBeforeStore(current && record(current)));
+    };
     if (input.lifespan === "once") {
       if (effect === "deny") throw new ActionError("actions.input_invalid", "一次性的只有允许，拒绝要长期记下");
       // The type asks for the call, but the input is built at run time: a one-time grant no call is bound to could never be spent or dropped.
       if (typeof input.call_id !== "string" || input.call_id === "") throw new ActionError("actions.input_invalid", "仅本次的授权要绑定它答复的那一次调用");
       const grantId = randomUUID();
+      if (assertBeforeStore) withDb(check);
       onceGrants.set(grantId, { grantId, scopeKey: permissionScopeKey(input.scope), subjectKey: input.subjectKey, capability: input.capability, callId: input.call_id });
       return { grantId, lifespan };
     }
-    const row = write(db => store(db, input, effect));
+    const row = write(db => { check(db); return store(db, input, effect); });
     return { grantId: row.grant_id, lifespan };
   }
 

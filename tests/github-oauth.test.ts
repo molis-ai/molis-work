@@ -68,7 +68,7 @@ function github(t: TestContext) {
   const sent: Array<{ url: string; method: string; headers: Record<string, string>; body: string }> = [];
   const options: { verification?: string; complete?: string; userCode?: string; interval?: number; polls: Array<Record<string, unknown>>; user: { id: number; login: string };
     /** Decides one token poll: a promise to hold it, an error to fail it, or nothing to take the next of `polls`. */
-    tokenPoll?: (body: string) => Promise<unknown> | Error | Response | undefined; /** Holds the account request. */ userHold?: Promise<void>; deviceCodes: number } = { polls: [], user: { id: 12, login: "octo" }, deviceCodes: 0 };
+    tokenPoll?: (body: string, signal?: AbortSignal) => Promise<unknown> | Error | Response | undefined; /** Holds the account request. */ userHold?: Promise<void>; deviceCodes: number } = { polls: [], user: { id: 12, login: "octo" }, deviceCodes: 0 };
   oauthNetwork(t, async (url, init) => {
     sent.push({ url, method: init.method, headers: init.headers, body: init.body });
     if (url === CODE_URL) {
@@ -77,7 +77,7 @@ function github(t: TestContext) {
         ...(options.complete ? { verification_uri_complete: options.complete } : {}), expires_in: 900, interval: options.interval ?? 5 });
     }
     if (url === TOKEN_URL) {
-      const decided = options.tokenPoll?.(init.body);
+      const decided = options.tokenPoll?.(init.body, init.signal);
       if (decided instanceof Error) throw decided;
       if (decided instanceof Response) return decided;
       if (decided) await decided;
@@ -420,6 +420,34 @@ test("RAC-2544: a reauthorization of a device connection is the same account: an
   time.advance(6); remote.options.polls = [tokenAnswer];
   await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: again.state }), /新增一条连接/u);
   assert.equal(JSON.stringify(withConnectorConnections(home, store => store.require(old.connection_id))), oldBefore);
+});
+
+test("S-37 a new device reauthorization aborts the pending token poll for the same connection", async t => {
+  const home = homeOf(t), time = clock(t), remote = github(t);
+  const first = await startDeviceOAuth(home, START);
+  const poll = (state: string) => pollDeviceOAuth(home, { origin: ORIGIN, state });
+  time.advance(6);
+  remote.options.polls = [tokenAnswer];
+  await poll(first.state);
+  const restart = () => startDeviceOAuth(home, { ...START, connectionId: first.connection_id });
+  const stale = await restart();
+  const entered = Promise.withResolvers<AbortSignal | undefined>(), release = Promise.withResolvers<void>();
+  remote.options.tokenPoll = (_body, signal) => { entered.resolve(signal); return release.promise; };
+  time.advance(6);
+  const refused = assert.rejects(poll(stale.state), /设备授权未完成/u);
+  try {
+    const signal = await entered.promise;
+    const newer = await restart();
+    assert.equal(signal?.aborted, true);
+    assert.equal(connectorAuthorizationStatus(home, stale.authorization_id)?.status, "failed");
+    assert.equal(connectorProtocolSecrets(home, first.connection_id).get("access"), "access-1");
+    remote.options.tokenPoll = undefined;
+    remote.options.polls = [{ ...tokenAnswer, access_token: "new-access" }];
+    time.advance(6);
+    assert.deepEqual(await poll(newer.state), { status: "authorized", connection_id: first.connection_id });
+  } finally { release.resolve(); }
+  await refused;
+  assert.equal(connectorProtocolSecrets(home, first.connection_id).get("access"), "new-access");
 });
 
 test("RAC-2544: the declaring plugin and its method are judged before every request and again before the connection is committed", async t => {

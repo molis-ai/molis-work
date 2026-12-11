@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -1579,6 +1579,48 @@ test("S-sessions-untrusted-text 4: the person reads a long message whole, while 
       svc.close();
     }
   });
+});
+
+test("S-sessions-read-only-commands Codex waits for its reply and closes the child on caller cancellation", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "codex-rpc-lifetime-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let ready = Promise.withResolvers<Socket>();
+  const server = createServer(socket => ready.resolve(socket));
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const binary = path.join(root, "codex");
+  await writeFile(binary, `#!${process.execPath}
+const readline = require("node:readline").createInterface({input:process.stdin});
+readline.on("line", line => {
+  const req = JSON.parse(line);
+  if (req.id === 1) console.log(JSON.stringify({ id: 1, result: {} }));
+  if (req.method === "thread/list") {
+    const socket = require("node:net").connect(${(server.address() as AddressInfo).port}, "127.0.0.1");
+    socket.once("data", () => console.log(JSON.stringify({id: 2, result: {data: [], nextCursor: "continued"}})));
+  }
+});
+`, { mode: 0o755 });
+  const rpc = createHostCodexProtocolsPort({ homeRoot: root, sourceEnv: {}, resolveBinary: async () => ({ binary, env: {} }) });
+  assert.ok(rpc);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const cancel of [false, true]) {
+    ready = Promise.withResolvers<Socket>();
+    const caller = new AbortController();
+    t.after(() => caller.abort());
+    const result = rpc.codexThreadList(root, null, caller.signal);
+    const socket = await ready.promise;
+    const closed = new Promise<void>(resolve => socket.once("close", resolve));
+    t.mock.timers.tick(16_000);
+    if (cancel) {
+      const reason = new Error("person cancelled");
+      caller.abort(reason);
+      await assert.rejects(result, error => error === reason);
+    } else {
+      socket.write("answer");
+      assert.deepEqual(await result, { threads: [], next_cursor: "continued" });
+    }
+    await closed;
+  }
 });
 
 test("S-sessions-untrusted-text 5: the Codex app-server path keeps the person's long message whole for the person and in parts for an AI reader", async () => {

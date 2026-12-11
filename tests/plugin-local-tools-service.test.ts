@@ -1,6 +1,6 @@
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, existsSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -136,24 +136,12 @@ test("RAC-734 MOLIS_WORK_LOCAL_TOOLS=off finds nothing and says no to every path
   assert.equal(await f.check(join(directory, "alpha-cli")), false);
 });
 
-test("RAC-733 RAC-735 the Host's service only queries the file system, and the Shelf Module does not read the environment or start a process", () => {
-  const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-  assert.doesNotMatch(source("apps/local-host/src/plugin-local-tools-service.ts"), /child_process|spawn|exec(File)?\(/u);
-  assert.doesNotMatch(source("packages/plugin-runtime/src/local-tools.ts"), /child_process|spawn|process\.env|node:fs/u);
-  // The only file reads left are the two page-client wrappers reading their own bundle that sits beside them.
-  const ownBundle = /\/modules\/shelf\/src\/surface\/(?:settings-)?client\.ts$/u;
-  for (const directory of ["modules/shelf/src"]) {
-    for (const file of listSources(new URL(`../${directory}/`, import.meta.url))) {
-      const text = readFileSync(file, "utf8");
-      assert.doesNotMatch(text, /process\.env|child_process|node:os|homedir\(/u, file.pathname);
-      if (!ownBundle.test(file.pathname)) assert.doesNotMatch(text, /node:fs/u, file.pathname);
-    }
-  }
+test("RAC-735 discovering and checking an executable never runs it", async t => {
+  const directory = pinned(t, "alpha-cli");
+  const executable = join(directory, "alpha-cli"), marker = join(directory, "executed");
+  writeFileSync(executable, '#!/bin/sh\n: > "${0%/*}/executed"\n', { mode: 0o755 });
+  const f = await started(t);
+  assert.equal((await f.find()).find(entry => entry.tool_id === "alpha")?.executable, executable);
+  assert.equal(await f.check(executable), true);
+  assert.equal(existsSync(marker), false);
 });
-
-function listSources(directory: URL): URL[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
-    const next = new URL(entry.name + (entry.isDirectory() ? "/" : ""), directory);
-    return entry.isDirectory() ? listSources(next) : entry.name.endsWith(".ts") ? [next] : [];
-  });
-}

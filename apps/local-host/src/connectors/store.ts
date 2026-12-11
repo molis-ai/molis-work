@@ -459,7 +459,7 @@ export class ConnectorConnectionStore {
   }
 
   /** Register only after the protocol adapter has completed its real handshake. */
-  saveProtocol(input: ConnectorProtocolConnectionInput, declarer?: ConnectorConnectionDeclarer): ConnectorConnectionRecord {
+  saveProtocol(input: ConnectorProtocolConnectionInput, declarer?: ConnectorConnectionDeclarer, protocol?: ConnectorProtocolConfiguration): ConnectorConnectionRecord {
     if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) throw connectorErrors["connector.connection.invalid"]("连接标识无效");
     const displayName = requiredText(input.displayName, "连接名称");
     let endpoint: URL | null = null;
@@ -487,6 +487,7 @@ export class ConnectorConnectionStore {
       if (declarer) this.declarers.pin(input.connectionId, declarer);
       if (endpoint) this.db.prepare("INSERT INTO connector_connection_targets(connection_id,origin) VALUES (?,?) ON CONFLICT(connection_id) DO UPDATE SET origin=excluded.origin").run(input.connectionId, endpoint.origin);
       else this.db.prepare("DELETE FROM connector_connection_targets WHERE connection_id=?").run(input.connectionId);
+      if (protocol) new ConnectorProtocolStore(this.db).save(protocol);
       return Boolean(existing);
     });
     if (hadExisting) this.onChange?.(input.connectionId);
@@ -498,7 +499,7 @@ export class ConnectorConnectionStore {
     connectionId: string; serviceId: string; displayName: string; accountLabel?: string | null;
     accessRef: string; refreshRef: string | null; expiresRef?: string | null;
     stableAccountValidated?: boolean;
-  }, declarer?: ConnectorConnectionDeclarer): ConnectorConnectionRecord {
+  }, declarer?: ConnectorConnectionDeclarer, protocol?: ConnectorProtocolConfiguration, tenantOrigin?: string | null): ConnectorConnectionRecord {
     if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) {
       throw connectorErrors["connector.connection.invalid"]("OAuth 连接标识无效");
     }
@@ -531,6 +532,8 @@ export class ConnectorConnectionStore {
           input.accessRef, input.refreshRef, input.expiresRef ?? null, "managed", null,
           existing?.created_at ?? now, now, now);
       if (declarer) this.declarers.pin(input.connectionId, declarer);
+      if (tenantOrigin) this.assertTarget(input.connectionId, input.serviceId, tenantOrigin);
+      if (protocol) new ConnectorProtocolStore(this.db).save(protocol);
       return Boolean(existing);
     });
     if (hadExisting) this.onChange?.(input.connectionId);

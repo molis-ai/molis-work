@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mergeInvalidateTargets } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { PluginRefreshInput } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -16,7 +17,7 @@ export async function runRefreshAction(lifetime: AbortSignal, request: PageActio
   invalidationTarget(input);
   const signal = AbortSignal.any([lifetime, request.signal]);
   signal.throwIfAborted();
-  const key = JSON.stringify([...new Set(input.topics)].sort());
+  const key = JSON.stringify([request.reference.capability_id, request.reference.provider_id, request.project_id, Boolean(request.origin_page), Boolean(request.person), [...new Set(input.topics)].sort()]);
   const slots = running.get(lifetime) ?? new Map<string, Call[]>();
   running.set(lifetime, slots);
   const value = await new Promise<unknown>((resolve, reject) => {
@@ -32,68 +33,7 @@ export async function runRefreshAction(lifetime: AbortSignal, request: PageActio
       let group = [call];
       try {
         while (group.length) {
-          // Verify every caller's signal and `beforeEffect()` before merging its subjects so a revoked or cancelled caller
-          // never widens or aborts another caller's refresh (C-09).
-          const verified: Call[] = [];
-          for (const entry of group) {
-            if (entry.request.signal.aborted) {
-              entry.reject(entry.request.signal.reason);
-              continue;
-            }
-            try {
-              await entry.request.beforeEffect();
-              entry.request.signal.throwIfAborted();
-              verified.push(entry);
-            } catch (error) {
-              entry.reject(error);
-            }
-          }
-          const next = verified.at(-1);
-          if (next) {
-            // Ref-counted cancellation: abort the shared refresh only when every remaining caller in the batch aborts.
-            const shared = new AbortController();
-            const unbind: Array<() => void> = [];
-            let remaining = verified.length;
-            const onCallerAbort = (entry: Call) => () => {
-              remaining -= 1;
-              if (remaining <= 0 && !shared.signal.aborted) shared.abort(entry.request.signal.reason);
-            };
-            for (const entry of verified) {
-              const handler = onCallerAbort(entry);
-              if (entry.request.signal.aborted) handler();
-              else {
-                entry.request.signal.addEventListener("abort", handler, { once: true });
-                unbind.push(() => entry.request.signal.removeEventListener("abort", handler));
-              }
-            }
-            try {
-              const merged = verified.map(entry => entry.input).reduce((a, b) => {
-                const { subjects } = mergeInvalidateTargets(a, b);
-                return { trigger: b.trigger, topics: b.topics, ...(subjects ? { subjects } : {}) };
-              });
-              const sharedBeforeEffect = async () => {
-                let anyOk = false;
-                let lastError: unknown;
-                for (const entry of verified) {
-                  if (entry.request.signal.aborted) continue;
-                  try { await entry.request.beforeEffect(); anyOk = true; }
-                  catch (error) { lastError = error; }
-                }
-                if (!anyOk) throw lastError ?? shared.signal.reason ?? new ActionError("actions.cancelled", "刷新已取消");
-              };
-              const output = await next.invoke({ ...next.request, signal: shared.signal, beforeEffect: sharedBeforeEffect, input: merged });
-              for (const entry of verified) {
-                if (entry.request.signal.aborted) entry.reject(entry.request.signal.reason);
-                else entry.resolve(output);
-              }
-            } catch (error) {
-              for (const entry of verified) {
-                entry.reject(entry.request.signal.aborted ? entry.request.signal.reason : error);
-              }
-            } finally {
-              for (const off of unbind) off();
-            }
-          }
+          await dispatchGroup(group);
           group = queue.splice(0);
         }
       } finally { slots.delete(key); }
@@ -101,5 +41,82 @@ export async function runRefreshAction(lifetime: AbortSignal, request: PageActio
   });
   signal.throwIfAborted();
   await request.beforeEffect();
+  signal.throwIfAborted();
+  request.assertCurrent();
   return value;
+}
+
+/** Merge authorized callers just before dispatch, and check their contribution again before each effect and result. */
+async function dispatchGroup(group: Call[]): Promise<void> {
+  // Ref-counted cancellation: abort the shared refresh only when every remaining caller in the batch aborts.
+  const shared = new AbortController();
+  const unbind: Array<() => void> = [];
+  const live = new Set(group);
+  const exclude = (entry: Call, error: unknown) => {
+    live.delete(entry);
+    entry.reject(error);
+    if (!live.size) shared.abort(error);
+  };
+  for (const entry of group) {
+    const onAbort = () => exclude(entry, entry.request.signal.reason);
+    if (entry.request.signal.aborted) onAbort();
+    else {
+      entry.request.signal.addEventListener("abort", onAbort, { once: true });
+      unbind.push(() => entry.request.signal.removeEventListener("abort", onAbort));
+    }
+  }
+  try {
+    let dispatched: PluginRefreshInput | undefined;
+    let contributors: Call[] | undefined;
+    let personOwner: Call | undefined;
+    const currentInput = () => {
+      for (const entry of live) {
+        try { entry.request.signal.throwIfAborted(); entry.request.assertCurrent(); }
+        catch (error) { exclude(entry, error); }
+      }
+      if (personOwner && !live.has(personOwner)) throw new ActionError("actions.forbidden", "刷新调用方授权已失效");
+      if (!live.size) throw shared.signal.reason ?? new ActionError("actions.forbidden", "刷新调用方授权已失效");
+      const merged = [...live].map(entry => entry.input).reduce((a, b) => {
+        const { subjects } = mergeInvalidateTargets(a, b);
+        return { trigger: b.trigger, topics: b.topics, ...(subjects ? { subjects } : {}) };
+      });
+      // Once the action has taken its input, a guard cannot narrow that copy. Refuse a stale effect.
+      if (dispatched && !isDeepStrictEqual(dispatched, merged))
+        throw new ActionError("actions.forbidden", "刷新范围已变化");
+      return merged;
+    };
+    const sharedBeforeEffect = async () => {
+      for (const entry of live) {
+        try { await entry.request.beforeEffect(); }
+        catch (error) { exclude(entry, error); }
+      }
+      currentInput();
+    };
+    await sharedBeforeEffect();
+    const next = [...live].at(-1)!;
+    const output = await next.invoke({ ...next.request, signal: shared.signal, beforeEffect: sharedBeforeEffect,
+      assertCurrent: () => { currentInput(); },
+      beforeBackgroundEffect: async () => {
+        for (const entry of contributors ?? live) await entry.request.beforeBackgroundEffect();
+      },
+      ...(next.request.person ? { person: async () => {
+        currentInput();
+        personOwner = [...live].at(-1)!;
+        if (!personOwner.request.person) throw new ActionError("actions.forbidden", "刷新调用方身份已失效");
+        return personOwner.request.person();
+      } } : {}),
+      get origin_page() { currentInput(); return (personOwner ?? [...live].at(-1)!).request.origin_page; },
+      get input() {
+        const merged = currentInput();
+        contributors ??= [...live];
+        return dispatched ??= merged;
+      },
+    });
+    await sharedBeforeEffect();
+    for (const entry of live) entry.resolve(output);
+  } catch (error) {
+    for (const entry of live) entry.reject(error);
+  } finally {
+    for (const off of unbind) off();
+  }
 }

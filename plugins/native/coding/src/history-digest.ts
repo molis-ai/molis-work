@@ -26,7 +26,7 @@ export { HISTORY_DIGEST_MARKER } from "./continuation.js";
 /** Past this share of the window, replaying the session leaves a round too little room for its own work. */
 export const HISTORY_DIGEST_RATIO = 0.6;
 const LIMIT = 24_000;
-/** What the summary is written from; the model call takes at most 60 000 characters. */
+/** Size budget for the selected history that the summary is written from. */
 const MATERIAL_LIMIT = 58_000;
 /** The person's standing supplements; past this the oldest give way, named by input, never silently. */
 const STANDING_LIMIT = 16_000;

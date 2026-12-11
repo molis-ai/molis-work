@@ -103,8 +103,7 @@ export function trySharedUiText(key: string): string | undefined {
 }
 
 /**
- * One sentence by key. The result goes straight into HTML text and attributes: a language pack has no markup characters and the whole text is
- * escaped, which for such words comes to escaping the arguments. `.text` gives the same sentence unescaped, for `textContent`, `new Option` and
+ * One sentence by key. The result goes straight into HTML text and attributes: the whole resolved text is escaped once. `.text` gives the same sentence unescaped, for `textContent`, `new Option` and
  * widgets that escape for themselves; in HTML it is an injection.
  */
 export const t: UiTextTool = /* @__PURE__ */ Object.assign((key: string, args?: TextArgs) => escapeHtml(keyText(key, args)), { text: keyText });

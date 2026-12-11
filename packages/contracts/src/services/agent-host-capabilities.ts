@@ -491,7 +491,7 @@ export const agentHostCapabilities = {
       input_schema: { type: "array", minItems: 2, maxItems: 2, items: [sessionRef, runRef], additionalItems: false }, output_schema: runViewOutput },
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef], AgentRunView>,
   /**
-   * One short text from the model — a commit message, say — with no tools, no conversation and nothing recorded as a
+   * One short text from the model — a commit message, say — with only its supplied material to read, no conversation and nothing recorded as a
    * round. It is a model call and costs what one costs; the usage comes back so the page can say so. An action like
    * every other (PG-035): only a plugin calls it, only while it holds `model:invoke`, with the instruction its own
    * (read from who called, never from the input). It writes nothing of the project's, so a draft that takes a minute
@@ -500,7 +500,7 @@ export const agentHostCapabilities = {
   draftText: {
     capability_id: "agent.draft-text", operation: "command",
     action: { title: "起草一段文字",
-      description: "Draft from the material with the calling plugin's registered instruction. One metered, tool-free model call creates no conversation or round. The Host checks model:invoke. Returns text and reported usage by default. Pass output: { schema, name? } for a decoded value matching the schema. Extra prose or a schema mismatch returns the answer in text with json_invalid: true.",
+      description: "Draft from the material with the calling plugin's registered instruction. The metered draft can read its own long inputs on demand and creates no conversation or round. The Host checks model:invoke. Returns text and reported usage by default. Pass output: { schema, name? } for a decoded value matching the schema. Extra prose or a schema mismatch returns the answer in text with json_invalid: true.",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
       execution: { cost: "metered" }, audiences: ["plugin"], permissions: ["model:invoke"], subject_kinds: [],
       input_schema: inputSchemaFor<AgentDraftTextRequest>()({ type: "object", required: ["purpose", "prompt", "material"], properties: {

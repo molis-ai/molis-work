@@ -1,3 +1,5 @@
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
+import { codeBundle, PACKAGE_PLUGIN_ID, packageAuthor } from "./fixtures/code-package.js";
 import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
 import { contentPackageParts } from "./fixtures/content-package.js";
 import assert from "node:assert/strict";
@@ -76,6 +78,7 @@ test("RAC-960 a sandboxed package may write runtime.scope home, and a packaged s
   assert.equal(runtimeOf().install({ definition: home, deployment: "local", grants: [] }).install.state, "installed");
   // Shipped built-ins run in the confined ExtensionHost with no `package_digest` (113-5 ②), while an installed code package carrying
   // `package_digest` is still refused as host-owned (S-34), leaving no record.
+  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([home]) }).install({ definition: home, deployment: "local" }).install.state, "installed");
   const packaged = { ...home, package_digest: "0".repeat(64) } as PluginDefinition;
   const owned = new PluginRuntime(undefined, undefined, { owners: ownersOf([packaged]) });
   assert.throws(() => owned.install({ definition: packaged, deployment: "local", grants: [] }), code("plugin.grant_denied"));
@@ -84,9 +87,28 @@ test("RAC-960 a sandboxed package may write runtime.scope home, and a packaged s
 
 test("a partition runs both an external personal skill pack and a project-only package", () => {
   const content = sandboxed(contentPackageParts("scope-fixture", { scope: "home" }).manifest);
-  for (const candidate of [content, sandboxed(manifest(undefined))]) {
+  for (const candidate of [content, sandboxed(manifest({ scope: "home" })), sandboxed(manifest(undefined))]) {
     assert.equal(runtimeOf().install({ definition: candidate, deployment: "local" }).install.plugin_id, candidate.manifest.plugin_uuid);
   }
+});
+
+test("RAC-961 a partition accepts sandboxed personal-space packages only after confirmation, while a project-only install stays in its selected partition", async t => {
+  const host = await openTestHome(t);
+  const selected = await createPackageProject(host, "Selected project");
+  const other = await createPackageProject(host, "Other project");
+  const author = packageAuthor();
+  const listed = async (partition: typeof selected) => (await partition.overview()).some(row => row.plugin_id === PACKAGE_PLUGIN_ID);
+  await selected.install(codeBundle(author));
+  assert.equal(await listed(selected), true);
+  assert.equal(await listed(other), false);
+  const base = `/projects/${selected.project_id}/api/plugin-trust/install`;
+  const preview = await host.web.post<{ preview_id: string; runtime_scope: string }>(base + "/preview", { bundle: codeBundle(author, undefined, { scope: "home" }) });
+  assert.equal(preview.runtime_scope, "home");
+  await assert.rejects(host.web.post(`/projects/${other.project_id}/api/plugin-trust/install/confirm`, { preview_id: preview.preview_id, consent: true }),
+    { code: "plugin.preview_unknown" }, "a different partition cannot confirm the global install");
+  assert.equal(await listed(other), false, "a global preview does not extend the project installation");
+  await host.web.post(base + "/confirm", { preview_id: preview.preview_id, consent: true });
+  assert.equal(await listed(other), true);
 });
 
 test("RAC-742 local_tools installs the same way whoever built the plugin: the Host's own build, and code it does not own in either runtime, with the grant installing gives", () => {

@@ -136,7 +136,7 @@ test('an unavailable collection does not block unrelated selected collections',a
   const good:SyncRegistration={selection,title:'文档与文件夹',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(1,run)};
   const bad:SyncRegistration={...good,selection:artifactSyncSelection,title:'成果及固定版本',refresh:async()=>{throw new ActionError('fixture.unsupported_content','UNSUPPORTED_CONTENT');}};
   const c=new PersonalSync({home:f.homes[1],spaceId:f.space.spaceId,endpoint:'http://127.0.0.1:8788',fetch:f.transport,authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[bad,good]});t.after(()=>c.close());
-  await c.run();assert.deepEqual(c.status().error,[{code:'fixture.unsupported_content',collection:bad.title}]);assert.equal(f.withStore(1,s=>s.get(page.id).title),'Still syncs');
+  await c.run();assert.deepEqual(c.status().error,[{code:'fixture.unsupported_content',collection:bad.title,namespace:syncNamespace(bad.selection)}]);assert.equal(f.withStore(1,s=>s.get(page.id).title),'Still syncs');
 });
 
 test('Artifact Host refuses an account or space that does not own its Home',t=>{
@@ -596,7 +596,7 @@ test('upload preparation runs only for selected uploads and isolates an unavaila
  const registration:SyncRegistration={selection,title:'derived exports',refresh:async()=>{},prepare:async()=>{},withReplica:run=>f.withReplica(0,replica=>run({...replica,maintain(){maintenance++;}})),prepareUploads:async()=>{preparations++;return waiting?[{key,error:new ActionError('fixture.history_active','SDK history still active')}]:[];}};
  const client=new PersonalSync({home:f.homes[0],spaceId:f.space.spaceId,endpoint:'http://127.0.0.1:8788',fetch:f.transport,authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[registration]});t.after(()=>client.close());
  await client.run();assert.equal(preparations,0,'an unselected owner does not export histories or initialize a Runtime');assert.equal(maintenance,0,'unselected owners do not collect files');
- await client.save({...client.policy(),selections:[selection]});await client.run();assert.ok(preparations>0);assert.ok(maintenance>0,'selected owners run bounded cleanup after processing uploads');assert.deepEqual(client.status().error,[{code:'fixture.history_active',collection:registration.title}]);await f.clients[1].run();
+ await client.save({...client.policy(),selections:[selection]});await client.run();assert.ok(preparations>0);assert.ok(maintenance>0,'selected owners run bounded cleanup after processing uploads');assert.deepEqual(client.status().error,[{code:'fixture.history_active',collection:registration.title,namespace:syncNamespace(registration.selection)}]);await f.clients[1].run();
  assert.equal(f.withStore(1,store=>store.get(b.id).title),'healthy archive');assert.equal(f.withStore(1,store=>store.list().some(page=>page.id===a.id)),false);assert.ok(f.withReplica(0,replica=>replica.counts().pending)>0);
  waiting=false;await client.run();await f.clients[1].run();assert.equal(f.withStore(1,store=>store.get(a.id).title),'waiting archive');
 });

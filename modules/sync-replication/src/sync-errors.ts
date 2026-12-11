@@ -13,10 +13,11 @@ export function syncError(reason:SyncFailureReason,code:string,details?:Readonly
 export interface SyncProblem {
   code: string;
   collection?: string;
+  namespace?: string;
   details?: { count?: number; collection_id?: string; reasons?: string[]; status?: number; server_code?: string };
 }
 
-export function syncProblem(error: unknown, fallback: string, collection?: string): SyncProblem {
+export function syncProblem(error: unknown, fallback: string, collection?: string, namespace?: string): SyncProblem {
   const code = syncFailureCode(error, fallback);
   const data = error instanceof ActionError ? error.details : undefined;
   const details = {
@@ -24,5 +25,5 @@ export function syncProblem(error: unknown, fallback: string, collection?: strin
     ...(typeof data?.status === 'number' ? {status:data.status} : {}),
     ...(typeof data?.server_code === 'string' ? {server_code:data.server_code} : {}),
   };
-  return {code, collection, ...(Object.keys(details).length ? {details} : {})};
+  return {code, collection, ...(namespace ? {namespace} : {}), ...(Object.keys(details).length ? {details} : {})};
 }

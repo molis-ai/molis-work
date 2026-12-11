@@ -1,3 +1,4 @@
+import { pluginTextReader } from '@molis-ai/molis-work-ui-host';
 import { cachedSyncCatalog } from './project-sync-catalog.js';
 import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { passivePartitionSync } from "./passive-partition-sync.js";
@@ -6,11 +7,11 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { type PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
 import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
-import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
+import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from './project-host.js';
 import { runningProjectPluginPlatforms } from './project-plugins.js';
-import { runtimeSyncRegistration, type RuntimeSyncOwner } from './runtime-sync-registration.js';
+import { runtimeSyncRegistration, type RuntimeSyncOwner, type LocalSyncRegistration } from './runtime-sync-registration.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import type { SpaceWebSurface } from './space-web-server.js';
 
@@ -27,7 +28,7 @@ const activeProjects = cachedSyncCatalog(catalog => new Map(catalog.listPartitio
 
 /** Trusted Host directory. Only registered, enabled installations supply data handlers; discovery grants nothing. */
 export async function discoverRuntimeSyncCollections(home: string, spaceId: string, host: MolisWorkLocalHost,
-  withCatalog: LocalWebCatalogRunner, authorize: () => void): Promise<SyncRegistration[]> {
+  withCatalog: LocalWebCatalogRunner, authorize: () => void): Promise<LocalSyncRegistration[]> {
   authorize();
   const space = ensureStorageSpace(home);
   if (space.kind !== 'personal' || space.spaceId !== spaceId) throw new ActionError('actions.forbidden', '同步目录只接受当前个人空间');
@@ -40,14 +41,19 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
       const collections = manifest?.sync?.collections ?? [];
       for (const collection of collections) {
         await isolate(async () => {
-        authorize();
-        const binding = await bindRuntimeSyncCollection(platform.supervisor, pluginId, collection.id, {
-          authorize, record: id => platform.runtime.get(id),
-        }, {activeOnly:true});
-        authorize(); if (!binding) return;
-        const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: binding.collection.id });
-        // Every collection lives in that partition's own library (`databases.partition`).
-        const rows = grouped.get(key) ?? []; rows.push({ projectId, binding }); grouped.set(key, rows);
+          authorize();
+          const binding = await bindRuntimeSyncCollection(platform.supervisor, pluginId, collection.id, {
+            authorize, record: id => platform.runtime.get(id),
+          }, {activeOnly:true});
+          authorize(); if (!binding) return;
+          const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: binding.collection.id });
+          // Every collection lives in that partition's own library (`databases.partition`).
+          const rows = grouped.get(key) ?? [];
+          rows.push({ projectId, binding, readLocalePacks() {
+            const source = platform.supervisor.activeInstance?.(pluginId)?.source?.();
+            return source ? pluginTextReader(source.activation) : null;
+          } });
+          grouped.set(key, rows);
         });
       }
     }
@@ -95,7 +101,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
           const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: collection.id });
           const rows = grouped.get(key) ?? [];
           if (rows.some(row => row.projectId === current.project_id)) continue;
-          rows.push({ projectId: current.project_id, binding });
+          rows.push({ projectId: current.project_id, binding, readLocalePacks: owner.readLocalePacks });
           grouped.set(key, rows);
         }
       }

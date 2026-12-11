@@ -1,16 +1,20 @@
+import { actionErrorBody, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { presentSyncProblems, presentSyncReason, presentSyncStatus } from './personal-sync-words.js';
 import { withConflictPartition } from './sync-partition-pages.js';
 import { hostname } from "node:os";
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import type { LocalPersonalSync } from './personal-sync-settings-status.js';
-import {readLocalWebBody,sendLocalWebJson} from './web-http.js';
+import {readLocalWebBody,sendLocalWebJson,writeLocalJson} from './web-http.js';
 import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsCopy,type LocalProjectsCopyContext} from './personal-project-copy.js';
-import { localizeActionErrorResponse, readErrorWord } from "./ui-error-words.js";
+import { localizeActionErrorResponse, readSyncReason, readErrorWord } from "./ui-error-words.js";
 
 /** The caller has already checked the current space, Origin, control token and mutation key. */
 export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;local:boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
   const {request,response,url}=input,query=url.searchParams,namespace=query.get('namespace')??'',key=query.get('key')??'';
+  let pluginWords: LocalPersonalSync["pluginWords"] | undefined;
+  let requestedNamespace = namespace;
+  const plugin = () => pluginWords?.(requestedNamespace) ?? null;
   try{
     if (url.pathname.startsWith('/api/sync/copy/')) {
       if (input.local) {
@@ -43,6 +47,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       sendLocalWebJson(response,409,{error:readErrorWord(input.local?"common.error.sync-purge-disabled":"common.error.sync-confirm-purge")});return;
     }
     const service=await input.service();
+    pluginWords = service?.pluginWords;
     if(!service&&permanentCleanup){sendLocalWebJson(response,409,{error:readErrorWord("common.error.sync-purge-disabled")});return;}
     if(!service){
       // An expired login pauses sync until the same person signs in again; the page says so instead of hiding sync.
@@ -56,18 +61,18 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         case '/api/sync':
           if(query.get('view')==='indicator'){
             const status = service.indicatorStatus();
-            value = {available:true,...status,...presentSyncProblems(status.error)};break;
+            value = {available:true,...status,...presentSyncProblems(status.error, service.pluginWords)};break;
           }
-          value={available:true,...presentSyncStatus(await service.settingsStatus()),device_label:hostname()};break;
+          value={available:true,...presentSyncStatus(await service.settingsStatus(), service.pluginWords),device_label:hostname()};break;
         case '/api/sync/conflicts': {
           const after = query.get('after');
           const page = withConflictPartition(query.get('partition'), () => service.listConflicts(namespace, after === null ? undefined : { key: after, waiting: query.get('waiting') === 'true', snapshot: query.get('snapshot') ?? '' }));
-          value = {...page, conflicts: page.conflicts.map(presentSyncReason)};
+          value = {...page, conflicts: page.conflicts.map(item => presentSyncReason(item, plugin))};
           break;
         }
         case '/api/sync/conflict': {
           const conflict = service.inspectConflict(namespace,key);
-          value = conflict && presentSyncReason(conflict);break;
+          value = conflict && presentSyncReason(conflict, plugin);break;
         }
         case '/api/sync/recoveries':value={items:service.recoveries(namespace)};break;
         case '/api/sync/recovery':value=service.inspectRecovery(namespace,query.get('id')??'');break;
@@ -86,6 +91,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
     else if(request.method==='PUT'&&url.pathname==='/api/sync/policy')await service.save(body);
     else if(request.method==='POST'){
       const ns=String(body.namespace),asset=String(body.key),revision=Number(body.revision);
+      requestedNamespace = ns;
       switch(url.pathname){
         case '/api/sync/run':await service.run();break;
         case '/api/sync/retry-item':await service.retryItem(ns,asset,body.direction as 'upload'|'download');break;
@@ -101,11 +107,21 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       }
     }else{sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;}
     service.invalidateSettings();
-    sendLocalWebJson(response,200,{available:true,...presentSyncStatus(service.status()),device_label:hostname()});
+    sendLocalWebJson(response,200,{available:true,...presentSyncStatus(service.status(), service.pluginWords),device_label:hostname()});
   } catch (error) {
     if (!response.headersSent && !response.destroyed) {
       const failure = error instanceof ActionError ? error : new ActionError('sync.unavailable', 'sync.unavailable', {kind:'unavailable'});
-      sendLocalWebJson(response, 409, localizeActionErrorResponse(failure).body);
+      const reason = syncFailureCode(failure, 'sync.unavailable');
+      const details = failure.details;
+      // Copy and the Host’s conflict-review prompt have their own presentation.
+      const hostRefusal = url.pathname.startsWith('/api/sync/copy/') || failure.text_key === 'common.error.sync-conflict-review';
+      const body = hostRefusal && !details?.reason
+        ? localizeActionErrorResponse(failure).body
+        : {...actionErrorBody(failure), error: readSyncReason(reason, {
+          plugin, waiting: details?.sync_waiting === true,
+          collection_id: typeof details?.collection_id === 'string' ? details.collection_id : undefined,
+        })};
+      writeLocalJson(response, 409, body);
     }
   }
 }

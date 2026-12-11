@@ -1,3 +1,4 @@
+import type { LocalSyncRegistration } from './runtime-sync-registration.js';
 import { LocalPersonalSync } from './personal-sync-settings-status.js';
 import { databaseStamp } from './sync-status-revision.js';
 import { homeSqlitePath } from '@molis-ai/molis-work-storage';
@@ -22,11 +23,11 @@ import {createAcceptanceSyncRegistration,createProjectApprovalSyncRegistration,c
 import { personalConfigRegistrations } from './personal-config-sync.js';
 
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
-export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void)=>Promise<readonly SyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
+export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void)=>Promise<readonly LocalSyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
   const endpoint = cloudServiceEndpoint();
   if(!endpoint)return null;
   const check=()=>{lease.assertCurrent();assertActive();};
-  let children:readonly SyncRegistration[]=[],discovered:readonly (SyncRegistration & { settingsRevision?(): string | null })[]=[];
+  let children:readonly SyncRegistration[]=[],discovered:readonly LocalSyncRegistration[]=[];
   const hasPluginReference=(projectId:string,reference:{owner:string;collectionId?:string;assetId:string;version?:number})=>{
     check();
     const manifestId=(builtinPluginByProjectKey(reference.owner)??hostSurfaceByProjectKey(reference.owner))?.manifest.plugin_uuid??reference.owner;
@@ -88,8 +89,9 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
         }
       : {}),
   }, { home, readCatalog, check, generation: discover?.generation, projectJournals: new Set([catalog, enablement, approvals, guidance, acceptance, ...versions].map(row => syncNamespace(row.selection)).concat([...projectConfiguration])),
+    pluginWords: ns => discovered.find(row => syncNamespace(row.selection) === ns)?.readLocalePacks?.() ?? null,
     ownerRevision: ns => {
-      const row: (SyncRegistration & { settingsRevision?(): string | null }) | undefined =
+      const row: LocalSyncRegistration | undefined =
         [...staticRegistrations, ...discovered].find(row => syncNamespace(row.selection) === ns);
       return row?.settingsRevision?.() ?? null;
     },

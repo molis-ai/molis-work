@@ -344,7 +344,7 @@ export class PersonalSync {
         await withSyncMutation(registration,{kind:'receive',event,retry},check,r=>r.receive(event,{retry}));check();failures.acknowledge(namespace,event);blobs.forget(namespace,event.operationId);blobs.release(namespace,wire.attachments??[]);received=true;
       };
       await replayDeferred(namespace,failures,wire=>incoming(wire,true),check,received);
-      const preparation=await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(syncProblem(failed.error,'sync.export_unavailable',registration.title));}
+      const preparation=await registration.prepareUploads?.()??[];check();for(const failed of preparation){transientKeys.add(failed.key);errors.push(syncProblem(failed.error,'sync.export_unavailable',registration.title,namespace));}
       let drained=false;
       let prefetched:WriteReceipt['followup'];
       let pulls=40,pushes=40,first=true,more=false;
@@ -356,7 +356,7 @@ export class PersonalSync {
         if(isPermanentItemFailure(error)){failures.save(namespace,key,'upload',error);return;}
         if(itemFailureKey(error)!==key && !isTemporaryOwnerFailure(error))throw error;
         transientKeys.add(key);
-        errors.push(syncProblem(error,'sync.asset_unavailable',registration.title));
+        errors.push(syncProblem(error,'sync.asset_unavailable',registration.title,namespace));
       };
       while(pulls>0||pushes>0){
         const after=Math.max(registration.withReplica(r=>r.cursor()),failures.cursor(namespace));
@@ -486,11 +486,11 @@ export class PersonalSync {
       if(!drained)errors.push({collection:registration.title,code:'sync.round_incomplete'});
       if(quotaFull&&registration.withReplica(r=>r.counts().pending)>0)errors.push({collection:registration.title,code:'sync.quota_full'});
       const failed=failures.summary(namespace);
-      if(failed.count)errors.push({collection:registration.title,code:'sync.items_need_attention',details:failed});
+      if(failed.count)errors.push({collection:registration.title,namespace,code:'sync.items_need_attention',details:failed});
       } catch(error) {
         this.assert(); // Revocation aborts the whole cycle; an owner format error does not block unrelated collections.
         if(isTransportBackoff(error))throw error;
-        errors.push(syncProblem(error,'sync.unavailable',registration.title));
+        errors.push(syncProblem(error,'sync.unavailable',registration.title,namespace));
       }
     };
     const cycleAbort = new AbortController();

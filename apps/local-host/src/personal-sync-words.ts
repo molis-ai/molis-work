@@ -1,7 +1,8 @@
 import { ACTION_ERROR_CODE } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
+import { syncNamespace, type PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { readSyncReason } from './ui-error-words.js';
 
+type PluginWords = (namespace: string) => import('@molis-ai/molis-work-ui-host').PluginTextReader | null;
 type Status = ReturnType<PersonalSync['status']>;
 type Problems = Status['error'];
 type PresentedProblems = {error: string | null; problems: Problems};
@@ -12,23 +13,26 @@ type PresentedCollection = Collection & {
   failures: PresentedItem<Collection['failures'][number]>[];
 };
 
-export function presentSyncProblems(problems: Problems): PresentedProblems {
-  const error = problems?.map(({code, collection, details}) => {
-    const message = readSyncReason(code, details?.count);
-    const reasons = details?.reasons?.map(reason => readSyncReason(reason)) ?? [];
+export function presentSyncProblems(problems: Problems, pluginWords: PluginWords): PresentedProblems {
+  const error = problems?.map(({code, collection, namespace, details}) => {
+    const plugin = namespace ? () => pluginWords(namespace) : undefined;
+    const message = readSyncReason(code, {count: details?.count, collection_id: details?.collection_id, plugin});
+    const reasons = details?.reasons?.map(reason => readSyncReason(reason, {plugin})) ?? [];
     return [collection, message, ...reasons].filter(Boolean).join(' · ');
   }).join('\n') ?? null;
   return {error, problems};
 }
 
-export function presentSyncReason<T extends {reason: string; waiting?: boolean}>(item: T) {
+export function presentSyncReason<T extends {reason: string; waiting?: boolean}>(item: T, plugin: () => ReturnType<PluginWords>) {
   const code = ACTION_ERROR_CODE.test(item.reason) ? item.reason : 'sync.unavailable';
-  return {...item, reason_code: code, reason: readSyncReason(code, undefined, item.waiting)};
+  return {...item, reason_code: code, reason: readSyncReason(code, {waiting: item.waiting, plugin})};
 }
 
-export function presentSyncStatus(status: Status): Omit<Status, 'error' | 'collections'> & PresentedProblems & {collections: PresentedCollection[]} {
-  const collections = status.collections.map(row => ({
-    ...row, conflicts: row.conflicts.map(presentSyncReason), failures: row.failures.map(presentSyncReason),
-  }));
-  return {...status, ...presentSyncProblems(status.error), collections};
+export function presentSyncStatus(status: Status, pluginWords: PluginWords): Omit<Status, 'error' | 'collections'> & PresentedProblems & {collections: PresentedCollection[]} {
+  const collections = status.collections.map(row => {
+    const plugin = () => pluginWords(syncNamespace(row.selection));
+    return {...row, conflicts: row.conflicts.map(item => presentSyncReason(item, plugin)),
+      failures: row.failures.map(item => presentSyncReason(item, plugin))};
+  });
+  return {...status, ...presentSyncProblems(status.error, pluginWords), collections};
 }

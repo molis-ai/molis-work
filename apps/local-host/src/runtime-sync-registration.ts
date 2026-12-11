@@ -1,3 +1,4 @@
+import type { PluginTextReader } from '@molis-ai/molis-work-ui-host';
 import { pagedPartitionedReplica } from './sync-partition-pages.js';
 import { ActionError, isSearchEntriesSource } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -10,10 +11,19 @@ import { hasApprovalOutcomes } from './project-approval-sync-links.js';
 import { partitionChanged } from './partition-plugin-host.js';
 import { pluginPagesFor } from './plugin-page-authority.js';
 
-export interface RuntimeSyncOwner { projectId: string | null; binding: RuntimeSyncCollection }
+export interface RuntimeSyncOwner {
+  projectId: string | null;
+  binding: RuntimeSyncCollection;
+  readLocalePacks?(): PluginTextReader | null;
+}
+
+export interface LocalSyncRegistration extends SyncRegistration {
+  settingsRevision?(): string | null;
+  readLocalePacks?(): PluginTextReader | null;
+}
 
 /** A shared collection namespace with independent owner journals in each already installed scope. */
-export function runtimeSyncRegistration(home: string, spaceId: string, owners: readonly RuntimeSyncOwner[], authorize: () => void): SyncRegistration & { settingsRevision(): string | null } {
+export function runtimeSyncRegistration(home: string, spaceId: string, owners: readonly RuntimeSyncOwner[], authorize: () => void): LocalSyncRegistration & { settingsRevision(): string | null } {
   const first = owners[0]; if (!first) throw new ActionError('actions.input_invalid', '同步集合缺少运行实例');
   const identity = first.binding;
   const selection = { plugin_uuid: identity.plugin_uuid, collection_id: identity.collection.id };
@@ -34,6 +44,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
   const scope = (key: string) => { const parsed = runtimeSyncKey(key), current = owner(JSON.stringify(parsed.projectId)); return { ...parsed, binding: current.binding, spaceId }; };
   return {
     selection, title: identity.collection.title,
+    readLocalePacks: () => owners.find(row => row.binding.available())?.readLocalePacks?.() ?? null,
     settingsRevision() {
       authorize();
       const revisions: [string, string | null][] = [];

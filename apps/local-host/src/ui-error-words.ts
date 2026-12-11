@@ -2,7 +2,7 @@ import { syncErrorKey } from "./sync-error-keys.js";
 import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, syncReasonTextKey, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader, firstLocaleMatch, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
@@ -191,11 +191,13 @@ const ALWAYS_LOCALIZE_CODES = new Set<string>([
   "agent.images_over_runtime_total",
 ]);
 
+// Codes with {count} must go through presentSyncProblems, which supplies the count.
 function syncRefusalWords(record: { code?: unknown; details?: unknown }, locale?: string | null): string | null {
   const details = record.details;
   const reason = details && typeof details === "object" && "reason" in details ? details.reason : undefined;
-  const key = syncErrorKey(reason) ?? syncErrorKey(record.code);
-  return key ? readWorkbenchText(key, locale) : null;
+  const collectionId = details && typeof details === "object" && "collection_id" in details ? details.collection_id : undefined;
+  const key = syncErrorKey(reason, collectionId) ?? syncErrorKey(record.code, collectionId);
+  return key ? readWorkbenchText(key, locale, typeof collectionId === "string" ? textArgs({collection_id: collectionId}) : undefined) : null;
 }
 
 /** The script heuristics below know these languages; no language is Chinese, any other is read as English. */
@@ -416,10 +418,20 @@ function keyForCodeAndMessage(code: string | undefined, rawMessage: string, stat
   return statusToErrorKey(status);
 }
 
-export function readSyncReason(code: string, count?: number, waiting = false): string {
-  const key = syncErrorKey(code) ?? (Object.hasOwn(CODE_KEYS, code) ? CODE_KEYS[code] : undefined)
+export function readSyncReason(code: string, options: {
+  count?: number; collection_id?: string; waiting?: boolean; plugin?: () => PluginTextReader | null;
+} = {}): string {
+  const {count, collection_id, waiting, plugin} = options;
+  if (plugin && code.includes(".error.")) {
+    const words = pluginRefusalWords({text_key: syncReasonTextKey(code)}, plugin());
+    if (words !== null) return words;
+  }
+  const key = syncErrorKey(code, collection_id) ?? (Object.hasOwn(CODE_KEYS, code) ? CODE_KEYS[code] : undefined)
     ?? (waiting ? "workbench.sync-error.dependency-pending" : "common.error.sync-unavailable");
-  return readWorkbenchText(key, undefined, typeof count === "number" ? textArgs({count}) : undefined);
+  const args: Record<string, string | number> = {};
+  if (typeof count === "number") args.count = count;
+  if (typeof collection_id === "string") args.collection_id = collection_id;
+  return readWorkbenchText(key, undefined, textArgs(args));
 }
 
 function shouldAlwaysLocalizeCode(code: string | undefined): boolean {

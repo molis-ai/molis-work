@@ -6,14 +6,19 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-test("APR-11: native interrupted gestures release only their own pressed key or button to the original process", { skip: process.platform !== "darwin", timeout: 60_000 }, async t => {
-  const root = resolve("apps/local-host/native/computer/Sources"), home = await mkdtemp(join(tmpdir(), "molis-native-gesture-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+const darwin = process.platform === "darwin";
+let home = "", binary = "";
+// Compiling the helper is preparation, not the behaviour under test: it runs before the test, with no deadline of its own, so a slow
+// compiler on a busy runner is never killed half-way (decision 88 D8) and the test's budget covers only the gestures it checks.
+before(async () => {
+  if (!darwin) return;
+  const root = resolve("apps/local-host/native/computer/Sources");
+  home = await mkdtemp(join(tmpdir(), "molis-native-gesture-"));
   const source = await readFile(join(root, "main.swift"), "utf8"), start = source.indexOf("// MARK: - Start");
   assert.ok(start > 0);
   // Keep the real helper definitions and every production source; replace only the app/socket bootstrap with this entry.
@@ -165,10 +170,14 @@ do {
 check(environmentalEffects == 1 && environmentalReleases == 1, "cleanup of our original press survives revoked permissions")
 print("original-gesture-refusals-passed")
 `);
-  const binary = join(home, "gesture-test");
+  binary = join(home, "gesture-test");
   await run(process.execPath, ["scripts/machine-slot.mjs", "run", "build", "--label", "batch39-native-gesture", "--", "swiftc", "-swift-version", "5",
     "-framework", "Cocoa", "-framework", "ApplicationServices", "-framework", "ScreenCaptureKit", "-framework", "Carbon", "-framework", "Vision",
-    join(home, "main.swift"), ...["Input.swift", "Observe.swift", "Presence.swift"].map(name => join(root, name)), "-o", binary], { timeout: 40_000, maxBuffer: 1_000_000 });
+    join(home, "main.swift"), ...["Input.swift", "Observe.swift", "Presence.swift"].map(name => join(root, name)), "-o", binary], { maxBuffer: 1_000_000 });
+});
+after(() => home ? rm(home, { recursive: true, force: true }) : undefined);
+
+test("APR-11: native interrupted gestures release only their own pressed key or button to the original process", { skip: !darwin, timeout: 60_000 }, async () => {
   const output = await run(binary, [], { timeout: 10_000 });
   assert.equal(output.stdout.trim(), "original-gesture-refusals-passed");
   const socketPath = join(home, "eof.sock"), frames: string[] = [];

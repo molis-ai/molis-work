@@ -214,7 +214,45 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
     return draftAdapters.get(key);
   };
   const makeDraft = (id) => {
-    if (!id) { const key = newDraftKey(); return { read: async () => store.get(key) || "", write: async (text) => store.set(key, text || null) }; }
+    if (!id) {
+      const key = newDraftKey();
+      if (!host.teamComposerDrafts) return { read: async () => store.get(key) || "", write: async (text) => store.set(key, text || null) };
+      const route = host.route("/api/assistant/composer-draft");
+      const change = (draft) => api("", "POST", { key, ...draft }, route);
+      let pending, current;
+      const queue = (draft) => {
+        const saved = (pending ?? Promise.resolve()).catch(() => undefined).then(() => change(draft));
+        pending = saved;
+        void saved.catch(() => { if (pending === saved) pending = undefined; });
+        return saved;
+      };
+      const write = (text) => {
+        const value = text || null;
+        if (current === value && pending) return pending;
+        current = value;
+        return queue({ value });
+      };
+      return { write, capture: write,
+        async read() {
+          const queued = pending;
+          await queued?.catch(() => undefined);
+          const { value } = await change({});
+          if (pending === queued && value !== current) {
+            current = value;
+            pending = undefined;
+          }
+          return value ?? "";
+        },
+        async sent() {
+          const expected = current;
+          if (!expected) return;
+          current = null;
+          const clearing = queue({ expected, value: null });
+          const { swapped } = await clearing;
+          if (!swapped && pending === clearing) pending = undefined;
+        },
+      };
+    }
     const route = host.route("/api/assistant/works/" + encodeURIComponent(id) + "/draft");
     let unsaved = false;
     return {
@@ -253,6 +291,10 @@ export const ASSISTANT_COMPOSER_PART = String.raw`  /* Starting points for what 
       },
     };
   };
+  // Start the local Host write on the input event, before losing the view can prevent a delayed draft flush.
+  input.addEventListener("input", () => {
+    if (draftHere?.capture) void draftHere.capture(input.value).catch(() => undefined);
+  });
   /** One Send from the composer: the work it is for is the one in front now, whatever the person opens while it is on its way. */
   const sendNow = async (sent) => {
     const id = curId, projectOnce = itemScopeDismissed && currentWorkItem, mine = { text: sent.text, mount: mountedFor };

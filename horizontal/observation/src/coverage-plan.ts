@@ -102,6 +102,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   { owner: "service:home", fact: "home.placement_carry_settle", entries: ["background"], state: "complete" },
   // Each panel write on an Assistant work, joined to that work; the call's content is the exit's, the rounds it started are the agent's.
   { owner: "service:assistant", fact: "assistant.work", entries: ["workbench"], state: "complete" },
+  // The team Home's new-conversation draft is local recovery storage. Its words stay out of work records.
+  { owner: "service:assistant", fact: "assistant.composer_draft", entries: ["workbench"], state: "by_rule", reason: "unsent_draft_not_kept" },
   // `host.assistant.work.changed@1` (batch 113, #2654): when an Assistant work changes, the Host tells the installation that owns each object
   // it relates to (`notifySubjectOwner`), only while it runs. The change is the work's own record above and the view it refreshes through
   // `refresh.triggers` is an invalidation, so the notice makes no fact; a failed announcement is written to the Host's diagnostic log only.

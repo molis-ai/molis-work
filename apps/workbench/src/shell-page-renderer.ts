@@ -91,6 +91,7 @@ export interface WorkbenchShellPageView {
   enabled_plugins?: readonly string[];
   /** The Catalog observation used to draw the project's plugin picker. */
   project_plugin_revision?: string;
+  team_composer_drafts?: true;
   /**
    * Directory panels rendered by Plugins the Host is actually running, keyed by
    * project plugin id.
@@ -343,6 +344,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
         "data-project-id": view.project?.project_id || "",
         "data-project-title": view.project?.display_name || null,
         "data-project-plugin-revision": view.project_plugin_revision ?? null,
+        "data-team-composer-drafts": view.team_composer_drafts ?? null,
         "data-desktop-shell": "true",
         "data-desktop-surface": selection.initialDesktopSurface,
         "data-native-desktop": desktopShell ? "true" : null,

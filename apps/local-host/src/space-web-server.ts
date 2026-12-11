@@ -66,7 +66,7 @@ function readOnlyBusinessRequest(method: string|undefined, path: string) {
   const route=path.replace(/^\/projects\/[^/]+(?=\/api\/)/u,'');
   return method==='POST' && (route===ACTION_GATEWAY_PATH || route==='/api/host/plugin-page-actions'
     || route==='/api/host/plugin-pages' || route==='/api/host/plugin-page-check' || route==='/api/host/plugin-page-files' || route==='/api/host/plugin-page-drafts' || route==='/api/host/plugin-realtime'
-    || route==='/api/search/query' || route==='/api/search/references' || route==='/api/search/open')
+    || route==='/api/search/query' || route==='/api/search/references' || route==='/api/search/open' || route==='/api/assistant/composer-draft')
     || method==='DELETE' && /^\/api\/host\/plugin-pages\/[^/]+$/u.test(route);
 }
 

@@ -205,6 +205,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       lineConversation: (now) => workLine?.conversation(now), lineAttention: () => workLine?.conversation({ unread: false }),
       openItem: (plugin, id, title) => tabWorkspace?.openItem(plugin, id, title), pluginTitle: (plugin) => tabWorkspace?.pluginTitle(plugin),
       project: { id: project.project_id, title: project.display_name },
+      teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
     });
     (${CONTEXT_ACTIONS_FACTORY_SCRIPT})({ translate: readText, showToast, route, headers: () => molisWorkControlHeaders(), paneMessages, records: workRecords,
       openSearch: (query) => globalSearchPalette?.open(document.activeElement, query) });

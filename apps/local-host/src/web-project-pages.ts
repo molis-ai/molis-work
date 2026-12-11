@@ -23,6 +23,7 @@ import { homeStageHalves } from "./home-plugin-http.js";
 import { builtinMarketDirectory, mergePluginDirectories, runningPluginDirectory } from "./plugin-directory.js";
 import { isInstalledPackage } from "./installed-plugin-common.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 
 const noInstalledStages = (error: unknown): [] => { hostLog.warn("plugins", "installed_stages_unavailable", error); return []; };
 
@@ -265,6 +266,7 @@ export function createLocalProjectPagesHttp(ports: {
     }
     if (url.searchParams.has("workbenchPane")) view = { ...view, pane_plugin: url.searchParams.get("panePlugin") || "home" };
     else if (url.searchParams.has("openPlugin")) view = { ...view, initial_plugin: url.searchParams.get("openPlugin") || undefined };
+    if (homeDirectory && readStorageSpace(homeDirectory)?.kind === "team") view = { ...view, team_composer_drafts: true };
     const html = renderMolisWorkWeb(view, controlToken, desktopShell, eventCursor);
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP });
     response.end(html);

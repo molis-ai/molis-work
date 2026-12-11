@@ -80,6 +80,8 @@ import { workPermissionHttp } from "./assistant-work-permission-http.js";
 import { handleAssistantSurfaceHttp } from "./assistant-surface-http.js";
 import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
+import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from "../team-page-drafts.js";
+import { markSyncUnchanged } from "../web-http.js";
 
 // The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
 const materialsActions = pinProvider(materialsContract, MATERIALS_PROVIDER_ID);
@@ -511,9 +513,22 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
   ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }, accountCurrent?: () => void): Promise<boolean> {
   const policyControl = authorizationSettingsControl(request, response, ports.localHost, accountCurrent);
   const requestControl = webEffectControl(request, response, ports.localHost, accountCurrent);
+  const composerDraft = url.pathname === "/api/assistant/composer-draft";
   // A document the person brings travels as base64 (up to 8 MB of file); everything else stays small.
-  return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/assistant", maxBodyBytes: url.pathname.endsWith("/api/assistant/attachments") ? 11_500_000 : 400_000,
+  return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/assistant", maxBodyBytes: composerDraft ? TEAM_PAGE_DRAFT_BODY_BYTES : url.pathname.endsWith("/api/assistant/attachments") ? 11_500_000 : 400_000,
     async handle({ method, pathname, body }) {
+      if (composerDraft) {
+        const project = ports.projectRef;
+        if (method !== "POST" || !project) return null;
+        if (!body || Array.isArray(body) || Object.keys(body).some(key => key !== "key" && key !== "value" && key !== "expected"))
+          throw assistantErrors.invalid("草稿无效");
+        markSyncUnchanged(response);
+        // The empty composer starts with the person's own draft, with no shared baseline to subtract.
+        const edit = typeof body.value === "string" ? { ...body, typedBase: "" } : body;
+        policyControl.assertCurrent();
+        return { status: 200, body: teamPageDraft(ports.homeDirectory,
+          { actor_id: WEB_ACTOR, plugin_id: "assistant", install_id: ASSISTANT_INSTALL_ID, project_id: project.project_id }, edit) };
+      }
       const { service, store, surroundings } = assistantServiceFor(ports);
       const parts = pathname.slice("/api/assistant/".length).split("/").map(decodeURIComponent);
       if (parts.length === 3 && parts[0] === "works" && parts[2] === "permission") {
@@ -649,7 +664,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       return written ? { status: 200, body: written.result } : null;
     },
     // Questions, cards and next steps are drawn by their Host owner; common refusals keep the shared error envelope.
-    write: (response, result) => writeDrawn(ports, response, result),
+    write: composerDraft ? writeNativePluginJsonResponse : (response, result) => writeDrawn(ports, response, result),
   });
 }
 

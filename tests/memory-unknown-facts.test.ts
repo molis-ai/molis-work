@@ -78,17 +78,24 @@ test("unknown basis export and import stay unknown and do not become inferred ca
   assert.equal(row.meta.basis, undefined); assert.equal(row.meta.approved_by, undefined);
 });
 
-test("unknown timestamps have no fresh boost and cannot establish ninety days of disuse", async t => {
-  const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await historical(f);
+test("unknown timestamps stay unknown during search and cannot establish ninety days of disuse", async t => {
+  const now = () => new Date("2026-10-19T08:00:00Z");
+  const f = await memoryServiceHome(t, { projects: ["project-a"], now }), service = await historical(f);
   const known = await f.raw().write({ scope: "project", owner: "project-a", operation_id: "known", text: "Historical publication convention current",
     origin: "Known current record", meta: { kind: "convention", source: "auto", classification, basis: "repeated", approved_by: { by: "person" } } });
   const listed = await service.list(caller("list"), { scope: "project" });
   assert.equal(listed.items[0]!.memory_id, known.memory_id);
-  const recall = await service.recall(caller("recall"), { query: "publication convention", scopes: ["project"] }, { readMode: "explicit" });
-  assert.equal(recall.items[0]!.memory_id, known.memory_id);
-  const report = await service.upkeep(caller("upkeep"), { projects: ["project-a"] });
+  const old = listed.items.find(item => item.memory_id === "historical")!;
+  assert.equal(old.created_at, null);
+  // Run upkeep before recall writes a use receipt, so no recent use can mask a fabricated timestamp.
+  const report = await service.upkeep(caller("upkeep"), { projects: ["project-a"],
+    tidy: async () => ({ duplicates: [[old.memory_id, known.memory_id]], conflicts: [] }) });
+  assert.equal(report.pairs, 1, "the duplicate is offered for review");
   assert.equal(report.unused, 0); assert.equal(report.merged, 0, "unknown creation order is not invented for automatic merge");
-  assert.equal((await service.list(caller("after"))).items.find(item => item.memory_id !== known.memory_id)!.state, "active");
+  assert.equal((await service.list(caller("after"))).items.find(item => item.memory_id === old.memory_id)!.state, "active");
+  const recall = await service.recall(caller("recall"), { query: "publication convention", scopes: ["project"] }, { readMode: "explicit" });
+  assert.equal(recall.method, "full-text");
+  assert.deepEqual(recall.items.map(item => item.memory_id).sort(), [old.memory_id, known.memory_id].sort());
 });
 
 test("undo recreates the saved unknown basis, approval and evidence rather than approving old content", async t => {
@@ -105,7 +112,9 @@ test("undo recreates the saved unknown basis, approval and evidence rather than 
     assert.equal(current.version, confirmed.memory!.version);
     assert.deepEqual(current.meta, entry.meta); assert.equal(current.origin, entry.origin);
   }
-  const report = await service.upkeep(caller("merge"), { projects: ["project-a"] }); assert.equal(report.merged, 1);
+  const report = await service.upkeep(caller("merge"), { projects: ["project-a"],
+    tidy: async () => ({ duplicates: [[first.memory_id, second.memory_id]], conflicts: [] }) });
+  assert.equal(report.merged, 1);
   const change = (await service.changes(caller("changes"))).find(item => item.kind === "merged")!; assert.ok(change);
   const keep = (await f.raw().list("project", "project-a"))[0]!;
   const removed = keep.memory_id === first.memory_id ? second : first;

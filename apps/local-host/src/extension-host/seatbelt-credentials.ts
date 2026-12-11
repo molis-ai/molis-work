@@ -1,7 +1,22 @@
 import { CREDENTIAL_PATH_RULES } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 
+/**
+ * A class of every byte except `chars`. Seatbelt mis-compiles a negated class that lists neighbouring bytes one by one: after a repeated
+ * prefix `[^./]` also matches `.`. Neighbours are therefore written as a range (`[^.-/]`), which it compiles correctly.
+ */
+function notIn(chars: string): string {
+  const codes = [...new Set(Array.from(chars, char => char.codePointAt(0)!))].sort((a, b) => a - b);
+  const write = (code: number) => (code === 0x5c ? "\\\\" : String.fromCodePoint(code));
+  const parts: string[] = [];
+  for (let start = 0, end = 0; start < codes.length; start = ++end) {
+    while (codes[end + 1] === codes[end]! + 1) end += 1;
+    parts.push(end === start ? write(codes[start]!) : `${write(codes[start]!)}-${write(codes[end]!)}`);
+  }
+  return `[^${parts.join("")}]`;
+}
+
 const separator = String.raw`[/\\]`;
-const segment = String.raw`[^/\\]*`;
+const segment = `${notIn("/\\")}*`;
 // isCredentialPath trims the whole path. Seatbelt matches UTF-8 bytes, so multi-byte whitespace characters are alternatives.
 const space = `([ \t-\r]|${Array.from("\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff").join("|")})`;
 const letterCases = (letter: string) => `${letter}${letter.toUpperCase()}`;
@@ -17,7 +32,7 @@ function withoutEdge(word: string, edge: "prefix" | "suffix"): string {
   if (edge === "prefix") letters.reverse();
   let pattern = "";
   for (const letter of letters) {
-    const mismatch = `[^/\\\\${letter === "." ? "." : letterCases(letter)}]`;
+    const mismatch = notIn(`/\\${letter === "." ? "." : letterCases(letter)}`);
     const alternatives = edge === "prefix"
       ? [mismatch + segment, fold(letter) + pattern]
       : [segment + mismatch, pattern + fold(letter)];

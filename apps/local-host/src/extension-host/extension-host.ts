@@ -247,6 +247,7 @@ interface RunningProcess {
   readonly mailslot: Mailslot<FromRelay>;
   readonly ready: Promise<void>;
   readonly started: { ready(): void; failed(error: unknown): void };
+  readonly unloading: Map<string, { readonly promise: Promise<void>; resolve(): void }>;
 }
 
 /**
@@ -302,16 +303,16 @@ export class ExtensionHost {
     return loaded;
   }
 
-  /** End the instance's worker. Its calls still running fail; nothing it sends afterwards reaches the Host. */
-  unload(instance: string): void {
+  /** Cut the worker's channel and send unload immediately. The promise completes when the worker has exited. */
+  unload(instance: string): Promise<void> {
     const worker = this.#instances.get(instance);
-    if (worker === undefined) {
-      this.#passive.delete(instance);
-      return;
-    }
+    const running = this.#process;
     this.#instances.delete(instance);
     this.#passive.delete(instance);
-    if (!this.#end(worker, this.#stopped(worker))) this.#updateKeepAlive();
+    if (worker !== undefined && !this.#end(worker, this.#stopped(worker))) this.#updateKeepAlive();
+    if (!running?.unloading.size) return Promise.resolve();
+    // A crash, failed load or concurrent stop may already have sent unload for this same instance.
+    return Promise.all([...running.unloading].filter(([id]) => instanceOf(id) === instance).map(([, exit]) => exit.promise)).then(() => {});
   }
 
   /** Whether the instance's worker is running (loaded, or loading). */
@@ -332,7 +333,7 @@ export class ExtensionHost {
   #updateKeepAlive(): void {
     const running = this.#process;
     if (!running) return;
-    let active = false;
+    let active = running.unloading.size > 0;
     for (const instance of this.#instances.keys()) {
       if (!this.#passive.has(instance)) { active = true; break; }
     }
@@ -367,6 +368,11 @@ export class ExtensionHost {
   #end(plugin: string, error: Error): boolean {
     const channel = this.#plugins.get(plugin);
     if (!channel) return false;
+    if (this.#process) {
+      let resolve!: () => void;
+      const promise = new Promise<void>(done => { resolve = done; });
+      this.#process.unloading.set(plugin, { promise, resolve });
+    }
     this.#forget(plugin);
     this.#send({ t: "unload", plugin });
     this.#fail(channel, error);
@@ -381,9 +387,11 @@ export class ExtensionHost {
     running?.started.failed(stopError);
     for (const instance of [...this.#instances.keys()]) this.unload(instance);
     if (!running) return;
+    running.relay.ref();
+    const exited = new Promise<void>(resolve => running.relay.once("exit", () => resolve()));
     try { running.port.postMessage({ t: "stop" }); } catch { /* port already closed */ }
-    running.port.close();
-    await running.relay.terminate();
+    // The relay sends SIGKILL and reports child exit. Terminating the relay here could acknowledge a still-live process.
+    await exited;
   }
 
   #ensure(): RunningProcess {
@@ -398,7 +406,7 @@ export class ExtensionHost {
     const ready = new Promise<void>((resolve, reject) => { started = { ready: resolve, failed: reject }; });
     // Nobody may be waiting yet when the process fails to start; `load` sees the failure through `ready`.
     ready.catch(() => {});
-    const running: RunningProcess = { relay, port: port2, mailslot: new Mailslot<FromRelay>(signal, port2), ready, started };
+    const running: RunningProcess = { relay, port: port2, mailslot: new Mailslot<FromRelay>(signal, port2), ready, started, unloading: new Map() };
     port2.on("message", (message: FromRelay) => this.#route(message, running));
     relay.on("error", error => this.#route({ t: "process_exited", code: null, signal: null, error: String(error) }, running));
     relay.on("exit", code => this.#route({ t: "process_exited", code, signal: null }, running));
@@ -461,6 +469,13 @@ export class ExtensionHost {
         return;
       }
       case "exited": {
+        const unloaded = running?.unloading.get(message.plugin);
+        if (running && unloaded) {
+          running.unloading.delete(message.plugin);
+          unloaded.resolve();
+          this.#updateKeepAlive();
+          return;
+        }
         const channel = this.#plugins.get(message.plugin);
         if (!channel) return;
         const error = pluginStopped(channel.about.plugin_uuid);
@@ -470,9 +485,13 @@ export class ExtensionHost {
         return;
       }
       case "process_exited": {
-        if (running && this.#process === running) this.#process = undefined;
-        running?.started.failed(new Error(`The ExtensionHost process ended (${message.error ?? message.signal ?? message.code})`));
-        running?.port.close();
+        if (!running) return;
+        running.started.failed(new Error(`The ExtensionHost process ended (${message.error ?? message.signal ?? message.code})`));
+        running.port.close();
+        for (const exited of running.unloading.values()) exited.resolve();
+        running.unloading.clear();
+        if (this.#process !== running) return;
+        this.#process = undefined;
         for (const [plugin, channel] of [...this.#plugins]) {
           this.#forget(plugin);
           const error = pluginStopped(channel.about.plugin_uuid);

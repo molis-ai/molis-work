@@ -19,9 +19,14 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   extensionHostStderrLines, isRoutedControl, joinPluginTransaction, linuxIsolatedLaunch, PLUGIN_INSTALL_PERMISSIONS, pluginDatabaseClient,
-  pluginInstallActions, projectRouteControl, protectedLocalRoots, seatbeltProfile, servicesUntilStopped,
+  pluginInstallActions, projectRouteControl, protectedLocalRoots, servicesUntilStopped,
   type ExtensionHostLaunch,
 } from "@molis-ai/molis-work-app-local-host";
+import { extensionHostFileFixture } from "./fixtures/extension-host-files.js";
+import { extensionHostRevocationFixture, readFromContribution } from "./fixtures/extension-host-revocation.js";
+import { linuxProtectedPaths } from "../apps/local-host/dist/extension-host/launch.js";
+import { catalogWorkspaceRoots } from "../apps/local-host/dist/permission-host.js";
+import { installationDataRoot } from "../apps/local-host/dist/product-home.js";
 import { ref } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -934,36 +939,6 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap/unshare, ref
   assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--ro-bind", allowed, allowed) >= 0);
 });
 
-test("SEC: C-03 seatbeltProfile protects secret roots and real .env files under local:files while preserving .env templates", async t => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-sbpl-")));
-  t.after(() => rm(base, { recursive: true, force: true }));
-  const fakeUserHome = join(base, "user");
-  const testHome = join(base, "home");
-  const allowed = join(testHome, "plugin-packages");
-  await mkdir(join(fakeUserHome, ".ssh"), { recursive: true });
-  await mkdir(allowed, { recursive: true });
-  const realEnv = join(fakeUserHome, ".env");
-  const envExample = join(fakeUserHome, ".env.example");
-  await writeFile(realEnv, "SECRET=1");
-  await writeFile(envExample, "EXAMPLE=1");
-
-  const protectedPaths = protectedLocalRoots(testHome, fakeUserHome);
-  const profile = seatbeltProfile({
-    node: process.execPath,
-    libraries: [],
-    roots: [allowed],
-    localAccess: { files: true },
-    protectedPaths,
-  });
-  const subpathDeny = profile.split("\n").find(line => line.startsWith("(deny file-read* file-write* (subpath ")) ?? "";
-  assert.ok(subpathDeny.includes(`(subpath ${JSON.stringify(join(fakeUserHome, ".ssh"))})`), subpathDeny);
-  assert.ok(subpathDeny.includes(`(subpath ${JSON.stringify(testHome)})`), subpathDeny);
-  assert.ok(subpathDeny.includes(`(subpath ${JSON.stringify(realEnv)})`), subpathDeny);
-  assert.equal(subpathDeny.includes(`(subpath ${JSON.stringify(envExample)})`), false, subpathDeny);
-  assert.ok(profile.includes('(regex #"/[^/]*\\.[eE][nN][vV](/|$)")'), "Seatbelt denies real .env anywhere on disk");
-  assert.ok(profile.includes("(require-not (regex #\"/\\.[eE][nN][vV]\\."), "Seatbelt preserves .env templates");
-});
-
 test("SEC: C-03 macOS Seatbelt with local:files denies real .env files and symlinks while allowing .env templates and ordinary files", mac, async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-macos-env-")));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -1038,7 +1013,66 @@ test("SEC: C-03 macOS Seatbelt with local:files denies real .env files and symli
   assert.equal(result.pkgWrite, "EPERM");
 });
 
+// @requires-platform darwin
+test("SEC: Seatbelt denies sibling account data, root MCP credentials, and nested project credentials to a local-files worker", mac, async t => {
+  const fixture = await extensionHostFileFixture(t);
+  const probe = await fixture.start();
+  const freshKey = join(fixture.project, "created-after-launch.pem");
+  await writeFile(freshKey, "new fixture data");
+  assert.deepEqual(probe({ ...fixture.data, ...fixture.denied, freshKey }), {
+    root: "EPERM", sibling: "EPERM", own: "EPERM", siblingCode: "EPERM", credential: "EPERM", siblingLink: "EPERM",
+    pem: "EPERM", key: "EPERM", ssh: "EPERM", netrc: "EPERM", env: "EPERM", paddedKey: "EPERM", paddedPem: "EPERM", freshKey: "EPERM",
+  });
+  assert.deepEqual(probe({ entry: fixture.entry, ...fixture.allowed }), {
+    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", note: "read",
+  });
+});
+
 const linuxOnly = { skip: process.platform !== "linux" && "Linux bwrap only" };
+
+test("SEC: account code roots and Linux mounts protect the installation and linked project credentials", async t => {
+  const fixture = await extensionHostFileFixture(t);
+  const code = join(fixture.account, "plugin-packages");
+  const forbidden = { home: fixture.account, allowedInHome: [code] };
+  const refused = { code: "extension_host.code_root_refused" };
+  assert.equal(installationDataRoot(fixture.account), fixture.root);
+  assert.deepEqual(assertCodeRoots([code], forbidden), [code]);
+  for (const path of [fixture.root, dirname(fixture.data.credential), dirname(fixture.data.siblingCode)]) {
+    assert.throws(() => assertCodeRoots([path], forbidden), refused);
+  }
+  await assert.rejects(extensionHostLaunch([code], code, { localAccess: { files: true } }), refused);
+  await assert.rejects(extensionHostLaunch([dirname(fixture.data.siblingCode)], code, { home: fixture.account, localAccess: { files: true } }), refused);
+  await assert.rejects(extensionHostLaunch([code], fixture.root, { home: fixture.account }), refused);
+  const workspaces = catalogWorkspaceRoots(fixture.account)();
+  assert.ok(workspaces.includes(fixture.project), "the account catalog supplies the linked directory to the file tier");
+  const masked = await linuxProtectedPaths([code, ...workspaces], [installationDataRoot(fixture.account)]);
+  const { args } = linuxIsolatedLaunch(process.execPath, [], code, { tool: "bwrap", command: "bwrap" },
+    { files: true, network: true }, { roots: [code], protectedPaths: masked });
+  assert.ok(args.includes("--unshare-pid"));
+  assert.ok(hasArgTuple(args, ["--tmpfs", fixture.root]));
+  assert.ok(hasArgTuple(args, ["--ro-bind", code, code]));
+  for (const path of Object.values(fixture.denied)) assert.ok(hasArgTuple(args, ["--ro-bind", "/dev/null", path]), path);
+  for (const path of Object.values(fixture.allowed)) assert.ok(!args.includes(path), path);
+  const redirected = join(fixture.root, "spaces", "redirected");
+  await mkdir(redirected);
+  const link = join(redirected, "plugin-packages");
+  await symlink(dirname(fixture.data.siblingCode), link);
+  assert.throws(() => assertCodeRoots([link], { home: redirected, allowedInHome: [link] }), refused);
+});
+
+test("SEC: Linux bwrap hides sibling account data, root MCP credentials, and existing credentials in linked projects", linuxOnly, async t => {
+  const fixture = await extensionHostFileFixture(t);
+  const probe = await fixture.start();
+  assert.deepEqual(probe(fixture.data), {
+    root: "ENOENT", sibling: "ENOENT", own: "ENOENT", siblingCode: "ENOENT", credential: "ENOENT", siblingLink: "ENOENT",
+  });
+  for (const result of Object.values(probe(fixture.denied))) {
+    assert.ok(["EACCES", "EPERM", "empty"].includes(result), `credential mount returned ${result}`);
+  }
+  assert.deepEqual(probe({ entry: fixture.entry, ...fixture.allowed }), {
+    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", note: "read",
+  });
+});
 
 test("SEC: C-03/C-04 Linux bwrap isolates network and masks secret dirs and real .env files while allowing .env templates", linuxOnly, async t => {
   const bwrapCommand = ["/usr/bin/bwrap", "/bin/bwrap"].find(candidate => existsSync(candidate));
@@ -1121,7 +1155,7 @@ function hasArgTuple(args: readonly string[], tuple: readonly string[]): boolean
   return false;
 }
 
-test("SEC: C-03 assertCodeRoots rejects sibling ..cache paths, seatbeltProfile enforces C-03 floors with localAccess, and linuxIsolatedLaunch masks protected dirs with paired --tmpfs and --ro-bind tuples", async t => {
+test("SEC: C-03 assertCodeRoots rejects sibling ..cache paths and linuxIsolatedLaunch masks protected directories", async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "molis-exthost-launch-")));
   t.after(() => rm(base, { recursive: true, force: true }));
   const testHome = join(base, "home");
@@ -1134,24 +1168,6 @@ test("SEC: C-03 assertCodeRoots rejects sibling ..cache paths, seatbeltProfile e
   assert.throws(() => assertCodeRoots([sibling], { home: testHome, allowedInHome: [allowed] }), (error: unknown) =>
     error instanceof ActionError && error.code === "extension_host.code_root_refused");
   assert.deepEqual(assertCodeRoots([allowed], { home: testHome, allowedInHome: [allowed] }), [allowed]);
-
-  // macOS seatbeltProfile default denies network & file-write; localAccess opens approved capability while keeping C-03 hard floors.
-  const locked = seatbeltProfile({ node: process.execPath, libraries: [], roots: [allowed], protectedPaths: [testHome] });
-  assert.match(locked, /\(deny network\*\)/);
-  assert.match(locked, /\(deny file-write\*\)/);
-
-  const withAccess = seatbeltProfile({
-    node: process.execPath,
-    libraries: [],
-    roots: [allowed],
-    localAccess: { files: true, network: true },
-    protectedPaths: [testHome, "/Users/test/.ssh"],
-  });
-  assert.match(withAccess, /\(allow network-outbound\)/);
-  assert.match(withAccess, /\(allow file-write\*\)/);
-  const denyLine = withAccess.split("\n").find(line => line.startsWith("(deny file-read* file-write* ")) ?? "";
-  assert.ok(denyLine.includes('(subpath "/Users/test/.ssh")'), denyLine);
-  assert.ok(denyLine.includes(`(subpath "${testHome}")`), denyLine);
 
   // Linux network namespace isolation helper.
   const nodeArgs = ["--permission", "--allow-fs-read=/tmp", "host.js"];
@@ -1479,7 +1495,7 @@ export default definePlugin({
     assert.equal(granted.home_secret_error, "EPERM", "C-03: Home files remain EPERM-denied even with granted local:files");
   }
 
-  // Revoke `local:files` via UPS: installed-plugin-host must reload the plugin onto the confined ExtensionHost.
+  // Revoke `local:files` via UPS. The next call must load a worker on the confined tier.
   const perms = testHome.host.permissions!.service;
   const grants = (await perms.listGrants(person, {
     scopeKey: permissionScopeKey({ kind: "home" }),
@@ -1491,22 +1507,46 @@ export default definePlugin({
     await perms.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: null }, grant.grantId);
   }
 
-  // Wait briefly for the async reload triggered by `onRevoked` to settle back onto the confined ExtensionHost.
-  const deadline = Date.now() + 15_000;
-  let afterRevoke: { wrote_external: boolean; external_error?: string } | undefined;
-  while (Date.now() < deadline) {
-    try {
-      afterRevoke = await client.invoke(person, probeRef, { external_path: join(external, "after-revoke.txt"), home_secret_path: homeSecret }) as {
-        wrote_external: boolean;
-        external_error?: string;
-      };
-      if (afterRevoke.wrote_external === false) break;
-    } catch {
-      // Transiently unavailable while stopping elevated worker and starting confined worker.
-    }
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  assert.ok(afterRevoke, "plugin returned online on confined ExtensionHost after local:files revocation");
+  const afterRevoke = await client.invoke(person, probeRef, { external_path: join(external, "after-revoke.txt"), home_secret_path: homeSecret }) as {
+    wrote_external: boolean;
+    external_error?: string;
+  };
   assert.equal(afterRevoke.wrote_external, false, `expected revoked plugin to lose external write access, got: ${JSON.stringify(afterRevoke)}`);
   assert.ok(afterRevoke.external_error === "ERR_ACCESS_DENIED" || afterRevoke.external_error === "EPERM", afterRevoke.external_error);
+});
+
+test("SEC: a committed local-files withdrawal ends an elevated worker during its stop hook before it can read", async t => {
+  const { definition, context, revoke, stopEvidence, signal, resume, hookHasFileLock } = await extensionHostRevocationFixture(t);
+  const read = readFromContribution(await definition.start(context));
+  assert.equal(await read(), "contents of the local fixture");
+  const stopping = Promise.resolve(definition.stop!(context));
+  await signal.promise;
+  assert.equal(hookHasFileLock(), true);
+  await revoke();
+  assert.equal(hookHasFileLock(), false, "withdrawal waits for the worker to relinquish its OS file lock");
+  resume();
+  await stopping;
+  await assert.rejects(readFile(stopEvidence, "utf8"), { code: "ENOENT" });
+  const next = readFromContribution(await definition.start(context));
+  await assert.rejects(async () => next(), { code: "ERR_ACCESS_DENIED" });
+});
+
+test("an ordinary stop finishes its hook while its file grant is live", async t => {
+  const { definition, context, stopEvidence, signal, resume } = await extensionHostRevocationFixture(t);
+  await definition.start(context);
+  const stopping = definition.stop!(context);
+  await signal.promise;
+  resume();
+  await stopping;
+  assert.equal(await readFile(stopEvidence, "utf8"), "contents of the local fixture");
+});
+
+test("SEC: a partition denial replaces inherited OS access before the next worker call", async t => {
+  const { definition, context, denyIn } = await extensionHostRevocationFixture(t);
+  const read = readFromContribution(await definition.start(context));
+  assert.equal(await read(), "contents of the local fixture");
+  await denyIn("other-partition");
+  assert.equal(await read(), "contents of the local fixture");
+  await denyIn("p1");
+  await assert.rejects(async () => read(), { code: "ERR_ACCESS_DENIED" });
 });

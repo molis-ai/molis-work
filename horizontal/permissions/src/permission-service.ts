@@ -45,8 +45,9 @@ interface Slot { allow?: Row; deny?: Row }
 interface OnceGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly callId: string }
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
+const isLocalAccess = (capability: string) => capability.startsWith("local:");
 /** Capabilities whose allow, once the person turns it off, stays an explicit deny: local file and network access, and a plugin's platform services. */
-const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith(capabilities.service(""));
+const keptOff = (capability: string) => isLocalAccess(capability) || capability.startsWith(capabilities.service(""));
 /**
  * Capabilities whose stored record carries durable revocation/tombstone state (`S-work-delegations`, `S-77`):
  * direct `revoke()` transitions `allow` in-place to explicit `deny` with revoked metadata and NEVER hard-deletes an existing `deny` tombstone.
@@ -169,7 +170,7 @@ export type LocalPermissionService = UnifiedPermissionService & {
 
 export function createPermissionService(options: PermissionServiceOptions): LocalPermissionService {
   const now = options.now ?? (() => new Date());
-  const listeners = new Set<(event: PermissionRevokedEvent) => void>();
+  const listeners = new Set<Parameters<UnifiedPermissionService["onRevoked"]>[0]>();
   const onceGrants = new Map<string, OnceGrant>();
   let revocationSeq = 0;
   const lastRevokedAt = new Map<string, number>();
@@ -208,7 +209,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
    * Tells every listener about every revoked row. The revocation is already committed, so one listener's failure must not keep the others or
    * the later rows from hearing it (an in-flight call's abort may be among them, C-09); each failure is reported once all are told.
    */
-  function emit(rows: readonly Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">[]) {
+  function emit(rows: readonly Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">[], pending?: Promise<void>[]) {
     if (rows.length > 0) {
       revocationSeq += 1;
       for (const row of rows) lastRevokedAt.set(keyOf(row.scope_key, row.subject_key, row.capability), revocationSeq);
@@ -218,7 +219,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       const event: PermissionRevokedEvent = { scopeKey: row.scope_key as PermissionScopeKey, subjectKey: row.subject_key, capability: row.capability, grantId: row.grant_id };
       for (const listener of [...listeners]) {
         try {
-          listener(event);
+          listener(event, pending && (ended => { pending.push(ended); }));
         } catch (error) {
           failures.push(error);
         }
@@ -264,6 +265,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.grant_id, row.scope_key, row.subject_key, row.capability, row.effect, row.origin, row.source,
         row.subject_label_json, row.coverage_json, row.created_at);
       remember(row);
+      // An explicit local-access deny can take away a grant inherited from another scope (C-09).
+      if (effect === "deny" && !opposite && isLocalAccess(input.capability)) revoking!.push(row);
     } else if (input.coverage !== undefined) {
       const nextCoverage = JSON.stringify(input.coverage);
       if (row.coverage_json !== nextCoverage) {
@@ -278,7 +281,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
    * One transaction on the library. The index changes as rows are written, so a write that fails (and rolls back) leaves it read again from
    * the library on next use: an allow it added is never seen, a row it removed comes back. Revocations are told only after the commit.
    */
-  const write = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T => {
+  const write = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>, pending?: Promise<void>[]): T => {
     const revoked: Row[] = [];
     revoking = revoked;
     let result: T;
@@ -291,9 +294,17 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     } finally {
       revoking = undefined;
     }
-    emit(revoked);
+    emit(revoked, pending);
     return result;
   };
+
+  /** The transaction and revocation dispatch stay synchronous. The caller receives confirmation after its workers exit. */
+  async function confirmWithdrawal<T>(change: (pending: Promise<void>[]) => T): Promise<T> {
+    const pending: Promise<void>[] = [];
+    const result = change(pending);
+    await Promise.all(pending);
+    return result;
+  }
 
   const lookup: GrantLookup = {
     find: (scopeKey, subjectKey, capability) => {
@@ -320,7 +331,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       onceGrants.set(grantId, { grantId, scopeKey: permissionScopeKey(input.scope), subjectKey: input.subjectKey, capability: input.capability, callId: input.call_id });
       return { grantId, lifespan };
     }
-    const row = write(db => store(db, input, effect));
+    const row = await confirmWithdrawal(pending => write(db => store(db, input, effect), pending));
     return { grantId: row.grant_id, lifespan };
   }
 
@@ -350,7 +361,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
       // Turning off a platform service, this computer's access, or an action/assistant policy that was allowed by default takes no stored
       // allow away, yet it is a revocation all the same (C-09): in-flight calls relying on it are told at once.
-      if (!slot?.allow && !slot?.deny) revoking!.push(denied);
+      if (!slot?.allow && !slot?.deny && !isLocalAccess(input.capability)) revoking!.push(denied);
     } else if (slot?.allow) remove(db, slot.allow);
   }
 
@@ -379,20 +390,20 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     } else remove(db, row);
   }
 
-  function patchToggleSync(caller: PermissionCaller, input: Parameters<UnifiedPermissionService["patchToggle"]>[1]): void {
+  function patchToggleSync(caller: PermissionCaller, input: Parameters<UnifiedPermissionService["patchToggle"]>[1], pending?: Promise<void>[]): void {
     requirePerson(caller);
-    write(db => { applyToggleInTx(db, input); });
+    write(db => { applyToggleInTx(db, input); }, pending);
   }
 
-  function revokeSync(caller: PermissionCaller, grantId: string): void {
+  function revokeSync(caller: PermissionCaller, grantId: string, pending?: Promise<void>[]): void {
     requirePerson(caller);
     const once = onceGrants.get(grantId);
     if (once) {
       onceGrants.delete(grantId);
-      emit([{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }]);
+      emit([{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }], pending);
       return;
     }
-    write(db => { applyRevokeInTx(db, grantId); });
+    write(db => { applyRevokeInTx(db, grantId); }, pending);
   }
 
   function applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void {
@@ -461,7 +472,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     copyGrantsFrom: async (caller, from: PluginUuid, to: PluginUuid, copyOptions?: CopyGrantsOptions) => {
       requirePerson(caller);
       const allowed = copyOptions?.capabilities ? new Set(copyOptions.capabilities) : undefined;
-      return write(db => {
+      return confirmWithdrawal(pending => write(db => {
         // A copied allow never lifts a deny the successor already carries.
         // Predecessor-read grants belong only to the specific pair that agreed to them (C-10) and never transfer.
         // When `copyOptions.capabilities` is given, only `allow` rows declared by the successor are copied (C-11); `deny` rows still carry over.
@@ -478,7 +489,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
           if (!before) copied += 1;
         }
         return copied;
-      });
+      }, pending));
     },
     setDirectoryAccess: async (caller, partitionId, dirId, mode) => {
       requirePerson(caller);
@@ -499,8 +510,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     updateGrantCoverageSync,
     revocationEpoch: () => revocationSeq,
     revokedSince: (epoch, scopeKey, subjectKey, capability) => (lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch,
-    patchToggle: async (caller, input) => { patchToggleSync(caller, input); },
-    revoke: async (caller, grantId) => { revokeSync(caller, grantId); },
+    patchToggle: (caller, input) => confirmWithdrawal(pending => patchToggleSync(caller, input, pending)),
+    revoke: (caller, grantId) => confirmWithdrawal(pending => revokeSync(caller, grantId, pending)),
     onRevoked: (listener) => {
       listeners.add(listener);
       return () => {

@@ -19,6 +19,14 @@ import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import {createPersonalCatalogRegistration,CATALOG_SCHEMA_VERSION,ProjectDeletionService,handleProjectRecycleHttp} from '@molis-ai/molis-work-app-local-host';
 import {withMolisWorkProjectCatalog,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 
+import { openHomePluginStore, PluginPackageStore, readKeptPackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codeBundle } from "./fixtures/code-package.js";
+import { snapshotReaderManifest } from "./fixtures/snapshot-reader-plugin.js";
+import { snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
+import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
+
 const spaceId='personal:alice',at='2026-10-19T00:00:00.000Z';
 function moduleFixture(t:TestContext){
   const db=openTestSqlite(':memory:');t.after(()=>db.close());db.pragma('foreign_keys = ON');createProjectsSchema(db);db.exec(replicaSchemaSql());
@@ -199,6 +207,50 @@ test('PCSYNC-20 actual Host passive creation and fresh catalog journal round-tri
   const rename=br.withReplica(r=>r.next())!;await ar.prepare({...rename,revision:2});ar.withReplica(r=>r.receive({...rename,revision:2}));
   await withMolisWorkProjectCatalog({homeDirectory:a},c=>assert.equal(c.getProject(project.project_id).display_name,'目标改名'));
   assert.equal(ar.withReplica(r=>r.counts()).pending,0);
+});
+
+test("a synced project's required external port provider is installed independently on each device", async t => {
+  const spaces = homes(t), source = spaces.make("sending"), destination = spaces.make("receiving");
+  const producer = snapshotSourcePlugin().manifest, reader = snapshotReaderManifest;
+  const install = (home: string, declaration: PluginManifest) => {
+    const bundle = codeBundle(undefined, (_files, base) => ({ ...base, ports: declaration.ports, process_items: declaration.process_items,
+      permissions: [...base.permissions, ...declaration.permissions] }), { pluginId: declaration.plugin_uuid, name: declaration.name });
+    const pkg = readKeptPackage(bundle.payload), kept = new PluginPackageStore(home).save(bundle, pkg);
+    const { db } = openHomePluginStore(home);
+    try {
+      new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { owners: ISOLATED_OWNERS, scope: "project" }).install({
+        definition: { manifest: pkg.manifest, execution: "sandbox", package_digest: kept.digest, start() { assert.fail("catalog reads cannot start a plugin"); } },
+        deployment: "local", grants: pkg.manifest.permissions.map(item => item.permission) });
+    } finally { db.close(); }
+    return pkg.manifest;
+  };
+  await withMolisWorkProjectCatalog({ homeDirectory: source }, () => {});
+  install(source, producer);
+  const installedReader = install(source, reader);
+  const project = await withMolisWorkProjectCatalog({ homeDirectory: source }, async catalog => {
+    const created = await catalog.createProject({ display_name: "Port reader", actor_id: "alice" });
+    const members = catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: reader.plugin_uuid, actor_id: "alice" });
+    assert.ok(members.includes(producer.plugin_uuid), "enabling the consumer also enables its required producer");
+    return created.project_id;
+  });
+  // Even a surface displaying just the reader obtains its required producer from the Home's directory.
+  const [row] = runningPluginDirectory({ enabledPluginIds: () => [reader.plugin_uuid], state: () => ({ status: "running" }),
+    manifest: () => installedReader }, source);
+  assert.ok(row?.companions?.includes(producer.plugin_uuid));
+  assert.ok(row.requires?.includes(producer.plugin_uuid));
+  const replica = (home: string) => createPersonalCatalogRegistration(home, spaces.space.spaceId, "alice", () => {}, withMolisWorkProjectCatalog);
+  const from = replica(source), to = replica(destination);
+  await from.refresh(); await to.refresh();
+  const event = { ...from.withReplica(r => r.next())!, revision: 1 };
+  assert.equal(event.key, project);
+  await to.prepare(event); to.withReplica(r => r.receive(event));
+  const statuses = () => withMolisWorkProjectCatalog({ homeDirectory: destination }, catalog =>
+    new Map(catalog.projectPluginRequirements(project).map(row => [row.plugin_id, [row.installed, row.active]])));
+  assert.deepEqual((await statuses()).get(producer.plugin_uuid), [false, false]);
+  install(destination, producer);
+  const installed = await statuses();
+  assert.deepEqual(installed.get(producer.plugin_uuid), [true, false]);
+  assert.deepEqual(installed.get(reader.plugin_uuid), [false, false]);
 });
 
 for(const mode of ['DELETE','WAL'])test(`PCSYNC-20 frozen v22 ${mode} catalog is rejected byte-for-byte before writable PRAGMAs or new sidecars`,async t=>{

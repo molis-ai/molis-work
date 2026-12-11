@@ -58,7 +58,6 @@ const describe = (view: ActionView, direct = false) => {
     provider_id: view.provider.provider_id,
     ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
     provider: view.provider.title,
-    official: view.provider.official === true,
     ...(view.provider.summary ? { summary: view.provider.summary } : {}),
     title: view.action.title,
   };
@@ -461,7 +460,6 @@ export function prologueActionGateway(
         plugin_uuid?: string;
         provider_id: string;
         name: string;
-        official: boolean;
         summary?: string;
         capabilities: Array<{ capability_id: string; title: string; available: boolean }>;
       }>();
@@ -475,7 +473,6 @@ export function prologueActionGateway(
             ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
             provider_id: view.provider.provider_id,
             name: view.provider.title,
-            official: view.provider.official === true,
             ...(view.provider.summary ? { summary: view.provider.summary } : {}),
             capabilities: [],
           };

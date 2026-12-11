@@ -1582,8 +1582,8 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
   } });
   const find = async (args: Record<string, unknown>) => JSON.parse(await executors["find-capabilities"]!({ args } as never) as string) as {
     found: number; shown: number; next_cursor: string | null;
-    candidates: { plugin_uuid?: string; provider_id: string; name: string; official: boolean; summary?: string; capabilities: { capability_id: string }[] }[];
-    capabilities: { provider_id: string; plugin_uuid?: string; official: boolean; summary?: string; capability_id: string }[];
+    candidates: { plugin_uuid?: string; provider_id: string; name: string; summary?: string; capabilities: { capability_id: string }[] }[];
+    capabilities: { provider_id: string; plugin_uuid?: string; summary?: string; capability_id: string }[];
   };
   // SLIM-08 / Decision 70: default discovery returns every matching candidate without arbitrary 8-item truncation.
   const allDefault = await find({ query: "Notes" });
@@ -1593,10 +1593,10 @@ test("S12 D-09: find-capabilities returns all same-name candidates by default wi
   assert.deepEqual(allDefault.capabilities.map(row => row.provider_id), providers);
   assert.equal(allDefault.candidates.length, providers.length);
   assert.deepEqual(
-    { plugin_uuid: allDefault.candidates[0]!.plugin_uuid, name: allDefault.candidates[0]!.name, official: allDefault.candidates[0]!.official, summary: allDefault.candidates[0]!.summary },
-    { plugin_uuid: providers[0], name: "Notes", official: true, summary: "Notes plugin #0" },
+    { plugin_uuid: allDefault.candidates[0]!.plugin_uuid, name: allDefault.candidates[0]!.name, summary: allDefault.candidates[0]!.summary },
+    { plugin_uuid: providers[0], name: "Notes", summary: "Notes plugin #0" },
   );
-  assert.equal(allDefault.candidates[1]!.official, false);
+  assert.ok([...allDefault.candidates, ...allDefault.capabilities].every(row => !Object.hasOwn(row, "official")));
   // Explicit cursor paging still works when page_size is requested.
   const first = await find({ query: "Notes", page_size: 8 });
   assert.ok(first.next_cursor);
@@ -1653,7 +1653,7 @@ test("a capability that cannot run now is found with its owner's reason, after t
   const { executors } = prologueActionGateway({ client: { discover: async () => [waiting, usable], invoke: async (...call: unknown[]) => { ran.push(call); return {}; } }, operate: true } as never);
   const found = JSON.parse(await executors["find-capabilities"]!({ args: { query: "Notes" } } as never) as string);
   assert.deepEqual(found.capabilities.map((row: { capability_id: string }) => row.capability_id), ["fixture.notes.write", "fixture.notes.draft"], "the usable one first");
-  assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", provider: "Notes", official: false, title: "Draft a note",
+  assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", provider: "Notes", title: "Draft a note",
     available: false, reason: "请先在设置里配置文字模型" }, "no tool to use and no input schema for one that cannot run");
   await assert.rejects(executors["change-capability"]!({ args: { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "x" } } } as never),
     (error: unknown) => error instanceof Error && /^actions\.connection_required: 请先在设置里配置文字模型$/.test(error.message));
@@ -2068,7 +2068,7 @@ test("PA-22: gateway tools say they read only when they change nothing; the Host
     ["check-delegated-work", "find-capabilities", "list-memories", "read-capability"]);
   for (const name of ["suggest-action", "delegate-work", "follow-up-delegated-work", "stop-delegated-work", "remember", "forget-memory", "erase-from-memory", "suggest-memory",
     "report-delivery", "change-capability", "change-reversible"]) assert.equal(kinds[name], "external_send", name);
-  assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "erase-from-memory", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "stop-delegated-work", "suggest-action", "suggest-memory"]);
+  assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "erase-from-memory", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "report-round", "step-progress", "stop-delegated-work", "suggest-action", "suggest-memory"]);
 });
 
 // Adoption §6.0f: the gateway's tools stay the same few (BL-145), and the capabilities a round found ride on their `input`:

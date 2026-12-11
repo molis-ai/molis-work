@@ -288,7 +288,7 @@ export class MolisWorkLocalHost {
         if (!options.homeDirectory) return;
         // A scene's own rule is written when the scene is registered, so an installed plugin's rule is there the same way a shipped one is.
         // A rule whose targets are other plugins' offers takes them from what is registered now, and gains the ones registered later (BL-531).
-        const offers = registeredSubjectOffers(this.host.capabilities.descriptors());
+        const offers = registeredSubjectOffers(this.host.capabilities.descriptors(), options.homeDirectory);
         if (scenes?.length) {
           for (const rule of subjectOfferRules(provider, scenes)) this.subjectOfferRules.set(rule.rule.function_key, rule);
           try { seedSceneRules(options.homeDirectory, provider, scenes, options.functions, offers); } catch (error) { hostLog.warn("functions", "scene_rule_seed_failed", error); }

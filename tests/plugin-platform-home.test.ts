@@ -9,7 +9,7 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { installedArtifacts, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { effectivePluginManifests, installedPluginDeclarations, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
@@ -83,7 +83,8 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
   withDirectory(async directory => {
     const { home, projects } = await homeWithProjects(directory, "先关库", "仍开放");
     assert.notEqual(projects[0]!.project_id, projects[1]!.project_id);
-    const before = { effective: installedArtifacts.effective().map(manifest => manifest.plugin_uuid).sort(), known: [...installedArtifacts.known()].sort() };
+    const inProject = (id: string) => artifactTypeDeclarations(artifactProducerSources(id, home));
+    const installed = (id: string) => installedPluginDeclarations(home).some(entry => entry.plugin_id === id);
     const items = projects.map((reference, index) => {
       const parts = platformParts(directory, reference), pluginId = index === 0 ? PROBE : SECOND;
       const typeId = `example.project-${index}`, action = hello(pluginId);
@@ -106,20 +107,19 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
         assert.deepEqual(report.failed, []);
         assert.deepEqual(report.running, [item.pluginId]);
         assert.equal(item.platform.runtime.list().find(record => record.plugin_id === item.pluginId)?.state, "running");
-        assert.equal(artifactTypeDeclarations().get(artifactTypeDeclarationKey(item.pluginId, item.typeId))?.plugin_id, item.pluginId);
-        assert.equal(installedArtifacts.known().has(item.pluginId), true);
+        assert.equal(inProject(item.options.project_id).get(artifactTypeDeclarationKey(item.pluginId, item.typeId))?.plugin_id, item.pluginId);
+        assert.equal(installed(item.pluginId), true);
       }
       const [closed, open] = items as [typeof items[number], typeof items[number]];
       closed.store.close(); // Deliberately leave platform coordination alive: this must exercise db.open, not the normal close flag.
       assert.equal(closed.store.db.open, false);
       assert.equal(open.store.db.open, true);
-      const declarations = artifactTypeDeclarations(); // Reads the production watch/view directory shared by both project platforms.
-      assert.equal(declarations.has(artifactTypeDeclarationKey(closed.pluginId, closed.typeId)), false);
-      assert.equal(declarations.get(artifactTypeDeclarationKey(open.pluginId, open.typeId))?.plugin_id, open.pluginId);
-      assert.equal(installedArtifacts.effective().some(manifest => manifest.plugin_uuid === closed.pluginId), false);
+      assert.equal(inProject(closed.options.project_id).has(artifactTypeDeclarationKey(closed.pluginId, closed.typeId)), false);
+      assert.equal(inProject(open.options.project_id).get(artifactTypeDeclarationKey(open.pluginId, open.typeId))?.plugin_id, open.pluginId);
+      assert.equal(effectivePluginManifests(open.options.project_id, home).some(manifest => manifest.plugin_uuid === closed.pluginId), false);
       // Its installation is the Home's (one install table, batch 109): still known to the open project, though nothing of it is in effect there.
-      assert.equal(installedArtifacts.known().has(closed.pluginId), true);
-      assert.equal(installedArtifacts.known().has(open.pluginId), true);
+      assert.equal(installed(closed.pluginId), true);
+      assert.equal(installed(open.pluginId), true);
       assert.equal(await open.options.actions.client.invoke(asUser(open.options.project_id), open.action, {}), `hello from ${open.pluginId}`);
     } finally {
       const cleanup = await Promise.allSettled(items.map(async item => {
@@ -132,8 +132,7 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
       }));
       for (const result of cleanup) if (result.status === "rejected") throw result.reason;
     }
-    assert.deepEqual(installedArtifacts.effective().map(manifest => manifest.plugin_uuid).sort(), before.effective);
-    assert.deepEqual([...installedArtifacts.known()].sort(), before.known, "both project watches have been removed");
+    for (const item of items) assert.ok(!inProject(item.options.project_id).has(artifactTypeDeclarationKey(item.pluginId, item.typeId)));
   }));
 
 test("a plugin platform takes a position on its Home: a Home it reaches or null; a caller that says nothing is refused, and the Home is not called while a plugin starts",

@@ -23,7 +23,7 @@ function changedMiddle(before: string | null, after: string) {
   const prefix = head ? "@@ 第 " + (head + 1) + " 行起" : "", lines = [...removed, ...added].join("\n");
   const text = prefix ? prefix + (lines ? "\n" + lines : "") : lines, clipped = text.length > 6000;
   return { head, body: lines.slice(0, prefix ? 5999 - prefix.length : 6000), clipped,
-    raw: clipped ? cutHead(text, 6000) + "\n…（其余改动见 Coding 页面）" : text || "（内容没有变化）" };
+    raw: clipped ? cutHead(text, 6000) + "\n…（已省略部分改动）" : text || "（内容没有变化）" };
 }
 
 /** The original review words the Host reports back to the runtime and keeps on its existing response. */
@@ -72,7 +72,7 @@ function displayReview(document: Document, raw: RawReview, change: ReturnType<ty
         ...(document.grants ? [plain("extra-access", grantWords(document.grants))] : [])] };
     case "text-edit": {
       const before = change!.head ? [reviewText("diff-from-line", { line: change!.head + 1 })] : [];
-      const after = change!.clipped ? [reviewText("diff-more-in-coding")] : [];
+      const after = change!.clipped ? [reviewText("diff-truncated")] : [];
       const fields: AssistantReviewField[] = [{ label: caption("diff"), value: change!.body, format: "diff", before, after }];
       if (document.concurrent?.length) fields.push(plain("warning", [reviewText("overlap-warning"), " ", ...(own?.concurrent ?? listed(document.concurrent))]));
       return { summary: [reviewText(document.exists ? "edit-file" : "create-file"), " ", document.target_path], fields };

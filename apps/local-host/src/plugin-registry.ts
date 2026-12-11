@@ -126,15 +126,18 @@ export function projectRuntimeDeclarations(): ProjectRuntimeDeclaration[] {
     create: entry.create, package_name: entry.package_name, factory_export: entry.factory_export }));
 }
 
+/** Project keys remain the Projects contract until P1b. Declarations themselves refer to UUIDs. */
+export type ProjectPluginDeclaration = { project_plugin_id: ProjectPluginId; manifest: Pick<PluginManifest, "plugin_uuid" | "ports" | "dependencies"> };
+
 /**
  * Plugins that must come along, worked out from the Manifests. A Plugin with a **required** input port needs somebody in this
  * project able to publish that type; enabled on its own it could never be bound. Optional ports pull in nothing. The closure is
  * computed here because the Projects service applies companions one level deep: it enables what this returns, not what that in
  * turn needs.
  */
-export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS): ProjectPluginId[] {
+export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: readonly ProjectPluginDeclaration[] = PLATFORM_PLUGIN_REGISTRATIONS): ProjectPluginId[] {
   const producers = new Map<string, ProjectPluginId>();
-  const manifestOf = (key: ProjectPluginId) => catalog === PLATFORM_PLUGIN_REGISTRATIONS ? builtinPluginByProjectKey(key)?.manifest : catalog.find(entry => entry.project_plugin_id === key)?.manifest;
+  const manifests = new Map(catalog.map(entry => [entry.project_plugin_id, entry.manifest]));
   for (const entry of catalog) {
     for (const port of entry.manifest.ports?.outputs ?? []) {
       const key = `${port.artifact_type_id}@${port.schema_version}`;
@@ -145,12 +148,12 @@ export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: re
   const pending = [projectPluginId];
   while (pending.length > 0) {
     const current = pending.pop()!;
-    const manifest = manifestOf(current);
+    const manifest = manifests.get(current);
     if (manifest === undefined) continue;
     for (const port of manifest.ports?.inputs ?? []) {
       if (port.optional === true) continue;
       const producer = producers.get(`${port.artifact_type_id}@${port.schema_version}`);
-      // A required port with no producer in this build is left alone: enabling an unrelated Plugin would not help.
+      // A required port with no producer in the directory is left alone: enabling an unrelated Plugin would not help.
       if (producer === undefined || producer === projectPluginId || needed.has(producer)) continue;
       needed.add(producer);
       pending.push(producer);
@@ -161,9 +164,9 @@ export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: re
 
 /**
  * The plugins a Manifest turns on with it (`dependencies` with `enable_with`, V9): the same declaration for every plugin, in place of the
- * registration's old hard-coded companions. Each names a plugin by its Manifest id; what this build does not ship is left out.
+ * registration's old hard-coded companions. Each names a plugin by its Manifest id; absent plugins are left out.
  */
-export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS,
+export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly ProjectPluginDeclaration[] = PLATFORM_PLUGIN_REGISTRATIONS,
   only: "all" | "required" = "all"): ProjectPluginId[] {
   const manifest = catalog.find(entry => entry.project_plugin_id === projectPluginId)?.manifest;
   return (manifest?.dependencies ?? []).flatMap(dependency => {
@@ -173,15 +176,9 @@ export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly 
   });
 }
 
-/**
- * What a shipped plugin turns on with it (`all`) or cannot be left without (`required`): worked out once per plugin, since the catalog is the
- * build's and Projects asks for every member on each membership read.
- */
-const companionsOf = { all: new Map<ProjectPluginId, ProjectPluginId[]>(), required: new Map<ProjectPluginId, ProjectPluginId[]>() };
-function shippedCompanions(pluginId: ProjectPluginId, only: "all" | "required"): ProjectPluginId[] {
-  let known = companionsOf[only].get(pluginId);
-  if (!known) companionsOf[only].set(pluginId, known = [...new Set([...enabledWith(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, only), ...requiredCompanions(pluginId)])]);
-  return [...known];
+/** Required ports and explicit dependencies use the same catalog for every producer and consumer. */
+export function projectCompanions(pluginId: string, catalog: readonly ProjectPluginDeclaration[], only: "all" | "required") {
+  return [...new Set([...enabledWith(pluginId, catalog, only), ...requiredCompanions(pluginId, catalog)])];
 }
 
 /**
@@ -193,7 +190,7 @@ function shippedCompanions(pluginId: ProjectPluginId, only: "all" | "required"):
 export const BUILTIN_PLUGIN_REGISTRY: ProjectPluginRegistry = {
   has: pluginId => BUILTIN_PLUGIN_IDS.includes(pluginId),
   initial: () => defaultInitialProjectPluginIds(PLATFORM_PLUGIN_REGISTRATIONS, defaultProjectPluginUuids(activeReleaseProfile())),
-  companions: pluginId => shippedCompanions(pluginId, "all"),
+  companions: pluginId => projectCompanions(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, "all"),
   // Removing an optional companion leaves the plugin enabled (V10: Git may be removed alone; Coding then writes in one workspace).
-  requires: pluginId => shippedCompanions(pluginId, "required"),
+  requires: pluginId => projectCompanions(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, "required"),
 };

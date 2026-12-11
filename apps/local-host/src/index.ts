@@ -132,7 +132,7 @@ export { readProjectReview, decideProjectReview } from "./project-review-command
 export { projectReviewPerson } from "./project-review-entry.js";
 
 export { createNotificationDelivery, declaredNotificationReceivers } from "./plugin-notification-delivery.js";
-export { HOST_ARTIFACT_PRODUCERS, artifactLinkKindKey, artifactTypeDeclarationKey, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, installedArtifacts, supervisedArtifacts, type ArtifactProducerSource, type CopyOutTypes, type InstalledArtifactView } from "./artifact-type-registry.js";
+export { HOST_ARTIFACT_PRODUCERS, artifactLinkKindKey, artifactTypeDeclarationKey, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, type ArtifactProducerSource, type CopyOutTypes } from "./artifact-type-registry.js";
 export { bindProjectArtifacts, projectArtifactDeclaration } from "./declared-types.js";
 export { heldInstalls, pluginHeldElsewhere, type HeldInstall, type InstallRef, type InstallScope } from "./plugin-holders.js";
 export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
@@ -360,7 +360,7 @@ export { attachConversationFile, readConversationAttachment, holdsConversationAt
 export { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
 export { logMemoryLearning, prologueMemoryBackend } from "./memory/memory-host.js";
 export { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "./memory/memory-runtime-policy.js";
-export { forgetInstalledMemoryScene, memorySceneChoices, memorySceneTaxonomy, pluginMemoryScene, rememberInstalledMemoryScene, sceneAfterRestart, skillConsumerOf } from "./memory/memory-plugin-scene.js";
+export { memorySceneChoices, memorySceneTaxonomy, pluginMemoryScene, skillConsumerOf } from "./memory/memory-plugin-scene.js";
 export { memorySources, type MemorySourceOwner } from "./memory/memory-sources.js";
 export { memoryCaller } from "./memory/memory-effect.js";
 export { memoryInputSnapshots } from "./memory/memory-source-identity.js";
@@ -532,3 +532,5 @@ export {
   offersQuiet, readOfferRecord, setOffersQuiet,
   type AdoptedSkill, type Adoption, type AutomationCandidate, type AutomationFitPort, type AutomationScanPorts, type OfferRecord, type OfferedItem, type ScanServiceHints,
 } from "./automation-recommender/index.js";
+
+export { installedPluginDeclarations, effectivePluginManifests, onPluginChanged, watchPluginManifests, type PluginManifestView } from "./effective-plugin-manifests.js";

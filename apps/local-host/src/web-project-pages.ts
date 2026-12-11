@@ -1,4 +1,3 @@
-import { pluginInstallRecords } from "./plugin-install-records.js";
 import { hostLog } from "./host-log.js";
 import { installedPluginStages } from "./project-plugin-http.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -49,10 +48,8 @@ function redirectProjectRules(response: ServerResponse, projectId: string): true
   return true;
 }
 
-async function projectSettingsRequirements(homeDirectory: string | undefined, store: LocalProjectDatabase, projectId: string, withCatalog: LocalWebCatalogRunner) {
-  const installed = new Set(pluginInstallRecords(store.db).list().filter(record => record.state !== "uninstalled").map(record => record.plugin_id));
-  return withCatalog({ homeDirectory }, catalog => catalog.projectPluginRequirements(projectId)
-    .map(plugin => ({ plugin_id: plugin.plugin_id, installed: plugin.installed || installed.has(plugin.plugin_id) })));
+function projectSettingsRequirements(homeDirectory: string | undefined, projectId: string, withCatalog: LocalWebCatalogRunner) {
+  return withCatalog({ homeDirectory }, catalog => catalog.projectPluginRequirements(projectId).map(({ plugin_id, installed }) => ({ plugin_id, installed })));
 }
 
 function installedPackageOn(platform: PluginPlatform, pluginId: string): boolean {
@@ -69,8 +66,8 @@ async function projectPluginStages(ports: ProjectPluginSurfacePorts, view: Molis
   // The installed packages run on this platform too (47-1 B), but their entries are the installed host's, keyed by their installation
   // (`installedPluginStages`): the Home install provider already contributes their stages (BL-586).
   // A plugin with a library in each partition runs as its own instance here (batch 107); its entry is that instance's.
-  const directory = projectPluginPlatforms(record).flatMap(platform => runningPluginDirectory(platform.supervisor).filter(entry => entry.chosen || !installedPackageOn(platform, entry.plugin_id)));
-  const stageView = { ...view, plugin_directory: mergePluginDirectories(directory, view.plugin_directory ?? [], builtinMarketDirectory()) };
+  const directory = projectPluginPlatforms(record).flatMap(platform => runningPluginDirectory(platform.supervisor, ports.homeDirectory).filter(entry => entry.chosen || !installedPackageOn(platform, entry.plugin_id)));
+  const stageView = { ...view, plugin_directory: mergePluginDirectories(directory, view.plugin_directory ?? [], builtinMarketDirectory(ports.homeDirectory)) };
   const runtime = renderProjectRuntimeStages(record, ports.store, { routePrefix: view.route_prefix, shown: view.shown_plugins ?? [...configuration.plugins],
     drawn: view.plugin_stage_surfaces ?? [], views: view.plugin_stage_views, page_owner: view.page_owner, model: projectPluginId => model(projectPluginId, stageView),
     ...(ports.homeDirectory ? { homeDirectory: ports.homeDirectory } : {}) });
@@ -97,14 +94,14 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
     ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }).catch(noInstalledStages);
   return { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item.stage ? [item.stage] : [])],
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...installed.flatMap(item => item.unavailable ? [item.unavailable] : [])],
-    plugin_directory: mergePluginDirectories(builtin.directory, view.plugin_directory ?? [], installed.map(item => item.directory), builtinMarketDirectory()) };
+    plugin_directory: mergePluginDirectories(builtin.directory, view.plugin_directory ?? [], installed.map(item => item.directory), builtinMarketDirectory(homeDirectory)) };
 }
 
-async function readSubjectArtifactContext(subjectId: string, actions: BoundActionClient, readArtifactDisplay: ReadArtifactDisplay, projectId?: string) {
+async function readSubjectArtifactContext(subjectId: string, actions: BoundActionClient, readArtifactDisplay: ReadArtifactDisplay, projectId?: string, home?: string) {
   let html: string | undefined, outputs = 0;
   let inputs: Array<{ artifact_id: string; version: number; title: string; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }> = [];
   try {
-    const { embeds } = await lookingForArea(() => actions.invoke(artifactsActions.subjectEmbeds, { subject_id: subjectId, supported_types: declaredArtifactTypes(artifactProducerSources(projectId)) }));
+    const { embeds } = await lookingForArea(() => actions.invoke(artifactsActions.subjectEmbeds, { subject_id: subjectId, supported_types: declaredArtifactTypes(artifactProducerSources(projectId, home)) }));
     const delivered = embeds.filter(embed => embed.relationship === "output");
     html = await renderProjectArtifactContext(delivered, readArtifactDisplay);
     outputs = delivered.length;
@@ -121,14 +118,14 @@ async function readSubjectArtifactContext(subjectId: string, actions: BoundActio
   return { subject_id: subjectId, ...(html === undefined ? {} : { html, outputs, inputs }) };
 }
 
-async function withStageArtifactContexts(view: MolisWorkWebView, artifactActions: BoundActionClient, readArtifactDisplay: ReadArtifactDisplay): Promise<MolisWorkWebView> {
+async function withStageArtifactContexts(view: MolisWorkWebView, artifactActions: BoundActionClient, readArtifactDisplay: ReadArtifactDisplay, homeDirectory?: string): Promise<MolisWorkWebView> {
   if (!view.stage_data) return view;
   const next: Record<string, unknown> = { ...view.stage_data };
   let changed = false;
   for (const [key, value] of Object.entries(view.stage_data)) {
     const payload = asStagePayload(value);
     if (!payload?.artifact_subject_id) continue;
-    const artifact_context = await readSubjectArtifactContext(payload.artifact_subject_id, artifactActions, readArtifactDisplay, view.project?.project_id);
+    const artifact_context = await readSubjectArtifactContext(payload.artifact_subject_id, artifactActions, readArtifactDisplay, view.project?.project_id, homeDirectory);
     next[key] = { ...payload, artifact_context };
     changed = true;
   }
@@ -146,7 +143,7 @@ export function createLocalProjectPagesHttp(ports: {
 
   async function settings(request: IncomingMessage, response: ServerResponse, url: URL,
     readWebView: () => MolisWorkWebView | Promise<MolisWorkWebView>, controlToken: string, actions: BoundActionClient,
-    store: LocalProjectDatabase, homeDirectory?: string,
+    homeDirectory?: string,
   ): Promise<boolean> {
     const open = PROJECT_SETTINGS_SECTIONS.get(url.pathname) ?? null;
     if (request.method === "GET" && open) {
@@ -163,7 +160,7 @@ export function createLocalProjectPagesHttp(ports: {
         catch (error) { sendJson(response, actionHttpStatus(error), actionErrorBody(error)); return true; }
       }
       const html = renderMolisWorkProjectSettingsHub(
-        { ...view, project: { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, store, view.project.project_id, withMolisWorkProjectCatalog) } },
+        { ...view, project: { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, view.project.project_id, withMolisWorkProjectCatalog) } },
         guidance, controlToken, open, embed ? open : null,
       );
       response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff" });
@@ -175,7 +172,7 @@ export function createLocalProjectPagesHttp(ports: {
 
   async function fragments(request: IncomingMessage, response: ServerResponse, url: URL,
     readWebView: () => MolisWorkWebView | Promise<MolisWorkWebView>, artifactActions: BoundActionClient,
-    readArtifactDisplay: ReadArtifactDisplay,
+    readArtifactDisplay: ReadArtifactDisplay, homeDirectory?: string,
   ): Promise<boolean> {
     if (request.method !== "GET") return false;
     const match = matchPageRoute(url);
@@ -204,7 +201,7 @@ export function createLocalProjectPagesHttp(ports: {
       return true;
     }
     const stageData = payload?.artifact_subject_id
-      ? { ...payload, artifact_context: await readSubjectArtifactContext(payload.artifact_subject_id, artifactActions, readArtifactDisplay, view.project?.project_id) }
+      ? { ...payload, artifact_context: await readSubjectArtifactContext(payload.artifact_subject_id, artifactActions, readArtifactDisplay, view.project?.project_id, homeDirectory) }
       : rawStage;
     const rendered = declaredPageSurface(match.plugin_id, match.route_id, view, stageData, match.params);
     if (!rendered && match.kind === "fragment") {
@@ -253,9 +250,9 @@ export function createLocalProjectPagesHttp(ports: {
       : null;
     if (projectConfiguration) {
       view = { ...view, enabled_plugins: projectConfiguration.plugins,
-        project: view.project && store ? { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, store, view.project.project_id, withMolisWorkProjectCatalog) } : view.project };
+        project: view.project && store ? { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, view.project.project_id, withMolisWorkProjectCatalog) } : view.project };
     }
-    if (store) view = await withStageArtifactContexts(view, artifactActions, readArtifactDisplay);
+    if (store) view = await withStageArtifactContexts(view, artifactActions, readArtifactDisplay, homeDirectory);
     if (store && projectConfiguration !== null) {
       if (!pluginServices) throw new Error("项目插件缺少统一动作服务装配");
       view = await withProjectPluginSurfaces(view, { store, projectId: options.projectId, homeDirectory, configuration: projectConfiguration, pluginServices, stageModel: declaredStageModel });

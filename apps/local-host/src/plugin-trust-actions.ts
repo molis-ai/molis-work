@@ -1,7 +1,7 @@
 import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
 import { homeAgentDefinitions } from "./agent-definitions/builtin-registrations.js";
 import { activeScopeSkillScenes } from "./agent-definitions/skill-catalog-host.js";
-import { sceneAfterRestart, skillAudienceActive } from './memory/memory-plugin-scene.js';
+import { skillAudienceActive } from './memory/memory-plugin-scene.js';
 import { homedir } from "node:os";
 import { bindActionHandler, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
@@ -94,7 +94,7 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
 
 function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: UnifiedPermissionService): PluginInstallService {
   const packages = new PluginPackageStore(home);
-  return new PluginInstallService({ sceneAfterRestart: scene => sceneAfterRestart(home, scene), activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages,
+  return new PluginInstallService({ activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages,
     recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions, manifest, projectId, caller),
     predecessorInfo: async (manifest, projectId) => {
       const oldUuid = manifest.supersedes!;

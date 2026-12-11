@@ -74,4 +74,4 @@ export type {
 } from "./resolution.js";
 export { assertPluginPackagePath, parsePluginPackage } from "./package-verification.js";
 export { PLUGIN_LIFECYCLE_MACHINE, assertLifecycleStep, lifecycleGuarded } from "./lifecycle-machine.js";
-export { projectStateMachines, stateMachineActionProvider, type StateMachineRegistryPorts, type StateMachineRegistrySources, type StateMachineRegistryStore } from "./state-machine-registry.js";
+export { projectStateMachines, stateMachineActionProvider, type StateMachinePluginSource } from "./state-machine-registry.js";

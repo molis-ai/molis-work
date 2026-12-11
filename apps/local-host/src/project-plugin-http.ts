@@ -1,3 +1,5 @@
+import { pluginDirectoryMarks } from "./plugin-directory.js";
+import { projectPluginCatalog } from "./effective-plugin-manifests.js";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -194,6 +196,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
   if (!options.homeDirectory) return [];
   const home = options.homeDirectory;
   const installed = await ensureInstalledPlugins({ ...options, homeDirectory: home }), prefix = options.routePrefix ?? "";
+  const catalog = projectPluginCatalog(home);
   return installed.records().flatMap((item): InstalledPluginStage[] => {
     const damaged = installed.recovery.damaged(item);
     const repair = damaged && installedRepairStage(damaged, "project", prefix);
@@ -201,7 +204,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
     const release = installed.releaseFor(item.plugin_id);
     if (!release) return [];
     const surface = installedStageSurface(release), words = installedPluginWords(release), label = words.name;
-    const directory: PluginDirectoryEntry = { id: surface, plugin_id: item.plugin_id, chosen: false, ...words };
+    const directory: PluginDirectoryEntry = { id: surface, plugin_id: item.plugin_id, chosen: false, ...pluginDirectoryMarks(item.plugin_id, release.packaged.manifest, catalog), ...words };
     const tables = release.packaged.manifest.databases;
     if ((item.state === "disabled" || item.state === "crashed") && item.last_error_code && tables?.partition &&
         release.packaged.manifest.ui.views?.some(view => view.slot === "stage")) {

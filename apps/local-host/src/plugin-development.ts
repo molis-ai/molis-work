@@ -9,7 +9,7 @@ import { pluginHomeFor } from "./home-side.js";
 import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { PluginHostExecutor, type PluginHostExecutorOptions } from "./plugin-executor.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
-import type { InstalledArtifactView } from "./artifact-type-registry.js";
+import { pluginChanged, type PluginManifestView } from "./effective-plugin-manifests.js";
 import { runDevelopmentText } from "./web-locale.js";
 
 /** Who the development run acts as: the Host fixes it for this door, so a caller's arguments never name it. */
@@ -23,7 +23,7 @@ export async function runPluginDevelopment(input: PluginDevelopmentInput, option
    * installation in effect in the project, and this run has no supervisor of its own; `grants` is what its installation was granted while it
    * runs, nothing otherwise. Returns the way to let go of it.
    */
-  bindInstallation?: (view: InstalledArtifactView, grants: () => readonly string[] | undefined) => () => void;
+  bindInstallation?: (view: PluginManifestView, grants: () => readonly string[] | undefined) => () => void;
 }): Promise<PluginDevelopmentResult> {
   const definition = await loadDevelopmentPlugin(input.directory);
   const { locale, words } = await developmentLanguages(input.directory, definition.manifest, input.locale);
@@ -79,7 +79,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
   const partitionScope = options.partitionScope ?? (needsPartition && home
     ? partitionPluginScope(home.directory, options.project_id, definition.manifest.plugin_uuid, installIdentity(definition.manifest))
     : undefined);
-  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, ...(home ? { home } : {}), ...(partitionScope ? { partitionScope } : {}), record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { actions: options.actions, owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([definition]) } });
+  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, ...(home ? { home } : {}), ...(partitionScope ? { partitionScope } : {}), record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { installationChanged: () => pluginChanged(home?.directory), actions: options.actions, owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([definition]) } });
   const installed = runtime.install({ definition, deployment: "local", ...(input.grants === undefined ? {} : { grants: input.grants }), retain_private_data: true });
   const id = installed.install.install_id;
   const inEffect = () => { const state = runtime.get(id)?.state; return state === "installed" || state === "running"; };

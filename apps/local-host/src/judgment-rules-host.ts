@@ -1,3 +1,4 @@
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { createPrologueTypeSafeProvider } from "./typesafe-prologue.js";
 import { selectedTypeSafeConnection, typeSafeCredential, typeSafeConfiguration, typeSafeEndpoint } from "./typesafe-connection.js";
 import { configuredTypeSafeProvider } from "./configured-models.js";
@@ -22,11 +23,22 @@ export interface SubjectOfferSource {
   readonly action: ActionMetadata;
 }
 
-/** The offers actions registered on the Host now, of every provider, built in or installed alike. */
-export function registeredSubjectOffers(descriptors: readonly HostCapabilityDescriptor[]): SubjectOfferSource[] {
-  return descriptors.flatMap(descriptor => descriptor.action && descriptor.action_provider && descriptor.action.input_type === SUBJECT_OFFERS_INPUT_TYPE
-    && descriptor.action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE
-    ? [{ provider_id: descriptor.action_provider.provider_id, capability_id: descriptor.capability_id, action: descriptor.action }] : []);
+/** A descriptor is the registry's immutable registration. A replacement installs a fresh descriptor. */
+const registeredOffers = new WeakMap<HostCapabilityDescriptor, SubjectOfferSource>();
+
+/** Resolve each registered offer in its own partition, keeping the registry's provider identity. */
+export function registeredSubjectOffers(descriptors: readonly HostCapabilityDescriptor[], home: string): SubjectOfferSource[] {
+  return descriptors.flatMap(descriptor => {
+    const { action, action_provider: provider, capability_id } = descriptor;
+    if (!provider || action?.input_type !== SUBJECT_OFFERS_INPUT_TYPE || action.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE) return [];
+    const existing = registeredOffers.get(descriptor);
+    if (existing) return [existing];
+    const manifest = provider.plugin_id ? effectivePluginManifests(provider.project_id, home).find(item => item.plugin_uuid === provider.plugin_id) : undefined;
+    const offer = { capability_id, provider_id: provider.provider_id,
+      action: manifest?.actions?.find(item => item.capability_id === capability_id)?.action ?? action };
+    registeredOffers.set(descriptor, offer);
+    return [offer];
+  });
 }
 
 /**

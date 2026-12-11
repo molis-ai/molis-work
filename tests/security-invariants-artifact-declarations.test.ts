@@ -13,7 +13,7 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { readRestoredAssets, registerHostCode, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhere, projectArtifactDeclaration, installedArtifacts, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhere, projectArtifactDeclaration, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { DECLARED_RULE_OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -56,7 +56,7 @@ function project(t: TestContext, home: string, existing?: { file: string; projec
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, projectId), versions = openProjectVersionStores(store);
   const platform = createPluginPlatform({ actions, project_id: projectId, actor_id: "tester", db: store.db, journal: store, ...versions, ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: testPluginPlatformHome(home, () => null) });
-  const rig = { platform, store, versions, projectId, file, runtime: platform.runtime, supervisor: platform.supervisor,
+  const rig = { home, platform, store, versions, projectId, file, runtime: platform.runtime, supervisor: platform.supervisor,
     write: (producerId: string, type: string, artifactId: string) => write(versions, projectId, producerId, type, artifactId),
     install: (definition: PluginDefinition) => platform.runtime.install({ definition, deployment: "local", grants: [] }),
     async close() {
@@ -249,29 +249,32 @@ test("RAC-417-R1 S-82 a missing catalog project's library keeps Home install rul
 
 test("RAC-415 the registry follows an installed Plugin's Manifest through enable, disable, upgrade and uninstall", async t => {
   const p = project(t, bareHome(t));
-  assert.equal(types().includes("example.note"), false);
+  const sources = () => artifactProducerSources(p.projectId, p.home);
+  const currentTypes = () => declaredArtifactTypes(sources()).map(type => type.artifact_type_id);
+  assert.equal(currentTypes().includes("example.note"), false);
   const report = await p.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"]))]);
   assert.deepEqual(report.failed, []);
-  assert.equal(types().includes("example.note"), true, "installed and in effect: its type is declared");
-  assert.equal(artifactTypeDeclarations().get(artifactTypeDeclarationKey(PRODUCER, "example.note"))?.plugin_id, PRODUCER);
-  assert.equal(artifactLinkKinds().get(artifactLinkKindKey(PRODUCER, "example.note.ref"))?.plugin_id, PRODUCER, "its link kind is read from its Manifest");
+  assert.equal(currentTypes().includes("example.note"), true, "installed and in effect: its type is declared");
+  assert.equal(artifactTypeDeclarations(sources()).get(artifactTypeDeclarationKey(PRODUCER, "example.note"))?.plugin_id, PRODUCER);
+  assert.equal(artifactLinkKinds(sources()).get(artifactLinkKindKey(PRODUCER, "example.note.ref"))?.plugin_id, PRODUCER, "its link kind is read from its Manifest");
 
   p.supervisor.revoke(PRODUCER);
-  assert.equal(types().includes("example.note"), false, "disabled: nothing it declares is read");
-  assert.equal(artifactLinkKinds().has(artifactLinkKindKey(PRODUCER, "example.note.ref")), false);
+  assert.equal(currentTypes().includes("example.note"), false, "disabled: nothing it declares is read");
+  assert.equal(artifactLinkKinds(sources()).has(artifactLinkKindKey(PRODUCER, "example.note.ref")), false);
   await p.supervisor.enable(PRODUCER);
-  assert.equal(types().includes("example.note"), true, "enabled again");
+  assert.equal(currentTypes().includes("example.note"), true, "enabled again");
 
   await p.platform.upgrade(PRODUCER, plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]));
-  assert.equal(types().includes("example.sheet"), true, "upgraded: the new Manifest is the one read");
-  assert.equal(artifactLinkKinds().has(artifactLinkKindKey(PRODUCER, "example.note.ref")), false, "...and a kind the new Manifest dropped is gone");
+  assert.equal(currentTypes().includes("example.sheet"), true, "upgraded: the new Manifest is the one read");
+  assert.equal(artifactLinkKinds(sources()).has(artifactLinkKindKey(PRODUCER, "example.note.ref")), false, "...and a kind the new Manifest dropped is gone");
 
   await p.runtime.uninstall(p.supervisor.installation(PRODUCER)!.install_id, { retain_private_data: false });
-  assert.equal(types().includes("example.note") || types().includes("example.sheet"), false, "uninstalled");
+  assert.equal(currentTypes().includes("example.note") || currentTypes().includes("example.sheet"), false, "uninstalled");
 });
 
 test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goals disabled leaves no link kinds", async t => {
   const p = project(t, bareHome(t));
+  const sources = () => artifactProducerSources(p.projectId, p.home);
   // Goals' declarations (its link kinds, its actions) with the pages and routes it serves left out, so a bare start redeems all it declares.
   // Its presentation goes too (batch 15): its overview opens a stage view, and with no views the Runtime rightly refuses that declaration.
   // Goals is the Host's own build, so the Host registers it as its own, as the Host starts it.
@@ -279,16 +282,16 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   const manifest = { ...declared, ui: { locales: goalsManifest.ui.locales, contributions: [], views: [] }, routes: [] } as typeof goalsManifest;
   const report = await p.platform.start([entry(registerHostCode({ manifest, async start() { return { kind: "app", views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition))]);
   assert.deepEqual(report.failed, []);
-  assert.equal(artifactLinkKinds().has(artifactLinkKindKey(goalsManifest.plugin_uuid, "goal.input")), true);
+  assert.equal(artifactLinkKinds(sources()).has(artifactLinkKindKey(goalsManifest.plugin_uuid, "goal.input")), true);
   p.supervisor.revoke(goalsManifest.plugin_uuid);
-  assert.equal(artifactLinkKinds().size, 0, "Goals absent: no kinds");
-  assert.equal(types().includes(pagesManifest.artifacts.produces[0]!.artifact_type_id), true, "a built-in this supervisor never held is read from the build");
+  assert.equal(artifactLinkKinds(sources()).size, 0, "Goals absent: no kinds");
+  assert.equal(declaredArtifactTypes(sources()).some(type => type.artifact_type_id === pagesManifest.artifacts.produces[0]!.artifact_type_id), true, "a built-in this supervisor never held is read from the build");
 });
 
 test("RAC-415 a supervisor whose project closed no longer answers; any other failure of a view is not swallowed", () => {
   let open = true;
-  const unwatch = installedArtifacts.watch({ alive: () => open, effectiveManifests: () => [], knownPluginIds: () => [] as string[] });
-  const broken = installedArtifacts.watch({ alive: () => true, effectiveManifests: () => { throw new Error("the view broke"); }, knownPluginIds: () => [] });
+  const unwatch = watchPluginManifests({ alive: () => open, effectiveManifests: () => [], knownPluginIds: () => [] as string[] });
+  const broken = watchPluginManifests({ alive: () => true, effectiveManifests: () => { throw new Error("the view broke"); }, knownPluginIds: () => [] });
   try {
     assert.throws(() => types(), /the view broke/, "a failure that is not a closed project is reported");
   } finally { broken(); }
@@ -404,12 +407,12 @@ test("RAC-417 S-82 artifact types and link kinds are scoped by (plugin_uuid, id)
   ]);
   assert.deepEqual(report.failed, [], "distinct UUIDs sharing artifact_type_id and links[].kind (including shipped names) start cleanly");
 
-  const declarations = artifactTypeDeclarations(artifactProducerSources(pa.projectId));
+  const declarations = artifactTypeDeclarations(artifactProducerSources(pa.projectId, pa.home));
   assert.equal(declarations.get(artifactTypeDeclarationKey(PRODUCER, "example.note"))?.plugin_id, PRODUCER);
   assert.equal(declarations.get(artifactTypeDeclarationKey(OTHER, "example.note"))?.plugin_id, OTHER);
   assert.equal(declarations.get(artifactTypeDeclarationKey(OTHER, shippedType))?.plugin_id, OTHER);
 
-  const kinds = artifactLinkKinds(artifactProducerSources(pa.projectId));
+  const kinds = artifactLinkKinds(artifactProducerSources(pa.projectId, pa.home));
   assert.equal(kinds.get(artifactLinkKindKey(PRODUCER, "example.note.ref"))?.plugin_id, PRODUCER);
   assert.equal(kinds.get(artifactLinkKindKey(OTHER, "example.note.ref"))?.plugin_id, OTHER);
   assert.equal(kinds.get(artifactLinkKindKey(OTHER, shippedLink))?.plugin_id, OTHER);
@@ -423,8 +426,8 @@ test("RAC-417 S-82 artifact types and link kinds are scoped by (plugin_uuid, id)
 
   // Disabling PRODUCER drops only (PRODUCER, ...) entries; (OTHER, ...) remains active and writable.
   pa.supervisor.revoke(PRODUCER);
-  const afterDisableDecls = artifactTypeDeclarations(artifactProducerSources(pa.projectId));
-  const afterDisableKinds = artifactLinkKinds(artifactProducerSources(pa.projectId));
+  const afterDisableDecls = artifactTypeDeclarations(artifactProducerSources(pa.projectId, pa.home));
+  const afterDisableKinds = artifactLinkKinds(artifactProducerSources(pa.projectId, pa.home));
   assert.equal(afterDisableDecls.has(artifactTypeDeclarationKey(PRODUCER, "example.note")), false);
   assert.equal(afterDisableDecls.get(artifactTypeDeclarationKey(OTHER, "example.note"))?.plugin_id, OTHER);
   assert.equal(afterDisableKinds.has(artifactLinkKindKey(PRODUCER, "example.note.ref")), false);
@@ -508,12 +511,12 @@ test("F-hc-14: artifactProducerSources isolates project views and artifactAction
   const before = await invokeLinks();
   assert.deepEqual(before, { plugins: [], other: 2 }, "before watching, neither dynamic link kind is recognized");
 
-  const unwatchA = installedArtifacts.watch({ project_id: p.projectId, alive: () => true, effectiveManifests: () => [pluginA], knownPluginIds: () => [pluginA.plugin_uuid] });
-  const unwatchB = installedArtifacts.watch({ project_id: "other-project", alive: () => true, effectiveManifests: () => [pluginB], knownPluginIds: () => [pluginB.plugin_uuid] });
-  const unwatchHome = installedArtifacts.watch({ project_id: null, alive: () => true, effectiveManifests: () => [pluginHome], knownPluginIds: () => [pluginHome.plugin_uuid] });
+  const unwatchA = watchPluginManifests({ project_id: p.projectId, alive: () => true, effectiveManifests: () => [pluginA], knownPluginIds: () => [pluginA.plugin_uuid] }, p.projectId, home);
+  const unwatchB = watchPluginManifests({ project_id: "other-project", alive: () => true, effectiveManifests: () => [pluginB], knownPluginIds: () => [pluginB.plugin_uuid] }, "other-project", home);
+  const unwatchHome = watchPluginManifests({ project_id: null, alive: () => true, effectiveManifests: () => [pluginHome], knownPluginIds: () => [pluginHome.plugin_uuid] }, null, home);
   try {
-    const aIds = artifactProducerSources(p.projectId).map(source => source.plugin_id);
-    const bIds = artifactProducerSources("other-project").map(source => source.plugin_id);
+    const aIds = artifactProducerSources(p.projectId, home).map(source => source.plugin_id);
+    const bIds = artifactProducerSources("other-project", home).map(source => source.plugin_id);
     assert.equal(aIds.includes(pluginA.plugin_uuid), true);
     assert.equal(aIds.includes(pluginHome.plugin_uuid), true);
     assert.equal(aIds.includes(pluginB.plugin_uuid), false, "project A must not see project B's artifacts");

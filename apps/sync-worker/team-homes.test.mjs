@@ -1,19 +1,16 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { bindPersonalSpaceAuthority, installHostUiText } from '@molis-ai/molis-work-app-local-host';
-import { assertColdCopy, awaitCopyRestore, stageState } from '../../tests/fixtures/team-copy-staging.mjs';
 import { personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { teamPageDraft } from '../local-host/dist/team-page-drafts.js';
-import { partitionDatabasePath } from '@molis-ai/molis-work-module-projects';
-import { artifactOriginalPath } from '@molis-ai/molis-work-module-artifacts';
 import { projectPluginRevision } from '@molis-ai/molis-work-test-kit/local-host-http';
 import { openPagesStore } from '../../tests/fixtures/plugin-sync-stores.ts';
-import { projectCopyPlugins, projectCopyTitle, readProject, seedLocalProject, verifyProjectContent } from '../../tests/fixtures/project-copy-content.mjs';
+import { PAGES_PLUGIN_ID } from '@molis-ai/molis-work-plugin-pages';
 import { verifyCollaboration } from './fixtures/team-collaboration.mjs';
 import { teamAccounts } from './fixtures/team-accounts.mjs';
 import { assertNoPrivateAssets, inspectHome, personalShelf, privateMarkers, seedPrivateAssets } from '../../tests/fixtures/team-private-assets.mjs';
@@ -29,7 +26,7 @@ const put = async (http, path, body) => {
   return result.json();
 };
 
-for(const withdrawal of ['membership','seat']) test('two signed-in Homes restore a personal project through team sync and isolate private assets: '+withdrawal, {timeout:180000}, async t => {
+for(const withdrawal of ['membership','seat']) test('two signed-in Homes synchronize a team-created project and isolate private assets: '+withdrawal, {timeout:180000}, async t => {
   installHostUiText();
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'team-homes-')));
   const markers = privateMarkers();
@@ -46,31 +43,20 @@ for(const withdrawal of ['membership','seat']) test('two signed-in Homes restore
   });
   t.after(() => rmSync(root, {recursive:true, force:true}));
   const a = await f.login('alice');
-  await a.enterTeam();
   const personal = personalStorageSpace(f.authOrigin, 'work', 'alice');
-  const personalHome = a.personalHome;
-  const input = join(root, 'release.bin'), bytes = Buffer.from('Shared original\n团队附件\n');
-  writeFileSync(input, bytes);
-  const release = bindPersonalSpaceAuthority(personalHome, personal.spaceId, () => {});
-  let source;
+  const create = async (side, title) => (await side.http.json('/api/settings/projects', {display_name:title, user_confirmed:true}, 201)).project;
+  const source = await create(a, 'Private project');
+  await a.enterTeam();
+  const release = bindPersonalSpaceAuthority(a.personalHome, personal.spaceId, () => {});
   try {
-    source = await seedLocalProject(personalHome, input);
-    await seedPrivateAssets(personalHome, source.project, root, markers);
+    await seedPrivateAssets(a.personalHome, source, root, markers);
   } finally { release(); }
-  const original = readProject(personalHome, source.project, source.digest);
   const b = await f.login('bob');
   await b.enterTeam();
   assert.ok(f.credentials.has('alice') && f.credentials.has('bob'));
   assert.notEqual(f.credentials.get('alice'), f.credentials.get('bob'));
-  const create = async (side, title) => (await side.http.json('/api/settings/projects', {display_name:title, user_confirmed:true}, 201)).project;
-  const setup = await create(a, 'Installed editors');
-  for (const plugin_id of projectCopyPlugins) {
-    const revision = await projectPluginRevision({get:path => a.http.json(path)}, setup.project_id);
-    await a.http.json('/api/settings/projects/' + setup.project_id + '/plugins', {plugin_id, expected_revision:revision});
-  }
-  const setupPage = await a.http.request('/projects/' + setup.project_id + '/');
-  assert.equal(setupPage.status, 200, await setupPage.text());
   const settings = await a.http.json('/api/sync');
+  assert.equal(settings.copyAvailable, false);
   const policy = {spaceId:f.team.spaceId, revision:0, selections:settings.collections.map(row => row.selection)};
   assert.ok(policy.selections.some(row => row.collection_id === 'projects'));
   await put(a.http, '/api/sync/policy', policy);
@@ -78,57 +64,37 @@ for(const withdrawal of ['membership','seat']) test('two signed-in Homes restore
   const bob = f.credentials.get('bob');
   await until(() => f.events.some(row => row.credential === bob && row.type === 'ready'));
 
-  const projectIds = [source.project.project_id];
-  const preview = await a.http.json('/api/sync/copy/preview', {projectIds});
-  assert.deepEqual(preview.missingOwners, []);
-  inspect(JSON.stringify(preview), 'copy preview');
   const eventStart = f.events.length;
-  const result = await a.http.json('/api/sync/copy/execute', {projectIds, fingerprint:preview.preview.fingerprint, operationId:'team-homes'});
-  const id = result.receipt.plan.projects[0].targetId;
-  assert.notEqual(id, projectIds[0]);
-  inspect(JSON.stringify(result), 'copy receipt');
-  const localRow = {project_id:id, database_path:partitionDatabasePath(a.teamHome, id)};
-  await t.test('author opens complete fork', () => verifyProjectContent(readProject(a.teamHome, localRow, source.digest), original, bytes, {team:true}));
+  const title = 'Shared project';
+  const {project_id:id} = await create(a, title);
+  const revision = await projectPluginRevision({get:path => a.http.json(path)}, id);
+  await a.http.json('/api/settings/projects/' + id + '/plugins', {plugin_id:'pages', expected_revision:revision});
+  const pageResponse = await a.http.request('/projects/' + id + '/');
+  assert.equal(pageResponse.status, 200, await pageResponse.text());
+  const pages = openPagesStore(a.teamHome, id);
+  let pageId;
+  try { pageId = pages.create({title:'Team document'}).id; }
+  finally { pages.close(); }
   const start = performance.now();
   const run = await a.http.json('/api/sync/run', {});
   assert.equal(run.error, null);
   await t.test('hint wakes the member without a manual pull', async () => {
     await until(async () => (await b.http.json('/api/settings/projects')).projects.some(row => row.project_id === id));
     assert.ok(f.events.slice(eventStart).some(row => row.credential === bob && row.type === 'change-hint'));
-    t.diagnostic('Member observed copied project after ' + Math.round(performance.now() - start) + ' ms');
+    t.diagnostic('Member observed the team project after ' + Math.round(performance.now() - start) + ' ms');
   });
-  await t.test('remote catalog, plugin bodies, pinned versions and original bytes match', async t => {
+  await t.test('remote catalog retains the team project identity', async () => {
     const receiver = await b.http.json('/api/sync/run', {});
     assert.equal(receiver.error, null);
-    assert.ok((await b.http.json('/api/settings/projects')).projects.some(row => row.project_id === id && row.display_name === projectCopyTitle));
-    await t.test('cold replica has pending content and no private grant or library',async()=>{
-      assertColdCopy(b.teamHome,id,source.digest);
-      assert.equal((await b.http.json('/api/settings/projects')).projects.find(row=>row.project_id===id)?.copy_pending,true);
-    });
-    await t.test('locally enabled owners restore automatically',async()=>{
-      for(const plugin_id of projectCopyPlugins){
-        const expected_revision=await projectPluginRevision({get:path=>b.http.json(path)},id);
-        await b.http.json('/api/settings/projects/'+id+'/plugins',{plugin_id,expected_revision});
-      }
-      const opened=await b.http.request('/projects/'+id+'/');
-      assert.equal(opened.status,200,await opened.text());
-      await awaitCopyRestore(b.teamHome,id);
-    });
-    await t.test('Pages draft', () => {
-      const pages = openPagesStore(b.teamHome, id);
-      try { assert.ok(pages.list().some(row => JSON.stringify(pages.get(row.id).body).includes('Unpublished draft'))); }
-      finally { pages.close(); }
-    });
-    await t.test('attachment bytes', () => assert.deepEqual(readFileSync(artifactOriginalPath(b.teamHome, id, source.digest)), bytes));
-    await t.test('complete project', () => verifyProjectContent(readProject(b.teamHome,
-      {project_id:id, database_path:partitionDatabasePath(b.teamHome, id)}, source.digest), original, bytes, {team:true}));
+    const {projects} = await b.http.json('/api/settings/projects');
+    assert.ok(projects.some(row => row.project_id === id && row.display_name === title));
+    assert.equal(projects.some(row => row.project_id === source.project_id), false);
   });
   await t.test('signed-in project collaboration', async t => {
-    const sender = readProject(a.teamHome, localRow, source.digest);
-    await verifyCollaboration(t, f, id, {id:sender.page.id, owner:sender.versions[0].producer_plugin_id});
+    await verifyCollaboration(t, f, id, {id:pageId, owner:PAGES_PLUGIN_ID});
   });
   await t.test('ten private assets stay off the wire, D1, R2, published memory and both team replicas', async () => {
-    assert.ok(uploads.some(body => body.includes(id) && body.includes(projectCopyTitle)));
+    assert.ok(uploads.some(body => body.includes(id) && body.includes(title)));
     const tables = await f.cloud.db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> '_cf_METADATA'").all();
     let catalogStored = false;
     for (const {name} of tables.results) {
@@ -136,7 +102,7 @@ for(const withdrawal of ['membership','seat']) test('two signed-in Homes restore
       const {results} = await f.cloud.db.prepare('SELECT * FROM "' + name + '"').all();
       const rows = JSON.stringify(results);
       inspect(rows, name);
-      if (name === 'sync_events') catalogStored = rows.includes(id) && rows.includes(projectCopyTitle);
+      if (name === 'sync_events') catalogStored = rows.includes(id) && rows.includes(title);
     }
     assert.ok(catalogStored);
     let cursor;
@@ -156,12 +122,10 @@ for(const withdrawal of ['membership','seat']) test('two signed-in Homes restore
     inspectHome(b.personalHome, inspect);
     assert.deepEqual(violations, []);
   });
-  await t.test('withdrawal purges the received copy and its isolated staging store',async()=>{
-    assert.ok(stageState(b.teamHome,id));
+  await t.test('withdrawal purges the team replica',async()=>{
     if(withdrawal==='membership')f.state.roles.delete('bob');else f.withdrawnSeats.add(bob);
     await b.http.request('/api/sync/run',{method:'POST',body:'{}'});
     await until(()=>!existsSync(b.teamHome));
-    assert.equal(existsSync(artifactOriginalPath(b.teamHome,id,source.digest)),false);
   });
 });
 

@@ -48,7 +48,7 @@ export class ProjectDeletionService {
       const space = readStorageSpace(catalog.homeDirectory);
       if (
         catalog.recycle.isStagedCopy(input.project_id)
-        || (space && space.kind !== 'local' && readUnpublishedCopyProjectIds(catalog.homeDirectory, space.spaceId, beforeEffect).has(input.project_id))
+        || (space?.kind === 'personal' && readUnpublishedCopyProjectIds(catalog.homeDirectory, space.spaceId, beforeEffect).has(input.project_id))
       ) {
         throw new ActionError('actions.conflict', '该项目正处于未完成的复制暂存状态，不能手动恢复或回收');
       }

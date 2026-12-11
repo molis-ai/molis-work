@@ -44,8 +44,10 @@ History keys and trash rows include a nullable `titleRevision` for authorized ti
 
 The optional `X-Molis-Team-Id` header scopes a sync request to the verified tenant. The
 Worker uses the same D1/R2 namespace on every team member's device and derives it
-independently of the personal namespace. Team collections currently admit project
-catalog and guidance JSON. Billing and live membership are checked on every route.
+independently of the personal namespace. Team collections accept only project catalog
+and guidance JSON. Create projects directly in the team space. Whole-project copying is
+available from a local space into a personal space. Billing and live membership are
+checked on every route.
 
 Bind the Auth Worker internal entrypoint as `AuthInternal` and provision the
 `AUTH_INTERNAL_SECRET` Worker secret for its `X-Molis-Internal-Secret` header.

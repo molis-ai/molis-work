@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DatabaseSync} from 'node:sqlite';
-import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace,teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {openMolisWorkProjectCatalog,withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {bindPersonalSpaceAuthority,executeLocalProjectsCopy,handleProjectRecycleHttp,listCopyableLocalProjects,molisWorkHostProjectReference,MolisWorkLocalHost,openProjectVersionStores,previewLocalProjectsCopy,projectCopyContent,ProjectDeletionService,LocalProjectDatabase,type LocalProjectsCopyContext} from '@molis-ai/molis-work-app-local-host';
+import {bindPersonalSpaceAuthority,executeLocalProjectsCopy,handleProjectRecycleHttp,listCopyableLocalProjects,molisWorkHostProjectReference,MolisWorkLocalHost,openProjectVersionStores,previewLocalProjectsCopy,projectCopyContent,serveSpaceSync,ProjectDeletionService,LocalProjectDatabase,type LocalProjectsCopyContext} from '@molis-ai/molis-work-app-local-host';
 import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
 import {bindActionClient} from '@molis-ai/molis-work-contracts/platform/actions';
 import {ArtifactsModule,artifactOriginalPath,storeArtifactOriginal} from '@molis-ai/molis-work-module-artifacts';
@@ -216,14 +216,11 @@ test('PCSYNC-OPT-15 S-122: atomic hidden staging never exposes partial copies, r
 });
 
 
-for (const team of [false,true]) test((team?'T5 personal to team':'SYNC-GAP-01')+' passive copy keeps the published document history, Todo, notes, and an Artifact original with independent IDs',async t=>{
+test('SYNC-GAP-01 passive copy keeps the published document history, Todo, notes, and an Artifact original with independent IDs',async t=>{
   const root=mkdtempSync(join(tmpdir(),'molis-portable-project-copy-'));
   const sourceHome=join(root,'local'),targetHome=join(root,'personal');
-  const user=personalStorageSpace('https://auth.example.test','work','alice');
-  const personal=team?teamStorageSpace(user.issuer!,user.applicationId!,'team'):user;
-  ensureStorageSpace(sourceHome,team?user:undefined);ensureStorageSpace(targetHome,personal);
-  const releaseSource=team?bindPersonalSpaceAuthority(sourceHome,user.spaceId,()=>{}):()=>{};
-  t.after(releaseSource);
+  const personal=personalStorageSpace('https://auth.example.test','work','alice');
+  ensureStorageSpace(sourceHome);ensureStorageSpace(targetHome,personal);
   prepareSyncTestHome(sourceHome);prepareSyncTestHome(targetHome);
   const release=bindPersonalSpaceAuthority(targetHome,personal.spaceId,()=>{});
   const source=new MolisWorkLocalHost({homeDirectory:sourceHome,completeText:null});
@@ -274,20 +271,19 @@ for (const team of [false,true]) test((team?'T5 personal to team':'SYNC-GAP-01')
     owner.commands.registerVersion({project_id:projectId,artifact_id:'original-artifact',version:1,actor_id:'alice',
       artifact_type_id:IMPORTED_DOCUMENT_TYPE,schema_version:1,origin:{kind:'imported',file_name:'original.bin'},title:'Imported original',media_type:'application/octet-stream',
       producer:{plugin_id:'c12b8e72-eaf4-48a7-9f77-6407e2a7b45a',plugin_version:'1.0.0',binding_signature:'synthetic'},
-      content:{kind:'inline',payload:{original_file:{filename:'original.bin',mime:'application/octet-stream',...original},...(team?{api_key:'PRIVATE_CONTENT_MARKER'}:{})}},
+      content:{kind:'inline',payload:{original_file:{filename:'original.bin',mime:'application/octet-stream',...original}}},
     });
   }finally{store.close();}
   const pageFile=partitionLibraryFile(sourceHome,projectId,PAGES_PLUGIN_ID);
   const originalDatabase=readFileSync(pageFile);
   const ctx:LocalProjectsCopyContext={sourceHome,targetHome,targetSpaceId:personal.spaceId,actorId:'alice',sourceWithCatalog,targetWithCatalog,
-    ...(team?{team:{id:'team',sourceSpaceId:user.spaceId,admit:async()=>({usedBytes:0,limitBytes:100000000})}}:{}),
-    ...projectCopyContent({sourceHome,targetHome,targetSpaceId:personal.spaceId,personalSourceSpaceId:team?user.spaceId:undefined,sourceWithCatalog,targetCatalog:targetAccess.read}),
+    ...projectCopyContent({sourceHome,targetHome,targetSpaceId:personal.spaceId,sourceWithCatalog,targetCatalog:targetAccess.read}),
     quota:async()=>({usedBytes:1,limitBytes:1}),authorize(){},
   };
   const preview=await previewLocalProjectsCopy(ctx,[projectId]);
   assert.deepEqual(preview.preview.blockers,[]);
   assert.equal(preview.preview.attachmentBytes,bytes.length);
-  assert.equal(preview.quota?.exceedsAvailable,!team);
+  assert.equal(preview.quota?.exceedsAvailable,true);
   assert.ok(preview.projects[0]!.content.some(row=>row.ownerId===PAGES_PLUGIN_ID&&row.objectCount===2));
   assert.ok(preview.projects[0]!.content.some(row=>row.ownerId===LINGGUANG_PLUGIN_ID&&row.objectCount===1),'preview enumerates saved notes from an inactive source');
   const request={projectIds:[projectId],fingerprint:preview.preview.fingerprint,operationId:'verified-copy'};
@@ -295,14 +291,6 @@ for (const team of [false,true]) test((team?'T5 personal to team':'SYNC-GAP-01')
   const copiedId=outcome.receipt.plan.projects[0]!.targetId;
   assert.notEqual(copiedId,projectId);
   assert.deepEqual(readFileSync(pageFile),originalDatabase);
-  if(team){
-    const catalogDb=new DatabaseSync(join(targetHome,'projects','catalog.db'),{readOnly:true});
-    try{
-      assert.ok(catalogDb.prepare('SELECT 1 FROM project_catalog_replica_changes WHERE key=?').get(copiedId),'team sync sees the new catalog ID');
-      assert.equal(catalogDb.prepare('SELECT 1 FROM project_catalog_replica_changes WHERE key=?').get(projectId),undefined);
-      assert.equal(catalogDb.prepare('SELECT 1 FROM project_catalog_replica_heads WHERE key=?').get(copiedId),undefined,'fresh base for the first upload');
-    }finally{catalogDb.close();}
-  }
   const copiedPages=openPagesStore(targetHome,copiedId),copiedTodos=openTodoSyncStore(targetHome,copiedId),copiedNotes=openLingguangStore(targetHome,copiedId);
   let copiedPageId:string,copiedArtifactId:string;
   try{
@@ -328,14 +316,14 @@ for (const team of [false,true]) test((team?'T5 personal to team':'SYNC-GAP-01')
     const items=artifacts.listArtifacts(copiedId),imported=items.find(item=>item.artifact_type_id===IMPORTED_DOCUMENT_TYPE);
     assert.equal(items.length,2);
     assert.ok(imported);
-    assert.equal(imported.scope,team?'team_project':'personal');
+    assert.equal(imported.scope,'personal');
     assert.notEqual(imported.artifact_id,'original-artifact');
     assert.match(JSON.stringify(imported.payload),new RegExp(original.sha256));
     assert.ok(!JSON.stringify(imported.payload).includes('PRIVATE_CONTENT_MARKER'));
     assert.deepEqual(readFileSync(artifactOriginalPath(targetHome,copiedId,original.sha256)),bytes);
     const fixed=artifacts.getArtifactVersion(copiedId,{artifact_id:copiedArtifactId,version:1});
     assert.ok(fixed&&fixed.origin.kind==='pinned');
-    assert.equal(fixed.scope,team?'team_project':'personal');
+    assert.equal(fixed.scope,'personal');
     assert.deepEqual(fixed.origin.subject,{kind:PAGES_SUBJECT_KIND,id:copiedPageId});
     assert.deepEqual(fixed.payload,{...sourceVersion.payload,page_id:copiedPageId});
     assert.equal(fixed.metadata.page_id,copiedPageId);
@@ -354,7 +342,7 @@ for (const team of [false,true]) test((team?'T5 personal to team':'SYNC-GAP-01')
     const versions=artifacts.query.listArtifactVersions(copiedId,copiedArtifactId);
     assert.deepEqual(versions.map(item=>item.version).sort(),[1,2]);
     assert.equal(versions.find(item=>item.version===2)?.supersedes_version,1);
-    assert.equal(versions.find(item=>item.version===2)?.scope,team?'team_project':'personal');
+    assert.equal(versions.find(item=>item.version===2)?.scope,'personal');
   });
   const replay=await executeLocalProjectsCopy({...ctx,extraSources:async()=>{throw new Error('must not reread completed source');}},request);
   assert.deepEqual(replay,outcome);
@@ -431,48 +419,55 @@ test('SYNC-GAP-01 losing source authorization during target preparation leaves e
   await withMolisWorkProjectCatalog({homeDirectory:targetHome},catalog=>assert.equal(catalog.listProjects().length,2));
 });
 
-test('T5 team fork removes personal collections, credentials and opaque guidance references before target effects', async t=>{
-  const root=mkdtempSync(join(tmpdir(),'team-copy-filter-'));
-  t.after(()=>rmSync(root,{recursive:true,force:true}));
-  const sourceHome=join(root,'user'),targetHome=join(root,'team');
-  const user=ensureStorageSpace(sourceHome,personalStorageSpace('https://auth.test','work','alice'));
-  const team=ensureStorageSpace(targetHome,teamStorageSpace(user.issuer!,user.applicationId!,'t'));
-  const project=await withMolisWorkProjectCatalog({homeDirectory:sourceHome},c=>c.createProject({display_name:'Project',actor_id:'alice'}));
-  const privateFields=['directory_grants','local_directory_grants','api_key','credentials','appearance','prompt_overrides','blueprints','judgment_rules','person_settings','shelf','memory','external_sessions'];
-  const contents={text:'Shared',nested:Object.fromEntries(privateFields.map(k=>[k,'PRIVATE_MARKER'])),source_refs_json:'["personal:PRIVATE_MARKER"]'};
-  let copied:unknown,limit=0, revoked=false, reference=false;
-  const ctx:LocalProjectsCopyContext={sourceHome,targetHome,targetSpaceId:team.spaceId,actorId:'alice',sourceWithCatalog:withMolisWorkProjectCatalog,targetWithCatalog:withMolisWorkProjectCatalog,
-    team:{id:'t',sourceSpaceId:user.spaceId,admit:async()=>{if(revoked) throw new Error('TEAM_SEAT_REVOKED');return {usedBytes:0,limitBytes:limit};}},
-    authorize(){},async extraSources(){
-      return {sources:['safe','system.shelf','system.person_settings'].map(ownerId=>({ownerId,owner:{
-        kinds:[ownerId+':data'],references:()=>reference?[{projectId:null,kind:'system.shelf:item',id:'private'}]:[],
-        snapshot:()=>[{key:'record',value:contents}],read:()=>null,fork:asset=>asset,apply(){throw new Error('source write');},
-      }})),close(){}};
-    },
-    extraTarget(id){assert.equal(id,'safe');return {close(){},owner:{kinds:['safe:data'],read:()=>null,snapshot:()=>[],references:()=>[],fork:a=>a,apply(a){copied=a.value;}}};},
-  };
-  const projectIds=[project.project_id],preview=await previewLocalProjectsCopy(ctx,projectIds);
-  const input={projectIds,fingerprint:preview.preview.fingerprint,operationId:'copy'};
-  await assert.rejects(executeLocalProjectsCopy(ctx,input),{code:'host.copy_space_invalid'});
-  revoked=true;
-  await assert.rejects(executeLocalProjectsCopy(ctx,input),/TEAM_SEAT_REVOKED/);
-  assert.equal(copied,undefined);
-  limit=1000000;revoked=false;reference=true;
-  await assert.rejects(previewLocalProjectsCopy(ctx,projectIds),{code:'actions.forbidden'});
-  reference=false;
-  const result=await executeLocalProjectsCopy(ctx,input);
-  assert.equal(result.receipt.plan.targetSpaceId,team.spaceId);
-  assert.deepEqual(copied,{text:'Shared',nested:{},source_refs_json:'[]'});
-  assert.ok(!JSON.stringify(result.receipt).includes('PRIVATE_MARKER'));
-  assert.equal(contents.nested.credentials,'PRIVATE_MARKER');
-  // An enabled plugin without a fork owner may be empty. Once it has saved rows an entire
-  // project cannot be promised. Its data must not silently disappear from a successful fork.
-  const sourceDb=new DatabaseSync(project.database_path);
-  try{
-    sourceDb.exec('CREATE TABLE IF NOT EXISTS schedule_plugin_reminders(id TEXT PRIMARY KEY,plugin_id TEXT NOT NULL,installation_id TEXT,record_json TEXT NOT NULL)');
-    sourceDb.prepare('INSERT INTO schedule_plugin_reminders VALUES(?,?,?,?)').run('uncopied','fixture',null,'{}');
-  } finally {sourceDb.close();}
-  const incomplete=await previewLocalProjectsCopy(ctx,projectIds);
-  assert.ok(incomplete.unsupportedPlugins.includes('schedule'));
-  await assert.rejects(executeLocalProjectsCopy(ctx,{...input,operationId:'must-not-publish',fingerprint:incomplete.preview.fingerprint}),{code:'actions.unavailable'});
+test('TEAM-COPY-01 a team space rejects copy requests and a direct attempt to copy into its catalog', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'molis-team-copy-denied-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const sourceHome = join(root, 'personal'), targetHome = join(root, 'team');
+  const issuer = 'https://auth.example.test', application = 'work';
+  ensureStorageSpace(sourceHome, personalStorageSpace(issuer, application, 'alice'));
+  const team = ensureStorageSpace(targetHome, teamStorageSpace(issuer, application, 'collaboration'));
+  const project = await withMolisWorkProjectCatalog({ homeDirectory: sourceHome }, catalog =>
+    catalog.createProject({ display_name: 'Private project', actor_id: 'alice' }));
+  let catalogOpened = false;
+  const copy = {
+    sourceHome, targetHome, targetSpaceId: team.spaceId, actorId: 'alice',
+    sourceWithCatalog: withMolisWorkProjectCatalog,
+    targetWithCatalog: async () => { catalogOpened = true; throw new Error('unexpected catalog write'); },
+    authorize() {},
+  } satisfies LocalProjectsCopyContext;
+  const input = { projectIds: [project.project_id], fingerprint: 'a'.repeat(64), operationId: 'copy' };
+  await assert.rejects(previewLocalProjectsCopy(copy, input.projectIds), { code: 'host.copy_space_invalid' });
+  await assert.rejects(executeLocalProjectsCopy(copy, input), { code: 'host.copy_space_invalid' });
+  assert.equal(catalogOpened, false);
+  assert.equal(existsSync(join(targetHome, 'placement')), false);
+
+  let contextRequested = false, serviceRequested = false;
+  const server = createServer((request, response) => {
+    const url = new URL(request.url!, 'http://127.0.0.1');
+    void serveSpaceSync({
+      request, response, url, spaceId: team.spaceId, local: false, team: true,
+      copy() { contextRequested = true; return copy; },
+      async service() { serviceRequested = true; return null; },
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const origin = 'http://127.0.0.1:' + address.port;
+  for (const [path, body] of [
+    ['projects', undefined],
+    ['preview', { projectIds: input.projectIds }],
+    ['execute', input],
+  ] as const) {
+    const response = await fetch(origin + '/api/sync/copy/' + path, body ? {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    } : undefined);
+    assert.equal(response.status, 409, path);
+    const result = await response.json();
+    assert.deepEqual(Object.keys(result), ['error']);
+  }
+  assert.equal(contextRequested, false);
+  assert.equal(serviceRequested, false);
 });

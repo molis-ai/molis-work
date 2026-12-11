@@ -12,7 +12,6 @@ export interface ArtifactReplicationContext {
   /** The person this Home belongs to, when replicating the personal 成果库. */
   homeOwner?: string;
   /** Set by the Host only for the authorized destination of a personal-to-team project fork. */
-  teamCopyTarget?: boolean;
 }
 export type PortableArtifact = PortableVersionBundle<ArtifactVersionRecord>;
 export type PortableProcessItem = PortableVersionBundle<ProcessItemRecord>;

@@ -11,14 +11,7 @@ const GUIDANCE: &str =
     r#"["system.project-guidance","molis","official-project-guidance-binding","guidance",1]"#;
 
 pub(super) fn collection(namespace: &str) -> ApiResult<()> {
-    require(
-        matches!(
-            namespace,
-            CATALOG | GUIDANCE | super::team_copy::HEADER | super::team_copy::PARTS
-        ),
-        DENIED.0,
-        DENIED.1,
-    )
+    require(matches!(namespace, CATALOG | GUIDANCE), DENIED.0, DENIED.1)
 }
 
 fn identifier(id: &str) -> bool {
@@ -114,12 +107,6 @@ fn write_capability(space: &str, input: &Value) -> ApiResult<Option<&'static str
         DENIED.0,
         DENIED.1,
     )?;
-    if matches!(
-        namespace,
-        super::team_copy::HEADER | super::team_copy::PARTS
-    ) {
-        return Ok(Some("work.project.create"));
-    }
     if namespace == CATALOG {
         require(
             project(key) && (value.is_null() || catalog_value(space, key, value)),
@@ -147,6 +134,7 @@ fn write_capability(space: &str, input: &Value) -> ApiResult<Option<&'static str
 }
 
 pub(super) fn validate_purge(team: &Team, namespace: &str) -> ApiResult<()> {
+    collection(namespace)?;
     if namespace == CATALOG {
         team.grant("work.project.delete")?;
     }
@@ -161,17 +149,6 @@ pub(super) async fn validate_write(
 ) -> ApiResult<()> {
     if let Some(capability) = write_capability(space, input)? {
         team.grant(capability)?;
-    }
-    if input["namespace"] == super::team_copy::HEADER
-        || input["namespace"] == super::team_copy::PARTS
-    {
-        if input["mutation"]["value"]["entries"]
-            .as_array()
-            .is_some_and(|entries| entries.iter().any(|row| row["owner"] != "system.artifacts"))
-        {
-            team.grant("work.plugin.manage")?;
-        }
-        return super::team_copy::validate(db, space, input).await;
     }
     let mutation = &input["mutation"];
     let value = &mutation["value"];
@@ -209,6 +186,26 @@ pub(super) async fn validate_write(
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn retired_project_copy_collections_cannot_accept_team_writes() {
+        for collection_id in ["team_copy", "team_copy_parts"] {
+            let namespace = json!([
+                "system.team-project-copy",
+                "molis",
+                "official-team-project-copy-binding",
+                collection_id,
+                1
+            ])
+            .to_string();
+            let change = json!({
+                "namespace": namespace,
+                "attachments": [],
+                "mutation": {"key": "p", "base": 0, "value": null}
+            });
+            assert_eq!(write_capability("s", &change), Err(DENIED));
+        }
+    }
+
     #[test]
     fn exact_tenant_owner_and_asset_shape_before_batch_commit() {
         let mut change = json!({"namespace":CATALOG,"attachments":[],"mutation":{"key":"p","base":0,"value":{

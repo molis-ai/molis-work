@@ -30,7 +30,7 @@ export async function verifyCollaboration(t, fixture, projectId, page) {
     await call('bob', route + '/retract', {teamId:team.teamId, id:entry.id});
     assert.deepEqual((await call('alice', route)).entries, []);
   });
-  await t.test('independent signed-in humans count once on the copied project', async () => {
+  await t.test('independent signed-in humans count once on the team project', async () => {
     const vote = {projectId, reviewId:'review', version:'a'.repeat(64), choice:'accept'};
     for (const [user,votes] of [['bob',1],['bob',1],['alice',2]]) {
       assert.deepEqual(await call(user, '/v1/team/approvals/vote', vote), {userId:user,votes});

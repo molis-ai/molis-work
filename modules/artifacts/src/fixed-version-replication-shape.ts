@@ -51,7 +51,7 @@ export function validateFixedVersionBundle<R extends FixedVersionRecord>(input: 
       || typeof record.schema_version !== 'number' || !Number.isSafeInteger(record.schema_version) || record.schema_version < 1) fixedVersionInvalid('固定版本顺序不合法');
     if (record.supersedes_version !== null && (typeof record.supersedes_version !== 'number' || !versions.has(record.supersedes_version))) fixedVersionInvalid('被替代版本缺失');
     previous = record.version; versions.add(record.version);
-    if (record.scope !== (context.teamCopyTarget && library ? 'team_project' : 'personal')) fixedVersionInvalid('固定版本不属于当前空间');
+    if (record.scope !== 'personal') fixedVersionInvalid('固定版本不属于当前空间');
     if (record.content_kind !== 'inline' || record.content_ref !== null) fixedVersionInvalid('固定版本附件本体尚未同步');
     const serialized = canonicalArtifactJson(normalizeArtifactPayload(record.payload));
     if (record.content_digest !== artifactContentDigest(serialized) || record.size_bytes !== artifactContentSize(serialized)) fixedVersionInvalid('固定版本正文校验失败');
@@ -70,12 +70,12 @@ export function validateFixedVersionBundle<R extends FixedVersionRecord>(input: 
       ]);
       if (!allowedArchivers.has(record.archived_by as string)) fixedVersionInvalid('归档作者与 owner 或生产者不一致');
     } else if (record.archived_at !== null || record.archived_by !== null) fixedVersionInvalid('固定版本归档状态不一致');
-    normalizeRegistration(fixedVersionRegistration(value as Omit<R, 'project_id'>, context.projectId, library, context.teamCopyTarget), { library, readOwner: owner => owner });
+    normalizeRegistration(fixedVersionRegistration(value as Omit<R, 'project_id'>, context.projectId, library), { library, readOwner: owner => owner });
   }
   return input as PortableVersionBundle<R>;
 }
 /** The ordinary owner registration validator and importer consume exactly the same fields. */
-export function fixedVersionRegistration(version: Omit<FixedVersionRecord, 'project_id'>, projectId: string, library: boolean, teamCopyTarget = false) {
+export function fixedVersionRegistration(version: Omit<FixedVersionRecord, 'project_id'>, projectId: string, library: boolean) {
   const presentation = version as Omit<ArtifactVersionRecord, 'project_id'>;
   return {
     project_id: projectId, artifact_id: version.artifact_id, version: version.version,
@@ -83,7 +83,7 @@ export function fixedVersionRegistration(version: Omit<FixedVersionRecord, 'proj
     artifact_type_id: version.artifact_type_id, schema_version: version.schema_version,
     producer: { plugin_id: version.producer_plugin_id, plugin_version: version.producer_plugin_version, binding_signature: version.producer_binding_signature },
     content: { kind: 'inline' as const, payload: version.payload }, metadata: version.metadata,
-    scope: version.scope, team_share_authorized: library && teamCopyTarget, expected_digest: version.content_digest, supersedes_version: version.supersedes_version,
+    scope: version.scope, expected_digest: version.content_digest, supersedes_version: version.supersedes_version,
     ...(library ? { origin: presentation.origin, title: presentation.title, media_type: presentation.media_type, trace: presentation.trace } : {}),
   };
 }

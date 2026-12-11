@@ -1,9 +1,6 @@
 import type { StorageSpace, TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform/storage';
 import { readStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
-import { watchTeamCopyEnablement } from './team-copy-enablement.js';
-import { header, withCopyStage } from './team-copy-stage.js';
-import { teamCopyRegistrations } from './team-copy-sync.js';
 import { watchTeamHints } from './team-realtime-socket.js';
 import { createPersonalCatalogRegistration } from './personal-catalog-sync.js';
 import { createProjectGuidanceSyncRegistration } from './personal-project-approval-sync.js';
@@ -34,18 +31,15 @@ export async function createTeamSync(input: {
     || descriptor.issuer !== lease.authOrigin || descriptor.applicationId !== lease.applicationId) throw new Error('SPACE_OWNERSHIP_MISMATCH');
   let service: LocalPersonalSync;
   const guidance = createProjectGuidanceSyncRegistration(home, space.spaceId, check, withCatalog, readCatalog, () => service.policy(), true);
-  const children:SyncRegistration[]=[guidance];
   const catalog = createPersonalCatalogRegistration(home, space.spaceId, lease.userId, check, withCatalog, 'molis',
     input.lifecycleService ? {
       service: input.lifecycleService, refreshChildren: () => guidance.refresh(),
-      assertChildrenSettled: id => assertProjectSyncChildren(children, id, check),
+      assertChildrenSettled: id => assertProjectSyncChildren([guidance], id, check),
     } : undefined);
   // The tenant Worker admits inspectable project DTOs only. Opaque blob encodings have no team owner here.
   const inline = ({content: _content, ...owner}: SyncRegistration): SyncRegistration => ({...owner, group: 'platform'});
-  children.push(...teamCopyRegistrations(home,space.spaceId,check,withCatalog,readCatalog,catalog.selection));
-  const registrations = [inline({...catalog,restoreTier:'catalog'}),...children.map(inline)];
+  const registrations = [inline({...catalog,restoreTier:'catalog'}),inline(guidance)];
   for (const registration of registrations) { await registration.refresh(); check(); }
-  let stopWatching:(()=>void)|undefined;
   service = new LocalPersonalSync({
     home, spaceId: space.spaceId, endpoint, registrations,
     subscribeChanges: (signal, wake) => watchTeamHints({ endpoint, teamId, lease: { ...lease, assertCurrent: check } }, signal, wake),
@@ -56,13 +50,9 @@ export async function createTeamSync(input: {
       return input.revoke(reason);
     }}},
   }, {
-    closed:()=>stopWatching?.(),home, readCatalog, check, available: () => '', projectJournals: new Set(registrations.map(r => syncNamespace(r.selection))),
+    home, readCatalog, check, available: () => '', projectJournals: new Set(registrations.map(r => syncNamespace(r.selection))),
     changed: () => pluginPagesFor(home).events.syncStatus(),
     protectionRevision: ns => ns === syncNamespace(catalog.selection) ? catalog.protection?.accessRevision?.() ?? null : null,
-  });
-  stopWatching=watchTeamCopyEnablement(home,project=>{
-    const pending=withCopyStage(home,space.spaceId,check,db=>db.prepare('SELECT 1 FROM team_copy_items WHERE journal=? AND key=? AND restored=0').get(header,JSON.stringify([project])));
-    if(pending)queueMicrotask(()=>{if(!revoked)void service.run().catch(()=>{/* Sync status retains transport and admission errors. */});});
   });
   return service;
 }

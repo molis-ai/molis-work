@@ -437,7 +437,7 @@ Search hears the `search` topic as the owner raises it (`ShellEvents.raised`), s
 
 Personal sync emits only a sync.status hint on the current surface’s existing shell stream. Byte progress is coalesced within 400 ms. The authenticated wake endpoint respects automatic sync, revocation, server backoff and a five-second cooldown.
 
-A local project copy uses declared owner snapshots, verified originals and a hidden target. Confirming it grants no cloud access. Only the authenticated retention read can trigger final cleanup. Recheck the exact catalog head, local queue, dormant library journals, project activity, terminals and account after asynchronous work. Keep local output files.
+Copying from the local space into a personal space uses declared owner snapshots, verified originals and a hidden target. The sync copy endpoints return 409 in team spaces. Confirming it grants no cloud access. Only the authenticated retention read can trigger final cleanup. Recheck the exact catalog head, local queue, dormant library journals, project activity, terminals and account after asynchronous work. Keep local output files.
 
 The personal space selects readable projects under Space permissions. The Host reads `space:cross` and `space:use:<id>` from the current Home again before sharing summaries or reusing history. Folder writes require an explicit project grant. Selecting the output in trusted local settings grants write access. Command trust does not change folder access. The current Node executor has no process filesystem sandbox and keeps command review.
 

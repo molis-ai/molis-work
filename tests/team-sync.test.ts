@@ -51,7 +51,7 @@ test('T2 team catalog retains a local edit during downgrade and fences the owner
   assert.ok(service);
   const project = await catalog.createProject({display_name: 'Design', actor_id: 'alice'});
   const selections = service.status().collections.map(c => c.selection);
-  assert.deepEqual(selections.map(s => s.collection_id).sort(), ['guidance', 'projects', 'team_copy', 'team_copy_parts']);
+  assert.deepEqual(selections.map(s => s.collection_id).sort(), ['guidance', 'projects']);
   const projects = selections.find(s => s.collection_id === 'projects')!;
   const policy = {spaceId: team.spaceId, revision: 1, selections: [projects]};
   let readOnly = true, seat = true, seatKnown = true;

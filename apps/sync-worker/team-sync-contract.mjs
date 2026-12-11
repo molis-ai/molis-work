@@ -65,6 +65,18 @@ export async function teamSyncContract(t, cloudFixture) {
   const value={format:1,spaceId:space('t'),project:{id:'p',title:'P',created_at:new Date(0).toISOString(),updated_at:new Date(0).toISOString()},plugins:[]};
   const write={namespace,policyRevision:1,mutation:{key:'p',base:0,value,operationId:'create'},attachments:[]};
   await error(call('/v1/changes',{changes:[write,{...write,namespace:'system.shelf'}]}),403,'TEAM_PERSONAL_ASSET');
+  await t.test('TEAM-COPY-02 the retired team copy endpoint and collections are refused', async () => {
+    await error(call('/v1/team/copy-access',{bytes:0,plugins:false}),404,'NOT_FOUND');
+    for (const collection_id of ['team_copy','team_copy_parts']) {
+      const copySelection = {plugin_id:'system.team-project-copy', publisher_id:'molis',
+        publisher_signature:'official-team-project-copy-binding', collection_id, schema_version:1};
+      const retired = JSON.stringify(Object.values(copySelection));
+      await error(call('/v1/policy',{...policy,revision:1,selections:[selection,copySelection]},'PUT'),403,'TEAM_PERSONAL_ASSET');
+      await error(call('/v1/changes',{...write,namespace:retired}),403,'TEAM_PERSONAL_ASSET');
+      await error(call('/v1/changes',{changes:[write,{...write,namespace:retired}]}),403,'TEAM_PERSONAL_ASSET');
+      await error(call('/v1/changes?'+new URLSearchParams({namespace:retired,after:'0'})),403,'TEAM_PERSONAL_ASSET');
+    }
+  });
   assert.equal((await ok(call('/v1/quota'))).usedBytes,0);
   await error(call('/v1/blobs/reserve',{namespace}),403,'TEAM_PERSONAL_ASSET');
   const {revision}=await ok(call('/v1/changes',write));

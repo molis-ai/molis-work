@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {openWorker} from '../../scripts/bench-personal-sync/worker.mjs';
 import {discussionAuthority} from '../../apps/sync-worker/fixtures/team-im.mjs';
 
-test('T5 catalog project discussion, moderation and copy admission use live tenant grants and seats',async t=>{
+test('T5 catalog project discussion and moderation use live tenant grants and seats',async t=>{
   const origin='https://auth.example.test', {state,teamAuth}=discussionAuthority();
   const worker=await openWorker((url,init)=>{
     const req=new Request(url,init);
@@ -22,7 +22,7 @@ test('T5 catalog project discussion, moderation and copy admission use live tena
   const error=async(p,status,code)=>{const r=await p;assert.deepEqual([r.status,await r.json()],[status,{error:code}]);};
   const selection={plugin_id:'io.molis.work.module.projects.v1',publisher_id:'molis',publisher_signature:'official-project-catalog-binding',collection_id:'projects',schema_version:1};
   await ok(call('/v1/policy',{spaceId:space,revision:0,selections:[selection]},'alice','PUT'));
-  const pid='project-copy',namespace=JSON.stringify(Object.values(selection));
+  const pid='project-discussion',namespace=JSON.stringify(Object.values(selection));
   await ok(call('/v1/changes',{namespace,policyRevision:1,mutation:{key:pid,operationId:'create',base:0,value:{format:1,spaceId:space,
     project:{id:pid,title:'Independent',created_at:'now',updated_at:'now'},plugins:[]}},attachments:[]}));
   const ensure=()=>call('/v1/im/rooms/ensure',{tenantId:tenant,projectId:pid});
@@ -45,13 +45,7 @@ test('T5 catalog project discussion, moderation and copy admission use live tena
   state.grants['work.im.read'].MEMBER='NONE';
   await error(call(room+'changes?afterSequence=0'),403,'TEAM_POLICY_DENIED');
   state.grants['work.im.read'].MEMBER='ALL';
-  const access=(bytes=1)=>call('/v1/team/copy-access',{bytes,plugins:true});
-  assert.equal((await ok(access())).teamId,tenant);
-  await error(access(100001),413,'SYNC_QUOTA_EXCEEDED');
-  for(const grant of ['work.project.create','work.plugin.manage']){
-    state.grants[grant].MEMBER='NONE';await error(access(),403,'TEAM_POLICY_DENIED');state.grants[grant].MEMBER='ALL';
-  }
-  state.active=false;await ok(call(room+'messages'));await ok(ensure());await error(access(),409,'TEAM_SYNC_READ_ONLY');
+  state.active=false;await ok(call(room+'messages'));await ok(ensure());
   state.seat=false;await error(call(room+'messages'),403,'TEAM_SEAT_REVOKED');
   state.roles.delete('bob');await error(call(room+'messages'),403,'TEAM_MEMBERSHIP_REVOKED');
 });

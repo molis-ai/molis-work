@@ -43,7 +43,7 @@ export function createFixedVersionReplication<R extends FixedVersionRecord>(db: 
         if (repository.listVersions(context.projectId, snapshot.identity.artifact_id).some(version => !incoming.has(version.version))) fail('远端缺少本机已有版本');
         for (const version of snapshot.versions) {
           check();
-          const registration = fixedVersionRegistration(version, context.projectId, tables.library, context.teamCopyTarget);
+          const registration = fixedVersionRegistration(version, context.projectId, tables.library);
           const result = service(version.created_at).registerVersion(registration);
           if (result.artifact.created_at !== version.created_at) fail('同版本历史不一致');
           if (result.artifact.lifecycle_state === 'archived' && version.lifecycle_state !== 'archived') fail('不能通过同步撤销归档');

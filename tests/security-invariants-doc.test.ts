@@ -1,12 +1,13 @@
 // S-20 / CCR-08 / SLIM-02 / SLIM-16: independent records retain every Bucket C refusal check, PR-blocking CI coverage, and slimmed health guardrails.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { SECURITY_DOC, SECURITY_RECORDS, extractMacosCiCoverage, extractMacosCiTokens, securityInvariantProblems } from "../scripts/gates/security-invariants.mjs";
+import { runParallel } from "../scripts/run-tests/pool.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const records = readdirSync(`${root}${SECURITY_RECORDS}`).filter(name => /^S-.*\.md$/.test(name)).map(name => SECURITY_RECORDS + name);
@@ -68,6 +69,52 @@ test("S-20 the table is checked: each way it can stop being true is caught", () 
   expectProblem("a test removed from test:security", altered({ "package.json": JSON.stringify(trimmed) }), /tests\/memory-service\.test\.ts as run by CI/);
   const independent = row(`new boundary | code | ${namedEntry} |`);
   assert.deepEqual(securityInvariantProblems(independent), [], "semantic IDs need no shared sequence");
+});
+
+test("S-20 both runners keep the first failure of a file cited in either test column", async (t) => {
+  const repo = mkdtempSync(path.join(tmpdir(), "molis-invariant-retries-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  mkdirSync(path.join(repo, SECURITY_RECORDS), { recursive: true });
+  mkdirSync(path.join(repo, "tests"));
+  mkdirSync(path.join(repo, "node_modules"));
+  symlinkSync(path.join(root, "node_modules/tsx"), path.join(repo, "node_modules/tsx"));
+
+  const ci = "tests/authority.test.mjs", local = "tests/local.test.mjs", other = "tests/i18n.test.ts";
+  const files = [ci, local, other];
+  writeFileSync(path.join(repo, SECURITY_RECORDS, "S-fixture.md"),
+    `| S-fixture | refusal | \`${other}\` | \`${ci}\`「refusal」 | \`${local}\`「refusal」 |\n`);
+  for (const file of files) {
+    // A cited file would pass on its first retry. The ordinary file needs both requested retries.
+    writeFileSync(path.join(repo, file), `import test from "node:test";
+import { appendFileSync, readFileSync } from "node:fs";
+test("refusal", () => {
+  const counter = ${JSON.stringify(file + ".attempts")};
+  appendFileSync(counter, "x");
+  if (readFileSync(counter, "utf8").length <= ${file === other ? 2 : 1}) throw new Error("first attempts fail");
+});`);
+  }
+  const counter = (file: string) => path.join(repo, file + ".attempts");
+  const attempts = () => files.map(file => readFileSync(counter(file), "utf8").length);
+  const exitCode = await runParallel(repo, files.map(file => path.join(repo, file)),
+    { jobs: 1, browserJobs: 1, timeoutSeconds: 30, retries: 2, testArgs: [] });
+  assert.equal(exitCode, 1);
+  assert.deepEqual(attempts(), [1, 1, 3]);
+
+  for (const file of files) rmSync(counter(file));
+  const smokes = ["a", "b", "c"].map(name => `tests/${name}.e2e.test.mjs`);
+  for (const file of smokes) writeFileSync(path.join(repo, file), "");
+  writeFileSync(path.join(repo, "tests/ci-product-subset.txt"), [...files, ...smokes].join("\n"));
+  writeFileSync(path.join(repo, "tests/quarantine.json"), JSON.stringify({ entries: [] }));
+  const out = path.join(repo, "out");
+  const subset = spawnSync(process.execPath, [path.join(root, "scripts/ci-product-subset.mjs"),
+    "--root", repo, "--out", out, "--only", "authority|local|i18n", "--retries", "2"],
+    { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+  assert.equal(subset.status, 1, subset.stdout + subset.stderr);
+  assert.deepEqual(attempts(), [1, 1, 3]);
+  const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"));
+  assert.equal(report.totals.failing, 2);
+  assert.deepEqual(report.files.map(({ file, status }: { file: string; status: string }) => [file, status]),
+    [[ci, "fail"], [local, "fail"], [other, "flaky"]]);
 });
 
 const unnamed = `${namedEntry}; \`tests/memory-service.test.ts\``;

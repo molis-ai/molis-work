@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -63,7 +64,7 @@ test("a round that finishes while the person is elsewhere raises one notice; the
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
     service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不提醒，失败除外" });
     const sent = await service.send({ text: "整理一下", request_id: "req-attention-1" }, { project_ref: project });
@@ -110,7 +111,7 @@ test("a new work whose round fails at once, before anything looked, still raises
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
   try {
     service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: ["failed"], label: "写文档时不提醒，失败除外" });
     const sent = await service.send({ text: "整理一下", request_id: "req-attention-fail" }, { project_ref: project });
@@ -129,7 +130,7 @@ test("the person's rules are the Assistant's own actions: found by agents, addin
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-rules-"));
   try {
     const actions = new ActionService();
-    const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
+    const service = new AssistantService(new AssistantStore(new DatabaseSync(":memory:")), { personalSpace, pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
     registerAssistantRuleActions(actions, () => service, home);
     const caller = { actor_id: "web-user", project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
     const found = actions.discover(caller).filter(view => view.provider.provider_id === "system.assistant.rules" && view.capability_id.startsWith("assistant.rules."));
@@ -153,7 +154,7 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
   try {
     const actions = new ActionService();
     const store = new AssistantStore(new DatabaseSync(":memory:"));
-    const service = new AssistantService(store, { pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
+    const service = new AssistantService(store, { personalSpace, pages: async () => ["home", "pages"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
     registerAssistantRuleActions(actions, () => service, home);
     const person = { actor_id: "web-user", project_id: null, audience: "agent" as const, principal: { kind: "assistant" as const }, permissions: [] };
     // RAC-1602: a person, or an MCP client, calls "add a timed round" outside a work; the handler refuses before touching the service.
@@ -187,6 +188,7 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
 test("P1-10 / localhost-05 assistant attention rules persist past 50 without silently dropping rule #1", () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home", "pages"],
     host: async () => new AgentHost({ reviews: new AgentReviewQueue() }),
     authority: async () => { throw new Error("unused"); },

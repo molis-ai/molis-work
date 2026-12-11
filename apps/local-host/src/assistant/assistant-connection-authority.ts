@@ -1,5 +1,6 @@
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { workPartition } from "./assistant-service-shared.js";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ActionError, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { MolisWorkLocalHost } from "../project-host.js";
@@ -18,7 +19,7 @@ async function withConnectionActions<T>(home: string, localHost: MolisWorkLocalH
     const store = new AssistantStore(db, undefined, () => activePermissionService(home));
     const work = store.list(scope.actor_id, { limit: Number.MAX_SAFE_INTEGER }).find(row => row.session_id === scope.session_id);
     if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !work || work.archived || work.continuation_hold === "stopped" || work.executor.kind !== "assistant" || work.reply_target
-      || (work.project_ref?.project_id ?? ASSISTANT_PERSONAL_OWNER) !== scope.project_id) throw new ActionError("actions.forbidden", "原助理工作已不可用");
+      || workPartition(work) !== scope.project_id) throw new ActionError("actions.forbidden", "原助理工作已不可用");
     const grants = () => JSON.stringify([...store.disabledActions(scope.actor_id)].sort()), expectedGrants = grants();
     const current = () => {
       if (store.get(scope.actor_id, work.work_id).revision !== work.revision || grants() !== expectedGrants) throw new ActionError("actions.forbidden", "等待期间工作或权限已变化，请按最新要求重新核对");

@@ -6,9 +6,16 @@ import {
   createProcessItemReplication, validateProcessItemReplication, installProcessItemReplicationJournal, type ArtifactsSqliteDatabase, type PortableProcessItem,
 } from '@molis-ai/molis-work-module-artifacts';
 import {
-  createSqliteReplica, initializeReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, queueReplicaChange,
-  type ReplicaDatabase, type ReplicaInputValue, type ReplicaOutputValue,
-} from '@molis-ai/molis-work-storage';
+  createSqliteReplica,
+  initializeReplica,
+  namespacedReplicaDatabase,
+  replicaMarkSql,
+  replicaSchemaSql,
+  queueReplicaChange,
+  type ReplicaDatabase,
+  type ReplicaInputValue,
+  type ReplicaOutputValue
+} from '@molis-ai/molis-work-sync-journal';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 
 function fixture(t: TestContext, projectId = 'project-shared') {

@@ -40,6 +40,12 @@ export interface TestMcpCaller {
 
 type GrantTarget = ActionView | ActionReference;
 
+/** Resolve the same partition reference the HTTP Assistant uses in this isolated Home. */
+export function testProjectReference(host: MolisWorkLocalHost, homeDirectory: string) {
+  return (projectId: string) => host.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog({ homeDirectory }, catalog =>
+    molisWorkHostProjectReference({ projectId, databasePath: catalog.getProject(projectId).database_path }));
+}
+
 /** Wait for a cleanup step, but not forever: a hung step fails the test with its name instead of hanging the run. */
 async function within(name: string, action: Promise<unknown>, ms = 5_000): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;

@@ -62,7 +62,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   const listEl = corner?.querySelector<HTMLElement>("[data-top-corner-list]") ?? null;
   const globals = globalThis as typeof globalThis & CraftGlobals;
   const request = globals.molisWorkRequest;
-  if (!slot || !corner || !toggle || !listEl || !request || !host.projectId || host.projectId === "personal") return null;
+  if (!slot || !corner || !toggle || !listEl || !request || !host.projectId) return null;
 
   const GROUPS_KEY = `molis.mainline.groups:${host.projectId}`;
   const VISITED_KEY = `molis.mainline.visited:${host.projectId}`;

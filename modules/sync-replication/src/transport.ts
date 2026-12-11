@@ -1,6 +1,7 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type {SyncAuthority} from './index.js';
 import {isTransportBackoff,type syncTransportBackoff} from './transport-backoff.js';
-import {syncQuotaError,syncResponseMessage} from './quota.js';
+import {syncQuotaError,syncResponseCode,syncResponseDetails} from './quota.js';
 import {syncError} from './sync-errors.js';
 
 /**
@@ -70,11 +71,11 @@ export function syncTransport(ports:{
           method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':type}),...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
           ...(body===undefined?{}:{body}),
         }),signal);
-      }catch(error){
+      }catch{
         check();
         partSignal?.throwIfAborted();
         if(cycleSignal?.aborted)throw ports.backoff.currentError();
-        const backoffError=ports.backoff.offline(error);
+        const backoffError=ports.backoff.offline();
         ports.onBackoff?.();
         throw backoffError;
       }finally{finishWrite?.();}
@@ -103,40 +104,42 @@ export function syncTransport(ports:{
     const {response,signal}=await send(route,body,method,'application/json',check,after,signalOverride);
     const text=await untilAborted(response.text(),signal);
     check();
-    if(text.length>4*1024*1024)throw new Error('SYNC_RESPONSE_TOO_LARGE');
+    if(text.length>4*1024*1024)throw new ActionError('sync.response_too_large', 'SYNC_RESPONSE_TOO_LARGE', {kind: 'internal'});
     let result:Record<string,unknown>;
     try{
       const parsed:unknown=JSON.parse(text);
-      if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw syncError('invalid','同步响应格式无效');
+      if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw syncError('invalid','sync.response_invalid');
       result=parsed as Record<string,unknown>;
-    }catch{throw syncError('invalid','同步响应格式无效');}
+    }catch{throw syncError('invalid','sync.response_invalid');}
     if(!response.ok){
-      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(syncResponseMessage(result.error));
-      if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','云端内容已过保留期或永久删除，本机原件仍保留');
-      if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseMessage(result.error));
-      if(result.error==='SYNC_QUOTA_EXCEEDED')throw syncQuotaError();
+      const details = syncResponseDetails(result.error, response.status);
+      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(syncResponseCode(result.error));
+      if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','sync.item_purged',details);
+      if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseCode(result.error),details);
+      if(result.error==='SYNC_QUOTA_EXCEEDED')throw syncQuotaError(response.status);
       // One item above the server's single-item bound stays local and is parked, so the rest of the queue keeps syncing.
-      if(result.error==='ITEM_TOO_LARGE')throw syncError('limit',syncResponseMessage(result.error));
-      throw new Error(response.status===409?'同步版本已变化，请重试':response.status===401?'登录已失效，请重新登录':syncResponseMessage(result.error));
+      if(result.error==='ITEM_TOO_LARGE')throw syncError('limit',syncResponseCode(result.error),details);
+      const reason = syncResponseCode(result.error, response.status);
+      throw new ActionError(reason, reason, {kind: 'upstream', details});
     }
     return result as T;
   };
   const binary=async(route:string,body:Buffer|undefined,check:()=>void,partSignal?:AbortSignal)=>{
     const {response,signal}=await send(route,body,body===undefined?'GET':'PUT','application/octet-stream',check,undefined,partSignal);
-    if(!response.ok)throw syncError('invalid','同步附件传输失败');
+    if(!response.ok)throw syncError('invalid','sync.attachment_transfer_failed');
     const limit=4*1024*1024;
     const reader=response.body?.getReader();
     if(!reader)return new Uint8Array();
     const chunks:Uint8Array[]=[];
     let length=0;
     try {
-      if(Number(response.headers.get('content-length'))>limit)throw syncError('limit','同步附件分块过大');
+      if(Number(response.headers.get('content-length'))>limit)throw syncError('limit','sync.attachment_part_too_large');
       for(;;){
         const part=await untilAborted(reader.read(),signal);
         check();
         if(part.done)break;
         length+=part.value.byteLength;
-        if(length>limit)throw syncError('limit','同步附件分块过大');
+        if(length>limit)throw syncError('limit','sync.attachment_part_too_large');
         chunks.push(part.value);
       }
       return chunks.length===1?chunks[0]!:Buffer.concat(chunks,length);

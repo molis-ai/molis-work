@@ -1,3 +1,4 @@
+import { workReference } from "./assistant-service-shared.js";
 import path from "node:path";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService } from "../permission-host.js";
@@ -19,6 +20,7 @@ import { AssistantObservedStates } from "./assistant-observed-states.js";
 import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantScope, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { eachListener } from "../host-log.js";
 import { attentionChanged } from "../attention-changes.js";
 
@@ -37,8 +39,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
   thread_round?: AssistantThreadRound;
   /** What the next plugin round is told of the work so far, once, after the Assistant handed it over. Never shown as the work. */
   handover_brief?: string;
-  /** Present for project work: the project it was started in, never the page it is later viewed from. */
-  project_ref?: LocalHostProjectReference;
+  /** The Host binds executable works to the destination partition when it creates them. */
+  project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
   renamed?: true;
   /**
@@ -179,6 +181,12 @@ function roundWithAttachmentRefs(round: StoredRound): StoredRound {
   return { ...round, materials };
 }
 
+export function readStoredWork(body: unknown): StoredWork {
+  const work = JSON.parse(String(body)) as StoredWork;
+  workReference(work);
+  return work;
+}
+
 export class AssistantStore {
   /** What each work started from, used, produced and handed to: Context Ledger edges in this same database. */
   readonly relations: AssistantRelations;
@@ -238,14 +246,16 @@ export class AssistantStore {
     attentionChanged(null);
   }
 
-  create(input: { actor_id: string; title: string; scope: AssistantScope; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref?: LocalHostProjectReference; executor?: AssistantExecutor;
+  create(input: { actor_id: string; title: string; scope: AssistantScope; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
     delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
     const at = this.now().toISOString();
-    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: structuredClone(input.scope), origin: input.origin ? structuredClone(input.origin) : null,
+    const projectId = input.scope.kind === "project" ? input.scope.project_id : PERSONAL_SPACE_PROJECT_ID;
+    if (!input.project_ref || input.project_ref.project_id !== projectId) throw assistantErrors.scope("工作分区与项目引用不一致");
+    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: projectId }, origin: input.origin ? structuredClone(input.origin) : null,
       ...(input.scope_title ? { scope_title: input.scope_title } : {}),
       executor: input.executor ?? { kind: "assistant" },
       session_id: null, draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
-      ...(input.project_ref ? { project_ref: structuredClone(input.project_ref) } : {}),
+      project_ref: structuredClone(input.project_ref),
       ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}) };
     this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,body) VALUES (?,?,?,?,0,?)")
       .run(work.work_id, work.actor_id, work.revision, work.updated_at, JSON.stringify(work));
@@ -261,20 +271,20 @@ export class AssistantStore {
     const row = this.db.prepare(`SELECT body FROM assistant_works w WHERE actor_id=? AND archived=0 AND json_extract(body,'$.origin.surface')=?
       AND json_extract(body,'$.scope.project_id')=? AND NOT EXISTS (SELECT 1 FROM assistant_rounds r WHERE r.work_id=w.work_id) ORDER BY updated_at DESC LIMIT 1`)
       .get(actorId, surface, projectId);
-    return row ? JSON.parse(String(row.body)) as StoredWork : null;
+    return row ? readStoredWork(row.body) : null;
   }
 
   get(actorId: string, workId: string): StoredWork {
     const row = this.db.prepare("SELECT body FROM assistant_works WHERE work_id=? AND actor_id=?").get(workId, actorId);
     if (!row) throw assistantErrors.not_found("找不到这项工作，可能已被删除");
-    const work = JSON.parse(String(row.body)) as StoredWork;
+    const work = readStoredWork(row.body);
     return work.executor ? work : { ...work, executor: { kind: "assistant" } };
   }
 
   list(actorId: string, options: { archived?: boolean | "any"; limit?: number; root_taskboard_id?: string } = {}): StoredWork[] {
     const [low, high] = options.archived === "any" ? [0, 1] : options.archived ? [1, 1] : [0, 0];
     return this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND archived BETWEEN ? AND ? AND (? IS NULL OR (json_extract(body,'$.taskboard_id')=? AND json_extract(body,'$.delegated_by') IS NULL)) ORDER BY updated_at DESC LIMIT ?")
-      .all(actorId, low, high, options.root_taskboard_id ?? null, options.root_taskboard_id ?? null, options.limit ?? 50).map(row => JSON.parse(String(row.body)) as StoredWork)
+      .all(actorId, low, high, options.root_taskboard_id ?? null, options.root_taskboard_id ?? null, options.limit ?? 50).map(row => readStoredWork(row.body))
       .map(work => work.executor ? work : { ...work, executor: { kind: "assistant" as const } });
   }
 

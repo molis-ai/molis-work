@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -297,7 +298,7 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
 test("decision 91 an over-long comment context is kept whole and is offered to the round by range", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   t.after(() => db.close());
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
   const provider = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" };
   const view = (role: "context" | "reply") => ({ capability_id: `pages.comments.${role}`, provider, availability: { available: true }, action: { thread_source: { role, subject_kind: "pages_document" } } });
   const text = `Page: 长文档\n正文:\n${"正文一段 🟢\n".repeat(16_000)}\n\n本评论线程:\n${"user [m]: 评论 🟢\n".repeat(4_000)}`;

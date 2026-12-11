@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 // RAC-2170–2174: what the workbench's context script hands on. The passage the person selected goes on whole, every paragraph of it
 // (决定 91); only the page's own headings above it are cut, on a whole character, at 120 UTF-16 units each. The text a card carries
 // to the Assistant goes whole, and the Host's card keeps it whole past CONVERSATION_ATTACHMENT_LIMITS.material_text_chars too (决定 91;
@@ -261,7 +262,7 @@ async function assistantHost(t: { after(fn: () => unknown): void }) {
   local.actionRegistry(project).registerProvider({ provider: { provider_id: pagesAction.provider_id, kind: "plugin", title: "Pages" }, definitions: [pagesDefinition],
     handlers: [{ ...pagesDefinition, async handle() { return { saved: true }; } }] });
   const store = new AssistantStore(db);
-  const assistant = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const assistant = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
   return async (body: Record<string, unknown>) => {
     const placed = await assistant.offers.offerFromPage(body as never, { project_ref: project });

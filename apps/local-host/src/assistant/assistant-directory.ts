@@ -1,5 +1,6 @@
 import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-dispatch.js";
 import { isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { directEligible } from "./assistant-round-actions.js";
 
@@ -59,12 +60,12 @@ export interface AssistantRoundFactPorts {
 /**
  * The line 「本轮情况」 gives about the project's knowledge when the round may list it (specs/project-knowledge PMAT-33): a fact,
  * so a question that sounds general is not answered from general knowledge only because nothing said the project holds documents.
- * Empty for personal work, a round without 「列出项目资料」, a count the Host cannot read now, and none counted: a project whose
+ * Empty for a round without 「列出项目资料」 (the personal space has its own knowledge, read like a project's), a count the Host cannot read now, and none counted: a project whose
  * sources are still being listed would otherwise be said to hold nothing.
  */
-export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: string | null, offered: readonly ActionView[]): string {
+export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[]): string {
   const list = knowledgeActions.list;
-  if (!projectId || !ports.knowledgeTally || !offered.some(view => view.capability_id === list.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID)) return "";
+  if (!ports.knowledgeTally || !offered.some(view => view.capability_id === list.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID)) return "";
   let tally: ReturnType<NonNullable<AssistantRoundFactPorts["knowledgeTally"]>>;
   try { tally = ports.knowledgeTally(projectId, offered); } catch { return ""; }
   if (!tally?.total) return "";
@@ -74,11 +75,11 @@ export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: string 
 /**
  * 「项目资料目录」(specs/project-knowledge §6.4, PMAT-35): titles and briefs for the model to choose from, then pull the text with
  * tools, and each knowledge action's exact identity and input so it is called without looking it up. Empty when the round may
- * not list the project's knowledge, for personal work, a catalog the Host cannot read now, and an empty one.
+ * not list the partition's knowledge, or its catalog is unavailable or empty.
  */
-export async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: string | null, offered: readonly ActionView[], words: string): Promise<{ text: string; control?: KnowledgeDispatchControl }> {
+export async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: string): Promise<{ text: string; control?: KnowledgeDispatchControl }> {
   const tools = offered.filter(view => view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.action.audiences.includes("agent"));
-  if (!projectId || !ports.knowledgeCatalog || !tools.some(view => view.capability_id === knowledgeActions.list.capability_id)) return { text: "" };
+  if (!ports.knowledgeCatalog || !tools.some(view => view.capability_id === knowledgeActions.list.capability_id)) return { text: "" };
   let catalog: Awaited<ReturnType<NonNullable<AssistantRoundFactPorts["knowledgeCatalog"]>>>;
   try { catalog = await ports.knowledgeCatalog(projectId, offered, words); } catch { return { text: "" }; }
   if (!catalog?.catalog.pieces.length) { catalog?.control?.dispose(); return { text: "" }; }

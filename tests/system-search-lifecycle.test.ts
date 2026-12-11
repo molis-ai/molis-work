@@ -155,7 +155,7 @@ test("the Assistant finds content through search.query and reads the hit through
     const owner = await host.localPersonContext(reference);
     const form = (await host.actionClient(reference).invoke(owner, formActions.create, { title: "新员工入职问卷" }) as { form: { id: string; version: number } }).form;
     await host.actionClient(reference).invoke(owner, formActions.update, { id: form.id, read_version: form.version, description: "入职第一周的设备与账号准备" });
-    const work = { work_id: "work-search", actor_id: "web-user", project_ref: reference, session_id: null } as unknown as StoredWork;
+    const work = { work_id: "work-search", actor_id: "web-user", scope: { kind: "project", project_id: reference.project_id }, project_ref: reference, session_id: null } as unknown as StoredWork;
     const off = new Set<string>();
     const gateway = await assistantRoundActions(host, work, () => off).actions!("prologue");
     const directory = async () => await gateway.discover();

@@ -1,5 +1,4 @@
 import { escapeHtml, icon, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import { PERSONAL_CROSS_SPACE_STYLES } from "./settings-personal-cross-space.js";
@@ -18,12 +17,10 @@ export function renderAuthorizationSettings(
   current: string | null,
   rules = false,
 ) {
-  const userProjects = projects.filter(project => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
   const text = (key: string) => uiText.text("workbench.authorization." + key);
-  const currentProject = current && current !== PERSONAL_SPACE_PROJECT_ID ? current : null;
-  const activeProject = currentProject || (rules ? userProjects[0]?.project_id ?? null : null);
-  const initialScope: "all" | "device" | "home" | "space" = activeProject ? "space" : current === PERSONAL_SPACE_PROJECT_ID ? "home" : "all";
-  const activeProjectName = userProjects.find(p => p.project_id === activeProject)?.display_name ?? userProjects[0]?.display_name ?? "";
+  const activeProject = current || (rules ? projects[0]?.project_id ?? null : null);
+  const initialScope = activeProject ? "space" : "all";
+  const activeProjectName = projects.find(p => p.project_id === activeProject)?.display_name ?? projects[0]?.display_name ?? "";
   const option = (id: string, title: string, selected?: boolean) =>
     `<option value="${escapeHtml(id)}"${selected ? " selected" : ""}>${escapeHtml(title)}</option>`;
 
@@ -36,14 +33,14 @@ export function renderAuthorizationSettings(
       <div class="mw-toggle-group settings-segmented up-scope" role="group" aria-label="${escapeHtml(text("scope-label"))}" data-authorization-scope-bar>
         <button class="mw-toggle" type="button" data-authorization-scope="all" aria-pressed="${String(initialScope === "all")}">${escapeHtml(text("scope-all"))}</button>
         <button class="mw-toggle" type="button" data-authorization-scope="device" aria-pressed="false">${escapeHtml(text("scope-device"))}</button>
-        <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="${String(initialScope === "home")}">${escapeHtml(text("scope-home"))}</button>
-        ${userProjects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}" data-authorization-space-pill>${escapeHtml(activeProjectName)}</button>` : ""}
+        <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="false">${escapeHtml(text("scope-home"))}</button>
+        ${projects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}" data-authorization-space-pill>${escapeHtml(activeProjectName)}</button>` : ""}
       </div>
       <select class="mw-select up-scope-select" data-authorization-project aria-label="${escapeHtml(text("project"))}">
         ${option("", text("all-projects"), initialScope === "all")}
         ${option("device", text("scope-device"), false)}
-        ${option("home", text("scope-home"), initialScope === "home")}
-        ${userProjects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}
+        ${option("home", text("scope-home"))}
+        ${projects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}
       </select>
     </div>
     <div class="up-sum" data-authorization-summary aria-live="polite"></div>

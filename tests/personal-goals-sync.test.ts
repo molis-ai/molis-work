@@ -83,7 +83,7 @@ test('GSYNC-04 GSYNC-05 offline archive/trash, lost receipts, restart and explic
   f.offline();
   f.edit(0, app => app.goals.lifecycle.setArchived(p, { goal_id: 'goal-main', archived: true, reason: '离线归档' }, { actor_id: 'alice', idempotency_key: 'archive' }));
   await f.clients[0]!.run();
-  assert.match(f.clients[0]!.status().error!, /test_offline/);
+  assert.equal(f.clients[0]!.status().error?.[0]?.code,'sync.offline');
   f.online();
   f.drop();
   await f.clients[0]!.run();

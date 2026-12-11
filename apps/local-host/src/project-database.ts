@@ -1,7 +1,8 @@
 import { projectReplicationTriggers } from './project-replication-triggers.js';
-import type { ReplicaInputValue, ReplicaOutputValue, ReplicaDatabase } from "@molis-ai/molis-work-storage";
+import type { ReplicaInputValue, ReplicaOutputValue, ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { catalogErrors } from "./project-catalog-contract.js";
-import { shareReplicaTriggerDefinitions, applySqliteBaseline, LocalSqliteStorage, ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, LocalSqliteStorage, ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { shareReplicaTriggerDefinitions } from "@molis-ai/molis-work-module-sync-replication";
 import pathUtil from 'node:path';
 import fs from 'node:fs';
 import { existsSync } from "node:fs";

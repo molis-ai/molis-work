@@ -141,10 +141,22 @@ export interface AgentImageMaterial {
  */
 export const AGENT_TEXT_MATERIAL_CHARS = 20_000;
 
-/** Metadata and verbatim body share one data resource, never a role/system prompt. */
-export function agentTextMaterialContent(material: AgentTextMaterial): string {
+const inlineTitleChars = 2000;
+const inlineMaterialHeader = (material: AgentTextMaterial) => JSON.stringify(material.source_artifact_id !== undefined
+  ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version }
+  : { title: material.title, material_id: material.material_id });
+
+/** Carry a pinned plan whole through the range reader when its inline representation would exceed the context budget. */
+export function planTextMaterial(material: AgentTextMaterial): AgentTextMaterial {
+  checkTextMaterial(material);
+  if (material.read_by_range || (material.title.length <= inlineTitleChars
+    && inlineMaterialHeader(material).length + 2 + material.text.length <= AGENT_TEXT_MATERIAL_CHARS)) return material;
+  return { ...material, read_by_range: true, delivery: "on-demand", total_chars: material.text.length, delivered_chars: 0 };
+}
+
+function checkTextMaterial(material: AgentTextMaterial): void {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
-  if (!material || typeof material.title !== "string" || (!material.read_by_range && material.title.length > 2000) || !okStr(material.material_id, 240) || typeof material.text !== "string") {
+  if (!material || typeof material.title !== "string" || !okStr(material.material_id, 240) || typeof material.text !== "string") {
     throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   }
   const sourced = "source_artifact_id" in material || "source_version" in material;
@@ -155,8 +167,14 @@ export function agentTextMaterialContent(material: AgentTextMaterial): string {
   if (badSubj || (material.material_ref !== undefined && (!material.material_ref || typeof material.material_ref !== "object")) || (material.read_revision !== undefined && !okStr(material.read_revision, 200))) {
     throw new ActionError("actions.input_invalid", "材料的来源引用或读取版本无效", { kind: "invalid" });
   }
+}
+
+/** Metadata and verbatim body share one data resource, never a role/system prompt. */
+export function agentTextMaterialContent(material: AgentTextMaterial): string {
+  checkTextMaterial(material);
+  if (!material.read_by_range && material.title.length > inlineTitleChars) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
   if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." });
-  const header = JSON.stringify(sourced ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version } : { title: material.title, material_id: material.material_id });
+  const header = inlineMaterialHeader(material);
   const content = `${header}\n\n${material.text}`;
   if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(AGENT_TEXT_MATERIAL_CHARS).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
   return content;
@@ -564,8 +582,11 @@ export interface AgentFrozenRole {
   compaction?: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number };
   /** Separate review prompt, the same: never composed into the executing role. */
   ending_review?: { prompt: AgentPromptText };
-  /** The Host assigns project, task and reply-language prompts to the slot after the selected Character. */
-  prompts: Array<AgentPromptText & { position?: "after_character" }>;
+  /**
+   * The Host assigns project and task prompts to the slot after the selected Character. The reply language is `round_tail`: the
+   * round's own word, sent at the tail of the round's dynamic system part, never inside the cached instructions (decision 92 ⑤).
+   */
+  prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>;
   /** Exact Skill bodies resolved by the Host, never accepted from the request. */
   skills?: AgentRoundSkill[];
   /** The language the Host told the round to reply in; its words are among `prompts`. */

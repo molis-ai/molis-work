@@ -1,15 +1,17 @@
+import { pluginTextReader } from '@molis-ai/molis-work-ui-host';
 import { cachedSyncCatalog } from './project-sync-catalog.js';
 import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { passivePartitionSync } from "./passive-partition-sync.js";
 import { serviceSwitchedOff } from "./permission-host.js";
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { bindRuntimeSyncCollection, pluginManifestDigest, type PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
-import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
+import { type PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
+import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
+import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from './project-host.js';
 import { runningProjectPluginPlatforms } from './project-plugins.js';
-import { runtimeSyncRegistration, type RuntimeSyncOwner } from './runtime-sync-registration.js';
+import { runtimeSyncRegistration, type RuntimeSyncOwner, type LocalSyncRegistration } from './runtime-sync-registration.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import type { SpaceWebSurface } from './space-web-server.js';
 
@@ -26,12 +28,11 @@ const activeProjects = cachedSyncCatalog(catalog => new Map(catalog.listPartitio
 
 /** Trusted Host directory. Only registered, enabled installations supply data handlers; discovery grants nothing. */
 export async function discoverRuntimeSyncCollections(home: string, spaceId: string, host: MolisWorkLocalHost,
-  withCatalog: LocalWebCatalogRunner, authorize: () => void): Promise<SyncRegistration[]> {
+  withCatalog: LocalWebCatalogRunner, authorize: () => void): Promise<LocalSyncRegistration[]> {
   authorize();
   const space = ensureStorageSpace(home);
   if (space.kind !== 'personal' || space.spaceId !== spaceId) throw new ActionError('actions.forbidden', '同步目录只接受当前个人空间');
   const grouped = new Map<string, RuntimeSyncOwner[]>();
-  const homeOwners = new Map<string, string>(), incompatible = new Set<string>();
   type SyncPlatform = { readonly supervisor: PluginHostLifecycle; readonly runtime: { get(id: string): PluginInstanceRecord } };
   const collect = async (platform: SyncPlatform | null, projectId: string | null) => {
     authorize(); if (!platform) return;
@@ -40,24 +41,19 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
       const collections = manifest?.sync?.collections ?? [];
       for (const collection of collections) {
         await isolate(async () => {
-        authorize();
-        const binding = await bindRuntimeSyncCollection(platform.supervisor, pluginId, collection.id, {
-          authorize, record: id => platform.runtime.get(id),
-        }, {activeOnly:true});
-        authorize(); if (!binding) return;
-        const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: binding.collection.id });
-        // A project activation may hold a Home library. Its journal belongs to that one library,
-        // not to whichever project happened to start its current authorized instance first.
-        // A partition's own library (`databases.partition`) is that partition's, as a project library is.
-        const homeLibrary = collection.database === 'home';
-        if (incompatible.has(key)) return;
-        if (homeLibrary) {
-          const digest = pluginManifestDigest(manifest!), prior = homeOwners.get(key);
-          if (prior && prior !== digest) { grouped.delete(key); incompatible.add(key); return; }
-          if (prior) return;
-          homeOwners.set(key, digest);
-        }
-        const rows = grouped.get(key) ?? []; rows.push({ projectId: homeLibrary ? null : projectId, binding }); grouped.set(key, rows);
+          authorize();
+          const binding = await bindRuntimeSyncCollection(platform.supervisor, pluginId, collection.id, {
+            authorize, record: id => platform.runtime.get(id),
+          }, {activeOnly:true});
+          authorize(); if (!binding) return;
+          const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: binding.collection.id });
+          // Every collection lives in that partition's own library (`databases.partition`).
+          const rows = grouped.get(key) ?? [];
+          rows.push({ projectId, binding, readLocalePacks() {
+            const source = platform.supervisor.activeInstance?.(pluginId)?.source?.();
+            return source ? pluginTextReader(source.activation) : null;
+          } });
+          grouped.set(key, rows);
         });
       }
     }
@@ -105,7 +101,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
           const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: collection.id });
           const rows = grouped.get(key) ?? [];
           if (rows.some(row => row.projectId === current.project_id)) continue;
-          rows.push({ projectId: current.project_id, binding });
+          rows.push({ projectId: current.project_id, binding, readLocalePacks: owner.readLocalePacks });
           grouped.set(key, rows);
         }
       }

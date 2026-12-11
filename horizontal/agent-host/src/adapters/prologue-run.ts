@@ -223,7 +223,12 @@ async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: Ses
     });
 }
 
-/** The round's Character: its instructions (role, methods, guidance, plan, recovery), its tools, and the memories chosen for it. */
+/**
+ * The round's Character: its instructions (role, methods, guidance), its tools, and the memories chosen for it; and the round's
+ * own words for the tail of the dynamic system part (decision 92 ⑤): where the plan stands, why the browser is not this round's,
+ * what was rolled back, then the start's own tail with the reply language last. Nothing that changes from round to round goes
+ * into the instructions, so the cached prefix stays byte for byte the same.
+ */
 async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
   readonly mode: Mode; readonly methods: readonly string[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
   readonly surface: Awaited<ReturnType<typeof roundSurface>>; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly onBoard: boolean;
@@ -234,10 +239,11 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   const { runtime, stepBoards, mcpLibrary } = deps;
   const { mode: { none, business }, surface, stepBoard, onBoard, childRoles } = parts;
   const additional = [...(onBoard ? [TASKBOARD_PROMPT.body] : []), parts.childInstructions, ...parts.methods,
-    ...(surface.surfaces.includes("browser") ? [SURFACE_GUIDANCE] : []), ...(surface.surfaces.includes("desktop") ? [DESKTOP_GUIDANCE] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
-    ...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? "")];
+    ...(surface.surfaces.includes("browser") ? [SURFACE_GUIDANCE] : []), ...(surface.surfaces.includes("desktop") ? [DESKTOP_GUIDANCE] : [])];
+  const tail = [...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
+    (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? ""), ...(input.round_tail ?? [])].filter(Boolean);
   const delivery = rolePromptDelivery([...input.character.instructions, ...additional.map(body => ({ body }))],
-    input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(agentTextMaterialContent)], deferPrompts);
+    input.provenance.frozen.model_context?.window_tokens, [input.task, ...(input.text_materials ?? []).map(agentTextMaterialContent), ...tail], deferPrompts);
   const instructions = await stageInstructions(runtime, delivery.instructions);
   const resolvedMcpTools = !none && !business
     ? await mcpLibrary.validate(index.owner, input.mcp_tools ?? [])
@@ -273,7 +279,7 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
     // Reads memory only when the Host chose some for this run; never writes through the runtime's own path.
     ...(input.memory ? { memoryPolicy: { recall: true, write: false } } : {}),
   });
-  return { character, runTools, pinnedMemory, delivery };
+  return { character, runTools, pinnedMemory, delivery, tail };
 }
 
 /**
@@ -452,6 +458,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly character: { ref: ExactRef<"character"> }; readonly textResources: Array<{ ref: ExactRef<"resource">; as: "original" }>;
   readonly promptReader?: ReturnType<typeof rolePromptReader>;
   readonly pinnedMemory: Awaited<ReturnType<typeof roundCharacter>>["pinnedMemory"];
+  readonly tail: readonly string[];
   readonly binding: { board: string; node?: string; requestKey?: string } | undefined;
   readonly referenceKinds?: Array<{ kind: string; title: string }>;
 }): Parameters<Runtime["startAgentRun"]>[0] {
@@ -496,7 +503,9 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       // A round with a time budget keeps that budget; one without has no platform clock (Decision 88 D8). R8 (A2#35): the Host's
       // user-adjustable idle watchdog stops a stream that stays silent too long (user 2026-12-10); TIMER_MAX_MS keeps the SDK timer finite.
       timeoutMs: input.provenance.frozen.budget?.max_duration_ms ?? TIMER_MAX_MS,
-      messages: [{ role: "user", text: input.task_material_id ? `请用 ${ROUND_TEXT_READER} 读取 ${input.task_material_id} 中的本轮请求，再按原文处理。` : input.task }],
+      // The round's own words ride at the tail of the dynamic system part, after the cached instructions (decision 92 ⑤).
+      messages: [...parts.tail.map(text => ({ role: "system" as const, zone: "dynamic" as const, text })),
+        { role: "user", text: input.task_material_id ? `请用 ${ROUND_TEXT_READER} 读取 ${input.task_material_id} 中的本轮请求，再按原文处理。` : input.task }],
       // Images the person brought ride on every model call of this Run; their bytes are spliced in by the Host.
       ...(input.image_materials?.length ? { attachments: input.image_materials.map(image => ({ ref: { kind: "resource" as const, id: image.resource.id, revision: image.resource.revision }, as: "original" as const })) } : {}),
       // `off` sends no field, so a Run with caching turned off is byte for byte the request it would have been before caching existed.
@@ -934,7 +943,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const binding = await roundBinding(deps, index, session, onBoard);
     const roleParts = { mode, methods, childInstructions, childNeedsReader: childMaterials.size > 0, childRoles, surface, stepBoard: materials.stepBoard, onBoard, actionTools, toolOverrides, excludedHostTools };
     const prepareRole = async (defer: boolean) => {
-      const { character, runTools, pinnedMemory, delivery } = await roundCharacter(deps, input, index, roleParts, defer);
+      const { character, runTools, pinnedMemory, delivery, tail } = await roundCharacter(deps, input, index, roleParts, defer);
       for (const material of delivery.materials) {
         const ref = await stageTextResource(runtime, agentTextMaterialContent(material), "agent-material");
         materials.textResources.push({ ref, as: "original" });
@@ -943,7 +952,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       }
       // The SDK intersects a named child's tools with the parent ceiling. Each reader holds only its own role's text.
       const promptReader = delivery.materials.length || childMaterials.size ? rolePromptReader(delivery.originals, input.session_id, assertDispatchCurrent, windowTokens) : undefined;
-      return { character, runTools, pinnedMemory, promptReader, deferred: delivery.materials.length > 0 };
+      return { character, runTools, pinnedMemory, tail, promptReader, deferred: delivery.materials.length > 0 };
     };
     let prepared = await prepareRole(false);
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);

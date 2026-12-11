@@ -39,23 +39,28 @@ pub(super) async fn search(db: &D1Database, room: &str, url: &Url) -> ApiResult<
     Ok(json!({"messages":page,"nextBeforeSequence":next}))
 }
 
+/// The room, if its project is shared, and the account Auth admitted to its team. Writes pass the member's guard and
+/// `access::project_guard` into their own transaction, so both still hold when they commit.
 pub(super) async fn authorized(
     auth: &Credentials,
     db: &D1Database,
+    user: &User,
     id: &str,
     write: bool,
-) -> ApiResult<Value> {
+) -> ApiResult<(Value, access::Member)> {
     let row=db.prepare(format!("SELECT {ROOM} FROM im_rooms r WHERE id=? AND EXISTS(SELECT 1 FROM im_project_shares a WHERE a.tenant_id=r.tenant_id AND a.project_id=r.project_id)"))
         .bind(&[id.into()])?.first::<Value>(None).await?.ok_or(Failure(403,"FORBIDDEN"))?;
-    access::team(
+    let member = access::team(
         auth,
+        db,
+        user,
         row["tenantId"]
             .as_str()
             .ok_or(Failure(503, "INVALID_STORAGE"))?,
         write,
     )
     .await?;
-    Ok(row)
+    Ok((row, member))
 }
 pub(super) async fn ensure(
     auth: &Credentials,
@@ -65,12 +70,13 @@ pub(super) async fn ensure(
 ) -> ApiResult<Response> {
     let tenant = string(v, "tenantId", 500)?;
     let project = string(v, "projectId", 500)?;
-    access::team(auth, tenant, true).await?;
+    let member = access::team(auth, db, user, tenant, true).await?;
     let args = [tenant.into(), project.into(), (&user.id).into()];
     let set=db.batch(vec![
+        member.guard(db)?,
         db.prepare("INSERT INTO im_rooms(id,tenant_id,project_id,title,created_by,created_at,updated_at) SELECT lower(hex(randomblob(16))),?1,?2,title,?3,unixepoch(),unixepoch() FROM im_project_shares WHERE tenant_id=?1 AND project_id=?2 ON CONFLICT(tenant_id,project_id) DO NOTHING").bind(&args)?,
         db.prepare(format!("SELECT {ROOM} FROM im_rooms WHERE tenant_id=?1 AND project_id=?2 AND EXISTS(SELECT 1 FROM im_project_shares WHERE tenant_id=?1 AND project_id=?2)")).bind(&args[..2])?
-    ]).await?;
-    let room = rows(&set[1])?.pop().ok_or(Failure(403, "FORBIDDEN"))?;
+    ]).await.map_err(access::transaction_error)?;
+    let room = rows(&set[2])?.pop().ok_or(Failure(403, "FORBIDDEN"))?;
     Ok(Response::from_json(&room)?)
 }

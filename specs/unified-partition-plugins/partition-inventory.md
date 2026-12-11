@@ -25,7 +25,7 @@
 | `apps/local-host/src/demo-project-lifecycle.ts`、`plugin-demo-seed.ts` | `listProjects` | 示例项目查找 |
 | `apps/local-host/src/mcp-context-gateway.ts` | 两个都转发 | 网关原样转出目录 |
 | `apps/local-host/src/project-catalog.ts` | 两个都提供；`ensurePersonalPartition` 读 `listPartitions` | 目录本身 |
-| `apps/mcp/src/runtime-context-tools.ts` | `listProjects` | 外部工具绑到个人空间随 110 批的 `S-mcp-personal-binding` 一起放开，本批不变 |
+| `apps/mcp/src/runtime-context-tools.ts` | `listProjects` | 项目列表只列用户项目；个人空间单列为 `personal_space`，只能按会话绑定、本人确认后才放行（110 批 `S-mcp-personal-binding`） |
 | `apps/local-host/src/personal-project-provisioner.ts`、`managed-project-files.ts` | `listPartitions` | 建分区前查重 |
 | `apps/local-host/src/runtime-sync-discovery.ts`、`personal-plugin-sync.ts`、`personal-catalog-sync.ts`、`personal-artifact-sync.ts`、`project-sync-catalog.ts` | `listPartitions` | 同步要遍历全部分区 |
 | `apps/local-host/src/observation-host.ts` | `listPartitions` | 工作记录要遍历全部分区 |
@@ -34,7 +34,7 @@
 | `apps/local-host/src/project-deletion-service.ts`、`project-reach.ts`、`plugin-projects-service.ts`、`plugin-directory-http.ts`、`authorization-management-http.ts`、`management-action-client.ts`、`system-agent-service.ts`、`assistant/assistant-pages.ts`、`web-project-settings.ts` 的插件启用页、`project-host.ts` | `listPartitions` | 平台按 id 找分区、或遍历全部分区 |
 | `apps/local-host/src/web-project-settings.ts` 的 `personProjects`（`GET /api/settings/projects`） | `listProjects` | 设置里的项目列表只对用户项目；个人空间不能改名、删除。`settingsProjects` 仍用 `listPartitions`：设置与能力页按 `?project=` 解析时个人空间也在；没点名也没打开过时，设置页落到第一个用户项目（`web-settings-arrival.ts`）；「设置 › 项目」的项目管理列表（`settings-project-manager.ts`）、授权管理/项目规则下拉（`settings-authorizations.ts`）、个人记忆「移入项目」列表（`settings-memory.ts`）与安装诊断的项目数均过滤掉 `personal`，其余设置与能力页的视图仍带全部分区，从个人空间点开时能解析、标注它 |
 | `apps/local-host/src/sessions-ports.ts` | `listProjects` | 外部会话归入个人空间随 111 批的界面一起做，本批不变 |
-| `modules/private-work-context/src/project-resolution.ts` | `listProjects` | 外部工具的项目建议与 MCP 项目列表一致，本批不建议个人空间；随 110 批 `S-mcp-personal-binding` 一起放开 |
+| `modules/private-work-context/src/project-resolution.ts` | `listProjects` | 外部工具的项目建议只含用户项目：个人空间永不作为默认或建议分区，只在本人点名时按会话绑定（110 批 `S-mcp-personal-binding`） |
 | ~~开发金样填充脚本~~（已按[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69) 移除） | — | 开发前阶段不维护开发金样 |
 
 ## 2. `host.projects()`（打开着的分区实例）

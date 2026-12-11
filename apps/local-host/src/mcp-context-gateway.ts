@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isRuntimeContextMcpTool } from "@molis-ai/molis-work-app-mcp";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RuntimeProjectApplicationApi, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import { actionGatewayHomeId } from "./action-gateway.js";
@@ -9,7 +9,7 @@ import { closedRecord, readContextMetadata, readProtocolContext, type ContextCac
 import { localMcpContextTools, lookupContextTool } from "./mcp-context-tools.js";
 import { requireMcpRuntimeContextHost } from "./mcp-authority.js";
 import { runtimeConnectionIdentity } from "./mcp-event-identity.js";
-import { authorizeMcpActions } from "./mcp-action-client.js";
+import { authorizeMcpActions, requirePersonalConfirmation } from "./mcp-action-client.js";
 import { RuntimeProjectConnection } from "./runtime-project-connection.js";
 import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
@@ -89,11 +89,16 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   const tool = closedRecord(body.tool, ["name", "arguments"]);
   if (typeof tool.name !== "string" || !isRuntimeContextMcpTool(tool.name)) throw new ActionError("actions.input_invalid", "Only existing Runtime connection tools are accepted here");
   if (!tool.arguments || typeof tool.arguments !== "object" || Array.isArray(tool.arguments)) throw new ActionError("actions.input_invalid", "Connection tool arguments must be an object");
+  const clientId = `runtime:${host.runtimeContext.runtime_id}`;
+  const callerIn = (projectId: string | null): ActionCallContext => ({ actor_id: clientId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId },
+    project_id: projectId, permissions: [], signal, ...(protocol.runtimeSessionId ? { runtime_session_id: protocol.runtimeSessionId } : {}) });
+  // Binding the personal space asks the person first, as any call into it does (S-mcp-personal-binding).
+  const personalGate = () => requirePersonalConfirmation(owner.host, callerIn(PERSONAL_SPACE_PROJECT_ID));
   const deletion = new ProjectDeletionService(withCatalog, { isPanelAlive: panel => { check(); return owner.deletion.isPanelAlive(panel); },
     releaseProject: async database => { check(); await owner.deletion.releaseProject(database); check(); } });
   const tools = localMcpContextTools({ catalogs: { withCatalog: async (homeDirectory, operation) => {
     // The original factory refuses tool-supplied identity before it requests this scope. A rejected actor cannot write an alias first.
-    await alias(); return withCatalog({ homeDirectory }, catalog => operation(guardedContextCatalog(catalog, check)));
+    await alias(); return withCatalog({ homeDirectory }, catalog => operation(guardedContextCatalog(catalog, check, personalGate)));
   } },
     connection, requireHost: requiredHost, actorFor: runtimeHost => runtimeConnectionIdentity(runtimeHost, protocol).actor_id,
     // MCP has no dialog to ask: the files in the default location stay where they are, whatever the request carries (SSC-23).
@@ -102,9 +107,7 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
     contextActions: async () => {
       check();
       const reference = state.connection ? molisWorkHostProjectReference(state.connection) : undefined;
-      const clientId = `runtime:${host.runtimeContext.runtime_id}`;
-      const caller: ActionCallContext = { actor_id: clientId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, project_id: reference?.project_id ?? null, permissions: [], signal };
-      const { service, context } = await authorizeMcpActions(owner.host, caller, reference, check, check, check);
+      const { service, context } = await authorizeMcpActions(owner.host, callerIn(reference?.project_id ?? null), reference, check, check, check);
       await service.discover(context); check();
       return bindActionClient(service, () => context);
     },
@@ -114,7 +117,7 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   return handler(tool.arguments as Record<string, unknown>, protocol);
 }
 
-function guardedContextCatalog(catalog: Parameters<Parameters<LocalWebCatalogRunner>[1]>[0], check: () => void): RuntimeProjectApplicationApi {
+function guardedContextCatalog(catalog: Parameters<Parameters<LocalWebCatalogRunner>[1]>[0], check: () => void, personalGate: () => void): RuntimeProjectApplicationApi {
   return {
     resolveRuntimeContext: (...input) => { check(); return catalog.resolveRuntimeContext(...input); },
     listProjects: () => { check(); return catalog.listProjects(); },
@@ -122,7 +125,11 @@ function guardedContextCatalog(catalog: Parameters<Parameters<LocalWebCatalogRun
       check();
       return catalog.listPartitions();
     },
-    bindRuntimeContext: input => { check(); return catalog.bindRuntimeContext(input); },
+    bindRuntimeContext: input => {
+      check();
+      if (input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) personalGate();
+      return catalog.bindRuntimeContext(input);
+    },
     unbindRuntimeContext: input => { check(); return catalog.unbindRuntimeContext(input); },
     rejectRuntimeContextSuggestion: input => { check(); return catalog.rejectRuntimeContextSuggestion(input); },
     createProjectAndBindRuntimeContext: input => { check(); return catalog.createProjectAndBindRuntimeContext(input, check); },

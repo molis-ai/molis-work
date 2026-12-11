@@ -41,6 +41,11 @@ export interface AttentionSources {
     line(item?: string | null, slice?: { plugin: string; partition: string | null; now: string }): Promise<{ table: unknown }>;
     summary?(): Promise<{ has_items: boolean; current: string | null; source_kinds?: string[] }>;
   } | null;
+  /**
+   * Outside clients waiting for the person to let them into the personal space (S-mcp-personal-binding): the card the page shows. Only for the
+   * person's own pages, never a plugin's page, which may not answer it.
+   */
+  personalAccess?(): readonly unknown[];
 }
 
 /**
@@ -75,7 +80,9 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
     mainline ? part("line", () => mainline.line(item)) : absent,
     mainline?.summary ? part("mainline_summary", () => mainline.summary!()) : absent]);
   // The task panel's table is the one the line was placed with: read once, sent beside the line it came with.
-  sendLocalWebJson(response, 200, { background_tasks: background_tasks && sources.currentBackgroundTasks ? sources.currentBackgroundTasks(background_tasks) : background_tasks, notices, plugin_events_pending, board_cursor, line, tasks: line ? line.table : null, ...(mainline_summary ? { mainline_summary } : {}) });
+  const personal_access = sources.personalAccess && !pluginPageRequest(request) ? await part("personal_access", () => sources.personalAccess!()) : null;
+  sendLocalWebJson(response, 200, { background_tasks: background_tasks && sources.currentBackgroundTasks ? sources.currentBackgroundTasks(background_tasks) : background_tasks, notices, plugin_events_pending, board_cursor, line, tasks: line ? line.table : null,
+    ...(mainline_summary ? { mainline_summary } : {}), ...(personal_access ? { personal_access } : {}) });
   return true;
 }
 

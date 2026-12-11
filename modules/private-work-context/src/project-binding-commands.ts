@@ -7,6 +7,7 @@ import { boundResolution, type RuntimeProjectResolution } from "./project-resolu
 import type { RuntimeProjectBindingValidation } from "./project-binding-validation.js";
 import { bindingErrors, personRelationKept } from "./binding-errors.js";
 import { projectCatalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export interface RuntimeProjectBindingPorts {
   query: Pick<ProjectsQueryApi, "getProject" | "listWorkspaceMemberships" | "workspaceIdAt">;
@@ -85,6 +86,10 @@ export class RuntimeProjectBindingCommands {
 
     const bindingScope = input.binding_scope
       ?? (normalized.stable_work_context_id ? "session" : "workspace_member");
+    // The personal space is never anyone's default (S-mcp-personal-binding): it binds to one Runtime session, never to a working folder.
+    if (projectId === PERSONAL_SPACE_PROJECT_ID && bindingScope !== "session") {
+      throw bindingErrors.personal_session_only("个人空间只能绑定到当前这次对话，不能设成工作目录的默认项目；没有稳定会话编号的工具不能绑定个人空间");
+    }
     return this.transaction(() => {
       return this.bindRuntimeContextInTransaction({
         normalized,
@@ -188,7 +193,9 @@ export class RuntimeProjectBindingCommands {
       throw bindingErrors.stable_identity_required("只切换当前 Session 时需要 Runtime 提供稳定 Session 标识",
       );
     }
-    if (input.normalized.workspace) {
+    // The folder joins the project so its next sessions find it; the personal space joins no folder (S-mcp-personal-binding), or a
+    // later session there would land in it without the person's word.
+    if (input.normalized.workspace && project.project_id !== PERSONAL_SPACE_PROJECT_ID) {
       this.projects.lifecycle.upsertWorkspaceMembership(input.normalized.workspace, project.project_id, input.actorId);
     }
     return this.bindSessionInTransaction(input.normalized, project, input.actorId);

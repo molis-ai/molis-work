@@ -1,5 +1,5 @@
 import { liveMarks, mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
-import { TODO_STATUSES, TODO_SUBJECT_KIND, type TodoItem, type TodoLink, type TodoSource, type TodoStatus } from "./contract.js";
+import { TODO_STATUSES, TODO_SUBJECT_KIND, type TodoItem, type TodoLink, type TodoSourceInput, type TodoStatus } from "./contract.js";
 import { todoErrors } from "./error.js";
 import { TodoStoreBase } from "./store-base.js";
 import { EDITABLE, LINK_KINDS, RELATIONS, normalizeFields, normalizeOpen, normalizeSources } from "./store-normalize.js";
@@ -122,7 +122,7 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
   }
 
   /** A further source for a todo that already exists (the same thing, seen again elsewhere). */
-  addSource(id: string, source: Omit<TodoSource, "source_id" | "added_at">, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string } {
+  addSource(id: string, source: TodoSourceInput, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string } {
     const current = this.get(id, access);
     const at = this.now().toISOString();
     const [added] = normalizeSources([source], access, at);

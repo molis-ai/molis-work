@@ -1,3 +1,4 @@
+import { declaredSyncBinding, servesSyncCollection } from './declared-plugin-sync.js';
 import { syncOwnerConnection } from './sync-owner-connections.js';
 import { passiveSyncLibraryRevision } from './plugin-sync-library.js';
 import { passiveSyncRevisions } from './sync-status-revision.js';
@@ -27,7 +28,7 @@ export function passivePartitionSync(
   const { definition, installId } = owner,
     { manifest } = definition;
   const installed = owner.record();
-  if (!installed || !manifest.databases?.partition) return null;
+  if (!installed || !manifest.databases?.partition || !servesSyncCollection(collection, "passive")) return null;
   const digest = pluginManifestDigest(manifest);
   const allowed = (permission: string) => {
     authorize();
@@ -37,9 +38,10 @@ export function passivePartitionSync(
       !current ||
       !["installed", "running", "stopped"].includes(current.state) ||
       current.installation_generation !== installed.installation_generation ||
-      current.manifest_digest !== digest ||
+      current.manifest_digest !== digest || current.package_digest !== installed.package_digest ||
+      current.plugin_id !== manifest.plugin_uuid || current.install_id !== installId ||
       // What it declares, unless the person turned it off for it (the permission service; its membership above is its enablement).
-      !manifest.permissions.some(declared => declared.permission === permission) ||
+      !current.grants.includes(permission) || !manifest.permissions.some(declared => declared.permission === permission) ||
       switchedOff(permission)
     )
       throw new ActionError("actions.forbidden", "分区同步安装或授权已改变");
@@ -69,18 +71,10 @@ export function passivePartitionSync(
         instance,
         check,
       );
-      const binding = owner
-        .bindings({
-          project_id: projectId,
-          sync: { spaceId, assertActive: check },
-          services: {
-            sync: library.sync,
-            ownerFiles: ownerFiles?.client,
-            database: { get: library.client.get.bind(library.client) },
-            due: pluginDueFor(home, scope, manifest, instance, check),
-          },
-        })
-        .find((row) => row.collection_id === collection.id);
+      const binding = declaredSyncBinding(manifest, collection, {
+        project_id: projectId, sync: { spaceId, assertActive: check },
+        services: { ownerFiles: ownerFiles?.client, database: library.client, due: pluginDueFor(home, scope, manifest, instance, check) },
+      }, library.sync, "passive", definition.syncProjection);
       if (!binding) throw new ActionError("actions.plugin_unavailable", "分区插件没有提供这个同步集合");
       observe = passiveSyncRevisions.get(binding.replica) ?? passiveSyncLibraryRevision(library.sync, collection.id);
       const result = run(binding);

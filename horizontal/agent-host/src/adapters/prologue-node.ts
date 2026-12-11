@@ -45,7 +45,6 @@ import { agentErrors } from "../errors.js";
 import { sessionsReach } from "./prologue-messages.js";
 export { PrologueCredentialBridge, type PrologueCredentialHost } from "./prologue-credentials.js";
 export type { PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
-export { SUBAGENT_DEFAULT_TURNS } from "./prologue-node-port.js";
 
 /**
  * The SDK-specific Node composition, with colocated SDK helpers.

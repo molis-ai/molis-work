@@ -139,7 +139,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "works"
+      "items",
+      "next_cursor"
     ]
   },
   "GET /api/attention": {
@@ -616,7 +617,8 @@
     "type": "application/json",
     "keys": [
       "connections",
-      "next_cursor"
+      "next_cursor",
+      "templates"
     ]
   },
   "GET <project>/api/ppt": {
@@ -752,7 +754,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "works"
+      "items",
+      "next_cursor"
     ]
   },
   "GET <project>/api/attention": {

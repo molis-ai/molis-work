@@ -106,8 +106,8 @@ test("SRB-06: only the person changes what may be read; the two reads are one re
 test("SRB-06: no input carries a trusted identity, a native id or a path", () => {
   const smuggled = { actor_id: "a", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, native_id: "n", path: "/etc", location_key: "local:default" };
   const inputs: Array<[ActionDefinition, Record<string, unknown>]> = [[sessionsActions.list, { view: "project" }], [sessionsActions.historyRead, { session_key: KEY }], [sessionsActions.scopeRead, {}],
-    [sessionsActions.scopeSet, { sources: [] }], [sessionsActions.projectAiReadSet, { allowed: true, expected_revision: 0 }], [sessionsActions.discoveryRun, {}],
-    [sessionsActions.attributionSet, { session_key: KEY, decision: { kind: "clear" }, expected_revision: 0 }], [sessionsActions.attributionSuggest, { session_keys: [KEY] }]];
+    [sessionsActions.scopeSet, { sources: [] }], [sessionsActions.projectAiReadSet, { allowed: true }], [sessionsActions.discoveryRun, {}],
+    [sessionsActions.attributionSet, { session_key: KEY, decision: { kind: "clear" } }], [sessionsActions.attributionSuggest, { session_keys: [KEY] }]];
   // W1-b: none of them is refused any more; each is dropped before the handler, so what the handler gets is exactly the valid input.
   for (const [definition, valid] of inputs) {
     assert.deepEqual(assertActionInput(definition.action.input_schema, valid), valid);
@@ -255,7 +255,7 @@ test("SRB-14: a directory the person linked outranks a tool's binding: the sessi
 });
 
 test("SRB-14, SRB-15: a decision is one session's, made by the person, on a revision the row gives", () => {
-  const input = sessionsActions.attributionSet.action.input_schema, base = { session_key: KEY, expected_revision: 2 };
+  const input = sessionsActions.attributionSet.action.input_schema, base = { session_key: KEY };
   for (const decision of [{ kind: "project", project_id: "p1" }, { kind: "leave_unfiled" }, { kind: "clear" }]) assertActionInput(input, { ...base, decision });
   for (const accepted of [true, false]) assertActionInput(input, { ...base, decision: { kind: "project", project_id: "p1", suggestion_accepted: accepted } });
   // Only a project decision can be the suggestion taken: the mark belongs to that kind alone and is taken nowhere else.

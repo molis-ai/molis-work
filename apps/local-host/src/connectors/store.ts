@@ -1,3 +1,4 @@
+import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
@@ -20,7 +21,6 @@ export {
   literalConnectorWord,
   platformConnectorWords,
   type BuiltinConnectorText,
-  type ConnectorGuide,
   type ConnectorTextSource,
   type ConnectorWordReader,
 } from "../integration-declarations.js";
@@ -1051,7 +1051,7 @@ export const CONNECTORS_HOME_TABLES: HomeTables = {
 };
 
 /** Set once on the held connection: every borrower waits for a busy file and keeps the bindings' foreign keys. */
-const prepareConnectors = (db: ConnectorsDatabase) => db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON");
+const prepareConnectors = (db: ConnectorsDatabase) => db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON`);
 
 /**
  * Runs `work` on the Home's one held connection to `home/home.db`, applying the connectors tables idempotently when missing; the caller
@@ -1274,11 +1274,11 @@ export function nextRun(previous: ConnectorCallObservation | undefined, revision
 export const inRun = (observation: ConnectorCallObservation | undefined, revision: string): boolean =>
   observation?.revision === revision && Boolean(observation.failures);
 
-/** At least ten minutes between the first and the latest failure of a service that could not be reached. */
+/** R8 product preset (ASC-58 §13.2 ⑫): at least ten minutes between the first and the latest failure of a service that could not be reached. */
 const UNAVAILABLE_SPAN_MS = 10 * 60 * 1000;
 
 /**
- * When the person is told: logging in again at once, a refused key or permission twice in a row, a service that could not be reached
+ * R8 product preset (ASC-58 §13.2 ⑫). When the person is told: logging in again at once, a refused key or permission twice in a row, a service that could not be reached
  * three times in a row over at least ten minutes (each read already resent twice, so one short break never gets here).
  */
 export function remindable(run: RunFields, at: string): boolean {

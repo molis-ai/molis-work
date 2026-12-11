@@ -1,6 +1,6 @@
 import { isKnowledgeOrganize, organizedCardFor } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
-import { isWorkTitle, WORK_TITLE } from "./work-title.js";
+import { isWorkTitle, WORK_TITLE_ANSWER } from "./work-title.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./coding-session-title.js";
 
 /** The ending review's answer (D1②) for the claims a test wants it to find: the next step as the ending, a sentence per kind. */
@@ -18,7 +18,7 @@ export function endingReviewAnswer(body: { system?: unknown; messages?: unknown 
   const system = body.system ?? (Array.isArray(body.messages) ? body.messages.filter(message => (message as { role?: unknown } | null)?.role === "system") : "");
   const systemText = JSON.stringify(system);
   // The Host's other background call beside a round: a new work's automatic title. Answered here too, so a script spends no turn on it.
-  if (isWorkTitle(systemText)) return WORK_TITLE;
+  if (isWorkTitle(systemText)) return WORK_TITLE_ANSWER;
   if (isCodingSessionTitle(systemText)) return CODING_SESSION_TITLE_ANSWER;
   if (!systemText.includes("在这一轮结束时对用户说的话") && !systemText.includes("at the end of this round")) return undefined;
   return reviewAnswer(judge(JSON.stringify(body.messages ?? [])));
@@ -44,7 +44,7 @@ export function asideReply(raw: string): string | undefined {
   return endingReviewReply(raw)
     ?? (isKnowledgeOrganize(raw) ? organizedCardFor(raw) : undefined)
     ?? (isMemoryExtract(raw) ? MEMORY_EXTRACT_EMPTY : undefined)
-    ?? (isWorkTitle(raw) ? WORK_TITLE : undefined);
+    ?? (isWorkTitle(raw) ? WORK_TITLE_ANSWER : undefined);
 }
 
 /**
@@ -55,7 +55,7 @@ export function asideReply(raw: string): string | undefined {
 export function answeringEndingReviews<U, I extends RequestInit | undefined>(answer: (text: string) => Response, scripted: (url: U, init: I) => Promise<Response>): (url: U, init: I) => Promise<Response> {
   return async (url, init) => {
     const raw = typeof init?.body === "string" ? init.body : init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : "";
-    const review = endingReviewReply(raw) ?? (isWorkTitle(raw) ? WORK_TITLE : undefined);
+    const review = endingReviewReply(raw) ?? (isWorkTitle(raw) ? WORK_TITLE_ANSWER : undefined);
     return review ? answer(review) : scripted(url, init);
   };
 }

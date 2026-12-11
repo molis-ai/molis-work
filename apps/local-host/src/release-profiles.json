@@ -36,6 +36,7 @@
   },
   "profiles": {
     "dev": {
+      "allowEnvironmentModelCredentials": true,
       "defaultProjectPlugins": ["4bf2ba62-9fbf-4992-afb8-a439d8224336"],
       "accountEnvironment": null,
       "desktopApplication": null,
@@ -52,6 +53,7 @@
       "crashReporting": false
     },
     "test": {
+      "allowEnvironmentModelCredentials": true,
       "defaultProjectPlugins": ["4bf2ba62-9fbf-4992-afb8-a439d8224336"],
       "accountEnvironment": "test",
       "desktopApplication": {
@@ -72,6 +74,7 @@
       "crashReporting": false
     },
     "release": {
+      "allowEnvironmentModelCredentials": false,
       "defaultProjectPlugins": ["4bf2ba62-9fbf-4992-afb8-a439d8224336"],
       "accountEnvironment": "prod",
       "desktopApplication": null,

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { createServer, type Server } from "node:http";
@@ -7,6 +8,9 @@ import { join } from "node:path";
 import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { functionsConnectionStatus } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
+import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { UNMARKED_IMAGES_NOTE } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { hostCompleteText, type HostCompleteText, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
@@ -85,7 +89,7 @@ function configure(f: Parameters<Parameters<typeof fixture>[0]>[0], providerId =
 test("B42-F01 Skills and Feed use the same work records for their Prologue receipts", { timeout: 60_000 }, async () => fixture(async f => {
   configure(f);
   const { project_id } = await f.catalog.createProject({ display_name: "Shared inference receipts", actor_id: "test" });
-  for (const plugin_id of ["inbox", "feed"]) {
+  for (const plugin_id of ["inbox", "feed"].map(builtinPluginUuid)) {
     if (!f.catalog.listProjectPlugins(project_id).includes(plugin_id)) f.catalog.addProjectPlugin({ project_id, plugin_id, actor_id: "test" });
   }
   // The person turned Inbox on (batch 113 P3): its connections:use is agreed as that enable records it, which writing the catalog
@@ -101,10 +105,11 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   const fields = { name: "周报整理", description: "用来整理进展。", body: "# 整理最近的进展", applies_to: "assistant" };
   f.answer(async () => providerReply(JSON.stringify(fields)));
   const initial = await actions.invoke(skillAuthoringActions.draft, { intent: "只给模型看的起草材料" });
+  assert.deepEqual(initial, fields);
   f.answer(async () => providerReply(JSON.stringify({ ...fields, body: "按状态归类。" })));
   const revised = await actions.invoke(skillWorkshopActions.revise, { scope: "project", fields: initial, instruction: "按状态分组" });
   assert.equal(revised.body, "按状态归类。");
-  f.answer(async request => providerReply(String(request.messages.at(-1)?.content).includes("对照技能回放的结果")
+  f.answer(async request => providerReply(request.response_format?.type === "json_schema"
     ? JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] }) : "按状态归类。"));
   const trial = await actions.invoke(skillWorkshopActions.runTrial, { scope: "project", fields: revised,
     case: { title: "一份周报", task: "只给模型看的回放材料", expected: "按状态归类。" } });
@@ -130,6 +135,13 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   }
   assert.ok(usage.at(-1)?.install_id, "Feed usage belongs to the installed action provider");
   assert.doesNotMatch(JSON.stringify(usage), /只给模型看|只给调用方看|configured-fixture-key/);
+
+  // A provider may ignore the requested schema. Keep the full answer across Prologue, the Host and the draft action.
+  const raw = `  方案如下：\n${JSON.stringify(fields)}\n等你确认。  `;
+  f.answer(async () => providerReply(raw));
+  assert.deepEqual(await actions.invoke(skillAuthoringActions.draft, { intent: "起草周报" }),
+    { name: "", description: "", applies_to: "assistant", body: raw, json_invalid: true });
+  assert.equal(f.requests.at(-1)?.body.response_format?.type, "json_schema");
 }));
 
 test("B42-F01 a Prologue preflight refusal has no usage, and a response held back by the final authority check keeps its actual usage", async () => {
@@ -165,7 +177,7 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
     // Prologue refuses a schema nested deeper than its stack floor before the Run starts (the request-size cap that used to refuse after
     // the start is the provider's call since Prologue #174, so a start refusal is the preflight left).
     const nested = (depth: number): Record<string, unknown> => depth === 0 ? { type: "string" } : { type: "object", properties: { next: nested(depth - 1) } };
-    const structured = prompt.includes("wire preflight") ? { mode: "native", schema: nested(80) } as const : undefined;
+    const structured = prompt.includes("wire preflight") ? { schema: nested(80) } : undefined;
     return complete(prompt, { ...options, structured,
       onReceipt(receipt) { receipts.push(receipt); options?.onReceipt?.(receipt); } });
   });
@@ -216,9 +228,9 @@ test("SLIM-20-L1q the configured-model entrance delivers the full long prompt an
 
 test("production settings HTTP -> shared connection -> Lingguang action actually calls the configured server", async () => fixture(async f => {
   const created = await f.catalog.createProject({ display_name: "模型调用", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "dataset", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("form"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("dataset"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
   const project = f.catalog.getProject(created.project_id);
   const host = f.host;
   const token = "configured-model-01234567890123456789";
@@ -263,6 +275,45 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
   } finally { await close(web); }
 }));
 
+test("a saved model takes precedence over a MiniMax environment credential, including at dispatch", async () => fixture(async f => {
+  const env = { MOLIS_WORK_RELEASE_PROFILE: "test", MINIMAX_API_KEY: "fixture-env-key" };
+  const options = { homeDirectory: f.home, env };
+  const pending = hostCompleteText(options);
+  assert.ok(pending);
+  configure(f);
+  await assert.rejects(pending("request"), { code: "actions.connection_required" });
+  assert.equal(f.requests.length, 0);
+  const chosen = hostCompleteText(options);
+  assert.ok(chosen);
+  await chosen("request");
+  assert.equal(f.requests[0]?.headers.authorization, "Bearer configured-fixture-key");
+  f.catalog.models.upsert({ ...f.catalog.models.get("configured")!, enabled: false });
+  assert.equal(hostCompleteText(options), undefined);
+}));
+
+test("TypeSafe dispatch uses the saved model endpoint and its credential together", async t => fixture(async f => {
+  configure(f);
+  const provider = f.catalog.models.upsert({ ...f.catalog.models.get("configured")!, api_format: "typesafe" });
+  const keys: Array<string | null> = [];
+  const inference = await resolvePrologueInference(f.home);
+  t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
+    assert.equal(input.endpoint, provider.base_url);
+    keys.push(await input.resolveCredential(input.credential_ref));
+    return { answers: { route: { choice: "yes" } } };
+  });
+  const options = { env: { MOLIS_WORK_RELEASE_PROFILE: "test", TYPESAFE_API_KEY: "fixture-env-key" } };
+  await withFunctionsServiceAsync(f.home, async service => {
+    const rule = service.createChoice({ name: "Route", function_key: "route" });
+    service.update(rule.id, { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] });
+    assert.deepEqual(functionsConnectionStatus(f.home, options), { has_credential: true, source: "ui" });
+    await service.preview(rule.id, "input");
+    f.catalog.models.upsert({ ...provider, enabled: false });
+    assert.deepEqual(functionsConnectionStatus(f.home, options), { has_credential: false, source: "none" });
+    await assert.rejects(service.preview(rule.id, "input"), { code: "functions.provider_not_configured" });
+    assert.deepEqual(keys, ["configured-fixture-key"]);
+  }, options);
+}));
+
 test("discovery never decrypts; an explicit selection stays invalid rather than changing account", async t => fixture(async f => {
   const first = configure(f, "a"), second = configure(f, "b");
   const selection = { provider_id: "a", model_id: "a-model" };
@@ -296,7 +347,7 @@ for (const change of ["disconnect", "disable", "disable-then-enable", "replace-m
     const host = f.host;
     // Lingguang runs in each project that enables it (batch 107).
     const created = await f.catalog.createProject({ display_name: "Pending request", actor_id: "test" });
-    f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+    f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
     const ref = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
     const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
     const client = typedActionClient(host.actionClient(ref));
@@ -328,7 +379,7 @@ for (const change of ["rename-provider", "rename-connection", "edit-model", "add
     const resumed = new Promise<void>(resolve => { release = resolve; });
     f.answer(async () => { entered(); await resumed; return { choices: [{ message: { content: "kept answer" } }] }; });
     const created = await f.catalog.createProject({ display_name: "Pending request", actor_id: "test" });
-    f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+    f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
     const ref = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
     const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
     const client = typedActionClient(f.host.actionClient(ref));
@@ -397,7 +448,7 @@ for (const use of ["revise", "replay"] as const) test(
     const body = "# 按最新配置生成的做法";
     let answered = false, checksAfterReply = 0, switched = false;
     f.answer(async request => {
-      const judge = JSON.stringify(request).includes("你在对照技能回放的结果");
+      const judge = request.response_format?.json_schema?.name === "skill_trial_judge";
       if (use === "revise" || judge) answered = true;
       const content = use === "revise" ? JSON.stringify({ ...fields, body }) : judge
         ? JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] }) : "按状态归类。";
@@ -429,7 +480,7 @@ test("QEA-128 replacing a connection after the Skill replies prevents sending th
   const bothStarted = Promise.withResolvers<void>(), firstChecked = Promise.withResolvers<void>();
   let outputs = 0, replied = 0, afterReply = 0, changed = false, judged = 0;
   f.answer(async request => {
-    if (JSON.stringify(request).includes("你在对照技能回放的结果")) {
+    if (request.response_format?.json_schema?.name === "skill_trial_judge") {
       judged++;
       return { choices: [{ message: { content: JSON.stringify({ results: [0, 1].map(index => ({ index, verdict: "match", differences: [] })) }) } }] };
     }
@@ -539,9 +590,9 @@ test("a saved connection cannot send its credential to a changed provider origin
 test("Dataset uses the configured model connection, keeps local columns offline and refuses revoked results", { timeout: 30_000 }, async () => fixture(async f => {
   const { datasetActions, DATASET_ACTION_PERMISSIONS } = await import("@molis-ai/molis-work-plugin-dataset");
   const created = await f.catalog.createProject({ display_name: "Dataset model", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "dataset", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("form"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("dataset"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
   const project = f.catalog.getProject(created.project_id);
   const connection = configure(f);
   const host = f.host;
@@ -574,9 +625,9 @@ test("Dataset uses the configured model connection, keeps local columns offline 
 test("Form uses the configured model connection, keeps local questions offline and refuses revoked results", { timeout: 30_000 }, async () => fixture(async f => {
   const { formActions, FORM_ACTION_PERMISSIONS } = await import("@molis-ai/molis-work-plugin-form");
   const created = await f.catalog.createProject({ display_name: "Form model", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "form", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "dataset", actor_id: "test" });
-  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("form"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("dataset"), actor_id: "test" });
+  f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("lingguang"), actor_id: "test" });
   const project = f.catalog.getProject(created.project_id);
   const connection = configure(f);
   const host = f.host;

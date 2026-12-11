@@ -1,12 +1,12 @@
+import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { pageCursor, pageByKey, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
@@ -15,7 +15,8 @@ import { presentToolReview, reviewField, reviewText, type ToolReviewField } from
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { runActionTool, type ActionToolExecution } from "./prologue-action-invocation.js";
-import { actionReads, mayRunDirect, scenarioDescription, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
+import { actionReads, mayRunDirect, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
+import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
 export const GATEWAY_TOOLS = { find: "find-capabilities", read: "read-capability", change: "change-capability", suggest: "suggest-action", direct: "change-reversible" } as const;
 /** SDK children get ordinary capabilities under their own execution, never Work/delegation/memory closures. */
@@ -27,6 +28,8 @@ export function businessChildTools(parentNames: readonly string[], execution: st
 export const DELEGATION_TOOLS = { start: "delegate-work", check: "check-delegated-work", follow: "follow-up-delegated-work", stop: "stop-delegated-work" } as const;
 /** A delegated work's report of what it delivers against its requirements, present only where it was handed some. */
 export const DELIVERY_TOOLS = { report: "report-delivery" } as const;
+/** This tool has exactly one target, fixed by the plugin that started the read-only round. */
+const ROUND_REPORT_TOOL = "report-round";
 /** The person's memory, present only where the caller lets this round form memories. */
 export const MEMORY_TOOLS = { remember: "remember", list: "list-memories", forget: "forget-memory", erase: "erase-from-memory", propose: "suggest-memory" } as const;
 const PACK_ID = "molis-action-gateway";
@@ -36,7 +39,7 @@ const PACK_ID = "molis-action-gateway";
  * speaking and may later fold its old output into "call it again", and neither is right for something that happened.
  * The Runtime lets exactly these run with an allow rule (prologue-node.ts); every capability change still asks.
  */
-export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report,
+export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report, ROUND_REPORT_TOOL, STEP_PROGRESS_TOOL,
   MEMORY_TOOLS.remember, MEMORY_TOOLS.forget, MEMORY_TOOLS.erase, MEMORY_TOOLS.propose];
 function lookupPage(args: Record<string, unknown>): PageRequest {
   if (args.cursor != null && typeof args.cursor !== "string") throw new ActionError("actions.input_invalid", "cursor");
@@ -55,7 +58,6 @@ const describe = (view: ActionView, direct = false) => {
     provider_id: view.provider.provider_id,
     ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
     provider: view.provider.title,
-    official: view.provider.official === true,
     ...(view.provider.summary ? { summary: view.provider.summary } : {}),
     title: view.action.title,
   };
@@ -128,38 +130,11 @@ type Identity = Pick<CapabilityArgs, "capability_id" | "provider_id">;
 const identityKey = (args: Identity) => JSON.stringify([args.provider_id, args.capability_id]);
 const offeredKey = (view: ActionView) => identityKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
-type CapabilityRank = { available: boolean; score: number; key: string };
-const compareCapabilityRank = (a: CapabilityRank, b: CapabilityRank) =>
-  Number(b.available) - Number(a.available) || b.score - a.score || compareCodeUnits(a.key, b.key);
-
 function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string): Page<ActionView> {
-  const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
-  const terms = query.split(/\s+/).filter(Boolean);
+  const catalog = views.filter(view => view.action.audiences.includes("agent"));
   const request = lookupPage(args);
-  const paged = request.page_size !== undefined || request.cursor != null;
-  const cursor = pageCursor(["boolean", "integer", "text"], reader, ["capabilities", query]);
-  const scored = views.filter(view => view.action.audiences.includes("agent")).map(view => {
-    const head = `${view.provider.title} ${view.action.title}`.toLowerCase();
-    const hay = `${head} ${view.provider.summary ?? ""} ${view.capability_id} ${view.action.description} ${scenarioDescription(view)}`.toLowerCase();
-    const matched = terms.filter(term => hay.includes(term)).length;
-    const score = matched * 10 + terms.filter(term => head.includes(term)).length * 5;
-    return { view, available: view.availability.available, matched, score, key: offeredKey(view) };
-  }).filter(row => !terms.length || row.score > 0);
-  const allMatched = terms.length > 1 ? scored.filter(row => row.matched === terms.length) : [];
-  const matches = (allMatched.length ? allMatched : scored).sort(compareCapabilityRank);
-
-  // SLIM-08 / Decision 70: return all matching candidates by default so same-name plugins/capabilities are never hidden behind an arbitrary 8-item cut;
-  // callers that explicitly pass page_size or cursor still get deterministic cursor pagination.
-  if (!paged) {
-    return { items: matches.map(row => row.view), total: matches.length, next_cursor: null };
-  }
-  const size = pageSize(request.page_size, 8);
-  const position = cursor.decode(request.cursor, () => new ActionError("actions.input_invalid", "This cursor is invalid for this search. Start with the first page."));
-  const start = position ? matches.findIndex(row => compareCapabilityRank(row, { available: position[0], score: position[1], key: position[2] }) > 0) : 0;
-  const page = start < 0 ? [] : matches.slice(start, start + size);
-  const last = page.at(-1);
-  return { items: page.map(row => row.view), total: matches.length,
-    next_cursor: last && start + page.length < matches.length ? cursor.encode(last.available, last.score, last.key) : null };
+  const page = pageByKey(catalog, request, Math.max(1, catalog.length), view => JSON.stringify([view.availability.available ? 0 : 1, view.provider.provider_id, view.capability_id]), reader, ["capabilities"]);
+  return { ...page, total: catalog.length };
 }
 
 /**
@@ -381,9 +356,8 @@ function gatewayToolDefinitions(timeoutMs: number) {
     registration: { name, description, parameters, effectKind, timeoutMs },
   });
   return [
-    tool(GATEWAY_TOOLS.find, "Search capabilities in this scope by provider or name. Returns identities, effects and input schemas, with unavailable matches last. Pass next_cursor with the same query to read the next page. A null next_cursor ends the results.",
-      { type: "object", properties: { query: { type: "string", description: "Words from the provider or capability name, separated by spaces." },
-        cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1, description: "Number of matches to return on this page." } }, required: ["query"] }, "read"),
+    tool(GATEWAY_TOOLS.find, "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass next_cursor to continue.",
+      { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
     tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id} with {"refs":["s1"]} (or complete SkillSelection) and ${skillCatalogActions.readResource.capability_id} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task, most relevant first. The auto skills you pick share a text budget from this model's context window, with no fixed count; past it the rest are refused (over_limit) and the answer's cut says how many. User-named skills are already loaded and do not count.`, CAPABILITY_PARAMETERS, "read"),
     tool(GATEWAY_TOOLS.change, "Run a capability that changes data with its exact identity. The person reviews the exact capability and input before execution; do not ask separately.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.direct, "Run a change marked 可撤销 (use: change-reversible) directly without confirmation when the person asked for that exact effect; it can be undone from the work. Use change-capability for all other changes.", CAPABILITY_PARAMETERS, "external_send"),
@@ -393,11 +367,12 @@ function gatewayToolDefinitions(timeoutMs: number) {
         title: { type: "string", description: "Short name of the sub-task, as the person would recognise it." },
         brief: { type: "string", description: "What to do, with the context it needs. It does not see this conversation." },
         acceptance: { type: "string", description: "How to tell it is done and right: what must exist and hold." },
-        materials: { type: "array", items: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"] }, description: `Only the text it needs (at most ${CONVERSATION_ATTACHMENT_LIMITS.round_materials}; a longer text brings its beginning).` },
+        materials: { type: "array", items: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"] }, description: "Provide the text needed for this task. Long originals can be read by range." },
         character: { type: "string", description: "Optional: the id of one professional role from \"可委托的专业角色\" when this part needs that role; omit to run as the Assistant." }, ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT,
       } }, "external_send"),
     tool(DELEGATION_TOOLS.check, "Read the delegated works (all, or given work_ids): state, latest reply, objects they produced. With wait_seconds (≤50) it waits for them to finish or to need the person. A work's own report is not proof: check its results against the acceptance bar before relying on them.",
-      { type: "object", properties: { work_ids: { type: "array", items: { type: "string" } }, wait_seconds: { type: "integer", minimum: 0, maximum: 50 } } }, "read"),
+      { type: "object", properties: { report: { type: "object", description: "Read the referenced report by UTF-16 offset. Follow next until null.",
+        required: ["work_id", "request_id", "run_id", "offset"], properties: { work_id: { type: "string" }, request_id: { type: "string" }, run_id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1, maximum: TEXT_READ_UNITS } } }, work_ids: { type: "array", items: { type: "string" } }, wait_seconds: { type: "integer", minimum: 0, maximum: 50 } } }, "read"),
     tool(DELEGATION_TOOLS.follow, "Tell a delegated work exactly what to fix or add (its next round). Only a few follow-ups per work are allowed; if it still falls short, stop it and report to the person.",
       { type: "object", required: ["work_id", "text"], properties: { work_id: { type: "string" }, text: { type: "string" } } }, "external_send"),
     tool(DELEGATION_TOOLS.stop, "Stop a delegated work that is no longer needed or keeps falling short.",
@@ -467,7 +442,6 @@ export function prologueActionGateway(
         plugin_uuid?: string;
         provider_id: string;
         name: string;
-        official: boolean;
         summary?: string;
         capabilities: Array<{ capability_id: string; title: string; available: boolean }>;
       }>();
@@ -481,7 +455,6 @@ export function prologueActionGateway(
             ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
             provider_id: view.provider.provider_id,
             name: view.provider.title,
-            official: view.provider.official === true,
             ...(view.provider.summary ? { summary: view.provider.summary } : {}),
             capabilities: [],
           };
@@ -544,8 +517,17 @@ export function prologueActionGateway(
     }),
   };
   const tools = gatewayToolDefinitions(timeoutMs);
-  // The runtime keeps one declaration per pack and one per tool name, so every session declares the same full set;
-  // what a round may call is its own list of names (and a tool outside it refuses in its executor anyway).
+  const report = gateway.report;
+  if (report) {
+    const { input_schema, description, execution } = report.view.action;
+    const wrapped = input_schema.type !== "object";
+    tools.push({ executor: ROUND_REPORT_TOOL, registration: { name: ROUND_REPORT_TOOL, description: `${report.view.capability_id}: ${description}`,
+      parameters: wrapped ? { type: "object", properties: { input: input_schema }, required: ["input"] } : structuredClone(input_schema),
+      effectKind: "external_send", timeoutMs: Math.min(timeoutMs, execution?.timeout_ms ?? timeoutMs) } });
+    executors[ROUND_REPORT_TOOL] = guarded(async (args, { signal, dispatchWrite }) =>
+      JSON.stringify(await dispatchWrite(ROUND_REPORT_TOOL, () => report.submit(wrapped ? args.input : args, signal))) ?? "null");
+  }
+  // Dynamic tools belong to this session. Its read and change gateway tools still enforce their own role restrictions.
   const all = tools.map(one => one.registration.name);
   const names = all.filter(name => toolOffered(name, gateway));
   const pack: ScenarioPack = { id: PACK_ID, source: { kind: "inline" }, needs: { hostCapabilities: [] },
@@ -640,6 +622,13 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
       return JSON.stringify({ delegated: started, note: "It runs in the background now and you will be told when it ends or needs the person: answer the person now and end this round; do not wait for it with check-delegated-work, and do not redo its part yourself meanwhile." });
     }),
     [DELEGATION_TOOLS.check]: guarded(async (args, { signal }) => {
+      if (args.report !== undefined) {
+        const report = args.report as { work_id?: unknown; request_id?: unknown; run_id?: unknown; offset?: unknown; length?: unknown } | null;
+        if (!report || typeof report.work_id !== "string" || typeof report.request_id !== "string" || typeof report.run_id !== "string" || typeof report.offset !== "number" || report.length !== undefined && typeof report.length !== "number") throw new ActionError("actions.input_invalid", "Invalid report range");
+        const port = available();
+        if (!port.readReport) throw new ActionError("actions.unavailable", "Report unavailable");
+        return JSON.stringify(await port.readReport({ work_id: report.work_id, request_id: report.request_id, run_id: report.run_id, offset: report.offset, length: report.length ?? TEXT_READ_UNITS }, signal));
+      }
       const ids = Array.isArray(args.work_ids) ? args.work_ids.filter((id): id is string => typeof id === "string") : undefined;
       const wait = typeof args.wait_seconds === "number" ? Math.max(0, Math.min(50, Math.floor(args.wait_seconds))) * 1000 : 0;
       return JSON.stringify({ works: await delegate.status({ ...(ids ? { work_ids: ids } : {}), wait_ms: wait }, signal) });

@@ -298,6 +298,9 @@ function backgroundJobProblems(key: string, operation: unknown, a: ActionBody): 
     || !isOutputPath(job.id) || !isOutputPath(job.input) || !isOutputPath(job.state) || !states(job.done) || !states(job.failed)) {
     return [`能力 ${key} 的后台任务声明必须是命令，并写明状态查询、任务标识与状态的位置和结束状态`];
   }
+  if (job.deadline_ms !== undefined && (typeof job.deadline_ms !== "number" || !Number.isSafeInteger(job.deadline_ms) || job.deadline_ms <= 0)) {
+    return [`能力 ${key} 的后台任务跟进期限必须是正整数毫秒数`];
+  }
   return [];
 }
 

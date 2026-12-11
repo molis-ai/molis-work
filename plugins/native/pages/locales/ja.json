@@ -3,6 +3,7 @@
   "owner": "94020ba8-1177-4976-a21a-f2ee58b702e2",
   "locale": "ja",
   "messages": {
+    "pages.folder.untitled": "無題のフォルダー",
     "pages.error.sync-artifact-pending": "関連する成果物の版の同期を待っています。",
     "pages.error.sync-body-depth-limit": "文書の内容の入れ子が深すぎます。",
     "pages.error.sync-body-invalid": "文書の本文が無効です。",

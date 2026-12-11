@@ -35,7 +35,7 @@ Personal and team registrations name every collection by the same `[plugin_uuid,
 过程项使用现行项目库与普通同步集合流程。空闲轮次查询汇总，按集合游标拉取变更。
 
 - 负责：个人空间同步配置缓存、协议协调、进度、冲突入口。
-- `resolveSyncEndpoint` 只接受可信 Host 的规范 HTTPS 来源或显式固定本机联调，默认不连接；请求禁止跟随重定向。每轮读取服务端容量，满额仍下载并选择独立删除，正向队列不丢弃；最终并发准入归 D1。
+- `resolveSyncEndpoint` 只接受可信 Host 的规范 HTTPS 来源或显式配置的本机数字回环 HTTP 来源，默认不连接；请求禁止跟随重定向。每轮读取服务端容量，满额仍下载并选择独立删除，正向队列不丢弃；最终并发准入归 D1。
 - 本机选择保存在该账号 Home 的 `sync/device.json`（格式版本 1，绑定 spaceId），不进入云端空间策略；新设备未选择时无后台传输。关闭自动同步不删除队列或业务内容。
 - `run()` 只执行一轮；`start()` 只在已明确开启时建立循环并立即尝试。保存集合仅在自动开启时衔接业务同步；`setDevice(false)` 中止并等待在途轮次退出，之后仍可手动执行。
 - 不负责：身份签发、插件正文解释、跨 owner SQL、团队授权。

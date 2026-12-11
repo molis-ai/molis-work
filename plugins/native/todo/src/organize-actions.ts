@@ -3,13 +3,13 @@ import { pageFields, pageOutput } from "./pagination.js";
 import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionHandler as bind, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TODO_PROJECT_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { keepDecisions, onboardingDraftBatch, todoOnboardingActions } from "./onboarding-drafts.js";
 import { localDate } from "./dates.js";
 import { todoErrors } from "./error.js";
-import { TODO_ORGANIZE_DATA_MAX_CHARS, organizeParts, organizePrompt, parseOrganizeOutput, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
+import { TODO_ORGANIZE_DATA_MAX_CHARS, organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
+import { TODO_ORGANIZE_REPLY_SCHEMA, type TodoModelCall, type TodoOrganizeReply } from "./model-replies.js";
 import { TodoOrganizer, validEdits, type TodoApplyResult, type TodoCandidateDecision } from "./organize.js";
 import { TODO_ORGANIZE_BASIC, TODO_ORGANIZE_ORGANIZER } from "./prompts.js";
 import type { TodoAccess, TodoStores } from "./store.js";
@@ -85,7 +85,7 @@ export const todoOrganizeActions = {
 
 export interface TodoOrganizePorts extends TodoStores {
   modelAvailability(): ActionAvailability;
-  completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal }): Promise<string>;
+  complete?: TodoModelCall;
   today?(): string;
   access(caller: ActionCallContext): TodoAccess;
 }
@@ -119,7 +119,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       const access = ports.access(caller);
       const replay = input.request_id ? reading(value => value.byRequest(input.request_id!, access)) : null;
       if (replay) return { batch: replay, replayed: true };
-      if (!ports.completeText) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
+      if (!ports.complete) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
       const existing = ports.read(store => store.list(access).filter(item => item.archived_at === null));
       const byId = new Map(existing.map(item => [item.id, item]));
       const today = ports.today?.() ?? localDate();
@@ -142,12 +142,13 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       for (const [part] of parts.entries()) {
         caller.signal?.throwIfAborted();
         caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
-        let parsed, reason: TodoMaterialFailure = "other", unread = "";
+        let parsed, reason: TodoMaterialFailure = "other", unread: string | undefined;
         // One model call per part (113-6 ③ C12): a reply that is not the requested JSON is not paid for twice. It is kept as it came
         // and this part is marked; a model call that fails (not a cancel) marks this part too, so the parts already organized are kept.
         try {
-          const raw = await ports.completeText(prompts[part]!, { signal: caller.signal });
-          try { parsed = parseOrganizeOutput(raw, input.materials, byId, today); } catch { unread = raw; }
+          const reply = await ports.complete(prompts[part]!, { signal: caller.signal, output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" } });
+          if (reply.json_invalid) unread = reply.text;
+          else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, byId, today);
         } catch (error) {
           caller.signal?.throwIfAborted();
           failure = error;
@@ -157,7 +158,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
           const indexes = [...new Set(parts[part]!.map(piece => piece.index))];
           for (const index of indexes) unorganized.set(index, reason);
           // BP todo raw reply kept: an answer that could not be read is paid for; the person sees it as it came, next to the mark.
-          if (unread.trim()) rawReplies.push({ materials: indexes.map(index => index + 1), text: unread });
+          if (unread !== undefined) rawReplies.push({ materials: indexes.map(index => index + 1), text: unread });
           continue;
         }
         drafts.push(...parsed.candidates.map(draft => ({ ...draft, ref: `p${part}-${draft.ref}`, depends_on: draft.depends_on.map(ref => `p${part}-${ref}`) })));

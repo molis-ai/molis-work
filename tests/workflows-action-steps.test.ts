@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import assert from "node:assert/strict";
@@ -13,7 +14,6 @@ import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { SCHEDULE_ACTION_PERMISSIONS, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
@@ -23,7 +23,7 @@ test("a workflow step runs any registered action — even one the Host never hea
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   // The Home is served so that the project and the MCP client's grant are made the way a person makes them; this file keeps its own host (it needs `src` types of the workflows runtime).
   const served = await serveTestHost(t, { home, host });
-  const { project_id: PROJECT, database_path: dbPath, reference } = await served.createProject("工作流动作步骤", ["feed", "workflows"]);
+  const { project_id: PROJECT, database_path: dbPath, reference } = await served.createProject("工作流动作步骤", ["feed", "workflows"].map(builtinPluginUuid));
   const seed = new LocalProjectDatabase(dbPath);
   const source = createLocalFeedSourceService(seed.db, PROJECT).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
   createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "bug", title: "导出失败", summary: "客户反馈", body: "客户的周报导出一直失败。", occurredAt: new Date().toISOString(), attention: false });
@@ -93,7 +93,7 @@ test("a workflow step runs any registered action — even one the Host never hea
   await runtime.start(installed.install_id);
 
   const caller = { actor_id: "web-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
-    permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, ...SCHEDULE_ACTION_PERMISSIONS, "tickets:write"] };
+    permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions, ...SCHEDULE_ACTION_PERMISSIONS, "tickets:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   try {
     const offered = await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }));
@@ -105,8 +105,8 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.ok(!offered.some(row => row.ref.capability_id.startsWith("workflows.")), "a workflow does not offer its own management");
 
     const station = (step: typeof ticketStep, mapping: Record<string, unknown>) => ({ plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping } });
-    const template = { kind: "function", title_template: "工单：{标题}", body_template: "{正文}", instructions: "" };
-    const pass = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
+    const template = { kind: "function", title_template: "工单：{title}", body_template: "{body}", instructions: "" };
+    const pass = { kind: "function", title_template: "", body_template: "{body}", instructions: "" };
     const chain = (ticketMapping: Record<string, unknown>) => ({ stations: [{ plugin: "feed" }, station(ticketStep, ticketMapping),
       station(scheduleStep, { title: { from: "title" }, instructions: { from: "body" }, time: { value: "09:00" } })], links: [template, pass] });
     await assert.rejects(actions.invoke(w.create, { title: "缺字段", chain: chain({ title: { from: "title" } }) }), (error: { message?: string }) => /priority/.test(error.message ?? ""));

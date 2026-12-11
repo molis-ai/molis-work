@@ -577,7 +577,7 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
   const calls: { capability_id: string; input: Record<string, any> }[] = [];
   const actions = { discover: async () => views, invoke: async (reference: ActionReference, input: unknown) => {
     calls.push({ capability_id: reference.capability_id, input: input as Record<string, any> });
-    if (reference.capability_id === "memory.recall") return { state: "ok", items: [{ kind: "preference", text: "周报里风险写在最前面" }, { kind: "fact", text: "" }], omitted: [], method: "keyword-cjk", receipt_id: "r" };
+    if (reference.capability_id === "memory.recall") return { state: "ok", items: [{ kind: "preference", text: "周报里风险写在最前面" }, { kind: "fact", text: "" }], omitted: [], method: "full-text", receipt_id: "r" };
     if (reference.capability_id === "memory.signals.report") return { state: "counted", count: 1, distinct: 1, candidate_id: null, threshold: { count: 3, distinct: 2 } };
     return { offers: preparePagesFragmentOffers(input as FragmentOffersInput, "pages_document", pages.provider_id) };
   } };

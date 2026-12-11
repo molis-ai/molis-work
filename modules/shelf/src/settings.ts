@@ -1,3 +1,4 @@
+import { DEFAULT_SHORTCUT_KINDS } from "./contract.js";
 import type {
   ShelfModelSelection,
   ShelfDeviceSettings,
@@ -284,7 +285,7 @@ function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: 
     out.push({
       id: String(record.id ?? "").trim() || newId("shortcut"),
       name,
-      kinds: kinds.length ? kinds : ["pdf", "markdown", "text", "website"],
+      kinds: kinds.length ? kinds : DEFAULT_SHORTCUT_KINDS,
       prompt,
     });
   }

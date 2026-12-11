@@ -1,3 +1,4 @@
+import { SCORE_LEVEL_SCHEMA } from "@molis-ai/molis-work-contracts/modules/functions";
 import { createActionDefinition, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_REFERENCE_SCHEMA, ACTION_SCENE_TARGETS_SCHEMA } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, ActionSceneTarget, ActionSceneUsage } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -13,7 +14,7 @@ const nullableText = { type: ["string", "null"] };
 const primitive = { enum: ["choice", "noul", "score"] };
 const strings = { type: "array", items: text };
 const criteria = { oneOf: [
-  { type: "array", items: text },
+  { type: "array", items: SCORE_LEVEL_SCHEMA },
   { type: "array", minItems: 1, items: { type: "object", properties: { key: text, description: text }, required: ["key", "description"] } },
   { type: "object", properties: { true_description: text, false_description: text }, required: ["true_description", "false_description"] },
 ] };

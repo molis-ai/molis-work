@@ -57,6 +57,8 @@ export interface WorkExecutorSession {
 export interface WorkExecutorSessionUpdate { session_id: string; mode: string }
 /** A new round: the executor applies the session's own settings, else its defaults, and refuses in its own words when it cannot. */
 export interface WorkExecutorRunStart {
+  /** Full text carried with this request, exposed to this run alone through its range reader. */
+  material?: { material_id: string; title: string; text: string };
   session_id: string;
   task: string;
   resume_answer?: import("../services/agent-host-start.js").AgentStartRequest["resume_answer"];
@@ -130,6 +132,7 @@ export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecu
       mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "mode", "runs", "runtime_session_id", "recovery"])),
   "session.update": role("session.update", "command", inputSchemaFor<WorkExecutorSessionUpdate>()(closed({ session_id: id, mode: MODE })), closed({ session_id: id, mode: MODE })),
   "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: id, task: words,
+    material: closed({ material_id: id, title: words, text: words }),
     resume_answer: closed({ run_id: id, pending_id: id, queued_input_id: id }),
     skills: { type: "array", items: skillSelectionSchema } }, ["session_id", "task"])), closed({ run_id: id })),
   // A questionnaire answer's items are the Agent Host's answer shape; the executor checks them against the question it asked.

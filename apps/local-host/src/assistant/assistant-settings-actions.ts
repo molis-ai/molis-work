@@ -1,3 +1,4 @@
+import { ASSISTANT_BUDGET_SETTING, assistantBudgetSchema } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MODEL_IDLE_SETTING, MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -21,6 +22,7 @@ const declaration: SettingsDeclaration = {
         count: { type: "integer", minimum: 1 }, unit: { type: "string", enum: ["hours", "days", "weeks"] } } } },
     { key: REPORT_SCHEDULE_KEY, title: { key: "workbench.settings-assistant.report-schedule" },
       summary: { key: "workbench.settings-assistant.report-effect" }, layers: ["personal"], consequence: ["schedule"], schema: reportScheduleSchema },
+    { key: ASSISTANT_BUDGET_SETTING, title: { key: "workbench.settings-assistant.budgets" }, layers: ["personal"], schema: assistantBudgetSchema },
     { key: MODEL_IDLE_SETTING, title: { key: "workbench.settings-assistant.model-idle-minutes" }, layers: ["personal"],
       schema: MODEL_IDLE_MINUTES_SCHEMA },
   ],

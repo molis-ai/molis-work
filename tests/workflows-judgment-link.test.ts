@@ -8,7 +8,6 @@ import { LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-lo
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import type { FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -43,7 +42,7 @@ test("a judgment link hands content on only for the ticked results and records w
   judged.length = 0;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions, completeText: null });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller = { actor_id: "test-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, "functions:invoke"] };
+  const caller = { actor_id: "test-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions, "functions:invoke"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const pages = () => { const store = openPagesStore(home, PROJECT); try { return store.list(); } finally { store.close(); } };
   try {

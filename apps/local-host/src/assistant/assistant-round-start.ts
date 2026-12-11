@@ -6,11 +6,6 @@ import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services
 import { assistantErrors } from "./assistant-errors.js";
 import type { StoredWork } from "./assistant-store.js";
 
-/**
- * Enough for a real piece of business work with its lookups, including a desktop task that needs about twenty steps
- * with a look and an action each; a round never runs unbounded (specs/computer-use §9, CU-G05).
- */
-export const ROUND_TURNS = 60;
 /** Whose a work's rounds are on the Host: its project's, or the person's own when it belongs to none. */
 /** A work's sessions are owned by the partition it runs in (spec R15); personal work by the personal space. */
 export const ownerOf = (work: StoredWork) => workPartition(work);
@@ -28,7 +23,7 @@ export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOffere
  * and how far it may go. The Host checks all of it again when it starts the round.
  */
 export function roundStartInput(work: StoredWork, round: {
-  actor_id: string; session: AgentSessionRef; role_id: string; task: string; text_materials: AgentTextMaterial[];
+  maxTurns: number; actor_id: string; session: AgentSessionRef; role_id: string; task: string; text_materials: AgentTextMaterial[];
   materials: readonly AssistantMaterial[]; history?: "session" | "digest";
   original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
   resume_answer?: AgentStartRequest["resume_answer"];
@@ -47,7 +42,7 @@ export function roundStartInput(work: StoredWork, round: {
     // Pictures the person added: the Agent Host reads them from the platform's attachments and the runtime shows them to the model in this round (refused if the model cannot see).
     ...(materials.some(item => item.kind === "image") ? { image_materials: materials.filter(item => item.kind === "image" && item.image)
       .map(item => ({ material_id: item.material_id, title: item.title, attachment: structuredClone(item.image!.attachment), media_type: item.image!.media_type })) } : {}),
-    history: round.history ?? "session", queued: "carry", budget: { max_turns: ROUND_TURNS }, skills: [], mcp_tools: [], mcp_sources: [], session_title: work.title,
+    history: round.history ?? "session", queued: "carry", budget: { max_turns: round.maxTurns }, skills: [], mcp_tools: [], mcp_sources: [], session_title: work.title,
     // The project's side panel browser is the person's work surface: a work delegated in the background never drives it.
     ...(work.delegated_by || work.reply_target || round.report_only ? { browser: false as const } : {}),
     // The chosen role really carries the round: the Host pins its version (the session's earlier one for the same choice) or refuses.

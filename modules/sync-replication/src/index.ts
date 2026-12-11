@@ -140,8 +140,8 @@ export class PersonalSync {
   private registry:ReturnType<typeof syncRegistrations>;
   readonly history:ReturnType<typeof cloudHistory>;
   /** `onTransfer`: bytes of a cycle or a conflict moved, or a transfer began or ended; the indicator's status changed with them. */
-  constructor(private options:{home:string;spaceId:string;endpoint:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;fetch?:typeof fetch;onTransfer?:()=>void}) {
-    validateSyncEndpoint(options.endpoint);
+  constructor(private options:{home:string;spaceId:string;endpoint:string;localOrigin?:string;authority:SyncAuthority;registrations:SyncRegistration[];discover?:()=>Promise<readonly SyncRegistration[]>;fetch?:typeof fetch;onTransfer?:()=>void}) {
+    validateSyncEndpoint(options.endpoint, options.localOrigin);
     this.db(()=>{});
     this.device=syncDevicePreference(options.home,options.spaceId);
     this.device.read();

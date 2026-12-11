@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,7 +20,7 @@ test("B9 Feed information plans use the Host's structured model output", async t
     assert.ok(options?.structured?.schema && options.structured.name, "Feed requested a named schema");
     return answer;
   } } });
-  const { project_id, reference } = await home.createProject("Feed plan", ["feed", "inbox"]);
+  const { project_id, reference } = await home.createProject("Feed plan", ["feed", "inbox"].map(builtinPluginUuid));
   const action = await home.host.withProject(reference, ({ store }) => {
     const source = createLocalFeedSourceService(store.db, project_id).register({ kind: "web_query", query: "release notes" }).source;
     const { item } = createLocalFeedApplication(store.db).ingestItem({ source, externalId: "release", title: "Release notes", summary: "Changes for maintainers", occurredAt: new Date().toISOString() });

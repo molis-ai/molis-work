@@ -34,7 +34,7 @@ export function frameStageWords(root: HTMLElement, fallback = root.dataset.workS
   return { title: JSON.stringify(title), description: JSON.stringify(root.dataset.workSurfaceDescription ?? "") };
 }
 
-function displayedLanguage(): UiFrameLanguage {
+export function displayedLanguage(): UiFrameLanguage {
   const language = globalThis.molisWorkLanguageCatalog?.().languages.find(row => row.tag === pageLanguage());
   if (!language) throw new Error("The workbench language is not ready");
   return frameUiLanguage(language);

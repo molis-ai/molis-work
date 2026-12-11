@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import type { HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, type SkillAuthoredSource, type SkillCase, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -28,9 +29,9 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   const answers: string[] = [];
   /** An answer that never arrives: the model call itself fails. An answer that did arrive is always handed back (decision 70, D-34). */
   const MODEL_FAILS = "\u0000model-fails";
-  const completeText = async (prompt: unknown) => {
-    const text = String(prompt);
-    if (text.includes("你在对照技能回放的结果")) return judge(text);
+  let judgeAnswer: string | undefined;
+  const completeText = async (text: string, options?: HostTextRequestOptions) => {
+    if (options?.structured?.name === "skill_trial_judge") return judgeAnswer ?? judge(text);
     if (text.includes("没有任何工具")) {
       if (text.includes("纯一致样本")) return "周报：按负责人分组。";
       return text.includes("改过的做法") ? "周报：A 完成。（two-differs）" : "周报：按负责人分组。";
@@ -39,7 +40,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
     if (answer === MODEL_FAILS) throw new Error("the model call failed");
     return answer;
   };
-  const f = await serveHomeRuntime(t, { completeText: completeText as never }), project = await f.project("Skill authoring");
+  const f = await serveHomeRuntime(t, { completeText }), project = await f.project("Skill authoring");
   browser = await ChromeHarness.start(directory, { executable: requiredHeadlessTestBrowser() });
   const page = await browser.page();
   await page.command("Runtime.enable");
@@ -152,6 +153,12 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("document.querySelectorAll('.sk-case [data-kit-act=sk-run]').length === 2", { describe: state });
   await page.evaluate("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]').click()");
   await page.wait("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]')?.innerText.includes('再回放')", { describe: state });
+  judgeAnswer = '请核对 <原文>\n{"results":[]}\n这是我的判断。';
+  await page.evaluate("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]').click()");
+  await page.wait("!!document.querySelector('[data-sk-replay] [data-slot=alert] p')", { describe: state });
+  assert.equal(await text("[data-sk-replay] [data-slot=alert] p"), judgeAnswer);
+  assert.ok(await page.evaluate("[...document.querySelectorAll('.mw-replay-cell')].every(cell => cell.dataset.verdict === 'unknown')"));
+  judgeAnswer = undefined;
   assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n1. 列出完成的事。\n2. 列出卡住的事。", "trying keeps nothing and changes nothing");
   await page.click(save);
   await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });

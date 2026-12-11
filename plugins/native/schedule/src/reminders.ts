@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { type ScheduleJobRecord, type ScheduleRegisterInput, type ScheduleWakeupControl, type ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { ScheduleTaskDatabase } from "./tasks.js";
-import { isScheduleJobNotFound, scheduleErrors } from "./error.js";
+import { missingTimeZone, isScheduleJobNotFound, scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 
 export const SCHEDULE_REMINDER_WAKEUP = "schedule.reminder.wakeup";
@@ -37,7 +37,9 @@ export function markScheduleReminderSkipped(db: ScheduleTaskDatabase, record: Sc
 /** A reminder's time as given: an instant with its time zone, not past, within a year. */
 export function reminderDueAt(value: string, now: number): string {
   const at = Date.parse(value);
-  if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(value.trim())) throw scheduleErrors.job_invalid("提醒时间要写成带时区的时间，例如 2026-09-27T08:00:00+08:00", undefined, { key: "schedule.error.time-zone" });
+  if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(value.trim())) {
+    throw missingTimeZone("job_invalid");
+  }
   if (at < now - 60_000) throw scheduleErrors.job_invalid("提醒时间已经过去了", undefined, { key: "schedule.error.reschedule-past" });
   if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("提醒时间最多设在一年以内", undefined, { key: "schedule.error.reschedule-far" });
   return new Date(at).toISOString();

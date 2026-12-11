@@ -10,8 +10,9 @@ import { pluginTextOwner, resolveManifestText, sanitizeSvgDataUri, type Manifest
  * create buttons read it the way they read any Manifest.
  */
 export interface PluginDirectoryEntry {
-  /** The shell's key for the plugin: a built-in's project key, else the key the Host gave its surface. Safe in an attribute. */
+  /** Human-facing route segment of the surface. */
   readonly id: string;
+  /** Manifest UUID used for membership and ownership. */
   readonly plugin_id: string;
   readonly name: string;
   readonly summary?: string;
@@ -19,12 +20,12 @@ export interface PluginDirectoryEntry {
   readonly chosen: boolean;
   /**
    * Trusted marks the Host sets from its own registry of built-ins (W5-02 B1), never from a Manifest a package brings: the plugin
-   * runs in the Home's Runtime (`home`: a platform surface such as the plugin studio or the shelf), and the project keys it is shown
+   * runs in the Home's Runtime (`home`: a platform surface such as the plugin studio or the shelf), and the plugin UUIDs it is shown
    * and chosen together with (`companions`). Absent means not marked. The page uses them to draw and to pre-tick, and the Host's own
    * registry decides what a submitted list means. Every other plugin runs per partition (batch 109-3): nothing is "personal".
    */
   readonly home?: true;
-  /** Built-in project keys enabled together by the catalog. */
+  /** Manifest UUIDs enabled together by the catalog. */
   readonly companions?: readonly string[];
   /**
    * The companions it cannot work without: removing one of them removes this one too. A companion it only turns on with it (an optional
@@ -49,6 +50,7 @@ export interface PluginDirectoryEntry {
     /** Sanitized packaged SVG icon rendered only via `<img src="data:image/svg+xml;charset=utf-8,...">` (S11, C-05). */
     readonly icon_svg_data_uri?: string;
     readonly views: readonly DirectoryView[];
+    readonly page_routes?: PluginManifest["ui"]["page_routes"];
     readonly search_row?: UiRecordRowDeclaration;
     readonly record_row?: UiRecordRowDeclaration;
     readonly style_features?: readonly PluginFrameStyleFeature[];
@@ -79,7 +81,7 @@ const SERVICE_BLOCKS = ["connections", "connection_services", "integrations", "i
   "vcs", "reviews", "attention", "background", "events", "ports", "agent", "overview_projection", "person_settings", "sync"] as const satisfies readonly (keyof PluginManifest)[];
 
 export type DirectoryWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text">
-  & { readonly ui: Pick<PluginManifest["ui"], "icon" | "views" | "locales" | "search_row" | "record_row" | "style_features">; readonly actions?: PluginManifest["actions"];
+  & { readonly ui: Pick<PluginManifest["ui"], "icon" | "views" | "locales" | "page_routes" | "search_row" | "record_row" | "style_features">; readonly actions?: PluginManifest["actions"];
     readonly permissions?: PluginManifest["permissions"]; readonly dependencies?: PluginManifest["dependencies"];
     readonly file_handlers?: PluginManifest["file_handlers"] }
   & Partial<Pick<PluginManifest, (typeof SERVICE_BLOCKS)[number]>>;
@@ -164,13 +166,14 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: M
   });
   // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
   const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);
-  const { search_row, record_row, style_features } = manifest.ui;
+  const { search_row, record_row, style_features, page_routes } = manifest.ui;
   return { ...nameWords(manifest, copy),
     ...(uses.length ? { uses } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
     ...(fileHandlers ? { file_handlers: fileHandlers } : {}),
     ui: {
       ...uiIcon,
       views,
+      ...(page_routes?.length ? { page_routes } : {}),
       ...(search_row ? { search_row } : {}),
       ...(record_row ? { record_row } : {}),
       ...(style_features?.length ? { style_features } : {}),

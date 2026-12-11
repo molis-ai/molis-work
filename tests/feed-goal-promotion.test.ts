@@ -1,4 +1,4 @@
-import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -100,12 +100,10 @@ test("promotion saves the requesting caller's language and preserves source text
 
 test("only a stored item without a title gets the requesting language's untitled label", async () => {
   const literal = "未命名更新";
-  const f = fixture([literal, literal]);
+  const f = fixture(["", literal]);
   const [empty, named] = f.items;
   try {
-    // Ingest supplies a title of its own for a titleless source. Exercise the promotion boundary with a genuinely empty stored title.
-    await f.host.withProject(f.reference, runtime => feedDatabaseOf(runtime.store.db, PROJECT)
-      .prepare("UPDATE feed_items SET title = '' WHERE item_id = ?").run(empty!.item_id));
+    assert.equal((await f.person.invoke(feedQueryActions.item, { item_id: empty!.item_id })).item.title, "");
     const caller = bindActionClient(f.client, () => ({ ...f.personContext, locale: "en" }));
     const untitled = withFeedText("en", () => uiText.text("feed.ui.untitled-message"));
     for (const [item, expected] of [[empty!, untitled], [named!, literal]] as const) {

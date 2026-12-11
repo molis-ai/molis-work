@@ -116,6 +116,6 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
   for (const item of job.images || []) el.result.append(figureFor(page, job, item, signature));
   el.result.append(text("p", job.prompt, "images-result-prompt"));
   if (job.size || job.aspect_ratio) {
-    el.result.append(text("p", `${job.api_format === "gemini" ? uiText.text("images.result.ratio") : uiText.text("images.result.size")} · ${job.aspect_ratio || job.size}`, "images-result-meta"));
+    el.result.append(text("p", `${job.api_format === "gemini-images" ? uiText.text("images.result.ratio") : uiText.text("images.result.size")} · ${job.aspect_ratio || job.size}`, "images-result-meta"));
   }
 }

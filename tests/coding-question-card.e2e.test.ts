@@ -85,7 +85,7 @@ async function openCoding(t: TestContext, ask: object) {
   await b.click("[data-directories-list] [data-directory-row]:has([title$='/coding-question-fixture']) [data-act=set-default]");
   await b.waitFor("document.querySelector('[data-directories-default] [data-text=default]')?.title.endsWith('/coding-question-fixture')");
   const coding = "[data-coding-workbench]";
-  await b.click(`[data-plugin-strip] [data-plugin-id="coding"]`);
+  await b.click(`[data-plugin-strip] [data-work-surface-open="coding"]`);
   await b.waitFor(`document.querySelector('[data-work-surface="coding"]')?.getBoundingClientRect().width > 100`);
   await b.waitFor("document.querySelector('[data-work-surface=coding]')?.dataset.uiClientState === 'ready'");
   assert.equal(await evaluate<boolean>("matchMedia('(prefers-reduced-motion: reduce)').matches"), true, "the Coding frame is held still with its page");

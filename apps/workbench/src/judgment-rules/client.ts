@@ -334,7 +334,7 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
       };
     }
     if (kind === "score") {
-      return [...critEl.querySelectorAll("[data-score-level]")].map((input) => input.value);
+      return [...critEl.querySelectorAll("[data-score-level]")].map(input => input.dataset.endpoint && !input.value ? { endpoint: input.dataset.endpoint } : input.value);
     }
     const picked = [...critEl.querySelectorAll("[data-choice-row]")].map((row) => ({
       key: ((row.querySelector("[data-choice-key]") || {}).value || "").trim(),
@@ -342,13 +342,19 @@ export const FUNCTIONS_CLIENT_FACTORY_SCRIPT = `(host) => {
     })).filter((row) => row.key);
     return picked;
   };
+  const scoreLabel = level => typeof level === "string" ? level : globalThis.t.text(level.endpoint === "low" ? "workbench.score.low" : "workbench.score.high");
   const addScoreRow = (value) => {
     const row = document.createElement("div");
     row.className = "functions-criterion";
     row.innerHTML = '<code data-score-index></code>'
       + '<input class="mw-input" data-score-level autocomplete="off" placeholder="' + globalThis.t.text("workbench.judgment-rules-client.level") + '">'
       + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-score-remove aria-label="' + globalThis.t.text("workbench.judgment-rules-client.remove-level") + '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button>';
-    row.querySelector("[data-score-level]").value = value || "";
+    const input = row.querySelector("[data-score-level]");
+    if (typeof value === "string") input.value = value;
+    else {
+      input.dataset.endpoint = value.endpoint;
+      input.placeholder = scoreLabel(value);
+    }
     row.querySelector("[data-score-level]").setAttribute("aria-label", globalThis.t.text("workbench.judgment-rules-client.level") + " " + critEl.children.length);
     critEl.append(row);
     [...critEl.querySelectorAll("[data-score-index]")].forEach((node, index) => { node.textContent = String(index); });

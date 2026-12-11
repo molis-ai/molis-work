@@ -36,4 +36,12 @@ export function imagesCollection(files:PluginOwnerFilesReader,partition:string):
  }};
 }
 
-export const imagesSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'saved_images',title:'图片与生成历史',schema_version: 1,requires:[],tracking:imagesTracking}]};
+export const imagesSync: PluginSyncDeclaration = {
+  protocol_version: 1,
+  collections: [{
+    id: "saved_images", title: "图片与生成历史", schema_version: 1, requires: [],
+    // R8 owner catalog. These keys, projections and conflict rules describe this collection.
+    adapter: { projection: "owner", conflict: "keep-both", local_copy: true, location: { surface: "images", project: true, record: 2 } },
+    tracking: imagesTracking,
+  }],
+};

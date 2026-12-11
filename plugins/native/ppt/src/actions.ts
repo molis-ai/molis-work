@@ -9,21 +9,25 @@ import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { slidesFromMarkdown } from "./content-actions.js";
 import { PPT_DRAFT_OUTLINE } from "./prompts.js";
-import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, deckContent, type PptRecord, type PptSlideInput, PPT_SUBJECT_KIND, type PptSlide } from "./contract.js";
+import { PPT_ARTIFACT_TYPE_ID, PPT_ARTIFACT_SCHEMA_VERSION, PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID, deckContent, type PptOutline, type PptRecord, type PptSlideInput, PPT_SUBJECT_KIND, type PptSlide } from "./contract.js";
 import type { promotePpt } from "./promote.js";
 import type { PptStore, PptStores } from "./store.js";
-import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPptSearchHandlers, pptSearchActions } from "./search.js";
 import { pptArtifactPreview, pptArtifactPreviewHandler } from "./artifact-preview.js";
 import { pptErrors } from "./error.js";
 
 const text = { type: "string" }, id = { ...text, minLength: 1, pattern: "\\S" }, version = { type: "integer", minimum: 1 };
 const color = { ...text, pattern: "^#[0-9a-fA-F]{6}$" };
-const slideFields = { id: text, title: text, bullets: array(text), notes: text, order: { type: "integer" } };
+const outlineSlide = { ...object({ title: text, bullets: array(text), notes: text }), additionalProperties: false };
+const OUTLINE_OUTPUT: PluginModelSchemaOutput = { name: "ppt_outline", schema: {
+  ...object({ title: text, slides: { ...array(outlineSlide), minItems: 1 } }), additionalProperties: false,
+} };
+const slideFields = { id: text, ...outlineSlide.properties, order: { type: "integer" } };
 const slide = object({ ...slideFields, added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(slideFields));
 const recordFields = { id, project_id: id, title: text, description: text, color_primary: color, color_background: color, color_text: color,
   slides: array(slide), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
-const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }), untitled: { const: true } }, Object.keys(recordFields));
+const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
 const changed = object({ presentation: record }), identity = { id };
 const read = ["ppt:read"], write = ["ppt:read", "ppt:write"];
 const outlineInput = object({ ...identity, read_version: version, text: { ...text, minLength: 1 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
@@ -68,7 +72,7 @@ export const pptActions = {
     "把一段要点或 Markdown 变成幻灯片：`#` 是演示稿标题，`##` 分页，列表成为要点，`>` 成为讲者备注；没有标题时每 6 条要点一页。也可以给 page_id 用一篇 Pages 文档的正文（以调用者自己的权限读取）。追加到现有页之后，或替换现有页；带上读到的版本 read_version，演示稿在那之后被改过时「替换」改为追加，两边都保留；本地处理，不调用模型", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } })),
   outlineAi: define<OutlineInput, { presentation: PptRecord; slide_count: number }>("outline_ai", "AI 整理成大纲",
-    "让当前文字模型把一段文字或一篇 Pages 文档整理成幻灯片大纲，再按标题分页；模型失败或返回空时不写入；带上读到的版本 read_version，演示稿在那之后（含等待模型期间）被改过时，「替换」改为追加到现有页之后，两边都保留", "local_write",
+    "让当前文字模型把一段文字或一篇 Pages 文档整理成幻灯片。回复不符合大纲结构时显示原文。带上读到的版本 read_version，演示稿在那之后被改过时，生成的页会追加到现有页之后。", "local_write",
     outlineInput, object({ presentation: record, slide_count: { type: "integer", minimum: 1 } }), [...write, "model:invoke"], { cost: "metered" }),
   outlinePages: define<PageRequest, Page<OutlineDocument> & { unavailable_reason: string | null }>("outline_pages", "可做成大纲的文档",
     "按游标列出当前项目里已装的文档内容站中可拿来生成大纲的文档（以调用者自己的权限按角色发现读取）；无可用内容站或无权读取时返回空列表与原因", "query", object(pageFields, []),
@@ -89,7 +93,7 @@ export interface PptActionPorts extends PptStores {
   /** Whether the current text model can be asked; absent means no model in this environment. */
   modelAvailability?(): ActionAvailability;
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
-  complete?(prompt: InstructedPrompt, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
+  complete?(prompt: InstructedPrompt, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
   /** Pages documents through Pages' public content actions, with the caller's own authority; absent when Pages is not reachable. */
   listPages?(caller: ActionExecutionContext): Promise<OutlineDocument[]>;
   readPage?(pageId: string, caller: ActionCallContext): Promise<{ title: string; body: string }>;
@@ -97,19 +101,19 @@ export interface PptActionPorts extends PptStores {
 }
 const isBlank = (deck: PptRecord) => deck.slides.length === 1 && !deck.slides[0]!.title && !deck.slides[0]!.bullets.length && !deck.slides[0]!.notes;
 /**
- * Slides parsed from an outline join the deck after its pages, or replace them; a deck that is still one blank page is simply filled.
+ * Slides from an outline join the deck after its pages, or replace them; a deck that is still one blank page is simply filled.
  * `asked` is the version the caller read the deck at (or, without one, the version when the call began): a deck changed since — before
  * the call, or while the text or the model was awaited — is not replaced but added to, so edits the caller never saw and the new slides both stay.
  */
-function applyOutline(store: PptStore, input: { id: string; replace?: boolean }, asked: number, markdown: string): { presentation: PptRecord; slide_count: number } {
+function applyOutline(store: PptStore, input: { id: string; replace?: boolean }, asked: number, outline: PptOutline): { presentation: PptRecord; slide_count: number } {
   const current = store.get(input.id);
   const replace = input.replace === true && current.version === asked;
-  const parsed = slidesFromMarkdown(markdown, current.title);
   const kept = replace || isBlank(current) ? [] : current.slides.map(slide => ({ id: slide.id, title: slide.title, bullets: slide.bullets, notes: slide.notes }));
-  const slides = [...kept, ...parsed.slides];
-  const named = current.untitled && parsed.title && parsed.title !== current.title;
-  const presentation = store.update(input.id, { slides, ...(named ? { title: parsed.title } : {}) });
-  return { presentation, slide_count: parsed.slides.length };
+  // The store assigns IDs and revision stamps to new slides. Only outline content goes into the write.
+  const slides = [...kept, ...outline.slides.map(({ title, bullets, notes }) => ({ title, bullets, notes }))];
+  const named = !current.title && outline.title;
+  const presentation = store.update(input.id, { slides, ...(named ? { title: outline.title } : {}) });
+  return { presentation, slide_count: outline.slides.length };
 }
 
 export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBinding[] {
@@ -145,7 +149,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     bind(pptActions.delete, (input, caller) => changedWrite(caller, store => { store.delete(input.id); return { ok: true }; })),
     bind(pptActions.export, (input) => ports.read(store => {
       const presentation = deckContent(store.get(input.id));
-      return { filename: presentation.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
+      return { filename: (presentation.title || t.text("ppt.deck.untitled")).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_") + ".json", mime_type: "application/json" as const, content: JSON.stringify(presentation, null, 2) };
     })),
     bind(pptActions.promote, async (input, caller) => await promote(input.id, caller), publishable),
     bind(pptActions.artifactPin, async (input, caller) => { const { artifact, recovered } = await promote(input.subject_id, caller); notify(ports, caller, input.subject_id); return { artifact, recovered }; }, publishable),
@@ -163,7 +167,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       (payload, object) => sameArtifactFields(pinnedDeckContent(payload), object, ["title", "description", "color_primary", "color_background", "color_text", "slides"])),
     bind(pptActions.pptx, (input) => ports.read(store => {
       const presentation = store.get(input.id);
-      return { filename: pptxFilename(presentation.title), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };
+      return { filename: pptxFilename(presentation.title || t.text("ppt.deck.untitled")), mime_type: PPTX_MIME_TYPE, content_base64: Buffer.from(buildPptx(presentation)).toString("base64"), slide_count: presentation.slides.length };
     })),
     bind(pptActions.outlinePages, async (input, caller) => {
       const { size, after } = pageWindow(input, pptErrors.invalid);
@@ -181,19 +185,21 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const asked = input.read_version ?? ports.read(store => store.get(input.id)).version;
       const source = await outlineSource(input, caller);
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
-      return ports.write(caller, store => applyOutline(store, input, asked, source));
+      return ports.write(caller, store => applyOutline(store, input, asked, slidesFromMarkdown(source)));
     }),
     bind(pptActions.outlineAi, async (input, caller) => {
       const asked = input.read_version ?? ports.read(store => store.get(input.id)).version;
       const source = await outlineSource(input, caller);
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.connection_required", t.text("ppt.actions.configure-model-first"));
-      const result = await ports.complete(instructed(PPT_DRAFT_OUTLINE, fencedMaterials({ text: source }, "PPT_" + randomUUID().replaceAll("-", ""))), { signal: caller.signal, beforeDispatch: caller.beforeEffect });
-      caller.signal?.throwIfAborted();
-      const markdown = result.text.trim();
-      if (!markdown) throw pptErrors.invalid("模型没有返回大纲，请调整文字后重试");
+      const result = await ports.complete(instructed(PPT_DRAFT_OUTLINE, fencedMaterials({ text: source }, "PPT_" + randomUUID().replaceAll("-", ""))),
+        { output: OUTLINE_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
-      return ports.write(caller, store => { result.validateResult(); return applyOutline(store, input, asked, markdown); });
+      return ports.write(caller, store => {
+        result.validateResult();
+        if (result.json_invalid) throw pptErrors.invalid(t.text("ppt.actions.invalid-outline") + "\n" + result.text);
+        return applyOutline(store, input, asked, result.value as PptOutline);
+      });
     }, () => modelAvailability()),
     bind(pptActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),
     bind(pptActions.placementPut, (input, caller) => {

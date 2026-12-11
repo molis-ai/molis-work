@@ -19,7 +19,8 @@ import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { capabilitiesView } from "./web-capabilities.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { installedPluginManifest } from "./plugin-installation-directory.js";
+import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { runningInstallationMatches } from "./installed-stage-identity.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
@@ -69,11 +70,11 @@ async function projectPlatforms(store: Parameters<typeof runningProjectPluginPla
 }
 
 /** The plugins the context project runs, when it is open here; a settings page starts none to list them. */
-async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsProject | null) {
+async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsProject | null, home?: string) {
   if (!project) return [];
   return host.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), async runtime => {
     // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its packages'.
-    const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor));
+    const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor, home));
     return [...new Map(entries.map(entry => [entry.id, entry] as const)).values()];
   }).catch(() => []);   // a project that cannot be read now adds no plugin; the Home's and the market's stay
 }
@@ -86,7 +87,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
   connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory }, url }, contextProject }) => ({
-    plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject), pagePluginDirectory()),
+    plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject, homeDirectory), pagePluginDirectory(homeDirectory)),
     ...await connectorSettingsView(localHost, homeDirectory, url, contextProject
       ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }) : undefined),
     ...(homeDirectory ? { functions_settings: {
@@ -190,7 +191,7 @@ async function discoverDynamicSettingsPlugins(
     const settingsViews = manifestSettingsViews(manifest, { resolveText: resolve });
     if (settingsViews.length > 0) {
       // Built-in registrations and host surfaces already serve their `slot: "settings"` views through the built-in settings catalog.
-      if (builtinPluginByManifestId(manifest.plugin_uuid) || hostSurfaceByManifestId(manifest.plugin_uuid)) return;
+      if (!hasStoredPackage(record) && builtinPluginByManifestId(manifest.plugin_uuid) || hostSurfaceByManifestId(manifest.plugin_uuid)) return;
       for (const view of settingsViews) {
         const dataAction = view.settings_data_action ? { ...view.settings_data_action, provider_id: providerId } : undefined;
         found.push({
@@ -248,8 +249,10 @@ async function discoverDynamicSettingsPlugins(
           for (const record of platform.runtime.list()) {
             // Only plugins actively running on this project's platform (S-94: never leak another project's installation).
             if (record.state !== "running" || platform.supervisor.state(record.plugin_id)?.status !== "running" || !shownInProject(record.plugin_id) || registered.has(record.install_id)) continue;
+            const source = platform.supervisor.activeInstance(record.plugin_id)?.source?.();
+            if (!source || !runningInstallationMatches(record, source)) continue;
             registered.add(record.install_id);
-            const manifest = installedPluginManifest(runtime.store.db, record.install_id)?.manifest ?? platform.supervisor.manifest(record.plugin_id);
+            const manifest = source.manifest;
             const release = hasStoredPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
             const localePacks = hasStoredPackage(record)
               ? release?.packaged.localePacks ?? null
@@ -415,7 +418,9 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   let pluginSettingsSlug: string | undefined;
   try { pluginSettingsSlug = rawSlug ? decodeURIComponent(rawSlug) : undefined; } catch { return false; }
   if (!(request.method === "GET" && pluginSettingsSlug && serverOptions.homeDirectory)) return false;
-  const pluginSettings = findPluginSettingsNavItem(pluginSettingsSlug);
+  const registered = findPluginSettingsNavItem(pluginSettingsSlug);
+  const pluginSettings = registered && (hostSurfaceByManifestId(registered.plugin_id) || installedPluginDeclarations(serverOptions.homeDirectory)
+    .some(entry => entry.plugin_id === registered.plugin_id && entry.source === "builtin")) ? registered : null;
   const projects = await projectSettings.settingsProjects(serverOptions.homeDirectory).catch((error: unknown) => {
     if (refusedOwner(serverOptions.homeDirectory, error)?.block.kind === "projects") return [];
     throw error;
@@ -454,7 +459,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     const builtinEntry = builtinPluginByManifestId(pluginSettings.plugin_id);
     const isHomeScoped = Boolean(hostEntry) || builtinEntry?.manifest.runtime?.scope === "home";
     const pluginKey = pluginSettings.project_plugin_id;
-    const disabledInProject = Boolean(!isHomeScoped && contextProject && membership.plugins && !membership.plugins.includes(pluginKey));
+    const disabledInProject = Boolean(!isHomeScoped && contextProject && membership.plugins && !membership.plugins.includes(pluginSettings.plugin_id));
     const context: SettingsPageContext = {
       projects: disabledInProject ? [] : projects.map((project) => ({ project_id: project.project_id, name: project.display_name })),
       project: !disabledInProject && contextProject ? { project_id: contextProject.project_id, name: contextProject.display_name, href: `/projects/${encodeURIComponent(contextProject.project_id)}/` } : null,
@@ -487,13 +492,13 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       false,
       undefined,
       undefined,
-      { routePrefix: frameRoutePrefix, static: staticFrame },
+      { routePrefix: frameRoutePrefix, static: staticFrame, styleFeatures: (hostEntry ?? builtinEntry)?.manifest.ui.style_features },
     );
     const disabledCard = disabledInProject && contextProject
       ? renderSettingsSection({
           attrs: {
             "data-settings-plugin-disabled": true,
-            "data-plugin-id": pluginKey,
+            "data-plugin-id": pluginSettings.plugin_id,
             "data-project-id": contextProject.project_id,
             "data-expected-revision": membership.revision ?? "",
           },
@@ -550,7 +555,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       false,
       installed,
       target.manifest.ui.help,
-      { routePrefix: frameRoutePrefix, static: false },
+      { routePrefix: frameRoutePrefix, static: false, styleFeatures: target.manifest.ui.style_features },
     );
     sectionId = target.section_id;
   } else {

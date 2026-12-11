@@ -1,4 +1,4 @@
-import { escapeHtml, preferredUiLanguage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, preferredHttpLanguages, preferredUiLanguage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKBENCH_LANGUAGES } from "./platform-languages.js";
 
@@ -69,12 +69,7 @@ function resolveWebLocaleChoice(
   if (isWebLocale(fromCookie)) return { tag: fromCookie, source: "explicit" };
 
   const accept = Array.isArray(acceptLanguage) ? acceptLanguage.join(",") : acceptLanguage;
-  const preferred = String(accept ?? "").split(",").flatMap(part => {
-    const [tag, weight] = part.trim().toLowerCase().split(";");
-    const q = weight === undefined ? 1 : Number(weight.trim().replace(/^q=/u, ""));
-    return tag && q > 0 && q <= 1 ? [{ tag, q }] : [];
-  }).sort((a, b) => b.q - a.q);
-  const match = preferredUiLanguage(WORKBENCH_LANGUAGES, preferred.map(({ tag }) => tag));
+  const match = preferredUiLanguage(WORKBENCH_LANGUAGES, preferredHttpLanguages(accept));
   return match ? { tag: match.tag, source: "system" } : { tag: DEFAULT_WEB_LOCALE, source: "default" };
 }
 

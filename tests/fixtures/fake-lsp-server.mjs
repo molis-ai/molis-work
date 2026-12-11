@@ -3,8 +3,12 @@
 // `greet` function it points at; it records the handshake in the file named by FAKE_LSP_LOG so a test can see that it ran
 // and that it was asked to shut down.
 
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 
+import { spawnSync } from "node:child_process";
+import { connect } from "node:net";
+
+let probe, document;
 const log = process.env.FAKE_LSP_LOG;
 const note = (line) => { if (log) appendFileSync(log, line + "\n"); };
 let buffer = Buffer.alloc(0);
@@ -21,10 +25,11 @@ const location = (uri, line, character) => ({
   range: { start: { line, character }, end: { line, character: character + 5 } },
 });
 
-const answer = (message) => {
+const answer = async (message) => {
   const { id, method, params } = message;
   note(method ?? "notification");
   if (method === "initialize") {
+    probe = params.initializationOptions?.pickerProbe;
     const respond = () => send({ id, result: { capabilities: { definitionProvider: true, referencesProvider: true, documentSymbolProvider: true }, serverInfo: { name: "fake" } } });
     const delayMs = Number(process.env.FAKE_LSP_DELAY_INIT_MS || "0");
     if (delayMs > 0) setTimeout(respond, delayMs);
@@ -32,7 +37,7 @@ const answer = (message) => {
     return;
   }
   if (method === "initialized") return;
-  if (method === "textDocument/didOpen") { note(`opened:${params.textDocument.uri}`); return; }
+  if (method === "textDocument/didOpen") { document = params.textDocument; note(`opened:${params.textDocument.uri}`); return; }
   if (method === "textDocument/definition") {
     if (!initialized) { send({ id, error: { code: -32002, message: "not initialized" } }); return; }
     if (process.env.FAKE_LSP_BAD_HEADER === "1") {
@@ -54,7 +59,23 @@ const answer = (message) => {
     return;
   }
   if (method === "textDocument/documentSymbol") {
-    send({ id, result: [{ name: "greet", kind: 12, range: { start: { line: 2, character: 0 }, end: { line: 4, character: 0 } }, selectionRange: { start: { line: 2, character: 9 }, end: { line: 2, character: 14 } } }] });
+    if (probe) {
+      const breaches = [];
+      try { writeFileSync(probe.marker, "unexpected"); breaches.push("write"); } catch { /* expected denial */ }
+      if (spawnSync(process.execPath, ["-e", "process.exit(0)"]).status === 0) breaches.push("command");
+      const connected = await new Promise(resolve => {
+        const socket = connect(probe.port, "127.0.0.1");
+        socket.once("connect", () => { socket.destroy(); resolve(true); });
+        socket.once("error", () => resolve(false));
+      });
+      if (connected) breaches.push("network");
+      const result = document.text.split("\n").map((name, line) => ({
+        name, kind: 12, range: { start: { line, character: 0 }, end: { line, character: name.length } },
+      }));
+      send({ id, result: breaches.length ? [{ ...result[0], name: breaches.join(",") }] : result });
+      return;
+    }
+    send({ id, result: [{ name: "greet", kind: 12, range: { start: { line: 0, character: 0 }, end: { line: 2, character: 1 } }, selectionRange: { start: { line: 0, character: 16 }, end: { line: 0, character: 21 } } }] });
     return;
   }
   if (method === "shutdown") { send({ id, result: null }); return; }

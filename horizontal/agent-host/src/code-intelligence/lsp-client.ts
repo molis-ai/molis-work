@@ -55,10 +55,10 @@ export function startLanguageServer(spec: LanguageServerSpec, options: { readonl
    */
   const env = hostChildEnvironment(process.env);
   const child = spawn(spec.command, [...(spec.args ?? [])], { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"], env });
-  return connect(child, { ...spec, timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS });
+  return connectLanguageServer(child, options.timeoutMs);
 }
 
-function connect(child: ChildProcess, spec: LanguageServerSpec & { readonly timeoutMs: number }): LspClient {
+export function connectLanguageServer(child: ChildProcess, timeoutMs = DEFAULT_TIMEOUT_MS): LspClient {
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
   let nextId = 1;
   let documentVersion = 0;
@@ -104,6 +104,7 @@ function connect(child: ChildProcess, spec: LanguageServerSpec & { readonly time
       buffer = buffer.subarray(start + size);
       let message: { id?: number | string; result?: unknown; error?: { message?: string }; method?: string; params?: unknown };
       try { message = JSON.parse(body) as typeof message; } catch { continue; }
+      if (message === null || typeof message !== "object") continue;
       if (message.method !== undefined && message.id !== undefined) {
         /*
          * The server asks something back (`workspace/configuration`, `window/workDoneProgress/create`, ...). Some servers wait for
@@ -126,15 +127,15 @@ function connect(child: ChildProcess, spec: LanguageServerSpec & { readonly time
     }
   });
   child.stderr!.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString("utf8")).slice(-4_000); });
-  child.stdin!.on("error", () => { alive = false; });
+  child.stdin!.on("error", () => poison("the language server closed its input"));
   child.on("exit", () => { alive = false; failAll(new Error(`the language server exited${stderr ? `: ${stderr.trim().split("\n").at(-1)}` : ""}`)); });
   child.on("error", (error) => { alive = false; failAll(new Error(`the language server could not start: ${error.message}`)); });
-  const request = <T>(method: string, params: unknown, timeoutMs = spec.timeoutMs): Promise<T> => new Promise<T>((resolve, reject) => {
+  const request = <T>(method: string, params: unknown, deadline = timeoutMs): Promise<T> => new Promise<T>((resolve, reject) => {
     const id = nextId++;
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new Error(`the language server did not answer ${method} within ${timeoutMs} ms`));
-    }, timeoutMs);
+      reject(new Error(`the language server did not answer ${method} within ${deadline} ms`));
+    }, deadline);
     pending.set(id, { resolve: (value) => resolve(value as T), reject, timer });
     try { send({ id, method, params }); } catch (error) { clearTimeout(timer); pending.delete(id); reject(error as Error); }
   });

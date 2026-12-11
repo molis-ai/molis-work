@@ -1,3 +1,4 @@
+import type { Page } from "../platform/refresh.js";
 import type { AssistantSubtaskBinding } from "./assistant-subtasks.js";
 export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
@@ -420,7 +421,7 @@ export interface AssistantWorkSurroundings {
   connections: AssistantWorkConnection[];
   connections_problem?: string;
   /** What this work's executor can call now: the Assistant's actions by provider, and the ones that cannot run with their owner's reason. A plugin that carries the work keeps its own tools. */
-  tools: { executor: "assistant" | "plugin"; callable: Array<{ provider: string; count: number }>; unavailable: Array<{ title: string; provider: string; reason: string }>; problem?: string };
+  tools: { executor: "assistant" | "plugin"; callable: Array<{ provider: string; count: number }>; unavailable: Page<{ title: string; provider: string; reason: string }>; problem?: string };
   read_at: string;
 }
 export interface AssistantWorkConnection {
@@ -457,6 +458,8 @@ export interface AssistantWorkView {
   cards: AssistantCard[];
   /** The objects this work started from, used, produced and handed to, as their owners have them now. */
   objects: AssistantWorkObject[];
+  /** Continue reading the work’s related objects from their owners. */
+  objects_next_cursor?: string;
   delegated?: Array<{ work_id: string; title: string; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
   /** Timed rounds the person asked this work to run. */
   scheduled?: AssistantFollowUp[];
@@ -577,6 +580,7 @@ export type AssistantControl = (
   | { kind: "pause" }
   | { kind: "resume" }
   | { kind: "stop"; keep_connections?: boolean }
+  | { kind: "stop-following"; node_id: string }
   | { kind: "withdraw"; run_id: string; input_id: string }) & { subtask?: AssistantSubtaskBinding; request_id?: string };
 
 /** What one provider contributes for the Assistant (read from the action directory), and the gaps that limit it. */
@@ -605,6 +609,8 @@ export interface AssistantContribution {
 /** Background work a round or a card started in a plugin (a research run…), followed until it ends. */
 export interface AssistantBackgroundJob {
   job_id: string;
+  /** This follow-up step, unique even when different providers return the same job id. */
+  node_id: string;
   work_id: string;
   /** The capability that started it, as the person reads it. */
   title: string;

@@ -26,11 +26,6 @@ export const GMAIL_LIVE_CURSOR_VERSION = 1;
 export const GMAIL_HISTORY_PAGE_LIMIT = 20;
 
 /**
- * Max messages to list/ingest during a bounded full sync (first sync / recovery).
- */
-export const GMAIL_FULL_SYNC_MESSAGE_LIMIT = 50;
-
-/**
  * Max per-message detail fetches after ids are collected (full or incremental).
  */
 export const GMAIL_DETAIL_FETCH_LIMIT = 25;
@@ -91,9 +86,6 @@ export type GmailSyncEntryDecision =
   | {
       decision: "full_sync";
       reason: GmailFullSyncReason;
-      /** Bounds for the later full-list path — never invent a history id. */
-      maxMessages: number;
-      maxDetails: number;
     }
   | {
       decision: "incremental";
@@ -148,16 +140,10 @@ export type GmailHistoryPageDecision =
       message: string;
     };
 
-const FULL_SYNC_BOUNDS = {
-  maxMessages: GMAIL_FULL_SYNC_MESSAGE_LIMIT,
-  maxDetails: GMAIL_DETAIL_FETCH_LIMIT,
-} as const;
-
 function fullSync(reason: GmailFullSyncReason): GmailSyncEntryDecision {
   return {
     decision: "full_sync",
     reason,
-    ...FULL_SYNC_BOUNDS,
   };
 }
 function invalid(
@@ -407,13 +393,13 @@ export function decideGmailSyncFromCursor(raw: unknown): GmailSyncEntryDecision 
 
 /**
  * Closed decision when the provider signals a stale/invalid startHistoryId
- * (typically HTTP 404 on history.list). Forces bounded full resync; no cursor advance.
+ * (typically HTTP 404 on history.list). Requires a complete full resync; no cursor advance.
  */
 export function decideGmailStaleHistoryRecovery(): GmailSyncEntryDecision {
   return fullSync("stale_history");
 }
 
-/** A source range change requires one bounded snapshot before history resumes. */
+/** A source range change requires one complete snapshot before history resumes. */
 export function decideGmailScopeChangeRecovery(): GmailSyncEntryDecision {
   return fullSync("scope_changed");
 }

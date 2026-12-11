@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 // W6-02 (specs/archive/repository-anti-corruption/roadmap-2026-10-07.md §4.10; RAC-1030–RAC-1034): the lifecycle the probe walks
 // (tests/probe-plugin.test.ts, W4-01), walked by the shipped plugins that run on Plugin Runtime: Jelly
@@ -87,7 +88,7 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
   const home = await mkdtemp(join(tmpdir(), "shipped-lifecycle-restart-"));
   let served = await serve(home);
   try {
-    const project = await served.createProject("Restart", ["pages"]);
+    const project = await served.createProject("Restart", [builtinPluginUuid("pages")]);
     const settings = `/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`;
     // Schedule is in a new project by its plugin list; Pages is added when the project is made (batch 107: no longer personal).
     const schedule: Shipped = { key: "schedule", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", scope: "project", write: async () => undefined, titles: async () => [] };
@@ -148,8 +149,8 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
     assert.deepEqual(await pagesAt.callable(), pagesCallable);
 
     // Taken out of the project and added back: the list does not install it again either.
-    assert.equal(await answer(served.web.delete(settings, { plugin_id: "schedule", expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
-    assert.equal(await answer(served.web.post(settings, { plugin_id: "schedule", expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
+    assert.equal(await answer(served.web.delete(settings, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
+    assert.equal(await answer(served.web.post(settings, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
     assert.equal(await answer(served.web.get(`${scheduleAt.routes}/list`)), "404 actions.missing", "Schedule: the project's list does not install it again");
     assert.equal((await scheduleAt.installation())?.state, "uninstalled");
   } finally {

@@ -3,6 +3,7 @@
   "owner": "2c190cf4-acdf-4090-b805-ddfbc6327da3",
   "locale": "en",
   "messages": {
+    "dataset.table.untitled": "Untitled table",
     "dataset.error.sync-artifact-pending": "Waiting for the artifact version linked to this dataset.",
     "dataset.error.sync-record-invalid": "The dataset contains invalid sync data.",
     "dataset.action.delete": "Delete",

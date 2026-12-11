@@ -19,6 +19,7 @@ export type MemoryFormationInput = Omit<AgentMemoryFormationInput, "slots" | "co
     pending: readonly Scoped<NonNullable<AgentMemoryFormationInput["context"]>["pending"][number]>[] };
 };
 export interface MemoryBackendPort {
+  rank: import("@molis-ai/molis-work-contracts/services/search").RankTextCandidates;
   previewSessionPurge?(input: Parameters<NonNullable<AgentMemoryCapability["previewSessionPurge"]>>[0]): Promise<import("@molis-ai/molis-work-contracts/services/memory").MemorySessionPurgePage<string>>;
   purgeSessionTarget?(input: import("@molis-ai/molis-work-contracts/services/memory").MemorySessionPurgeTarget & { signal?: AbortSignal }): Promise<void>;
   withCaller(caller: MemoryCaller): MemoryBackendPort;

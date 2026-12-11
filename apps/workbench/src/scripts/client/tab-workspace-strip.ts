@@ -21,6 +21,8 @@ export const TAB_WORKSPACE_STRIP_PART = `  const tabShareWidth = ${tabShareWidth
     button.className = "tab-item" + (selected ? " is-active" : "");
     button.dataset.tabId = tab.id;
     button.dataset.plugin = tab.plugin;
+    const owner = placeOf(tab.plugin)?.uuid;
+    if (owner) button.dataset.tabOwner = owner;
     if (tab.itemId) button.dataset.itemId = tab.itemId;
     button.dataset.tabKind = tab.kind;
     if (tab.pinned) button.dataset.pinned = "true";
@@ -440,7 +442,7 @@ export const TAB_WORKSPACE_STRIP_PART = `  const tabShareWidth = ${tabShareWidth
         return true;
       }
       state.focusedPaneId = paneId;
-      const railButton = document.querySelector('[data-dock] [data-plugin-id="' + CSS.escape(pluginTab.dataset.plugin) + '"]');
+      const railButton = document.querySelector('[data-dock] [data-work-surface-open="' + CSS.escape(pluginTab.dataset.plugin) + '"]');
       if (railButton && ops.shownPlugin(pane) !== pluginTab.dataset.plugin) host.openEntry?.(pluginTab.dataset.plugin, railButton);
       else activate(paneId, pluginTab.dataset.tabId);
       focusActiveTab();

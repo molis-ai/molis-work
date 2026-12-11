@@ -104,11 +104,14 @@ export function createProjectReplicaSection(db: ReplicaDatabase, definition: Pro
           const old=before.get(identityOf(table,row));
           if (old) {
             if (!values.length||values.every(c=>old[c]===row[c])) continue;
-            db.prepare(`UPDATE ${table.name} SET ${values.map(c=>`${c}=?`).join(',')} WHERE ${table.keys.map(key=>`${key}=?`).join(' AND ')}`).run(...values.map(c=>row[c]!), ...table.keys.map(key=>row[key]!));
-            continue;
+            db.prepare(`UPDATE ${table.name} SET ${values.map(c=>`${c}=?`).join(',')} WHERE (${where(table)}) AND ${table.keys.map(key=>`${key}=?`).join(' AND ')}`).run(...values.map(c=>row[c]!), projectId, ...table.keys.map(key=>row[key]!));
+          } else {
+            const update = table.keepRoot && values.length ? ` ON CONFLICT(${table.keys.join(',')}) DO UPDATE SET ${values.map(c => `${c}=excluded.${c}`).join(',')}` : '';
+            db.prepare(`INSERT INTO ${table.name} (${table.columns.join(',')}) VALUES (${table.columns.map(() => '?').join(',')})${update}`).run(...table.columns.map(c => row[c]!));
           }
-          const update = table.keepRoot && values.length ? ` ON CONFLICT(${table.keys.join(',')}) DO UPDATE SET ${values.map(c => `${c}=excluded.${c}`).join(',')}` : '';
-          db.prepare(`INSERT INTO ${table.name} (${table.columns.join(',')}) VALUES (${table.columns.map(() => '?').join(',')})${update}`).run(...table.columns.map(c => row[c]!));
+          // C-11: a new or changed parent can move the row outside the partition even when a foreign key exists.
+          if (table.where && !db.prepare(`SELECT 1 FROM ${table.name} WHERE (${where(table)}) AND ${table.keys.map(key => `${key}=?`).join(' AND ')}`).get(projectId, ...table.keys.map(key => row[key]!)))
+            throw replicaError('replica_identity_scope_mismatch');
         }
       }
     },
@@ -149,6 +152,7 @@ export function receiveProjectReplicaRows(value: unknown, definition: ProjectRep
       for (const column of Object.keys(row)) if (!portableCell(row[column])) throw replicaError('replica_value_invalid');
       // Declared or not, a row that names a project names this one: another project's row is never kept, not even as an extra.
       if ((table.columns.includes('project_id') || Object.hasOwn(split.rest, 'project_id')) && (Object.hasOwn(row, 'project_id') ? row.project_id : split.rest.project_id) !== projectId) throw replicaError('replica_scope_mismatch');
+      if (table.projectColumn && table.columns.includes(table.projectColumn) && row[table.projectColumn] !== projectId) throw replicaError('replica_scope_mismatch');
       for (const column of table.columns.filter(c => c.endsWith('_json'))) if (Object.hasOwn(row, column) && row[column] !== null) {
         if (typeof row[column] !== 'string') throw replicaError('replica_json_invalid');
         JSON.parse(row[column] as string);

@@ -1,3 +1,4 @@
+import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { earlierRunsInput, feedPageSchema, feedPageInput, routePage, stagePageFields, type FeedPageRequest } from "./page-input.js";
 import { cursorSchema } from "./pagination.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -52,7 +53,7 @@ const snapshotSchema = { type: "object", properties: { sources: rows(["source_id
 const connectionsSchema = { type: "object", properties: {
   github: { type: "object", properties: { bound: { type: "boolean" } }, required: ["bound"] },
   gmail: { type: "object", properties: { bound: { type: "boolean" } }, required: ["bound"] },
-  others: { type: "array", maxItems: 64, items: { type: "object", properties: { service_id: { type: "string" }, title: { type: "string" }, bound: { type: "boolean" } }, required: ["service_id", "title", "bound"] } } },
+  others: { type: "array", items: { type: "object", properties: { plugin_id: { type: "string" }, label_ref: OWNED_TEXT_REF_SCHEMA, service_id: { type: "string" }, integration_id: { type: "string" }, bound: { type: "boolean" } }, required: ["plugin_id", "label_ref", "service_id", "integration_id"] } } },
   required: ["github", "gmail"] };
 
 const linkedContext = define<{ goal_id: string; item_id?: string }, { source_context: string } | null>("feed.goals.context", "读取 Goal 关联材料",
@@ -85,7 +86,7 @@ export const feedQueryActions = {
     { ...empty, properties: { item_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["item_id"] },
     { type: "object", properties: { item }, required: ["item"] }),
   connections: define<Record<string, never>, ConnectorAuthStatus>("feed.connections.status", "Feed 连接状态",
-    "读取本机是否已连上 GitHub、Gmail 账号，不包含令牌", empty,
+    "列出目录中的账号来源，以及本插件可见的连接状态", empty,
     connectionsSchema),
 } as const;
 

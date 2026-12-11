@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -37,7 +38,7 @@ test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its
     },
   } });
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
-  const project = await home.createProject("Home scene authority", ["feed", "inbox"]);
+  const project = await home.createProject("Home scene authority", ["feed", "inbox"].map(builtinPluginUuid));
   const entry = await home.host.withProject(project.reference, runtime => {
     const feed = createLocalFeedApplication(runtime.store.db);
     const source = createLocalFeedSourceService(runtime.store.db, project.project_id).register({ kind: "research_library", repository: "example/research", research_source: "effect-authority" }).source;

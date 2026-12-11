@@ -53,8 +53,6 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
   const failure = (key: string) => [(`coding.failure.${key}`), (`coding.failure.${key}.hint`)] as const;
   // 兜底（决定 90）：运行时的失败原因只有文字时，按它自己的错误码归类；结果只决定给哪条说明，不做别的决定。
   const FAILURES: Array<[RegExp, string, string]> = ([
-    // The Host refused before sending (a Character disabled, a grant withdrawn): nothing reached the model.
-    [/EFFECT_NOT_AUTHORIZED/, "not-authorized"],
     // The model went silent or the connection dropped mid-answer: not a settings problem, and what was done is kept.
     [/MODEL_NETWORK_FAILED.*(timeout|went quiet)/i, "quiet"],
     [/MODEL_NETWORK_FAILED.*(terminated|reset|hang up)/i, "dropped"],

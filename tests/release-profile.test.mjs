@@ -64,8 +64,8 @@ test("V2-03: source and installed Work use distinct loopback clients and validat
   }
   const devConfig = join(directory, "config", "dev.properties");
   const dev = await readFile(devConfig, "utf8");
-  await writeFile(devConfig, dev.replace(/^syncOrigin=.*$/mu, "syncOrigin=http://127.0.0.1:8788"));
-  assert.equal(select("dev").syncOrigin, "http://127.0.0.1:8788");
+  await writeFile(devConfig, dev.replace(/^syncOrigin=.*$/mu, "syncOrigin=http://127.0.0.1:45321"));
+  assert.equal(select("dev").syncOrigin, "http://127.0.0.1:45321");
 });
 
 test("26-9 C-1: report identifies the unfilled production fields and a mismatched carrier", () => {

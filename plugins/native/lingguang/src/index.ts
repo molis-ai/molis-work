@@ -15,5 +15,3 @@ export type { LingguangConversationState } from "./store.js";
 
 export { createLingguangPlugin } from "./plugin.js";
 export { type LingguangStores } from "./store.js";
-
-export { syncBindings as createLingguangSyncBindings } from "./sync-binding.js";

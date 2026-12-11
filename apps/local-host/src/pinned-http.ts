@@ -2,7 +2,7 @@ import { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { materialSourceErrors } from "./material-source-errors.js";
+import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 
 /** Select on the site's name before replacing it with the vetted IP. Both names can be exempted by NO_PROXY. */
 function systemProxy(url: URL, address: string): string | undefined {

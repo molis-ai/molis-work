@@ -108,7 +108,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     if (closed()) throw new ActionError("actions.plugin_unavailable", "插件数据库已关闭");
     authorize("storage:private"); authorize(permission);
   };
-  const permitWrite = () => { permit(declaration.write_permission); assertPluginActionCurrent(instance); };
+  const permitWrite = (privateStorage = true) => { permit(declaration.write_permission); assertPluginActionCurrent(instance, privateStorage && connections.projectId ? "private-storage" : undefined); };
   const permitRead = () => { permit(declaration.read_permission); assertPluginReadCurrent(instance); };
   // A transaction reads its uncommitted rows on the writer. SQLite, not the leading keyword, rejects CTE writes.
   const readOnly = <T>(db: Connection, read: () => T): T => {
@@ -151,12 +151,12 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "本人决定需要项目库事务");
     const decisionControl = decision && projectReviewCommitControl(instance);
     let active = true;
-    const check = () => {
+    const check = (privateStorage = true) => {
       if (!active) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
       // SQLite rolls the whole transaction back by itself on some errors (SQLITE_FULL, IOERR, NOMEM); a statement after that would
       // land in autocommit, half of the plugin's write.
       if (!connections.inTransaction()) throw new ActionError("actions.forbidden", "事务已被数据库回滚，不能继续访问");
-      permitWrite();
+      permitWrite(privateStorage);
     };
     // A transaction that touched no row is no change to tell the pages about (Schedule reconciles every few seconds).
     let wrote = false;
@@ -164,7 +164,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     let binding: ReturnType<typeof bindPluginTransaction> | undefined;
     return runLibraryTransaction({ exec: sql => writer.exec(sql), inTransaction: () => connections.inTransaction() }, hooks => {
       const handle: PluginDatabaseTransaction = Object.freeze({ ...reads(writer, check),
-        ...(journal ? { journal: journal.writer(check) } : {}),
+        ...(journal ? { journal: journal.writer(() => check(false)) } : {}),
         get decision() { check(); return record === undefined ? undefined : structuredClone(record); },
         run(sql: string, parameters: readonly PluginSqlValue[] = []) {
           check();

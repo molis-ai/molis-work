@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -410,7 +411,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     const targets = await home.web.post<{ targets: Array<{ station: string; title: string }> }>(receive + "/targets", {});
     const station = targets.targets.find(target => target.title === "Card collection");
     assert.ok(station);
-    await addProjectPlugin(home.web, project.project_id, "feed");
+    await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("feed"));
     const feedItem = await home.host.withProject(project.reference, ({ store }: { store: LocalProjectDatabase }) => {
       const source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "Notebook" }).source;
       return createLocalFeedApplication(store.db).ingestItem({ source, externalId: "notebook-delivery", title: sendTitle,

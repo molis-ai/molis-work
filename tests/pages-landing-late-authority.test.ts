@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -66,7 +67,7 @@ for (const withdrawn of ["revoked", "cancelled", null] as const) test(withdrawn 
     },
   } });
   t.signal.addEventListener("abort", () => release.resolve(), { once: true });
-  const project = await home.createProject("Late Pages landing", [PAGES_PROJECT_PLUGIN_ID]);
+  const project = await home.createProject("Late Pages landing", [builtinPluginUuid(PAGES_PROJECT_PLUGIN_ID)]);
   const owner: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PAGES_ACTION_PERMISSIONS };
   const pages = bindActionClient(home.host.actionClient(project.reference), () => owner);
   const { document } = await pages.invoke(pagesActions.create, { title: "Notes", body: { type: "doc", content: [paragraph("Hello world")] } });

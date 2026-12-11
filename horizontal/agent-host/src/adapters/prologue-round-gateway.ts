@@ -70,7 +70,7 @@ export function roundGateway(
   } } : input.action_gateway;
   const pinnedRevisions = none ? undefined : pinnedMaterialRevisions(input.text_materials);
   const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool);
-  const extensionContext = { runtime, state, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
+  const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
   const hasExtensionTools = !none && gatewayTools === undefined && extensions.some(extension => extension.contributesTools(extensionContext));
   const actionTools = none ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
     : prologueActionTools(input.actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),

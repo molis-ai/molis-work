@@ -2,7 +2,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type {
   ChoiceCriterion,
   JudgmentRuleRecord,
-  JudgmentRulePrimitive,
+  JudgmentRuleDefinition,
   NoulCriteria,
   TypeSafeEvaluateResult,
   TypeSafeProvider,
@@ -40,7 +40,7 @@ export function createTypeSafeProvider(execute: TypeSafeExecution): TypeSafeProv
 
 export function readAnswer(
   body: unknown,
-  record: { primitive: JudgmentRulePrimitive; function_key: string; criteria: JudgmentRuleRecord["criteria"] },
+  record: JudgmentRuleDefinition & { function_key: string },
 ): TypeSafeEvaluateResult {
   const payload = isRecord(body) ? body : {};
   const answers = isRecord(payload.answers) ? payload.answers[record.function_key] : undefined;
@@ -68,15 +68,12 @@ export function readAnswer(
     if (typeof answer.score !== "number" || !Number.isFinite(answer.score)) {
       throw functionsErrors.provider_failed("TypeSafe 没有返回评分");
     }
-    const levels = Array.isArray(record.criteria) && record.criteria.every((item) => typeof item === "string")
-      ? record.criteria as readonly string[]
-      : [];
     return {
       primitive: "score",
       choice: null,
       noul: null,
       score: answer.score,
-      legend: levels,
+      legend: record.criteria,
       probabilities,
       confidence: typeof answer.confidence === "number" ? answer.confidence : null,
       model,
@@ -114,7 +111,7 @@ function questionBody(record: JudgmentRuleRecord): Record<string, unknown> {
     return {
       type: "score",
       instructions: record.instructions,
-      criteria: [...record.criteria],
+      criteria: record.criteria.map(level => typeof level === "string" ? level : level.endpoint),
     };
   }
   return {

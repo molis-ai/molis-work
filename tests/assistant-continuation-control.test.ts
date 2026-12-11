@@ -1,4 +1,5 @@
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -332,7 +333,7 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
 
 // SLIM-12: Personal Space cross-space switch & revocation (D-13 / AST-29) persists via UnifiedPermissionService without wiping session history.
 test("D-13 / AST-29: revoking a space from Personal Space cross-space switch governs subsequent reads (C-09) without wiping session history", { timeout: 65_000 }, async t => {
-  const home = await openTestHome(t), a = await home.createProject("A", ["todo"]), b = await home.createProject("B", ["todo"]);
+  const home = await openTestHome(t), a = await home.createProject("A", [builtinPluginUuid("todo")]), b = await home.createProject("B", [builtinPluginUuid("todo")]);
   const self = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null, permissions: [] };
   const aTitle = "orchid-19273", bTitle = "plum-62011", firstUserMarker = "keep-prior-conversation-history-9941";
   for (const [project, title] of [[a, aTitle], [b, bTitle]] as const) {

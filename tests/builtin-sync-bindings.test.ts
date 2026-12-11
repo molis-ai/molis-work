@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Script } from 'node:vm';
-import {captureHostLog, type HostLogEntry, existingPartitionPluginHost, MolisWorkLocalHost, builtinSyncBindings, discoverRuntimeSyncCollections, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions} from '@molis-ai/molis-work-app-local-host';
+import {captureHostLog, type HostLogEntry, existingPartitionPluginHost, MolisWorkLocalHost, HOST_SURFACE_REGISTRATIONS, personalRuntimeSyncAuthority, personalDocumentRegistrations, discoverRuntimeSyncCollections, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions} from '@molis-ai/molis-work-app-local-host';
 import {BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES} from '@molis-ai/molis-work-app-workbench';
 import {ActionError, LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {type PluginDefinition, PLUGIN_PACKAGE_FILES} from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { HostSurfaceRegistration } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import {codeBundle, packageAuthor, packageManifest} from './fixtures/code-package.js';
+import {openPartitionLibraryDatabase} from './fixtures/plugin-home-stores.js';
 import {ref as actionRef} from './fixtures/home-sandbox.js';
 import {PersonalSync} from '@molis-ai/molis-work-module-sync-replication';
 import {openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
@@ -20,50 +21,38 @@ test('every registered browser factory parses after composing its shared helpers
  }
 });
 
-test('BLIND-11 a cascade written into a plugin manifest has no effect: selections carry only the plugin UUID and collection id',()=>{
- const entry=BUILTIN_PLUGIN_CATALOG.find(row=>row.project_plugin_id==='pages')!;
- const factory = builtinSyncBindings()[0]!.binding;
- // Only the Host's project-catalog selection declares cascade_children; a manifest field is never copied into a selection.
- const projects={id:'projects',title:'Projects',schema_version:1,requires:[],cascade_children:true};
- const items={id:'items',title:'Items',schema_version:1,requires:['projects'],cascade_children:true};
- const custom:HostSurfaceRegistration={...entry,manifest:{...entry.manifest,sync:{protocol_version:1,collections:[projects,items]}},sync:{projects:factory,items:factory}};
- const bindings=builtinSyncBindings([custom]);
- assert.deepEqual(bindings.map(row=>row.selection),[{plugin_uuid:custom.manifest.plugin_uuid,collection_id:'projects'},{plugin_uuid:custom.manifest.plugin_uuid,collection_id:'items'}]);
- assert.deepEqual(bindings[1]!.dependencies,[{plugin_uuid:custom.manifest.plugin_uuid,collection_id:'projects'}]);
-});
-
-test('PCSYNC-03/25 each declared collection resolves its own explicit factory, independent of order',()=>{
- const entry=BUILTIN_PLUGIN_CATALOG.find(row=>row.project_plugin_id==='pages')!;
+test('Home documents bind only declared own factories, by ID, without inheriting cascade authority', t => {
+ const {homes,space}=personalSyncFixture(t), home=homes[0]!;
+ const shelf=HOST_SURFACE_REGISTRATIONS.find(row=>row.manifest.plugin_uuid==='system.shelf')!;
+ const original={manifest:shelf.manifest,syncDocuments:shelf.syncDocuments};
+ t.after(()=>{Object.assign(shelf,original);});
+ const real=personalDocumentRegistrations(home,space.spaceId,space.ownerUserId!,()=>{});
+ assert.deepEqual(real.map(row=>row.selection),[{plugin_uuid:'system.shelf',collection_id:'copies'}]);
  const calls:string[]=[];
- const factory=(id:string)=>({scope:'home-document' as const,path:id,open():never{calls.push(id);throw new Error('fixture document opened');}});
- const documents=factory('documents'),attachments=factory('attachments');
- const custom:HostSurfaceRegistration={...entry,manifest:{...entry.manifest,sync:{protocol_version:1,collections:[
-  {id:'attachments',title:'Saved attachments',schema_version:1,requires:['documents']},
-  {id:'documents',title:'Documents',schema_version:1,requires:[]},
-  {id:'future',title:'Not connected',schema_version:1,requires:[]},
-  {id:'constructor',title:'Not an own binding',schema_version:1,requires:[]},
- ]}},sync:{documents,attachments,undeclared:factory('must not advertise')}};
- const bindings=builtinSyncBindings([custom]);assert.deepEqual(calls,[],'discovery does not read, upload or grant consent');
- assert.deepEqual(bindings.map(row=>row.collection.id),['attachments','documents']);assert.equal(bindings[0]!.binding,attachments);assert.equal(bindings[1]!.binding,documents);
- assert.deepEqual(bindings[0]!.dependencies.map(s=>s.collection_id),['documents']);assert.equal(bindings[0]!.dependencies[0]!.plugin_uuid,custom.manifest.plugin_uuid);assert.deepEqual(bindings[1]!.dependencies,[]);
- for(const {binding} of bindings){
-  assert.equal(binding.scope,'home-document');
-  assert.throws(()=>binding.open('unused',{spaceId:'test',authorize(){},storage:{read:()=>null,compareAndSet:()=>false}}),/fixture document opened/);
- }
+ const file=shelf.manifest.sync!.collections[0]!.owner_document!;
+ assert.ok(shelf.manifest.owner_files?.entries.some(entry=>entry.kind==='file' && entry.name===file));
+ const factory=(id:string)=>({open():never{calls.push(id);throw new Error('fixture document opened');}});
+ const syncDocuments:HostSurfaceRegistration['syncDocuments']={documents:factory('documents'),attachments:factory('attachments'),undeclared:factory('undeclared')};
+ const collections=['attachments','documents','future','constructor'].map(id=>({id,title:id,owner_document:file,schema_version:1,
+   requires:id==='attachments'?['documents']:[],cascade_children:true}));
+ const read=()=>personalDocumentRegistrations(home,space.spaceId,space.ownerUserId!,()=>{});
+ const configure=(rows:typeof collections)=>Object.assign(shelf,{syncDocuments,manifest:{...original.manifest,sync:{protocol_version:1,collections:rows}}});
+ configure(collections);
+ const rows=read(), identity=(id:string)=>({plugin_uuid:'system.shelf',collection_id:id});
+ assert.deepEqual(rows.map(row=>row.selection),[identity('attachments'),identity('documents')]);
+ assert.deepEqual(rows.map(row=>row.dependencies),[[identity('documents')],[]]);
+ assert.deepEqual(calls,[]);
+ for(const row of rows) assert.throws(()=>row.withReplica(()=>{}),/fixture document opened/);
  assert.deepEqual(calls,['attachments','documents']);
- const reordered={...custom,manifest:{...custom.manifest,sync:{...custom.manifest.sync!,collections:[...custom.manifest.sync!.collections].reverse()}}};
- assert.deepEqual(builtinSyncBindings([reordered]).map(row=>[row.collection.id,row.binding]),[['documents',documents],['attachments',attachments]]);
+ configure([...collections].reverse());
+ assert.deepEqual(read().map(row=>row.selection),[identity('documents'),identity('attachments')]);
+ for(const entry of BUILTIN_PLUGIN_CATALOG) {
+   assert.equal('syncDocuments' in entry,false);
+   for(const collection of entry.manifest.sync?.collections??[])assert.ok(collection.adapter);
+ }
 });
 
-test('PCSYNC-22 current built-in bindings all name a declared collection exactly once',()=>{
- const bindings=builtinSyncBindings();assert.deepEqual(bindings.map(({entry,collection})=>[entry.manifest.plugin_uuid,collection.id]).sort(),[['system.shelf','copies']]);
- for(const {entry,binding} of bindings){assert.equal(binding.scope,'home-document');assert.ok(entry.manifest.owner_files?.entries.some(file=>file.kind==='file'&&file.name===binding.path));}
- const identities=bindings.map(({entry,collection})=>JSON.stringify([entry.manifest.plugin_uuid,collection.id]));assert.equal(new Set(identities).size,identities.length);
- // A plugin's collections are its running instance's to serve: its catalog entry carries no owner binding (host-08 / 2c-5).
- for(const entry of BUILTIN_PLUGIN_CATALOG){assert.equal('sync' in entry,false,`${entry.project_plugin_id} binds no collection in its catalog entry`);for(const collection of entry.manifest.sync?.collections??[])assert.ok(collection.sections||collection.tracking||collection.aggregates,`${entry.manifest.plugin_uuid}.${collection.id} declares a Runtime binding`);}
-});
-
-test('AC-M1-03 all 18 persistent built-ins resolve through static bindings or an active Runtime owner', {timeout: 120_000}, async t => {
+test('AC-M1-03 persistent built-ins expose their declared collections through the real coordinator', {timeout: 120_000}, async t => {
  // Inbox keeps nothing to sync since 44B PR3: its attention items are the platform's (system.attention, project library 2→3).
  const excluded = new Set(['diff', 'git', 'inbox']);
  const expected = ['coding', 'cognia', 'dataset', 'feed', 'form', 'goals', 'images', 'issues', 'jelly',
@@ -72,11 +61,11 @@ test('AC-M1-03 all 18 persistent built-ins resolve through static bindings or an
  const catalog = [...BUILTIN_PLUGIN_CATALOG.filter(entry => !excluded.has(entry.project_plugin_id)), ...HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync !== undefined)];
  assert.deepEqual(HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync === undefined).map(entry => entry.project_plugin_id), ['plugin-builder']);
  assert.deepEqual(catalog.map(entry => entry.project_plugin_id).sort(), expected);
- const {source} = await syncOwnerPair(t, catalog.filter(entry => 'create' in entry).map(entry => entry.project_plugin_id));
+ const {source, owner} = await syncOwnerPair(t, catalog.filter(entry => 'create' in entry).map(entry => entry.manifest.plugin_uuid));
  const {spaceId} = source.sync.policy();
  const runtime = await discoverRuntimeSyncCollections(source.home, spaceId, source.host, source.withCatalog, () => {});
  const key = (plugin: string, collection: string) => JSON.stringify([plugin, collection]);
- const registered = new Set(builtinSyncBindings().map(({selection}) => key(selection.plugin_uuid, selection.collection_id)));
+ const registered = new Set(personalDocumentRegistrations(source.home, spaceId, owner, () => {}).map(({selection}) => key(selection.plugin_uuid, selection.collection_id)));
  for (const row of runtime) {
   assert.equal(row.available?.(), true, `running owner for ${row.selection.plugin_uuid}.${row.selection.collection_id}`);
   registered.add(key(row.selection.plugin_uuid, row.selection.collection_id));
@@ -113,22 +102,12 @@ test('P0-1 host-01: installed external package declaring sync.collections is dis
   };
   manifest.sync = {
    protocol_version: 1,
-   collections: [{id: 'ext_items', title: 'External items', schema_version: 1, requires: []}],
+   collections: [{id: 'ext_items', title: 'External items', schema_version: 1, requires: [],
+    adapter: {projection: 'declared', conflict: 'keep-both'},
+    aggregates: [{kind: 'item', table: 'ext_items', columns: ['id', 'body'], children: []}]}],
   };
-  files[PLUGIN_PACKAGE_FILES.entry] = `let pending = true;
-  export default {
+  files[PLUGIN_PACKAGE_FILES.entry] = `export default {
    start() { return { kind: 'app', views: [], actions: [] }; },
-   partitionSync() {
-    return [{
-     collection_id: 'ext_items',
-     replica: {
-      next: () => pending ? {key:'note', operationId:'ext-note', base:0, value:'from the closed partition'} : null,
-      acknowledge(key, operationId) { if (key === 'note' && operationId === 'ext-note') pending = false; },
-      authorizeKey() {}, cursor: () => 0, counts: () => ({pending: Number(pending), conflicts: 0}),
-      receive() {}, conflicts: () => [], resolve() {},
-     },
-    }];
-   },
   };\n`;
  }, {pluginId, name: 'External sync package'});
 
@@ -157,14 +136,22 @@ test('P0-1 host-01: installed external package declaring sync.collections is dis
  assert.ok(found, 'external package sync collection is discovered while its partition is closed');
  assert.equal(found.available?.(), true, 'closed-partition external sync collection is available');
 
- const mutation = found.withReplica(replica => replica.next());
- assert.deepEqual(mutation, {key:JSON.stringify([project.project_id,'note']),operationId:'ext-note',base:0,
-   value:{sync_runtime:1,spaceId,projectId:project.project_id,value:'from the closed partition'}});
+ const bound = await source.bind(pluginId, 'ext_items');
+ bound.withReplica(replica => replica.counts());
+ const db = openPartitionLibraryDatabase(source.home, project.project_id, pluginId);
+ try { db.prepare('INSERT INTO ext_items(id,body) VALUES (?,?)').run('note','from the closed partition'); }
+ finally { db.close(); }
+ const mutation = bound.withReplica(replica => replica.next());
+ assert.ok(mutation?.operationId);
+ assert.equal(mutation.base, 0);
+ assert.equal(mutation.key, JSON.stringify([project.project_id, JSON.stringify([project.project_id,'item','note'])]));
+ assert.deepEqual(mutation.value, {sync_runtime:1,spaceId,projectId:project.project_id,value:{
+   format:1,spaceId,project:{id:project.project_id,title:project.display_name},record:{id:'note',body:'from the closed partition'},children:{}}});
  await source.sync.refreshCatalog();
  await source.sync.save({...source.sync.policy(),selections:[found.selection]});
  await source.sync.run();
  assert.equal(source.sync.status().error,null);
- assert.equal(found.withReplica(replica=>replica.next()),null,'the passive worker received the upload receipt');
+ assert.equal(bound.withReplica(replica=>replica.next()),null,'the passive worker received the upload receipt');
  assert.equal(source.host.projects().some(row=>row.project_id===project.project_id),false);
 
  // Disabling the external package in this partition removes it from passive sync discovery.
@@ -180,14 +167,11 @@ test('closed partition discovery isolates a preparation failure, continues with 
  const ids=['0ebc260a-6a54-4f0d-a7a0-16333b081210','4eb36f71-5eac-443d-a118-cf50b42fbbda'];
  const definitions=ids.map((pluginId):PluginDefinition=>{
    const manifest=packageManifest('fixture',{pluginId});
-   let pending=true;
-   return {manifest:{...manifest,actions:[],databases:{partition:{version:1,schema:'CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY);',
-     read_permission:'storage:private',write_permission:'storage:private'}},sync:{protocol_version:1,collections:[{id:'notes',title:'Notes',schema_version:1,requires:[]}]}},
-     start:async()=>({kind:'app'}),partitionSync:()=>[{collection_id:'notes',replica:{
-       next:()=>pending?{key:'note',operationId:'healthy',base:0,value:'available'}:null,
-       acknowledge(key,id){if(key==='note'&&id==='healthy')pending=false;},authorizeKey(){},receive(){},resolve(){},
-       counts:()=>({pending:Number(pending),conflicts:0}),cursor:()=>0,conflicts:()=>[],
-     }}]};
+   const aggregate={kind:'note',table:'notes',columns:['id','body'],children:[]};
+   return {manifest:{...manifest,actions:[],databases:{partition:{version:1,schema:'CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, body TEXT);',
+     read_permission:'storage:private',write_permission:'storage:private'}},sync:{protocol_version:1,collections:[{id:'notes',title:'Notes',schema_version:1,requires:[],
+       aggregates:[aggregate],adapter:{projection:'owner',conflict:'keep-both'}}]}},
+     start:async()=>({kind:'app'}),syncProjection:()=>({aggregates:[{...aggregate,validate(){}}]})};
  });
  const host=new MolisWorkLocalHost({homeDirectory:home,completeText:null,pluginFixtures:{project:definitions}});closeWith(()=>host.close());
  const access=host.ensureWebCatalog(home,openMolisWorkProjectCatalog), withCatalog=host.configurePersonalPlanning(home,access.withCatalog);
@@ -213,15 +197,22 @@ test('closed partition discovery isolates a preparation failure, continues with 
  assert.equal(rows.some(row=>row.selection.plugin_uuid===ids[0]),false);
  const healthy=rows.find(row=>row.selection.plugin_uuid===ids[1]);
  assert.ok(healthy);
- const client = new PersonalSync({home,spaceId:space.spaceId,endpoint:'http://127.0.0.1:8788',registrations:[healthy],fetch:transport,
+ const registration=personalRuntimeSyncAuthority({home,spaceId:space.spaceId,withCatalog,readCatalog:access.read,
+   authorize(){assert.equal(revoked,false);},policy:()=>({revision:1,selections:[healthy.selection]}),
+   hasArtifact:()=>false,hasReference:()=>false}).bind(healthy);
+ const client = new PersonalSync({home,spaceId:space.spaceId,endpoint:'http://127.0.0.1:8788',registrations:[registration],fetch:transport,
    authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'test'}});
  t.after(()=>client.close());
  await client.save({...client.policy(),selections:[healthy.selection]});
+ registration.withReplica(r=>r.counts());
+ const db=openPartitionLibraryDatabase(home,project.project_id,second.manifest.plugin_uuid);
+ try { db.prepare('INSERT INTO notes(id,body) VALUES (?,?)').run('note','available'); } finally { db.close(); }
  await client.run();
  assert.equal(client.status().error,null);
- assert.deepEqual(events.map(({key,value})=>({key,value})),[{key:JSON.stringify([project.project_id,'note']),
-   value:{sync_runtime:1,spaceId:space.spaceId,projectId:project.project_id,value:'available'}}]);
- assert.equal(healthy.withReplica(replica=>replica.next()),null);
+ assert.deepEqual(events.map(({key,value})=>({key,value})),[{key:JSON.stringify([project.project_id, JSON.stringify([project.project_id,'note','note'])]),
+   value:{sync_runtime:1,spaceId:space.spaceId,projectId:project.project_id,value:{
+     format:1,spaceId:space.spaceId,project:{id:project.project_id,title:project.display_name},record:{id:'note',body:'available'},children:{}}}}]);
+ assert.equal(registration.withReplica(replica=>replica.next()),null);
  const failures=log.filter(line=>line.area==='sync'&&line.event==='discovery_failed'&&line.fields?.partition_id===project.project_id);
  assert.deepEqual(failures.map(line=>[line.fields?.plugin_id,line.fields?.error_code]),[[ids[0],'extension_host.plugin_stopped']]);
  assert.ok(!JSON.stringify(failures).includes('private worker diagnostic'));

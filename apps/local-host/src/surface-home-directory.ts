@@ -9,14 +9,15 @@ import { presentationOwnerHue } from "@molis-ai/molis-work-design-system";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { HOST_CODE_OWNERS } from "./host-code-owners.js";
+import { partitionReachesPlugin } from "./effective-plugin-manifests.js";
+import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { hasStoredPackage } from "./installed-release.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease } from "./installed-stage-identity.js";
+import { runningInstallationMatches, installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease } from "./installed-stage-identity.js";
 import { installedStageSurface } from "./installed-stage-section.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions } from "./plugin-install-actions.js";
-import { availableProjectPluginIds, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { currentProjectPluginState, projectPluginPlatform } from "./project-plugins.js";
@@ -41,13 +42,10 @@ export interface HomeDirectoryEntry {
   readonly display: PresentationFormValues["ownerDisplay"];
 }
 
-/** Locate the reader's own stage, or the actual stage of its registered dual native owner. */
-export function objectStageLocation(entries: readonly HomeDirectoryEntry[], entry: HomeDirectoryEntry, open: ActionSubjectContext["open"]) {
-  if (!open) return undefined;
-  const stage = entry.route ? entry : entries.find(item => item.route?.kind === "native" && !hasStoredPackage(entry.record)
-    && item.plugin.plugin_id === entry.plugin.plugin_id);
-  const route = stage?.route;
-  if (!stage || !route || stage.record.state !== "running") return undefined;
+/** C-10/C-11: an object is opened by the installation that proved it. */
+export function objectStageLocation(stage: HomeDirectoryEntry, open: ActionSubjectContext["open"]) {
+  const route = stage.route;
+  if (!open || !route || stage.record.state !== "running") return undefined;
   const main = open.surface === route.shell || open.surface === route.surface;
   if (!main && (route.kind !== "native" || !route.owner.view.descriptor.surfaces?.some(item =>
     item.surface_id === open.surface && item.target_slot_id === "workbench.main"))) return undefined;
@@ -66,10 +64,10 @@ function homeMembership(ports: DirectoryPorts) {
     if (resolve(catalog.getProject(project_id).database_path) !== storage_key || catalog.recycle.isRecycled(project_id))
       throw new ActionError("actions.scope_mismatch", "原项目已关闭或变化");
     const { plugins, revision } = catalog.projectPluginMembershipWithRevision(project_id);
-    const reach = availableProjectPluginIds(plugins);
-    const removed = new Set(PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => !reach.has(entry.project_plugin_id)
-      && catalog.wasProjectPluginRemoved(project_id, entry.project_plugin_id)).map(entry => entry.project_plugin_id));
-    return { shown: new Set(plugins), removed, revision };
+    const reach = new Set(plugins);
+    const removed = new Set(PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => !reach.has(entry.manifest.plugin_uuid)
+      && catalog.wasProjectPluginRemoved(project_id, entry.manifest.plugin_uuid)).map(entry => entry.manifest.plugin_uuid));
+    return { shown: reach, disabled: new Set(catalog.disabledPartitionPlugins(project_id)), removed, revision };
   });
   if (!membership) throw new ActionError("actions.unavailable", "项目目录尚未打开");
   return membership;
@@ -117,32 +115,32 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   const entries = [
     ...installedHere.map(item => ({ ...item, scope: "project" as const })),
     // Taken out before it ever ran here: no row to keep, so its card comes from the build's Manifest (the catalog read only when one was taken out).
-    ...(membership.removed.size ? PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => membership.removed.has(entry.project_plugin_id)
+    ...(membership.removed.size ? PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => membership.removed.has(entry.manifest.plugin_uuid)
       && !installedHere.some(item => item.record.plugin_id === entry.manifest.plugin_uuid)) : [])
       .map(entry => ({ record: unstartedBuiltinRecord(entry.manifest), manifest: entry.manifest, scope: "project" as const })),
   ];
   const rows = entries.flatMap(({ record, manifest, scope }) => {
     const id = record.plugin_id;
     const packaged = hasStoredPackage(record);
-    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id
-      && !packaged);
-    // A plugin outside the build's catalog that the partition's platform runs in its process is a Host's test fixture, enabled where it runs
-    // (`partitionPluginMembers`): its stage is the one its running Manifest declares.
-    const fixture = !builtin && !packaged && !HOST_CODE_OWNERS.ids.has(id) && project
-      ? projectPluginPlatform(project, id)?.supervisor.manifest(id) : undefined;
+    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id);
+    if (builtin && packaged) return [];
+    const fixture = !builtin && !packaged ? existingPartitionPluginHost(ports.homeDirectory)?.fixtureManifest(id) : undefined;
     const stage = builtin ?? (fixture ? { project_plugin_id: id, manifest: fixture } : undefined);
     const key = stage?.project_plugin_id ?? id;
     if (!stage && !packaged) return [];
-    const wanted = membership.shown.has(key);
+    const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
+    const wanted = partitionReachesPlugin(id, exact, membership.shown, membership.disabled, !!fixture);
     // Taking a plugin out of a partition is the partition's membership (`partition_plugins`); its Home installation stays as it was (batch 109-3,
     // WBR-23), so what is left of it here is that Home row while nothing of it runs in this partition, drawn as the card that adds it back.
-    const removed = !!builtin && !wanted && membership.removed.has(key) && record.state !== "running";
-    if (builtin && !wanted && !removed || !builtin && !fixture && !packaged) return [];
-    const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
+    const removed = !!builtin && !wanted && membership.removed.has(id) && record.state !== "running";
+    // SCS-11: a package switched off in this partition is still its member and can offer its exact installation for recovery.
+    const switchedOffHere = packaged && record.state === "disabled" && membership.disabled.has(id);
+    if (!wanted && !removed && !switchedOffHere) return [];
     if (exact && exact.kind !== "app" && exact.kind !== "native") return [];
     const platform = packaged ? installed?.platformFor(id) : project && projectPluginPlatform(project, id);
     const activation = platform?.supervisor.state(id);
-    const active = record.state === "running" && activation?.status === "running" && activation.install_id === record.install_id && !!exact;
+    const producer = platform?.supervisor.activeInstance(id)?.source?.();
+    const active = activation?.status === "running" && activation.install_id === record.install_id && !!producer && runningInstallationMatches(record, producer) && !!exact;
     const release = packaged ? installed?.releaseFor(id) : undefined;
     const readable = !packaged || (!installed?.recoveryErrors.has(id) && installedStageReleaseMatches(record, release, exact));
     const owner = active && exact && readable

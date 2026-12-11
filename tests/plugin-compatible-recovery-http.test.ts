@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -29,7 +30,7 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     assert.equal(created.status, 201);
     const projectId = (await created.json()).project.project_id;
     // Diff is enabled on its own: Coding no longer reaches it (S-72, C-10).
-    for (const plugin_id of ["coding", "diff"]) assert.equal((await request(`/api/settings/projects/${projectId}/plugins`, "POST", { plugin_id, expected_revision: await projectPluginRevisionAt(origin, projectId) })).status, 200);
+    for (const plugin_id of ["coding", "diff"].map(builtinPluginUuid)) assert.equal((await request(`/api/settings/projects/${projectId}/plugins`, "POST", { plugin_id, expected_revision: await projectPluginRevisionAt(origin, projectId) })).status, 200);
     // The Home's one install table (batch 109-3): the project's own library keeps no installation.
     db = openHomePluginStore(root).db;
     const repository = new SqlitePluginRuntimeRepository(db);

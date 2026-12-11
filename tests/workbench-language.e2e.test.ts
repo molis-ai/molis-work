@@ -1,7 +1,8 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
 import test, { type TestContext } from "node:test";
-import { hostTextProblems, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { hostTextProblems, pluginPagesFor, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProject, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { ISSUES_PAGE, personalIssues } from "./fixtures/issue-browser.js";
@@ -163,12 +164,15 @@ test("S-ui-text-page FSS-08 stopping the real plugin during the opening locale b
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + ISSUES_PAGE }, b.sessionId));
   await entered.promise;
   await child.waitFor("document.querySelector('meta[name=molis-work-frame-mount]') && typeof t === 'undefined'");
+  const opened = await b.evaluate<string>("document.querySelector('iframe[data-plugin-frame=issues]').parentElement.dataset.pluginPage");
+  assert.ok(opened);
   // The personal space's plugin supervisor withdraws the running instance (Issues is removed from the space) while the actual HTTP scope check
   // is waiting (batch 108: Issues is a partition plugin, no longer a Home one).
-  await b.web.delete(`/api/settings/projects/${PERSONAL_SPACE_PROJECT_ID}/plugins`, { plugin_id: "issues", expected_revision: await projectPluginRevision(b.web, PERSONAL_SPACE_PROJECT_ID) });
+  await b.web.delete(`/api/settings/projects/${PERSONAL_SPACE_PROJECT_ID}/plugins`, { plugin_id: builtinPluginUuid("issues"), expected_revision: await projectPluginRevision(b.web, PERSONAL_SPACE_PROJECT_ID) });
   finish.resolve();
   await b.waitFor("!document.querySelector('iframe[data-plugin-frame=issues]')", 15000);
-  assert.equal(await b.evaluate("document.querySelector('[data-work-surface=issues]').dataset.uiClientState"), "failed", "the frame is denied its config and says so");
+  const batch = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/ui/locales?locale=zh&page=${encodeURIComponent(opened)}`;
+  assert.equal(await b.evaluate(`molisWorkRequest(${JSON.stringify(batch)}, {control:true}).then(()=>200,error=>error.status)`), 403, "the withdrawn frame's original grant cannot read its config");
 });
 
 // C-10 frame isolation: Coding runs strictly in its own srcdoc frame without spliced Git HTML or Git's text pack.
@@ -341,6 +345,11 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
     const pending=await molisWorkRequest(${JSON.stringify(prefix + "/api/plugin-trust/install/preview")},{body:{bundle}});
     await molisWorkRequest(${JSON.stringify(prefix + "/api/plugin-trust/install/confirm")},{body:{preview_id:pending.preview_id,consent:true}});
   })()`);
+  // FSS-20 / A5: a listed package can lack a running page. The retained installation still owns its directory words.
+  const [beforeActivation] = runWithLocale("en", () => runningPluginDirectory({
+    enabledPluginIds: () => [plugin], state: () => ({ status: "installed" }), manifest: () => undefined,
+  }, b.homeDirectory));
+  assert.equal(beforeActivation?.name, "Reading notes");
   const noProof = await b.evaluate<number>(`fetch(${JSON.stringify(source)}, {headers:{accept:"application/json"}}).then(response=>response.status)`);
   assert.ok(noProof >= 400, "a credentialless projection cannot mint a page grant");
   await navigate(prefix + "/?openSurface=" + encodeURIComponent(surface));
@@ -361,7 +370,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   assert.equal(await child.evaluate("document.querySelector('[data-field=text]').value"), "");
   const tab = `.tab-item[data-tab-kind=plugin][data-plugin=${JSON.stringify(surface)}]`;
   await b.waitFor(`document.querySelector(${JSON.stringify(tab)})?.querySelector('.tab-item-name')?.textContent === '读书摘记'`);
-  assert.equal(await b.evaluate("document.querySelector('[data-market-plugin=todo] h2').textContent"), "待办");
+  assert.equal(await b.evaluate(`document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').textContent`), "待办");
   const address = await b.evaluate<string>("location.href");
   // The project home is composed when it is shown, so this window holds none of it; SCS-12 FSS-34 (surface-home-workbench) switches the shown home's owners' words.
   const selectLanguage = await chooseEnglishInSettings(t, b);
@@ -376,12 +385,12 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   await child.click("[data-record-id] [data-select]");
   await child.waitFor("document.querySelector('[data-detail-open] .detail-meta span')?.textContent === 'Visibility · Personal'");
   assert.equal(await child.evaluate("document.querySelector('[data-detail-open] h2').textContent"), "保存摘记");
-  assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin=todo] h2').textContent, document.querySelector('[data-market-plugin=todo] h2').nextElementSibling.textContent,
+  assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').textContent, document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').nextElementSibling.textContent,
     JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}]]`),
   ["Todo", "Write down what needs doing, what’s for today, and who you’re waiting on.", "Reading notes"]);
   // ja: this package declares only zh and en, so it uses its default (zh) while the shell is in ja.
   await selectLanguage("ja");
-  await b.waitFor("document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin=todo] h2')?.textContent === 'ToDo'", 25000);
+  await b.waitFor(`document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2')?.textContent === 'ToDo'`, 25000);
   await child.waitFor("document.querySelector('h1')?.textContent === '读书摘记' && !!document.querySelector('[data-record-id]')", 25000);
   assert.deepEqual(await child.evaluate("[document.querySelector('[type=submit]').textContent, document.querySelector('[data-record-id]').innerText.includes('保存摘记')]"), ["保存摘记", true]);
   await selectLanguage("en");
@@ -452,9 +461,11 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
   await go(`/projects/${b.projectId}/?settings=assistant`);
   // specs/screen-polish/p5-settings.md: the capabilities are one row; their list opens in place under it.
   const openCapabilities = async (word: string) => {
-    await b.waitFor("!!document.querySelector('[data-assistant-capabilities-fold] > summary')", 25000);
+    // A3 / Q3 fills in the installed actions asynchronously. Open the fold once its localized rows have arrived.
+    const rowsReady = `[...document.querySelectorAll('[data-assistant-capabilities] .assistant-capability-effect')].some(node => node.textContent === ${JSON.stringify(word)})`;
+    await b.waitFor(rowsReady, 25000);
     if (!await b.evaluate<boolean>("document.querySelector('[data-assistant-capabilities-fold]').open")) await b.click("[data-assistant-capabilities-fold] > summary");
-    await b.waitFor(`[...document.querySelectorAll('[data-assistant-capabilities] .assistant-capability-effect')].some(node => node.textContent === ${JSON.stringify(word)})`);
+    await b.waitFor("document.querySelector('[data-assistant-capabilities-fold]').open");
   };
   await openCapabilities("修改");
   const titles = await b.evaluate<string[]>(`['读取','修改'].map(word => [...document.querySelectorAll('[data-assistant-capabilities] .assistant-capability')]

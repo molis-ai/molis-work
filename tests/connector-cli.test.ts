@@ -285,8 +285,8 @@ test("RAC-2730 a service id that names a prototype member is not a configured CL
 // `cli` guide is shown as the guide says, not offered an in-app CLI sign-in whose availability check then throws.
 test("BL-983 a connection service named after a prototype member is offered no in-app CLI sign-in", () => {
   for (const service_id of ["constructor", "toString", "hasOwnProperty"]) {
-    const methods = connectorMethodsOf({ owner: "0420c694-8c8b-4234-8a69-735df17e0c58", word: () => "Use its CLI", guides: [{ kind: "cli", support: "external", note: "n", links: [] }],
-      declaration: { service_id, auth: { methods: [] } } } as never);
+    const methods = connectorMethodsOf({ owner: "0420c694-8c8b-4234-8a69-735df17e0c58", word: () => "Use its CLI",
+      declaration: { service_id, auth: { methods: [] }, guides: [{ kind: "cli", support: "external", note: "n", links: [] }] } } as never);
     assert.deepEqual(methods.map(method => [method.kind, method.support, Object.hasOwn(method, "cli")]), [["cli", "external", false]], service_id);
   }
 });

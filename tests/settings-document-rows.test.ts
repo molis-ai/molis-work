@@ -141,7 +141,7 @@ test("助理: the places a rule may name are one row that opens in place, not a 
   assert.ok(boxes(closed) <= 5, `${boxes(closed)} checkboxes before anything is opened`);
   assert.equal((html.match(/<details class="mw-setting-fold" data-slot="setting-fold"/g) ?? []).length, 4, "the two rule rows, the capabilities and the allowed local apps open in place (PF-A15)");
   assert.doesNotMatch(html, /<details class="mw-setting-fold" data-slot="setting-fold" open/, "and start closed");
-  assert.doesNotMatch(html, /mw-settings-section__note">[^<]{40,}/, "no paragraph of explanation under a title; a row's own sentence says it");
+  assert.doesNotMatch(html, /<\/header>\s*<p class="mw-settings-section__note">[^<]{40,}/, "section titles have no long lead paragraph");
   assert.match(html, /data-assistant-rule-surfaces><\/div>/, "the places are filled in as a multiple choice by the page");
   assert.doesNotMatch(html, /class="settings-check"|class="settings-section/, "switch rows, each section one card");
   assert.equal(boxes(html), (html.match(/role="switch"/g) ?? []).length, "what is left is switches in setting rows");

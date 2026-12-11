@@ -1,6 +1,8 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
-import { checkLocalStructure, collectRun, decodeJsonOutput, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
+import { collectRun, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
 import { roundTextReader } from "./prologue-text-reader.js";
+import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
@@ -18,7 +20,6 @@ interface InferenceWait { readonly signal: AbortSignal; readonly closeSignal: Ab
  * call then waits until it is cancelled, revoked or its runtime shuts down. A finite whole number, so it survives being written down
  * with a run where `Infinity` would not.
  */
-export const TIMER_MAX_MS = 2_147_483_647;
 // Allow long single-token vocabulary entries and fragmentary deltas. Lifecycle and usage events also occur for a one-token reply.
 const TEXT_UNITS_PER_TOKEN = 128;
 const RUN_CONTROL_EVENTS = 16;
@@ -37,10 +38,10 @@ export function createPrologueInference(runtime: Runtime,
     if (input.timeout_ms !== undefined && (!Number.isFinite(input.timeout_ms) || input.timeout_ms <= 0)) {
       return Promise.reject(new PrologueInferenceError("agent.inference.invalid_timeout", "推理时限无效"));
     }
-    const timeoutMs = input.timeout_ms === undefined || input.timeout_ms >= TIMER_MAX_MS ? TIMER_MAX_MS : input.timeout_ms;
+    const timeoutMs = input.timeout_ms === undefined || input.timeout_ms >= MAX_TIMER_MS ? MAX_TIMER_MS : input.timeout_ms;
     const controller = new AbortController();
     const cancel = AbortSignal.any([controller.signal, ...(input.signal ? [input.signal] : [])]);
-    const deadline = timeoutMs < TIMER_MAX_MS ? AbortSignal.timeout(timeoutMs) : undefined;
+    const deadline = timeoutMs < MAX_TIMER_MS ? AbortSignal.timeout(timeoutMs) : undefined;
     const signal = deadline ? AbortSignal.any([cancel, deadline]) : cancel;
     let received = false;
     const wait: InferenceWait = { signal, closeSignal: controller.signal, timeoutMs, answered: () => { received = true; }, current: () => received ? cancel : signal };
@@ -111,9 +112,14 @@ export function createPrologueInference(runtime: Runtime,
         }
         if (input.text_materials?.length) readers.push(inferenceMaterialReader(input.text_materials, check, wait.timeoutMs));
         const toolNames = readers.map(tool => tool.registration.name);
+        // A run that reads materials already gives the model its reader tools, so its answer is asked for natively or checked locally (Q7).
+        const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !readers.length });
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
-          params: { maxOutputTokens: input.max_output_tokens, ...(input.structured && !(readers.length && input.structured.mode === "local") ? { structured: input.structured } : {}) },
+          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []),
+            // The local check carries no schema on the wire: the model is told it beside the owner's instructions.
+            ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []), { role: "user" as const, text: input.prompt }], timeoutMs: wait.timeoutMs,
+          params: { maxOutputTokens: input.max_output_tokens, ...(route && !(readers.length && route.kind === "local") ? route.params : {}) },
+          ...(route?.kind === "tool" ? { tools: route.tools } : {}),
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) };
         const run = readers.length ? (await runtime.startAgentRun({
           session, start, tools: readers, grants: { toolNames, paths: [] },
@@ -156,7 +162,9 @@ export function createPrologueInference(runtime: Runtime,
         const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage };
         input.onReceipt?.(execution);
         const value = readers.length ? result.text.slice(textBeforeLastRead) : result.text;
-        const kept = (reason: NonNullable<PrologueTextResult["kept"]>): PrologueTextResult => ({ ...execution, state: "completed", value, kept: reason });
+        const kept = (reason: NonNullable<PrologueTextResult["kept"]>, answer = value): PrologueTextResult => ({ ...execution, state: "completed", value: answer, kept: reason });
+        // On the tool route the submitted arguments are the answer, kept as JSON text whether or not they fit (decision 70).
+        const call = route?.kind === "tool" ? submittedCall(result.toolCalls) : undefined;
         if (result.truncated) {
           if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
           return kept("truncated");
@@ -165,6 +173,10 @@ export function createPrologueInference(runtime: Runtime,
           const error = result.terminal.type === "failed" ? safeError(result.terminal.error) : undefined;
           // Prologue checked a requested structure after the model finished and found it wanting: the answer is still the model's.
           if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && value.trim()) return kept("structure_invalid");
+          // The model called the answer tool, or another name, with arguments that do not fit: those arguments are its answer.
+          if (error instanceof PrologueInferenceError && (error.code === "TOOL_ARGUMENTS_INVALID" || error.code === "TOOL_UNKNOWN") && result.toolCalls.length) {
+            return kept("structure_invalid", JSON.stringify((call ?? result.toolCalls[0]!).input));
+          }
           // A run stopped mid-stream after producing text keeps the paid partial output (Decision 88 / D8).
           if (result.state === "cancelled" && value.trim() && (!input.signal?.aborted || input.keep_partial_on_cancel) && !wait.closeSignal.aborted) {
             await checkAuthorityOnly();
@@ -174,15 +186,14 @@ export function createPrologueInference(runtime: Runtime,
             error instanceof PrologueInferenceError ? error.status : undefined, execution);
         }
         wait.current().throwIfAborted();
+        // Prologue checked the submitted arguments against the schema before completing the run.
+        if (call && route?.kind === "tool") return { ...execution, state: "completed", value: JSON.stringify(call.input), structured: route.answerOf(call) };
         if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
-        if (!input.structured || input.structured.mode === "none") return { ...execution, state: "completed", value };
-        if (readers.length && input.structured.schema) {
-          try { return { ...execution, state: "completed", value, structured: checkLocalStructure(value, input.structured.schema).value }; }
-          catch { return kept("structure_invalid"); }
-        }
-        // Decoded the way Prologue checked it (a code fence around the JSON is allowed).
-        const decoded = decodeJsonOutput(value, { allowCodeFence: true });
-        return decoded.ok ? { ...execution, state: "completed", value, structured: decoded.value } : kept("structure_invalid");
+        if (!route) return { ...execution, state: "completed", value };
+        // Native and local answers passed Prologue's check of the text; a provider that ignored the required tool answered in text, which
+        // gets the same local check and nothing more.
+        const checked = locallyChecked(value, route.schema);
+        return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
       } finally { await session.archive(); }
     });
   }));
@@ -190,7 +201,8 @@ export function createPrologueInference(runtime: Runtime,
     completeTextResult,
     async completeText(input) { return (await completeTextResult(input)).value; },
     generateImages: input => bounded(input, wait => execute(input, wait, async credentialRef => {
-      const receipt = await runtime.images.generate({ protocol: input.protocol, endpoint: input.endpoint, model: input.model,
+      // R8: Prologue names the Gemini image wire protocol "gemini". Only this SDK boundary uses its spelling.
+      const receipt = await runtime.images.generate({ protocol: input.protocol === "gemini-images" ? "gemini" : input.protocol, endpoint: input.endpoint, model: input.model,
         credentialRef, prompt: input.prompt,
         ...(input.size ? { size: input.size as `${number}x${number}` } : {}),
         ...(input.aspect_ratio ? { aspectRatio: input.aspect_ratio as `${number}:${number}` } : {}), timeoutMs: wait.timeoutMs, signal: wait.signal });

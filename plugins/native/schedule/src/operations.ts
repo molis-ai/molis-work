@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { type ScheduleJobRecord, type ScheduleRegisterInput, type ScheduleWakeupControl, type ScheduleWakeupInput, type ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { ScheduleTaskDatabase } from "./tasks.js";
-import { isScheduleJobNotFound, scheduleErrors } from "./error.js";
+import { missingTimeZone, isScheduleJobNotFound, scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduledOperationNote } from "./operation-notes.js";
@@ -116,7 +116,7 @@ export function createScheduledOperations(options: {
   return {
     add(identity: ScheduledOperationIdentity, input: ScheduledOperationInput): { scheduleId: string } {
       const now = options.now?.() ?? Date.now(), at = Date.parse(input.at), repeat = input.repeat ?? "none";
-      if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(input.at.trim())) throw scheduleErrors.job_invalid("时间要写成带时区的时间", undefined, { key: "schedule.error.time-zone" });
+      if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(input.at.trim())) throw missingTimeZone("job_invalid");
       if (at < now - 60_000) throw scheduleErrors.job_invalid("时间已经过去了", undefined, { key: "schedule.error.reschedule-past" });
       if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("时间最多设在一年以内", undefined, { key: "schedule.error.reschedule-far" });
       if (!["none", "daily", "weekly"].includes(repeat)) throw scheduleErrors.job_invalid("未知的定时重复方式", undefined, { key: "schedule.error.repeat-unknown" });

@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { backgroundPlugin } from "./fixtures/home-background-plugin.js";
+import { molisWorkHostProjectReference, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codeBundle } from "./fixtures/code-package.js";
+import { person, ref } from "./fixtures/home-sandbox.js";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { CODING_BOX, CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
@@ -26,13 +28,8 @@ const NEW = "新工作";
 
 test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records both answers in its original queue", { timeout: 120_000 }, async t => {
   const ids = ["file-to-approve", "file-to-reject"], agentSession = "quote-agent-session";
-  let eventId = "", waiting = false;
-  const plugin = backgroundPlugin(() => ({ source: { surface: "example", title: "示例", icon: "list" }, tasks: waiting ? [{
-    subject: { kind: "homebg_task", id: "quote" }, title: "整理报价单", state: "approval", details: [], waiting: true,
-    updated_at: new Date().toISOString(), executor: { kind: "plugin", label: "示例" }, serves: [{ kind: "todo_item", id: eventId }],
-    scope: "project", commands: [], decisions: [], held_reviews: { session_id: agentSession, ids }, open: null,
-  }] : [] }));
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }, { project: [plugin.definition] });
+  let eventId: string;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { localHost, projectId, origin, homeDirectory, databasePath, command, sessionId, navigate, waitFor, evaluate, click, setViewport } = browser;
   assert.ok(localHost && projectId);
@@ -48,25 +45,42 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   await evaluate(press(event));
   await waitFor(`document.querySelector(${JSON.stringify(card)})?.getClientRects().length`, 15_000);
   const reference = molisWorkHostProjectReference({ projectId, databasePath });
-  const directory = await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: ["homebg:read"] }, reference);
-  const provider = directory.find(action => action.capability_id === "homebg.tasks")?.provider;
+  const tasks = defineBackgroundTasksAction("fixture.quotes", ["quote"], "Quotes", []);
+  const collection = { source: { surface: "quotes", title: "示例", icon: "list" }, tasks: [{
+    subject: { kind: "quote", id: "quote" }, title: "整理报价单", state: "approval", details: [], waiting: true,
+    updated_at: new Date().toISOString(), executor: { kind: "plugin", label: "示例" }, serves: [{ kind: "todo_item", id: eventId }],
+    scope: "project", commands: [], decisions: [], held_reviews: { session_id: agentSession, ids }, open: null,
+  }] };
+  const bundle = codeBundle(undefined, (files, manifest) => {
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { kind: "app", views: [], actions: [{
+      capability_id: ${JSON.stringify(tasks.capability_id)}, version: 1, handle: () => (${JSON.stringify(collection)})
+    }] }; } };`;
+    return { ...manifest, permissions: [], actions: [{ ...tasks, action: { ...tasks.action, local_id: "quotes" } }] };
+  });
+  const client = localHost.actionClient(reference), caller = person(projectId);
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+  const provider = (await localHost.inspectActions(caller, reference)).find(action => action.capability_id === tasks.capability_id)?.provider;
   assert.ok(provider?.plugin_id && provider.plugin_install_id);
   const agents = localHost.ensureAgentService(homeDirectory, () => { throw new Error("The web composition owns the Agent service"); });
   await agents.ready;
   const queue = agents.agentHost.reviews;
   const delivered: Array<[string, string]> = [];
+  // C6: a non-bundled installation's proposal, including escaped HTML, spans several pages of changes.
+  const removed = Array.from({ length: 729 }, (_, i) => `旧报价 · ${i}`);
+  const added = Array.from({ length: 1357 }, (_, i) => `新报价 <1200> · ${i}`);
+  const afterText = added.join("\n") + "\n";
   for (const id of ids) {
     queue.request({ review_id: id, reference: { owner: { kind: "agent-review", project_id: projectId, plugin_id: provider.plugin_id, install_id: provider.plugin_install_id }, id, version: "proposal-1" },
       project_id: projectId, plugin_id: provider.plugin_id, kind: "text-edit", run: { session_id: agentSession, run_id: "run" },
       requested_at: new Date().toISOString(),
-      document: { kind: "text-edit", target_path: id + ".md", exists: true, before_text: "旧报价", after_text: "新报价 <1200>" } });
+      document: { kind: "text-edit", target_path: id + ".md", exists: true, before_text: id === ids[0] ? removed.join("\n") + "\n" : "旧报价\n", after_text: id === ids[0] ? afterText : "新报价 <1200>" } });
     queue.registerDecisionHandler(id, async (input, commit) => {
       const receipt = await commit();
       delivered.push([id, input.decision]);
       return receipt;
     });
   }
-  waiting = true;
   await evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
   const selector = (id: string) => card + ` [data-task-decision="${id}"]`;
   const kept = ids.map(selector);
@@ -107,6 +121,19 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   await waitFor(`document.readyState === 'complete' && document.documentElement.lang === 'en' && document.querySelector(${JSON.stringify(approval)})?.textContent.trim() === 'Approve' && document.querySelector(${JSON.stringify(expand)})`, 20_000);
   if (await evaluate(`document.querySelector(${JSON.stringify(expand)}).getAttribute('aria-expanded') === 'false'`)) await click(expand);
   await waitFor(`document.querySelector(${JSON.stringify(approval)})?.getClientRects().length`, 15_000);
+  const fullChange = kept[0] + ' [data-review-detail="full-change"]';
+  await click(fullChange + " > summary");
+  const pages = await evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(fullChange + " > details")})].map(page => page.dataset.reviewDetail)`);
+  assert.ok(pages.length > 1);
+  const seen: string[] = [];
+  for (const page of pages) {
+    const selector = fullChange + ` > [data-review-detail="${page}"]`;
+    if (!await evaluate(`document.querySelector(${JSON.stringify(selector)}).open`)) await click(selector + " > summary");
+    const code = `document.querySelector(${JSON.stringify(selector + " code")})`;
+    assert.ok(await evaluate(`${code}.checkVisibility()`));
+    seen.push(...(await evaluate<string>(`${code}.innerText`)).split("\n"));
+  }
+  assert.deepEqual(seen, [...removed.map(line => "− " + line), ...added.map(line => "+ " + line)]);
   await click(approval);
   await waitFor(`!document.querySelector(${JSON.stringify(kept[0])})`, 15_000);
   assert.equal(queue.receipt(ids[0])?.status, "approved");
@@ -129,7 +156,6 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   assert.equal(queue.receipt(ids[1])?.status, "rejected");
   assert.deepEqual(queue.receipt(ids[1])?.source, { kind: "person", actor_id: LOCAL_PERSON_ACTOR_ID });
   assert.deepEqual(delivered, [[ids[0], "approve"], [ids[1], "reject"]]);
-  assert.deepEqual(plugin.state.answers, []);
 });
 /** A press by script: a row of a list is pressed whether or not the conversation is open (the lists are drawn either way). */
 const press = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).click()`;
@@ -287,7 +313,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await waitFor("window.__sent.length > 0");
   const [sent] = await evaluate<Array<{ text: string; for_event?: unknown; scope?: unknown; work_id?: string }>>("window.__sent");
   assert.deepEqual([sent!.text, sent!.for_event, sent!.work_id, sent!.scope], ["先问预算", subject, undefined, projectId]);
-  const works = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}).then(response => response.json()).then(body => body.works)`;
+  const works = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}).then(response => response.json()).then(body => body.items)`;
   const made = await waitForWorks(evaluate, works, list => list.some(work => (work.serves || []).some(one => one.id === item.id)), 15_000);
   assert.deepEqual(made.map(work => work.serves), [[subject]], "one work, done for the event");
   await waitFor(`${ABOUT} === '给王总回电话'`);
@@ -488,7 +514,7 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   const send = "document.querySelector('[data-assistant-composer] [data-composer-send]').click()";
-  const works = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}).then(response => response.json()).then(body => body.works)`;
+  const works = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}).then(response => response.json()).then(body => body.items)`;
 
   // A task done for the todo's event (the words said in its tab), then words in a new conversation.
   await waitFor(`document.querySelector(${JSON.stringify(PRESS)})?.textContent.includes('给王总回电话')`, 20_000);

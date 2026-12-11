@@ -37,13 +37,13 @@ export const CONTEXT_ONBOARDING_SESSIONS_PART = String.raw`
     try {
       const scope = await api('/projects/' + encodeURIComponent(journey.project_id) + '/api/sessions/scope?counts=1');
       const row = (scope.project_ai_reads || []).find(r => r.current) || null, counts = row?.counts || null;
-      sessionsState = {allowed:Boolean(row?.allowed), revision:row?.revision ?? 0, readable:counts?.ai_readable || 0, reported:counts?.reported || 0, blocked:(counts?.blocked || []).reduce((n, b) => n + b.count, 0)};
-    } catch (err) { sessionsState = {error:keepFailure(err), allowed:false, revision:0, readable:0, reported:0, blocked:0}; }
+      sessionsState = {allowed:Boolean(row?.allowed), readable:counts?.ai_readable || 0, reported:counts?.reported || 0, blocked:(counts?.blocked || []).reduce((n, b) => n + b.count, 0)};
+    } catch (err) { sessionsState = {error:keepFailure(err), allowed:false, readable:0, reported:0, blocked:0}; }
   }
   async function allowSessions() {
     busy=true;error='';render();
     try {
-      await api('/projects/' + encodeURIComponent(journey.project_id) + '/api/sessions/project-ai-read', {allowed:true, expected_revision:sessionsState?.revision ?? 0});
+      await api('/projects/' + encodeURIComponent(journey.project_id) + '/api/sessions/project-ai-read', {allowed:true});
       await refreshSessions();
       await useSessions();
     } catch (err) { error=keepFailure(err); } finally { busy=false; render(); }

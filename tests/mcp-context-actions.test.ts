@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, RuntimeProjectConnection } from "@molis-ai/molis-work-app-local-host";
+import { homeHostUrl, MolisWorkLocalHost, molisWorkHostProjectReference, RuntimeProjectConnection } from "@molis-ai/molis-work-app-local-host";
 import { createMcpContextPresenter } from "@molis-ai/molis-work-app-mcp";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -16,8 +17,8 @@ import { serveTestHost } from "./fixtures/test-home.js";
 
 test("official MCP connection summaries obey live action grants, preserve binding and never read offline local content", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "mcp-context-actions-"));
-  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Connection A", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
-  const second = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Connection B", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
+  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Connection A", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
+  const second = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Connection B", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const seen = new Set<string>();
   let disabled = false;
@@ -128,7 +129,7 @@ for (const changed of ["project", "client"]) test(`context presentation rejects 
   const lifetime = new AbortController();
   const host = { homeDirectory: "/test-home", runtimeContext: { runtime_id: "fixture", stable_work_context_id: "session", host_declares_stable: true } };
   let resumeRead = false;
-  const present = createMcpContextPresenter({ connection, contextSignal: () => lifetime.signal, createError: (code, message) => new ActionError(code, message),
+  const present = createMcpContextPresenter({ homeHostUrl, connection, contextSignal: () => lifetime.signal, createError: (code, message) => new ActionError(code, message),
     readGuidance: async () => {
       if (changed === "project") connection.accept({ projectId: "other", databasePath: "/other.db", webBaseUrl: "http://127.0.0.1:4173" }, host.runtimeContext);
       else lifetime.abort();

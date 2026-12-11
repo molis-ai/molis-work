@@ -38,8 +38,6 @@ export type ProjectPackageControl = { plugin_id: string } & (
 
 export interface PluginInstallPorts {
   skillStates?(scopeRef: string, installId: string): ReadonlyMap<string, import("@molis-ai/molis-work-contracts/services/skills").SkillState>;
-  /** Whether a scene the package declares is one this running Home's memory does not list yet (BL-b44-coding-scene-enum). */
-  sceneAfterRestart?(scene: unknown): boolean;
   /** Active plugin scenes registered in the target scope (`null` for Home, or a project id); without it, built-in scenes only. */
   activeSkillScenes?(projectId: string | null, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>>;
   ledger: PluginConsentLedger;
@@ -135,8 +133,6 @@ export interface PluginInstallPreviewResult {
   skill_scenes?: SkillSceneChoice[];
   /** The actions the Manifest `requires`, each with whether a provider offers it in this project now. */
   requires?: PluginRequirementPreview[];
-  /** The package declares a scene this running Molis Work does not list yet: its memories in that scene start after the next restart (BL-b44-coding-scene-enum). */
-  memory_scene_after_restart?: true;
   /**
    * Only an integration package's: per service it declares that the platform's request table does not have, the exact origins its requests
    * with the person's account may reach (S-95, C7). They are what the installation keeps: another set comes only with another package and
@@ -340,7 +336,7 @@ export class PluginInstallService {
       ...(!replacing && previous ? { takes_over_uninstalled: { data_kept: leftData, agreements_kept: leftAgreements } } : {}),
       already_installed: prior?.package_digest === digest,
       already_installed_here: here?.record.package_digest === digest, ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
-      ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}), ...(local_access ? { local_access } : {}), ...(predecessor ? { predecessor } : {}),
+      ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}), ...(local_access ? { local_access } : {}), ...(predecessor ? { predecessor } : {}),
       publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
       preview: { plugin_id: manifest.plugin_uuid,
         permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest) } };

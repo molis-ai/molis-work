@@ -1,3 +1,4 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { ActionError, runIsMissed } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -252,7 +253,6 @@ function checkOwner(owner: DueEntryOwner): void {
 }
 
 /** The longest a timer is set for; a later time is reached by setting it again. */
-const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** One entry's identity as the timer keeps it while a failed wake puts it off. */
 export const dueKey = (entry: Pick<DueEntryRecord, "install_id" | "partition_id" | "source" | "entry_key" | "due_at">): string =>

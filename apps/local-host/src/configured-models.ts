@@ -135,26 +135,19 @@ export function configuredTextModelSnapshot(home: string, store: ModelProviderSt
     : runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
 }
 
-/** Metadata snapshot of the first enabled `typesafe` provider in the unified ModelProviderStore (never unlocks Keychain). */
-export function configuredTypeSafeProvider(home: string): { provider: ModelProviderRecord; connection_id: string | null; available: boolean; sealed: unknown } | null {
+/** Metadata only. An unusable saved TypeSafe provider still counts as a choice for the environment fallback. */
+export function configuredTypeSafeProvider(home: string) {
   const opened = openConfiguredModels(home);
   if (!opened) return null;
   try {
-    const provider = opened.store.list().find(entry => entry.enabled && entry.api_format === "typesafe");
-    if (!provider) return null;
-    if (provider.auth_mode === "none") return { provider, connection_id: null, available: true, sealed: null };
-    const credential = modelCredentialMetadata(home, provider);
-    const sealed = provider.credential_ref ? runWithMolisWorkHome(home, () => peekSealedEntry(provider.credential_ref)) : null;
-    return { provider, connection_id: credential.connection_id, available: credential.available, sealed };
-  } finally { opened.storage.close(); }
-}
-
-/** Resolves the secret (or empty string for keyless loopback) for a configured `typesafe` ModelProviderRecord through ModelSecretPort (C-02). */
-export function resolveTypeSafeProviderCredential(home: string): { provider: ModelProviderRecord; api_key: string } | null {
-  const opened = openConfiguredModels(home);
-  if (!opened) return null;
-  try {
-    const resolved = opened.store.resolveConfiguration({ api_formats: ["typesafe"] });
-    return resolved ? { provider: resolved.provider, api_key: resolved.api_key } : null;
+    const providers = opened.store.list().filter(entry => entry.api_format === "typesafe");
+    for (const provider of providers) {
+      if (!provider.enabled || (provider.models.length && !provider.models.some(model => model.enabled))) continue;
+      if (provider.auth_mode === "none") return { provider, connection_id: null, available: true, sealed: null };
+      const credential = modelCredentialMetadata(home, provider);
+      if (credential.available) return { provider, ...credential, sealed: runWithMolisWorkHome(home, () => peekSealedEntry(provider.credential_ref)) };
+    }
+    const provider = providers[0];
+    return provider ? { provider, connection_id: null, available: false, sealed: null } : null;
   } finally { opened.storage.close(); }
 }

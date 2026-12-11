@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -65,7 +66,7 @@ test("ASC-10 ASC-21: real model and image bindings are reported without keys, an
   assert.equal(modelUses.usages[0]?.enabled, true); assert.deepEqual(modelUses.usages[0]?.actions, [], "no claim that an arbitrary text action is bound to this model");
   const input = { name: "My image service", api_format: "openai-images" as const, base_url: "https://images.example/v1", model: "image-1" };
   // Images runs in each partition it is added to (batch 108): its service is the person's, and the project it is in reports the use.
-  const project = await home.createProject("Image usages", ["images"]);
+  const project = await home.createProject("Image usages", [builtinPluginUuid("images")]);
   // The image services are the person's own settings: the person's connections page reads where they are used; an Agent is given none.
   const scoped: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, projectClient = typedActionClient(home.host.actionClient(project.reference));
   const { connection } = await projectClient.invoke(scoped, imagesActions.saveConnection, input) as { connection: Parameters<typeof pinImageAccountByCard>[1] };
@@ -127,7 +128,7 @@ test("ASC-10 ASC-13 ASC-21: Functions reports its actual selected account and in
 // RAC-2669 (T-121): a plugin keeps no connection of its own, so the platform, which holds the slot bindings, reports them. Feed's own reporter
 // (`feed.connection.usages`) is gone: its sources hold no connection id any more.
 test("RAC-2669 ASC-10 ASC-13 BL-920: the plugin slots bound to a connection are the platform's to report, by plugin, slot purpose and project name: installation slots, and per_record ones counted per project without naming a record", async t => {
-  const home = await openTestHome(t), a = await home.createProject("A", ["feed"]), b = await home.createProject("B", ["feed"]);
+  const home = await openTestHome(t), a = await home.createProject("A", [builtinPluginUuid("feed")]), b = await home.createProject("B", [builtinPluginUuid("feed")]);
   // Feed's per-record accounts belong to its installation in each project (batch 109-1: Feed has no Home installation any more).
   const feedInstallIn = async (project: typeof a) => {
     const asked = { ...caller, project_id: project.project_id };

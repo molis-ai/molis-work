@@ -1,17 +1,18 @@
 import type { TextRef } from "./ui-text.js";
 
-export type ConnectorAuthKind = "oauth" | "feishu" | "token" | "none";
-export type ConnectorDirectoryGroupId =
-  | "mail"
-  | "files"
-  | "chat"
-  | "code"
-  | "work"
-  | "design"
-  | "crm"
-  | "social"
-  /** Web search services (§13.7): an account a person can make the default web search source. */
-  | "search";
+export type ConnectorAuthKind = "oauth" | "token" | "none";
+/** R8 catalog data. Headings and order for the directory’s presentation kinds and ordinary service groups. */
+export const CONNECTOR_DISPLAY_GROUPS = [
+  { id: "models", title: "workbench.settings-connectors.models", directory: [] },
+  { id: "code", title: "workbench.settings-connectors.code-projects", directory: ["code", "work"] },
+  { id: "mail", title: "workbench.settings-connectors.mail-calendar", directory: ["mail"] },
+  { id: "docs", title: "workbench.settings-connectors.documents-notes", directory: ["files"] },
+  { id: "chat", title: "workbench.settings-connectors.messages", directory: ["chat", "social"] },
+  { id: "design", title: "workbench.settings-connectors.design", directory: ["design"] },
+  { id: "crm", title: "workbench.settings-connectors.customers-sales", directory: ["crm"] },
+  { id: "search", title: "workbench.settings-connectors.web-search", directory: ["search"] },
+] as const;
+export type ConnectorDirectoryGroupId = (typeof CONNECTOR_DISPLAY_GROUPS)[number]["directory"][number];
 
 export type ConnectorCapabilityFulfillment = "live" | "unfulfilled";
 
@@ -32,6 +33,15 @@ export type ConnectorMethodKind = "oauth" | "cli" | "token" | "mcp";
 export type PluginConnectionWord = string | TextRef;
 type WithConnectionLabel<T> = Omit<T, "label"> & { readonly label: PluginConnectionWord };
 export type PluginConnectionLink = WithConnectionLabel<ConnectorSetupLink>;
+
+export type ConnectorMethodSupport = "in_app" | "paste" | "external";
+export interface IntegrationConnectionGuide {
+  readonly kind: ConnectorMethodKind;
+  readonly support: ConnectorMethodSupport;
+  readonly note: PluginConnectionWord;
+  readonly connected_note?: PluginConnectionWord;
+  readonly links: readonly PluginConnectionLink[];
+}
 
 /**
  * What a plugin says about the accounts it works with and what it does with them (PG-046, specs/archive/repository-anti-corruption/slices/
@@ -241,9 +251,11 @@ export interface ConnectorRequestService {
 /** Allowed HTTP methods a source or web search integration may declare for read-only pulls (default `["GET", "HEAD"]`). */
 export type IntegrationSourceReadMethod = "GET" | "HEAD" | "POST";
 
-/** Whose work an account of a service brings in; the same two words as a work event's `category`. */
-export const CONNECTION_ACCOUNT_SCOPES = ["organization", "personal"] as const;
-export type ConnectionAccountScope = (typeof CONNECTION_ACCOUNT_SCOPES)[number];
+/** R8 catalog data. A service files incoming work under the same categories as a work event. */
+export const CONNECTION_SERVICE_CATEGORIES = ["organization", "personal"] as const;
+export type ConnectionServiceCategory = (typeof CONNECTION_SERVICE_CATEGORIES)[number];
+/** R8 catalog data. This is the documented category of a service without an explicit declaration. */
+export const DEFAULT_CONNECTION_SERVICE_CATEGORY = "personal" satisfies ConnectionServiceCategory;
 
 /** A service the plugin works with and the card shown for it where a person connects accounts. The declaring plugin owns the card. */
 export interface PluginConnectionServiceDeclaration {
@@ -259,6 +271,7 @@ export interface PluginConnectionServiceDeclaration {
   /** What the account is used for, in and out; `fulfillment` says what works today. */
   readonly capabilities: readonly WithConnectionLabel<ConnectorCapability>[];
   readonly outbound_note?: PluginConnectionWord;
+  readonly guides?: readonly IntegrationConnectionGuide[];
   readonly setup_links?: readonly PluginConnectionLink[];
   /**
    * Exact public `https://` origins this service's requests with the person's account may reach (C-04, S-69, S-95).
@@ -278,7 +291,7 @@ export interface PluginConnectionServiceDeclaration {
   readonly refresh?: "host" | "none";
   /**
    * The kinds of work the service stands in for, written as a skill's `connector_categories` (`project-tracker`, `chat`, `calendar`): a
-   * skill that names one is resolved to a connected account of a service that declares it (§13.7, ASC-38～40). At most 8.
+   * skill that names one is resolved to a connected account of a service that declares it (§13.7, ASC-38～40).
    */
   readonly categories?: readonly string[];
   /**
@@ -286,11 +299,13 @@ export interface PluginConnectionServiceDeclaration {
    * such as notifications and mail) or `personal` (the person's own). Readers that file what a source of this service brings in, such
    * as a work event's `category`, read it here instead of keeping their own list of services. Absent means `personal`.
    */
-  readonly account_scope?: ConnectionAccountScope;
+  readonly category?: ConnectionServiceCategory;
+  /** Optional presentation identifier for a connection card, using the service-id syntax. An absent or unknown kind uses the ordinary card. */
+  readonly ui_kind?: string;
   /**
    * What in a project says the person works with this service, read by the project's automation suggestions (specs/automation-recommender
    * §7): a Git remote on one of `git_hosts`, a file or folder at one of `files` (a relative path, `/` at the end for a folder), or a
-   * dependency named in `dependencies` (a package name; `@scope/*` matches the scope). Each list at most 16 entries.
+   * dependency named in `dependencies` (a package name; `@scope/*` matches the scope).
    */
   readonly project_hints?: PluginServiceProjectHints;
   /** What the service's card says or asks beyond the shared shape; absent where the shared shape is enough. */

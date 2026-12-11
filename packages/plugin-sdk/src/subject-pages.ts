@@ -32,7 +32,6 @@ export async function resolveActionSubject(client: ActionClient, caller: ActionC
           ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
           provider_id: view.provider.provider_id,
           name: view.provider.title,
-          official: view.provider.official === true,
           ...(view.provider.summary ? { summary: view.provider.summary } : {}),
         })),
       },

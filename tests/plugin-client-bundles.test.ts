@@ -9,6 +9,8 @@ import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refre
 import { HOTKEY_OCCUPIED, HOTKEY_RECORDING, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
 import { renderShelfWorkbench, SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
 import * as coding from "@molis-ai/molis-work-plugin-coding";
+import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.js";
 import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import { COGNIA_CLIENT_FACTORY_SCRIPT, renderCogniaWorkbench } from "@molis-ai/molis-work-plugin-cognia";
 import { DATASET_CLIENT_FACTORY_SCRIPT, renderDatasetWorkbench } from "@molis-ai/molis-work-plugin-dataset";
@@ -277,7 +279,7 @@ test("SLIM-15 all 16 plugin/module browser bundles satisfy typed esbuild, factor
 test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translation keys with both languages", () => {
   const SHARED_IMAGES_PHRASES = ["来自 {source}", "可以在 Shelf 里用于项目"];
   const checkScanOwner = (owner: string, owns: (file: string) => boolean, opts: {
-    allowDynamic?: (call: { file: string; line: number }) => boolean;
+    allowDynamic?: (call: (typeof SHARED_SCAN.dynamicCalls)[number]) => boolean;
     allowHan?: (key: string) => boolean;
     extraKeys?: readonly string[];
   } = {}) => {
@@ -290,7 +292,11 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   };
 
   checkScanOwner("coding", f => f.startsWith("plugins/native/coding/src/browser/"), {
-    extraKeys: ["planner", "reader", "reviewer", "coordinator", "writers", "builder", "writer", "coding-reader", "coding-reviewer", "coding-builder"].map(r => `coding.role.${r}`),
+    allowDynamic: call => call.file === "plugins/native/coding/src/browser/main/questions.ts" && call.prefix === "common.agent.question.",
+    extraKeys: [
+      ...["planner", "reader", "reviewer", "coordinator", "writers", "builder", "writer", "coding-reader", "coding-reviewer", "coding-builder"].map(r => `coding.role.${r}`),
+      ...AGENT_QUESTION_UNAVAILABLE_CODES.map(code => `common.agent.question.${code}`),
+    ],
   });
   checkScanOwner("cognia", f => f === "plugins/native/cognia/src/ui.ts" || f.startsWith("plugins/native/cognia/src/browser/"));
   checkScanOwner("dataset", f => f === "plugins/native/dataset/src/ui.ts" || f.startsWith("plugins/native/dataset/src/browser/"));
@@ -313,7 +319,11 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   checkScanOwner("ppt", f => f === "plugins/native/ppt/src/ui.ts" || f.startsWith("plugins/native/ppt/src/browser/"));
   checkScanOwner("schedule", f => ["plugins/native/schedule/src/ui.ts", "plugins/native/schedule/src/operation-ui.ts"].includes(f) || f.startsWith("plugins/native/schedule/src/browser/"));
   checkScanOwner("shelf", f => ["modules/shelf/src/surface/ui.ts", "modules/shelf/src/surface/recipe-text.ts"].includes(f) || f.startsWith("modules/shelf/src/surface/browser/"));
-  checkScanOwner("workflows", f => f === "plugins/native/workflows/src/ui.ts" || f.startsWith("plugins/native/workflows/src/browser/"));
+  checkScanOwner("workflows", f => f === "plugins/native/workflows/src/ui.ts" || f.startsWith("plugins/native/workflows/src/browser/"), {
+    allowDynamic: call => ["plugins/native/workflows/src/browser/link.ts", "plugins/native/workflows/src/browser/step.ts"].includes(call.file)
+      && readFileSync(call.file, "utf8").split("\n")[call.line - 1]?.includes("uiText.text(TOKEN_LABELS[") === true,
+    extraKeys: Object.values(TOKEN_LABELS),
+  });
 
   // Issues manifest + prompt + help complete locale pack check (RAC-138)
   const places = promptPlaceKeys(ISSUES_INSTRUCTIONS);

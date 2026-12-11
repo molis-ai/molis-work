@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // R-KERNEL-OWNER-01: this refusal comes from session authorship in the Kernel; missing Runtime identity remains an MCP refusal.
 import { managementGoals } from "./goal-management-caller.js";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -30,7 +31,7 @@ async function fixture() {
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   const project = await catalog.createProject({ display_name: "升格", actor_id: "user" });
   // Goals, Feed and its companion Inbox are plugins of the project's Runtime: the promotion is offered only where the project has them.
-  for (const plugin_id of ["goals", "feed", "inbox"]) if (!catalog.listProjectPlugins(project.project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "user" });
+  for (const plugin_id of ["goals", "feed", "inbox"].map(builtinPluginUuid)) if (!catalog.listProjectPlugins(project.project_id).includes(plugin_id)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "user" });
   catalog.close();
   const host = createMolisWorkLocalHost({ homeDirectory });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });

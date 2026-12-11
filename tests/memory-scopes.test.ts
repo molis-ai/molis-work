@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
@@ -89,13 +90,13 @@ test("memories limited to a plugin, an object kind or a Goal come only where tha
   const at = (situation: object) => service.recall(work(null), { query: "金额 描述 进展 风险 周报", situation } as never).then(result => texts(result.items));
   assert.deepEqual(await at({}), ["周报先写风险"], "no plugin, object or Goal: only the unlimited one");
   assert.deepEqual(await at({ plugin_id: "tables" }), ["周报先写风险", "表格插件里金额保留两位小数"]);
-  assert.deepEqual(await at({ plugin_id: "pages" }), ["周报先写风险"], "another plugin never gets it");
+  assert.deepEqual(await at({ plugin_id: builtinPluginUuid("pages") }), ["周报先写风险"], "another plugin never gets it");
   assert.deepEqual(await at({ object_kind: "goal", objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-other" }] }), ["周报先写风险", "改 Goal 的描述时保留原来的量化指标"]);
   assert.deepEqual(await at({ object_kind: "goal", objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-launch" }] }), ["发布里程碑这个 Goal 用英文写进展", "周报先写风险", "改 Goal 的描述时保留原来的量化指标"]);
 
   // A plugin keeps its own memories (namespace = its identity from the Host); only it reads them.
   const tables: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "plugin", plugin_id: "tables" };
-  const pages: MemoryCaller = { ...tables, plugin_id: "pages" };
+  const pages: MemoryCaller = { ...tables, plugin_id: builtinPluginUuid("pages") };
   const own = await service.write(tables, { scope: "project", text: "上次导出用的是 CSV 格式", kind: "preference" });
   assert.equal(own.outcome, "written");
   assert.equal(own.memory!.source, "plugin");

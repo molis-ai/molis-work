@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -725,7 +726,7 @@ test("Host composition: evaluation keeps no library of its own and borrows the H
   const evaluationFolder = join(testHome.home, "evaluation"), blockFile = join(testHome.home, "observation", "observation.db");
   assert.equal(existsSync(evaluationFolder), false, "evaluation makes no library of its own at startup");
 
-  const project = await testHome.createProject("评测宿主集成项目", ["todo"]);
+  const project = await testHome.createProject("评测宿主集成项目", [builtinPluginUuid("todo")]);
   const projectCaller = person({
     project_id: project.project_id,
     permissions: TODO_ACTION_PERMISSIONS,
@@ -1827,7 +1828,7 @@ test("QRF-02: a live hold on one pinned record cannot cover the second record's 
 
 test("QRF-01: a same-action retry is attributed to the frozen target and its owner's changed revision", async t => {
   const fixture = await openTestHome(t, { host: { evaluation: true } });
-  const project = await fixture.createProject("核对目标写入", ["todo"]);
+  const project = await fixture.createProject("核对目标写入", [builtinPluginUuid("todo")]);
   const project_id = project.project_id;
   const caller = person({ project_id, permissions: TODO_ACTION_PERMISSIONS });
   const client = fixture.host.actionClient(project.reference);

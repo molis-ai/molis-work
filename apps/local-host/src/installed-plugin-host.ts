@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifecycle.js";
-import { forgetInstalledMemoryScene, forgetProjectInstalledMemoryScenes, rememberInstalledMemoryScene } from "./memory/memory-plugin-scene.js";
 import { declaredOnlyHolds, registerPluginAgentDefinitions, updatePluginAgentDefinitions, forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginHomeFor } from "./home-side.js";
 import { installedDefinitions } from './installed-code-definition.js';
@@ -212,7 +211,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     const record = recordFor(release.pluginId);
     if (!record || !release.packaged || record.package_digest !== release.digest) return;
     const value = definition(release);
-    rememberInstalledMemoryScene(projectId, release.pluginId, state === 'enabled' ? value.manifest.memory_scene : undefined);
     declared.set(value, record.install_id, state); updatePluginAgentDefinitions(pluginHomeFor(homeDirectory), value, record.install_id, state, record.installation_generation);
     reconcileSkillSettings(homeDirectory, projectId, record.install_id, (value.manifest.methods ?? []).map(method => method.skill_id));
   };
@@ -229,7 +227,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     home: homeDirectory, library: store.path, project_id: projectId, privateStorage, recoveryErrors, closed: () => closed, recordFor, releaseFor, definition, expose, withdraw, registerPrompts,
     async forget(pluginId, installId) {
       declared.release(pluginId);
-      forgetInstalledMemoryScene(projectId, pluginId);
       forgetPluginAgentDefinitions(pluginHomeFor(homeDirectory), installId);
       forgetDefinitions(pluginId);
       // Original-file registrations and account bindings are lasting authorizations keyed by plugin UUID (Decision 70 / SLIM-03):
@@ -238,7 +235,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const lifecycle = installedLifecycle(lifecycleContext);
   const close = async () => {
     if (closed) return;
-    closed = true; declared.releaseAll(); forgetProjectInstalledMemoryScenes(projectId);
+    closed = true; declared.releaseAll();
     for (const id of owned) withdraw(id);
     const failures: unknown[] = [];
     try {
@@ -318,7 +315,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         if (isHere(pluginId)) continue;
         withdraw(pluginId);
         declared.release(pluginId);
-        forgetInstalledMemoryScene(projectId, pluginId);
         const here = platformNow(pluginId);
         here.supervisor.revoke(pluginId);
         // Its record here stops as a 「停用」 stops it (this partition's lifecycle, the Home row untouched), so nothing reading this partition's

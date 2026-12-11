@@ -1,7 +1,6 @@
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { createPrologueTypeSafeProvider } from "./typesafe-prologue.js";
-import { selectedTypeSafeConnection, typeSafeCredential, typeSafeConfiguration, typeSafeEndpoint } from "./typesafe-connection.js";
-import { configuredTypeSafeProvider } from "./configured-models.js";
-import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { typeSafeSource } from "./typesafe-connection.js";
 import type { JudgmentRuleSceneMap, JudgmentRuleSettingsStatus } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionMetadata, type ActionProvider, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -22,11 +21,22 @@ export interface SubjectOfferSource {
   readonly action: ActionMetadata;
 }
 
-/** The offers actions registered on the Host now, of every provider, built in or installed alike. */
-export function registeredSubjectOffers(descriptors: readonly HostCapabilityDescriptor[]): SubjectOfferSource[] {
-  return descriptors.flatMap(descriptor => descriptor.action && descriptor.action_provider && descriptor.action.input_type === SUBJECT_OFFERS_INPUT_TYPE
-    && descriptor.action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE
-    ? [{ provider_id: descriptor.action_provider.provider_id, capability_id: descriptor.capability_id, action: descriptor.action }] : []);
+/** A descriptor is the registry's immutable registration. A replacement installs a fresh descriptor. */
+const registeredOffers = new WeakMap<HostCapabilityDescriptor, SubjectOfferSource>();
+
+/** Resolve each registered offer in its own partition, keeping the registry's provider identity. */
+export function registeredSubjectOffers(descriptors: readonly HostCapabilityDescriptor[], home: string): SubjectOfferSource[] {
+  return descriptors.flatMap(descriptor => {
+    const { action, action_provider: provider, capability_id } = descriptor;
+    if (!provider || action?.input_type !== SUBJECT_OFFERS_INPUT_TYPE || action.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE) return [];
+    const existing = registeredOffers.get(descriptor);
+    if (existing) return [existing];
+    const manifest = provider.plugin_id ? effectivePluginManifests(provider.project_id, home).find(item => item.plugin_uuid === provider.plugin_id) : undefined;
+    const offer = { capability_id, provider_id: provider.provider_id,
+      action: manifest?.actions?.find(item => item.capability_id === capability_id)?.action ?? action };
+    registeredOffers.set(descriptor, offer);
+    return [offer];
+  });
 }
 
 /**
@@ -97,40 +107,27 @@ export function functionsCredentialConfigured(home: string, options: FunctionsHo
 
 /** Read binding, connection and sealed presence once; never retain this display snapshot as execution authority. */
 export function functionsConnectionSnapshot(home: string, options: FunctionsHostOptions): { connection_id: string | null; available: boolean } {
-  if ((options.env ?? process.env).TYPESAFE_API_KEY?.trim()) return { connection_id: null, available: true };
   if (options.credential) return { connection_id: null, available: !!options.credential()?.trim() };
-  const fromModel = configuredTypeSafeProvider(home);
-  if (fromModel?.available) return { connection_id: fromModel.connection_id, available: true };
-  const connection = selectedTypeSafeConnection(home);
-  const ref = connection && connection.service_id === "model-api" && connection.enabled && !connection.disconnected_at ? connection.credential_ref : null;
-  return { connection_id: connection?.connection_id ?? null,
-    available: !!ref && runWithMolisWorkHome(home, () => peekSealedEntry(ref) !== null) };
+  const selected = typeSafeSource(home, options.env);
+  return { connection_id: selected.connection_id, available: selected.source !== "none" };
 }
 
 export function functionsConnectionStatus(home: string, options: FunctionsHostOptions = {}): JudgmentRuleSettingsStatus {
-  const configured = functionsCredentialConfigured(home, options);
-  return { has_credential: configured, source: (options.env ?? process.env).TYPESAFE_API_KEY?.trim() ? "env" : configured ? "ui" : "none" };
-}
-
-function functionsCredential(home: string, options: FunctionsHostOptions): () => string | null {
-  return options.credential ?? (() => typeSafeCredential(home));
+  const source = options.credential ? (options.credential()?.trim() ? "ui" : "none") : typeSafeSource(home, options.env).source;
+  return { has_credential: source !== "none", source };
 }
 
 /** A service and its database connection, owned and closed by the calling Host resource. */
 export function openFunctionsService(homeDirectory: string, options: FunctionsHostOptions = {}) {
+  const selected = () => typeSafeSource(homeDirectory, options.env);
+  const credential = options.credential ?? (() => selected().resolveCredential());
   const service = createFunctionsService({
     home: homeDirectory,
-    credential: functionsCredential(homeDirectory, options),
-    env: options.env ?? process.env,
+    credential,
     provider: options.provider ?? createPrologueTypeSafeProvider(homeDirectory, {
-      resolveCredential: () => {
-        const envKey = (options.env ?? process.env).TYPESAFE_API_KEY?.trim();
-        if (envKey) return envKey;
-        const resolved = functionsCredential(homeDirectory, options)();
-        return resolved === null ? null : resolved.trim();
-      },
-      configuration: () => (options.env ?? process.env).TYPESAFE_API_KEY?.trim() ? "env" : options.credential ? "custom" : typeSafeConfiguration(homeDirectory),
-      endpoint: () => typeSafeEndpoint(homeDirectory),
+      resolveCredential: () => credential()?.trim() ?? null,
+      configuration: () => options.credential ? "custom" : selected().configuration,
+      endpoint: () => selected().endpoint,
     }),
   });
   let closed = false;

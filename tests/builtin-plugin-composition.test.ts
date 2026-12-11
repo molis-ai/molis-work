@@ -8,7 +8,7 @@ import ts from 'typescript';
 import type { ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { HostSurfaceRegistration } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, clientPluginDirectory, createWorkbenchUiHost, pluginSurfaceClients, pluginWorkbenchClientAsset, pluginWorkbenchPacks, renderHomePluginPage, sanitizePluginDirectory, WORKBENCH_UI_SLOTS } from '@molis-ai/molis-work-app-workbench';
-import { pluginOnDemandStylesheet, pluginSearchRows, pluginRecordRows } from '../apps/workbench/dist/plugin-workbench.js';
+import { pluginOnDemandStylesheet } from '../apps/workbench/dist/plugin-workbench.js';
 import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 
@@ -44,9 +44,7 @@ test('one unknown bundled entry supplies actual UI mounting, ordered assets, cli
     '<article>Mounted from one entry</article>');
   assert.equal(pluginOnDemandStylesheet('future', packs), '.future{color:red}', 'its frame links them in a sheet of its own');
   assert.equal(pluginOnDemandStylesheet('other', packs), '.other{color:blue}');
-  assert.deepEqual(pluginSearchRows(packs), [['future', '[data-future-id]', 'futureId']]);
-  assert.deepEqual(pluginRecordRows(packs), []);
-  const surfaceClient = pluginSurfaceClients(packs, [second, entry]).find(client => client.id === 'future');
+  const surfaceClient = pluginSurfaceClients(packs).find(client => client.id === 'future');
   assert.equal(surfaceClient?.plugin_id, '760f271d-1119-4e07-ad4c-bf38070f77d8');
   const mounted: unknown[] = [];
   runInNewContext(`(${surfaceClient!.factory})({ mountPluginClient, projectId: () => 'project-1' })`, {

@@ -6,6 +6,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { applySqliteBaseline, describeSqliteSchema, homeSqlitePath, readDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { cogniaManifest } from "@molis-ai/molis-work-plugin-cognia";
 import { HOME_DATABASE_TABLES, HomeConsentLedger, MolisWorkLocalHost, MolisWorkProjectCatalog, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
 
@@ -101,7 +102,7 @@ test("RAR-02 held RO home.db plugin reads reuse their handle, see live writes, a
   const home = join(root, "home");
   const catalog = await MolisWorkProjectCatalog.open({ homeDirectory: home });
   t.after(() => { catalog.close(); releaseHeldHomeSqlite(home); rmSync(root, { recursive: true, force: true }); });
-  const observed = () => readHomePluginInstallations(home, () => ({ plugin_uuid: "plugin-1" }) as never).map(item => item.install_id);
+  const observed = () => readHomePluginInstallations(home).map(item => item.install_id);
   // Initialize bound store through the writable opener.
   const init = openHomePluginStore(home);
   init.db.close();
@@ -109,11 +110,11 @@ test("RAR-02 held RO home.db plugin reads reuse their handle, see live writes, a
   // Write an installation through another handle; the held RO read sees it immediately.
   const { db: writer } = openHomePluginStore(home);
   try {
-    writer.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("install-1", JSON.stringify({
-      install_id: "install-1", plugin_id: "plugin-1", manifest_digest: "digest", execution: "host", state: "active",
+    writer.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run(cogniaManifest.plugin_uuid, JSON.stringify({
+      install_id: cogniaManifest.plugin_uuid, plugin_id: cogniaManifest.plugin_uuid, manifest_digest: pluginManifestDigest(cogniaManifest), execution: "host", state: "installed", grants: [],
     }));
   } finally { writer.close(); }
-  assert.deepEqual(observed(), ["install-1"]);
+  assert.deepEqual(observed(), [cogniaManifest.plugin_uuid]);
   // C-11: foreign space ownership and removed storage-space.json are rejected intact without mutating bytes.
   const file = homeSqlitePath(home, "home");
   const directory = join(home, "home");

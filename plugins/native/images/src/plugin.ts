@@ -1,4 +1,5 @@
-import { syncBindings } from "./sync-binding.js";
+import { imagesCollection } from "./replication.js";
+import { createImagesSyncContent } from "./sync-files.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createImagesActionHandlers } from "./actions.js";
@@ -12,7 +13,12 @@ import { imagesUiContribution } from "./ui.js";
 
 export function createImagesPlugin(): PluginDefinition {
   const services = new WeakMap<Parameters<PluginDefinition["start"]>[0], ImagesService>();
-  return { manifest: imagesManifest, partitionSync: syncBindings, async start(context) {
+  return { manifest: imagesManifest,
+    syncProjection(_id, scope) {
+      if (!scope.files) throw new ActionError("actions.unredeemed", "图片文件服务未提供");
+      return { records: imagesCollection(scope.files, scope.projectId), content: createImagesSyncContent(scope, scope.files) };
+    },
+    async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const { database, ownerFiles, imageGeneration, background, personSettings, due, ui } = context.services ?? {};
     if (!database || !ownerFiles || !imageGeneration || !background || !personSettings) throw new ActionError("actions.unredeemed", "宿主未提供图片运行服务");
@@ -47,7 +53,7 @@ export function createImagesPlugin(): PluginDefinition {
       ui?.invalidate({ topics: [IMAGES_DIRECTORY_TOPIC], subjects: [{ kind: "person_setting", id: IMAGES_CONNECTIONS_SETTING }] });
     });
     try { connections.list(); } catch { /* None to remember: a generation then asks the person to add one. */ }
-    return { kind: "app", sync: syncBindings(context), views: [imagesUiContribution], actions: createImagesActionHandlers({ service: () => current, directory: context.services?.actions?.directory }),
+    return { kind: "app", views: [imagesUiContribution], actions: createImagesActionHandlers({ service: () => current, directory: context.services?.actions?.directory }),
       routes: imagesRoutes(context),
       onDue: (entry, due) => current.due(entry.entry_key, { signal: due.signal, beforeEffect: async () => due.beforeEffect(), assert_authority_current: () => due.beforeEffect() }) };
   }, async stop(context) {

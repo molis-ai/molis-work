@@ -72,6 +72,14 @@ test("A4-1 查定义与引用：按文件类型起服务器，会话结束关掉
     assert.match(result, /src\/a\.ts:9:5/);
     assert.match(result, /src\/a\.ts:13:3/);
     assert.equal(result.includes(home.root), false, "host absolute root path must never leak into tool output");
+    const found: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = JSON.parse(textOf(await intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet", page_size: 1, cursor } } as never)));
+      found.push(...page.items);
+      cursor = page.next_cursor;
+    } while (cursor);
+    assert.deepEqual(found, ["definition: src/a.ts:3:10", "references: src/a.ts:9:5", "references: src/a.ts:13:3"]);
     // 服务器真的起了、接了握手、开了文档。
     const log = readFileSync(home.log, "utf8").split("\n");
     assert.ok(log.includes("started"));

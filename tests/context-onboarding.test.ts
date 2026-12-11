@@ -1,9 +1,11 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import { modelPromptText, type ModelPromptInput } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MolisWorkLocalHost, homeAgentDefinitions, installedArtifacts, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +27,7 @@ import { TODO_ORGANIZE_BASIC } from "@molis-ai/molis-work-plugin-todo";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { CONTEXT_ONBOARDING_HOME_STORE, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
-import { contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, parseContextSummary, readContextJourney, removeIdleJourneyStaging, reopenContextJourney, updateContextDraft } from "../apps/local-host/dist/context-onboarding-service.js";
+import { contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney, updateContextDraft } from "../apps/local-host/dist/context-onboarding-service.js";
 import { codeRoot, contextSources, readContextSource, readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
 import { createContextOnboardingHttp } from "../apps/local-host/dist/web-context-onboarding.js";
 import { readFileSync, readdirSync } from "node:fs";
@@ -78,7 +80,7 @@ test('adoption resumes after the summary action fails without replacing imported
   withContextJourneys(dir, store => store.create(id));
   selectContextSources(dir, id, { sources: [{ kind: 'browser', selected: true, text: 'Adopted source body' }] });
   const base = pagesPorts(dir);
-  const ports = { ...base, model: async () => ({ completeText: async () => '# Accepted project\nAdopted source body [S1]' }) };
+  const ports = { ...base, model: async () => ({ completeText: async () => onboardingProposal("Accepted project", "Adopted source body", ["S1"]) }) };
   startContextJourney(dir, id, ports);
   const ready = await waitContextJourney(dir, id); assert.equal(ready.phase, 'review');
   const failed = await adoptContextJourney(dir, id, { title: ready.summary!.title, body: ready.summary!.body }, {
@@ -131,7 +133,7 @@ test('large materials keep their ending and resume completed model batches after
     assert.ok(prompt.length<82_000,'each model call has a bounded serialized prompt');prompts.push(prompt);
     const note=typeof input!=='string'&&input.instruction.prompt_id==='onboarding.notes';if(note)notePrompts.push(prompt);
     if(prompts.length===2&&!failed){failed=true;throw Error('Temporary batch failure');}
-    return note?'# Evidence\nWork facts retained [S1]':'# Work\nLaunch is postponed to October 10 [S1]';
+    return note?onboardingText("Work facts retained [S1]"):onboardingProposal("Work", "Launch is postponed to October 10", ["S1"]);
   }})};
   startContextJourney(dir,id,ports);let j=await waitContextJourney(dir,id);assert.equal(j.phase,'failed');assert.equal(j.synthesis!.completed,1);assert.equal(Object.keys(j.synthesis!.notes).length,1);
   const firstBatch=prompts[0]!.split('\n').at(-2)!;
@@ -146,10 +148,10 @@ test('large materials keep their ending and resume completed model batches after
   const batchOf=(prompt:string)=>prompt.split('\n').at(-2)!;
   const asked:string[]=[];let swell=true;
   const notePorts={...pagesPorts(dir),model:async()=>({runtimeLabel:'note fixture',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);
-    if(typeof input==='string'||input.instruction.prompt_id!=='onboarding.notes')return '# Work\nWork facts retained [S1]';
+    if(typeof input==='string'||input.instruction.prompt_id!=='onboarding.notes')return onboardingProposal("Work", "Work facts retained", ["S1"]);
     asked.push(batchOf(prompt));
     // The first batch's note is long (over the old 8,000) and still far shorter than its batch; the others, while swelling, are not.
-    return asked.length===1?'# Evidence\n'+'Kept fact. '.repeat(1000)+'[S1]':swell?'# Evidence\n'+'Padded. '.repeat(12000)+'[S1]':'# Evidence\nShort [S1]';
+    return onboardingText(asked.length===1?'# Evidence\n'+'Kept fact. '.repeat(1000)+'[S1]':swell?'# Evidence\n'+'Padded. '.repeat(12000)+'[S1]':'# Evidence\nShort [S1]');
   }})};
   startContextJourney(dir,long,notePorts);j=await waitContextJourney(dir,long);
   assert.equal(j.phase,'failed','a round that did not get shorter stops');
@@ -177,7 +179,7 @@ test('ONB-LIM-10 the summary counts all its calls from the start, times each one
     const s=withContextJourneys(dir,store=>store.get(id)).synthesis!;seen.push({...s.batches,calls:s.timing.calls});
     if(++calls===3)throw Error('Temporary batch failure');
     await new Promise(resolve=>setTimeout(resolve,15));
-    return typeof input!=='string'&&input.instruction.prompt_id==='onboarding.notes'?'# Evidence\nWork facts retained [S1]':'# Work\nFinal fact [S1]';
+    return typeof input!=='string'&&input.instruction.prompt_id==='onboarding.notes'?onboardingText("Work facts retained [S1]"):onboardingProposal("Work", "Final fact", ["S1"]);
   }})};
   startContextJourney(dir,id,ports);let j=await waitContextJourney(dir,id);assert.equal(j.phase,'failed');
   assert.deepEqual(seen,[{done:0,all:4,calls:0},{done:1,all:4,calls:1},{done:2,all:4,calls:2}],'three batches, then one call for the proposal');
@@ -192,7 +194,7 @@ test('ONB-LIM-10 the summary counts all its calls from the start, times each one
 // instructions. The served Host's real path (register, configured model, HTTP) now runs them as onboarding's own.
 test('the person\'s versions of both onboarding instructions are what the model reads, with no other owner\'s role, recorded as onboarding\'s use', { timeout: 60_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'molis-context-')), id = randomUUID();
-  const model = await recordingTextModel(t, dir, request => /PERSON_NOTES_EDIT/.test(wireText(request)) ? '# 笔记\n要点 [S1]' : '# 项目\n要点 [S1]');
+  const model = await recordingTextModel(t, dir, request => /PERSON_NOTES_EDIT/.test(wireText(request)) ? '# 笔记\n要点 [S1]' : JSON.stringify({ title: "项目", body: "要点", cited: ["S1"] }));
   const definitions = homeAgentDefinitions(dir);
   definitions.save('system:onboarding/onboarding.notes', 'PERSON_NOTES_EDIT 只记要点。', 'person');
   definitions.save('system:onboarding/onboarding.proposal', 'PERSON_PROPOSAL_EDIT 写成项目建议。', 'person');
@@ -232,18 +234,6 @@ test('the person\'s versions of both onboarding instructions are what the model 
   }
 });
 
-test('decision 70: a batch note or proposal with no heading or an unknown source label is kept for review, citing only real materials',async t=>{
-  const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
-  selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'long.md','Work facts\n'.repeat(11000))]}]});
-  let calls=0;startContextJourney(dir,id,{...pagesPorts(dir),model:async()=>({completeText:async(prompt:ModelPromptInput)=>{calls++;
-    return typeof prompt!=='string'&&prompt.instruction.prompt_id==='onboarding.notes'?'Invented evidence [S99]':'Launch plan without a heading [S99]\nWork facts [S1]';}})});
-  const j=await waitContextJourney(dir,id);assert.equal(j.phase,'review',j.error??'');assert.ok(calls>=3,'two batch notes and the proposal');
-  assert.equal(j.synthesis!.notes.length,calls-1,'every batch note was kept, though it cites no material of its batch');
-  assert.equal(j.summary!.title,'Launch plan without a heading [S99]','the first line stands in for the missing title');
-  assert.equal(j.summary!.body,'Launch plan without a heading [S99]\nWork facts [S1]','the whole answer is the body, unknown label and all');
-  assert.deepEqual(j.summary!.references.map(r=>[r.label,r.used_in_summary]),[['S1',true]],'only a real material is marked as cited');
-});
-
 test('local scope → grounded summary → one real project and editable source documents; retries preserve edits', async t => {
   const dir=await home(t), folder=join(dir,'selected');
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
@@ -251,7 +241,7 @@ test('local scope → grounded summary → one real project and editable source 
   const id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'directory',selected:true,files:[await staged(dir,id,'brief.md','# Brief\nLaunch October 8')]},{kind:'mail',service_id:'gmail',selected:true,days:7}]});
   let calls=0;const consented:Array<[string,readonly string[]]>=[];
-  const ports={...pagesPorts(dir),consent:async(_home:string,projectId:string,enabled:readonly string[])=>{consented.push([projectId,enabled]);},model:async()=>({runtimeLabel:'test model',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);calls++;assert.match(prompt,/Launch October 8/);assert.doesNotMatch(prompt,/private hidden/);return '# 秋季发布\n## 当前进展\n计划于 10 月 8 日发布。[S1]\n## 下一步\n建议核对发布物料。[S1]';}})};
+  const ports={...pagesPorts(dir),consent:async(_home:string,projectId:string,enabled:readonly string[])=>{consented.push([projectId,enabled]);},model:async()=>({runtimeLabel:'test model',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);calls++;assert.match(prompt,/Launch October 8/);assert.doesNotMatch(prompt,/private hidden/);return onboardingProposal("秋季发布", "## 当前进展\n计划于 10 月 8 日发布。\n## 下一步\n建议核对发布物料。", ["S1"]);}})};
   startContextJourney(dir,id,ports);startContextJourney(dir,id,ports);
   const ready=await waitContextJourney(dir,id);assert.equal(ready.phase,'review');assert.equal(calls,1);assert.equal(ready.summary?.references.length,1);updateContextDraft(dir,id,{title:'已修改的草稿',body:ready.summary!.body});assert.equal(readContextJourney(dir,id).summary!.title,'已修改的草稿');assert.match(ready.sources[1]!.error!,/连接 Google/);
   // 113 P3 review: a round that stops before the documents plugin takes anything records no agreement; the person's retry does.
@@ -261,9 +251,9 @@ test('local scope → grounded summary → one real project and editable source 
   assert.equal(a.phase,'complete',JSON.stringify({error:a.error,other_phase:b.phase,other_error:b.error}));assert.equal(a.project_id,b.project_id);
   // The chooser introduces the new project in the words the person accepted: the summary's first paragraph, without its headings or [S1] marks.
   const introduced=readProjectArrival(dir).projects[a.project_id]?.description;assert.match(introduced??'',/10 月 8 日/);assert.doesNotMatch(introduced??'',/\[S\d+\]|^#/);
-  await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.ok(catalog.projectPluginMembership(a.project_id).plugins.includes('pages'));});
+  await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.ok(catalog.projectPluginMembership(a.project_id).plugins.includes(builtinPluginUuid('pages')));});
   // 113 P3 (user 12-05 popup 「两条路都算」): the person's adoption is their agreement to exactly the plugins it turned on, in the new project.
-  assert.ok(consented.length>=1&&consented.every(([project,enabled])=>project===a.project_id&&JSON.stringify(enabled)===JSON.stringify(['pages'])),JSON.stringify(consented));
+  assert.ok(consented.length>=1&&consented.every(([project,enabled])=>project===a.project_id&&JSON.stringify(enabled)===JSON.stringify([builtinPluginUuid('pages')])),JSON.stringify(consented));
   const pages=openPagesStore(dir,a.project_id!);try{assert.equal(pages.list().length,2);const summary=pages.get(a.summary_open!.id);assert.match(JSON.stringify(summary.body),/openPlugin=pages/);pages.update(summary.id,{title:'手动修改后'});}finally{pages.close();}
   await adoptContextJourney(dir,id,{title:'重复请求'},ports);
   const reopened=openPagesStore(dir,a.project_id!);try{assert.equal(reopened.get(a.summary_open!.id).title,'手动修改后');assert.equal(reopened.list().length,2);}finally{reopened.close();}
@@ -285,7 +275,7 @@ test("SUP-11 adopts a material with a long heading and keeps the whole heading a
   const original = `<html><head><title>${heading}</title></head><body><main><p>${body}</p></main></body></html>`;
   const file = await staged(dir, id, "archive.html", original);
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: [file] }] });
-  const ports = { ...pagesPorts(dir), model: async () => ({ completeText: async () => "# Archive\nThe archive opens in October. [S1]" }) };
+  const ports = { ...pagesPorts(dir), model: async () => ({ completeText: async () => onboardingProposal("Archive", "The archive opens in October.", ["S1"]) }) };
   startContextJourney(dir, id, ports);
   const ready = await waitContextJourney(dir, id);
   assert.equal(ready.phase, "review", ready.error ?? "");
@@ -313,7 +303,7 @@ test('long source and project titles are kept whole in Pages, with original bodi
   withContextJourneys(dir,s=>s.create(id));
   const sourceTitle='A'.repeat(73)+'🙂'+'B'.repeat(40),projectTitle='项目'.repeat(50);
   selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'message.md','# '+sourceTitle+'\n\nOriginal mail body.')]}]});
-  const ports={...pagesPorts(dir),model:async()=>({completeText:async()=> '# Work\nOriginal mail body. [S1]'})};
+  const ports={...pagesPorts(dir),model:async()=>({completeText:async()=> onboardingProposal("Work", "Original mail body.", ["S1"])})};
   startContextJourney(dir,id,ports);const ready=await waitContextJourney(dir,id);assert.equal(ready.summary!.references[0]!.title,sourceTitle);
   const saved=await adoptContextJourney(dir,id,{title:projectTitle,body:ready.summary!.body},ports);assert.equal(saved.phase,'complete',saved.error??'');
   const pages=openPagesStore(dir,saved.project_id!);try{
@@ -337,7 +327,7 @@ async function adoptedTitles(t: TestContext, headings: string[], project: string
   const files: { path: string; staged: string }[] = [];
   for (const [index, heading] of headings.entries()) files.push(await staged(dir, id, `m-${index + 1}.md`, `# ${heading}\n\nOriginal mail body.`));
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files }] });
-  const ports = { ...pagesPorts(dir), model: async () => ({ completeText: async () => "# Work\nOriginal mail body. [S1]" }) };
+  const ports = { ...pagesPorts(dir), model: async () => ({ completeText: async () => onboardingProposal("Work", "Original mail body.", ["S1"]) }) };
   startContextJourney(dir, id, ports);
   const ready = await waitContextJourney(dir, id);
   assert.equal(ready.phase, "review", ready.error ?? "");
@@ -366,16 +356,11 @@ test("RAC-2108 the summary's title is the whole project name and the suffix, and
   });
 });
 
-test('missing model preserves imported bodies, restart/retry does not re-read, a proposal of any shape is kept for review',async t=>{
+test('missing model preserves imported bodies, restart/retry does not re-read',async t=>{
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'browser',selected:true,text:'Only October 8 is confirmed',url:'https://example.com/brief'}]});
   const ports={...pagesPorts(dir),model:async()=>({})};startContextJourney(dir,id,ports);let result=await waitContextJourney(dir,id);assert.equal(result.phase,'failed');assert.match(result.error!,/文字模型/);assert.equal(result.needs_model,true);const materialId=result.sources[0]!.references![0]!.source_id;
-  startContextJourney(dir,id,{...pagesPorts(dir),readSource:async()=>{throw Error('must not read twice');},model:async()=>({completeText:async()=> '# Confirmed launch\nOctober 8 [S1]'})});result=await waitContextJourney(dir,id);assert.equal(result.phase,'review');assert.equal(result.summary!.references[0]!.source_id,materialId);
-  // Decision 70: a proposal is kept whatever its shape; the person reviews it before anything is adopted.
-  const uncited=parseContextSummary('# Plain\nNo citations',refs);assert.deepEqual([uncited.title,uncited.body,uncited.references.map(r=>r.used_in_summary)],['Plain','No citations',[false]]);
-  const wrong=parseContextSummary('# Wrong\nWrong [S2]',refs);assert.deepEqual([wrong.body,wrong.references.map(r=>r.used_in_summary)],['Wrong [S2]',[false]]);
-  const long=parseContextSummary('# '+'名'.repeat(121)+'\n'+'正文'.repeat(60_000),refs);assert.equal(long.title,'名'.repeat(121));assert.equal(long.body,'正文'.repeat(60_000));
-  assert.throws(()=>parseContextSummary('  ',refs),/没有返回正文/);
+  startContextJourney(dir,id,{...pagesPorts(dir),readSource:async()=>{throw Error('must not read twice');},model:async()=>({completeText:async()=> onboardingProposal("Confirmed launch", "October 8", ["S1"])})});result=await waitContextJourney(dir,id);assert.equal(result.phase,'review');assert.equal(result.summary!.references[0]!.source_id,materialId);
   assert.throws(()=>contextSources([{kind:'browser',selected:true,url:'javascript:alert(1)',text:'x'}]),/网址/);
   const cancelled=randomUUID();withContextJourneys(dir,s=>{const j=s.create(cancelled);j.phase='reading';s.save(j);});assert.equal(readContextJourney(dir,cancelled).phase,'failed');
 });
@@ -396,7 +381,7 @@ test('empty project is real, idempotent, and has no implicit root Goal',async t=
 test('failed source read retains input and retry stages exactly one immutable snapshot',async t=>{
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'browser',selected:true,text:'Preserved across restart'}]});
-  const ports={...pagesPorts(dir),model:async()=>({completeText:async()=> '# Recovered\nPreserved across restart [S1]'})};
+  const ports={...pagesPorts(dir),model:async()=>({completeText:async()=> onboardingProposal("Recovered", "Preserved across restart", ["S1"])})};
   startContextJourney(dir,id,{...ports,readSource:async()=>{throw Error('Temporary read failure');}});
   const failed=await waitContextJourney(dir,id);assert.equal(failed.phase,'failed');assert.equal(failed.sources[0]!.text,'Preserved across restart');
   startContextJourney(dir,id,ports);const recovered=await waitContextJourney(dir,id);assert.equal(recovered.phase,'review');assert.equal(recovered.summary!.references.length,1);
@@ -510,10 +495,10 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
     if (wireText(request).includes(TODO_ORGANIZE_BASIC.body.slice(0, 80))) {
       todoSent = true;
       await pendingTodo.promise;
-      return JSON.stringify({ candidates: [] });
+      return JSON.stringify({ reference_only: [], candidates: [] });
     }
     const title = ++summaries === 1 ? "原模型摘要" : "当前模型摘要";
-    return `# ${title}\n项目进度与后续事项 [S1]`;
+    return JSON.stringify({ title, body: "项目进度与后续事项", cited: ["S1"] });
   });
   const served = await serveTestHost(t, { home: dir });
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -522,7 +507,7 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
   const projects = async () => (await served.web.get<{ projects: Array<{ project_id: string }> }>("/api/settings/projects")).projects;
   const materials = "本周跟进项目进度，记录待决定的日期与负责人。";
   // Todo drafts only where the drafting partition has it (batch 108): the personal space starts with Schedule alone.
-  await addProjectPlugin(served.web, "personal", "todo");
+  await addProjectPlugin(served.web, "personal", builtinPluginUuid("todo"));
   try {
     await served.web.post(route, { id });
     await served.web.post(`${journey}/selection`, { sources: [{ kind: "browser", selected: true, text: materials }] });
@@ -556,9 +541,9 @@ test("QEA-132 a model change during real onboarding note staging prevents public
   let notes = 0;
   const model = await recordingTextModel(t, dir, request => {
     const prompt = wireText(request);
-    if (prompt.includes(TODO_ORGANIZE_BASIC.body.slice(0, 80))) return JSON.stringify({ candidates: [] });
+    if (prompt.includes(TODO_ORGANIZE_BASIC.body.slice(0, 80))) return JSON.stringify({ reference_only: [], candidates: [] });
     if (prompt.includes(marker)) return ++notes === 1 ? "# 失效笔记\n原结果 [S1]" : "# 新笔记\n跟进项目进度 [S1]";
-    return "# 当前模型摘要\n保留的项目进度 [S1]";
+    return JSON.stringify({ title: "当前模型摘要", body: "保留的项目进度", cited: ["S1"] });
   });
   homeAgentDefinitions(dir).save("system:onboarding/onboarding.notes", `${marker} 整理已给的材料及来源。`, "person");
   const served = await serveTestHost(t, { home: dir });
@@ -667,7 +652,7 @@ test('RAC-661 adoption writes no document and makes no project when no plugin de
   withContextJourneys(dir, store => store.create(id));
   selectContextSources(dir, id, { sources: [{ kind: 'browser', selected: true, text: 'A body for no Pages' }] });
   const base = pagesPorts(dir);
-  const ports = { ...base, model: async () => ({ completeText: async () => '# No Pages\nA body for no Pages [S1]' }) };
+  const ports = { ...base, model: async () => ({ completeText: async () => onboardingProposal("No Pages", "A body for no Pages", ["S1"]) }) };
   startContextJourney(dir, id, ports);
   const ready = await waitContextJourney(dir, id); assert.equal(ready.phase, 'review');
   const invoked: string[] = [];
@@ -697,7 +682,7 @@ test('partial failure can be adjusted and retried while successful material snap
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'browser',selected:true,text:'First confirmed fact'},{kind:'chat',selected:true,files:[await staged(dir,id,'chat.txt','Second confirmed fact')]}]});
   let browserReads=0,chatReads=0;
-  const ports={...pagesPorts(dir),readSource:async(h:string,s:Parameters<typeof readContextSource>[1])=>{if(s.kind==='browser')browserReads++;if(s.kind==='chat'&&++chatReads===1)throw Error('Temporary chat import failure');return readContextSource(h,s);},model:async()=>({completeText:async()=> '# Work\nConfirmed fact [S1]'})};
+  const ports={...pagesPorts(dir),readSource:async(h:string,s:Parameters<typeof readContextSource>[1])=>{if(s.kind==='browser')browserReads++;if(s.kind==='chat'&&++chatReads===1)throw Error('Temporary chat import failure');return readContextSource(h,s);},model:async()=>({completeText:async()=> onboardingProposal("Work", "Confirmed fact", ["S1"])})};
   startContextJourney(dir,id,ports);let j=await waitContextJourney(dir,id);assert.equal(j.phase,'review');assert.match(j.sources[1]!.error!,/Temporary/);const savedId=j.sources[0]!.references![0]!.source_id;
   j=reopenContextJourney(dir,id);assert.ok(j.summary,'existing draft survives until user starts again');selectContextSources(dir,id,{sources:j.sources});
   startContextJourney(dir,id,ports);j=await waitContextJourney(dir,id);assert.equal(j.summary!.references.length,2);assert.equal(browserReads,1);assert.equal(chatReads,2);assert.equal(j.sources[0]!.references![0]!.source_id,savedId);
@@ -838,7 +823,7 @@ test('ONB-LIM-07 a full disk stops the round at the file it hit, and continuing 
   const files = () => [{ path: 'a.md', bytes: Buffer.from('# A\n\nFirst fact.') },
     { path: 'b.md', get bytes() { if (full) throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }); return Buffer.from('# B\n\nSecond fact.'); } },
     { path: 'c.md', bytes: Buffer.from('# C\n\nThird fact.') }];
-  const ports = { ...pagesPorts(dir), readSource: async () => ({ name: 'test', locator: 'upload', files: files() }), model: async () => ({ completeText: async () => '# Work\nFirst fact. [S1]' }) };
+  const ports = { ...pagesPorts(dir), readSource: async () => ({ name: 'test', locator: 'upload', files: files() }), model: async () => ({ completeText: async () => onboardingProposal("Work", "First fact.", ["S1"]) }) };
   startContextJourney(dir, id, ports);
   const stopped = await waitContextJourney(dir, id);
   assert.equal(stopped.phase, 'failed'); assert.match(stopped.error!, /磁盘空间不足/);
@@ -1005,7 +990,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   await mkdir(folder); await writeFile(join(folder, 'package.json'), '{"name":"my-app"}'); await writeFile(join(folder, 'README.md'), '# My app\nShip the login page');
   // A taker as onboarding sees one: its declared action, called through a client bound to that action alone (§7.7 C1).
   const declared = onboardingTakers('code_root')[0]!, calls: { project: string; input: Record<string, unknown> }[] = [];
-  const taker = { ...declared, plugin_id: '052b032b-70a6-4437-ae7e-e9a67da02dff', name: 'Test taker' };
+  const taker = { ...declared, plugin_id: builtinPluginUuid('risk'), surface: 'risk', name: 'Test taker' };
   // The materials are kept first by the plugin that keeps documents (contract-design §2.5); every other call is the code-root taker's.
   const keeper = onboardingTakers('documents')[0]!, base = pagesPorts(dir);
   const take = async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => {
@@ -1013,7 +998,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     assert.equal(definition.capability_id, 'coding.onboarding.take');
     return { discover: async () => [], discoverOne: async () => undefined, invoke: async (_definition, input) => { calls.push({ project, input: input as Record<string, unknown> }); return { open: { item_id: 'session-1', title: 'From getting started' } } as never; } };
   };
-  const ports = { ...base, model: async () => ({ completeText: async () => '# My app\nShip the login page. [S1]' }),
+  const ports = { ...base, model: async () => ({ completeText: async () => onboardingProposal("My app", "Ship the login page.", ["S1"]) }),
     takers: (kind: Parameters<typeof onboardingTakers>[0]) => kind === 'code_root' ? [taker] : onboardingTakers(kind), take };
   const journeyOf = async (pick: string | undefined) => {
     const id = randomUUID(); withContextJourneys(dir, s => s.create(id));
@@ -1023,11 +1008,11 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     return adoptContextJourney(dir, id, { title: pick ? 'Ticked' : 'Not ticked', body: ready.summary!.body,
       ...pick ? { take: pick, code_root: '/tmp/not-the-folder', workspace_path: '/tmp/not-the-folder' } : {} }, ports);
   };
-  const unticked = await journeyOf(undefined), ticked = await journeyOf('052b032b-70a6-4437-ae7e-e9a67da02dff');
-  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: '052b032b-70a6-4437-ae7e-e9a67da02dff', project_plugin_id: declared.project_plugin_id, code_root: folder, default_set: true });
+  const unticked = await journeyOf(undefined), ticked = await journeyOf(taker.plugin_id);
+  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: taker.plugin_id, surface: taker.surface, code_root: folder, default_set: true });
   assert.deepEqual(ticked.take_result?.open, { item_id: 'session-1', title: 'From getting started' });
   await pagesPorts(dir).withCatalog({ homeDirectory: dir }, async catalog => {
-    assert.ok(catalog.projectPluginMembership(ticked.project_id).plugins.includes(declared.project_plugin_id), 'the taker is in the project');
+    assert.ok(catalog.projectPluginMembership(ticked.project_id).plugins.includes(taker.plugin_id), 'the taker is in the project');
     const output = catalog.projectDirectories(ticked.project_id).directories.find(d => d.default)!;
     assert.equal(output.canonical_path, await realpath(folder), 'the folder is the default working directory, set by the Host');
     assert.equal(calls.length, 1); assert.equal(calls[0]!.project, ticked.project_id);
@@ -1035,18 +1020,18 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     assert.equal(calls[0]!.input.request_id, `onboarding:${ticked.id}:take`);
     const materials = calls[0]!.input.materials as { ref: { pin: { mode: string } } }[];
     assert.ok(materials.length >= 1 && materials.every(item => item.ref.pin.mode === 'fixed'), 'the round\'s fixed versions go with the folder');
-    assert.ok(!catalog.projectPluginMembership(unticked.project_id).plugins.includes(declared.project_plugin_id), 'not ticked: the taker is not added');
+    assert.ok(!catalog.projectPluginMembership(unticked.project_id).plugins.includes(taker.plugin_id), 'not ticked: the taker is not added');
     assert.notEqual(catalog.projectDirectories(unticked.project_id).directories.find(d => d.default)!.canonical_path, await realpath(folder), 'a material folder is not made the default working directory');
   });
   // BCD-17: a repeat does not call the taker again; a plugin that declares nothing, or a round with no such folder, is refused.
-  assert.equal((await adoptContextJourney(dir, ticked.id, { take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, ports)).phase, 'complete'); assert.equal(calls.length, 1);
+  assert.equal((await adoptContextJourney(dir, ticked.id, { take: taker.plugin_id }, ports)).phase, 'complete'); assert.equal(calls.length, 1);
   // A taker that refuses does not hold the round: the project and materials are made, it completes, and says nothing was handed.
   const refusing = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id === keeper.take.capability_id
     ? base.take(home, project, definition) : ({ discover: async () => [], discoverOne: async () => undefined, invoke: async () => { throw new ActionError('actions.conflict', 'not now', { kind: 'conflict' }); } }) };
   const refusedId = randomUUID(); withContextJourneys(dir, s => s.create(refusedId));
   selectContextSources(dir, refusedId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, refusedId, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, refusedId, refusing); const refusedReady = await waitContextJourney(dir, refusedId);
-  const refused = await adoptContextJourney(dir, refusedId, { title: 'Refused', body: refusedReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, refusing);
+  const refused = await adoptContextJourney(dir, refusedId, { title: 'Refused', body: refusedReady.summary!.body, take: taker.plugin_id }, refusing);
   assert.equal(refused.phase, 'complete', refused.error ?? ''); assert.deepEqual(refused.take_result, { open: null, materials: 0, of: refused.take_result!.of, not_taken: 'refused' });
   // A transient failure is not a refusal: the round completes, but says it could not hand over rather than that the plugin said no.
   const transient = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id === keeper.take.capability_id
@@ -1054,7 +1039,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   const transientId = randomUUID(); withContextJourneys(dir, s => s.create(transientId));
   selectContextSources(dir, transientId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, transientId, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, transientId, transient); const transientReady = await waitContextJourney(dir, transientId);
-  const unavailable = await adoptContextJourney(dir, transientId, { title: 'Unavailable', body: transientReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, transient);
+  const unavailable = await adoptContextJourney(dir, transientId, { title: 'Unavailable', body: transientReady.summary!.body, take: taker.plugin_id }, transient);
   assert.equal(unavailable.phase, 'complete', unavailable.error ?? ''); assert.equal(unavailable.take_result?.not_taken, 'unavailable');
   // Only the folder the person picked goes (BCD-17): a round that failed after the folder became the default, and whose default the person
   // changed before retrying, completes without handing anything over.
@@ -1068,7 +1053,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
       return client.invoke(definition, input);
     } };
   } };
-  const failed = await adoptContextJourney(dir, movedId, { title: 'Moved', body: movedReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, failing);
+  const failed = await adoptContextJourney(dir, movedId, { title: 'Moved', body: movedReady.summary!.body, take: taker.plugin_id }, failing);
   assert.equal(failed.phase, 'failed');
   await pagesPorts(dir).withCatalog({ homeDirectory: dir }, catalog => catalog.commit(() => catalog.changeDirectories({ project_id: failed.project_id, actor_id: 'web-user',
     change: { kind: 'set_default', target: { workspace_path: elsewhere } }, expected_revision: catalog.projectDirectories(failed.project_id).revision })));
@@ -1081,7 +1066,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   const plain = randomUUID(); withContextJourneys(dir, s => s.create(plain));
   selectContextSources(dir, plain, { sources: [{ kind: 'directory', selected: true, files: [await staged(dir, plain, 'brief.md', '# Brief\nLaunch')] }] });
   startContextJourney(dir, plain, ports); const ready = await waitContextJourney(dir, plain);
-  await assert.rejects(adoptContextJourney(dir, plain, { title: 'x', body: ready.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, ports), /不能这样交出去/);
+  await assert.rejects(adoptContextJourney(dir, plain, { title: 'x', body: ready.summary!.body, take: taker.plugin_id }, ports), /不能这样交出去/);
 });
 
 
@@ -1092,7 +1077,7 @@ test("BCD-16-onboarding-takers: a test plugin that declares a code root is found
   const declaring = { ...codingManifest, plugin_uuid: "a0f2f8d5-0c6d-4d04-982f-34bd3a29d55b", name: "Test taker", actions: [...others, { ...take, capability_id: "test.onboarding.take" }] };
   const notDeclaring = { ...codingManifest, plugin_uuid: "1b06775a-a21e-4eea-9b8e-c232ca5c294e", name: "Other",
     actions: [...others, { ...take, capability_id: "test.onboarding.other", action: { ...take.action, intake: undefined } }] };
-  const stop = installedArtifacts.watch({ effectiveManifests: () => [declaring, notDeclaring], knownPluginIds: () => [], alive: () => true });
+  const stop = watchPluginManifests({ effectiveManifests: () => [declaring, notDeclaring], knownPluginIds: () => [], alive: () => true });
   try {
     const ids = onboardingTakers("code_root").map(taker => taker.plugin_id);
     assert.ok(ids.includes("a0f2f8d5-0c6d-4d04-982f-34bd3a29d55b"), "the declaring test plugin appears in the review list");

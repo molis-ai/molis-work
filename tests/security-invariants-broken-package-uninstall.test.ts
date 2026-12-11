@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -153,7 +154,7 @@ test("B27-UN-03 S-94 an old request does not take off the installation that repl
   assert.notDeepEqual(await r.data(second.install_id), [], "nor its data deleted");
   // A plugin's own page is not the person (S-94).
   // A page of a plugin in the personal space (Cognia runs there once added, batch 108).
-  await addProjectPlugin(r.web, PERSONAL_SPACE_PROJECT_ID, "cognia");
+  await addProjectPlugin(r.web, PERSONAL_SPACE_PROJECT_ID, builtinPluginUuid("cognia"));
   const opened = await r.raw(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/host/plugin-pages`, { plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6" });
   assert.equal(opened.status, 200, await opened.clone().text());
   const page = { "x-molis-plugin-page": (await opened.json() as { page_id: string }).page_id };

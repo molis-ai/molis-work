@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -47,7 +48,7 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
     };
     return bound;
   });
-  const project = await fixture.createProject("Controlled Gmail", ["feed"]), reference = project.reference;
+  const project = await fixture.createProject("Controlled Gmail", [builtinPluginUuid("feed")]), reference = project.reference;
   oauthNetwork(t, (url, init) => transport(url, init));
   const projectRuntime = await fixture.host.withProject(reference, value => value);
   const registry = fixture.host.actionRegistry(reference);
@@ -79,6 +80,8 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
   await recordInstallConsent(fixture.host.permissions!.service, definition.manifest, reference.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id });
   const started = await platform.start([{ definition: registerHostCode(definition), grants: PERMISSIONS }]);
   assert.deepEqual(started.failed, []);
+  await fixture.withCatalog({ homeDirectory: fixture.home }, catalog =>
+    catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "fixture-person" }));
   const install = platform.runtime.list().find(row => row.plugin_id === id)!;
   stop = async () => { await platform.closeCoordination(); if (platform.runtime.get(install.install_id)?.state === "running") await platform.runtime.stop(install.install_id); };
   const bind = (connectionId: string, record_key = "source-a", expectedConnectionId?: string) => withConnectorConnections(home, store => store.bind({

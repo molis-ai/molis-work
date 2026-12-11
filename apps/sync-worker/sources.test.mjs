@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {SourcesModule,sourceDeletedAt,fromProjectConnection} from '@molis-ai/molis-work-plugin-feed/store';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {LocalProjectDatabase,recordShippedEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
+import {LocalProjectDatabase,recordProjectEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
 import {feedDatabaseOf} from '../../tests/fixtures/feed-assembly.ts';
 import {cloudFixture} from './testing.mjs';
 
@@ -24,7 +24,7 @@ test('PCSYNC-01/11/17/22 Source descriptions use actual Host registry and Rust/D
  for(let n=0;n<600;n++)owner.commands.save({...record,description:'Saved description '+n});
  // The other device explicitly opens the known project before passive synchronization discovery.
  await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{await c.ensureSyncedProject({project_id:p.project_id,display_name:p.display_name,actor_id:'alice'},()=>{});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});});
- for(const home of homes)await recordShippedEnabledConsentAtHome(home,p.project_id,['feed']);
+ for(const home of homes)await recordProjectEnabledConsentAtHome(home,p.project_id,['feed']);
  for(const home of homes)runtimes.push(await runtimePersonalSync(home,space,()=>{},{authOrigin:'https://auth.example.test',accessToken:async()=>'alice'}));
  const clients=runtimes.map(runtime=>runtime.sync);
  const select=id=>{const collection=feedManifest.sync.collections.find(row=>row.id===id);assert.ok(collection);return {plugin_uuid:feedManifest.plugin_uuid,collection_id:id};};

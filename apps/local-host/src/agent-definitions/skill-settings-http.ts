@@ -1,3 +1,4 @@
+import { LOCAL_JSON_CONTROL_BYTES } from "../native-plugin-http.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -25,7 +26,7 @@ export async function handleSkillSettingsHttp(request: IncomingMessage, response
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   // Every other skills request names Skills and states, and gets no room the form needs (MR21-13).
-  const maxBodyBytes = FORM_ROUTES.has(url.pathname) ? 256_000 : 64_000;
+  const maxBodyBytes = FORM_ROUTES.has(url.pathname) ? LOCAL_JSON_CONTROL_BYTES : 64_000;
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/skills", maxBodyBytes,
     async handle({ method, pathname, body }) {
       const definition = pathname === "/api/skills/list" ? skillCatalogActions.list : pathname === "/api/skills/set" ? skillCatalogActions.setState : pathname === "/api/skills/body" ? skillCatalogActions.readBodies

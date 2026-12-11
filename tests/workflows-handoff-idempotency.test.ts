@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -12,7 +13,6 @@ import { WORKFLOWS_ACTION_PERMISSIONS, createWorkflowContentPorts, handoffKey, w
 import { openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -32,12 +32,12 @@ test("a handoff is delivered once: a lost race delivers nothing but keeps its mo
   let prompts = 0;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: async () => { const n = ++prompts; await new Promise(resolve => setTimeout(resolve, 30)); return JSON.stringify({ title: `整理稿 ${n}`, body: "只交一次。" }); } });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller = { actor_id: "test-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] };
+  const caller = { actor_id: "test-user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const pages = () => { const store = openPagesStore(home, PROJECT); try { return store.list().length; } finally { store.close(); } };
   try {
     const { workflow } = await actions.invoke(w.create, { title: "交接一次", chain: { stations: [{ plugin: "feed" }, { plugin: "pages" }, { plugin: "lingguang" }],
-      links: [{ kind: "ai", title_template: "", body_template: "", instructions: "整理成一页" }, { kind: "function", title_template: "{标题}", body_template: "{正文}", instructions: "" }] } });
+      links: [{ kind: "ai", title_template: "", body_template: "", instructions: "整理成一页" }, { kind: "function", title_template: "{title}", body_template: "{body}", instructions: "" }] } });
     const items = (await actions.invoke(w.stationItems, { plugin: "feed" })).items;
     const start = async (itemId: string) => (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: itemId })).instance;
 
@@ -108,7 +108,7 @@ for (const stage of ["preparation", "response"] as const) test(`workflow AI revo
     return JSON.stringify({ title: "整理稿", body: "已获授权的正文。" });
   } });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller = { actor_id: "user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS],
+  const caller = { actor_id: "user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions],
     validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "原调用已撤权"); } };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const pages = openPagesStore(home, PROJECT);
@@ -144,7 +144,7 @@ test("an AI handoff whose run changed while the model wrote is written over the 
     entered.resolve(); await release.promise; return JSON.stringify({ title: "留下的整理稿", body: "运行变了也照样留下。" });
   } });
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller = { actor_id: "user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] };
+  const caller = { actor_id: "user", project_id: PROJECT, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const pages = openPagesStore(home, PROJECT);
   try {
@@ -177,7 +177,7 @@ test("QEA-64 · a real generated pending handoff can finish after its model is d
   const home = await realpath(await mkdtemp(join(tmpdir(), "workflow-pending-model-")));
   await seedConfiguredModels(home, [{ provider_id: "workflow-model", model_id: "fixture" }], model.base);
   const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
-  const proj = await f.project("生成后恢复项目", ["feed", "pages", "workflows"]);
+  const proj = await f.project("生成后恢复项目", ["feed", "pages", "workflows"].map(builtinPluginUuid));
   const project = proj.project_id;
   const path = `/projects/${project}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const item = await f.host.withProject(proj.reference, async ({ store }) => {

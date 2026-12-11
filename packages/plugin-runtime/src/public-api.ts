@@ -8,7 +8,7 @@ export {
 export type { PermissionConsentBackend, PluginConsentEntry, PluginConsentLedger } from "./consent-ledger.js";
 export { assertConsentsDeclared, consentGranter, consentStands, consentSubject, declarationsNeedingConsent, ownerBuildConsents } from "./consent-rules.js";
 export type { PluginRuntimeDatabase } from "./repository.js";
-export { PLUGIN_HOME_SCHEMA_LIMITS, PLUGIN_STATEMENT_SQLITE_VERSION, assertPluginHomeSchema, inspectPluginHomeSchema, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./project-database.js";
+export { PLUGIN_STATEMENT_SQLITE_VERSION, assertPluginHomeSchema, inspectPluginHomeSchema, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./project-database.js";
 
 export { assertPluginActionCurrent, assertPluginReadCurrent, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, reservePluginInvocationPlace, pluginSceneEffectPassed, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions, isActivePluginRouteControl } from "./action-scope.js";
 export { abortPluginActivationCalls, currentPluginTextCall, onPluginActivationRevoked, pluginActivationOpen, pluginCallSignal } from "./action-scope.js";
@@ -72,4 +72,4 @@ export type {
 } from "./resolution.js";
 export { assertPluginPackagePath, parsePluginPackage } from "./package-verification.js";
 export { PLUGIN_LIFECYCLE_MACHINE, assertLifecycleStep, lifecycleGuarded } from "./lifecycle-machine.js";
-export { projectStateMachines, stateMachineActionProvider, type StateMachineRegistryPorts, type StateMachineRegistrySources, type StateMachineRegistryStore } from "./state-machine-registry.js";
+export { projectStateMachines, stateMachineActionProvider, type StateMachinePluginSource } from "./state-machine-registry.js";

@@ -37,7 +37,7 @@ export interface AgentWriteCheckError { readonly code: string; readonly line: nu
  * Why a check did not run: no server for this file type, its program is not on this machine, it failed or stopped, or it said
  * nothing in time. `reason` is the tool's own words, for the curious; the card words the cause in the reader's language.
  */
-export type AgentWriteCheckCause = "no-server" | "missing" | "failed" | "silent";
+export type AgentWriteCheckCause = "no-server" | "missing" | "failed" | "silent" | "incomplete";
 
 /** The facts of a check before review. `unchecked` and `unavailable` carry why; neither is ever read as "no errors". */
 export interface AgentWriteChecks {

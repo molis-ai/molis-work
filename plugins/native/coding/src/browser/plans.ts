@@ -21,7 +21,7 @@ export interface PlanRun {
   readonly has_plan_proposal?: true;
 }
 
-export interface PlanPorts extends Pick<PagePorts, "lifetime" | "translate" | "q" | "api" | "current" | "status"> {
+export interface PlanPorts extends Pick<PagePorts, "lifetime" | "q" | "api" | "current" | "status"> {
   /** Starts a round that carries out the plan's revision. */
   readonly execute: (revision: number) => Promise<unknown>;
 }
@@ -83,7 +83,7 @@ const path = (state: Plans) => "/sessions/" + encodeURIComponent(state.owner) + 
 const storedKey = (id: string) => "molis-coding-plan-editor:" + location.pathname + ":" + id;
 
 /** A plan's title, steps with their acceptance, and what it waits on. */
-function describe(_L: PlanPorts["translate"], parent: HTMLElement, content: CodingPlanContent) {
+function describe(parent: HTMLElement, content: CodingPlanContent) {
   parent.append(el("h3", content.title));
   const list = el("ol");
   for (const [index, step] of content.steps.entries()) {
@@ -233,7 +233,7 @@ function addStep(state: Plans, editor: Editor, steps: HTMLElement, value: Edited
 
 /** Opens the editor on the session's plan, over what was typed and not saved when that is for the same revision. */
 function edit(state: Plans) {
-  const { ports, plan, dialog } = state, { translate: readText, q } = ports;
+  const { ports, plan, dialog } = state, { q } = ports;
   if (!plan) return;
   const content = structuredClone(plan.content), saved = savedEditor(state.owner);
   const heading = dialog.querySelector("h2");
@@ -250,7 +250,7 @@ function edit(state: Plans) {
   if (saved && saved.revision !== plan.revision) {
     const comparison = el("details");
     comparison.append(el("summary", uiText.text("coding.plan.saved-version", { revision: plan.revision })));
-    describe(readText, comparison, content);
+    describe(comparison, content);
     body.append(comparison, button(state, uiText.text("coding.plan.discard", { revision: plan.revision }), () => {
       try { sessionStorage.removeItem(storedKey(state.owner)); } catch { /* storage closed: nothing was kept */ }
       edit(state);
@@ -271,7 +271,7 @@ function edit(state: Plans) {
 
 /** Shows a revision as it was fixed, read-only. */
 async function fixed(state: Plans, revision: number) {
-  const { ports, dialog } = state, { translate: readText, q, api, current } = ports;
+  const { ports, dialog } = state, { q, api, current } = ports;
   const id = state.owner, data = await api<{ plan: PlanDraft }>(path(state) + "?revision=" + revision);
   if (id !== current()) return;
   state.editor = null;
@@ -282,7 +282,7 @@ async function fixed(state: Plans, revision: number) {
   q("[data-coding-plan-help]").textContent = uiText.text("coding.plan.fixed-help");
   const body = q("[data-coding-plan-fields]");
   body.replaceChildren();
-  describe(readText, body, data.plan.content);
+  describe(body, data.plan.content);
   q("[data-coding-plan-error]").textContent = uiText.text("coding.plan.fixed-note");
   dialog.showModal();
 }
@@ -339,9 +339,9 @@ function drawProgress(state: Plans, plan: PlanDraft, active: boolean) {
 
 /** The plan, its source and how far it has got. */
 function drawPlan(state: Plans, plan: PlanDraft, active: boolean) {
-  const { translate: readText } = state.ports, { region } = state;
+  const { region } = state;
   region.append(el("p", uiText.text("coding.board.revision", { revision: plan.revision }) + " · " + (plan.confirmed ? uiText.text("coding.board.plan.confirmed") : uiText.text("coding.board.plan.unconfirmed"))));
-  describe(readText, region, plan.content);
+  describe(region, plan.content);
   const origin = el("details");
   origin.append(el("summary", uiText.text("coding.plan.source")), el("p", plan.source.task));
   region.append(origin, button(state, uiText.text("coding.plan.view-adjust"), () => edit(state), state.busy));
@@ -368,11 +368,8 @@ function drawRevisions(state: Plans) {
 function render(state: Plans) {
   const { ports, region, runs } = state, { api, current } = ports, plan = state.plan;
   const active = runs.some(run => !isTerminalAgentPhase(run.phase));
-  const planners = runs.flatMap(run => {
-    const content = submittedPlan(run);
-    return content || run.has_plan_proposal ? [{ run, content }] : [];
-  });
-  const key = JSON.stringify([state.owner, plan, planners.map(({ run, content }) => [run.ref.run_id, content?.title]), runs.map(run => [run.ref.run_id, run.phase]), state.busy]);
+  const planners = runs.filter(run => run.has_plan_proposal || submittedPlan(run));
+  const key = JSON.stringify([state.owner, plan, planners.map(run => run.ref.run_id), runs.map(run => [run.ref.run_id, run.phase]), state.busy]);
   if (key === state.renderKey) return;
   state.renderKey = key;
   region.replaceChildren();
@@ -380,13 +377,7 @@ function render(state: Plans) {
   region.append(el("h3", uiText.text("coding.board.plan")));
   if (plan) drawPlan(state, plan, active);
   drawRevisions(state);
-  for (const { run, content } of planners.filter(one => one.run.ref.run_id !== plan?.source.run_id)) {
-    if (content) {
-      const details = el("details");
-      details.append(el("summary", content.title));
-      describe(ports.translate, details, content);
-      region.append(details);
-    }
+  for (const run of planners.filter(one => one.ref.run_id !== plan?.source.run_id)) {
     region.append(button(state, uiText.text("coding.plan.turn-proposal", { number: runs.indexOf(run) + 1 }), () => action(state, async id => {
       const data = await api<{ plan: PlanDraft }>(path(state), "POST", { run_id: run.ref.run_id, expected_revision: plan?.revision ?? state.revision });
       if (id === current()) {
@@ -430,6 +421,22 @@ async function save(state: Plans, event: Event) {
     state.renderKey = "";
     render(state);
   }
+}
+
+/** Render once per proposal, independently of the number or contents of assistant messages. */
+export function planProposalCard(run: PlanRun, previous: HTMLElement | null): HTMLElement | null {
+  const content = submittedPlan(run);
+  if (!content) {
+    previous?.remove();
+    return null;
+  }
+  const key = JSON.stringify(content);
+  if (previous?.dataset.proposal === key) return previous;
+  const card = previous ?? el("article", "", "coding-turn coding-plan-proposal");
+  card.dataset.proposal = key;
+  card.replaceChildren(el("p", uiText.text("coding.plan.proposal")));
+  describe(card, content);
+  return card;
 }
 
 /** The plan panel, the plan editor and the planner's proposals in the conversation. Plan drafts are UI inputs; execution state is always projected from Run records. */

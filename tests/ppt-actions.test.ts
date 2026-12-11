@@ -1,20 +1,22 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
-import { pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
-async function fixture(t: test.TestContext) {
-  const { home, host, createProject } = await openTestHome(t);
-  const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"]);
+import { installHostUiText, runWithLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
+  const { home, host, createProject } = await openTestHome(t, { host: { completeText } });
+  const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"].map(builtinPluginUuid));
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
@@ -22,6 +24,21 @@ async function fixture(t: test.TestContext) {
 }
 const slides = [{ id: "opening", title: "开场", bullets: ["一季度结果", "下一步"], notes: "讲者备注\n保留第二行", order: 1 },
   { id: "next", title: "后续计划", bullets: ["试用"], notes: "", order: 2 }];
+
+test("PowerPoint marks slide and speaker-note text with the selected UI language", async t => {
+  const f = await fixture(t);
+  const created = await f.bound.invoke(actions.create, { title: "発表" });
+  const { presentation } = await f.bound.invoke(actions.update, { id: created.presentation.id, slides });
+  const { unzipSync } = createRequire(new URL("../plugins/native/ppt/package.json", import.meta.url))("fflate");
+  installHostUiText();
+  const files = unzipSync(runWithLocale("ja", () => buildPptx(presentation)));
+  for (const path of ["ppt/slides/slide1.xml", "ppt/notesSlides/notesSlide1.xml"]) {
+    const xml = new TextDecoder().decode(files[path]);
+    const languages = [...xml.matchAll(/\b(?:lang|altLang)="([^"]+)"/gu)].map(match => new Intl.Locale(match[1]!).language);
+    assert.ok(languages.length > 0, path);
+    assert.deepEqual([...new Set(languages)], ["ja"], path);
+  }
+});
 
 test("PPT actions share records, typed slides, colors and export", async t => {
   const f = await fixture(t);
@@ -157,21 +174,51 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
 });
 
+test("B10: the host checks the slide outline and PPT surfaces the whole reply when it does not fit", async t => {
+  const outline = { title: "季度回顾", slides: [
+    { title: "# 成果", bullets: ["- 保留前缀", "## 这也是要点"], notes: "开场\n> 讲者提示" },
+    { title: "下一步", bullets: ["试用"], notes: "" },
+  ] };
+  const source = "  ## 我的提纲\n\n- 保留  原文  ";
+  let reply = JSON.stringify(outline);
+  const f = await fixture(t, async (prompt, options) => {
+    assert.ok(options?.structured?.name);
+    assert.ok(prompt.includes(JSON.stringify(source)));
+    return reply;
+  });
+  const { presentation: draft } = await f.bound.invoke(actions.create, {});
+  const generate = () => f.bound.invoke(actions.outlineAi, { id: draft.id, text: source, replace: true });
+  const { presentation, slide_count } = await generate();
+  assert.equal(slide_count, outline.slides.length);
+  assert.equal(presentation.title, outline.title);
+  assert.deepEqual(presentation.slides.map(({ title, bullets, notes }) => ({ title, bullets, notes })), outline.slides);
+
+  for (const [reason, raw] of [
+    ["wrong slide field type", JSON.stringify({ ...outline, slides: [{ title: "页", bullets: "非列表", notes: "" }] })],
+    ["empty outline", JSON.stringify({ ...outline, slides: [] })],
+    ["prose around a valid outline", `  这是大纲。\n${JSON.stringify(outline)}\n请查收。  \n`],
+  ] as const) await t.test(reason, async () => {
+    reply = raw;
+    await assert.rejects(generate(), (error: Error & { code?: string }) =>
+      error.code === "ppt.invalid" && error.message.endsWith(raw));
+    assert.deepEqual((await f.bound.invoke(actions.get, { id: draft.id })).presentation, presentation);
+  });
+});
+
 test("PPT outline: only a deck the store left unnamed takes the outline's title, whatever its title says", async t => {
   const f = await fixture(t);
   const { presentation: unnamed } = await f.bound.invoke(actions.create, {});
-  assert.equal(unnamed.untitled, true);
+  assert.equal(unnamed.title, "");
   // The page saves the whole draft, the title it read included: that keeps the deck unnamed.
   const saved = await f.bound.invoke(actions.update, { id: unnamed.id, title: unnamed.title, description: "说明" });
-  assert.equal(saved.presentation.untitled, true);
+  assert.equal(saved.presentation.title, "");
   assert.equal((await f.bound.invoke(actions.outline, { id: unnamed.id, text: "# 新标题\n## 一页" })).presentation.title, "新标题");
   // A title the person typed, even one that reads like the default, is theirs.
-  const { presentation: lookalike } = await f.bound.invoke(actions.create, { title: unnamed.title });
-  assert.equal(lookalike.untitled, undefined);
-  assert.equal((await f.bound.invoke(actions.outline, { id: lookalike.id, text: "# 新标题\n## 一页" })).presentation.title, unnamed.title);
+  const { presentation: lookalike } = await f.bound.invoke(actions.create, { title: "無題のプレゼンテーション" });
+  assert.equal((await f.bound.invoke(actions.outline, { id: lookalike.id, text: "# 新标题\n## 一页" })).presentation.title, lookalike.title);
   // Clearing the title makes a deck unnamed again.
   const cleared = await f.bound.invoke(actions.update, { id: lookalike.id, title: "  " });
-  assert.equal(cleared.presentation.untitled, true);
+  assert.equal(cleared.presentation.title, "");
 });
 
 test("PPT outline from a Pages document reads it through Pages' own actions with the caller's authority", async t => {
@@ -632,9 +679,9 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
 
 test("P1-34 plugins-05: denying only model:invoke on PPT in UPS still lets PPT start and serve list/create/update while refusing model-backed outline_ai", async t => {
   const { host, createProject } = await openTestHome(t, {
-    host: { completeText: async () => "# AI 标题\n## 第一页\n- 要点一" },
+    host: { completeText: async () => { throw new Error("A denied model call must never dispatch"); } },
   });
-  const { reference: ref } = await createProject("PPT partial grant", ["ppt", "pages"]);
+  const { reference: ref } = await createProject("PPT partial grant", ["ppt", "pages"].map(builtinPluginUuid));
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   // Ensure the project is closed before recording the explicit UPS deny so PPT starts fresh with only `model:invoke` denied.
   await host.closeProject(ref);

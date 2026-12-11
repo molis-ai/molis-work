@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fillMessage } from '@molis-ai/molis-work-plugin-sdk';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 
@@ -23,8 +24,9 @@ async function client(){
     fire(name:string){return this.listeners.get(name)?.();}
   }
   const element=(id:string)=>{if(!elements.has(id))elements.set(id,{hidden:true,textContent:'',innerHTML:'',replaceChildren(){this.textContent='';this.innerHTML='';}});return elements.get(id);};
+  element('continuity-words').textContent=readFileSync(new URL('../modules/local-collab/public/locales/en.json',import.meta.url),'utf8');
   let fetcher: (...args:any[])=>unknown=async()=>response({member:null});
-  const context=createContext({document:{getElementById:element,addEventListener(){},activeElement:null},window:{addEventListener(){}},location:{search:''},URLSearchParams,EventSource:Events,localStorage,structuredClone,fetch:(...args:any[])=>fetcher(...args)});
+  const context=createContext({fillMessage,document:{documentElement:{lang:"en"},getElementById:element,addEventListener(){},activeElement:null},window:{addEventListener(){}},location:{search:''},URLSearchParams,EventSource:Events,localStorage,structuredClone,fetch:(...args:any[])=>fetcher(...args)});
   runInContext(source,context);await new Promise(resolve=>setImmediate(resolve));
   runInContext("session={member:{id:'member',display_name:'Member'},projects:[{id:'a',title:'Project'}],devices:[]}",context);
   return {context,element,localStorage,streams,fetch(fn:typeof fetcher){fetcher=fn;},run:(code:string)=>runInContext(code,context)};

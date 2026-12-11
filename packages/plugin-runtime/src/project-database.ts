@@ -1,6 +1,6 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "@molis-ai/molis-work-plugin-sdk";
+import { partitionSchemaProblems } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginRuntimeDatabase } from "./repository.js";
 
 /** The SQLite version the Host's runtime payload and authorizer boundaries are verified against (matches `.nvmrc` Node 24.15.0). */
@@ -37,9 +37,6 @@ interface DeclaredSchema { readonly tables: readonly string[]; readonly objects:
 const invalid = (message: string) => pluginProjectDatabaseErrors.declaration_invalid(message);
 /** SQLite folds only ASCII letters when it compares names. */
 const fold = (name: string) => name.replace(/[A-Z]/gu, letter => letter.toLowerCase());
-
-/** Bounds for plugin library schema declarations (`databases.partition`). Shared SSOT from `@molis-ai/molis-work-plugin-sdk`. */
-export const PLUGIN_HOME_SCHEMA_LIMITS = PARTITION_SCHEMA_LIMITS;
 
 /** Pure, bounded lexical validation via shared SDK SSOT. The package reader uses this without executing any SQLite. */
 export function assertPluginHomeSchema(schema: string): void {

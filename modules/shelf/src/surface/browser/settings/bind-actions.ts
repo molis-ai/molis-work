@@ -1,3 +1,4 @@
+import { DEFAULT_SHORTCUT_KINDS } from "../../../contract.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { fresh } from "./bind-basic.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -18,7 +19,7 @@ export function bindShortcutForm(page: SettingsPage, scope: ParentNode, reload: 
     const current = page.settings || await refreshSettings(page, scope);
     const id = fieldOf(form, "[data-shelf-shortcut-id]")?.value || "";
     const kinds = [...form.querySelectorAll<HTMLInputElement>("[data-shelf-shortcut-kind]")].filter((box) => box.checked).map((box) => box.dataset.shelfShortcutKind as ShelfItemKind);
-    const action: ShelfShortcutAction = { id: id || crypto.randomUUID(), name: fieldOf(form, "[data-shelf-shortcut-name]")?.value?.trim() || "", prompt: fieldOf(form, "[data-shelf-shortcut-prompt]")?.value?.trim() || "", kinds: kinds.length ? kinds : ["pdf", "markdown", "text", "website"] };
+    const action: ShelfShortcutAction = { id: id || crypto.randomUUID(), name: fieldOf(form, "[data-shelf-shortcut-name]")?.value?.trim() || "", prompt: fieldOf(form, "[data-shelf-shortcut-prompt]")?.value?.trim() || "", kinds: kinds.length ? kinds : DEFAULT_SHORTCUT_KINDS };
     const existing = current?.shortcuts || [];
     const next = id && existing.some((entry) => entry.id === id) ? existing.map((entry) => entry.id === id ? action : entry) : [...existing, action];
     try {

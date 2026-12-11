@@ -16,7 +16,6 @@ import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonA
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 
 const RUNTIME = "prologue";
 /** The Assistant's codes for the shared card rules' refusals. */
@@ -63,7 +62,7 @@ export interface HostCardInput {
 }
 
 /** A page's prepared card, bounded and shaped as the contract says; anything else is refused before any check runs. */
-function checkPreparedCard(card: AssistantPreparedCard | undefined, fail: (code: string, message: string) => Error): AssistantPreparedCard {
+function checkPreparedCard(card: AssistantPreparedCard | undefined, most: number, fail: (code: string, message: string) => Error): AssistantPreparedCard {
   const text = (value: unknown, what: string, max: number) => {
     if (typeof value !== "string" || !value.trim() || value.length > max) throw fail("assistant.invalid", `${what}需要 1–${max} 个字符`);
     return value.trim();
@@ -79,8 +78,7 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, fail: (code:
     ? card.missing.map(item => ({ field: text(item?.field, "缺少的字段", 120), question: text(item?.question, "要问的问题", 300) })) : null;
   if (missing === null) throw fail("assistant.invalid", "缺少的字段写法不对");
   // What the card brings along: as many as one Send carries, said and not dropped; the person's selected text goes whole (decision 91)
-  // and the round splits a long one into parts.
-  const most = CONVERSATION_ATTACHMENT_LIMITS.round_materials;
+  // and the round can read long originals by reference.
   const materials = card.materials === undefined ? undefined : Array.isArray(card.materials) && card.materials.length <= most
     ? card.materials.map(item => {
       if (typeof item?.text !== "string" || !item.text.trim()) throw fail("assistant.invalid", "选中的内容是空的");
@@ -124,7 +122,7 @@ export class AssistantOffers {
   async offerFromPage(input: AssistantPageCardInput, caller: OfferCaller): Promise<{ work_id: string; card: AssistantCard }> {
     const messageId = String(input?.message_id ?? "");
     if (!/^[A-Za-z0-9-]{8,80}$/.test(messageId)) throw this.ports.fail("assistant.invalid", "页面消息标识无效");
-    const card = checkPreparedCard(input.card, this.ports.fail);
+    const card = checkPreparedCard(input.card, this.ports.store.preferences.budgets(this.ports.actorId).materialsPerSend, this.ports.fail);
     const source = input.source && typeof input.source.surface === "string" && input.source.surface.trim()
       ? { surface: cutHead(input.source.surface.trim(), 120), ...(typeof input.source.title === "string" && input.source.title.trim() ? { title: cutHead(input.source.title.trim(), 120) } : {}) }
       : null;
@@ -171,7 +169,7 @@ export class AssistantOffers {
    */
   async placeForPerson(input: HostCardInput, caller: OfferCaller): Promise<{ work_id: string; card: AssistantCard }> {
     if (!this.ports.personActions) throw this.ports.fail("assistant.unsupported", "这里不能放本人的建议卡");
-    const card = checkPreparedCard(input.card, this.ports.fail);
+    const card = checkPreparedCard(input.card, this.ports.store.preferences.budgets(this.ports.actorId).materialsPerSend, this.ports.fail);
     const setting = `host-card-work:${input.key}`;
     const kept = this.ports.store.setting(this.ports.actorId, setting);
     let work: StoredWork | undefined;

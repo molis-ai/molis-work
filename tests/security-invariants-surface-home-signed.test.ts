@@ -199,7 +199,15 @@ test("S-surface-composition SCS-11 a project package stage opens only its exact 
   await refuseChanged(await f.click(open));
   await refuseChanged(await f.request(navigation.frame_path));
   const disabled = await f.card();
+  assert.equal(disabled.open, undefined);
   assert.equal(disabled.enable?.kind, "project_installation");
+  assert.deepEqual(disabled.enable.installation, open.installation);
+  const other = await createProject(f.web, "Without the package");
+  assert.equal((await f.request("/projects/" + other.project_id + "/")).status, 200);
+  const otherHome = "/projects/" + other.project_id + endpoint;
+  const otherDescription = await body<SurfaceDescription>(await f.request(otherHome, { method: "POST", body: {} }));
+  assert.equal(otherDescription.groups.some(group => group.owner_plugin_id === owner), false);
+  await refuseChanged(await f.request(otherHome + "/click", { method: "POST", body: { owner_plugin_id: owner, target: disabled.enable } }));
   assert.deepEqual(await body(await f.click(disabled.enable)), { kind: "enabled" });
   assert.equal(records.get(record.install_id)?.state, "running");
   const live = records.get(record.install_id)!;

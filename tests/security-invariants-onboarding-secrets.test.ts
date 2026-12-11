@@ -1,3 +1,4 @@
+import { onboardingProposal } from "./fixtures/onboarding-model.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
@@ -46,7 +47,7 @@ interface JourneyView {
 
 async function setupOnboardingHarness(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), "molis-sec-onb-secret-"));
-  const model = await recordingTextModel(t, dir, () => "# 项目背景\n已整理公开材料 [S1]");
+  const model = await recordingTextModel(t, dir, () => JSON.stringify({ title: "项目背景", body: "已整理公开材料", cited: ["S1"] }));
   const host = new MolisWorkLocalHost({ homeDirectory: dir });
   const served = await serveTestHost(null, { home: dir, host });
   const withCatalog = host.ensureWebCatalog(dir, openMolisWorkProjectCatalog).withCatalog;
@@ -409,7 +410,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
     runtimeLabel: "slow-fixture",
     completeText: async () => {
       await gate;
-      return "# 项目背景\n已合并脱敏材料 [S1] [S2]";
+      return onboardingProposal("项目背景", "已合并脱敏材料", ["S1", "S2"]);
     },
   });
   startContextJourney(dir, idRun, { model: slowModel, withCatalog: async (_o, use) => use({} as never) });

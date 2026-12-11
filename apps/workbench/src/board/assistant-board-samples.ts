@@ -61,7 +61,7 @@ function planWork(at: Iso): { view: AssistantWorkView; surroundings: AssistantWo
     usage: { tokens: { input: 9200, output: 640, cached_input: 6000 }, coverage: { input: "reported", output: "reported", cached_input: "reported", cache_creation: "unknown", cost_usd: "unknown" }, context: { tokens: 41000, coverage: "reported" } },
   });
   const view = boardView(work, [first, latest], {
-    reviews: [{ review_id: "rv-plan", version: "sample-plan", decisions: { approve: { available: true }, reject: { available: true } }, kind: "business", run_id: "run-plan-2", summary: "日程 · 创建日程「试用复盘」", requested_at: at(4),
+    reviews: [{ review_id: "rv-plan", version: "sample-plan", decisions: { approve: { available: true }, reject: { available: true } }, kind: "operation", run_id: "run-plan-2", summary: "日程 · 创建日程「试用复盘」", requested_at: at(4),
       fields: [{ label: "时间", value: "周五 10:00–10:45" }, { label: "参加", value: "王一骏、产品组" }, { label: "地点", value: "待定" }] }],
     objects: [
       { relation: "result", subject: { kind: "artifact", id: "art-agenda" }, title: "试用复盘议程 v1", recorded_revision: "1", current_revision: "1", state: "current", recorded_at: at(5), open: { surface: "artifacts", id: "art-agenda" } },
@@ -75,8 +75,8 @@ function planWork(at: Iso): { view: AssistantWorkView; surroundings: AssistantWo
     ],
     unsettled: [{ change_id: "s-feed", work_id: work.work_id, title: "Digest · 标记已读", started_at: at(47), state: "pending" }],
     jobs: [
-      { job_id: "j-research", work_id: work.work_id, title: "Research · 汇总试用访谈", state: "running", started_at: at(5) },
-      { job_id: "j-dataset", work_id: work.work_id, title: "Survey · 导入试用问卷", state: "failed", started_at: at(44), ended_at: at(40) },
+      { job_id: "j-research", node_id: "job.board-research", work_id: work.work_id, title: "Research · 汇总试用访谈", state: "running", started_at: at(5) },
+      { job_id: "j-dataset", node_id: "job.board-dataset", work_id: work.work_id, title: "Survey · 导入试用问卷", state: "failed", started_at: at(44), ended_at: at(40) },
     ],
     usage: { tokens: 18200, rounds: 2, unreported_rounds: 0 },
     delegated: [{ work_id: "board-sub-interviews", title: "汇总试用访谈", state: "running", follow_ups: 1, created_at: "2026-10-02T09:12:00.000Z" }, { work_id: "board-sub-survey", title: "整理问卷里的首次导入问题", state: "completed", follow_ups: 0, created_at: "2026-10-02T09:12:00.000Z" }],
@@ -88,7 +88,7 @@ function planWork(at: Iso): { view: AssistantWorkView; surroundings: AssistantWo
       { connection_id: "wecom", title: "企业微信", account: null, state: "needs-authorization", tools: "blocked" },
     ],
     tools: { executor: "assistant", callable: [{ provider: "日程", count: 4 }, { provider: "Notebook", count: 6 }, { provider: "Checklist", count: 3 }],
-      unavailable: [{ title: "查找联系人", provider: "通讯录", reason: "未获授权" }] },
+      unavailable: { items: [{ title: "查找联系人", provider: "通讯录", reason: "未获授权" }], next_cursor: null } },
     read_at: at(1),
   };
   return { view, surroundings };
@@ -125,7 +125,7 @@ function codingWork(at: Iso): { views: AssistantWorkView[]; surroundings: Assist
       { connection_id: "github", title: "GitHub", account: "yijunw0212", state: "connected", tools: "callable" },
       { connection_id: "linear", title: "Linear", account: null, state: "needs-authorization", tools: "blocked" },
     ],
-    tools: { executor: "plugin", callable: [{ provider: "GitHub MCP", count: 3 }], unavailable: [{ title: "create_issue", provider: "Linear MCP", reason: "服务未连接" }] },
+    tools: { executor: "plugin", callable: [{ provider: "GitHub MCP", count: 3 }], unavailable: { items: [{ title: "create_issue", provider: "Linear MCP", reason: "服务未连接" }], next_cursor: null } },
     read_at: at(1),
   };
   return { views, surroundings };
@@ -152,7 +152,7 @@ export function assistantBoardSamples(now: number, text: BoardSampleText = "zh")
     works: views.map((view) => view.work),
     views: Object.fromEntries(views.map((view) => [view.work.work_id, view])),
     surroundings: { [plan.view.work.work_id]: plan.surroundings, [coding.views[0]!.work.work_id]: coding.surroundings,
-      ...Object.fromEntries(others.map((view) => [view.work.work_id, { ...plan.surroundings, connections: [], tools: { executor: "assistant" as const, callable: [], unavailable: [] } }])) },
+      ...Object.fromEntries(others.map((view) => [view.work.work_id, { ...plan.surroundings, connections: [], tools: { executor: "assistant" as const, callable: [], unavailable: { items: [], next_cursor: null } } }])) },
     next: { [coding.views[0]!.work.work_id]: coding.views.slice(1) },
     answered: { [rest[0]!.work.work_id]: boardAnswered(at, rest[0]!) },
     closed: { [cut.view.work.work_id]: cut.closed },

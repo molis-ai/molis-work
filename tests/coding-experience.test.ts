@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mentionedPaths, attachMentions, workspaceFileIndex, MENTIONS_MARKER, symbolsIn, symbolBlock } from "@molis-ai/molis-work-plugin-coding";
+import { mentionedPaths, attachMentions, workspaceFileIndex, MENTIONS_MARKER } from "@molis-ai/molis-work-plugin-coding";
 import { codeTokens, codeLanguage, diffRowTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
 
 const kinds = (text: string, language: string) => codeTokens(text, language).filter(([kind]) => kind).map(([kind, value]) => `${kind}:${value}`);
+
+const unexpectedSymbols = async (): Promise<never> => { throw new Error("File mentions must not start a language service"); };
 
 test("语法高亮只切分文本并标注种类，不产出任何标记；常见语言各得其所", () => {
   assert.deepEqual(kinds('export function f(a: string) { return "x" + 1; } // done', "ts"),
@@ -22,12 +24,12 @@ test("AC-16 @ 提到的文件：只认词首的路径，不认邮箱；发送时
   const reads: string[] = [];
   const read = async (query: { path: readonly string[]; kind: string }) => { reads.push(query.kind + ":" + query.path.join("/"));
     return query.path.join("/") === "src/streaks.ts" ? { outcome: "text" as const, text: "export const a = 1;\n", fingerprint: "f" } : { outcome: "missing" as const }; };
-  const { task, attached } = await attachMentions(read as never, "w", "看看 @src/streaks.ts 和 @docs/gone.md");
+  const { task, attached } = await attachMentions(read as never, "w", "看看 @src/streaks.ts 和 @docs/gone.md", unexpectedSymbols);
   assert.deepEqual(attached, ["src/streaks.ts"]); assert.deepEqual(reads, ["text:src/streaks.ts", "text:docs/gone.md", "directory:docs/gone.md"], "a path that is not a readable file is tried as a folder once");
   assert.ok(task.startsWith("看看 @src/streaks.ts 和 @docs/gone.md" + MENTIONS_MARKER));
   assert.match(task, /### src\/streaks\.ts\n```\nexport const a = 1;\n\n```/);
   assert.match(task, /### docs\/gone\.md\n（没有附上：工作区里没有这个文件/);
-  const big = await attachMentions((async () => ({ outcome: "text", text: "x\n".repeat(20_000), fingerprint: "f" })) as never, "w", "@big.txt");
+  const big = await attachMentions((async () => ({ outcome: "text", text: "x\n".repeat(20_000), fingerprint: "f" })) as never, "w", "@big.txt", unexpectedSymbols);
   assert.match(big.task, /只附了前 \d+ 行，共 20001 行；其余请用读取工具查看/);
 });
 
@@ -41,7 +43,7 @@ test("@ 提到的文件：裸名字在工作区根目录直接读，读到就附
         ? { outcome: "text" as const, text: "all:\n\ttrue\n", fingerprint: "f" }
         : { outcome: "missing" as const };
     };
-    const { task, attached } = await attachMentions(read as never, "w", "看一下 @Makefile");
+    const { task, attached } = await attachMentions(read as never, "w", "看一下 @Makefile", unexpectedSymbols);
     assert.deepEqual(attached, ["Makefile"]);
     assert.deepEqual(reads, ["Makefile"]);
     assert.match(task, /### Makefile\n```\nall:\n\ttrue\n\n```/);
@@ -55,7 +57,7 @@ test("@ 提到的文件：裸名字在工作区根目录直接读，读到就附
       reads.push(query.path.join("/"));
       return { outcome: "missing" as const };
     };
-    const { task, attached } = await attachMentions(read as never, "w", "看一下 @Makefile");
+    const { task, attached } = await attachMentions(read as never, "w", "看一下 @Makefile", unexpectedSymbols);
     assert.deepEqual(attached, []);
     assert.deepEqual(reads, ["Makefile", "Makefile"], "tried as a text file, then once as a folder");
     assert.doesNotMatch(task, /### Makefile/);
@@ -68,7 +70,7 @@ test("@ 提到的文件：裸名字在工作区根目录直接读，读到就附
       reads.push(query.path.join("/"));
       return { outcome: "missing" as const };
     };
-    const { task, attached } = await attachMentions(read as never, "w", "提一下 @todo");
+    const { task, attached } = await attachMentions(read as never, "w", "提一下 @todo", unexpectedSymbols);
     assert.deepEqual(attached, []);
     assert.deepEqual(reads, ["todo", "todo"], "tried as a text file, then once as a folder");
     assert.doesNotMatch(task, /### todo/);
@@ -82,7 +84,7 @@ test("@ 提到的文件：裸名字在工作区根目录直接读，读到就附
       reads.push(query.path.join("/"));
       return { outcome: "missing" as const };
     };
-    const { task, attached } = await attachMentions(read as never, "w", "看一下 @docs/gone.md");
+    const { task, attached } = await attachMentions(read as never, "w", "看一下 @docs/gone.md", unexpectedSymbols);
     assert.deepEqual(attached, []);
     assert.deepEqual(reads, ["docs/gone.md", "docs/gone.md"], "tried as a text file, then once as a folder");
     assert.match(task, /### docs\/gone\.md\n（没有附上：工作区里没有这个文件/);
@@ -112,52 +114,44 @@ test("@ 一个目录时附上它这一层的列表，子目录标上 /；索引�
     if (query.kind === "directory" && path === "src/lib") return { outcome: "directory" as const, truncated: false, entries: [] };
     return { outcome: "unsupported" as const };
   };
-  const { task, attached } = await attachMentions(read as never, "w", "看看 @src/ 里有什么");
+  const { task, attached } = await attachMentions(read as never, "w", "看看 @src/ 里有什么", unexpectedSymbols);
   assert.deepEqual(attached, ["src/"]);
   assert.match(task, /### src\/（目录，列出一层）\n```\nlib\/\nhabits\.ts\nstreaks\.ts\n```/, "folders first, then files, by name");
-  const bare = await attachMentions(read as never, "w", "@src 下面的文件");
+  const bare = await attachMentions(read as never, "w", "@src 下面的文件", unexpectedSymbols);
   assert.deepEqual(bare.attached, ["src/"], "a bare folder name is attached too");
   const index = await workspaceFileIndex(read as never, "w");
   assert.deepEqual(index.files, ["README.md", "src/", "src/habits.ts", "src/lib/", "src/streaks.ts"]);
 });
 
-test("@path#name names one definition: the picker lists a file's definitions and only that block is attached", async () => {
-  const source = [
-    'import type { Habit } from "./habits.ts";',
-    "",
-    "/** Days in a row, counting back from today. */",
-    "export function currentStreak(habit: Habit, options: { today: string }): number {",
-    "  const note = \"a } in a string\"; // and a { in a comment",
-    "  if (options.today) {",
-    "    return 1;",
-    "  }",
-    "  return 0;",
-    "}",
-    "",
-    "export type Range = { from: string; to: string };",
-    "export const LIMIT = 7;",
-    "export interface Summary {",
-    "  total: number;",
-    "}",
-  ].join("\n");
-  assert.deepEqual(symbolsIn("src/streaks.ts", source).map(symbol => `${symbol.kind} ${symbol.name}:${symbol.line}`),
-    ["function currentStreak:4", "type Range:12", "const LIMIT:13", "interface Summary:14"]);
-  // The comment above comes along; an inline object type in the parameters does not end the block early; braces in strings and comments are ignored.
-  assert.deepEqual(symbolBlock("src/streaks.ts", source, "currentStreak"), { start: 3, end: 10, body: source.split("\n").slice(2, 10).join("\n") });
-  assert.equal(symbolBlock("src/streaks.ts", source, "Range")?.body, "export type Range = { from: string; to: string };");
-  assert.equal(symbolBlock("src/streaks.ts", source, "LIMIT")?.end, 13);
-  assert.equal(symbolBlock("src/streaks.ts", source, "missing"), null);
-  const python = ["import os", "", "class Ledger:", "    def add(self, x):", "        return x", "", "    def total(self):", "        return 0", "", "def main():", "    pass"].join("\n");
-  assert.deepEqual(symbolsIn("app.py", python).map(symbol => symbol.name), ["Ledger", "main"]);
-  assert.deepEqual(symbolBlock("app.py", python, "Ledger"), { start: 3, end: 8, body: python.split("\n").slice(2, 8).join("\n") });
-  assert.deepEqual(symbolsIn("main.go", "func (s *Server) Start() error {\n}\ntype Config struct {\n}").map(symbol => symbol.name), ["Start", "Config"]);
-  assert.deepEqual(symbolsIn("notes.md", "# function x"), [], "a language it does not know has no symbols to offer");
+test("a symbol mention uses the service range in the same file revision and keeps the original request", async () => {
+  const source = "ignored\r\n前 定義の本文 後\r\nignored";
+  const read = async () => ({ outcome: "text" as const, text: source, fingerprint: "current" });
+  const symbol = { name: "定義", range: { start: { line: 1, character: 2 }, end: { line: 1, character: 7 } } };
+  const input = "確認 @src/実験.custom#定義";
+  const attach = (fingerprint: string) => attachMentions(read, "w", input, async () => ({ outcome: "symbols", fingerprint, symbols: [symbol] }));
+  const result = await attach("current");
+  assert.deepEqual(result.attached, ["src/実験.custom#定義"]);
+  assert.ok(result.task.startsWith(input + MENTIONS_MARKER));
+  assert.ok(result.task.includes("定義の本文"));
+  assert.ok(!result.task.includes("ignored"));
+  assert.deepEqual((await attach("stale")).attached, []);
+  const refused = await attachMentions(read, "w", input, async () => { throw new Error("Permission revoked"); });
+  assert.deepEqual(refused.attached, []);
+  assert.ok(refused.task.startsWith(input + MENTIONS_MARKER));
+});
 
-  assert.deepEqual(mentionedPaths("看 @src/streaks.ts#currentStreak 和 @src/streaks.ts，@../x.ts#y 不算"), ["src/streaks.ts#currentStreak", "src/streaks.ts"]);
-  const read = async () => ({ outcome: "text", text: source, fingerprint: "f" });
-  const { task, attached } = await attachMentions(read as never, "w", "改 @src/streaks.ts#currentStreak 的边界，再看 @src/streaks.ts#nothing");
-  assert.deepEqual(attached, ["src/streaks.ts#currentStreak"]);
-  assert.match(task, /### src\/streaks\.ts#currentStreak（src\/streaks\.ts 第 3–10 行）\n```\n\/\*\* Days in a row/);
-  assert.doesNotMatch(task, /export interface Summary/, "only the named definition is attached, not the whole file");
-  assert.match(task, /### src\/streaks\.ts#nothing\n（没有附上：在 src\/streaks\.ts 里没找到 nothing 的定义/);
+test("after folder attachments use the available space, a long symbol remains a reference", async () => {
+  const names = Array.from({ length: 200 }, (_, i) => "file-" + i + "-".repeat(200));
+  const definition = "definition-body".repeat(8_000);
+  const read = async (query: { path: readonly string[]; kind: string }) => {
+    if (query.kind === "directory") return { outcome: "directory" as const, truncated: false,
+      entries: names.map(name => ({ name, path: [...query.path, name], kind: "file" as const })) };
+    return query.path[0] === "long.custom" ? { outcome: "text" as const, fingerprint: "current", text: definition } : { outcome: "missing" as const };
+  };
+  const result = await attachMentions(read, "workspace", "@one/ @two/ @long.custom#long", async () => ({
+    outcome: "symbols", fingerprint: "current", symbols: [{ name: "long", range: { start: { line: 0, character: 0 }, end: { line: 0, character: definition.length } } }],
+  }));
+  assert.deepEqual(result.attached, ["one/", "two/"]);
+  assert.ok(result.task.includes("@long.custom#long"));
+  assert.ok(!result.task.includes("definition-body"));
 });

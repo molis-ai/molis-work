@@ -39,7 +39,7 @@ test("Functions 静默刷新当前草稿时不重挂编辑器，保存失败保�
   const loadList = sliceFn(FUNCTIONS_CLIENT_FACTORY_SCRIPT, "const loadList = async (opts = {}) => {", "const draftBody");
   const saveDraft = sliceFn(FUNCTIONS_CLIENT_FACTORY_SCRIPT, "const saveDraft = async () => {", "const queueSave");
   assert.match(loadList, /if \(opts\.preserveForm\)/);
-  assert.match(loadList, /titleEl\.textContent = next\.name/);
+  assert.match(loadList, /if \(!opts\.preserveForm\) \{ sel = next; titleEl\.textContent = ruleTitle\(next\)/);
   assert.equal([...loadList.matchAll(/fillEditor\(/g)].length, 1);
   assert.match(saveDraft, /preserveForm: true/);
   // The save that comes back for a draft the person has since left must not write into the open one (the selection is `sel`).

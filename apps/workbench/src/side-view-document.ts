@@ -15,7 +15,7 @@ import { CONTEXT_PANE_FACTORY_SCRIPT } from "./scripts/client/context-actions.js
 import { knowledgeClientTag } from "./settings-knowledge.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
 import { renderAppearanceNotice } from "./settings-appearance.js";
-import { scriptJson, type PluginDirectory } from "./plugin-directory.js";
+import { pluginFrameDeclarations, scriptJson, type PluginDirectory } from "./plugin-directory.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiClientMount } from "@molis-ai/molis-work-contracts/platform/ui";
 import { INSTALLED_PLUGIN_BUNDLE, renderInstalledPluginBody } from "./installed-plugin/client-asset.js";
@@ -89,7 +89,7 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
   }
   const framed = renderPluginFrameSurface(html, view.project_plugin_id, view.title, false, false, surfaceClient.bundle, source?.mount,
     view.plugin_id, source?.producer, Boolean(source && !source.projection), source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined);
-  const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient };
+  const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient } };
   const client = `const __sideCfg = JSON.parse(document.querySelector('script[data-side-view-config]')?.textContent || '{}');
       // The view's frame; when it cannot open, the reason and 「重试」 stand in its place, and 「重试」 opens the frame again here.
       const sideRoot=document.querySelector('[data-side-view-root]'), sideSurface=document.querySelector('[data-deferred-surface]');
@@ -143,10 +143,14 @@ ${FEEDBACK_CLIENT_SCRIPT}
  */
 function renderSideEnableDocument(input: SideViewDocumentInput, directory: PluginDirectory): string | null {
   if (input.projectId !== PERSONAL_SPACE_PROJECT_ID) return null;
-  const entry = directory.find(entry => entry.id === input.projectPluginId && entry.ui.views.some(view => view.slot === "side" && view.view_id === input.viewId && view.keys));
-  const view = entry && sideEntries([entry.id], [entry]).find(side => side.view_id === input.viewId);
-  if (!entry || !view) return null;
-  const id = scriptJson(entry.id), space = scriptJson(PERSONAL_SPACE_PROJECT_ID);
+  // A built-in that has never been enabled here has no running directory entry yet.
+  const entry = directory.find(entry => entry.id === input.projectPluginId)
+    ?? pluginDirectoryFor().find(entry => entry.id === input.projectPluginId);
+  if (!entry || input.enabled.includes(entry.plugin_id)
+    || !entry.ui.views.some(view => view.slot === "side" && view.view_id === input.viewId && view.keys)) return null;
+  const view = sideEntries([entry.plugin_id], [entry]).find(side => side.view_id === input.viewId);
+  if (!view) return null;
+  const id = scriptJson(entry.plugin_id), space = scriptJson(PERSONAL_SPACE_PROJECT_ID);
   return renderWorkbenchDocument({
     lang: input.lang,
     title: `${view.title} · Molis Work`,

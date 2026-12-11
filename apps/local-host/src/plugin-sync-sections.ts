@@ -26,13 +26,19 @@ function definitions(manifest: PluginManifest, value: SyncSectionsDefinition): P
   const namespace=manifest.plugin_uuid+':';
   const result: ProjectReplicaDefinition[]=value.business.map(owner=>({ ...owner, assetKind:value.kind,
     journalTypes:owner.journalTypes.map(type=>namespace+type), receiptOperations:owner.receiptOperations.map(type=>namespace+type),
-    tables:owner.tables.map(table=>({ name:table.name, columns:table.columns, keys:table.keys, keepRoot:table.keepRoot,
-      ...(table.projectColumn?{projectColumn:table.projectColumn}:{}),
-      ...(table.parent?{where:`${table.parent.column} IN (SELECT ${table.parent.key} FROM ${table.parent.table} WHERE ${table.parent.projectColumn??'project_id'}=?)`,
-        projectExpression:`(SELECT ${table.parent.projectColumn??'project_id'} FROM ${table.parent.table} WHERE ${table.parent.key}=$row.${table.parent.column})`}:{}),
-      // A table that names no partition holds only its library's (U3, batch 109-1): read whole, under the project the library is bound to
-      // (`sync_context`, as tracking keys it), whether that library is the project's own or the plugin's partition library.
-      ...(!table.parent&&!table.columns.includes(table.projectColumn??'project_id')?{where:`? = ${LIBRARY_PROJECT_SQL}`,projectExpression:LIBRARY_PROJECT_SQL}:{}) })) }));
+    tables:owner.tables.map(table=>{
+      const base = {name:table.name, columns:table.columns, keys:table.keys, keepRoot:table.keepRoot, projectColumn:table.projectColumn};
+      const column = table.projectColumn ?? 'project_id';
+      if (table.parent) {
+        const parent = table.parent, parentProject = parent.projectColumn ?? 'project_id';
+        // R8 C-11: when both rows name a project, neither the parent link nor the child's project may widen the other.
+        const ownScope = table.columns.includes(column) ? ` AND ${table.name}.${column}=${LIBRARY_PROJECT_SQL}` : '';
+        return {...base, where:`${parent.column} IN (SELECT ${parent.key} FROM ${parent.table} WHERE ${parentProject}=?)${ownScope}`,
+          projectExpression:`(SELECT ${parentProject} FROM ${parent.table} WHERE ${parent.key}=$row.${parent.column})`};
+      }
+      // A table without a project column belongs to its physical partition library (U3).
+      return table.columns.includes(column) ? base : {...base, where:`? = ${LIBRARY_PROJECT_SQL}`, projectExpression:LIBRARY_PROJECT_SQL};
+    }) }));
   for(const platform of value.platform){if(platform==='relation-edges')result.push(relationEdgesReplicationDefinition(value.kind,manifest.plugin_uuid));}
   return result;
 }

@@ -15,7 +15,6 @@ import type { LocalHost } from "./local-host.js";
 import { pluginControlActions } from "./plugin-install-actions.js";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { invokeLocalWebCatalogAction } from "./local-web-actions.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { grantSurfaceHomeText } from "./surface-home-text.js";
@@ -116,12 +115,12 @@ async function enablePackage({ client, caller, runtime, transport, deliver }: Ho
  */
 async function enableMembership({ owner, project, runtime, transport, deliver }: HomeClick, entry: HomeDirectoryEntry,
   target: Extract<SurfaceHomeEnable, { kind: "project_membership" }>, card: { assertCurrent(): void; isShownMember(member: string): boolean }) {
-  const member = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === entry.plugin.plugin_id)?.project_plugin_id;
-  if (!member) throw changed();
+  const member = entry.plugin.plugin_id;
   const records = pluginInstallRecords(runtime.store.db);
   const assertCurrent = () => {
     requireSynchronous(transport.assert_authority_current?.());
     const now = records.get(target.installation.install_id);
+    if (now && (now.plugin_id !== member || hasStoredPackage(now))) throw changed();
     // A card drawn from the build's Manifest (taken out before it ever ran here) has no row behind it: until the member is shown again, the
     // card must still be current and no installation may have appeared since.
     if (target.installation.installation_generation === UNSTARTED_GENERATION) {
@@ -153,7 +152,7 @@ async function clickHomeCard(intent: Extract<Intent, { kind: "click" }>, sample:
     if (fallback) {
       if (sample.attention?.some(entry => entry.owner_plugin_id === intent.owner && entry.subject.kind === object.subject.kind && entry.subject.id === object.subject.id))
         attentionPositionGuard(sample, { runtime, homeDirectory }, intent.owner, object.subject)();
-      const stage = openProvedHomeObject(sample.catalog, object.entry, fallback, prefix);
+      const stage = openProvedHomeObject(object.entry, fallback, prefix);
       sample.assertCurrent();
       return deliver(stage);
     }

@@ -53,8 +53,6 @@ export const pluginInstallActions = {
       takes_over_uninstalled: { type: "object", required: ["data_kept", "agreements_kept"], properties: { data_kept: { type: "boolean" }, agreements_kept: { type: "boolean" } } },
       preview_id: text, name: text, runtime_scope: { enum: ["home", "project"] },
       publisher: { type: "object", required: ["publisher_id"], properties: { publisher_id: text } },
-      // The package declares a memory scene this running Molis Work lists only after a restart (BL-b44-coding-scene-enum).
-      memory_scene_after_restart: { const: true },
       skills: { type: "array", items: SKILL_INSTALL_PREVIEW_SCHEMA },
       skill_scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
       requires: { type: "array", items: { type: "object", required: ["capability_id", "optional", "reason", "satisfied"], properties: {

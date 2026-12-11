@@ -3,6 +3,7 @@
   "owner": "738c293f-f4f6-4752-9526-2580d65c2ae4",
   "locale": "zh",
   "messages": {
+    "workflows.handoff.template": "标题：{title}\n正文：{body}",
     "workflows.error.sync-definition-pending": "等待流程定义",
     "workflows.error.sync-instance-running": "本机运行中的流程实例不能被远端覆盖",
     "workflows.error.sync-key-scope": "流程同步标识不属于这个位置",
@@ -42,7 +43,7 @@
     "workflows.field.source": "来源",
     "workflows.field.title": "标题",
     "workflows.flow.gone": "这条流程不存在或已删除",
-    "workflows.flow.new-title": "新的流程",
+    "workflows.flow.untitled": "未命名流程",
     "workflows.gap.after": "加在 {a} 后面",
     "workflows.gap.at-end": "在末尾加入插件",
     "workflows.gap.at-start": "在开头加入插件",

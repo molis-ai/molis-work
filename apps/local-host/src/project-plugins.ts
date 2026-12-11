@@ -18,7 +18,7 @@ import { hostLog } from "./host-log.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { registeredNativePlugin } from "./host-code-registration.js";
 import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
-import { installationSwitchedOff, projectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
+import { installationSwitchedOff, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
 import { builtinPluginByManifestId, projectRuntimeDeclarations } from "./plugin-registry.js";
@@ -44,13 +44,8 @@ export interface ProjectPluginPorts {
   actions: import("./plugin-platform.js").PluginPlatformOptions["actions"];
   /** The Host's permission service for the platform services this partition's plugins use (batch 113 P3). */
   servicePermits?: import("./plugin-platform.js").PluginPlatformOptions["servicePermits"];
-  /**
-   * Given only by a disposable Host built to run every shipped plugin (`membersWithoutCatalog`: a test's, the demo seed's throwaway Home, the
-   * plugin-development door's own Home; never a Host that serves a person's Home, RAC-995). Its being built so is the setup that turns them on,
-   * so it is recorded as the person's enable of the shipped plugins about to start (决定 70 行为即授权, 统筹 12-05 ruling): only what has no
-   * record yet, so a refusal already there stays.
-   */
-  consentEveryMember?: (pluginIds: readonly string[]) => Promise<void>;
+  /** Q3: record the current build's declared permissions for an admitted member of this partition before its start uses them. */
+  recordBuildMemberPermissions?: (pluginId: string) => Promise<void>;
   routePrefix?: string;
   homeDirectory?: string;
   /**
@@ -275,8 +270,8 @@ export function declarePartitionPlugins(home: string): void {
   // Execution checks for fixtures belong to their partition's opening (`openPartitionPlugins`).
   const sandboxFixtures = new Set(fixtures.filter(entry => entry.definition.execution === "sandbox").map(entry => entry.definition));
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
-  host.declare([...builtins, ...fixtures].filter(({ definition }) =>
-    !sandboxFixtures.has(definition)));
+  const admitted = fixtures.filter(({ definition }) => !sandboxFixtures.has(definition));
+  host.declare([...builtins, ...admitted], admitted);
   host.syncInstalledEntries();
 }
 
@@ -301,7 +296,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   }
   const home = ports.homeDirectory, partitionId = ports.projectId;
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
-  host.declare(all);
+  host.declare(all, fixtures);
   host.noteStore(ports.store, partitionId);
   const live = () => released.has(record) ? undefined : existingPartitionPluginHost(home);
   const ids = new Set(all.map(entry => entry.definition.manifest.plugin_uuid));
@@ -408,9 +403,9 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
   try {
     // Only an uninstall keeps it from running (BL-755): the instance is there, and its routes and actions answer that it is not installed.
     const uninstalled = installationSwitchedOff(platform, scope.plugin_id);
-    if (!uninstalled && ports.consentEveryMember && builtinPluginByManifestId(scope.plugin_id)
-      && (await projectPluginEnablement(ports.homeDirectory, ports.projectId, ports.membersWithoutCatalog === "every shipped plugin")).state === "every") {
-      await ports.consentEveryMember([scope.plugin_id]);
+    // C-10: only the definition the build registered can exercise its confirmation.
+    if (!uninstalled && ports.recordBuildMemberPermissions && platform.runtime.owns(entry.definition)) {
+      await ports.recordBuildMemberPermissions(scope.plugin_id);
     }
     const report = await platform.start([{ ...entry, enabled: !uninstalled }]);
     // An uninstalled one is held back (`plugin.revoked`), which is not a failed start.

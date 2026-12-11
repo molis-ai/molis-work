@@ -15,5 +15,5 @@ export function isCodingSessionTitle(raw: string): boolean {
   return OPENINGS.some(opening => raw.includes(opening));
 }
 
-/** The structured answer the instruction asks for: one JSON object, `{"title": "..."}`. */
+/** The structured answer the title schema asks for: one JSON object, `{"title": "..."}`. */
 export const CODING_SESSION_TITLE_ANSWER = JSON.stringify({ title: CODING_SESSION_TITLE });

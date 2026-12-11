@@ -1,4 +1,5 @@
-import { syncBindings } from "./sync-binding.js";
+import { splitInstruction, splitStepsHandler } from "./split-steps.js";
+import { goalSections } from "./sync-sections.js";
 import { MATERIALS_PROVIDER_ID, materialsActions, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { setTimeout } from "node:timers/promises";
 import { ActionError, pinActionSubject, pinnableSubjectKinds, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -32,7 +33,7 @@ const READ_ARTIFACT = { capability_id: "artifacts.read" } as const;
 const READ_MATERIAL = { capability_id: materialsActions.read.capability_id, provider_id: MATERIALS_PROVIDER_ID } as const;
 const READ_PINNED = { capability_id: materialsActions.pinned.capability_id } as const;
 /** Their own windows: the artifact and the object's owner are asked outside any database window, and the rows written after. */
-const SELF_WINDOWED = new Set<string>(["goals.deliverables.add", "goals.deliverables.remove", "goals.deliverables.list", "goals.deliverables.pin", "goals.deliverables.candidates",
+const SELF_WINDOWED = new Set<string>([goalEntryActions.fragmentSplit.capability_id, "goals.deliverables.add", "goals.deliverables.remove", "goals.deliverables.list", "goals.deliverables.pin", "goals.deliverables.candidates",
   "goals.artifact_inputs.add", "goals.artifact_inputs.remove", "goals.artifact_inputs.list", "goals.artifact_inputs.pin", "goals.inputs.bind", "goals.inputs.list", goalEntryActions.inputsReviewSource.capability_id, goalEntryActions.inputsReviewChange.capability_id]);
 
 /** What of the call's authority another plugin's action is run under (the directory runs it as this caller, never as Goals). */
@@ -89,7 +90,16 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
  */
 export function createGoalsPlugin(): PluginDefinition {
   let problem: string | null = null;
-  return { manifest: goalsManifest, partitionSync: syncBindings, async start(context) {
+  return { manifest: goalsManifest, instructions: [splitInstruction],
+    syncProjection(_id, scope) {
+      const database = scope.database;
+      if (!database) throw new ActionError("actions.unredeemed", "目标引用检查需要当前分区独立库");
+      return { sections: goalSections, hasReference(projectId, assetId, version) {
+        scope.authorize();
+        return projectId === scope.projectId && version === undefined && database.get("SELECT goal_id FROM goals WHERE goal_id=?", [assetId]) !== null;
+      } };
+    },
+    async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, services = context.services;
     const database = services?.database, attention = services?.attention, ledger = services?.contextLedger, actions = services?.actions, background = services?.background;
@@ -164,6 +174,8 @@ export function createGoalsPlugin(): PluginDefinition {
           return application.goalTreeDecision.decideGoalTreeProposal({ ...input, authority: { ...input.authority,
             whole_confirmation_prompted: entry?.whole_confirmation_prompted, prompted_proposal_id: entry?.prompted_subject_id } });
         } } });
+    handlers.push(splitStepsHandler(services.model, window, projectId, journal, input => application.goalTreeSubmission.submitGoalTreeProposal(input),
+      id => application.goalTree.readNative(projectId, id)));
     handlers.push(...createGoalSourceReviewHandlers(projectId, inputs, goalId => Boolean(application.goalEvents.readDirectoryItem(projectId, goalId)),
       { ...window, readMaterial: materials.readMaterial }, () => sqlite.currentDecision(), {
         async readAcceptance(caller, goalId) {
@@ -212,7 +224,7 @@ export function createGoalsPlugin(): PluginDefinition {
     });
 
     const running = handlers.map(windowed);
-    return { kind: "app", sync: syncBindings(context), views: [goalsTreeUiContribution, goalsStageUiContribution],
+    return { kind: "app", views: [goalsTreeUiContribution, goalsStageUiContribution],
       // 「挂到…」 (batch 44 C1): the platform-shaped parts, each over Goals' own handlers in their own windows.
       actions: [...running, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
         { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read, batchReader),

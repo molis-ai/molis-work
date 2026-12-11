@@ -1,4 +1,4 @@
-import { syncBindings } from './sync-binding.js';
+import { datasetAggregates } from "./replication.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -14,7 +14,9 @@ import { DATASET_INSTRUCTIONS } from "./prompts.js";
  * partition's own `dataset` library (`databases.partition`); the 成果 it pins, the model and the actions it routes come from the Runtime's services.
  */
 export function createDatasetPlugin(): PluginDefinition {
-  return { manifest: datasetManifest, instructions: DATASET_INSTRUCTIONS, async start(context) {
+  return { manifest: datasetManifest,
+    syncProjection: () => ({ aggregates: datasetAggregates }),
+    instructions: DATASET_INSTRUCTIONS, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, artifacts = context.services?.artifacts;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供数据表库");
@@ -32,7 +34,7 @@ export function createDatasetPlugin(): PluginDefinition {
       promote: (id, caller) => promoteDataset(database, artifacts, partition, id, caller),
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
       ...(model ? { complete: (prompt, { signal, output }) => model.complete(prompt, { signal, output }) } : {}) };
-    return { kind: "app", sync: syncBindings(context), views: [datasetUiContribution],
+    return { kind: "app", views: [datasetUiContribution],
       actions: [...createDatasetActionHandlers(ports), ...createDatasetContentHandlers(stores)],
       routes: datasetRoutes(context) };
   } };

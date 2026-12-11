@@ -20,11 +20,11 @@ export function localMcpContextTools(host: Pick<MolisWorkLocalHost, "permissions
         principal: { kind: "mcp_client", client_id: identity.client_id }, ...(identity.runtime_session_id ? { runtime_session_id: identity.runtime_session_id } : {}) });
     },
     presentResolution(resolution, runtime, call) {
-      const present = createMcpContextPresenter({ connection: ports.connection, createError: createPresentationError, contextSignal: ports.contextSignal,
+      const present = createMcpContextPresenter({ homeHostUrl, connection: ports.connection, createError: createPresentationError, contextSignal: ports.contextSignal,
         readGuidance: async () => (await ports.contextActions(call)).invoke(pinnedProjectGuidanceRead, {}),
         readResumeSections: async () => readResumeSections(await ports.contextActions(call)),
       });
-      return present(resolution, runtime.webBaseUrl || !runtime.homeDirectory ? runtime : { ...runtime, webBaseUrl: homeHostUrl(runtime.homeDirectory) });
+      return present(resolution, runtime);
     },
   });
 }

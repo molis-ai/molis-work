@@ -5,6 +5,7 @@ import { reportedPromptTotal, reportedTokenTotal, type PrologueStructuredRequest
 import { memoryErrors, sameText, sameWords } from "@molis-ai/molis-work-service-memory";
 import { isDeepStrictEqual } from "node:util";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { recordKeptMemoryReply } from "./memory-reply.js";
 import { MEMORY_EXTRACT } from "../agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
@@ -30,38 +31,18 @@ function draftSchema(input: AgentMemoryExtractionRequest, slotIds: string[]) {
       required: ["source_id", "quote"] } },
   }, required: ["slot_id", "text", "suggested_basis", "evidence"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
 }
-
-/**
- * The items of one named list in a model answer that did not decode as a whole: fenced, with words around it, or cut off (decision 70:
- * an answer that came back is not thrown away). Each complete item is kept for the caller's own per-item check; an item that does not
- * parse is left out alone. Undefined when the answer has no such list at all.
- */
-export function salvagedList(text: string, key: string): unknown[] | undefined {
-  const list = new RegExp(`"${key}"\\s*:\\s*\\[`).exec(text);
-  if (!list) return undefined;
-  const items: unknown[] = [];
-  let depth = 0, from = -1, quoted = false, escaped = false;
-  for (let index = list.index + list[0].length; index < text.length; index += 1) {
-    const char = text[index];
-    if (quoted) {
-      if (escaped) escaped = false;
-      else if (char === "\\") escaped = true;
-      else if (char === "\"") quoted = false;
-    } else if (char === "\"") quoted = true;
-    else if (char === "{" || char === "[") { if (depth++ === 0) from = index; }
-    else if (char === "}" || char === "]") {
-      if (depth === 0) break;
-      if (--depth === 0) {
-        try { items.push(JSON.parse(text.slice(from, index + 1))); } catch { /* this item alone is left out */ }
-      }
-    }
-  }
-  return items;
-}
+// What the model is asked for: each draft's fields, named but not required, so one bad draft does not cost the others. Each draft is
+// checked on its own against draftSchema below and one that fails is left out alone (113-6 §5.4).
+const FORMATION_SCHEMA = { type: "object", properties: { drafts: { type: "array", items: { type: "object", properties: {
+  slot_id: { type: "string" }, text: { type: "string" },
+  applies_when: { type: "object", properties: { task: { type: "string" } } },
+  suggested_basis: { type: "string", description: "explicit or inferred" },
+  evidence: { type: "array", items: { type: "object", properties: { source_id: { type: "string" }, quote: { type: "string" } } } },
+} } } }, required: ["drafts"] } satisfies PrologueStructuredRequest["schema"];
 
 /** One registered Host generation for all fixed destinations. The SDK owns admission and candidate writes. */
 export function memoryExtractor(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AgentMemoryExtractor {
-  return { async extract(_caller, input) {
+  return { async extract(caller, input) {
     const generate = generation();
     if (!generate) throw memoryErrors.unavailable("没有可用的文字模型");
     input.signal.throwIfAborted();
@@ -87,29 +68,22 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
         ({ id: `p${index}`, scope, kind, text, ...(work_title === undefined ? {} : { work_title }) })) } : {}),
       destinations: [...destinations.values()],
     }, randomBytes(8).toString("hex"));
-    // The SDK checks the whole answer against what it is given and refuses all of it for one bad field, so it is given only the
-    // outer shape; each draft is checked here against the draft's shape, and a draft that fails is left out alone (113-6 §5.4).
-    const outer = { type: "object", properties: { drafts: { type: "array", items: { type: "object" } } }, required: ["drafts"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
     // The Host checks again once the answer has arrived (its receipt comes first): from then on the recheck is told so, and a change
     // the person made meanwhile marks the suggestions for review instead of refusing an answer already paid for (decision 70).
     let arrived = false;
     const result = await generate(resolveModelPrompt(homeDirectory, instructed(MEMORY_EXTRACT, data), "memory.extract"), {
-      structured: { mode: "local", name: "memory_formation", schema: outer }, signal: input.signal,
+      structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, signal: input.signal,
       timeoutMs: input.limits.timeout_ms, maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
       onReceipt: () => { arrived = true; },
     });
     result.validateResult(); input.signal.throwIfAborted();
+    if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, MEMORY_EXTRACT.prompt_id, result);
     const wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
-    // Each draft that fits is kept; a draft past its destination's free slots is left out alone. The draft schema allows only this
-    // round's source IDs, so every kept draft's evidence names a source that was handed to the model. An answer that came back but
-    // did not decode as a whole (cut off, fenced) keeps every complete draft in it rather than losing them all (decision 70).
-    const answered = result.structured === undefined ? salvagedList(result.value, "drafts") : (result.structured as { drafts?: unknown } | null)?.drafts;
-    if (!Array.isArray(answered)) throw memoryErrors.invalid("模型没有返回合格式的记忆草稿");
-    const drafts = answered.filter((draft): draft is Draft => wellFormed(draft));
+    const drafts = ((result.structured as { drafts: unknown[] } | undefined)?.drafts ?? []).filter((draft): draft is Draft => wellFormed(draft));
     const sources = new Map(input.sources.map((source, index) => [`s${index}`, source]));
     const taken = new Map<string, number>();
     const slotFor = (id: string): string | undefined => {
-      const index = taken.get(id) ?? 0, slot = slots.get(id)![index];
+      const index = taken.get(id) ?? 0, slot = slots.get(id)?.[index];
       if (!slot) return undefined;
       taken.set(id, index + 1); return slot.id;
     };

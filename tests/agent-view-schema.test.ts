@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -40,7 +41,7 @@ const run = (): AgentRunView => ({
     reference: { capability_id: "todo.add", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, input: { title: "Read" }, missing: [{ field: "due", question: "When?" }] }],
 });
 const session = (latest: AgentRunView | null): AgentSessionView => ({
-  owner: { project_id: "project-one", plugin_id: "coding", install_id: "coding", actor_id: "alice" }, session: { session_id: "session-1", runtime_id: "prologue" },
+  owner: { project_id: "project-one", plugin_id: builtinPluginUuid("coding"), install_id: "coding", actor_id: "alice" }, session: { session_id: "session-1", runtime_id: "prologue" },
   title: "Fix it", runs: [{ run_id: "run-1", session_id: "session-1" }], latest_run: latest,
   queued_inputs: [{ input_id: "q1", text: "Also b.ts", source: "peer", left_by: { run_id: "run-0", applied: false } }],
 });
@@ -197,14 +198,14 @@ test("F-cf-08 prepareRewind output schema accepts reference and install_id; an a
   const validReview = {
     review_id: "rev-1",
     reference: {
-      owner: { kind: "agent-review", project_id: "project-one", plugin_id: "coding", install_id: "coding" },
+      owner: { kind: "agent-review", project_id: "project-one", plugin_id: builtinPluginUuid("coding"), install_id: "coding" },
       id: "rev-1",
       version: "1",
     },
     run: null,
     operation: { kind: "rewind", checkpoint_id: "cp-1" },
     project_id: "project-one",
-    plugin_id: "coding",
+    plugin_id: builtinPluginUuid("coding"),
     install_id: "coding",
     kind: "rewind",
     document: { summary: "Rewind to checkpoint cp-1" },

@@ -1,6 +1,5 @@
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
-import { declarationManifest } from "./fixtures/declaration-manifest.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -14,10 +13,12 @@ const SET = "/api/plugin-trust/permissions/set";
 const HOME_SET = "/api/settings/plugin-permissions/set";
 interface Overview { plugins: PluginInstalledView[] }
 const timeout = 90_000;
+const trustScript = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(found => found[1]!).find(body => body.includes("molisWorkBindPluginTrustSettings"));
 
 async function setup(t: TestContext) {
-  // Attach a page to a live test activation. Rendering the settings door does not require a bundled worker.
-  const f = await serveHomeRuntime(t), project = await f.project("插件权限", ["pages"]);
+  const page = connectionsProbe("permissionspage");
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [page.definition] } });
+  const project = await f.project("插件权限", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
   const post = (path: string, body: unknown, init: { authorized?: boolean; headers?: Record<string, string> } = {}) => f.request(prefix + path, { method: "POST", body, ...init });
   const overview = async () => (await (await f.request(prefix + "/api/plugin-trust/overview")).json()) as Overview;
@@ -26,7 +27,7 @@ async function setup(t: TestContext) {
     assert.ok(plugin, "a plugin that ships with Molis Work asks for permissions");
     return { plugin };
   };
-  return { ...f, project, prefix, post, overview, subject };
+  return { ...f, project, prefix, post, overview, subject, pagePluginId: page.definition.manifest.plugin_uuid };
 }
 
 test("RAC-950 S-94 the project has no permission switch route: the person, another origin and a plugin's own page all find nothing, and nothing changes", { timeout }, async t => {
@@ -37,15 +38,24 @@ test("RAC-950 S-94 the project has no permission switch route: the person, anoth
   assert.equal(answered.status >= 400, true, `the person finds no switch route: ${await answered.clone().text()}`);
   assert.equal((await f.post(SET, body, { authorized: false })).status >= 400, true, "no control token");
   assert.equal((await f.post(SET, body, { headers: { origin: "http://127.0.0.1:1" } })).status >= 400, true, "another origin");
-  const manifest = parsePluginManifest(declarationManifest({}));
-  t.after(pluginPagesFor(f.home).connect({ manifest, install_id: "fixture", instance: { install_id: "fixture", installation_generation: "test" },
-    project_id: f.project.project_id, actor_id: "web-user", assertCurrent() {} }));
-  const opened = await f.post("/api/host/plugin-pages", { plugin_id: manifest.plugin_uuid });
+  const opened = await f.post("/api/host/plugin-pages", { plugin_id: f.pagePluginId });
   assert.equal(opened.status, 200, await opened.clone().text());
   assert.equal((await f.post(SET, body, { headers: { "x-molis-plugin-page": (await opened.json()).page_id as string } })).status >= 400, true, "a plugin's own page");
   const now = (await f.overview()).plugins.find(item => item.install_id === plugin.install_id)!;
   assert.equal(JSON.stringify(now), before, "nothing changed");
   for (const item of now.permissions) assert.deepEqual(Object.keys(item).sort(), ["permission", "reason"], `${item.permission} carries no switch state`);
+});
+
+test("RAC-951 S-94 the 插件 page the Host serves carries the plugin settings program for a project's rows and the Home's, and the program parses", { timeout }, async t => {
+  // RAC-2606 exercises the rendered rows and their lifecycle controls in security-invariants-package-install-sheet.e2e.test.ts.
+  const f = await setup(t);
+  const page = await f.request(f.prefix + "/settings/plugins");
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /data-plugin-trust-home/);
+  const script = trustScript(html);
+  assert.ok(script, "the page carries the plugin settings program");
+  assert.doesNotThrow(() => new Function(script), "the program parses");
 });
 
 test("RAC-958 S-94 the Host settings door lists the Home's plugins with their permissions only, and has no switch", { timeout }, async t => {

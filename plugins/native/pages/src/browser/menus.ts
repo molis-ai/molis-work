@@ -69,7 +69,7 @@ export function openMove(page: PagesPage, trigger: HTMLElement, id: string, focu
     moveMenu.append(item);
   };
   addItem("", uiText.text("pages.folder.unfiled"));
-  page.folders.forEach((folder) => addItem(folder.id, folder.title));
+  page.folders.forEach((folder) => addItem(folder.id, folder.title || uiText.text("pages.folder.untitled")));
   page.els("[data-pages-move]").forEach((node) => {
     node.setAttribute("aria-expanded", node === trigger ? "true" : "false");
   });

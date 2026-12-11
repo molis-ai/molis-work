@@ -6,7 +6,7 @@ import { SHELF_SETTINGS_UI_CONTRIBUTION_ID } from "./settings-ui.js";
 import { SHELF_RUNTIME_ACTIONS } from "./runtime-actions.js";
 import { SHELF_ACTIONS, SHELF_PROJECT_ACTIONS } from "./actions.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
-import { SHELF_OWNER_FILES } from "./owner-files.js";
+import { SHELF_OWNER_FILES, SHELF_DOCUMENT_PATH } from "./owner-files.js";
 /** Shelf is a platform part the Host mounts itself (44B, decision 66; 113-4): its id is the platform's, which no package may install. */
 export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
 /** The key the workbench and the Host name the Shelf surface by. */
@@ -42,7 +42,9 @@ export const shelfManifest: PluginManifest = {
   owner_files: SHELF_OWNER_FILES,
   settings_entries: shelfSettings,
   actions: [shelfPreferences.read, shelfPreferences.write, ...SHELF_ACTIONS, ...SHELF_PROJECT_ACTIONS, ...SHELF_RUNTIME_ACTIONS],
-  sync:{protocol_version:1,collections:[{id:'copies',title:'材料、结果与终态任务',schema_version:1,requires:[]}]},
+  // R8 owner catalog and S-136. Shelf's existing document journal keeps both sides of an unresolved edit.
+  sync:{protocol_version:1,collections:[{id:'copies',owner_document:SHELF_DOCUMENT_PATH,title:'材料、结果与终态任务',schema_version:1,requires:[],
+    adapter:{projection:'owner',conflict:'keep-both'}}]},
   // Shelf names no plugin's types: it reads the 成果 and process items their producers mark `copy_out`, which the Host gives it on each call.
   // What Shelf saves into a project is an imported document there.
   artifacts: { produces: [], consumes: [] },

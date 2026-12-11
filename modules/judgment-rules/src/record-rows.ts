@@ -10,6 +10,7 @@ import {
   type JudgmentRulePreviewRecord,
   type JudgmentRulePrimitive,
   isJudgmentRuleDestinationId,
+  isScoreEndpoint, type ScoreCriteria,
   type NoulCriteria,
 } from "@molis-ai/molis-work-contracts/modules/functions";
 import { isDeepStrictEqual } from "node:util";
@@ -17,7 +18,7 @@ import { hashFunctionConfig } from "./hash.js";
 import { isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { assertFunctionKey, declarerOf, functionsErrors, isPinnedJevModel } from "./keys.js";
 import {
-  assertPrimitive, assertSceneReference, defaultCriteria, normalizeActionMap, normalizeCriteria, normalizeDraftInstructions, normalizeName,
+  assertPrimitive, assertSceneReference, defaultCriteria, normalizeActionMap, normalizeCriteria, normalizeDraftInstructions,
   normalizeSceneId, normalizeSceneMap, normalizeSubjectKinds,
 } from "./record-rules.js";
 
@@ -95,7 +96,7 @@ export function readRuleDefinitionWithExtras(input: unknown): { definition: Rule
   const sceneVersion = row.scene_version as number | null;
   assertSceneReference(sceneId, sceneVersion, row.scene_provider_id);
   const result = {
-    name: normalizeName(row.name), function_key: assertFunctionKey(row.function_key), primitive, model: row.model,
+    name: row.name.trim(), function_key: assertFunctionKey(row.function_key), primitive, model: row.model,
     instructions: normalizeDraftInstructions(row.instructions), criteria, scene_id: sceneId, scene_version: sceneVersion,
     scene_provider_id: row.scene_provider_id, subject_kinds: normalizeSubjectKinds(row.subject_kinds),
     scene_map: normalizeSceneMap(row.scene_map, primitive, criteria, sceneId),
@@ -196,7 +197,7 @@ export function buildRecord(input: {
     return { ...base, primitive: "noul", criteria: input.criteria as NoulCriteria };
   }
   if (input.primitive === "score") {
-    return { ...base, primitive: "score", criteria: input.criteria as readonly string[] };
+    return { ...base, primitive: "score", criteria: input.criteria as ScoreCriteria };
   }
   return { ...base, primitive: "choice", criteria: input.criteria as readonly ChoiceCriterion[] };
 }
@@ -226,7 +227,7 @@ function parsePreview(raw: string | null, primitive: JudgmentRulePrimitive): Jud
       choice: typeof value.choice === "string" ? value.choice : null,
       noul: typeof value.noul === "number" ? value.noul : null,
       score: typeof value.score === "number" ? value.score : null,
-      legend: Array.isArray(value.legend) ? value.legend.filter((item): item is string => typeof item === "string") : null,
+      legend: Array.isArray(value.legend) ? value.legend.filter(item => typeof item === "string" || isScoreEndpoint(item)) : null,
       probabilities: isRecord(value.probabilities)
         ? Object.fromEntries(Object.entries(value.probabilities).filter((entry): entry is [string, number] => typeof entry[1] === "number"))
         : {},

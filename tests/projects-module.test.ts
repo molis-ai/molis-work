@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +22,7 @@ function createModule(db: SqliteDatabase, directory: string): ProjectsModule {
     outputs_directory: join(directory, "outputs"),
     now: () => `2026-09-02T00:00:${String(sequence).padStart(2, "0")}.000Z`,
     id: (prefix) => `${prefix}-${++sequence}`,
-    plugins: { has: id => id === "pages", companions: () => [] },
+    plugins: { has: id => id === builtinPluginUuid("pages"), companions: () => [] },
   });
 }
 
@@ -49,11 +50,11 @@ test("Projects Module owns canonical project identity and workspace membership",
 
     assert.equal(projects.query.listProjects().length, 2, "duplicate display names do not change identity");
     // PERSAF-05: a never-installed plugin and an explicit user removal are different facts.
-    assert.equal(projects.query.wasProjectPluginRemoved(first.project_id, "pages"), false);
-    projects.commands.addProjectPlugin({ project_id: first.project_id, plugin_id: "pages", actor_id: "user-1" });
-    projects.commands.removeProjectPlugin({ project_id: first.project_id, plugin_id: "pages", actor_id: "user-1" });
-    assert.equal(projects.query.wasProjectPluginRemoved(first.project_id, "pages"), true);
-    assert.equal(projects.query.wasProjectPluginRemoved(second.project_id, "pages"), false);
+    assert.equal(projects.query.wasProjectPluginRemoved(first.project_id, builtinPluginUuid("pages")), false);
+    projects.commands.addProjectPlugin({ project_id: first.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "user-1" });
+    projects.commands.removeProjectPlugin({ project_id: first.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "user-1" });
+    assert.equal(projects.query.wasProjectPluginRemoved(first.project_id, builtinPluginUuid("pages")), true);
+    assert.equal(projects.query.wasProjectPluginRemoved(second.project_id, builtinPluginUuid("pages")), false);
     assert.deepEqual(projects.query.selections().map((project) => project.project_id), [first.project_id, second.project_id]);
     // I4-01: the Host's existing missing-project classification is preserved by the owner.
     assert.throws(() => projects.query.getProject("absent-project"), (error: unknown) => {
@@ -374,7 +375,7 @@ test("113-B1 D-01 / Q5 default initial project plugins come from the UUID list t
     { project_plugin_id: "other", manifest: { plugin_uuid: "00000000-0000-4000-8000-000000000001" } },
     { project_plugin_id: "chosen", manifest: { plugin_uuid: "00000000-0000-4000-8000-000000000002" } },
   ];
-  assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, ["00000000-0000-4000-8000-000000000002"]), ["chosen"]);
+  assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, ["00000000-0000-4000-8000-000000000002"]), [catalog[1]!.manifest.plugin_uuid]);
   assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, []), [], "no list means no defaults");
   assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, ["00000000-0000-4000-8000-0000000000ff"]), [], "an unknown UUID is skipped");
 });

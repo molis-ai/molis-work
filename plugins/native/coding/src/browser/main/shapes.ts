@@ -92,6 +92,7 @@ export interface PendingQuestion {
   readonly html?: string;
   readonly answerable?: boolean;
   readonly parked?: boolean;
+  readonly unavailable_code?: import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentPendingQuestion["unavailable_code"];
   readonly unavailable_reason?: string;
 }
 

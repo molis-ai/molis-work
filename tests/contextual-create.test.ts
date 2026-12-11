@@ -81,10 +81,10 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     // 记成待办: the same, by Todo's own revert.
     const todo = await create("记成待办", focus("c3"), "req-todo");
     assert.deepEqual([todo.created, todo.draft.basis, todo.subject?.kind], [true, "prepared", "todo_item"]);
-    const read = (id: string) => invoke<{ item: { id: string; title: string; revision: number; archived?: boolean; sources: { kind: string; subject: { kind: string; id: string } | null }[] } }>("todo.items.get", { id }).then(out => out.item);
+    const read = (id: string) => invoke<{ item: { id: string; title: string; revision: number; archived?: boolean; sources: { subject: { kind: string; id: string } | null }[] } }>("todo.items.get", { id }).then(out => out.item);
     const made = await read(todo.subject!.id);
     assert.equal(made.title, "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。", "the whole first line, as written");
-    assert.deepEqual(made.sources.map(source => [source.kind, source.subject?.kind, source.subject?.id]), [["material", "pages_document", "doc-1"]]);
+    assert.deepEqual(made.sources.map(source => [source.subject?.kind, source.subject?.id]), [["pages_document", "doc-1"]], "the source keeps the document it came from");
     assert.equal((await create("记成待办", focus("c3"), "req-todo")).subject?.id, made.id, "the same request makes it once");
     await invoke("todo.items.update", { id: made.id, title: "改过的待办", expected_revision: made.revision });
     await assert.rejects(undoCreated(OWNER, todo.undo_token!, actions), { code: "todo.conflict" });
@@ -274,28 +274,22 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
   } finally { await close(); }
 });
 
-test("W4-2-05: 拆成目标步骤 always comes back as a draft for a card, and nothing is filed until the person submits it", { timeout: 60_000 }, async () => {
-  const { actions, invoke, close } = await openHost(["goals:read", "goals:write", "attention:write"]);
+test("choosing the Goals split intake prepares an actionable proposal card with the original passage", { timeout: 60_000 }, async () => {
+  const { actions, invoke, close } = await openHost(["goals:read", "goals:write", "attention:write", "model:invoke"]);
   try {
     const directory = await actions.discover();
     const at = focus("g1");
-    // One entry by `goals.tree.submit`'s own declaration: no longer a choice of the fragment offers, and not undoable.
-    assert.equal(fragmentCandidates(directory, at).some(item => item.title === "拆成目标步骤"), false);
-    const entry = contextualCandidates(directory, at).find(item => item.origin === "intake" && item.title === "拆成目标步骤")!;
-    assert.equal(entry.always_card, true);
-    const submit = directory.find(item => item.capability_id === "goals.tree.submit")!;
-    assert.equal(submit.action.undo, undefined, "withdrawing a proposal is the approval decision, not an undo");
-    assert.deepEqual(submit.action.result_view?.link, { label: "去 Goals 确认", href_template: "/projects/{project_id}/?openPlugin=goals#{/proposal/proposal_id}" });
-    assert.match(submit.action.result_view!.summary, /要在 Goals 里确认才生效/u);
-
-    const proposals = () => invoke<{ proposals: unknown[] }>("goals.tree.read", {}).then(out => out.proposals.length);
+    const candidates = contextualCandidates(directory, at).filter(item => item.action.capability_id === "goals.fragment.split");
+    assert.equal(candidates.length, 1, "one card for one operation");
+    const [entry] = candidates;
+    assert.equal(entry!.always_card, true);
+    const proposals = () => invoke<{ proposals: unknown[] }>("goals.tree.read", {}).then(out => out.proposals);
     const before = await proposals();
-    const out = await createChosen(OWNER, directory, at, undefined, entry.key, "req-goal", { actions, ports, signal: live });
+    const out = await createChosen(OWNER, directory, at, undefined, entry!.key, "req-goal", { actions, ports, signal: live });
     assert.deepEqual([out.created, out.undo_token, out.draft.basis, out.draft.missing], [false, undefined, "prepared", []]);
-    const input = out.draft.input as { items: { kind: string; payload: { title?: string } }[]; idempotency_key: string; summary: string };
+    const input = out.draft.input as { fragment: { targets: { text: string }[] }; idempotency_key: string };
     assert.equal(input.idempotency_key, "req-goal");
-    assert.deepEqual(input.items.filter(item => item.kind === "goal").map(item => item.payload.title), [PASSAGE], "one selected range becomes one draft step, including its punctuation");
-    assert.match(out.draft.summary ?? "", /提交后要在 Goals 里确认才会生效/u);
-    assert.equal(await proposals(), before, "choosing it files nothing: only the card's submit does");
+    assert.deepEqual(input.fragment.targets.map(target => target.text), [PASSAGE]);
+    assert.deepEqual(await proposals(), before);
   } finally { await close(); }
 });

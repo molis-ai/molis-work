@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import type { TestContext } from "node:test";
 import { pluginFrameBrowser } from "./plugin-frame-browser.js";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -25,8 +26,8 @@ export const ISSUES_PAGE = `/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=i
 /** The person has Issues in their personal space: the platform does not add it there on its own (V6). */
 export async function personalIssues(b: Pick<IssueBrowser, "web">): Promise<void> {
   const { projects } = await b.web.get<{ projects: Array<{ project_id: string; plugins?: string[] }> }>("/api/settings/project-plugins");
-  if (projects.find(project => project.project_id === PERSONAL_SPACE_PROJECT_ID)?.plugins?.includes("issues")) return;
-  await addProjectPlugin(b.web, PERSONAL_SPACE_PROJECT_ID, "issues");
+  if (projects.find(project => project.project_id === PERSONAL_SPACE_PROJECT_ID)?.plugins?.includes(builtinPluginUuid("issues"))) return;
+  await addProjectPlugin(b.web, PERSONAL_SPACE_PROJECT_ID, builtinPluginUuid("issues"));
 }
 
 /**
@@ -85,7 +86,7 @@ export async function issueView(t: TestContext, b: IssueBrowser, evidence = "iss
     read: (id: string) => api<Issue>(`${ISSUES_API}/read?id=${encodeURIComponent(id)}`),
     /** The person's active Assistant works with their state, and the open notices: the Issue page names its captures itself (ISSUE-50), so a capture leaves none. */
     assistant: async () => {
-      const ids = (await api<{ works: Array<{ work_id: string }> }>("/api/assistant/works")).works.map(work => work.work_id);
+      const ids = (await api<{ items: Array<{ work_id: string }> }>("/api/assistant/works")).items.map(work => work.work_id);
       const views = await Promise.all(ids.map(id => api<AssistantWorkView>(`/api/assistant/works/${id}`)));
       const { notices } = await api<{ notices: Array<{ kind: string; work_title: string }> }>("/api/assistant/notices");
       return { works: views, notices };

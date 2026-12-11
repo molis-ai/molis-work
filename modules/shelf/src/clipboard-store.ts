@@ -5,6 +5,7 @@ import { newId } from "./ids.js";
 import { clipFingerprint, isConcealedClipboard, isHttpUrl } from "./clipboard.js";
 import { shelfErrors } from "./errors.js";
 
+// R8 product preset (#2866, CQ §4.5): bounded clipboard history, newest first.
 export const CLIPBOARD_LIMIT = 10;
 
 function isFileUrl(text: string): boolean {

@@ -10,7 +10,7 @@ import { ActionError, pinProvider, isArtifactReferrersAction, platformErrorKind,
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf, openArtifactOriginal,
-  EXTERNAL_DOCUMENT_SOURCES, type ArtifactFileImport, type ArtifactImportResult, type ArtifactExternalImport, type SubjectArtifactEmbed,
+  type ArtifactFileImport, type ArtifactImportResult, type SubjectArtifactEmbed,
 } from "@molis-ai/molis-work-module-artifacts";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import { artifactProducerSources, artifactContinuers, continuerReadsFile, type ArtifactTypeDeclaration } from "./artifact-type-registry.js";
@@ -21,11 +21,10 @@ import type { LocalWebActionClient } from "./local-web-actions.js";
 import { currentLocale, inLanguagePreview } from "./web-locale.js";
 import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
 import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson } from "./web-http.js";
-import { readArtifactImportBody } from "./artifact-document-import.js";
+import { documentImports, readArtifactImportBody } from "./artifact-document-import.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
 import { executorProviders, unavailableReason } from "./assistant/assistant-executor.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { PLACEMENT_PROVIDER_ID, placementActions as placementContract } from "@molis-ai/molis-work-contracts/services/placement";
 
@@ -57,9 +56,9 @@ export interface ArtifactHttpContext {
 /** The platform's own pages and answers use the Workbench's current dictionary. */
 const primitives = { escape: escapeHtml, text: (value: string) => escapeHtml(uiText.text(value)), formatDate: (value: string) => format.date(value, "datetime-with-seconds") };
 
-function continuersFor(version: ArtifactVersionRecord | null, projectId: string) {
+function continuersFor(version: ArtifactVersionRecord | null, projectId: string, home: string) {
   if (!version || version.availability !== "available" || version.lifecycle_state === "archived") return [];
-  const sources = artifactProducerSources(projectId);
+  const sources = artifactProducerSources(projectId, home);
   if (version.artifact_type_id !== IMPORTED_DOCUMENT_TYPE) return artifactContinuers(version, sources);
   const file = importedDocumentFile(version);
   return file ? artifactContinuers(version, sources).filter(item => continuerReadsFile(item, file)) : [];
@@ -211,15 +210,16 @@ async function importArtifactJson(request: IncomingMessage, response: ServerResp
   const input = await readArtifactImportBody(request);
   // Preserve the established HTTP wire errors; the shared action contract
   // still validates the complete input before any business operation.
-  if (input.source !== "file" && !EXTERNAL_DOCUMENT_SOURCES.includes(input.source as ArtifactExternalImport["source"])) {
+  const localFile = input.source === "file" && !Object.hasOwn(input, "url");
+  if (!localFile && (typeof input.source !== "string" || !Object.hasOwn(await documentImports(context.homeDirectory), input.source))) {
     throw documentErrors.source_invalid("请选择支持的文档来源");
   }
-  if (input.source === "file" && typeof input.content !== "string" && input.original_file === undefined) {
+  if (localFile && typeof input.content !== "string" && input.original_file === undefined) {
     throw documentErrors.content_invalid("请选择要导入的文件");
   }
   const answer = async (on_progress?: (event: ActionProgressEvent) => void) => {
     const transport = on_progress ? { on_progress } : undefined;
-    const saved = input.source === "file"
+    const saved = localFile
       ? await context.actions.invoke<unknown, ArtifactImportResult>(artifactsActions.importFile, input, control, transport)
       : await context.actions.invoke<unknown, ArtifactImportResult>(artifactsActions.importExternal, input, control, transport);
     const result = { ...saved, url: context.routePrefix + artifactVersionPath(saved) };
@@ -251,7 +251,7 @@ export function createLocalArtifactHttp() {
         const reference = { artifact_id: String(body.reference?.artifact_id ?? ""), version: Number(body.reference?.version) };
         const view = await context.actions.invoke(artifactsActions.read, { reference });
         assertSupportedImportVersion(view.selected);
-        const continuer = continuersFor(view.selected, context.projectId).find(item => item.plugin_id === body.plugin_id);
+        const continuer = continuersFor(view.selected, context.projectId, context.homeDirectory).find(item => item.plugin_id === body.plugin_id);
         if (!view.selected || !continuer || !context.ownerActions) throw artifactsErrors.continue_unavailable("这一版不能在这个插件里继续");
         const result = await context.ownerActions(continuer.action.action.permissions).invoke({ ...continuer.action, provider_id: continuer.plugin_id }, { artifact: view.selected }) as ArtifactContinueResult;
         sendLocalWebJson(response, 201, result);
@@ -346,7 +346,7 @@ export function createLocalArtifactHttp() {
       const languagePreview = fragment === "artifact-workbench" && inLanguagePreview();
       const presentation = await ownerPreview(selected, selected ? context.typeFor(selected) : undefined, selected ? words(selected)?.pluginTitle : undefined, context, languagePreview);
       // 「从这一版继续」 (A4b): who declares it for this type; for an imported file, those whose `file` declaration reads it.
-      const continuers = continuersFor(selected, context.projectId).map(item => ({ plugin_id: item.plugin_id, plugin_title: item.plugin_title }));
+      const continuers = continuersFor(selected, context.projectId, context.homeDirectory).map(item => ({ plugin_id: item.plugin_id, plugin_title: item.plugin_title }));
       const links = reference ? await readReferenceSources(context.actions, reference) : undefined;
       const attachTarget = !links
         ? true
@@ -359,7 +359,7 @@ export function createLocalArtifactHttp() {
       const handoffExecutors = route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
         ? executorProviders(await context.actions.discover().catch(() => []))
           .filter(provider => unavailableReason(provider) === null)
-          .map(provider => ({ id: builtinPluginByManifestId(provider.plugin_id)?.project_plugin_id ?? provider.plugin_id, plugin_id: provider.plugin_id, title: provider.title }))
+          .map(provider => ({ plugin_id: provider.plugin_id, title: provider.title }))
         : [];
       page?.assertCurrent();
       response.writeHead(view.requested && !view.selected ? 404 : 200, {

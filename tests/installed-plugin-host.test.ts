@@ -191,6 +191,7 @@ test('Host discovery and invocation keep the installed identity across an upgrad
     assert.equal(installed.records()[0]!.install_id, fixture.install.install_id);
     assert.notEqual(installed.records()[0]!.manifest_digest, fixture.install.manifest_digest);
     await installed.lifecycle('disable', next);
+    assert.equal((await client.discover(caller)).some(view => view.capability_id.startsWith('installedfixture.')), false);
     await assert.rejects(client.invoke(caller, action('read'), null), { code: 'actions.plugin_disabled' });
     await installed.lifecycle('enable', next);
     dispose();
@@ -269,6 +270,7 @@ test('explicitly disabled installations stay disabled after Host restart and onl
     assert.deepEqual(await rig.switchedOff(), [fixture.release.pluginId], "the person's 停用 is kept in the partition's member row");
     assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.state), 'installed', "the Home's install row is not touched");
     await rig.host.close(); rig.reopen();
+    assert.equal((await rig.host.actionClient(fixture.ref).discover(here)).some(view => view.capability_id.startsWith('installedfixture.')), false);
     await assert.rejects(rig.host.actionClient(fixture.ref).invoke(here, fixtureAction(fixture.release, 'read'), null), { code: 'actions.plugin_disabled' });
     const restored = await rig.control(); assert.equal(restored.installations()[0]?.state, 'disabled');
     await rig.switchOn();

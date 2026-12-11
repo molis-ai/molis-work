@@ -63,7 +63,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const { taskboard_id } = await works().open({ session_id: session.session_id, title: "Work" });
   const read = () => works().read(taskboard_id);
   const step = async (id: string) => (await read()).find(node => node.node_id === id);
-  const follow = (key = "k1", job_id = "job-1", deadline_ms = 3_600_000) => works().follow({ taskboard_id, key, job_id, title: "Jobs · Start research", deadline_ms, every: { first_ms: 1000, max_ms: 1000 },
+  const follow = (key = "k1", job_id = "job-1", deadline_ms?: number) => works().follow({ taskboard_id, key, job_id, title: "Jobs · Start research", ...(deadline_ms === undefined ? {} : { deadline_ms }), every: { first_ms: 1000, max_ms: 1000 },
     query: { action: { capability_id: "fixture.jobs.status", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: job_id }, path: ["status"], done: ["completed"], failed: ["failed"] } });
   const start = (task: string) => host.start("prologue", { ...owner, directory, session, role_id: "builder", task }, authority);
   const ended = async (ref: AgentRunRef) => {
@@ -117,6 +117,7 @@ test("W2-18-JOB-STEP-02: the work's wait for its parts does not wait for a job, 
   // A job followed after that hangs its own wait on its own step: the session's wait is still the root's.
   await w.follow("k2", "job-2");
   const [view] = await w.adapter().collaboration!.read("project", w.session.session_id);
+  assert.ok(view?.wait && !("deadline_at" in view.wait), "the root waits for its part without a deadline");
   assert.deepEqual(view?.wait?.conditions.map(condition => [condition.kind, condition.ref]), [["node", `${w.taskboard_id}/p-1`]], "the root waits for the part only, and that is the session's wait");
   go.resolve();
   assert.equal((await w.ended(round.ref)).phase, "completed");

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decodeMaterialUpload } from "@molis-ai/molis-work-plugin-sdk";
-import { contextFileSkip, contextSkipRuleName, extractableMaterialTypes, isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
+import { contextFileSkip, contextSkipRuleName, materialFormats, materialFileRules, isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { createMaterialExtractor, readsWholeByKind } from "../apps/local-host/src/material-extraction.js";
 
-const suffixes = () => Object.values(extractableMaterialTypes()).flat();
+const suffixes = () => materialFormats.filter(format => format.extractor).flatMap(format => format.extensions);
 
 test("RAC-28 material uploads share one decoder, preserve bytes and accept every supported extension", () => {
   const bytes = Buffer.from("已授权的材料\n");
@@ -35,7 +35,7 @@ test("P7 a kind the material extractor reads is taken by every reader that asks,
 
 test("P7 a folder never walked for material is skipped by onboarding, its page copy and its rule name alike", () => {
   // The onboarding page runs these functions as their source text; this is how it declares them.
-  const page = new Function(`const isSkippedFolder = ${isSkippedFolder.toString()}, contextFileSkip = ${contextFileSkip.toString()}, contextSkipRuleName = ${contextSkipRuleName.toString()};
+  const page = new Function(`const materialFileRules = ${JSON.stringify(materialFileRules)}; const isSkippedFolder = ${isSkippedFolder.toString()}, contextFileSkip = ${contextFileSkip.toString()}, contextSkipRuleName = ${contextSkipRuleName.toString()};
     return { contextFileSkip, contextSkipRuleName };`)() as { contextFileSkip: typeof contextFileSkip; contextSkipRuleName: typeof contextSkipRuleName };
   for (const folder of ["node_modules", "NODE_MODULES", ".git", ".venv", "Pods", "src", "docs", "notes"]) {
     const skipped = isSkippedFolder(folder), path = `${folder}/plan.md`, nested = `project/${folder}/deep/plan.md`;

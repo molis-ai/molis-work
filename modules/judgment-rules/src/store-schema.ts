@@ -67,4 +67,3 @@ export const FUNCTIONS_HOME_TABLES: HomeTables = {
     },
   },
 };
-

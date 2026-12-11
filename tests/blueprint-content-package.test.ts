@@ -2,34 +2,13 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { contentAdoptionInputSchema, contentAdoptionReadInputSchema, contentAdoptionReadOutputSchema, CONTENT_ADOPTION_RESULT_SCHEMA, type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginPackageStore, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 
 const SAMPLE_CONTENT_TYPE = "molis.sample-content.v1";
-const SAMPLE_CONTENT_SCHEMA = { type: "object" as const, properties: { title: { type: "string" as const } }, required: ["title"] };
-const sampleAdopterActions = {
-  saveDraft: {
-    capability_id: "sample.content.adopt", operation: "command",
-    action: {
-      title: "保存示例内容", description: "示例内容采用动作", kind: "operation", scope: "project", effect: "local_write",
-      audiences: ["user", "agent"], permissions: ["sample:write"], subject_kinds: [],
-      input_schema: contentAdoptionInputSchema(SAMPLE_CONTENT_SCHEMA), output_schema: CONTENT_ADOPTION_RESULT_SCHEMA,
-    },
-  } as ActionDefinition,
-  read: {
-    capability_id: "sample.content.read", operation: "query",
-    action: {
-      title: "读取示例内容", description: "示例内容回读动作", kind: "query", scope: "project", effect: "read",
-      audiences: ["user", "agent"], permissions: ["sample:read"], subject_kinds: [],
-      input_schema: contentAdoptionReadInputSchema(SAMPLE_CONTENT_SCHEMA),
-      output_schema: contentAdoptionReadOutputSchema(),
-    },
-  } as ActionDefinition,
-};
-
-import { parseContentPackage, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { parseContentPackage, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTENT_PLUGIN_ID, contentPackageParts, contentPayload, contentBundle } from "./fixtures/content-package.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
@@ -114,7 +93,7 @@ test("SPC-C04: content Manifest limits Blueprint locales to non-default declared
   for (const [prefix, change] of variants) {
     assert.ok(readProblems(() => parsePluginManifest({ ...manifest, ...change })).some(problem => problem.path?.startsWith(prefix)), prefix);
   }
-  for (const field of ["agent", "actions", "settings_entries", "adopts", "databases"]) {
+  for (const field of ["agent", "actions", "settings_entries", "databases"]) {
     assert.match(readProblems(() => parsePluginManifest({ ...manifest, [field]: [] }))[0]!.reason, new RegExp(field));
   }
   assert.match(readProblems(() => parsePluginManifest({ ...manifest, permissions: [{ permission: "store:write", reason: "x" }] }))[0]!.reason, /permissions/);
@@ -164,25 +143,6 @@ test("SPC-C04/SPC-C05: missing and extra files, UTF-8, translation drift and loc
   const wrongOwner = fixture();
   wrongOwner.files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: "another.plugin", locale: "zh", messages: {} });
   assert.equal(readProblems(wrongOwner.parse)[0]?.path, "locales/en.json");
-});
-
-test("SPC-C07: public Manifest parsing validates the content adopter's exact local action schemas", () => {
-  const { manifest } = contentPackageParts("example-publisher");
-  manifest.kind = "app";
-  delete manifest.methods;
-  manifest.entrypoints = [{ deployment: "local", entrypoint: "app.js" }];
-  const { saveDraft, read } = sampleAdopterActions;
-  const ref = ({ capability_id }: ActionDefinition) => ({ capability_id });
-  manifest.actions = [saveDraft, read];
-  manifest.permissions = ["sample:read", "sample:write"].map(permission => ({ permission, reason: "示例内容" }));
-  manifest.adopts = [{ type: SAMPLE_CONTENT_TYPE, title: { key: "common.home" }, schema: SAMPLE_CONTENT_SCHEMA, adopt: ref(saveDraft), read: ref(read) }];
-  assert.equal(parsePluginManifest(manifest), manifest);
-  assert.equal(readProblems(() => parsePluginPackageManifest(manifest))[0]?.path, "adopts");
-  const [adopter] = manifest.adopts!;
-  const wrongAction = { ...manifest, adopts: [{ ...adopter!, adopt: { capability_id: "sample.content.unknown" } }] };
-  assert.ok(readProblems(() => parsePluginManifest(wrongAction)).some(problem => problem.path === "adopts[0].adopt"));
-  const missingCas = { ...saveDraft, action: { ...saveDraft.action, input_schema: { type: "object" } } };
-  assert.ok(readProblems(() => parsePluginManifest({ ...manifest, actions: [missingCas, read] })).some(problem => problem.path === "adopts[0].adopt"));
 });
 
 test("SPC-C04/SPC-C05: a real signed Blueprint-only package installs with unavailable proposals, while a signed bad translation writes nothing", { timeout: 90_000 }, async t => {

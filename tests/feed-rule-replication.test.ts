@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LocalSqliteStorage, personalStorageSpace } from "@molis-ai/molis-work-storage";
-import { FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, feedManifest, createFeedSyncBindings } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, feedManifest, createFeedPlugin } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 import { openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
 import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
@@ -9,7 +9,7 @@ import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
 const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
 const projectId = "project-one";
 function fixture() {
-  const owner = partitionPluginSyncFixture({space, projectId, manifest:feedManifest, bindings:createFeedSyncBindings, collectionId:'capture_rules'});
+  const owner = partitionPluginSyncFixture({space, projectId, definition:createFeedPlugin(), collectionId:'capture_rules'});
   const scope = partitionPluginScope(owner.home, projectId, FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
   const storage = new LocalSqliteStorage(scope.libraryPath());
   return {...owner, scope, db:storage.db, rules:new FeedOutRuleStore(fromProjectConnection(storage.db)), close(){try{storage.close();}finally{owner.close();}}};

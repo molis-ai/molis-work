@@ -4,6 +4,9 @@ import type { ActionDefinition, ActionSubject } from "../platform/actions.js";
 import { ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "../platform/actions.js";
 import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type FragmentActionOffer, type FragmentOfferChoice, type FragmentOffersInput } from "../platform/action-fragments.js";
 
+/** P10. Rank only the supplied texts and return the original zero-based positions of all full-text matches. */
+export type RankTextCandidates = (query: string, candidates: readonly string[]) => number[];
+
 export const SEARCH_PROVIDER_ID = "system.search";
 export const SEARCH_READ_PERMISSION = "search:read";
 export const SEARCH_MANAGE_PERMISSION = "search:manage";

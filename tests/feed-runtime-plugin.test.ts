@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 import { scriptAnysearchNetwork, scriptRssNetwork } from "./fixtures/source-network.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
@@ -19,7 +20,6 @@ import { installIdentity, PluginNotificationQueue } from "@molis-ai/molis-work-p
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
-import { FEED_ACCOUNT_SERVICES } from "@molis-ai/molis-work-plugin-feed";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { createConnectionWatch, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, feedCaptureScene, feedContentActions, feedInboxActions, feedItemActions, feedNotificationActions, feedQueryActions, feedRuleActions, feedRunsActions, feedManifest, feedSceneBindingId, feedSourceActions, feedSubjectAction, keepFeedReconcile, missedPullRunId, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
 const FEED_WAKE_OBJECT = "sources";
@@ -1027,14 +1027,15 @@ test("RAC-1024 an account source nobody bound an account to needs the person: th
 
 test("RAC-1025 the Home's account status says only whether there is an account, and an item's material is read while its source's account still works", async t => {
   const f = await connecting(t);
-  type Status = { github: unknown; gmail: unknown; others?: { service_id: string; title: string; bound: boolean }[] };
+  type Status = { github: unknown; gmail: unknown; others?: { service_id: string; plugin_id: string; label_ref: unknown; bound?: boolean }[] };
   const full = () => f.client.invoke(caller([...READ, "sources:pull_connector"]).context, feedQueryActions.connections, {}) as Promise<Status>;
   const status = async () => { const { github, gmail } = await full(); return { github, gmail }; };
   assert.deepEqual(await status(), { github: { bound: false }, gmail: { bound: false } });
   // BL-917: every other service the Home can pull by account, by the name the person reads, and nothing of any account.
   const others = (await full()).others ?? [];
-  assert.ok(others.some(row => row.service_id === "linear" && row.title === "Linear" && row.bound === false), JSON.stringify(others.slice(0, 3)));
-  assert.ok(others.every(row => Object.keys(row).sort().join() === "bound,service_id,title" && row.service_id !== "github" && row.service_id !== "gmail"));
+  assert.ok(others.some(row => row.service_id === "linear" && row.plugin_id && row.label_ref && row.bound === false), JSON.stringify(others.slice(0, 3)));
+  assert.ok(others.every(row => row.service_id !== "github" && row.service_id !== "gmail"));
+  assert.ok(others.every(row => !("connection_id" in row) && !("credential_ref" in row) && !("display_name" in row)));
   const account = f.connect();
   f.bind(account.connection_id);
   assert.deepEqual(await status(), { github: { bound: true }, gmail: { bound: false } });
@@ -1076,10 +1077,10 @@ test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account s
   const notion = await add({ service: "notion", name: "Docs" });
   assert.deepEqual([notion.registered, notion.source.sync_kind, (notion.source as { kind?: string }).kind, notion.source.config, notion.source.status], [true, "connector", "notion", {}, "active"]);
   await assert.rejects(add({ service: "figma", name: "No source reader" }), { code: "feed.source_invalid_configuration" });
-  // Only the services Feed declares an account slot for, and a name.
-  for (const input of [{ service: "brave-search", name: "Search" }, { service: "not-a-service", name: "X" }, { service: "github", name: "" }]) {
-    await assert.rejects(add(input), { code: "actions.input_invalid" }, JSON.stringify(input));
+  for (const service of ["brave-search", "not-a-service"]) {
+    await assert.rejects(add({ service, name: "Search" }), { code: "feed.source_invalid_configuration" });
   }
+  await assert.rejects(add({ service: "github", name: "" }), { code: "actions.input_invalid" });
   // Fields that name an account or an installation are dropped before the handler (W1-b): the same source, still with no account bound.
   const named = await add({ service: "github", name: "Work GitHub", connection_id: "c-1", install_id: "i-1" });
   assert.deepEqual([named.registered, named.source.source_id, named.source.config], [false, added.source.source_id, {}]);
@@ -1192,10 +1193,7 @@ test("RAC-1038 Feed's Manifest declares what its actions, jobs and services use,
   assert.deepEqual(feedManifest.actions!.filter(action => action.action.permissions.includes("evidence:collect")).map(action => action.capability_id), [feedSourceActions.delete.capability_id]);
 });
 
-test("RAC-1025 the Runtime Feed's Manifest asks for one slot per service the platform can pull for, per source, and each action that uses an account declares what it needs", () => {
-  const slots = feedManifest.connections!.slots;
-  assert.deepEqual(slots.map(slot => slot.slot_id).sort(), [...FEED_ACCOUNT_SERVICES].sort());
-  assert.ok(slots.every(slot => slot.binding === "per_record" && slot.slot_id === slot.service_id), "an account is bound to a source, never to the installation");
+test("RAC-1025 each Runtime Feed action that uses an account declares what it needs", () => {
   for (const permission of ["connections:use", "sources:pull_connector"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), `${permission} is declared`);
   const declared = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;
   for (const permission of ["connections:use", "sources:pull_connector", "attention:write"]) assert.ok(declared(feedSourceActions.sync).includes(permission), `a sync declares ${permission}`);
@@ -1932,10 +1930,9 @@ const CURRENT_CONNECTOR_FAULTS = [
 ] as const;
 
 for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-2864 ${service}: a real connector's late response after ${fault} writes no source result, item, Inbox entry, capture or failure`, { timeout: 60_000 }, async t => {
-  const f = await openTestHome(t), project = await f.createProject(`T396 ${service} ${fault}`, ["feed", "inbox"]), client = f.host.actionClient(project.reference);
+  const f = await openTestHome(t), project = await f.createProject(`T396 ${service} ${fault}`, ["feed", "inbox"].map(builtinPluginUuid)), client = f.host.actionClient(project.reference);
   const person = () => f.host.localPersonContext(project.reference);
   await client.discover(await person());
-  const runtime = await f.host.withProject(project.reference, (projectRuntime: { store: LocalProjectDatabase }) => projectRuntime);
   const platform = existingPartitionPluginHost(f.home)?.platform(FEED_PLUGIN_ID, project.project_id);
   assert.ok(platform);
   const install = platform.runtime.list().find(record => record.plugin_id === FEED_PLUGIN_ID)!;
@@ -1946,15 +1943,7 @@ for (const { service, fault } of CURRENT_CONNECTOR_FAULTS) test(`RAC-2863 RAC-28
   const bind = async (sourceId: string, connectionId: string | null, expectedConnectionId?: string) => client.invoke(await person(), connectorPluginSlotActions.bindRecord,
     { install_id: install.install_id, plugin_id: FEED_PLUGIN_ID, slot_id: service, record_key: sourceId, service_id: service, connection_id: connectionId, ...(expectedConnectionId ? { expected_connection_id: expectedConnectionId } : {}) });
   const source = async (name: string) => {
-    let sourceId: string;
-    if (service === "google-drive") {
-      // The current add-account action offers GitHub/Gmail only. Seed an existing Catalog source through its owner API; binding and sync remain real public actions.
-      const at = new Date().toISOString();
-      sourceId = createLocalFeedApplication(runtime.store.db).sources.upsert({ project_id: project.project_id, source_id: `t396-${name.replaceAll(" ", "-")}`,
-        kind: service, definition_id: service, sync_kind: "connector", name, description: "", status: "active", enabled: true, item_count: 0,
-        origin: "molis_work", config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
-        last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: at, updated_at: at }).source_id;
-    } else sourceId = (await client.invoke(await person(), feedSourceActions.add_account, { service, name }) as { source: { source_id: string } }).source.source_id;
+    const sourceId = (await client.invoke(await person(), feedSourceActions.add_account, { service, name }) as { source: { source_id: string } }).source.source_id;
     await bind(sourceId, account.connection_id);
     return sourceId;
   };

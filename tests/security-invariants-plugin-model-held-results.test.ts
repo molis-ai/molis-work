@@ -57,7 +57,7 @@ async function openProbe() {
         if (state.revoked && permission === MODEL) throw pluginErrors.grant_denied(`Plugin 没有 ${MODEL} grant`);
         context.requireGrant(permission);
       } };
-    const port: PluginModelPort = { choices: () => [], availability: () => ({ available: true }), decodeJson: () => ({ ok: false }),
+    const port: PluginModelPort = { choices: () => [], availability: () => ({ available: true }),
       async complete(_owner, _prompt, dispatch) {
         await dispatch.beforeDispatch();
         return { text: "回答", validateResult() { if (state.stale) throw new ActionError("actions.configuration_changed", "模型配置已改变"); } };

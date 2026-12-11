@@ -182,7 +182,7 @@ export async function buildCustomPageBlockSrcdoc(options: {
     .map(([key, value]) => ` data-${escape(key.replace(/[A-Z]/gu, c => "-" + c.toLowerCase()))}="${escape(value!)}"`)
     .join("");
   const bodyHtml = sanitizeBodyHtml(options.asset.html);
-  const html = `<!doctype html><html lang="${escape(options.lang || "zh")}"${dataAttrs}><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(csp)}">${
+  const html = `<!doctype html><html lang="${escape(options.lang || Intl.DateTimeFormat().resolvedOptions().locale)}"${dataAttrs}><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${escape(csp)}">${
     styles.map(css => `<style>${css}</style>`).join("")
   }</head><body>${bodyHtml}${scripts.map(code => `<script>${code}</script>`).join("")}</body></html>`;
   return { html, csp, scriptHashes };
@@ -205,7 +205,7 @@ export async function mountCustomPageBlock(options: {
     asset: options.asset,
     origin: location.origin,
     challenge,
-    lang: document.documentElement.lang || "zh",
+    lang: document.documentElement.lang || navigator.language,
     themeDataset: {
       theme: document.documentElement.dataset.theme,
       resolvedTheme: document.documentElement.dataset.resolvedTheme,

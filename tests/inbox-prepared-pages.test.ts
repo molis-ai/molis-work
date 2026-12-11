@@ -28,6 +28,7 @@ function allGenerations(store: { generations(request?: { cursor?: string | null 
   return records;
 }
 
+const generatedParagraphs = ["有边界的整理。[材料 1]", "補足。この資料だけでは結論は出せません。"];
 const inboxId = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", pagesId = "94020ba8-1177-4976-a21a-f2ee58b702e2", feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
 type Feed = ReturnType<typeof createLocalFeedApplication>;
 
@@ -62,7 +63,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   actions.registerProvider({ provider: { provider_id: pagesId, kind: "plugin", title: "Pages", project_id: "project" }, definitions: PAGES_ACTIONS,
     handlers: createPagesActionHandlers({ prepareImport: async (files, caller) => preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal })),
       ...ownPagesStores(run => run(store)), modelAvailability: () => ({ available: true }),
-      async complete(prompt, options) { await beforeRequest(options.beforeDispatch); dispatches++; prompts.push(typeof prompt === "string" ? prompt : prompt.data); return { text: "有边界的整理。[材料 1]", validateResult: () => {} }; } }) });
+      async complete(prompt, options) { await beforeRequest(options.beforeDispatch); dispatches++; prompts.push(typeof prompt === "string" ? prompt : prompt.data); return { text: generatedParagraphs.join("\n\n"), validateResult: () => {} }; } }) });
   const notices: { keys: readonly string[]; statuses: string[] }[] = [];
   const pages = createInboxPagesHandlers({
     resultsChanged: keys => notices.push({ keys, statuses: allGenerations(store).map(record => record.status) }),
@@ -118,6 +119,7 @@ test("Inbox declares and prepares its own stable Pages offer for Home without a 
   assert.deepEqual(offer, next.offers.find(value => value.offer_id === "inbox.pages"), "read time does not change prepared input");
   const input = offer.input as InboxPagesInput;
   assert.match(input.request_id, /^[a-zA-Z0-9:_-]{8,128}$/);
+  assert.equal(input.title, "");
   assert.equal(JSON.stringify(input).includes(f.material.body), false);
   assert.equal(f.dispatches(), 0); assert.equal(allGenerations(f.store).length, 0);
   const unavailable = await f.actions.invoke({ ...f.caller, permissions: ["inbox:read", "home:read"] }, homeOfferActions.offers,
@@ -133,6 +135,9 @@ test("a material edited after the offer was prepared still generates from the ma
   Object.assign(f.material, { body: "Changed source text" });
   await f.execute(offer);
   assert.equal(f.dispatches(), 1); assert.equal(f.store.list().length, 1);
+  const document = f.store.get(f.store.list()[0]!.id);
+  assert.equal(document.title, "");
+  for (const paragraph of generatedParagraphs) assert.ok(JSON.stringify(document.body).includes(paragraph));
   assert.equal(f.store.generation((offer.input as InboxPagesInput).request_id)!.inputs[0]!.body, "Changed source text");
 });
 

@@ -64,12 +64,12 @@ export async function openHomeObject(sample: Pick<HomeReadSample, "catalog" | "r
     { ...transport, assert_authority_current: current });
   current();
   if (result.subject.kind !== subject.kind || result.subject.id !== subject.id) throw homeChanged();
-  return openProvedHomeObject(sample.catalog, entry, result, prefix);
+  return openProvedHomeObject(entry, result, prefix);
 }
 
 /** The protected click can use the current request's existing subject proof. */
-export function openProvedHomeObject(catalog: HomeReadSample["catalog"], entry: HomeDirectoryEntry, proof: SurfaceSubjectSummary, prefix: string) {
-  const target = objectStageLocation(catalog.entries, entry, proof.open);
+export function openProvedHomeObject(entry: HomeDirectoryEntry, proof: SurfaceSubjectSummary, prefix: string) {
+  const target = objectStageLocation(entry, proof.open);
   if (!target) throw homeChanged();
   const { stage, viewId, id, surface } = target;
   assertStageInstallation(stage.installation.scope, stage.record, stage.installation);

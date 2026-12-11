@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { extractFencedMaterials } from "./fenced-materials.js";
+import { onlyAnswerTool } from "./structured-answer-request.js";
 
 // Background memory extraction runs on the Home's configured model after a completed turn (sweep-07 / P1-21).
 // The Host sends its complete registered instruction (memory.extract) and one fenced JSON payload in a single user message.
@@ -17,7 +18,7 @@ export const MEMORY_EXTRACT_EMPTY = JSON.stringify({ drafts: [] });
 export function isMemoryExtract(raw: string): boolean {
   try {
     const body = JSON.parse(raw);
-    if (!body || body.system !== undefined || body.instructions !== undefined || body.tools !== undefined
+    if (!body || body.system !== undefined || body.instructions !== undefined || !onlyAnswerTool(body.tools)
       || !Array.isArray(body.messages) || body.messages.length !== 1) return false;
     const message = body.messages[0];
     if (message?.role !== "user") return false;

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // SECURITY-INVARIANTS S-package-install-sheet, the shell's half (specs/plugin-builder-upgrade/spec.md §7.0, batch 47): the install sheet a
 // plugin page asks for is drawn by the workbench outside the page's frame, shows what the Host verified in the package, and installs only
 // on the person's own, deliberate press. What the page can do to it (send made-up messages, press for the person, go away) installs
@@ -59,7 +60,7 @@ async function open(t: TestContext) {
   assert.ok(projectId);
   const client = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
   // Any plugin page may ask for the sheet; Feed's stands in for one here.
-  await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: "feed", expected_revision: await projectPluginRevision(client, projectId) });
+  await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(client, projectId) });
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='feed'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
   const child = atLeast(await pluginFrameBrowser(t, browser, "feed"));
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${projectId}/?openPlugin=feed` }, browser.sessionId));
@@ -341,8 +342,9 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
     const project = root.querySelector('[data-plugin-trust-list]'), home = root.querySelector('[data-plugin-trust-home]');
     project.replaceChildren(); home.replaceChildren();
     const name = 'R&D <em>sample</em>';
-    const row = { name, plugin_id: 'fixture', install_id: 'fixture', state: 'running', uninstall_target: {},
+    const row = { name, plugin_id: ${JSON.stringify(PACKAGE_PLUGIN_ID)}, install_id: 'fixture', state: 'running', uninstall_target: {},
       manifest_available: true, permissions: [{ permission: 'storage:private', reason: name }], jobs: [], consents: [] };
+    const recoveryErrors = ['plugin.package_missing', 'plugin.integration_declaration_conflict', 'unknown'];
     const loaded = new Promise(resolve => new MutationObserver((_, observer) => {
       if (home.querySelector('details')) { observer.disconnect(); resolve(); }
     }).observe(home, { childList: true }));
@@ -350,18 +352,25 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
     const request = new Promise(resolve => { dispatched = resolve; });
     globalThis.molisWorkRequest = async (path, options) => {
       if (path.endsWith('/bundled/list')) return { plugins: [], refused: [] };
-      if (path.endsWith('/overview') || path.endsWith('/list')) return { plugins: [row] };
+      if (path.endsWith('/overview')) return { plugins: [row] };
+      if (path.endsWith('/list')) return { plugins: recoveryErrors.map((recovery_error, index) => ({
+        ...row, plugin_id: crypto.randomUUID(), install_id: 'recover-' + index, state: 'installed', recovery_error,
+      })) };
       dispatched({ path, body: options.body }); return {};
     };
     globalThis.molisWorkBindPluginTrustSettings(root);
     await loaded;
     const projectButtons = project.querySelectorAll('.plugin-trust-actions button');
+    const recovery = [...home.querySelectorAll('.plugin-trust-body .settings-form-error')].map(node => node.textContent);
+    const expected = ['workbench.unavailable-plugin-stage.package-damaged', 'workbench.settings-plugins.integration-id-taken',
+      'workbench.settings-plugins.retry-start'].map(key => globalThis.t.text('workbench.settings-plugins.could-not-start-error', { error: globalThis.t.text(key) }));
     const view = { homeControls: home.querySelectorAll('button,input,select').length,
+      recoveryMessages: recovery.length === expected.length && recovery.every((text, index) => text === expected[index]),
       homeName: home.querySelector('strong').textContent, markup: home.querySelectorAll('em').length,
       permissionSwitches: project.querySelectorAll('.plugin-trust-group input,.plugin-trust-group button').length };
     projectButtons[0].click();
     return { ...view, request: await request };
   })()`);
-  assert.deepEqual(result, { homeControls: 0, homeName: "R&D <em>sample</em>", markup: 0, permissionSwitches: 0,
-    request: { path: prefix + "/api/plugin-trust/installed/disable", body: { plugin_id: "fixture" } } });
+  assert.deepEqual(result, { homeControls: 0, recoveryMessages: true, homeName: "R&D <em>sample</em>", markup: 0, permissionSwitches: 0,
+    request: { path: prefix + "/api/plugin-trust/installed/disable", body: { plugin_id: PACKAGE_PLUGIN_ID } } });
 });

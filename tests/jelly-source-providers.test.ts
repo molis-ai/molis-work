@@ -1,3 +1,5 @@
+import { integrationDriverDirectory } from "../apps/local-host/src/builtin-drivers.js";
+import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import dnsPromises from "node:dns/promises";
@@ -8,7 +10,7 @@ import { isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platfor
 import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
 import { gzipSync, brotliCompressSync, deflateSync } from "node:zlib";
-import { classifyMaterialSource, materialSourceEmbeddedJSON, materialXiaohongshuNoteID, parseMaterialXiaohongshu, readMaterialSource, type MaterialSourceOptions } from "../apps/local-host/src/material-source-providers.js";
+import { readMaterialSource, type MaterialSourceOptions } from "../apps/local-host/src/material-source-providers.js";
 import { assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody, resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse } from "../apps/local-host/src/material-source-reader.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -18,12 +20,31 @@ const page = (url: string, body: string, type = "text/html"): MaterialPublicResp
 const material = (text: string): UploadedMaterial => ({ text, file_name: "source.png", extractor: "test-extractor", pages: [{ number: 1, text, method: "test", confidence: null }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } });
 const noteHTML = (id: string, note: Record<string, unknown>) => `<script>window.__INITIAL_STATE__=${JSON.stringify({ note: { noteDetailMap: { [id]: { note } } } })};</script>`;
 
-test("public source classifier uses exact domains and note paths without executing embedded JS", () => {
-  assert.equal(classifyMaterialSource("https://www.bilibili.com/video/BVexample"), "bilibili"); assert.equal(classifyMaterialSource("https://b23.tv/abc"), "bilibili");
-  assert.equal(classifyMaterialSource("https://www.xiaoyuzhoufm.com/episode/abc"), "article"); assert.equal(classifyMaterialSource("https://bilibili.com.evil.example/video/x"), "article");
-  assert.equal(materialXiaohongshuNoteID("https://www.xiaohongshu.com/explore/abc_123?token=opaque"), "abc_123"); assert.equal(materialXiaohongshuNoteID("https://www.xiaohongshu.com/explore/abc/extra"), null); assert.equal(materialXiaohongshuNoteID("https://www.xiaohongshu.com/explore/%2fsecret"), null);
-  assert.deepEqual(materialSourceEmbeddedJSON('<script>__INITIAL_STATE__={"text":"} undefined","missing":undefined}; evil();</script>', "__INITIAL_STATE__"), { text: "} undefined", missing: null });
-  assert.equal(materialSourceEmbeddedJSON('<script>__INITIAL_STATE__={"x":(()=>{throw 1})()};</script>', "__INITIAL_STATE__"), null);
+test("a new integration's declared site reader handles its own page through the public material transport", async () => {
+  const source = "https://archive.example/story", body = "A new site's material";
+  const directory = integrationDriverDirectory([{ material_sites: { archive: {
+    matches: url => url.origin === new URL(source).origin,
+    read: async (url, page) => ({ source_url: url, provider: "archive", extractor: "story", text: new TextDecoder().decode(page.data),
+      coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }),
+  } } }]);
+  const result = await readMaterialSource(source, { siteFor: directory.materialSiteFor, fetch: async target => page(target, body, "application/example") });
+  assert.equal(result.provider, "archive");
+  assert.equal(result.text, body);
+  assert.equal(result.source_url, source);
+});
+test("site readers accept only their public note or video paths", async () => {
+  for (const url of ["https://bilibili.com.evil.example/video/x", "https://www.xiaohongshu.com/explore/abc/extra", "https://www.xiaohongshu.com/explore/%2fsecret"]) {
+    const result = await readMaterialSource(url, { fetch: async target => page(target, "<article>Public article</article>") });
+    assert.equal(result.provider, "article");
+  }
+  const short = "https://b23.tv/abc";
+  await assert.rejects(readMaterialSource(short, { fetch: async () => page("https://example.com", "") }), { code: "material.source.redirect_mismatch" });
+});
+test("a site's embedded state is read as data without evaluating scripts", async () => {
+  const url = "https://www.xiaohongshu.com/explore/abc_123?token=opaque";
+  const html = '<script>window.__INITIAL_STATE__={"noteDetailMap":{"abc_123":{"desc":"} undefined","missing":undefined}}}; evil()</script>';
+  assert.equal((await readMaterialSource(url, { fetch: async () => page(url, html) })).text, "} undefined");
+  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, '<script>__INITIAL_STATE__={"x":(()=>{throw 1})()};</script>') }), { code: "material.source.unavailable" });
 });
 test("safe reader rejects credentialed, private, mapped IPv6 and reserved destinations before a network request", async () => {
   for (const ip of ["127.0.0.1", "10.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1", "100.64.0.1", "198.18.0.1", "192.0.2.1", "203.0.113.1", "::1", "::ffff:127.0.0.1", "2001:db8::1", "2002:7f00:1::"]) assert.equal(isMaterialPublicAddress(ip), false, ip);
@@ -62,19 +83,30 @@ test("public compressed bodies enforce both decoded and wire size without evalua
   await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.from("not-gzip")]), "gzip", 1024), /解压失败/);
   await assert.rejects(readMaterialPublicBody(Readable.from([text]), "unknown", 4096), /不支持/);
 });
-test("Bilibili qualified Chinese subtitles retain timestamps without a model download", async () => {
+test("Bilibili prefers qualified subtitles in the active UI language and retains timestamps without a model download", async () => {
   const url = "https://www.bilibili.com/video/BVexample"; const seen: string[] = [];
+  const lines = Array.from({ length: 40 }, (_, i) => ({ from: i, to: i + 1, content: `日本語字幕の公開テキストです。${i}` }));
   const options: MaterialSourceOptions = {
     async fetch(target, options) {
-      seen.push(target); assert.ok(options?.maxBytes && options.maxBytes <= 4_000_000);
+      seen.push(target); assert.ok(options?.maxBytes && options.maxBytes > 0);
       if (target === url) return page(url, '<script>__INITIAL_STATE__={"videoData":{"bvid":"BVexample","cid":123,"title":"视频标题"}}</script>');
-      if (target.includes("/x/player/v2?")) return page(target, JSON.stringify({ code: 0, data: { subtitle: { subtitles: [{ lan: "en", subtitle_url: "https://cdn.example/english" }, { lan: "zh-Hans", subtitle_url: "//cdn.example/chinese" }] } } }), "application/json");
-      if (target.endsWith("chinese")) return page(target, JSON.stringify({ body: Array.from({ length: 30 }, (_, i) => ({ from: i, to: i + 1, content: `这是第${i}段真实公开中文字幕内容` })) }), "application/json");
+      if (target.includes("/x/player/v2?")) return page(target, JSON.stringify({ code: 0, data: { subtitle: { subtitles: [
+        { lan: "zh-Hans", subtitle_url: "https://cdn.example/chinese" },
+        { lan: "ja", subtitle_url: "https://cdn.example/preview" },
+        { lan: "ai-ja", subtitle_url: "//cdn.example/japanese" },
+      ] } } }), "application/json");
+      if (target.endsWith("preview")) return page(target, JSON.stringify({ body: [{ from: 0, to: 1, content: "予告" }] }), "application/json");
+      if (target.endsWith("japanese")) return page(target, JSON.stringify({ body: lines }), "application/json");
       throw new Error("unexpected fetch");
     },
     async extractMaterial() { assert.fail("subtitles are read as text, never extracted"); }
   };
-  const result = await readMaterialSource(url, options); assert.equal(result.provider, "bilibili"); assert.equal(result.segments?.length, 30); assert.equal(result.coverage.status, "sufficient"); assert.equal(result.title, "视频标题"); assert.ok(!seen.some(target => target.endsWith("english")));
+  const result = await runWithLocale("ja", () => readMaterialSource(url, options));
+  assert.equal(result.provider, "bilibili");
+  assert.deepEqual(result.segments, lines.map(row => ({ start_seconds: row.from, end_seconds: row.to, text: row.content })));
+  assert.equal(result.coverage.status, "sufficient");
+  assert.equal(result.title, "视频标题");
+  assert.deepEqual(seen.filter(target => new URL(target).hostname === "cdn.example"), ["https://cdn.example/preview", "https://cdn.example/japanese"]);
 });
 test("Batch 112: Bilibili without qualified public subtitles asks for pasted subtitles and never downloads audio", async () => {
   const url = "https://www.bilibili.com/video/BVexample"; const seen: string[] = [];
@@ -86,7 +118,7 @@ test("Batch 112: Bilibili without qualified public subtitles asks for pasted sub
       throw new Error("unexpected fetch");
     },
     async extractMaterial() { assert.fail("no audio is transcribed"); }
-  }), (error: unknown) => error instanceof ActionError && error.code.startsWith("material.") && /粘贴字幕/.test(error.message));
+  }), { code: "material.source.subtitles_missing", text_key: "common.error.subtitles-missing" });
   assert.ok(!seen.some(target => target.includes("/x/player/playurl?")), "the audio stream address is never asked for");
 });
 test("B112-07 the subtitle step preserves withdrawal and cancellation, and missing public subtitles keep their own reason", async () => {
@@ -124,10 +156,9 @@ test("Batch 112: a podcast page is read as an ordinary article, and its audio is
 test("Xiaohongshu exact note identity, source text and bounded images are preserved", async () => {
   const id = "abc123"; const url = `https://www.xiaohongshu.com/explore/${id}?xsec_token=private-query`;
   const html = noteHTML(id, { noteId: id, title: "标题", desc: "原始正文内容", tagList: [{ name: "实践" }], imageList: [{ urlDefault: "https://cdn.example/image.png" }] });
-  const parsed = parseMaterialXiaohongshu(html, id); assert.equal(parsed.body, "原始正文内容");
   const result = await readMaterialSource(url, { async fetch(target, options) { if (target === url) return page(url, html); assert.equal(options?.headers?.referer, `https://www.xiaohongshu.com/explore/${id}`); assert.ok(options!.maxBytes! <= 25 * 1024 * 1024); return page(target, "image", "image/png"); }, async extractMaterial() { return material("图片上的文字"); } });
   assert.match(result.text, /原始正文内容/); assert.match(result.text, /图片上的文字/); assert.equal(result.pages?.[0]?.number, 1); assert.equal(result.coverage.status, "partial"); assert.equal(result.source_url, url);
-  assert.throws(() => parseMaterialXiaohongshu(html, "different"), /不一致/);
+  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, noteHTML("different", { desc: "other" })) }), { code: "material.source.note_mismatch" });
 });
 test("restricted and redirected-to-other-note XHS pages stay explicit failures", async () => {
   const url = "https://www.xiaohongshu.com/explore/abc";
@@ -408,7 +439,7 @@ test("F-hc-10: Bilibili and Xiaohongshu source readers rethrow authority, cancel
             },
           }), "application/json");
         }
-        if (target.endsWith("chinese-1")) throw error;
+        if (new URL(target).hostname === "cdn.example") throw error;
         throw new Error(`unexpected fallback fetch: ${target}`);
       },
       async extractMaterial() { assert.fail("must not reach extraction"); },

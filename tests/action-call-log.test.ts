@@ -2,15 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalHost, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { expectingRefusal, recordedCallId, refusalExpected, withCallId, type CallContext } from "@molis-ai/molis-work-kernel";
-import { feedQueryActions as q, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, feedQueryActions as q, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { ActionCallLog } from "../apps/local-host/dist/action-call-log.js";
 
 import { hostOwnCall } from "./fixtures/principals.js";
@@ -35,7 +34,7 @@ test("commands that ran are recorded with caller, outcome and diagnostic id, suc
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   try {
     const secret = "只在输入里出现的检索词";
@@ -60,7 +59,7 @@ test("commands that ran are recorded with caller, outcome and diagnostic id, suc
     assert.equal(calls[2]!.audience, "user");
     assert.equal(calls[2]!.provider_title, "Feed");
     for (const row of calls) assert.match(row.call_id, UUID, "every row carries the number of its operation");
-    // The four identical failures were four operations: the folded row keeps the newest number and the last few, so any of them can be found.
+    // The four identical failures were four operations: the folded row keeps the newest number and every distinct number, so any of them can be found.
     assert.equal(calls[1]!.call_ids!.length, 4);
     assert.equal(calls[1]!.call_ids!.at(-1), calls[1]!.call_id);
     assert.ok(calls[1]!.call_ids!.every(id => host.callLog!.find(id.slice(0, 8)).some(row => row.capability_id === s.disconnect.capability_id)));
@@ -72,7 +71,7 @@ test("commands that ran are recorded with caller, outcome and diagnostic id, suc
   }
 });
 
-test("two processes sharing a Home keep each other's records, and a repeat rewrites only the last line", () => {
+test("two processes sharing a Home keep each other's records, and show consecutive repetitions as one entry", () => {
   const home = mkdtempSync(join(tmpdir(), "action-call-log-shared-"));
   const first = new ActionCallLog(home), second = new ActionCallLog(home);
   try {
@@ -83,13 +82,13 @@ test("two processes sharing a Home keep each other's records, and a repeat rewri
     second.record(callBy(), action("c.run"), { ok: false, message: "拒绝" });
     first.record(callBy(), action("q.read", "query"), { ok: true });
     assert.deepEqual(first.list(null).map(row => [row.capability_id, row.count ?? 1]), [["c.run", 1], ["b.run", 3], ["a.run", 1]]);
-    assert.equal(lines(home).length, 3, "one line per entry, none torn");
+    assert.equal(lines(home).map(line => JSON.parse(line)).length, 5, "every recorded call has an intact line");
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
 });
 
-test("B-06 the last line is read from the end of the file, however long it is: a repeat after another process wrote it still folds into it", () => {
+test("B-06 long diagnostic lines from different writers are complete and consecutive repetitions still fold", () => {
   const home = mkdtempSync(join(tmpdir(), "action-call-log-tail-"));
   const first = new ActionCallLog(home), second = new ActionCallLog(home);
   try {
@@ -98,7 +97,7 @@ test("B-06 the last line is read from the end of the file, however long it is: a
     second.record(callBy(), action("b.run"), { ok: false, message: long });
     first.record(callBy(), action("b.run"), { ok: false, message: long });
     assert.deepEqual(first.list(null).map(row => [row.capability_id, row.count ?? 1]), [["b.run", 2], ["a.run", 1]]);
-    assert.equal(lines(home).length, 2, "the long line was rewritten in place, none torn");
+    assert.equal(lines(home).map(line => JSON.parse(line)).length, 3);
     assert.equal(first.list(null)[0]!.message, long);
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -125,7 +124,7 @@ test("PREP-108-01/03: a command cancelled, revoked or disabled before its handle
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: () => availability, onRuntimeOpen: () => { opened++; } });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   const client = host.actionClient(reference);
   const register = { kind: "web_query" as const, query: "拒绝之前不会登记", name: "处理器之前被拒的记录测试" };
   // The operation the caller is in: after a refusal, its number is one a person can look up.
@@ -230,7 +229,7 @@ test("a 「未执行」 row keeps who, what, the outcome and the error code and 
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: () => ({ available: false, code: "test.paused", reason }) });
   seedDemoBoard(dbPath, PROJECT);
   const reference = molisWorkHostProjectReference({ databasePath: dbPath, projectId: PROJECT });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: NATIVE_CONTENT_PERMISSIONS };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
   try {
     const secret = "只在输入里出现的口令";
     // The caller is told why; the record is not.
@@ -405,25 +404,25 @@ test("W5-01-DELEGATE-07 S-43 a call made through a plugin's action directory rec
     [["runtime:logged", other, 1], ["runtime:logged", undefined, 1], ["runtime:logged", delegator, 2]]);
 }));
 
-test("a client trying many ids that do not exist leaves one row, with the last twenty of them and of the operations", () => logOf("missing", (home, log) => {
+test("a client trying many ids that do not exist leaves one row, with every distinct ID and operation available for lookup", () => logOf("missing", (home, log) => {
   const calls = Array.from({ length: 500 }, () => callBy(null, { actor_id: "mcp-client", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" } }));
   calls.forEach((call, i) => log.record(call, action(`guess.nothing_${i}`, "unknown"), refusal("actions.missing", `没有能力 guess.nothing_${i}`)));
   log.record(callBy(null, { actor_id: "someone-else", audience: "mcp", principal: { kind: "mcp_client", client_id: "someone-else" } }), action("guess.nothing_0", "unknown"), refusal("actions.missing", "没有能力 guess.nothing_0"));
   const rows = log.list(null);
   assert.equal(rows.length, 2, "one row for the client, one for the other caller");
   const folded = rows[1]!;
-  assert.equal(folded.count, 500);
+  assert.equal(folded.count, calls.length);
   assert.equal(folded.refused, true);
-  assert.deepEqual(folded.capability_ids, Array.from({ length: 20 }, (_, i) => `guess.nothing_${480 + i}`), "the newest twenty different ids");
-  assert.deepEqual(folded.call_ids, calls.slice(-20).map(call => call.call_id), "the newest twenty operations");
+  assert.deepEqual(folded.capability_ids, calls.map((_call, i) => `guess.nothing_${i}`));
+  assert.deepEqual(folded.call_ids, calls.map(call => call.call_id));
   assert.equal(folded.call_id, calls.at(-1)!.call_id);
   assert.equal(folded.capability_id, "guess.nothing_499");
-  assert.deepEqual(log.find(calls[0]!.call_id.slice(0, 8)), [], "an operation that has been folded out for more than twenty others can no longer be found");
+  assert.equal(log.find(calls[0]!.call_id).length, 1, "the earliest operation remains addressable");
   assert.equal(log.find(calls[499]!.call_id.slice(0, 8)).length, 1);
-  assert.equal(lines(home).length, 2, "two lines in the file");
+  assert.equal(lines(home).length, calls.length + 1);
 }));
 
-test("a row folded from different operations can be found by the number of any of the last twenty, in any project, from six characters on", () => logOf("find", (_home, log) => {
+test("a row folded from different operations can be found by the number of any of the operations, in any project, from six characters on", () => logOf("find", (_home, log) => {
   const one = callBy("project-one"), two = callBy("project-one"), other = callBy("project-two"), unscoped = callBy(null);
   log.record(one, action("a.run"), { ok: false, code: "a.failed", message: "失败" });
   log.record(two, action("a.run"), { ok: false, code: "a.failed", message: "失败" });
@@ -450,45 +449,17 @@ test("the newest failed or refused calls are listed across all projects", () => 
   assert.deepEqual(log.recent(1, { failedOnly: true }).map(row => row.capability_id), ["d.refused"]);
 }));
 
-test("tidying keeps the commands that ran apart from the diagnostics, so a flood of refusals and failed reads cannot push them out", () => logOf("classes", (home, log) => {
-  const commands = Array.from({ length: 50 }, (_, i) => `ran.command_${i}`);
-  for (const id of commands) log.record(callBy(), action(id), { ok: true });
-  // 1,000 refused commands and 1,000 failed reads, every one different so none is folded into the one before it.
-  for (let i = 0; i < 1000; i++) {
-    log.record(callBy(), action(`flood.refused_${i}`), refusal("actions.plugin_disabled", `停用 ${i}`));
-    log.record(callBy(), action(`flood.read_${i}`, "query"), { ok: false, code: `flood.read_${i}`, message: "读取失败" });
-  }
-  const kept = log.list(null, 5000);
-  for (const id of commands) assert.ok(kept.some(row => row.capability_id === id), `${id} survived the tidy`);
-  const others = kept.filter(row => row.operation !== "command" || row.refused);
-  assert.ok(others.length <= 200 + 100, `the diagnostics were cut back to the newest (${others.length})`);
-  assert.equal(others[0]!.capability_id, "flood.read_999", "the newest is first");
-  assert.ok(lines(home).length < 500, `the file was rewritten (${lines(home).length} lines)`);
-}));
-
-test("tidying keeps the newest thousand commands that ran", () => logOf("thousand", (_home, log) => {
-  for (let i = 0; i < 1100; i++) log.record(callBy(), action(`ran.command_${i}`), { ok: true });
-  for (let i = 0; i < 950; i++) log.record(callBy(), action(`flood.read_${i}`, "query"), { ok: false, code: `flood.read_${i}`, message: "读取失败" });
-  const kept = log.list(null, 5000);
-  const commands = kept.filter(row => row.operation === "command");
-  assert.equal(commands.length, 1000);
-  assert.equal(commands.at(-1)!.capability_id, "ran.command_100", "the oldest hundred went");
-  assert.equal(commands[0]!.capability_id, "ran.command_1099");
-}));
-
-test("rows written before calls had a number are not read, and the next tidy removes them from the file", () => logOf("old", (home, log) => {
-  mkdirSync(join(home, "logs"), { recursive: true });
-  const oldRow = (i: number) => JSON.stringify({ at: "2026-10-01T00:00:00.000Z", capability_id: `old.run_${i}`, provider_id: "system.test", provider_title: "测试", title: "旧", actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, ok: true });
-  writeFileSync(join(home, "logs/action-calls.jsonl"), Array.from({ length: 1990 }, (_, i) => oldRow(i)).join("\n") + "\n{torn line\n");
-  assert.deepEqual(log.list(null), [], "an old row is not shown");
-  assert.deepEqual(log.recent(10), []);
-  assert.deepEqual(log.find("00000001"), []);
-  for (let i = 0; i < 20; i++) log.record(callBy(), action(`new.run_${i}`), { ok: true });
-  assert.equal(log.list(null).length, 20);
-  assert.equal(lines(home).length, 20, "the old rows and the torn line were dropped when the file was tidied");
-  // A row that has a number but no kind is not a current row either.
-  appendFileSync(join(home, "logs/action-calls.jsonl"), JSON.stringify({ at: "2026-10-02T00:00:00.000Z", call_id: idOf(77), capability_id: "half.new", actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, ok: true }) + "\n");
-  assert.equal(log.list(null).length, 20);
+test("a busy diagnostic history retains the earliest command and failed reads across reopen", () => logOf("retention", (home, log) => {
+  const first = callBy(), failed = callBy();
+  log.record(first, action("project.start"), { ok: true });
+  appendFileSync(join(home, "logs/action-calls.jsonl"), '{"incomplete"');
+  log.record(failed, action("project.read", "query"), refusal("actions.forbidden", "denied"));
+  const ids = Array.from({ length: 2048 }, (_, i) => `project.update_${i}`);
+  for (const id of ids) log.record(callBy(), action(id), { ok: true });
+  const reopened = new ActionCallLog(home);
+  assert.deepEqual(reopened.find(first.call_id).map(row => row.capability_id), ["project.start"]);
+  assert.deepEqual(reopened.find(failed.call_id).map(row => row.code), ["actions.forbidden"]);
+  assert.deepEqual(reopened.list(null, ids.length + 2).map(row => row.capability_id), [...ids.reverse(), "project.read", "project.start"]);
 }));
 
 test("the number of the operation a row was written in is marked as recorded, and only then", () => logOf("marked", async (_home, log) => {

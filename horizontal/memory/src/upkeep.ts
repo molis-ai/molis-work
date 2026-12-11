@@ -143,7 +143,7 @@ export class MemoryUpkeep {
     return true;
   }
 
-  async merge(caller: MemoryCaller, keep: Located, drop: Located, why = "合并了意思相同的记忆"): Promise<boolean> {
+  async merge(caller: MemoryCaller, keep: Located, drop: Located, why: string, autoMerge: () => boolean): Promise<boolean> {
     this.assertCapacity(caller);
     const operation = this.ports.operations.child(caller, `merge:${keep.entry.memory_id}:${drop.entry.memory_id}`);
     const existing = this.read(caller, operation.operation_id!);
@@ -167,6 +167,7 @@ export class MemoryUpkeep {
       const backend = this.ports.backend.withCaller(caller);
       await backend.previewMutation({ ...this.condition(step, caller), mutation: { kind: "update", change } });
       await backend.previewMutation({ ...this.dropCondition(step, caller), mutation: { kind: "remove" } });
+      if (!autoMerge()) return false;
       step = this.prepare(caller, { ...step, merge: { removed } });
     }
     if (step.phase === "committed") return false;

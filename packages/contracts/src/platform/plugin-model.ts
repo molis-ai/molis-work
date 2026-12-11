@@ -39,12 +39,12 @@ export interface PluginModelRequest {
   /** One more of the plugin's own registered instructions, sent as the system prompt in the person's version. */
   readonly system?: InstructionPrompt;
   /**
-   * "json": the answer is decoded (a code fence around it is allowed) and handed over as `value`; an answer that does not decode is still
-   * handed over, as `text` with `json_invalid`. `{ schema }`: the model is asked for output in that structure (a standard JSON Schema
-   * object), the Host checks the answer against it and hands the decoded answer over as `value`; an answer that is not that JSON alone
-   * (a code fence around it is allowed) or does not fit the schema is still handed over, as `text` with `json_invalid`. The default is "text".
+   * `{ schema }`: the model is asked for an answer in that structure (a standard JSON Schema object) by the most reliable path its protocol
+   * declares: native structured output, else one tool it must call whose arguments are the answer, else its text checked against the schema.
+   * The Host hands the answer that fits over as `value`; one that does not is still handed over, as `text` with `json_invalid`. An answer
+   * is never dug out of prose around it. The default is "text".
    */
-  readonly output?: "text" | "json" | PluginModelSchemaOutput;
+  readonly output?: "text" | PluginModelSchemaOutput;
   /**
    * A positive integer, used as given; above the longest a JavaScript timer can wait (2^31-1 ms) it is that. Absent: no clock of the
    * call's own, so the reply, the action's signal or `signal` ends the wait.
@@ -65,11 +65,11 @@ export interface PluginModelResult {
    */
   validateResult(): void;
   readonly text: string;
-  /** Only with `output: "json"` or `{ schema }`: the decoded answer. With "json" the service checks only that it is JSON; with a schema, that it fits. */
+  /** Only with `output: { schema }`: the answer, checked to fit the schema. */
   readonly value?: unknown;
   /**
-   * Only with `output: "json"` or `{ schema }`: the answer is not JSON (or does not fit the schema), so there is no `value`. It is the plugin's all the same (decision 70: a paid answer
-   * is not thrown away): `text` is what the model wrote, for the plugin to keep, show or ask again about.
+   * Only with `output: { schema }`: the answer does not fit, so there is no `value`. It is the plugin's all the same (decision 70: a paid answer
+   * is not thrown away): `text` is what the model gave (its submitted arguments as JSON text, or its text), for the plugin to keep, show or ask again about.
    */
   readonly json_invalid?: true;
   /** Why the model stopped generating, when reported by the Host inference adapter (`data-15`). */

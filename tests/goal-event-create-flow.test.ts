@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
@@ -554,7 +555,7 @@ function mountEventDocumentClient(options: {
 
 test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconciled before retry, while a new explicit intent pins a new version", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Goal pin retry", ["goals", "pages"]);
+  const project = await home.createProject("Goal pin retry", ["goals", "pages"].map(builtinPluginUuid));
   const prefix = `/projects/${project.project_id}`;
   const goal = (await home.web.post<{ goal: { goal_id: string } }>(
     `${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`,
@@ -681,7 +682,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
 
 test("timeline pagination retries in place and preserves dates, type markers and readable historical results without writing facts", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Timeline pagination retry", ["goals"]);
+  const project = await home.createProject("Timeline pagination retry", [builtinPluginUuid("goals")]);
   const prefix = `/projects/${project.project_id}`;
   const goal = (await home.web.post<{ goal: { goal_id: string } }>(
     `${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`,

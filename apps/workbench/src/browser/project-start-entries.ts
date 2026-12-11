@@ -39,9 +39,8 @@ export function mountStartEntries(host: StartHost) {
     clear();
     for (const group of result.groups) {
       const owner = group.owner_plugin_id, starts = group.kind === "plugin" && group.state === "ok" ? group.plugin_card?.start : undefined;
-      const shell = owner && result.display.shell_keys?.[owner];
-      if (!owner || !starts?.length || !shell) continue;
-      const ops = root.querySelector<HTMLElement>('.plugin-rail-tile[data-plugin-tile="' + CSS.escape(shell) + '"]:not(.is-available) > .plugin-rail-ops');
+      if (!owner || !starts?.length) continue;
+      const ops = root.querySelector<HTMLElement>('.plugin-rail-tile[data-plugin-tile="' + CSS.escape(owner) + '"]:not(.is-available) > .plugin-rail-ops');
       if (!ops) continue;
       const name = result.display.owners[owner]?.name ?? "";
       // The row gives up room for as many buttons as it gained.

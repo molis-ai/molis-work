@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -13,7 +14,7 @@ test('Relation HTTP validates direction/type/project scope and replays writes wi
     app.goalEvents.createIntent({project_id:projectId,goal_id,title,outcome:'验证关系 HTTP 边界',actor_id:'relation-http-test',actor_kind:'user',idempotency_key:`seed-${goal_id}`});
   }
   const other=await createProject(b.web, '其他隔离项目');
-  await addProjectPlugin(b.web, other.project_id, 'goals');
+  await addProjectPlugin(b.web, other.project_id, builtinPluginUuid('goals'));
   const prefix=`/projects/${projectId}`;
   await b.navigate(()=>b.command('Page.navigate',{url:b.origin+prefix+'/'},b.sessionId));
   // The page names the act in the body (a retry replays by that key) and spends a fresh Host one-time key per attempt.

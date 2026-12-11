@@ -12,7 +12,7 @@ import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, type PluginDa
 import { capability } from '@molis-ai/molis-work-contracts/platform/permissions';
 import { homeSqlitePath } from '@molis-ai/molis-work-storage';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from '@molis-ai/molis-work-app-local-host';
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, rememberUiLocale, runWithLocale, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from '@molis-ai/molis-work-app-local-host';
 import { goalPluginActions } from '@molis-ai/molis-work-plugin-goals/contract';
 import { packageAuthor, codeBundle } from './fixtures/code-package.js';
 import { servicesCode } from './fixtures/code-package-services.js';
@@ -143,6 +143,26 @@ for (const mode of ['cancelled', 'revoked', 'disabled'] as const) test(`installe
   assert.equal(wait.serviceCalls, 2, 'the failed invocation was not automatically replayed');
   assert.equal(wait.externalEffects, 1);
   assert.deepEqual(await list(), [...(before as string[]), 'fresh']);
+});
+
+test('an installed plugin ranks its own Japanese, Korean and accented text in the active locale', sandboxTimeout, async t => {
+  const { host, refs: [project], install, directory } = await hostWith(t, [DEMO_PROJECT_ID]);
+  const locale = 'ja', previousZone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  t.after(() => { if (previousZone === undefined) delete process.env.TZ; else process.env.TZ = previousZone; });
+  rememberUiLocale(directory, locale);
+  const id = 'a140fbdc-f836-455e-88d1-9b2dfe4c42d2';
+  const titles = ['カタログ', '안녕하세요', 'Résumé', 'unrelated'];
+  await install(codePackage(id, { permissions: ['storage:private'], actions: {
+    'catalog.rank': { operation: 'query', permissions: [], body: `const titles = ${JSON.stringify(titles)};
+      return services.retrieval.rank(input.text, titles).map(position => titles[position]);` },
+  } }));
+  const client = host.actionClient(project!), caller = person(DEMO_PROJECT_ID);
+  const views = await operationsOf(client, caller, id);
+  for (const [query, title] of [['カタログ', titles[0]], ['안녕', titles[1]], ['resume', titles[2]]]) {
+    const answer = await runWithLocale(locale, () => operate(client, caller, views, 'rank', { text: query }));
+    assert.deepEqual(answer, [title]);
+  }
 });
 
 const TABLES_ID = '3c29d397-ca54-4e9b-8a22-c567cf1d96b9';

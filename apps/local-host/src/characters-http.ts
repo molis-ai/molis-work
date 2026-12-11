@@ -1,3 +1,4 @@
+import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -78,7 +79,7 @@ export async function handleCharactersHttp(request: IncomingMessage, response: S
   request.once("aborted", stop); response.once("close", stop);
   try {
     if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "角色管理只对本人开放");
-    const raw = matched.route.method === "GET" ? {} : await readNativePluginJsonBody(request, 256_000);
+    const raw = matched.route.method === "GET" ? {} : await readNativePluginJsonBody(request, LOCAL_JSON_CONTROL_BYTES);
     const body = (): Body => {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ActionError("actions.input_invalid", "角色请求格式无效");
       return raw;

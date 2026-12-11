@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { buildSourcePullIntent, createPluginPlatform, registerHostCode, sourcePullFingerprint } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PublicFeedPullLimits, SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePluginManifest, type PluginLimitsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
+import { codeBundle } from "./fixtures/code-package.js";
+import { serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
+import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -105,4 +108,38 @@ test("R2 a plugin's Manifest limits are honored the same way whoever made it, an
   for (const extra of [{ max_items: 0 }, { deadline_ms: 1.5 }, { max_bytes: "1000" }]) {
     await assert.rejects(bare.fingerprint(pull(extra as PublicFeedPullLimits)), invalid("plugin.source_pull_request_invalid"), JSON.stringify(extra));
   }
+});
+
+test("an installed code package's pull uses its default, accepts a request override and obeys the transport ceiling", sandboxTimeout, async t => {
+  const home = await installedPackageHost({ catalog: true });
+  t.after(() => home.close());
+  const limits = { public_feed_pull: { max_items: 1, max_bytes: Number.MAX_SAFE_INTEGER } } satisfies PluginLimitsDeclaration;
+  const action = serviceAction("fixture.pull", { permissions: [FEED] });
+  await home.install(codeBundle(undefined, (files, manifest) => {
+    files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [action.capability_id]: `
+      const result = await services.sourcePull.pull(input, { hold: async () => {} });
+      return result.materials.filter(material => material.content_available).map(material => material.title);` });
+    return { ...manifest, limits, actions: [action], permissions: [{ permission: FEED, reason: "Read this feed" }] };
+  }));
+  const read = (id: string, overrides?: PublicFeedPullLimits) =>
+    home.client.invoke({ ...caller, permissions: [FEED] }, action, { ...pull(overrides), operation_id: id });
+
+  const titles = ["First", "Second"];
+  const items = titles.map(title => `<item><title>${title}</title><link>https://example.org/${title}</link><description>${title} article</description></item>`);
+  const xml = `<rss version="2.0"><channel><title>News</title><link>https://example.org/</link>${items.join("")}</channel></rss>`;
+  const headers = { "content-type": "application/rss+xml" };
+  let response = () => new Response(xml, { headers });
+  t.mock.method(globalThis, "fetch", async (url: string | URL) => {
+    assert.equal(String(url), entry.feed_url);
+    return response();
+  });
+  const limited = await read("installed-default");
+  assert.ok(Array.isArray(limited) && limited.length === limits.public_feed_pull.max_items && limited.every(title => titles.includes(title)));
+  assert.deepEqual(new Set(await read("installed-override", { max_items: titles.length }) as string[]), new Set(titles));
+
+  const oversized = new Response(xml, { headers: { ...headers, "content-length": String(limits.public_feed_pull.max_bytes) } });
+  const discarded = t.mock.method(oversized.body!, "cancel");
+  response = () => oversized;
+  assert.deepEqual(await read("installed-oversize"), []);
+  assert.ok(discarded.mock.callCount() > 0, "the transport discarded the oversized response before reading it");
 });

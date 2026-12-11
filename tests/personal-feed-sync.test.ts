@@ -1,8 +1,9 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { LocalProjectDatabase, availableProjectPluginIds, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
 import { ATTENTION_SYNC_COLLECTION } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createContextLedger } from '@molis-ai/molis-work-module-context-ledger';
 import {
@@ -29,12 +30,12 @@ test('PERSAF-05 incoming Feed content cannot re-enable an explicitly removed plu
   t.mock.method(globalThis,'fetch',f.transport);
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},async catalog=>{
     const value=await catalog.createProject({display_name:'Explicit choice',actor_id:'alice'});
-    catalog.addProjectPlugin({project_id:value.project_id,plugin_id:'feed',actor_id:'alice'});return value;
+    catalog.addProjectPlugin({project_id:value.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});return value;
   });
   const target=await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},async catalog=>{
     const value=await catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{});
-    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'feed',actor_id:'alice'});
-    catalog.removeProjectPlugin({project_id:project.project_id,plugin_id:'feed',actor_id:'alice'});return value;
+    catalog.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});
+    catalog.removeProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});return value;
   });
   const writer=new LocalProjectDatabase(project.database_path);let ruleId:string;
   try{ruleId=new FeedOutRuleStore(fromProjectConnection(feedDatabaseOf(writer.db, project.project_id))).create(project.project_id,{name:'User choice is retained',match:{contains:'fact'},enabled:false}).rule_id;}finally{writer.close();}
@@ -44,11 +45,11 @@ test('PERSAF-05 incoming Feed content cannot re-enable an explicitly removed plu
   await a.sync.run();assert.equal(a.sync.status().error,null);assert.ok(f.events.length>0);
   await b.sync.run();
   await b.withCatalog({homeDirectory:f.homes[1]},catalog=>{
-    assert.equal(availableProjectPluginIds(catalog.listProjectPlugins(project.project_id)).has('feed'),false);
+    assert.equal(catalog.listProjectPlugins(project.project_id).includes(feedManifest.plugin_uuid),false);
   });
   const disabled=new LocalProjectDatabase(target.database_path);
   try{assert.throws(()=>new FeedOutRuleStore(fromProjectConnection(feedDatabaseOf(disabled.db, project.project_id))).get(project.project_id,ruleId), { code: "feed.out_rule_not_found" });}finally{disabled.close();}
-  await b.withCatalog({homeDirectory:f.homes[1]},catalog=>catalog.addProjectPlugin({project_id:project.project_id,plugin_id:'feed',actor_id:'alice'}));
+  await b.withCatalog({homeDirectory:f.homes[1]},catalog=>catalog.addProjectPlugin({project_id:project.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'}));
   await b.host.closeProject(molisWorkHostProjectReference({databasePath:target.database_path,projectId:project.project_id}));
   await b.openProjects();await b.sync.run();assert.equal(b.sync.status().error,null);
   const received=new LocalProjectDatabase(target.database_path);
@@ -157,12 +158,12 @@ test('P0-08 personal sync round-trips Feed and Gmail Attention references withou
 
   const project = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[0]! }, async (catalog) => {
     const value = await catalog.createProject({ display_name: 'Attention Sync', actor_id: 'alice' });
-    catalog.addProjectPlugin({ project_id: value.project_id, plugin_id: 'feed', actor_id: 'alice' });
+    catalog.addProjectPlugin({ project_id: value.project_id, plugin_id: builtinPluginUuid('feed'), actor_id: 'alice' });
     return value;
   });
   const target = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1]! }, async (catalog) => {
     const value = await catalog.ensureSyncedProject({ project_id: project.project_id, display_name: project.display_name, actor_id: 'alice' }, () => {});
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: 'feed', actor_id: 'alice' });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid('feed'), actor_id: 'alice' });
     return value;
   });
 
@@ -263,21 +264,21 @@ test('P0-09 synced Feed evidence registers Home ledger holds so another project 
 
   const projectA = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[0]! }, async (catalog) => {
     const value = await catalog.createProject({ display_name: 'Project A', actor_id: 'alice' });
-    catalog.addProjectPlugin({ project_id: value.project_id, plugin_id: 'feed', actor_id: 'alice' });
+    catalog.addProjectPlugin({ project_id: value.project_id, plugin_id: builtinPluginUuid('feed'), actor_id: 'alice' });
     // The person turned these plugins on, as the product's enable records it (决定 70 行为即授权; batch 113 P3).
-    await recordShippedEnabledConsentAtHome(f.homes[0]!, value.project_id, ['feed']);
+    await recordProjectEnabledConsentAtHome(f.homes[0]!, value.project_id, [builtinPluginUuid('feed')]);
     return value;
   });
   const targetA = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1]! }, async (catalog) => {
     const value = await catalog.ensureSyncedProject({ project_id: projectA.project_id, display_name: projectA.display_name, actor_id: 'alice' }, () => {});
-    catalog.addProjectPlugin({ project_id: projectA.project_id, plugin_id: 'feed', actor_id: 'alice' });
-    await recordShippedEnabledConsentAtHome(f.homes[1]!, projectA.project_id, ['feed']);
+    catalog.addProjectPlugin({ project_id: projectA.project_id, plugin_id: builtinPluginUuid('feed'), actor_id: 'alice' });
+    await recordProjectEnabledConsentAtHome(f.homes[1]!, projectA.project_id, [builtinPluginUuid('feed')]);
     return value;
   });
   const projectB = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1]! }, async (catalog) => {
     const value = await catalog.createProject({ display_name: 'Project B', actor_id: 'alice' });
-    catalog.addProjectPlugin({ project_id: value.project_id, plugin_id: 'feed', actor_id: 'alice' });
-    await recordShippedEnabledConsentAtHome(f.homes[1]!, value.project_id, ['feed']);
+    catalog.addProjectPlugin({ project_id: value.project_id, plugin_id: builtinPluginUuid('feed'), actor_id: 'alice' });
+    await recordProjectEnabledConsentAtHome(f.homes[1]!, value.project_id, [builtinPluginUuid('feed')]);
     return value;
   });
 

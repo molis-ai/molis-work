@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 import { requestedStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
-/** The project a Shelf route names: where its library is and whether it reaches the plugin (`projectReachablePlugins`); null when there is none. */
+/** The project a Shelf route names: where its library is and whether it reaches the plugin (`projectPluginJudge`); null when there is none. */
 export type ShelfRouteProjectPlugins = (projectId: string) => Promise<{ readonly database_path: string; readonly display_name?: string; reaches(pluginId: string): boolean } | null>;
 
 /** A tagged lazy frame must not fall through to a different scope or an unbound page. */

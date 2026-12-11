@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-26: Dataset public actions, availability and actual stored data after migration to the shared binder.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,19 +13,40 @@ import { DATASET_CLIENT_FACTORY_SCRIPT, datasetActions as actions, datasetManife
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
-import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
+import { datasetDisplayTitle } from "../plugins/native/dataset/dist/display-title.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText }, catalogPolicy: true });
-  const { reference: ref } = await createProject("Dataset actions", ["dataset"]);
+  const { reference: ref } = await createProject("Dataset actions", [builtinPluginUuid("dataset")]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
   const client = typedActionClient(host.actionClient(ref)), bound = bindActionClient(client, () => caller);
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
   return { home, host, ref, caller, client, bound, invoke };
 }
+
+test("untitled tables keep their identity across pages and take their display name from the open UI", async t => {
+  const home = await mkdtemp(join(tmpdir(), "dataset-untitled-"));
+  const store = openDatasetStore(home, "a");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const named = store.create({ title: "未命名数据表" });
+  const blank = store.create({});
+  const cleared = store.update(named.id, { title: " " });
+  const first = store.listPage({ page_size: 1 });
+  const next = store.listPage({ cursor: first.next_cursor, page_size: 1 });
+  assert.deepEqual(new Set([...first.items, ...next.items].map(item => item.id)), new Set([blank.id, cleared.id]));
+  for (const record of [blank, cleared]) {
+    assert.equal(store.get(record.id).title, "");
+    for (const locale of ["ja", "en"]) {
+      const packs = [shippedPagePack("dataset", locale)];
+      assert.equal(withPagePacks(locale, packs, () => datasetDisplayTitle(record)), pageTextForPacks(locale, packs)("dataset.table.untitled"));
+      assert.equal(withPagePacks(locale, packs, () => datasetDisplayTitle(named)), named.title);
+    }
+  }
+});
 
 test("BCDR-02 Dataset cursors survive a removed anchor and a newer table; every snapshot can be restored", async t => {
   const home = await mkdtemp(join(tmpdir(), "dataset-pages-"));
@@ -299,7 +321,7 @@ test("F-plugins-rest-w2-08: Dataset CSV import route accepts valid 1-2 MB CSV pa
   const importRoute = datasetManifest.routes?.find(route => route.route_id === "dataset.import");
   assert.ok((importRoute?.max_body_bytes ?? 0) >= 4_000_000, "dataset.import max_body_bytes covers 2M-char CSV JSON bodies");
   const { createProject, web } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
-  const project = await createProject("Dataset large import", ["dataset"]);
+  const project = await createProject("Dataset large import", [builtinPluginUuid("dataset")]);
   const base = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`;
   const created = await web.post<{ dataset: { id: string; version: number } }>(base, { title: "大表" });
   const filler = "a".repeat(1_000);
@@ -313,7 +335,7 @@ test("F-plugins-rest-w2-08: Dataset CSV import route accepts valid 1-2 MB CSV pa
 
 test("B2-G5-M1: a CSV that fits the import but whose table would not fit its save is refused on the spot and the table is left as it was", async t => {
   const { createProject, web } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
-  const project = await createProject("Dataset oversize import", ["dataset"]);
+  const project = await createProject("Dataset oversize import", [builtinPluginUuid("dataset")]);
   const base = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`;
   const created = await web.post<{ dataset: { id: string; version: number } }>(base, { title: "大表", columns: [{ name: "原列" }], rows: [{ cells: {} }] });
   const before = await web.get<{ dataset: { version: number; columns: unknown[]; rows: unknown[] } }>(`${base}/${encodeURIComponent(created.dataset.id)}`);
@@ -580,7 +602,7 @@ async function mountDatasetClient(
   } = {},
 ) {
   const testHome = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
-  const project = await testHome.createProject("Dataset client state", ["dataset"]);
+  const project = await testHome.createProject("Dataset client state", [builtinPluginUuid("dataset")]);
   const store = openDatasetStore(testHome.home, project.project_id);
   const a = store.importCsv(store.create({ title: "表 A" }).id, "名称\nA 原内容");
   const b = store.importCsv(store.create({ title: "表 B" }).id, "名称\nB 原内容");

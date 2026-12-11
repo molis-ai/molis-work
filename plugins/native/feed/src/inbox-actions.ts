@@ -1,3 +1,4 @@
+import { DEFAULT_CONNECTION_SERVICE_CATEGORY, type ConnectionServiceCategory } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler as bind, retainActionAuthority, ActionError, type ActionAudience, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
@@ -21,8 +22,8 @@ export interface FeedMaterial { item_id: string; revision: number; title: string
 /** What a judgment of an Inbox entry reads of its item: the text the person would read, with the retained materials' own text. */
 export interface FeedContent { item_id: string; revision: number; title: string; summary: string | null; body: string | null; materials: Array<{ content: string | null; preview: string | null }> }
 export interface FeedBriefs {
-  items: Array<{ item_id: string; title: string; source_label: string | null; source_kind: string | null; summary: string; disposition: string }>;
-  sources: Array<{ source_id: string; name: string }>;
+  items: Array<{ item_id: string; title: string; source_label: string | null; source_kind: string | null; category: ConnectionServiceCategory; summary: string; disposition: string }>;
+  sources: Array<{ source_id: string; name: string; category: ConnectionServiceCategory }>;
 }
 export interface FeedAdmitted { owner_plugin_uuid: string; entry_id: string; status: string; revision: number; created: boolean }
 
@@ -69,7 +70,7 @@ export interface FeedInboxActionPorts {
   /** Whether the source's connection can still be used, as its owner checks it. */
   authorize(source: FeedSourceRecord): Promise<{ authorized: boolean; reason?: string }>;
   /** Optional batched SQL reader for `feed.briefs.read` (avoids per-item material & ledger IPCs). */
-  briefs?(ids: { item_ids: readonly string[]; source_ids: readonly string[] }): FeedBriefs;
+  briefs?(ids: { item_ids: readonly string[]; source_ids: readonly string[] }): Promise<FeedBriefs> | FeedBriefs;
   /** Optional direct content reader for `feed.items.content` (skips unused goal-link ledger lookup). */
   readContentItem?(itemId: string): FeedItemRecord;
 }
@@ -120,8 +121,8 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       ? ports.briefs({ item_ids, source_ids })
       : ({
         items: item_ids.flatMap(itemId => found(() => feed.getFeedItem(board, itemId))).map(item => ({ item_id: item.item_id, title: item.title,
-          source_label: item.source_label ?? null, source_kind: item.source_kind ?? null, summary: item.summary ?? "", disposition: item.disposition })),
-        sources: source_ids.flatMap(sourceId => found(() => feed.sources.get(board, sourceId))).map(source => ({ source_id: source.source_id, name: source.name })),
+          source_label: item.source_label ?? null, source_kind: item.source_kind ?? null, category: DEFAULT_CONNECTION_SERVICE_CATEGORY, summary: item.summary ?? "", disposition: item.disposition })),
+        sources: source_ids.flatMap(sourceId => found(() => feed.sources.get(board, sourceId))).map(source => ({ source_id: source.source_id, name: source.name, category: DEFAULT_CONNECTION_SERVICE_CATEGORY })),
       })),
     // Not `async`: admission runs synchronously inside the Runtime's write transaction so any throw rolls back cleanly.
     bind(feedInboxActions.admit, ({ item_id }, caller) => {

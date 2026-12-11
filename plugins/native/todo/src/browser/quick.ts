@@ -5,7 +5,7 @@ import type { ItemPayload, TodoPage, TodoRow } from "./types.js";
 
 const uiText = globalThis.t;
 
-interface QuickState { readonly title: string; readonly parts: readonly TodoQuickPart[] }
+interface QuickState { readonly title: string; readonly parts: readonly TodoQuickPart[]; readonly rawReply?: string }
 
 /** How long typing rests before the line's dates are read: a pause, not every keystroke, asks the model. */
 const READ_PAUSE_MS = 1000;
@@ -41,7 +41,7 @@ export function installQuick(page: TodoPage): void {
     // Only dates read for exactly this line count. The line is the title as typed; a date only fills its own field.
     const read = state.quickRead?.text === text ? state.quickRead.read : null;
     const parts = (read?.parts ?? []).filter((part) => !state.dropped.has(part.phrase));
-    return { title: text, parts };
+    return { title: text, parts, rawReply: read?.raw_reply };
   };
   const readDates = async () => {
     const text = el.quickInput.value.trim();
@@ -69,6 +69,11 @@ export function installQuick(page: TodoPage): void {
     el.quickSubmit.disabled = !current || state.busy;
     el.quickParts.replaceChildren();
     if (!current) return;
+    if (current.rawReply !== undefined) {
+      const details = make("details", "todo-batch-raw");
+      details.append(make("summary", "", uiText.text("todo.quick.raw-reply")), make("pre", "", current.rawReply));
+      el.quickParts.append(details);
+    }
     for (const part of current.parts) {
       const chip = make("span", `todo-chip todo-chip--${part.field}`);
       const label = part.field === "due_date" ? uiText.text("todo.quick.due") : part.field === "planned_date" ? uiText.text("todo.quick.planned") : uiText.text("todo.quick.remind");

@@ -25,7 +25,7 @@ function todoMaterial(page: TodoPage, item: TodoItem) {
       item.planned_date ? `${uiText.text("todo.field.planned-date-long")}${sep}${item.planned_date}` : "",
       item.waiting ? `${uiText.text("todo.field.waiting-who")}${sep}${item.waiting.who}${item.waiting.what ? `${clause}${item.waiting.what}` : ""}` : "",
       item.notes ? `${uiText.text("todo.field.notes")}${sep}${item.notes}` : "",
-      ...item.sources.filter((source) => source.kind !== "manual").map((source) =>
+      ...item.sources.filter((source) => !source.manually_entered).map((source) =>
         `${uiText.text("todo.source.title")}${sep}${source.title}${source.reason ? uiText.text("common.punctuation.in-parens", { value: source.reason }) : ""}${source.excerpt ? `\n${uiText.text("common.punctuation.quoted", { value: source.excerpt })}` : ""}`),
       ...item.links.map((link) => `${uiText.text("todo.link.title")}${sep}${link.title}`),
     ].filter(Boolean).join("\n"),

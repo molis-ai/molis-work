@@ -31,7 +31,7 @@ export interface ArtifactBrowserUiModel {
   /** The plugins that can start new work from the selected version (A4b, 「从这一版继续」), as the host found them declared. */
   readonly continuers?: ReadonlyArray<{ plugin_id: string; plugin_title: string }>;
   /** Work-executor plugins currently available in this project to receive this version as material (PEQ-09). */
-  readonly handoffExecutors?: ReadonlyArray<{ id: string; plugin_id: string; title: string }>;
+  readonly handoffExecutors?: ReadonlyArray<{ plugin_id: string; title: string }>;
   readonly links?: readonly ArtifactReferenceSource[];
   /** False when the project has no Goals (RAC-400): there is no Goal to take the selected version as an input, so the form is not offered. */
   readonly attachTarget?: boolean;
@@ -200,7 +200,7 @@ function handoffActions(artifact: NonNullable<ArtifactBrowserView["selected"]>, 
   if (artifact.availability !== "available" || artifact.lifecycle_state === "archived") return "";
   const data = languagePreview ? "" : `data-artifact-subject="${p.escape(artifactSubjectId(artifact))}" data-artifact-title="${p.escape(artifact.title)}" data-artifact-version="${artifact.version}"`;
   const executorButtons = (executors ?? []).map(item =>
-    `<button class="mw-btn" type="button" data-artifact-hand="${p.escape(item.id)}" data-artifact-executor="${p.escape(item.plugin_id)}">${uiText("workbench.browser-ui.hand-to-plugin", { plugin: item.title })}</button>`).join("");
+    `<button class="mw-btn" type="button" data-artifact-hand="${p.escape(item.plugin_id)}" data-artifact-executor="${p.escape(item.plugin_id)}">${uiText("workbench.browser-ui.hand-to-plugin", { plugin: item.title })}</button>`).join("");
   return `<p class="artifact-continue-actions" data-artifact-handoff ${data}><button class="mw-btn" type="button" data-artifact-hand="assistant">${uiText("workbench.browser-ui.hand-assistant")}</button>${executorButtons}</p>`;
 }
 

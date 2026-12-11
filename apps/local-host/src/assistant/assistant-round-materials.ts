@@ -1,6 +1,9 @@
+import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey } from "./assistant-characters.js";
-import { contextWords } from "./assistant-context-words.js";
+import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
+import { DEFAULT_WEB_LOCALE } from "../web-locale.js";
 import { formatDate, matchLocale, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { contextWords } from "./assistant-context-words.js";
 import { roleData, PLUGIN_MATERIAL_NOTICE, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -26,7 +29,6 @@ import { describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { MATERIAL_PART_UNITS, chunked, roundTextMaterial } from "./assistant-material-parts.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /** One chosen or listed method, whatever else the page sent with it: a Skill by its exact reference, a role by its Plugin id and role id. */
 function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
@@ -35,33 +37,29 @@ function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
   return `skill\0${skillSelectionKey("skill" in method ? method.skill.ref : method.ref)}`;
 }
 
-/** The person's materials in send order. Long text is split across parts, and plugin roles travel separately. */
-function sentMaterialParts(materials: readonly AssistantMaterial[]): AgentTextMaterial[] {
-  let remaining = MATERIAL_PART_UNITS;
+/** The person's materials in send order. Long text travels by reference, and plugin roles travel separately. */
+function sentMaterialParts(materials: readonly AssistantMaterial[], budgets: AssistantBudgets): AgentTextMaterial[] {
+  let remaining = budgets.materialCharsPerSend;
   return materials.filter(material => material.method?.kind !== "role").map(material => {
     const formatted = formatSentMaterialBlock(material);
-    const item = roundTextMaterial(`material-${material.material_id}`, formatted.title, formatted.text, remaining);
-    if (!item.read_by_range) remaining -= formatted.title.length + formatted.text.length + 2;
+    const item = roundTextMaterial(`material-${material.material_id}`, formatted.title, formatted.text, Math.min(remaining, budgets.materialChars, budgets.untrustedChars));
+    if (!item.read_by_range) remaining -= agentTextMaterialContent(item, budgets.untrustedChars).length;
     return item;
   });
 }
 
 /** Check plugin roles before recording the send, including follow-ups that go straight to an existing run. */
-export function assertRoleMaterials(materials: readonly AssistantMaterial[]): void {
+export function assertRoleMaterials(materials: readonly AssistantMaterial[], maxChars: number): void {
   for (const material of materials) {
-    if (material.method?.kind === "role") rolePart(material);
+    if (material.method?.kind === "role") rolePart(material, maxChars);
   }
 }
 
-/**
- * A chosen role as the runtime takes it: Plugin data, so one whole material it cannot split. A role is read from the Plugin that
- * offers it, not brought text, so its limit is the runtime's one material (`AGENT_TEXT_MATERIAL_CHARS`, header as
- * `agentTextMaterialContent` writes it), not `material_text_chars`.
- */
-function rolePart(material: AssistantMaterial): AgentTextMaterial {
+/** Plugin roles are delivered whole and validated against the configured inline budget. */
+function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
   const part = { material_id: `role-${material.material_id}`, title: material.title, text: material.text ?? "" };
   if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
-  agentTextMaterialContent(part);
+  agentTextMaterialContent(part, maxChars);
   return part;
 }
 
@@ -91,7 +89,7 @@ async function readWorkItemContextMaterial(
     ];
     if (contents) {
       const held = contents.held.map(ref => `- ${ref.kind}:${ref.id}`);
-      const related = contents.related.flatMap(group => group.subjects.slice(0, 10).map(ref => `- ${ref.kind}:${ref.id}`));
+      const related = contents.related.flatMap(group => group.subjects.map(ref => `- ${ref.kind}:${ref.id}`));
       if (held.length) lines.push("事项内已放进的对象：", ...held);
       if (related.length) lines.push("来源关联的对象：", ...related);
     }
@@ -140,7 +138,7 @@ type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "re
  * collaborators come through `link`.
  */
 export class AssistantRoundMaterials {
-  constructor(private readonly store: Pick<AssistantStore, "cards" | "confirmAlways" | "delegatedBy" | "get" | "relations" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantRoundMaterialsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "preferences" | "cards" | "confirmAlways" | "delegatedBy" | "get" | "relations" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantRoundMaterialsLinks) {}
 
   chosenMethods(work: StoredWork, materials: AssistantMaterial[]) {
     return chooseAssistantMethods(this.link, work, materials);
@@ -150,12 +148,13 @@ export class AssistantRoundMaterials {
   async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly ActionView[], previousWaitWithdrawn: boolean,
     /** False for 「这次不用技能」: the automatic Skills are not listed, as the catalog would refuse them. */
     autoSkills = true, locale?: string): Promise<RoundMaterials> {
+    const budgets = this.store.preferences.budgets(this.actorId);
     const zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const now = this.now();
     // Minute-level local time avoids per-second/ms cache churn across rounds within the same minute.
-    const minute = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
     const words = contextWords(locale);
-    const local = formatDate(minute.toISOString(), "datetime", words.language, { time_zone: zone });
+    const timestamp = zonedTimestamp(now.getTime(), zone);
+    const local = `${formatDate(timestamp, "datetime", words.language, { time_zone: zone })} [${timestamp}]`;
     const project = work.scope.project_id;
     const where = project === PERSONAL_SPACE_PROJECT_ID ? words.text("personalWork", { title: work.title })
       : words.text("projectWork", { title: work.title, project: (await this.ports.projectTitle?.(project).catch(() => null)) ?? project });
@@ -163,7 +162,7 @@ export class AssistantRoundMaterials {
     const pictured = [...new Set(this.store.rounds(work.work_id).flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
     const situation = [words.text("time", { local, zone }), where,
       work.origin ? words.text("originPage", { page: work.origin.title ?? work.origin.surface }) : "",
-      pictured.length ? words.text("pictures", { titles: new Intl.ListFormat(words.language).format(pictured.slice(0, 5).map(title => words.text("quotedTitle", { title }))) }) : "",
+      pictured.length ? words.text("pictures", { titles: new Intl.ListFormat(words.language).format(pictured.map(title => words.text("quotedTitle", { title }))) }) : "",
       knowledgeFact(this.ports, project, offered, words)].filter(Boolean).join("\n");
     const situationMaterial = roundTextMaterial("situation", words.text("situation"), situation);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
@@ -178,7 +177,7 @@ export class AssistantRoundMaterials {
     // What the person did with earlier suggestions since the last round: the next round goes on from there.
     const since = this.store.rounds(work.work_id).at(-1)?.started_at ?? "";
     const handled = this.store.cards(work.work_id).filter(card => card.updated_at > since && ["done", "failed", "unknown", "dismissed", "stale"].includes(card.status));
-    if (handled.length) dynamic.push(...chunked({ title: "用户对建议的处理" }, "cards", handled.map(card => `- 「${card.title}」：${{ done: "已执行", failed: "执行失败", unknown: "结果未确认", dismissed: "用户忽略", stale: "已失效" }[card.status as "done"]}${card.outcome ? `（${cutHead(say.text(card.outcome), 300)}）` : ""}`).join("\n")));
+    if (handled.length) dynamic.push(...chunked({ title: "用户对建议的处理" }, "cards", handled.map(card => `- 「${card.title}」：${{ done: "已执行", failed: "执行失败", unknown: "结果未确认", dismissed: "用户忽略", stale: "已失效" }[card.status as "done"]}${card.outcome ? `（${say.text(card.outcome)}）` : ""}`).join("\n")));
     // Changes the person took back since (the base says what follows from that).
     const undone = this.store.undos(this.actorId, work.work_id).filter(item => item.state === "undone" && !item.told);
     if (undone.length) {
@@ -191,7 +190,7 @@ export class AssistantRoundMaterials {
     if (takenBack.length) {
       const lines = takenBack.map(child => {
         const made = this.store.relations.forWork(identity(child)).filter(row => row.relation === "result").map(row => `${row.object.kind} ${row.object.id}`);
-        return `- 「${child.title}」（验收标准：${cutHead(child.delegated_by!.acceptance, 300)}）${made.length ? `；它已产出：${made.slice(0, 5).join("、")}` : "；它还没有产出"}`;
+        return `- 「${child.title}」（验收标准：${child.delegated_by!.acceptance}）${made.length ? `；它已产出：${made.join("、")}` : "；它还没有产出"}`;
       });
       dynamic.push(...chunked({ title: "用户收回的子任务" }, "taken-back", ["用户把下面的子任务收回到这项工作，它们已停下，已产出的成果保留：",
         ...lines].join("\n")));
@@ -200,15 +199,15 @@ export class AssistantRoundMaterials {
     // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started). The two are read at once (B-08).
     const [jobs, handed] = await Promise.all([this.link.jobs.material(work).catch(() => undefined), this.link.delegations.material(work)]);
     if (jobs) dynamic.push(...chunked({ title: "后台任务" }, "jobs", jobs));
-    if (handed) dynamic.push(handed);
+    dynamic.push(...handed);
     // Professional roles this work may hand a part to (choosable here now): semi-static per scope, so it sits before `situation`.
     const rolesText = !work.delegated_by && this.ports.characters && work.executor.kind !== "plugin"
       ? (() => this.ports.characters!(workReference(work)).catch(() => null))() : Promise.resolve(null);
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
-    const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length).slice(-2);
+    const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length);
     if (selected.length) dynamic.push(roundTextMaterial("page-selection", "用户在页面上选中的内容", selected.map(card =>
       [`「${card.from!.title ?? card.from!.surface}」页面为操作卡「${card.title}」带来的选中内容：`,
-        ...card.materials!.map(item => `《${item.title}》\n${item.text}`)].join("\n")).join("\n\n")));
+        ...card.materials!.map(item => `《${item.title}》\n${item.text}`)].join("\n")).join("\n\n"), budgets.untrustedChars));
     // What the person asked to be remembered reaches the round as Prologue memory-recall data (memoryForRound), not here;
     // only what did not come along is said, so the round can tell the person honestly.
     const left = this.chosenMemory.get(work.work_id)?.omitted ?? [];
@@ -224,7 +223,7 @@ export class AssistantRoundMaterials {
         en: { title: "Memory setting", text: "The user turned off memory formation, so this round cannot save long-term memories or leave suggestions." },
         ja: { title: "メモリ設定", text: "ユーザーが記憶の保存をオフにしているため、このターンでは長期メモリを保存したり提案を残したりできません。" },
       };
-      const notice = MEMORY_OFF_NOTICE[matchLocale(locale, Object.keys(MEMORY_OFF_NOTICE), "zh")]!;
+      const notice = MEMORY_OFF_NOTICE[matchLocale(locale, Object.keys(MEMORY_OFF_NOTICE), DEFAULT_WEB_LOCALE)]!;
       dynamic.push(...chunked({ title: notice.title }, "memory-off", notice.text));
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).
@@ -301,10 +300,10 @@ export class AssistantRoundMaterials {
       }
       if (context) {
         const page = formatPageContextLines(context);
-        dynamic.push(...chunked({ title: page.title }, "page", page.text), ...await landingMaterials(this.ports, workPartition(work), context));
+        dynamic.push(roundTextMaterial("page", page.title, page.text, budgets.untrustedChars), ...await landingMaterials(this.ports, workPartition(work), context));
       }
-      const roles = materials.filter(material => material.method?.kind === "role").map(rolePart);
-      return { materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials), ...roles], told,
+      const roles = materials.filter(material => material.method?.kind === "role").map(item => rolePart(item, budgets.untrustedChars));
+      return { materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
   }
@@ -353,8 +352,8 @@ export class AssistantRoundMaterials {
       const moved = await whereNow(work, actions, object);
       return moved ? words.text("movedBackground", { title: moved.title, place: words.destination(moved.to) }) : null;
     }
-    const attached = (await Promise.all((context.attached_to ?? []).slice(0, 5).map(async item => (await read(item.kind, item.id))?.title ?? item.id)));
-    const others = (await this.link.related(identity(work).project_id, { kind: object.kind, id: object.id })).filter(row => row.work_id !== work.work_id).slice(0, 5);
+    const attached = (await Promise.all((context.attached_to ?? []).map(async item => (await read(item.kind, item.id))?.title ?? item.id)));
+    const others = (await this.link.related(identity(work).project_id, { kind: object.kind, id: object.id })).filter(row => row.work_id !== work.work_id);
     const claimed = object.version === undefined ? null : String(object.version);
     const list = new Intl.ListFormat(words.language);
     const related = others.map(row => words.text("relatedWork", { title: row.title, relation: words.text(row.relation), state: row.state }));

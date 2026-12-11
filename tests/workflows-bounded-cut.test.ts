@@ -14,7 +14,7 @@ const PROJECT = "project-bounded-cut";
 const STATIONS = [{ plugin: "feed" }, { plugin: "pages" }];
 const RULE = { capability_id: "functions.rule.worth-handling", provider_id: "prov-functions", title: "要不要处理" };
 const TICKET = { capability_id: "fixture.tickets.create", provider_id: "prov-tickets" };
-const PASS = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
+const PASS = { kind: "function", title_template: "", body_template: "{body}", instructions: "" };
 const JUDGED = { kind: "judgment", title_template: "", body_template: "", instructions: "", judgment: RULE, pass: ["handle"] };
 
 const MILLION = 1_000_000;

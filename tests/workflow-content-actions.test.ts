@@ -74,7 +74,7 @@ async function fixture(run: (f: {
 }
 
 const chain = () => ({ stations: [{ plugin: "unknown-drafts" }, { plugin: "unknown-drafts" }],
-  links: [{ ...manualLink(), kind: "function", body_template: "材料：{正文}", title_template: "交接：{标题}" }] });
+  links: [{ ...manualLink(), kind: "function", body_template: "材料：{body}", title_template: "交接：{title}" }] });
 
 test("unknown Runtime plugin is discovered, saved, run and read through workflow and MCP with real plugin data", async () => {
   await fixture(async ({ ports, actions, db, store, home, service }) => {

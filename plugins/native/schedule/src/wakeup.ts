@@ -4,7 +4,7 @@ import type { PluginAgentRunResult } from "@molis-ai/molis-work-contracts/platfo
 import { nextDailyLocalDue } from "./calendar.js";
 import { isScheduleJobNotFound } from "./error.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./manifest.js";
-import { parseScheduledAgentReply } from "./reply.js";
+import type { ScheduleRoundReport } from "./background-actions.js";
 import {
   appendScheduleConversationTurn,
   bindScheduleConversationJob,
@@ -24,7 +24,7 @@ export interface ScheduledTaskRunner {
     history: readonly { kind: string; text: string }[];
     /** The object the task is about, named in the round's words. */
     subject?: { kind: string; id: string } | null;
-  }, control?: ScheduleWakeupControl): Promise<{ text: string; important: boolean } | Exclude<PluginAgentRunResult, { phase: "completed" }>>;
+  }, control?: ScheduleWakeupControl): Promise<({ text: string } & ScheduleRoundReport) | Exclude<PluginAgentRunResult, { phase: "completed" }>>;
 }
 
 export interface ScheduleJobPort {
@@ -82,16 +82,15 @@ export async function handleScheduleTaskWakeup(
       history,
       subject: task.subject,
     }, control);
-    const parsed = "phase" in raw ? undefined : parseScheduledAgentReply(raw.text);
-    // A round that wrote no body is kept as an empty answer; the page says so in the reader's language (plugins-10).
-    const important = parsed?.marked ? parsed.important : "important" in raw && raw.important;
+    const important = "important" in raw && raw.important;
     await writeTurn(() => {
       const current = assertCurrent();
       const turn = appendScheduleConversationTurn(db, {
         task_id: task.task_id,
         ...("phase" in raw ? { kind: raw.phase, session: raw.session, run: raw.run } : { kind: "assistant" }),
-        text: parsed?.text ?? ("questions" in raw ? raw.questions.map(item => item.prompt).join("\n") : ""),
+        text: "text" in raw ? raw.text : "questions" in raw ? raw.questions.map(item => item.prompt).join("\n") : "",
         important,
+        ...("why" in raw ? { why: raw.why } : {}),
         mark_unread: important && current.notify_important,
       }, now);
       // A one-off task has run its one time; it stops in the same write as its answer unless it was rescheduled to a future time while the round ran.

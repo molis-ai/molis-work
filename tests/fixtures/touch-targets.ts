@@ -608,7 +608,7 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     const api = ${JSON.stringify(`/projects/${projectId}/api/assistant`)};
     await fetch(api + "/send", { method: "POST", headers: { ...(globalThis.molisWorkControlHeaders?.() || {}), "content-type": "application/json" },
       body: JSON.stringify({ text: "整理一下本周的待办", request_id: "touch-targets-1" }) });
-    const { works } = await fetch(api + "/works").then(response => response.json());
+    const { items: works } = await fetch(api + "/works").then(response => response.json());
     localStorage.setItem(${JSON.stringify(`molis.assistant.current:${projectId}`)}, works[0].work_id);
   })()`);
 

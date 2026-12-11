@@ -1,13 +1,15 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
-import { DEFAULT_PROMPT_CACHE_MODE, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, TEXT_MODEL_API_FORMATS, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { prologueProtocolFor, promptIncludesCache, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MINIMAX_ANTHROPIC_BASE_URL } from "./model-provider-templates.js";
+import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
+import { modelProviderTemplate } from "./model-provider-templates.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
@@ -47,7 +49,7 @@ export type HostTextReceipt = Readonly<PrologueExecutionReceipt & { protocol: st
 export type HostTextGenerationResult = PrologueTextResult & { validateResult(): void; prompt_includes_cache?: boolean };
 export type HostTextGenerationFailure = Error & { execution?: PrologueInferenceError["execution"]; validateResult?: () => void };
 export type HostTextGeneration = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextGenerationResult>;
-export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "validateResult">;
+export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "structured" | "kept" | "validateResult">;
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
 export interface HostTextOptions { homeDirectory?: string; selection?: TextModelSelection; resolveInference?: typeof resolvePrologueInference; env?: NodeJS.ProcessEnv }
 interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number }
@@ -92,7 +94,13 @@ export function hostCompleteText(options: HostTextOptions = {}): HostCompleteTex
 /** The actual model's guard travels with its text through the owner's final authorization wait. Injected text has no model binding. */
 export function hostTextForCommit(homeDirectory: string, injected?: HostCompleteText | null): HostTextForCommit | undefined {
   if (injected === undefined) return hostTextGeneration({ homeDirectory });
-  if (injected) return async (prompt, request) => ({ value: await injected(prompt, request), validateResult() {} });
+  if (injected) return async (prompt, request) => {
+    const result = { value: await injected(prompt, request), validateResult() {} };
+    if (!request?.structured) return result;
+    // An injected text model has no native schema channel. Use the same local check as the configured model.
+    try { return { ...result, structured: checkPrologueLocalStructure(result.value, request.structured.schema).value }; }
+    catch { return { ...result, kept: "structure_invalid" }; }
+  };
 }
 
 /** Whether this Home has a usable text model set up: asks nothing of a model (the runtime overview's `waiting.model`). */
@@ -112,47 +120,41 @@ export function hostTextGeneration(options: HostTextOptions = {}): HostTextGener
 
 function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | undefined {
   const home = options.homeDirectory ?? resolveConfiguredHome();
-  if (options.env === undefined) {
-    const opened = openConfiguredModels(home);
-    if (opened) try {
-      const selected = selectConfiguredTextModel(home, opened.store, options.selection);
-      if (selected) {
-        const selection = { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
-        return async (prompt, request) => {
-          validatePrompt(prompt); request?.signal?.throwIfAborted();
-          const catalog = callCatalog(home);
-          try {
-            const current = () => catalog.read(store => configuredTextModelSnapshot(home, store, selection));
-            const before = current();
-            if (!before) throw unavailable();
-            assertVisionInput(request, before.model.vision);
-            const sent = withUnmarkedImagesNote(request, before.model.vision);
-            const config = { ...before.provider, model_id: before.model.model_id,
-              ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }) };
-            // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
-            const keyless = before.provider.auth_mode === "none";
-            const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
-            if (!keyless && !apiKey) throw unavailable();
-            const bound = textModelBinding(home, before);
-            const changed = () => textModelBinding(home, current()) !== bound;
-            return await guardedGeneration(() => completeTextRequest(config, keyless ? "" : before.provider.credential_ref, () => {
-              if (changed()) throw unavailable();
-              return apiKey;
-            }, prompt, home, sent, options.resolveInference, changed), changed);
-          } finally { catalog.close(); }
-        };
-      }
-      // A disabled/invalid saved provider must not silently activate an environment credential.
-      if (options.selection || opened.store.list().length) return undefined;
-    } finally { opened.storage.close(); }
-    if (options.selection) return undefined;
-  }
+  const opened = openConfiguredModels(home);
+  if (opened) try {
+    const selected = selectConfiguredTextModel(home, opened.store, options.selection);
+    if (selected) {
+      const selection = { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
+      return async (prompt, request) => {
+        validatePrompt(prompt); request?.signal?.throwIfAborted();
+        const catalog = callCatalog(home);
+        try {
+          const current = () => catalog.read(store => configuredTextModelSnapshot(home, store, selection));
+          const before = current();
+          if (!before) throw unavailable();
+          assertVisionInput(request, before.model.vision);
+          const sent = withUnmarkedImagesNote(request, before.model.vision);
+          const config = { ...before.provider, model_id: before.model.model_id,
+            ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }) };
+          // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
+          const keyless = before.provider.auth_mode === "none";
+          const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
+          if (!keyless && !apiKey) throw unavailable();
+          const bound = textModelBinding(home, before);
+          const changed = () => textModelBinding(home, current()) !== bound;
+          return await guardedGeneration(() => completeTextRequest(config, keyless ? "" : before.provider.credential_ref, () => {
+            if (changed()) throw unavailable();
+            return apiKey;
+          }, prompt, home, sent, options.resolveInference, changed), changed);
+        } finally { catalog.close(); }
+      };
+    }
+    // A disabled/invalid saved provider must not silently activate an environment credential.
+    if (opened.store.list().length) return undefined;
+  } finally { opened.storage.close(); }
+  if (options.selection) return undefined;
   const env = options.env ?? process.env;
-  const environmentState = (read: CatalogRead = use => readCatalog(home, use)) => {
-    if (options.env === undefined && read(store => store?.list().length)) return undefined;
-    return environmentModel(env);
-  };
-  const initial = environmentState();
+  const initial = environmentModel(env);
   if (!initial) return undefined;
   const { config } = initial;
   return async (prompt, request) => {
@@ -161,7 +163,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
     assertVisionInput(request, false);
     const catalog = callCatalog(home);
     try {
-      const now = () => environmentState(catalog.read);
+      const now = () => catalog.read(store => store?.list().length) ? undefined : environmentModel(env);
       const before = now();
       if (!before || JSON.stringify(before.config) !== JSON.stringify(config)) throw unavailable();
       const changed = () => JSON.stringify(now()) !== JSON.stringify(before);
@@ -239,12 +241,19 @@ const ENVIRONMENT_CREDENTIAL = "environment:text-model";
  * `MOLIS_WORK_TEXT_API_KEY` names no provider, so it configures nothing without its own base URL and model.
  */
 function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; key: string } | undefined {
-  const generic = env.MOLIS_WORK_TEXT_API_KEY?.trim(); const key = generic || env.MINIMAX_API_KEY?.trim();
-  const base_url = env.MOLIS_WORK_TEXT_BASE_URL?.trim() || (generic ? "" : MINIMAX_ANTHROPIC_BASE_URL);
-  const model_id = env.MOLIS_WORK_TEXT_MODEL?.trim() || (generic ? "" : "MiniMax-M3");
-  if (!key || !base_url || !model_id) return undefined;
-  const api_format = (env.MOLIS_WORK_TEXT_API_FORMAT?.trim() || "anthropic-messages") as ModelApiFormat;
-  if (!["anthropic-messages", "openai-chat-completions"].includes(api_format)) throw new Error("模型接口格式无效");
+  // R8 (R7, H): the packaged profile controls access to the development/test provider environment.
+  if (!allowsEnvironmentModelCredentials(env)) return undefined;
+  const generic = env.MOLIS_WORK_TEXT_API_KEY?.trim();
+  const key = generic || env.MINIMAX_API_KEY?.trim();
+  if (!key) return undefined;
+  // R8 (provider catalog): the named MiniMax key uses the same preset as the settings form.
+  const preset = generic ? null : modelProviderTemplate("minimax");
+  const base_url = env.MOLIS_WORK_TEXT_BASE_URL?.trim() || preset?.base_url;
+  const model_id = env.MOLIS_WORK_TEXT_MODEL?.trim() || preset?.model_ids[0];
+  if (!base_url || !model_id) return undefined;
+  // R8 (development preset): generic text connections default to the Anthropic messages protocol.
+  const api_format = (env.MOLIS_WORK_TEXT_API_FORMAT?.trim() || preset?.api_format || "anthropic-messages") as ModelApiFormat;
+  if (!TEXT_MODEL_API_FORMATS.includes(api_format)) throw new Error("模型接口格式无效");
   return { config: { base_url: validateTextModelUrl(base_url), api_format, model_id }, key };
 }
 
@@ -264,7 +273,6 @@ function validatePrompt(prompt: string): void {
 }
 
 /** The longest a JavaScript timer waits (signed 32-bit milliseconds). */
-const TIMER_MAX_MS = 2_147_483_647;
 
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
@@ -273,10 +281,10 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
   // `timeout_ms`, so `"until-cancelled"` / omitted passes the 32-bit clamp (~24.8 days): only cancellation, revocation, or completion ends the wait.
-  const timeoutMs = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled" ? TIMER_MAX_MS : request.timeoutMs;
+  const timeoutMs = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled" ? MAX_TIMER_MS : request.timeoutMs;
   const unbounded = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled";
   const maxOutputTokens = request.maxOutputTokens === "model-window" ? windowOutputCeiling(config.context_tokens) : request.maxOutputTokens ?? 5000;
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > TIMER_MAX_MS || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new Error("模型调用限制无效");
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMER_MS || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new Error("模型调用限制无效");
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.
   let dispatched = false, answered = false;
@@ -345,7 +353,9 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
   if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });
-  return { ...result, value: result.value.trim(), prompt_includes_cache };
+  // A structured request that could only keep the model's text returns it verbatim (decision 70).
+  const value = request.structured && result.structured === undefined ? result.value : result.value.trim();
+  return { ...result, value, prompt_includes_cache };
 }
 
 function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, protocol: string, prompt_includes_cache: boolean): void {

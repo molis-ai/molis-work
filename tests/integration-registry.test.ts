@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import type { IntegrationProviderPort, PluginDefinition, PluginManifest, PluginPackagePayload, PluginStartContext, PluginIntegrationContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type IntegrationProviderPort, type PluginDefinition, type PluginManifest, type PluginPackagePayload, type PluginStartContext, type PluginIntegrationContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   IntegrationBinding,
   IntegrationSourceBinding,
@@ -15,8 +15,9 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { closeHomeExtensionHost, IntegrationRegistry, connectorDirectory, homeIntegrationRegistry, oauthEndpointFingerprint, PluginInstallService, readCodePackage, resolveOAuthSettings, runWithLocale, PluginPackageStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { MemoryPluginConsentLedger, pluginLocaleReader, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
-import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { packageAuthor } from "./fixtures/code-package.js";
+import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
 import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePollingIntegrationPlugin, parsePluginManifest, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
@@ -349,18 +350,39 @@ test("RAC-490 a declaration outside the shape is refused before it reaches the r
   assert.ok(parsePluginManifest(base({ integration_id: "shape", kind: "document_import", service_id: "shape", document_source: "notes", connection_methods: ["token"] })));
 });
 
-// specs/hardcoding-remediation P8: whose work a service's account brings in is the declaring plugin's fact, read from the directory.
-test("P8 a plugin nothing names declares its service's account_scope and the directory carries it; a word outside the two is refused", async () => {
-  const declared = (scope: unknown) => manifestOf("0b6f1c52-6a0e-4f43-9d3e-2f7d1e8a4c11", [service("ext-org", { account_scope: scope } as never)], []);
-  for (const scope of ["organization", "personal"]) assert.ok(parsePluginManifest(declared(scope)), scope);
-  for (const scope of ["team", "", 1, null]) assert.throws(() => parsePluginManifest(declared(scope)), { code: "plugin.declaration_invalid" }, String(scope));
-  for (const manifest of [githubIntegrationManifest, gmailIntegrationManifest]) assert.ok(parsePluginManifest(manifest), manifest.name);
-  const registry = new IntegrationRegistry();
-  await registry.enable(fixturePlugin("0b6f1c52-6a0e-4f43-9d3e-2f7d1e8a4c11", [service("ext-org", { account_scope: "organization" }), service("ext-own")],
-    [{ integration_id: "ext-org", kind: "source", service_id: "ext-org" }, { integration_id: "ext-own", kind: "source", service_id: "ext-own" }]));
-  const scopes = Object.fromEntries(registry.connectionServices().map(entry => [entry.declaration.service_id, entry.declaration.account_scope]));
-  assert.equal(scopes["ext-org"], "organization");
-  assert.equal(scopes["ext-own"], undefined, "an undeclared scope stays absent; readers take it as personal");
+test("P8 the SDK accepts optional catalog metadata and rejects malformed declarations", () => {
+  const base = manifestOf("0b6f1c52-6a0e-4f43-9d3e-2f7d1e8a4c11", [], []);
+  const parse = (fields: Record<string, unknown>) => parsePluginManifest({ ...base, connection_services: [{ ...service("external"), ...fields }] });
+  for (const fields of [{}, { category: "personal" }, { category: "organization" }, { ui_kind: "project-library" }]) assert.ok(parse(fields));
+  for (const fields of [{ category: "team" }, { category: null }, { ui_kind: "" }, { ui_kind: "two words" }, { ui_kind: 1 }]) {
+    assert.throws(() => parse(fields), { code: "plugin.declaration_invalid" });
+  }
+});
+
+test("P8 an installed package supplies its own catalog metadata and document import", async t => {
+  const home = await openTestHome(t);
+  const project = await createPackageProject(home, "Integration catalog");
+  const declared = service("project-library", { category: "organization", ui_kind: "books" });
+  const ordinary = service("ordinary");
+  const importer: PluginIntegrationDeclaration = { integration_id: "library-import", kind: "document_import",
+    service_id: declared.service_id, document_source: "library-doc", connection_methods: ["token"] };
+  const manifest = manifestOf("0b6f1c52-6a0e-4f43-9d3e-2f7d1e8a4c11", [declared, ordinary], [importer]);
+  manifest.entrypoints = [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }];
+  await project.install({ payload: payloadOf(manifest, { [PLUGIN_PACKAGE_FILES.entry]: integrationCode(manifest.plugin_uuid, "1") }) });
+
+  const registry = await homeIntegrationRegistry(home.home);
+  const directory = runWithLocale("ja", () => connectorDirectory(registry));
+  const card = directory.find(entry => entry.connector_id === declared.service_id);
+  assert.ok(card);
+  assert.equal(card.declared_by?.plugin_id, manifest.plugin_uuid);
+  assert.equal(card.category, declared.category);
+  assert.equal(card.ui_kind, declared.ui_kind);
+  assert.ok(card.uses?.includes("document_import"));
+  const plain = directory.find(entry => entry.connector_id === ordinary.service_id);
+  assert.ok(plain);
+  assert.equal(plain.category, undefined);
+  assert.equal(plain.ui_kind, undefined);
+  assert.deepEqual(registry.integration(importer.integration_id), { declaration: importer, plugin_id: manifest.plugin_uuid });
 });
 
 test("RAC-490 a source integration is not a document import, and a document import is not a source", async () => {

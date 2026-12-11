@@ -57,11 +57,13 @@ export type PluginAuthMethodDeclaration =
   | PluginMcpMethodDeclaration
   | { readonly kind: "cli" | "mcp" };
 
-/** A remote MCP server, all data. Only Host-built integrations may currently carry this method. */
+/** A remote MCP server. An installed package confirms its endpoint and OAuth origins on the install sheet. */
 export interface PluginMcpMethodDeclaration {
   readonly kind: "mcp";
   readonly endpoint: string;
   readonly auth: "oauth" | "bearer" | "either" | "none";
+  /** Additional exact HTTPS origins for OAuth discovery, registration, authorization and token exchange. */
+  readonly oauth_origins?: readonly string[];
   /** Omitted means dynamic registration. */
   readonly registration?: "manual";
   /** The original complete-address expression, serialized without executable hooks. */

@@ -14,12 +14,12 @@ import { LocalPersonalSync, runWithLocale, serveSpaceSync } from '@molis-ai/moli
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 
-async function serve(t: TestContext, service: LocalPersonalSync) {
+async function serve(t: TestContext, service: LocalPersonalSync, spaceId: string) {
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost');
     const locale = request.headers['accept-language'];
     assert.ok(locale === 'zh' || locale === 'en' || locale === 'ja');
-    void runWithLocale(locale, () => serveSpaceSync({request, response, url, local:false, service:async () => service}));
+    void runWithLocale(locale, () => serveSpaceSync({request, response, url, spaceId, local:false, service:async () => service}));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
@@ -42,7 +42,7 @@ test('the sync Host translates a saved round and a live refusal in each request 
   t.after(() => service.close());
   await service.run();
 
-  const origin = await serve(t, service);
+  const origin = await serve(t, service, space.spaceId);
   for (const [language, unavailable, disabled] of [
     ['zh', /1 个已选同步集合/, /已关闭或不存在/],
     ['en', /collections unavailable: 1/i, /disabled or missing/],
@@ -115,7 +115,7 @@ test('Pages names a refused sync item in the status, indicator and retry respons
   await fetch('http://127.0.0.1:8788/v1/changes', {method:'POST',
     body:JSON.stringify({namespace, mutation:{operationId:'foreign-page', key, base:0, value:null}})});
   await service.run();
-  const origin = await serve(t, service);
+  const origin = await serve(t, service, space.spaceId);
   const reason = 'pages.error.sync_key_scope';
   for (const [language, words] of [
     ['zh', '文档同步标识不属于这个位置'],

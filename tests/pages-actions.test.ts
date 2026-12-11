@@ -202,7 +202,7 @@ test("an edit an agent made can be taken back while nothing changed since; the p
 });
 
 test("what an agent writes is what the editor can show: Markdown is converted by Pages, a body in another editor's structure is refused", async () => {
-  await fixture(async ({ client, caller }) => {
+  await fixture(async ({ bound, client, caller }) => {
     const typed = typedActionClient(client);
     const agent: ActionCallContext = { ...caller, audience: "agent" };
     // Seen with MiniMax-M3: list and table nodes named the way another editor names them. Saved, it opened as an empty page.
@@ -219,7 +219,7 @@ test("what an agent writes is what the editor can show: Markdown is converted by
     assert.match(JSON.stringify(updated.body), /"type":"ordered_list"/);
     await assert.rejects(client.invoke(agent, actions.update, { id: document.id, markdown: "x", body: foreign, read_version: updated.version }), { code: "pages.invalid" });
     // The person's own editor writes Pages' structure; its saves are not second-guessed.
-    const own = await typed.invoke(caller, actions.update, { id: document.id, body: body("我自己改的") });
+    const own = await bound.invoke(actions.update, { id: document.id, body: body("我自己改的") });
     assert.match(JSON.stringify(own.document.body), /我自己改的/);
   });
 });

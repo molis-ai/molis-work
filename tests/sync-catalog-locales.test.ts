@@ -10,11 +10,13 @@ import {createPersonalCatalogRegistration, createPersonalEnablementRegistration,
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {ensureStorageSpace, personalStorageSpace} from '@molis-ai/molis-work-storage';
 
+const space = personalStorageSpace('https://auth.example.test','work','alice');
+
 async function settings(language: 'zh' | 'en' | 'ja', service: () => Promise<LocalPersonalSync>) {
   let status = 0, body = '';
   const response = {writeHead(code: number) {status = code;}, end(data: string) {body = data;}};
   await runWithLocale(language, () => serveSpaceSync({request: {method: 'GET'} as IncomingMessage, response: response as ServerResponse,
-    url: new URL('http://localhost/api/sync'), local: false, service}));
+    url: new URL('http://localhost/api/sync'), spaceId: space.spaceId, local: false, service}));
   return {status, data: JSON.parse(body)};
 }
 
@@ -39,7 +41,6 @@ test('the sync API presents catalog refusals in the request language', async () 
 test('the same catalog registrations are named in the language of each sync settings request', async t => {
   const home=mkdtempSync(join(tmpdir(),'sync-catalog-titles-'));
   t.after(()=>rmSync(home,{recursive:true,force:true}));
-  const space=personalStorageSpace('https://auth.example.test','work','alice');
   ensureStorageSpace(home,space);
   await withMolisWorkProjectCatalog({homeDirectory:home},()=>{});
   const registrations=[createPersonalCatalogRegistration,createPersonalEnablementRegistration].map(create =>

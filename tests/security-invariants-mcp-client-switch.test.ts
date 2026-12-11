@@ -5,6 +5,9 @@ import { capability, type EffectClass, type UnifiedPermissionService } from "@mo
 import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { assertMcpActionAuthority, clientSubjectKey, resolveMcpActionContext } from "../apps/local-host/dist/mcp-client-calls.js";
 import { authorizeMcpAction } from "../apps/local-host/dist/mcp-action-client.js";
+import { mcpBackgroundAuthority } from "../apps/local-host/dist/mcp-background-authority.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 // S-08 (batch 113 BLIND-14, user 12-06 「每个空间一个开关（推荐）」): what an outside MCP client may call is the permission service's answer,
 // asked at every check. Its switch in a space (`client:use`) is what makes it an enabled part of the space; reads and ordinary writes then pass
@@ -56,12 +59,93 @@ test("S-08 C-08 with the switch on, a send out or a deletion still waits for the
   for (const row of [send, remove]) {
     assert.throws(() => assertMcpActionAuthority(caller, [row], service, ref(row)), { code: "mcp.action_revoked" }, row.capability_id);
   }
-  await toggle(service, capability.action(send.capability_id), true);
+  await toggle(service, capability.mcpAction(send.provider.provider_id, send.capability_id), true);
   assert.deepEqual(allowed(service), ["fixture.read", "fixture.write", "fixture.send"], "the allow opens that action and no other");
   // Turning one action off is an explicit deny: it beats the space default, and the switch staying on does not lift it.
-  await toggle(service, capability.action(write.capability_id), false);
+  await toggle(service, capability.mcpAction(write.provider.provider_id, write.capability_id), false);
   assert.throws(() => assertMcpActionAuthority(caller, [write], service, ref(write)), { code: "mcp.action_revoked" });
   assert.deepEqual(allowed(service), ["fixture.read", "fixture.send"]);
+});
+
+test("S-08 C-11 settings and dispatch grant the named provider only, and revocation leaves a same-named provider running", async t => {
+  const home = await openTestHome(t, { catalogPolicy: false });
+  const project = await home.createProject("Exact action grant");
+  const ids = ["ae257821-982c-453d-be4d-7e76ed6a658c", "ec59ae3b-5b44-462f-8e68-1316eaf5d68e"];
+  const rows = ids.map((provider_id, index): ActionView => ({ ...remove,
+    provider: { ...remove.provider, provider_id, plugin_id: provider_id, project_id: project.project_id, title: `Provider ${index + 1}` } }));
+  const writes: string[] = [];
+  for (const row of rows) {
+    t.after(home.host.actionRegistry(project.reference).registerProvider({ provider: row.provider, definitions: [row],
+      handlers: [{ capability_id: row.capability_id, handle: () => writes.push(row.provider.provider_id) }] }));
+  }
+  const path = "/api/settings/mcp/actions";
+  const input = { project_id: project.project_id, client_id: CLIENT };
+  await home.web.post(path, { ...input, client_switch: true });
+  const change = (row: ActionView, enabled: boolean) => home.web.post(path, { ...input, ...ref(row), enabled });
+  const service = home.host.permissions!.service;
+  const [first, second] = rows as [ActionView, ActionView];
+  await service.recordGrant({ ...person, project_id: project.project_id }, { scope: { kind: "partition", partitionId: project.project_id },
+    subjectKey: clientSubjectKey(CLIENT), capability: capability.action(remove.capability_id), origin: "explicit_grant" });
+  await change(first, true);
+  const mcp = await home.mcp(CLIENT, project.project_id);
+  const invoke = (row: ActionView) => mcp.client.invoke(mcp.caller, ref(row), {});
+  const settings = async () => {
+    const query = new URLSearchParams(input);
+    const state = await home.web.get<{ entries: Array<{ capability_id: string; provider_id: string; status: string }> }>(`${path}?${query}`);
+    return Object.fromEntries(state.entries.filter(row => row.capability_id === remove.capability_id).map(row => [row.provider_id, row.status]));
+  };
+  assert.deepEqual(await settings(), { [ids[0]!]: "enabled", [ids[1]!]: "ungranted" });
+  assert.equal(await invoke(first), 1);
+  await assert.rejects(invoke(second), { code: "mcp.action_revoked" });
+
+  const retain = mcpBackgroundAuthority(mcp.caller, () => service, rows, async () => rows, () => {});
+  const unqualified = { capability_id: remove.capability_id };
+  const firstWork = retain([unqualified]);
+  await change(second, true);
+  assert.throws(() => retain([unqualified]), { code: "actions.provider_ambiguous" });
+  await change(second, false);
+  await firstWork();
+  await change(second, true);
+  const secondWork = retain([ref(second)]);
+  t.after(() => { firstWork.dispose?.(); secondWork.dispose?.(); });
+  await change(first, false);
+  assert.equal(firstWork.signal?.aborted, true);
+  await secondWork();
+  assert.equal(secondWork.signal?.aborted, false);
+  assert.deepEqual(await settings(), { [ids[0]!]: "disabled", [ids[1]!]: "enabled" });
+  await assert.rejects(invoke(first), { code: "mcp.action_revoked" });
+  assert.equal(await invoke(second), 2);
+  assert.deepEqual(writes, ids);
+});
+
+test("S-08 C-09 revoking a read in Permissions & Allowances stores off while the client switch stays on", async t => {
+  const home = await openTestHome(t, { catalogPolicy: false });
+  const project = await home.createProject("Revoke action grant");
+  const provider = { ...read.provider, project_id: project.project_id };
+  let reads = 0;
+  t.after(home.host.actionRegistry(project.reference).registerProvider({ provider, definitions: [read],
+    handlers: [{ capability_id: read.capability_id, handle: () => ++reads }] }));
+  const path = "/api/settings/mcp/actions";
+  const input = { client_id: CLIENT, project_id: project.project_id };
+  await home.web.post(path, { ...input, client_switch: true });
+  await home.web.post(path, { ...input, ...ref(read), enabled: true });
+  const mcp = await home.mcp(CLIENT, project.project_id);
+  const invoke = () => mcp.client.invoke(mcp.caller, ref(read), {});
+  assert.equal(await invoke(), 1);
+  const key = capability.mcpAction(provider.provider_id, read.capability_id);
+  const list = () => clientGrants(home.host, CLIENT);
+  const grant = (await list()).find(row => row.capability === key && row.effect === "allow");
+  assert.ok(grant);
+  const events: string[] = [];
+  t.after(home.host.permissions!.service.onRevoked(event => events.push(event.grantId)));
+  await home.web.post("/api/settings/authorizations", { owner: "mcp-client", id: grant.grantId, expected: grant.grantId, kind: "revoke" });
+  assert.deepEqual(events, [grant.grantId]);
+  assert.deepEqual((await list()).map(row => [row.capability, row.effect]).sort(), [[key, "deny"], [capability.clientUse, "allow"]]);
+  assert.equal((await mcp.client.discover(mcp.caller)).some(row => row.capability_id === read.capability_id), false);
+  await assert.rejects(invoke(), { code: "mcp.action_revoked" });
+  assert.equal(reads, 1);
+  await home.web.post(path, { ...input, ...ref(read), enabled: true });
+  assert.equal(await invoke(), 2);
 });
 
 test("S-08 SUP-03 a client with its switch on writes no folder that is read-only, and only into one the person set read-write", async t => {

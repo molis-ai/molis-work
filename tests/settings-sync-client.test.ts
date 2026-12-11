@@ -5,11 +5,12 @@ import { setImmediate as settle } from 'node:timers/promises';
 import { renderMolisWorkKnowledgeClientScript, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { ASSISTANT_NOTICES_PART } from '../apps/workbench/dist/scripts/client/assistant-notices.js';
 import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from '../apps/workbench/dist/scripts/client/plugin-membership.js';
+import { PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from '../apps/workbench/dist/settings-personal-cross-space.js';
 
 class Element {
   dataset = {}; style = {}; classList = { remove() {} };
   children: Element[] = [];
-  hidden = false; disabled = false; isConnected = true; textContent = ''; value = '';
+  hidden = false; disabled = false; checked = false; isConnected = true; textContent = ''; value = '';
   listeners = new Map<string, () => void>();
   nodes = new Map<string, Element>();
   addEventListener(type: string, run: () => void) { this.listeners.set(type,run); }
@@ -19,9 +20,47 @@ class Element {
   }
   append(...nodes: Element[]) { this.children.push(...nodes); }
   replaceChildren(...nodes: Element[]) { this.children = nodes; }
+  attributes = new Map<string, string>();
+  setAttribute(key: string, value: string) { this.attributes.set(key, value); }
+  removeAttribute(key: string) { this.attributes.delete(key); }
   getClientRects() { return [{}]; }
   contains() { return false; }
 }
+
+test('D-13 unchecking a project reports its effective access under the all-projects switch', async () => {
+  for (const [allProjects, initiallySelected] of [[true, true], [true, false], [false, true]] as const) {
+    const root = new Element(), requests: unknown[] = [];
+    let selected: boolean = initiallySelected;
+    runInNewContext(PERSONAL_CROSS_SPACE_CLIENT_SCRIPT, {
+      document: { querySelector: () => root, createElement: () => new Element() },
+      window: new EventTarget(), CustomEvent,
+      t: { text: (key: string, args?: { name?: string }) => [key, args?.name].filter(Boolean).join(' ') },
+      async molisWorkRequest(path: string, request: { method: string; body?: { project_enabled: boolean } }) {
+        assert.equal(path, '/api/settings/personal/cross-space');
+        if (request.method === 'POST') { requests.push(structuredClone(request.body)); selected = request.body!.project_enabled; }
+        return { enabled: true, all_projects: allProjects, projects: [{ project_id: 'alpha', display_name: 'Alpha', enabled: selected }] };
+      },
+    });
+    await settle();
+    const box = () => root.querySelector('[data-cross-space-projects]').children[0]!.children[0]!;
+    assert.equal(box().checked, true);
+    box().checked = false;
+    box().listeners.get('change')!();
+    await settle();
+    assert.deepEqual(requests, [{ project_id: 'alpha', project_enabled: false }]);
+    assert.equal(box().checked, allProjects);
+    assert.equal(root.querySelector('[data-cross-space-toast]').hidden, false);
+    const message = allProjects ? 'still-allowed-space' : 'revoked-space';
+    assert.equal(root.querySelector('[data-cross-space-toast-text]').textContent, 'workbench.cross-space.' + message + ' Alpha');
+    const undo = root.querySelector('[data-cross-space-toast-undo]');
+    assert.equal(undo.hidden, !initiallySelected);
+    if (initiallySelected) {
+      undo.listeners.get('click')!();
+      await settle();
+      assert.equal(selected, true);
+    }
+  }
+});
 
 test('T6 a count-only shell sync event keeps the inputs and history without polling; changing project discards a late conflict page', async () => {
   const root = new Element();

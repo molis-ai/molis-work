@@ -1293,6 +1293,7 @@ test("113 P3b C-08 S-irreversible-callers workflowIrreversibleRefusal blocks non
   const blocked: Array<[string, ActionCallContext]> = [
     ["bare workflow principal", { ...context, audience: "workflow", principal: { kind: "workflow", workflow_id: "w1" } }],
     ["bare human workflow without delegated_by", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" } }],
+    ["delegation without verified person entry", { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "user" }],
     ["mcp_client delegated workflow", { ...context, audience: "workflow", principal: { kind: "mcp_client", client_id: "c1" }, delegated_by: "p1", delegated_audience: "mcp" }],
     ["assistant delegated workflow", { ...context, audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "agent" }],
     ["scheduled_task delegated workflow", { ...context, audience: "workflow", principal: { kind: "scheduled_task", task_id: "t1" }, delegated_by: "p1", delegated_audience: "user" }],
@@ -1317,7 +1318,7 @@ test("113 P3b C-08 S-irreversible-callers workflowIrreversibleRefusal blocks non
     definitions: [erase],
     handlers: [{ ...erase, handle: () => { ran.push("bare"); return {}; } }],
   });
-  const humanDelegated: ActionCallContext = { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "user" };
+  const humanDelegated: ActionCallContext = { ...context, audience: "workflow", principal: { kind: "human", entry: "workbench" }, delegated_by: "p1", delegated_audience: "user", delegated_from_person: true };
   await assert.rejects(bareKernel.invoke(humanDelegated, erase, {}), { code: "actions.forbidden" }, "without Host pluginPermits, delegated irreversible calls stay refused");
 
   // With Host pluginPermits approving, direct person-initiated delegated calls pass (User 12-06 §5.1).

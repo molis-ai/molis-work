@@ -1,9 +1,10 @@
 import { isIrreversible, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  capability, permissionScopeKey, subjectKeyOf, type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord,
+  capability, mcpActionReference, permissionScopeKey, subjectKeyOf, type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord,
   type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mcpErrors } from "./mcp-errors.js";
+import { actionPermission } from "./permission-host.js";
 
 type ActionRow = Omit<ActionView, "availability">;
 
@@ -12,7 +13,7 @@ type ActionRow = Omit<ActionView, "availability">;
  * P3a, BLIND-14; user 12-06: "one switch per space (recommended)"). An outside client is an enabled part of a space only while the person's switch for
  * it there is on (`client:use`): its reads and ordinary writes then pass on the space's default, and a send out of the Home or a deletion
  * needs the person's lasting allow for that one action (C-08). An action the person turned off is an explicit deny. Nothing is pinned to an
- * action's version, provider or permission set, and nothing is kept outside the permission service.
+ * action's version or permission set. The grant belongs to its stable provider and capability in the permission service.
  */
 
 /** The two revocation refusals a call raises when the client's switch or the action's allow went away (C-09). */
@@ -51,6 +52,9 @@ const permissionCaller = (caller: ActionCallContext): PermissionCaller => ({
 /** The client's key in the permission service: `mcp_client:<client_id>`. */
 export const clientSubjectKey = (clientId: string) => subjectKeyOf({ kind: "mcp_client", clientId });
 
+/** One key for settings, admission and revocation. */
+export const mcpActionGrantKey = (view: Pick<ActionView, "capability_id" | "provider">) => capability.mcpAction(view.provider.provider_id, view.capability_id);
+
 const REFUSED: PermissionDecision = { verdict: "deny", floorId: "C-09", reasonKey: "disabled" };
 
 /** The permission service's answer for one action of this client (no service or no space: refused, as a disabled client is). */
@@ -58,11 +62,11 @@ export function clientCheck(service: Pick<UnifiedPermissionService, "check"> | u
   const scope = clientActionScope(view, caller);
   if (!service || !scope) return REFUSED;
   return service.check({ scope, subject: { kind: "mcp_client", clientId: caller.actor_id }, caller: permissionCaller(caller),
-    capability: capability.action(view.capability_id), effect: view.action.effect });
+    capability: mcpActionGrantKey(view), effect: view.action.effect });
 }
 
 /** Permission service surface used by MCP call authorization, including optional synchronous revocation-epoch fencing (`C-09`). */
-export type McpPermissionService = Pick<UnifiedPermissionService, "check"> & {
+export type McpPermissionService = Pick<UnifiedPermissionService, "check"> & Partial<Pick<UnifiedPermissionService, "holdsService">> & {
   readonly revocationEpoch?: () => number;
   readonly revokedSince?: (epoch: number, scopeKey: PermissionScopeKey, subjectKey: string, capability: string) => boolean;
 };
@@ -82,7 +86,7 @@ function revokedSinceAcceptance(fence: McpRevocationFence | undefined, service: 
   const scope = clientActionScope(view, caller);
   if (!scope) return false;
   const subjectKey = clientSubjectKey(caller.actor_id);
-  if (service.revokedSince(fence.epoch, permissionScopeKey(scope), subjectKey, capability.action(view.capability_id))) return true;
+  if (service.revokedSince(fence.epoch, permissionScopeKey(scope), subjectKey, mcpActionGrantKey(view))) return true;
   if (!isHostAgentClient(caller.actor_id) && caller.project_id) {
     const spaceScope = permissionScopeKey({ kind: "partition", partitionId: caller.project_id });
     if (service.revokedSince(fence.epoch, spaceScope, subjectKey, capability.clientUse)) return true;
@@ -93,9 +97,11 @@ function revokedSinceAcceptance(fence: McpRevocationFence | undefined, service: 
 /** The client's calls take what the permission service allows now: the actions it may call and the permissions they carry. */
 export function resolveMcpActionContext(caller: ActionCallContext, catalog: readonly ActionRow[], service: McpPermissionService | undefined,
   fence?: McpRevocationFence): ActionCallContext {
+  const pluginPermits = caller.principal?.kind === "plugin" ? actionPermission(() => service) : undefined;
   const accepted = catalog.filter(view => view.action.audiences.includes(caller.audience === "agent" ? "agent" : "mcp")
     && (!view.provider.project_id || view.provider.project_id === caller.project_id)
-    && (openByDefault(view) || (!revokedSinceAcceptance(fence, service, caller, view) && clientCheck(service, caller, view).verdict === "allow")));
+    && (openByDefault(view) || (!revokedSinceAcceptance(fence, service, caller, view) && clientCheck(service, caller, view).verdict === "allow"))
+    && (!pluginPermits || (service !== undefined && pluginPermits(caller, view, view.provider))));
   return { ...caller, permissions: [...new Set(accepted.flatMap(view => view.action.permissions))],
     allowed_actions: accepted.map(view => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id })),
   };
@@ -127,7 +133,8 @@ export const settingsPerson = (projectId: string | null): PermissionCaller => ({
 export async function listClientGrants(service: Pick<UnifiedPermissionService, "listGrants">, caller: ActionCallContext,
   capabilityPrefix?: string): Promise<PermissionGrantRecord[]> {
   const page = await service.listGrants(caller, capabilityPrefix === undefined ? {} : { capabilityPrefix });
-  return page.items.filter(row => row.subjectKey.startsWith("mcp_client:"));
+  return page.items.filter(row => row.subjectKey.startsWith("mcp_client:")
+    && (row.capability === capability.clientUse || mcpActionReference(row.capability) !== undefined));
 }
 
 /** The client a stored grant belongs to. */

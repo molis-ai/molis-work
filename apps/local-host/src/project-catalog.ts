@@ -56,6 +56,7 @@ import { directoryReadOnly, projectDirectoryErrors } from "@molis-ai/molis-work-
 import {
   normalizeProjectWorkspace,
   ProjectsModule,
+  assertPartitionEnablementReady,
 } from "@molis-ai/molis-work-module-projects";
 import type {
   RuntimeContextBindingEventRecord,
@@ -373,6 +374,10 @@ export class MolisWorkProjectCatalog {
   /** Every live partition, the personal space first: what platform loops walk. */
   listPartitions(): MolisWorkProjectRecord[] {
     return this.projects.query.listPartitions();
+  }
+
+  assertPartitionEnablementReady(partitionId: string): void {
+    assertPartitionEnablementReady(this.storage.db, partitionId);
   }
 
   projectPluginMembership(projectId: string): ProjectPluginMembership {

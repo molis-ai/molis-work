@@ -115,14 +115,14 @@ test('PCSYNC-01 local-space Project edits remain local and cannot register for p
   const f=homes(t),home=join(f.root,'local');
   await withMolisWorkProjectCatalog({homeDirectory:home},async c=>{const p=await c.createProject({display_name:'本机项目',actor_id:'local'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'local'});c.renameProject(p.project_id,'本机改名','local','本机项目');});
   const db=openTestSqlite(join(home,'projects','catalog.db'),{readonly:true});try{assert.equal((db.prepare('SELECT COUNT(*) AS n FROM project_catalog_replica_changes').get() as { n: number }).n,0);}finally{db.close();}
-  assert.throws(()=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog),/不属于当前个人空间/);
+  assert.throws(()=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog),{name:'ActionError',code:'catalog.sync_project_scope',kind:'forbidden'});
 });
 
 for(const [label,sql] of [['journal state','DELETE FROM project_catalog_replica_state'],['enablement table','DROP TABLE partition_enablement']] as const)test(`PCSYNC-20 current catalog missing ${label} is unavailable, never rebuilt or a successful empty collection`,async t=>{
   const f=homes(t),home=f.make('corrupt');await withMolisWorkProjectCatalog({homeDirectory:home},()=>{});const file=join(home,'projects','catalog.db');
   const db=openTestSqlite(file);db.exec(sql);db.close();const bytes=readFileSync(file);
   const registration=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);await registration.refresh();
-  assert.equal(registration.available!(),false);assert.throws(()=>registration.withReplica(r=>r.counts()),/暂不可用/);assert.deepEqual(readFileSync(file),bytes,'no owner table or device identity is regenerated');
+  assert.equal(registration.available!(),false);assert.throws(()=>registration.withReplica(r=>r.counts()),{name:'ActionError',code:'catalog.sync_catalog_unavailable',kind:'unavailable'});assert.deepEqual(readFileSync(file),bytes,'no owner table or device identity is regenerated');
 });
 
 test('PCSYNC-20 readonly catalog inspection observes committed live WAL metadata, not the older main-file version',t=>{

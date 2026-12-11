@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 import { setTimeout as delay } from "node:timers/promises";
@@ -157,7 +157,7 @@ test("ASC-18 ASC-25: closing the Assistant withdraws its continuation starter an
   const serving = t.mock.method(adapter.collaboration!, "serveStarts", (served: AgentContinuationStarter) => { starter = served; return () => {}; });
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
-  const ask = () => starter!({ runtime_id: "prologue", project_id: ASSISTANT_PERSONAL_OWNER, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
+  const ask = () => starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
     request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n" });
   try {
     const work = store.create({ actor_id: "user", title: "Pending work", scope: { kind: "personal" }, origin: null });
@@ -263,7 +263,7 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
   store.update("user", work.work_id, null, { session_id: "sess-concurrent" });
   const request = {
     runtime_id: "prologue",
-    project_id: ASSISTANT_PERSONAL_OWNER,
+    project_id: PERSONAL_SPACE_PROJECT_ID,
     session_id: "sess-concurrent",
     owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
     request_key: "req-k1",

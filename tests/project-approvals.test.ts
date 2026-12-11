@@ -1188,9 +1188,9 @@ test("对话板规则 P3：只问宿主唯一的权限服务——同空间启�
   enabledAtHome.length = 0;
   assert.equal(ask(notes, "p1", "read"), false, "停用以后即时拒");
   enabledAtHome.push(uuid);
-  // The Assistant's personal work (`home`) is the personal space: another space's board only once the person ticks it there.
-  const assistant = { project_id: "home", plugin_id: "system.assistant" };
-  assert.equal(ask(assistant, "home", "write"), true, "助理在自己的个人对话板上照常读写");
+  // The Assistant's personal work runs in the personal space (`personal`, 110-1e): another space's board only once the person ticks it there.
+  const assistant = { project_id: "personal", plugin_id: "system.assistant" };
+  assert.equal(ask(assistant, "personal", "write"), true, "助理在自己的个人对话板上照常读写");
   assert.equal(ask(assistant, "p2", "read"), false, "个人空间没勾选 p2");
   const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
@@ -1199,7 +1199,7 @@ test("对话板规则 P3：只问宿主唯一的权限服务——同空间启�
   // No answer is a refusal: no service in this process, or a check that throws.
   assert.equal(hostBoardPermission(undefined)({ caller: notes, target: { project: "p1" }, action: "read" }), false);
   const broken = { ...service, check: () => { throw new Error("library unreadable"); } };
-  assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "home" }, action: "read" }), false);
+  assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "personal" }, action: "read" }), false);
 });
 
 test("113 P 0a PW-2 PW-3 PW-4 PW-5 PW-6 PW-7 S-15 a plugin calling as itself reaches another provider's action only on the Host's one permission service's allow, a Home action by its effect too, and the person's connected account only on its own stored allow of connections:use", async (t) => {
@@ -1472,7 +1472,8 @@ test("113 P3 C-11 C-09 S-15 the person's own things (space: personal) serve a pl
   for (const effect of ["read", "local_write"] as const) {
     assert.equal(permits(calling(uuid, "p1"), personalAction(effect), provider), false, `${effect}: a plugin of p1, not ticked`);
     assert.equal(permits(calling(own, "personal"), personalAction(effect), provider), true, `${effect}: the personal space's own plugin, by its default`);
-    assert.equal(permits(calling(own, "home"), personalAction(effect), provider), true, `${effect}: the Assistant's personal work is the personal space`);
+    // 110-1e: no `home` alias is left; the personal space is the partition `personal` and nothing else stands for it.
+    assert.equal(permits(calling(own, "home"), personalAction(effect), provider), false, `${effect}: \`home\` is no partition`);
   }
   const personal: PermissionScope = { kind: "partition", partitionId: "personal" };
   await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });

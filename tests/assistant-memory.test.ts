@@ -8,13 +8,13 @@ import { LocalHost, MolisWorkLocalHost, AssistantService, installHostUiText } fr
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_STORE_NAME, homeAgentDefinitions, memoryRuntimePolicy, memorySources } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import type { AgentMemoryExecutionControl, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MemoryService, recallKeywords, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
 import { answeringEndingReviews, endingReviewAnswer } from "./fixtures/ending-review.js";
@@ -112,14 +112,14 @@ function platformMemory(host: AgentHost, home: string, t: { after(fn: () => void
   const store = new AssistantStore(db);
   const localHost = new MolisWorkLocalHost({ completeText: null });
   const registered = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost: host, ready: async () => {}, executes: () => true,
-    projectExists: async projectId => projectId === "project-a" || projectId === "project-b",
+    projectExists: async projectId => projectId === "personal" || projectId === "project-a" || projectId === "project-b",
     projectTitle: async id => id === "project-a" ? "项目甲" : "项目乙" });
   t.after(async () => { registered.close(); db.close(); await localHost.close(); storageOwner.release(); });
   const memory = registered.service, policy = registered.policy;
   const memoryPolicy = { ...memoryRuntimePolicy(() => policy), sources: memorySources(home, () => ({
     adapter: host.adapter("prologue"), policy, sourceAllowed: (actor, scope, owner, refs) => memory.sourceAllowed(actor, scope, owner, refs),
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID
-      && ["project-a", "project-b", ASSISTANT_PERSONAL_OWNER].includes(owner.project_id)
+      && ["project-a", "project-b", PERSONAL_SPACE_PROJECT_ID].includes(owner.project_id)
       && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
   })), promotion: memory.promotion };
   const memoryForCall = (...execution: [] | [AgentMemoryExecutionControl, NonNullable<MemoryServicePorts["bindChangeTarget"]>, ActionCallContext?]) => execution.length ? registered.withExecution(...execution) : memory;
@@ -253,11 +253,12 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     await memory.undo({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true }, forgot.change_id);
     assert.deepEqual((await service.memory.memories("project-a")).map(item => item.disabled), [false, false]);
 
-    // A personal work has no project to keep things for.
-    script.push(() => reply({ name: "remember", input: { text: "x", scope: "project", said: "记住 x" } }), () => reply(undefined, "这是个人工作，只能记为个人偏好。"));
+    // The personal space keeps its own layer, as a project does (110-1e, user 12-10): kept there, not as the person's own.
+    script.push(() => reply({ name: "remember", input: { text: "记住 x", scope: "project", said: "记住 x" } }), () => reply(undefined, "记下了，只在个人空间里用。"));
     const personal = await round("记住 x", null, "req-memory-007");
-    const refused = (await service.read(personal.work.work_id)).rounds[0]!.activity.find(item => item.verb === "memory-keep");
-    assert.equal(refused?.state, "failed");
+    const keptHere = (await service.read(personal.work.work_id)).rounds[0]!.activity.find(item => item.verb === "memory-keep");
+    assert.equal(keptHere?.state, "completed");
+    assert.deepEqual((await service.memory.memories(PERSONAL_SPACE_PROJECT_ID)).filter(item => item.scope === "project").map(item => [item.text, item.project_id]), [["记住 x", PERSONAL_SPACE_PROJECT_ID]]);
     assert.equal((await service.memory.memories(null)).length, 1);
 
     // D-61 / D18: a structured write-claim signal (written tool-call syntax with no real remember call) triggers ending review once; the round then really keeps it.
@@ -444,7 +445,7 @@ test("a claim of keeping made before the call that then failed is held at the en
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-memory-said-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const requests: any[] = [];
-  // One model message that says it kept something, then asks to keep it where this work cannot (a personal work has no project).
+  // One model message that says it kept something, then asks to keep it where this work cannot (no Character took this round).
   const saidThenCalled = (): Response => {
     const events: string[] = [];
     const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -453,7 +454,7 @@ test("a claim of keeping made before the call that then failed is held at the en
     emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: "记下了：以后周报都用表格。" } });
     emit("content_block_stop", { index: 0 });
     emit("content_block_start", { index: 1, content_block: { type: "tool_use", id: "call-said", name: "remember", input: {} } });
-    emit("content_block_delta", { index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify({ text: "周报用表格", scope: "project", said: "以后周报都用表格" }) } });
+    emit("content_block_delta", { index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify({ text: "周报用表格", scope: "character", said: "以后周报都用表格" }) } });
     emit("content_block_stop", { index: 1 });
     emit("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } });
     emit("message_stop", {});
@@ -463,7 +464,7 @@ test("a claim of keeping made before the call that then failed is held at the en
     saidThenCalled,
     // The failure comes back; the model moves on without taking the claim back.
     () => reply(undefined, "好的。"),
-    body => { assert.match(JSON.stringify(body.messages), /no remember call succeeded/); return reply(undefined, "刚才没有记下：这是个人工作，只能记为个人偏好。"); },
+    body => { assert.match(JSON.stringify(body.messages), /no remember call succeeded/); return reply(undefined, "刚才没有记下：这一轮不是由角色承担的，不能记为角色记忆。"); },
   ];
   let reviewed = "";
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {

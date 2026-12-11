@@ -7,9 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_STORE_NAME, AssistantStore, assistantConnectionCheckers, connectorManagementActions, connectorRecordActions, createPluginConnectionsPort, pluginSlotScope, raiseConnectionNotice,
   withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
@@ -222,7 +222,7 @@ test("ASC-58 a record read the service refuses or cannot answer is counted, and 
   t.after(() => assistant.close());
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "等连接修好", scope: { kind: "personal" }, origin: null });
   store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "asc58-wait" });
-  const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: ASSISTANT_PERSONAL_OWNER, install_id: "assistant", session_id: "asc58-wait" };
+  const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID, install_id: "assistant", session_id: "asc58-wait" };
   const ready = assistantConnectionCheckers(home.home, home.host).find(checker => checker.id === "molis.connection-ready")!;
   const waiting = () => ready.read(scope, { connection_id: row.connection_id, expected_account: null,
     required_actions: [{ capability_id: "connectors.records.read", provider_id: "system.connectors" }] }, new AbortController().signal);

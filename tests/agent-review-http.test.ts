@@ -11,8 +11,8 @@ import test, { after } from "node:test";
 import { assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
 import type { AgentReviewRequest, AgentReviewDecisions } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -372,7 +372,7 @@ for (const withdrawn of ["session", "work"] as const) test(`BL-360: Assistant ap
   queue.bindDecisionStore(decisions.store);
   t.after(() => { release.resolve(); sessions.close(); });
   let effects = 0;
-  queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "original-review", version: "proposal-1" }, review_id: "original-review", project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID,
+  queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "original-review", version: "proposal-1" }, review_id: "original-review", project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID,
     run: { session_id: sessionId, run_id: "original-run" }, kind: "text-edit",
     document: { kind: "text-edit", target_path: "note.md", exists: true, before_text: "before", after_text: "after" },
     requested_at: new Date().toISOString() });
@@ -488,7 +488,7 @@ test("F-hc-11: /api/agent/reviews/decide rechecks account currency after refresh
   const { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host");
   const unscopedAgentHost = new Host({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) });
   let unscopedEffects = 0;
-  unscopedAgentHost.reviews.request(pending("unscoped-acct", ASSISTANT_PERSONAL_OWNER));
+  unscopedAgentHost.reviews.request(pending("unscoped-acct", PERSONAL_SPACE_PROJECT_ID));
   unscopedAgentHost.reviews.registerDecisionHandler("unscoped-acct", async (_input, commit) => {
     unscopedEffects += 1;
     return commit();

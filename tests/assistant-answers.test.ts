@@ -10,8 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
-import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundActions, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -461,8 +460,8 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   store.addRound(work.work_id, { run_id: run.run_id, text: "do", materials: [], context: null, started_at: new Date().toISOString() });
   const review = queue.request({
     review_id: "rev-deliv",
-    reference: { owner: { kind: "agent-review", project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: "assistant", install_id: "assistant" }, id: "rev-deliv", version: "v1" },
-    project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: "assistant", kind: "text-edit", run,
+    reference: { owner: { kind: "agent-review", project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: "assistant", install_id: "assistant" }, id: "rev-deliv", version: "v1" },
+    project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: "assistant", kind: "text-edit", run,
     requested_at: new Date().toISOString(),
     document: { kind: "text-edit", target_path: "a.md", exists: true, before_text: "a", after_text: "b" },
   });

@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemorySourceRef, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_STORE_NAME, AssistantStore, type MemorySourceOwner, memorySources } from "@molis-ai/molis-work-app-local-host";
 import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-memory";
@@ -14,7 +14,7 @@ export const evaluationPerson = (project_id: string | null, current_scene = "com
   actor_id: EVALUATION_ACTOR, project_id, consumer: "ui" as const, person: true, current_scene, purpose: "management" as const,
 });
 export function evaluationOwner(scene: "coding" | "assistant", project: string | null) {
-  return { actor_id: EVALUATION_ACTOR, project_id: project ?? ASSISTANT_PERSONAL_OWNER,
+  return { actor_id: EVALUATION_ACTOR, project_id: project ?? PERSONAL_SPACE_PROJECT_ID,
     plugin_id: scene === "coding" ? EVALUATION_CODING : ASSISTANT_PLUGIN_ID,
     install_id: scene === "coding" ? "evaluation-coding-install" : ASSISTANT_INSTALL_ID };
 }

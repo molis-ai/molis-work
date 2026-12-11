@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCaller, AgentMemorySourceRef, AgentMemorySourceRequest, AgentMemorySourceSnapshot, AgentRuntimeAdapter, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { characterOwner, consumerAccess, formationAllowed as memoryFormationAllowed, memoryErrors } from "@molis-ai/molis-work-service-memory";
 import { assistantMemorySourceWork } from "../assistant/assistant-memory-sources.js";
@@ -57,7 +57,7 @@ async function readSource(home: string, owner: MemorySourceOwner, caller: AgentM
   const sourcePluginId = assistant ? undefined : session.owner.plugin_id;
   if (assistant ? session.owner.install_id !== ASSISTANT_INSTALL_ID || caller.consumer !== "assistant" && !caller.person
     : !sourcePluginId || caller.plugin_id !== sourcePluginId && !caller.person) return undefined;
-  const projectId = assistant && session.owner.project_id === ASSISTANT_PERSONAL_OWNER ? null : session.owner.project_id;
+  const projectId = session.owner.project_id;
   if (!assistant && !caller.person) {
     if (!caller.session_id || caller.project_id !== projectId) return undefined;
     const current = caller.session_id === sessionRef.session_id ? session : await owner.adapter.readSessionStatus?.({

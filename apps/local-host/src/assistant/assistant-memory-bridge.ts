@@ -12,7 +12,7 @@ import { assistantMemoryTrail } from "./assistant-memory-trail.js";
 import { repeatingFailure } from "../host-log.js";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
-import type { AssistantServicePorts } from "./assistant-service-shared.js";
+import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 
 export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput"> };
@@ -35,7 +35,7 @@ export class AssistantMemoryBridge {
 
   /** The Assistant acting for the person in one work (or the person themselves, for the settings and the panel). */
   private memoryCaller(work: StoredWork | null, projectId: string | null, person = false): MemoryCaller {
-    return { actor_id: this.actorId, project_id: work ? work.project_ref?.project_id ?? null : projectId, consumer: "assistant",
+    return { actor_id: this.actorId, project_id: work ? workPartition(work) : projectId, consumer: "assistant",
       ...(work ? { work: { work_id: work.work_id, title: work.title } } : {}), ...(person ? { person: true } : {}),
       // The Character carrying this work: its own memories come along, and only in its work.
       ...(work?.character ? { character: { id: work.character.character_id, title: work.character.title } } : {}) };
@@ -78,7 +78,7 @@ export class AssistantMemoryBridge {
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
     const memory = this.ports.memory?.();
     if (!memory) return undefined;
-    const projectId = work.project_ref?.project_id ?? null, recipe = this.chosenMemory.get(work.work_id);
+    const projectId = workPartition(work), recipe = this.chosenMemory.get(work.work_id);
     if (!recipe) return undefined;
     return assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
       ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, hostStarted, caller: { ...this.memoryCaller(work, projectId),
@@ -134,7 +134,7 @@ export class AssistantMemoryBridge {
     facts: ReadonlyMap<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>): Promise<{ changes: MemoryChange[] }> {
     const memory = this.ports.memory?.();
     if (!memory) return { changes: [] };
-    const caller = this.memoryCaller(null, work.project_ref?.project_id ?? null, true);
+    const caller = this.memoryCaller(null, workPartition(work), true);
     const receipts = new Map(stored.filter(round => round.memory_receipt).map(round => [round.run_id, round.memory_receipt!]));
     if (receipts.size || facts.size) {
       const items = new Map((await memory.list(caller, { scope: "all" }).catch(() => ({ items: [] as MemoryItem[] }))).items.map(item => [item.memory_id, item]));

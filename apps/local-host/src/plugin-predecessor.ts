@@ -22,7 +22,6 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginLibraryPath, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { openHomeSqliteFile, OWNER_FILES_DIRECTORY, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
-import { spaceOf } from "./personal-space.js";
 import { assertReadStatement } from "./plugin-database-client.js";
 import { ownerFileErrors, ownerFileNode, ownerFileSegments, unsafeOwnerFile, withOwnerFile } from "./plugin-owner-files-paths.js";
 import { ownerFilesRoot } from "./plugin-sandbox-owner-files.js";
@@ -96,7 +95,7 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
   const principal = { kind: "plugin", plugin_uuid: options.manifest.plugin_uuid } as const;
   const scope: PermissionScope = options.partitionId === null
     ? { kind: "home" }
-    : { kind: "partition", partitionId: spaceOf(options.partitionId) };
+    : { kind: "partition", partitionId: options.partitionId };
   const scopeKey = permissionScopeKey(scope);
   const subject = permissionSubjectOf(principal);
   const subjectKey = pluginSubjectKey(options.manifest.plugin_uuid);

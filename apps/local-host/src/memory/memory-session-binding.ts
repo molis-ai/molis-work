@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LOCAL_PERSON_ACTOR_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isMemorySessionBindingAction, type MemorySessionBinding, type MemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryErrors } from "@molis-ai/molis-work-service-memory";
@@ -117,9 +117,11 @@ export async function bindMemorySession(input: {
     }
     if (!input.assistantBinding) throw memoryErrors.unavailable("原助理会话主人不可用");
     const value = input.assistantBinding(input.id);
-    if ((value.project_ref?.project_id ?? null) !== project_id) throw memoryErrors.scope("助理会话不属于当前项目");
+    // Personal work runs in the personal space; a person-level caller (no partition) manages it there too.
+    const partition = value.project_ref?.project_id ?? PERSONAL_SPACE_PROJECT_ID;
+    if (partition !== (project_id ?? PERSONAL_SPACE_PROJECT_ID)) throw memoryErrors.scope("助理会话不属于当前项目");
     return { session: value.session_id ? { runtime_id: "prologue", session_id: value.session_id } : null, archived: value.archived,
-      plugin_id: ASSISTANT_PLUGIN_ID, provider_id: null, title: null, install_id: ASSISTANT_INSTALL_ID, owner_project: project_id ?? ASSISTANT_PERSONAL_OWNER };
+      plugin_id: ASSISTANT_PLUGIN_ID, provider_id: null, title: null, install_id: ASSISTANT_INSTALL_ID, owner_project: partition };
   };
   const first = await business();
   if (!first.session || first.session.runtime_id !== "prologue") throw memoryErrors.unavailable("这项业务尚无可管理的原执行会话");

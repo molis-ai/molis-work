@@ -22,11 +22,6 @@ import type { MemoryChange } from "./memory.js";
 /** The identity the Assistant's sessions are owned by. It is a system module, not an installed Plugin. */
 export const ASSISTANT_PLUGIN_ID = "system.assistant";
 export const ASSISTANT_INSTALL_ID = "system";
-/**
- * Session owner for personal work. The Home is the person's own scope — the one the action service already calls
- * `home` — not a project made up to satisfy a project-shaped check.
- */
-export const ASSISTANT_PERSONAL_OWNER = "home";
 
 /** Where a work belongs. Switching pages never changes it; a new scope is a new work or an explicit handover. */
 export type AssistantScope =

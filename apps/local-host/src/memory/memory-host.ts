@@ -1,12 +1,12 @@
 import { memoryWorkEvents, memoryWorkEventsAction } from "./memory-work-events.js";
-import { PERSONAL_SPACE_PROJECT_ID, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemorySourceRef, AgentMemoryUseReceipt, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readMemoryInputSource } from "./memory-source-identity.js";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ActionError, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
@@ -92,13 +92,9 @@ export async function recordMemoryUsage(localHost: MolisWorkLocalHost, receipt: 
   if (!held) throw memoryErrors.unavailable("记忆使用记录暂不可保存");
   const { host } = held;
   if (receipt.owner.actor_id !== LOCAL_PERSON) throw memoryErrors.forbidden("记忆回执不属于当前使用者");
-  const personal = receipt.owner.project_id === ASSISTANT_PERSONAL_OWNER && receipt.owner.plugin_id === ASSISTANT_PLUGIN_ID
-    && receipt.owner.install_id === ASSISTANT_INSTALL_ID;
-  if (!personal) {
-    const exists = await host.policy.projectExists(receipt.owner.project_id);
-    if (exists === false) return;
-    if (exists !== true) throw memoryErrors.unavailable("记忆回执所属项目暂不可核实");
-  }
+  const exists = await host.policy.projectExists(receipt.owner.project_id);
+  if (exists === false) return;
+  if (exists !== true) throw memoryErrors.unavailable("记忆回执所属项目暂不可核实");
   if (hosts.get(localHost) !== held) throw memoryErrors.unavailable("原记忆使用记录已关闭");
   held.settleUses(receipt);
 }
@@ -270,7 +266,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       const projectId = context.project_id!;
       assertBusiness();
       if (!ports.agentHost.descriptors().some(runtime => runtime.runtime_id === RUNTIME)) return memoryWorkEvents([], projectId, value as WorkEventWindow);
-      const result = await forCall(context).list(caller(context), { scope: projectId === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project", states: ["active"] });
+      const result = await forCall(context).list(caller(context), { scope: "project", states: ["active"] });
       return memoryWorkEvents(result.items, projectId, value as WorkEventWindow);
     } },
     { ...memoryLearningActions.enqueue, handle: (context, value) => pluginLearning.enqueue(context, input(value)) },

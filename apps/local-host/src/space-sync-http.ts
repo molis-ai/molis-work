@@ -10,9 +10,9 @@ import { TEAM_PROJECT_CATALOG_NAMESPACE } from "./personal-catalog-sync.js";
 import { readCatalogAccess } from "./team-catalog-access.js";
 
 /** The caller has already checked the current space, Origin, control token and mutation key. */
-export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;teamHome?:string;readOnly?():boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
+export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;team?:boolean;teamHome?:string;readOnly?():boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
   const {request,response,url}=input,query=url.searchParams,namespace=query.get('namespace')??'',key=query.get('key')??'';
-  const team=!!input.teamHome;
+  const team=input.team===true||input.teamHome!==undefined;
   const copyRequest = url.pathname.startsWith('/api/sync/copy/');
   if (copyRequest && (input.local || team)) {
     sendLocalWebJson(response, 409, { error: readErrorWord("common.error.sync-personal-required") });

@@ -455,9 +455,9 @@ test('Pages starts in a regranted team Home after seat revocation evicts its rep
     if (url.pathname !== '/v1/team/status') return Response.json({}, {status: 404});
     assert.equal(new Headers(init?.headers).get('x-molis-team-id'), teamId);
     return revoked ? Response.json({error: 'TEAM_SEAT_REVOKED'}, {status: 403})
-      : Response.json({teamId, role: 'MEMBER', active: true, seatAssigned: true, readOnly: false,
+      : Response.json({teamId, role: 'ADMIN', active: true, seatAssigned: true, readOnly: false,
         syncEnabled: false, usedBytes: 0, limitBytes: 1000,
-        abilities:{deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}});
+        abilities:{deleteProject:true,restoreProject:true,purgeProject:true,manageProjectPlugins:true}});
   }) as typeof fetch);
   try {
     await f.login('alice');

@@ -720,6 +720,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             url,
             spaceId: selected.space.spaceId,
             local: selected.space.kind === 'local',
+            team: selected.space.kind === 'team',
             teamHome: selected.space.kind === 'team' ? selected.directory : undefined,
             readOnly: () => surfaces.get(selected.space.spaceId)?.readOnly()===true,
             expired: () => Boolean(selected.session?.auth.expired()),

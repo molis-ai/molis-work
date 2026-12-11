@@ -2,6 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import { readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import { PromptEdits } from "./edits.js";
 import type { PromptRegister } from "./register.js";
 import { PROMPT_EDITS_NAMESPACE } from "./schema.js";
 
@@ -29,10 +30,12 @@ function portable(value: unknown, key: string): PromptOverridesFile {
 }
 
 /**
- * The person's prompt edits as their other devices see them. An internal prompt is neither sent nor taken (S-protected-prompt-override).
+ * The person's prompt edits as their other devices see them. They are read and written on `db`, the connection of the sync batch, so each is part
+ * of its transaction; the register only says what is declared and what may be edited. An internal prompt is neither sent nor taken (S-protected-prompt-override).
  * Devices may run different releases: an edit written against another default is kept, and shows as “default updated” here.
  */
 export function promptEditsReplica(db: ReplicaDatabase, actor: string, spaceId: string, authorize: () => void, prompts: PromptRegister) {
+  const edits = new PromptEdits(db);
   const registered = (key: string): void => {
     const [owner, prompt] = readKey(key);
     if (!prompts.has(owner, prompt)) throw new ActionError("actions.unavailable", "当前设备尚未登记这段提示词", { details: { sync_waiting: true } });
@@ -50,7 +53,7 @@ export function promptEditsReplica(db: ReplicaDatabase, actor: string, spaceId: 
       try { return !prompts.isInternal((readKey(key), key)); } catch { return false; }
     },
     read(key) {
-      const saved = prompts.edit(key);
+      const saved = edits.read(key);
       if (!saved || saved.actor_id !== actor) return null;
       registered(key);
       const { owner_id, prompt_id, title } = prompts.view(key);
@@ -59,13 +62,13 @@ export function promptEditsReplica(db: ReplicaDatabase, actor: string, spaceId: 
     },
     readReceived: (key, value) => portable(value, key),
     apply(key, value) {
-      const existing = prompts.edit(key);
+      const existing = edits.read(key);
       if (existing && existing.actor_id !== actor) throw new ActionError("actions.forbidden", "提示词改写不属于当前账号");
       assertEditable(key);
       if (value === null && !existing) return;
       registered(key);
       const [incoming] = value === null ? [] : portable(value, key).overrides;
-      prompts.bringIn(key, incoming ? { body: incoming.body, base_hash: incoming.base_hash } : null, actor);
+      edits.write(key, { body: incoming?.body ?? null, base_hash: incoming?.base_hash ?? prompts.defaultHash(key), actor_id: actor });
     },
   });
 }

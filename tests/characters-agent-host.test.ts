@@ -88,11 +88,11 @@ test("Character none-tools and inherit-tools stay distinct; adapter expansion is
 });
 
 test("Character declaration cannot name undeclared roles or imply latest-version selection", () => {
-  const f = fixture(); assert.equal(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts) })), "");
+  const f = fixture(); assert.equal(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), "");
   f.authority.manifest.characters!.role_ids = ["missing"];
-  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts) })), /Character/);
+  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), /Character/);
   f.authority.manifest.characters = { selection: "latest" as never, scope: "owner", role_ids: ["reader"] };
-  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts) })), /Character/);
+  assert.match(manifestProblems(declarationManifest({ agent: f.authority.manifest, prompts: declarationsOf(f.authority.prompts!) })), /Character/);
 });
 
 test("a selected method cannot restore a tool removed by the Character", async () => {

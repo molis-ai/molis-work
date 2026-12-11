@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 // Skill pack declarations (specs/skill-packs/contract-design.md §3, §4, C-1): a plugin with only declarations (`kind: "content"`), the
 // Skill declaration's new fields, the content package and SKILL.md frontmatter. Every refusal here is asserted as a refusal: the
 // error is `plugin.declaration_invalid`, and `details.problems` points at the key, Skill and file that caused it.
@@ -323,18 +324,18 @@ test("SKC-03: a sandbox or other package is not read as a content package", () =
 test("a plugin's own Agent may not write applies_to, user_invocable or argument_hint", () => {
   const agent = { roles: [{ role_id: "writer", name: "Writer", workspace: "none" }],
     skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"], applies_to: "coding", user_invocable: false, argument_hint: "x" }] };
-  const problems = refused(() => parsePluginManifest(declarationManifest({ agent })));
+  const problems = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent })));
   // Each problem points at the Skill, as a method's does (contract-design §4.2), not only its words.
   assert.deepEqual(problems, ["applies_to", "user_invocable", "argument_hint"].map(key => ({ skill_id: "draft", reason: `Agent 方法 draft 不能写 ${key}：只有给别的 Agent 的方法（methods）才写` })));
   const bare = { skill_id: "draft", name: "Draft", summary: "Draft it", tools: [] };
-  const twice = refused(() => parsePluginManifest(declarationManifest({ agent: { ...agent, skills: [bare, bare] } })));
+  const twice = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent: { ...agent, skills: [bare, bare] } })));
   assert.deepEqual(twice, [
     { skill_id: "draft", reason: "Agent 方法 draft 必须声明可用工具" },
     { skill_id: "draft", reason: "Agent 方法重复：draft" },
     { skill_id: "draft", reason: "Agent 方法 draft 必须声明可用工具" },
   ]);
   // SKC-03 with C-3: in `agent.skills` the new fields stay optional; a plugin's own Agent writes none of them and parses.
-  parsePluginManifest(declarationManifest({ agent: { ...agent, skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"] }] } }));
+  parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent: { ...agent, skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"] }] } }));
 });
 
 test("SKC-03 SKC-06: a plugin's own Agent Skill and a method it offers other Agents may not share one id (capability-pack contract-design §2.2)", () => {
@@ -343,12 +344,12 @@ test("SKC-03 SKC-06: a plugin's own Agent Skill and a method it offers other Age
   const agent = { roles: [{ role_id: "writer", name: "Writer", workspace: "none" }],
     skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"] }] };
   const method = { skill_id: "draft", name: "Draft", summary: "Draft it", tools: [], description: "要起草时用。", applies_to: "both" };
-  const problems = refused(() => parsePluginManifest(declarationManifest({ agent, methods: [method] })));
+  const problems = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent, methods: [method] })));
   assert.deepEqual(problems, [{ skill_id: "draft", reason: "Agent 方法 draft 与 methods 里的方法同名：自己的方法和给别的 Agent 的方法不能用同一个 skill_id" }]);
   // Named once however often it repeats, and only the shared id: the other method is fine.
-  const again = refused(() => parsePluginManifest(declarationManifest({ agent, methods: [method, { ...method, skill_id: "outline" }] })));
+  const again = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent, methods: [method, { ...method, skill_id: "outline" }] })));
   assert.deepEqual(again.map(problem => problem.skill_id), ["draft"]);
-  parsePluginManifest(declarationManifest({ agent, methods: [{ ...method, skill_id: "outline" }] }));
+  parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent, methods: [{ ...method, skill_id: "outline" }] }));
 });
 
 test("SKP-08 SKC-03: a method in Manifest methods must say when to pick it and which built-in Agent may", () => {

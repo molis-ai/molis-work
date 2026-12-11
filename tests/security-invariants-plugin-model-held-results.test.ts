@@ -1,4 +1,4 @@
-import { instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
+import { declarationsOf, instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -21,7 +21,7 @@ import { ownersOf } from "./fixtures/isolated-host.js";
 
 const PLUGIN = "718eaa84-cbb5-4a05-820f-0369f09359ed";
 const MODEL = "model:invoke";
-const prompt = promptCall(instructionPrompt("probe", "回答。"), "数据");
+const PROBE = instructionPrompt("probe", "回答。"), prompt = promptCall(PROBE, "数据");
 const empty = { type: "object" } as const;
 const idInput = { type: "object", required: ["id"], properties: { id: { type: "string" } } } as const;
 
@@ -49,7 +49,7 @@ async function openProbe() {
   const manifest: PluginManifest = { plugin_uuid: PLUGIN, name: "模型结果探针", kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: MODEL, reason: "模型结果探针" }], capabilities: { provides: [] },
-    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask.definition, status.definition, start.definition] };
+    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, prompts: declarationsOf([PROBE]), actions: [ask.definition, status.definition, start.definition] };
   let background: Promise<unknown> | undefined;
   const definition = definePlugin({ manifest, async start(context) {
     const gate = { install_id: context.install_id, installation_generation: context.installation_generation, assertActive() {},

@@ -1,3 +1,4 @@
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { bodiesOf, declarationsOf, instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import assert from "node:assert/strict";
@@ -140,8 +141,8 @@ const GRANTED = { grants: [MODEL_INVOKE] };
 function personEdits(home: string, owner: string, promptId: string, body: string) {
   const db = new DatabaseSync(join(home, "home", "home.db"));
   try {
-    db.prepare("INSERT INTO prompt_overrides(key, revision, base_version, body, updated_at, actor_id) VALUES (?,?,?,?,?,?)")
-      .run(`${owner}/${promptId}`, 1, 1, body, new Date().toISOString(), "person");
+    db.prepare("INSERT INTO prompt_edits(key, revision, base_hash, body, updated_at, actor_id) VALUES (?,?,?,?,?,?)")
+      .run(`${owner}/${promptId}`, 1, promptHash(body), body, new Date().toISOString(), "person");
   } finally { db.close(); }
 }
 
@@ -494,7 +495,7 @@ test("output json: an object of no declared shape, asked for and checked the way
     } finally { item.store.close(); }
   }));
 
-test("instructions a definition carries are registered while it runs and only then: once for the install however many projects run it, withdrawn with the last of them, refused when they name another owner or one the platform registers itself", { timeout: 60_000 },
+test("instructions a definition carries are registered while it runs and only then: once for the install however many projects run it, withdrawn with the last of them, refused for an owner the platform registers itself", { timeout: 60_000 },
   withDirectory(async directory => {
     const model = standIn(), first = platformIn(directory, { current: model.complete }), second = platformIn(directory, { current: model.complete });
     const plugin = probe(), again = probe();
@@ -515,20 +516,15 @@ test("instructions a definition carries are registered while it runs and only th
       } finally { third.store.close(); }
     } finally { first.store.close(); second.store.close(); }
 
-    // A definition cannot register instructions under another owner's name, nor for an owner the platform registers itself (PG-051 Q2).
+    // A definition's prompts are its own by what they are (a declaration names no owner), and it cannot be an owner the platform registers itself (PG-051 Q2).
     // What the supervisor shows of a start that failed is a generic line, so the check is that the plugin never started and nothing ran.
-    const wrong = platformIn(directory), strange = probe({ name: "strange", instructions: () => [instructionPrompt("x", "x")] });
     const duplicate = platformIn(directory), shadow = probe({ pluginId: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" });
     try {
-      const refused = await wrong.platform.start([{ definition: strange.definition, ...GRANTED }]);
-      assert.deepEqual(refused.running, []);
-      assert.deepEqual(refused.failed.map(entry => entry.plugin_id), [strange.id]);
-      assert.equal(strange.started.length, 0, "the plugin never started");
       const doubled = await duplicate.platform.start([{ definition: shadow.definition, ...GRANTED }]);
       assert.deepEqual(doubled.running, [], "Plugin Builder's instructions are the platform's: a second source for the same owner is refused");
       assert.deepEqual(doubled.failed.map(entry => entry.plugin_id), [shadow.id]);
       assert.equal(shadow.started.length, 0);
-    } finally { wrong.store.close(); duplicate.store.close(); }
+    } finally { duplicate.store.close(); }
   }));
 
 test("RAC-194 an owner the platform registers itself is refused instructions from a definition; a built-in plugin's own definition is the one source of its instructions", { timeout: 60_000 },
@@ -664,7 +660,8 @@ test("production path: a fixture the Host is given reaches the model the Host wa
       const answer = await host.actionClient(reference).invoke(asUser, plugin.ask, {});
       assert.deepEqual(JSON.parse(answer as string), { text: "宿主里的回答" });
       assert.equal(model.calls.length, 1);
-      assert.equal(model.calls[0]!.prompt, `${plugin.summarize.body}\n\n材料正文`, "the instruction the fixture carries was registered when it started");
+      assert.equal(model.calls[0]!.prompt, "材料正文");
+      assert.equal(model.calls[0]!.options.system, plugin.summarize.body, "the instruction the fixture carries was registered when it started");
       // A serial action is refused here as anywhere.
       await assert.rejects(host.actionClient(reference).invoke(asUser, plugin.serial, {}), refusal("action_not_concurrent"));
       assert.equal(model.calls.length, 1);

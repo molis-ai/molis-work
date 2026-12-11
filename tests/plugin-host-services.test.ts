@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { denyToPlugins, pluginActions } from "./fixtures/plugin-actions.js";
@@ -576,7 +577,7 @@ test("saved history refuses a foreign Runtime before selecting its session stora
     const manifest = manifestFor({ id: PRODUCER });
     manifest.permissions.push({ permission: "storage:private", reason: "Read owned history" });
     const agent = { roles: [{ role_id: "reader", name: "Reader", workspace: "none" as const, prompts: ["reader"] }] };
-    await rig.supervisor.start([{ definition: definitionFor(rig, { ...manifest, agent }) }]);
+    await rig.supervisor.start([{ definition: definitionFor(rig, { ...manifest, agent, prompts: declarationsOf([agentPrompt("reader", "Read.")]) }) }]);
     const history = rig.services[PRODUCER]?.savedHistory;
     assert.ok(history);
     await assert.rejects(history.read("unregistered-runtime", "same-session-id"), { code: "actions.unavailable", message: "当前 Runtime 不支持可携带历史" });

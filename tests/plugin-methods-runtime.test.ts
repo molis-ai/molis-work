@@ -274,7 +274,7 @@ test("RAC-196-U1 an uninstall whose declaration cleanup hits a database lock fin
       assert.deepEqual(retried.install, uninstalled, "retry preserves the original data choice, generation and timestamps");
       assert.deepEqual(runtime.get(id), uninstalled);
       assert.deepEqual(promptsOf(home), [], "retry really removed the in-memory declaration");
-      assert.deepEqual(promptsAfterRestart(home), { roles: [] }, "retry really removed the persisted declaration");
+      assert.deepEqual(promptsAfterRestart(home), { prompts: [], roles: [] }, "retry really removed the persisted declaration");
       assert.deepEqual((await runtime.uninstall(id)).install, uninstalled, "completed cleanup is safe to repeat");
       assert.doesNotThrow(() => runtime.register({ ...definition }), "successful retry releases the old implementation too");
     } finally { project.store.close(); }
@@ -342,7 +342,7 @@ test("RAC-196 PG-051 Q1 b a new version that declares nothing for Agents replace
       assert.deepEqual(promptsOf(home), []);
       assert.deepEqual(homeAgentDefinitions(home).roles().filter(role => role.owner_id === AGENT_PROBE), []);
     } finally { project.store.close(); }
-    assert.deepEqual(promptsAfterRestart(home), { roles: [] }, "nor when the Host starts again");
+    assert.deepEqual(promptsAfterRestart(home), { prompts: [], roles: [] }, "nor when the Host starts again");
   }));
 
 test("RAC-196 PG-051 Q1 b a stopped installation's declaration comes back as not running when the Host starts again, offers no method, is replaced whole by a new version and goes with the uninstall", { timeout: 60_000 },

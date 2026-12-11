@@ -167,7 +167,7 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   assert.ok(firstPack.includes("Skills available automatically") && firstPack.includes("自动纪要") && firstPack.includes("通用纪要"), "the material names the automatic coding Skills");
   assert.ok(!firstPack.includes("手动纪要") && !firstPack.includes("助理纪要") && !firstPack.includes("关着的纪要"), "manual, assistant-only and off Skills are not offered");
   assert.ok(firstPack.includes(codingAuto.install_id), "each entry carries the complete exact reference");
-  assert.match(firstPack, /技能 · 读取 · 读取技能正文/, "and says which round tool reads a body");
+  assert.match(firstPack, /\[system\.skills \/ skills\.body\.read\]/, "and says which round tool reads a body, by the tag its description carries");
 
   from = mark();
   await startRound("Summarize the meeting", "en");

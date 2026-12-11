@@ -11,7 +11,6 @@ import {
   AGENT_PROMPT_LAYERS,
   orderPromptsByLayer,
   promptLayerOf,
-  type AgentManifest,
   type AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentFrozenRole, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";

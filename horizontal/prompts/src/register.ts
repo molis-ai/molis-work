@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { rollbackPreservingError, type openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
+import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
+import { PromptEdits, type PromptEdit } from "./edits.js";
 import { composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
 
 /** The Home SQLite handle, as the storage package opens it. */
@@ -55,8 +56,6 @@ export interface PreparedPrompt extends ResolvedPrompt {
   recordUse(): void;
 }
 
-interface Edit { key: string; revision: number; base_hash: string; body: string; updated_at: string; actor_id: string }
-
 /**
  * The Home's one register of prompts (specs/prompt-governance §3.2). Owners register what they ship, in memory, renewed each time the Host
  * or a plugin starts. The person's edits are kept beside it by owner and prompt, so they outlive an uninstalled plugin and come back with
@@ -67,6 +66,7 @@ export class PromptRegister {
   private readonly scopes = new Map<string, Map<string, PromptOwnerRegistration>>();
   private readonly hashes = new WeakMap<object, string>();
   private readonly words: PromptWords;
+  private readonly edits: PromptEdits;
   private readonly now: () => Date;
   private readonly useUnrecorded: (key: string, error: unknown) => void;
   /** Changes whenever what is registered does: a cached answer about what may be edited compares it. */
@@ -75,6 +75,7 @@ export class PromptRegister {
   constructor(private readonly db: PromptDatabase, ports: PromptRegisterPorts) {
     this.words = ports.words;
     this.now = ports.now ?? (() => new Date());
+    this.edits = new PromptEdits(db, this.now);
     this.useUnrecorded = ports.useUnrecorded ?? (() => {});
   }
 
@@ -147,27 +148,28 @@ export class PromptRegister {
   save(key: string, body: string, actorId: string, locale?: string): PromptView {
     const { owner, prompt } = this.editable(key);
     if (typeof body !== "string" || !body.trim()) throw promptErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”", { key });
-    this.writeEdit(key, { body, base_hash: this.hashOf(prompt), actor_id: actorId });
+    this.edits.write(key, { body, base_hash: this.hashOf(prompt), actor_id: actorId });
     return this.viewOf(owner, prompt, locale);
   }
 
   /** Back to the shipped default. The person's versions stay in the history. */
   reset(key: string, actorId: string, locale?: string): PromptView {
     const { owner, prompt } = this.editable(key);
-    if (this.edit(key)) this.writeEdit(key, { body: null, base_hash: this.hashOf(prompt), actor_id: actorId });
+    if (this.edit(key)) this.edits.write(key, { body: null, base_hash: this.hashOf(prompt), actor_id: actorId });
     return this.viewOf(owner, prompt, locale);
   }
 
-  /** Keep or drop an edit that came from a file or another device, with the default it was written against. */
-  bringIn(key: string, edit: { body: string; base_hash: string } | null, actorId: string): number {
-    const { prompt } = this.editable(key);
-    return this.writeEdit(key, { body: edit?.body ?? null, base_hash: edit?.base_hash ?? this.hashOf(prompt), actor_id: actorId });
+  /** Keep an edit that came from a file, with the default it was written against. */
+  bringIn(key: string, edit: { body: string; base_hash: string }, actorId: string): number {
+    this.editable(key);
+    return this.edits.write(key, { ...edit, actor_id: actorId });
   }
 
+  /** The hash of the default a prompt ships now. */
+  defaultHash(key: string): string { return this.hashOf(this.registered(key).prompt); }
+
   /** The person's saved edit of a prompt, as it was saved. */
-  edit(key: string): Edit | null {
-    return (this.db.prepare("SELECT * FROM prompt_edits WHERE key = ?").get(key) as Edit | undefined) ?? null;
-  }
+  edit(key: string): PromptEdit | null { return this.edits.read(key); }
 
   /** The text of one prompt as it runs now. `declared` is the calling installation's own declaration, when it has one. No use is recorded. */
   inForce(ownerId: string, promptId: string, declared?: PromptDefinition): PromptInForce {
@@ -234,22 +236,6 @@ export class PromptRegister {
     };
   }
 
-  private writeEdit(key: string, edit: { body: string | null; base_hash: string; actor_id: string }): number {
-    const at = this.now().toISOString();
-    return this.transaction(() => {
-      const { next } = this.db.prepare("SELECT COALESCE(MAX(revision), 0) + 1 AS next FROM prompt_edit_history WHERE key = ?").get(key) as { next: number };
-      if (edit.body === null) this.db.prepare("DELETE FROM prompt_edits WHERE key = ?").run(key);
-      else {
-        this.db.prepare(`INSERT INTO prompt_edits(key,revision,base_hash,body,updated_at,actor_id) VALUES (?,?,?,?,?,?)
-          ON CONFLICT(key) DO UPDATE SET revision=excluded.revision, base_hash=excluded.base_hash, body=excluded.body, updated_at=excluded.updated_at, actor_id=excluded.actor_id`)
-          .run(key, next, edit.base_hash, edit.body, at, edit.actor_id);
-      }
-      this.db.prepare("INSERT INTO prompt_edit_history(key,revision,action,body,base_hash,at,actor_id) VALUES (?,?,?,?,?,?,?)")
-        .run(key, next, edit.body === null ? "reset" : "save", edit.body, edit.base_hash, at, edit.actor_id);
-      return Number(next);
-    });
-  }
-
   private editable(key: string): { owner: PromptOwnerRegistration; prompt: PromptDefinition } {
     const found = this.registered(key);
     if (found.prompt.class === "internal") throw promptErrors.internal("这段 Prompt 由系统使用，不能改写", { key });
@@ -274,11 +260,5 @@ export class PromptRegister {
     let hash = this.hashes.get(prompt);
     if (!hash) { hash = promptHash(prompt.body); this.hashes.set(prompt, hash); }
     return hash;
-  }
-
-  private transaction<T>(run: () => T): T {
-    if (this.db.isTransaction) return run();
-    this.db.exec("BEGIN IMMEDIATE");
-    try { const result = run(); this.db.exec("COMMIT"); return result; } catch (error) { rollbackPreservingError(error, () => this.db.exec("ROLLBACK")); throw error; }
   }
 }

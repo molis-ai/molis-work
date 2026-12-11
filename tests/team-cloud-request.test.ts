@@ -13,6 +13,7 @@ import { readRecords } from '@molis-ai/molis-work-service-observation';
 import { ensureStorageSpace, resetSecretStoreCache } from '@molis-ai/molis-work-storage';
 import { pluginHomeFor } from '../apps/local-host/dist/home-side.js';
 import { createHostObservation } from '../apps/local-host/dist/observation-host.js';
+import { homeAgentDefinitions } from '../apps/local-host/dist/plugin-instructions.js';
 import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-service.js';
 import { bindPrologueInference } from '../apps/local-host/dist/prologue-inference-host.js';
 import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
@@ -137,8 +138,14 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
         pagesWaiting.resolve(input.signal);
         await pagesModel.promise;
       }
-      return { value: 'fixture answer', configuredModel: input.model, state: 'completed',
-        run_ref: { kind: 'run', id: 'fake-provider-run', revision: 1 }, reportedModels: [], usage: [] };
+      const receipt = { value: 'fixture answer', configuredModel: input.model, state: 'completed',
+        run_ref: { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 }, reportedModels: [], usage: [{
+          input: { source: 'reported', tokens: 4 }, output: { source: 'reported', tokens: 2 },
+          cacheRead: { source: 'unknown', tokens: undefined }, cacheWrite: { source: 'unknown', tokens: undefined },
+          cost: { source: 'unknown', amount: undefined, currency: undefined },
+        }] } as const;
+      input.onReceipt?.(receipt);
+      return receipt;
     },
   });
   const ask = (requestId: string, signal = new AbortController().signal) =>
@@ -173,7 +180,7 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   const port = createPluginModelPort(pluginHomeFor(teamHome), () => pages.instructions ?? []);
   const pagesRequest = (signal = new AbortController().signal) => runPagesAi({ command: 'summarize', text: 'fixture question' },
     async prompt => (await port.complete(pages.manifest.plugin_uuid, prompt, {
-      origin: { actor_id: 'alice', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
+      origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
       signal, beforeDispatch: async () => signal.throwIfAborted(),
     })).text);
   assert.deepEqual(port.choices().map(model => model.model_id), ['alice-model']);
@@ -189,6 +196,10 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   assert.equal(calls, 4);
   await assert.rejects(pagesRequest(), { code: 'actions.forbidden' });
   assert.equal(calls, 4, 'a lost seat cannot start another Pages request');
+  observation.layer.flush();
+  const usage = observed(observation.layer, db => readRecords(db, { fact: 'agent.usage', project_id: 'fixture-project' }))?.value;
+  assert.deepEqual(usage?.map(row => [row.actor.actor_id, row.work.run_id]), [['alice', 'fake-provider-run-3']]);
+  assert.equal(homeAgentDefinitions(teamHome).uses.list(`${pages.manifest.plugin_uuid}/pages.writing-assistant`).length, 1);
 });
 
 test('team AI refreshes once with the same request body and localizes non-JSON upstream errors', async t => {

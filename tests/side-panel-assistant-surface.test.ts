@@ -126,7 +126,10 @@ test("from a blank page the Assistant looks, then opens a site and clicks only a
     await until(() => f.requests[0], "the first model request");
     const offered = f.requests[0].tools.map((tool: any) => tool.name);
     for (const name of ["surface-list", "surface-observe", "surface-act"]) assert.ok(offered.includes(name), `${name} is offered: ${offered.join(",")}`);
-    assert.match(JSON.stringify(f.requests[0].system ?? f.requests[0]), /侧栏浏览器/u, "the round is told how to use the page");
+    const system: unknown = f.requests[0].system;
+    assert.ok(typeof system === "string");
+    const browserGuidance = system.split(/^#{1,6}[ \t]+/mu).find(section => /^side[- ]panel browser\b/iu.test(section));
+    assert.ok(browserGuidance?.includes("surface-observe"), "the side-panel browser guidance tells the round how to observe the page");
 
     const opening = await f.pending();
     assert.equal(opening.document.kind, "tool-operation");

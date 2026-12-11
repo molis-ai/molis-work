@@ -293,6 +293,8 @@ test("Coding archive through the person's entry refuses a repeat; only a change 
   // The execution session's archive state, as the Agent Host keeps it; archiving it again is harmless there, so Coding must refuse the repeat itself.
   let executionArchived = false;
   const lifecycleCalls: string[] = [];
+  // Whether the business record still said archived when the execution session was restored.
+  const businessAtRestore: boolean[] = [];
   const { endSessionWork, archiveSession, unarchiveSession } = agent;
   const originalSession = { runtime_id: "prologue", session_id: "sdk-bound" };
   const runtimes = directory();
@@ -307,6 +309,7 @@ test("Coding archive through the person's entry refuses a repeat; only a change 
     }
     if (definition.capability_id === archiveSession.capability_id || definition.capability_id === unarchiveSession.capability_id) {
       lifecycleCalls.push(definition.capability_id);
+      if (definition.capability_id === unarchiveSession.capability_id) businessAtRestore.push(h.sessions.get("board", "bound").archived);
       executionArchived = definition.capability_id === archiveSession.capability_id;
       return { session, state: executionArchived ? "archived" : "active" } as Output;
     }
@@ -338,6 +341,8 @@ test("Coding archive through the person's entry refuses a repeat; only a change 
     assert.deepEqual(lifecycleCalls, [endSessionWork.capability_id], "a retry finishes work authorization without archiving the runtime again");
 
     assert.equal((await update("bound", false)).status, 200);
+    // Search and Knowledge list a session again from its business record: by then its execution session reads as restored.
+    assert.deepEqual(businessAtRestore, [true], "the execution session is restored before the business record lists the session again");
     assert.equal((await update("bound", true)).status, 200);
     assert.deepEqual(lifecycleCalls, [endSessionWork.capability_id, unarchiveSession.capability_id, endSessionWork.capability_id, archiveSession.capability_id]);
     assert.deepEqual([h.sessions.get("board", "bound").archived, executionArchived], [true, true]);

@@ -21,11 +21,16 @@ export function createPersonalEnablementRegistration(home:string,spaceId:string,
   const protection=createLocalPayloadProtection({secrets:createLazyFileSecretStore(home),keyRef:'system:sync:partition-enablement:payload:v1',scope:JSON.stringify([spaceId,namespace]),authorize,
     hasProtectedData:()=>partitionEnablementHasProtectedData(home)||hasProtectedSyncPayloads(home,namespace)});
   const withReplica=<T>(run:Parameters<SyncRegistration['withReplica']>[0])=>withPartitionEnablementReplica(home,authorize,protection,userId,run) as T;
-  /** What runs follows the committed record: cached membership reads start over, then the partition (or every open one) reconciles. */
+  /**
+   * What runs follows the committed record: cached membership reads start over, then the partition (or every open one) reconciles.
+   * The record is already committed, so a failure here is logged and never reported as a failed receive (that would retry a done change).
+   */
   const followMembership=async(partitionId?:string)=>{
-    await withCatalog({homeDirectory:home},catalog=>catalog.noteSyncedPluginMembership());authorize();
-    const host=existingPartitionPluginHost(home);
-    try{if(partitionId)await host?.refresh(partitionId);else await host?.refreshOpen();}catch(error){hostLog.warn('plugins','partition_refresh_after_enablement_sync_failed',error);}
+    try{
+      await withCatalog({homeDirectory:home},catalog=>catalog.noteSyncedPluginMembership());authorize();
+      const host=existingPartitionPluginHost(home);
+      if(partitionId)await host?.refresh(partitionId);else await host?.refreshOpen();
+    }catch(error){hostLog.warn('plugins','partition_refresh_after_enablement_sync_failed',error);}
   };
   return {selection,title:'各分区启用的插件',dependencies:[projectCatalogSyncSelection],available:()=>available,protection,content:createSyncJsonContent({spaceId,authorize}),
     locate:key=>{const {partition_id}=parsePartitionEnablementKey(key,options);return '/projects/'+encodeURIComponent(partition_id)+'/settings/plugins';},
@@ -34,7 +39,7 @@ export function createPersonalEnablementRegistration(home:string,spaceId:string,
     async prepare(event){
       const {partition_id}=parsePartitionEnablementKey(event.key,options);if(event.value===null)return;
       validatePortablePartitionEnablement(event.key,event.value,options);
-      const ready=await withCatalog({homeDirectory:home},catalog=>catalog.listPartitions().some(p=>p.project_id===partition_id)&&!catalog.recycle.isRecycled(partition_id));authorize();
+      const ready=await withCatalog({homeDirectory:home},catalog=>catalog.recycle.isRecycled(partition_id)||catalog.listPartitions().some(p=>p.project_id===partition_id));authorize();
       if(!ready)throw new ActionError('catalog.sync_enablement_waiting','这个分区还没在这台设备上建好，启用记录等目录同步后再接收',{kind:'unavailable'});
     },
     async withMutation(scope,commit){

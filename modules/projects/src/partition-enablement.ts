@@ -41,8 +41,16 @@ export function validatePortablePartitionEnablement(key:string,value:unknown,opt
   return {format:1,spaceId:options.spaceId,entry:{partition_id,plugin_uuid,enabled:value.entry.enabled,changed_at:value.entry.changed_at}};
 }
 
-/** Whether the partition a record names is here and live; a record for one that is not waits (the catalog creates partitions, never this kind). */
+/**
+ * Whether the partition a record names is here; a record for one not here yet waits (the catalog creates partitions, never this kind).
+ * One recycled here still takes it: it runs nothing until restored, and then the person's latest choice is already in place.
+ */
 export function partitionEnablementReady(db:ProjectsSqliteDatabase,partitionId:string):boolean {
+  return Boolean(db.prepare('SELECT 1 FROM projects WHERE project_id=?').get(partitionId));
+}
+
+/** Live here: neither a staged copy not yet published nor recycled. Only then does the catalog send it, so only then its records go up. */
+function partitionLive(db:ProjectsSqliteDatabase,partitionId:string):boolean {
   return Boolean(db.prepare("SELECT 1 FROM projects p WHERE p.project_id=? AND NOT EXISTS(SELECT 1 FROM project_recycle r WHERE r.project_id=p.project_id AND r.recycled=1)").get(partitionId));
 }
 
@@ -52,6 +60,8 @@ export function partitionEnablementOwner(db:ProjectsSqliteDatabase,options:Parti
   for(const sql of ['SELECT partition_id,plugin_id,enabled,changed_at FROM partition_enablement LIMIT 0','SELECT partition_id,plugin_id,disabled_at FROM partition_plugins LIMIT 0'])db.prepare(sql).all();
   return {authorize:options.authorize,
     belongsToProject(key:string,projectId:string){return parsePartitionEnablementKey(key,options).partition_id===projectId;},
+    // A staged or recycled partition's records stay pending here and go up once it is live, after the catalog record that makes it elsewhere.
+    canUpload(key:string){return partitionLive(db,parsePartitionEnablementKey(key,options).partition_id);},
     read(key:string):PortablePartitionEnablement|null {
       const {partition_id,plugin_uuid}=parsePartitionEnablementKey(key,options);
       const row=db.prepare('SELECT enabled,changed_at FROM partition_enablement WHERE partition_id=? AND plugin_id=?').get(partition_id,plugin_uuid) as {enabled:number;changed_at:string}|undefined;

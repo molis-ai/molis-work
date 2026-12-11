@@ -60,8 +60,9 @@ export class ProjectRecordsRepository {
   addProjectPlugin(projectId: string, pluginId: ProjectPluginId, at: string, actorId: string): boolean {
     const activeChanged = Number(this.db.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
       .run(projectId, pluginId, at, actorId).changes) > 0;
-    const chosen = this.recordEnablement(projectId, pluginId, true, at);
-    return activeChanged || chosen;
+    // Only a real join is a choice to record: a member already here (on, or 「停用」) keeps its state, so what goes up always matches it.
+    if (activeChanged) this.recordEnablement(projectId, pluginId, true, at);
+    return activeChanged;
   }
 
   /** The person's own enablement choice (V4); only a change is written, so an unchanged choice marks nothing for sync. */

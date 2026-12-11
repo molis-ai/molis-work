@@ -54,6 +54,8 @@ export interface SessionIndex {
     step_facts?: import("./prologue-plan-progress.js").StepFactLog;
     /** Host gateway refusals by SDK call id; null is an input/tool mismatch, with no permission label. */
     tool_refusals?: Record<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity["failure_reason"] | null>;
+    /** The platform or owner code of each Host refusal, by SDK call id, stored when the Host refused (never read back from its words). */
+    tool_refusal_codes?: Record<string, string>;
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
     memory_context?: { class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-after-write.ts). */

@@ -65,12 +65,12 @@ export function projectReplicationOwner(db:ProjectsSqliteDatabase,options:Projec
 
 /**
  * What the person turned on in a partition (`partition_enablement`, on this or another of their devices) against what runs here. A
- * plugin chosen elsewhere but not installed here shows as needing installation, and takes effect once installed (V4).
+ * plugin chosen elsewhere but not installed here shows as needing installation and not active, and takes effect once installed (V4).
  */
 export function projectPluginRequirements(db:ProjectsSqliteDatabase,projectId:string,installed:(id:string)=>boolean){
   const active=new Set((db.prepare('SELECT plugin_id FROM partition_plugins WHERE partition_id=? AND disabled_at IS NULL').all(projectId) as {plugin_id:string}[]).map(p=>p.plugin_id));
   return (db.prepare('SELECT plugin_id FROM partition_enablement WHERE partition_id=? AND enabled=1 ORDER BY plugin_id').all(projectId) as {plugin_id:string}[])
-    .map(p=>({plugin_id:p.plugin_id,installed:installed(p.plugin_id),active:active.has(p.plugin_id)}));
+    .map(p=>{const here=installed(p.plugin_id);return {plugin_id:p.plugin_id,installed:here,active:here&&active.has(p.plugin_id)};});
 }
 
 /** Trusted SQL expressions only; no payload enters trigger SQL. All marks share the owner's business transaction. */

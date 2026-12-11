@@ -127,11 +127,15 @@ export async function linuxProtectedPaths(roots: readonly string[], protectedPat
  * `~/.ssh`, `~/.aws`, `~/.gnupg`, the Home itself and its stores), other than the plugin packages directory the Home gives for code;
  * and one that is or holds a temporary directory, where every program leaves its scratch files. A root inside a temporary
  * directory stays allowed: that is where a Home made for a test or a preview keeps its plugin packages.
+ *
+ * An installed release lies inside the installation root (`runtime/`), so the Host's own two code directories are let through there:
+ * these exact paths, taken from where this Host runs, never from a caller. Anything around them stays refused.
  */
 export function assertCodeRoots(roots: readonly string[], forbidden: { readonly home?: string; readonly allowedInHome?: readonly string[] }): string[] {
   const home = forbidden.home ? installationDataRoot(forbidden.home) : undefined;
   const packages = forbidden.home && join(resolveHomeDirectory(forbidden.home), "plugin-packages");
   const allowed = (forbidden.allowedInHome ?? []).map(root => join(resolveHomeDirectory(dirname(root)), basename(root)));
+  const shipped = [EXTENSION_HOST_DIRECTORY, BUILTIN_PLUGINS_DIRECTORY].map(root => resolveHomeDirectory(root));
   const refused = () => new ActionError("extension_host.code_root_refused", "A code root reaches a place of data or secrets", { kind: "forbidden" });
   if (allowed.some(root => !packages || !within(root, packages) || resolveHomeDirectory(root) !== root)) throw refused();
   const secrets = [join(homedir(), ".ssh"), join(homedir(), ".aws"), join(homedir(), ".gnupg")].map(canonicalRoot);
@@ -142,7 +146,7 @@ export function assertCodeRoots(roots: readonly string[], forbidden: { readonly 
     const refusal = secrets.find(secret => within(path, secret) || within(secret, path))
       ?? temporary.find(place => within(place, path))
       ?? (home && within(home, path) ? home : undefined)
-      ?? (home && within(path, home) && !allowed.some(place => within(path, place)) ? home : undefined);
+      ?? (home && within(path, home) && !shipped.includes(path) && !allowed.some(place => within(path, place)) ? home : undefined);
     if (refusal || isCredentialPath(path)) throw refused();
     return path;
   });

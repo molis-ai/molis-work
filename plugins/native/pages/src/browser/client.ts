@@ -17,7 +17,7 @@ export function pagesClient(host: PagesHost) {
   const Editor = window.MolisWorkPagesEditor;
   if (host.side) {
     Editor.mountComments({ messages: host.messages, translate: uiText.text, projectId: host.projectId, pluginRoute: (path) => host.pluginRoute(path),
-      onRefresh: host.onRefresh, mountPluginClient: host.mountPluginClient });
+      onRefresh: host.onRefresh, mountPluginClient: host.mountPluginClient, drafts: host.drafts });
     return;
   }
   const page = createPage(host, Editor);

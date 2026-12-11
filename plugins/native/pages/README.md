@@ -95,3 +95,5 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 ### Team editing
 
 Pages opts into SDK realtime rooms for shared editing. The editor tracks text operations and presence separately, reconnects using its last observed sequence and retains unsent text for recovery. Room access follows the signed-in member’s current tenant and seat.
+
+In a team Home, the Comments & Notes side view keeps unsent comment and note text in `host.drafts`. A reload restores the selected comment draft. Revocation recovers locally typed additions to the person's Shelf. Saving the corresponding comment or note clears its matching draft.

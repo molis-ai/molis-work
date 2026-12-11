@@ -262,7 +262,8 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
     assert.equal(f.requests[0]!.url, "/v1/chat/completions");
     assert.equal(f.requests[0]!.headers.authorization, "Bearer http-model-fixture-key");
     assert.equal(f.requests[0]!.body.model, "settings-model");
-    assert.match(f.requests[0]!.body.messages[0].content, /本轮材料/);
+    assert.deepEqual(f.requests[0]!.body.messages.map((message: { role: string }) => message.role), ["system", "user"]);
+    assert.match(f.requests[0]!.body.messages[1].content, /本轮材料/); assert.doesNotMatch(f.requests[0]!.body.messages[0].content, /本轮材料/);
     const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
     await http(`/api/settings/connectors/connections/${connection.connection_id}`, undefined, 200, "DELETE");
@@ -608,8 +609,8 @@ test("Dataset uses the configured model connection, keeps local columns offline 
   assert.equal(generated.dataset.columns.at(-1)!.name, "截止日期");
   assert.equal(f.requests.length, 1); assert.equal(f.requests[0]!.url, "/v1/chat/completions");
   assert.equal(f.requests[0]!.headers.authorization, "Bearer configured-fixture-key");
-  assert.match(f.requests[0]!.body.messages[0].content, /计划的日期/);
-  assert.doesNotMatch(f.requests[0]!.body.messages[0].content, /Private table|Offline column/);
+  assert.match(f.requests[0]!.body.messages[1].content, /计划的日期/);
+  assert.doesNotMatch(JSON.stringify(f.requests[0]!.body.messages), /Private table|Offline column/);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   f.answer(async () => { entered.resolve(); await release.promise; return { choices: [{ message: { content: JSON.stringify({ name: "不得保存" }) } }] }; });
   const pending = client.invoke(caller, datasetActions.generateAi, { id: dataset.id, prompt: "被撤权的请求", expected_version: generated.dataset.version });
@@ -643,8 +644,8 @@ test("Form uses the configured model connection, keeps local questions offline a
   assert.equal(generated.form.questions.at(-1)!.title, "截止日期");
   assert.equal(f.requests.length, 1); assert.equal(f.requests[0]!.url, "/v1/chat/completions");
   assert.equal(f.requests[0]!.headers.authorization, "Bearer configured-fixture-key");
-  assert.match(f.requests[0]!.body.messages[0].content, /计划的日期/);
-  assert.doesNotMatch(f.requests[0]!.body.messages[0].content, /Private form|Offline question/);
+  assert.match(f.requests[0]!.body.messages[1].content, /计划的日期/);
+  assert.doesNotMatch(JSON.stringify(f.requests[0]!.body.messages), /Private form|Offline question/);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   f.answer(async () => { entered.resolve(); await release.promise; return { choices: [{ message: { content: JSON.stringify({ status: "done", questions: [{ title: "不得保存", type: "text" }] }) } }] }; });
   const pending = client.invoke(caller, formActions.draft, { id: form.id, prompt: "被撤权的请求", expected_version: generated.form.version });

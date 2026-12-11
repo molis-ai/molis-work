@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { caller, installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageMethod } from "./fixtures/code-package.js";
@@ -747,7 +748,7 @@ const methodPackage = (publisher: ReturnType<typeof packageAuthor>, options: { v
   for (const [role_id, { body }] of roles) files[`prompts/${role_id}.md`] = body;
   if (options.broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
   return { ...manifest, methods: options.methods,
-    ...(roles.length ? { agent: { roles: roles.map(([role_id, { name }]) => ({ role_id, version: 1, name, prompts: [role_id] })), prompts: roles.map(([prompt_id]) => ({ prompt_id, version: 1 })) } } : {}) };
+    ...(roles.length ? { agent: { roles: roles.map(([role_id, { name }]) => ({ role_id, name, prompts: [role_id] })) }, prompts: declarationsOf(roles.map(([role_id, { name, body }]) => agentPrompt(role_id, body, { title: { literal: name } }))) } : {}) };
 }, { version: options.version });
 
 // A code package's signed bodies are its methods' (Skills) and its roles' prompts (X-3): the preview shows each, and the installed ones stay

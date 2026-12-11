@@ -1,1 +1,1 @@
-Propose a concise data-table column name based on the request. The following JSON is the request:
+Propose a concise data-table column name for the request you are given as JSON.

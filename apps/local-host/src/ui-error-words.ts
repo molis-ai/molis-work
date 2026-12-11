@@ -1,3 +1,4 @@
+import { syncErrorKey } from "./sync-error-keys.js";
 import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -189,6 +190,13 @@ const ALWAYS_LOCALIZE_CODES = new Set<string>([
   "agent.image_over_runtime_size",
   "agent.images_over_runtime_total",
 ]);
+
+function syncRefusalWords(record: { code?: unknown; details?: unknown }, locale?: string | null): string | null {
+  const details = record.details;
+  const reason = details && typeof details === "object" && "reason" in details ? details.reason : undefined;
+  const key = syncErrorKey(reason) ?? syncErrorKey(record.code);
+  return key ? readWorkbenchText(key, locale) : null;
+}
 
 /** The script heuristics below know these languages; no language is Chinese, any other is read as English. */
 const HEURISTIC_LANGUAGES = ["zh", "en", "ja"] as const;
@@ -408,6 +416,12 @@ function keyForCodeAndMessage(code: string | undefined, rawMessage: string, stat
   return statusToErrorKey(status);
 }
 
+export function readSyncReason(code: string, count?: number, waiting = false): string {
+  const key = syncErrorKey(code) ?? (Object.hasOwn(CODE_KEYS, code) ? CODE_KEYS[code] : undefined)
+    ?? (waiting ? "workbench.sync-error.dependency-pending" : "common.error.sync-unavailable");
+  return readWorkbenchText(key, undefined, typeof count === "number" ? textArgs({count}) : undefined);
+}
+
 function shouldAlwaysLocalizeCode(code: string | undefined): boolean {
   if (!code) return false;
   return code.startsWith("account.") || ALWAYS_LOCALIZE_CODES.has(code);
@@ -422,6 +436,8 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   const record = value as Record<string, unknown>;
   if (typeof record.error !== "string") return value;
 
+  const syncWords = syncRefusalWords(record, localeOverride);
+  if (syncWords !== null) return { ...record, error: syncWords };
   const raw = record.error;
   const code = typeof record.code === "string" ? record.code : undefined;
   const locale = localeOverride ?? activeLocale() ?? pageLocale();
@@ -462,6 +478,8 @@ export function sanitizeGatewayErrorBody(status: number, value: unknown, localeO
   if (status < 400 || typeof value !== "object" || value === null || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
   if (typeof record.error !== "string") return value;
+  const syncWords = syncRefusalWords(record, localeOverride);
+  if (syncWords !== null) return { ...record, error: syncWords };
   const raw = record.error;
   const trimmed = raw.trim();
   const code = typeof record.code === "string" ? record.code : undefined;
@@ -591,6 +609,8 @@ export function localizeWebErrorMessage(
   const keyed = resolveActionErrorText(error, localeOverride);
   if (keyed !== null) return keyed;
   const response = actionErrorResponse(error);
+  const syncWords = syncRefusalWords(response.body, locale);
+  if (syncWords !== null) return syncWords;
   const raw = response.body.error;
   const code = response.body.code;
   // A failure with nothing of its own to say names the generic sentence by its key (the SDK's fallback): here that is the caller's fallback.

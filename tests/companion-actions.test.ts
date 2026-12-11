@@ -2,6 +2,7 @@ import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -98,8 +99,8 @@ test("headless runtime companions are discovered and called by the official MCP 
         assert.equal(disabledView?.availability.code, "actions.plugin_disabled");
         await assert.rejects(client.invoke(caller, diffActions.compare, tiny), { code: "actions.plugin_disabled" });
         const kept = (await clientGrants(host, caller.actor_id)).filter(row => row.effect === "allow").map(row => row.capability).sort();
-        assert.deepEqual(kept, [`action:${diffActions.compare.capability_id}`, `action:${diffActions.state.capability_id}`,
-          `action:${gitActions.selectDiff.capability_id}`, "client:use"].sort(), "taking the plugin out keeps what the person allowed");
+        const actions = [...rows, fileAction].map(row => capability.mcpAction(row.provider.provider_id, row.capability_id));
+        assert.deepEqual(kept, [...actions, "client:use"].sort(), "taking the plugin out keeps what the person allowed");
         catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "diff", actor_id: "owner" });
         await reader.close();
         await host.closeProject(reference);

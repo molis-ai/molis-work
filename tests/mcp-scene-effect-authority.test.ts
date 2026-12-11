@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { mcpActionReference } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, bindActionClient, retainActionAuthority, type ActionDefinition, type ActionSceneBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { recordedCallId, subjectOfferChoices, withCallId } from "@molis-ai/molis-work-kernel";
 import { functionContextActions, ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
@@ -105,8 +106,10 @@ test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its
     const carriers = directory.filter(view => view.action.permissions.includes("home:read") && view.capability_id !== scenePermission.capability_id);
     assert.ok(carriers.every(view => !call.action.permissions.includes("home:read") && view.capability_id !== call.capability_id));
     await allowClientActions(home.host, clientId, project.project_id, carriers, false);
-    const current = new Map((await clientGrants(home.host, clientId)).filter(row => row.capability.startsWith("action:"))
-      .map(row => [row.capability.slice("action:".length), row.effect]));
+    const current = new Map((await clientGrants(home.host, clientId)).flatMap(row => {
+      const action = mcpActionReference(row.capability);
+      return action ? [[action.capability_id, row.effect] as const] : [];
+    }));
     assert.equal(current.get(call.capability_id), "allow");
     assert.equal(current.has(judgment.capability_id), false, "the Home-wide judgment passes on the switch, no allow of its own");
     assert.equal(current.get(scenePermission.capability_id), "deny");

@@ -250,8 +250,8 @@ export interface UnifiedPermissionService {
    * and identity comes from the call context, never from input. A caller `isDirectHuman` does not accept is refused
    * (`actions.forbidden`, `details.floor` C-05) before anything is stored or revoked.
    */
-  /** Records a grant; lasting unless `once`. Uninstalling, reinstalling, restarting or upgrading never removes one. */
-  recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
+  /** Records a grant. A Host owner can guard the write synchronously against the current lasting grant (deny takes precedence). */
+  recordGrant(caller: PermissionCaller, input: PermissionGrantInput, assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
   /** Records the grant the person's own action is. */
   recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{ readonly grantId: string }>;
   /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`), intersected with `options.capabilities` when given (C-11). */
@@ -272,8 +272,8 @@ export interface UnifiedPermissionService {
    * agreed to (`local:*`, `service:*`), or a stored `action:*` allow, records an explicit deny so the default cannot turn it back on.
    */
   revoke(caller: PermissionCaller, grantId: string): Promise<void>;
-  /** The one subscription for long or later work: it stops on revocation instead of keeping its own grant snapshot. */
-  onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
+  /** A committed withdrawal stops live work immediately. An async permission change waits for registered shutdowns before answering. */
+  onRevoked(listener: (event: PermissionRevokedEvent, waitUntil?: (ended: Promise<void>) => void) => void): () => void;
   /** A signal that aborts on the first matching revocation (C-09); it stops listening once `done` aborts. */
   revocationSignal(filter: PermissionRevocationFilter, done?: AbortSignal): AbortSignal;
   /** The grants for the permissions page, a page at a time. */

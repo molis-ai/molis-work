@@ -6,7 +6,7 @@ import test, { type TestContext } from "node:test";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { pluginInstallActions, type MolisWorkProjectRuntime, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { PluginInstanceRecord, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginInstanceRecord, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SurfaceDescription, SurfaceInstallationRef, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -30,11 +30,11 @@ type Navigation = { kind: "stage"; installation: SurfaceInstallationRef; frame_p
 
 // A signed package is installed into a project's partition (batch 109-3): every signed card here is a project installation's. Its notes are
 // kept through its own actions (the old component-tree forms went with the sandbox format, batch 113 X-2a).
-async function fixture(t: TestContext, distinctForms = false, objectCard = false) {
+async function fixture(t: TestContext, distinctForms = false, objectCard = false, startPanel = false) {
   const f = await serveHomeRuntime(t);
   const project = await f.project("Signed homepage"), prefix = "/projects/" + project.project_id;
   const client = f.host.actionClient(project.reference), caller = person(project.project_id);
-  const bundle: PluginPackageBundle = presentingPackage("project", { editorDialog: distinctForms || objectCard, distinctForms, objectCard });
+  const bundle: PluginPackageBundle = presentingPackage("project", { editorDialog: distinctForms || objectCard, distinctForms, objectCard, startPanel });
   const install = async () => {
     const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
     assert.equal(preview.runtime_scope, "project");
@@ -65,8 +65,49 @@ async function fixture(t: TestContext, distinctForms = false, objectCard = false
   return { ...f, project, prefix, post, description, card, click, open, notes, keep, install };
 }
 
+test("S-surface-composition Home opens a packaged start form only on the declared overlay of the displayed installation", async t => {
+  const f = await fixture(t, false, false, true);
+  const card = await f.card(), start = card.start?.find(target => target.kind === "form");
+  assert.ok(start);
+  const navigation = await body<Navigation>(await f.click(start));
+  assert.equal(navigation.shell_key, owner);
+  assert.deepEqual(navigation.installation, start.installation);
+  assert.deepEqual(navigation.selection, { surface: "workbench", id: "app", panel: "editor", intent: "open" });
+  await f.open(navigation);
+  await refuseChanged(await f.click({ ...start, panel: "another-panel" }));
+});
+
+test("S-surface-composition a Home form click follows the running descriptor and keeps the displayed installation", async t => {
+  const { manifest } = presentingPackage("project", { startPanel: true }).payload;
+  const contribution_id = manifest.ui.contributions[0]!, summary = { literal: "Write a note" };
+  const start = [{ capability_id: PACKAGE_ACTIONS.add }];
+  const fixture: PluginDefinition = { manifest, start() {
+    return { kind: "app", views: [{ descriptor: { contribution_id, kind: "primary-page", label: "Notes", slots: [], surfaces: [
+      { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+      { surface_id: "editor", target_slot_id: "workbench.overlay", format: "declarative-html" },
+    ] }, render: () => "" }], actions: [
+      { capability_id: "fixture.notes.overview", handle: () => ({ summary, start, items: [], next_cursor: null }) },
+      { capability_id: PACKAGE_ACTIONS.list, handle: () => [] },
+      { capability_id: PACKAGE_ACTIONS.add, handle() { assert.fail("opening the editor invoked the write"); } },
+    ] };
+  } };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } });
+  const project = await f.project("Start forms"), endpointInProject = "/projects/" + project.project_id + endpoint;
+  await f.host.inspectActions(person(project.project_id), project.reference);
+  const post = (path: string, input: unknown) => f.request(path, { method: "POST", body: input });
+  const display = await body<SurfaceDescription>(await post(endpointInProject, {}));
+  const form = display.groups.find(group => group.owner_plugin_id === owner)?.plugin_card?.start?.find(item => item.kind === "form");
+  assert.ok(form);
+  const click = (target: unknown) => post(endpointInProject + "/click", { owner_plugin_id: owner, target });
+  const result = await body<Navigation>(await click(form));
+  assert.deepEqual(result.installation, form.installation);
+  assert.deepEqual(result.selection, { surface: "workbench", id: "app", intent: "open", panel: "editor" });
+  await refuseChanged(await click({ ...form, panel: "missing" }));
+});
+
 test("S-surface-composition SCS-08 an installed owner answers a joint field batch, but each row delivers only its own form fields", sandboxTimeout, async t => {
   const f = await fixture(t, true);
+  assert.equal((await f.card()).start?.some(target => target.kind === "form") ?? false, false, "this edition has no editor overlay");
   assert.equal(await f.keep("Stored note"), true);
   const log = f.host.callLog!, record = log.record;
   let valuesCalls = 0;

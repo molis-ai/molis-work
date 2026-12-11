@@ -146,7 +146,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }), { code: "actions.forbidden" });
   const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };
   const delegated: ActionCallContext = { ...person, delegated_by: "assistant" };
-  const personThroughDirectory: ActionCallContext = { ...delegated, delegated_from_person: true };
+  const personThroughDirectory: ActionCallContext = { ...delegated, delegated_audience: "user", delegated_from_person: true };
   const beforeForgetting = inspectMemoryForgetting(home).decisions;
   // An ungranted delegate stops at the registry. Even a person's request forwarded by the directory cannot forget on their behalf.
   for (const [indirect, code] of [[currentAgent, "actions.forbidden"], [delegated, "actions.plugin_permission"],

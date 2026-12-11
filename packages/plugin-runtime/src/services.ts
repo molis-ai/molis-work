@@ -4,7 +4,6 @@ import type {
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import {
   PluginWiringError,
-  requiredPorts,
   type PluginArtifactClient,
   type PluginProcessItemClient,
   type PluginInputsClient,
@@ -161,12 +160,4 @@ export function createPluginOutputsClient(input: PluginWiringServicesInput, asse
       return artifacts.read(reference);
     },
   };
-}
-
-/** Ports this Plugin must have bound before its declared work can run. */
-export function pluginRequiredPorts(
-  manifest: PluginManifest,
-  selectedGroup: string | undefined,
-): string[] {
-  return requiredPorts(manifest.ports, selectedGroup);
 }

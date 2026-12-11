@@ -350,6 +350,7 @@ test("S-workspace-credential-read C-03: non-direct-human workspace file reads, d
   await writeFile(join(folder, ".env.example"), "API_SECRET=replace-me\n");
   await writeFile(join(folder, ".env.production"), largeEnvSecret);
   await writeFile(join(folder, ".ssh", "id_rsa"), rsaSecret);
+  await writeFile(join(folder, "signing.key"), rsaSecret);
   await writeFile(join(folder, ".netrc"), netrcSecret);
   await writeFile(join(folder, ".git-credentials"), gitCredsSecret);
   await writeFile(join(folder, "README.md"), "ordinary readme\n");
@@ -450,6 +451,7 @@ test("S-workspace-credential-read C-03: non-direct-human workspace file reads, d
   for (const [segments, expectedText] of [
     [[".env"], envSecret],
     [[".ssh", "id_rsa"], rsaSecret],
+    [["signing.key"], rsaSecret],
     [[".netrc"], netrcSecret],
     [[".git-credentials"], gitCredsSecret],
   ] as const) {
@@ -480,6 +482,7 @@ test("S-workspace-credential-read C-03: non-direct-human workspace file reads, d
     [".env.local"],
     [".env.production"],
     [".ssh", "id_rsa"],
+    ["signing.key"],
     [".netrc"],
     [".git-credentials"],
     ["id_ed25519"], // absent file: still C-03 refused so callers get no existence oracle
@@ -585,6 +588,7 @@ test("S-workspace-credential-read C-03: non-direct-human workspace file reads, d
     join(folder, ".env.production"),
     join(folder, ".ssh"),
     join(folder, ".ssh", "id_rsa"),
+    join(folder, "signing.key"),
     join(folder, ".netrc"),
     join(folder, ".git-credentials"),
     join(folder, "id_ed25519"),

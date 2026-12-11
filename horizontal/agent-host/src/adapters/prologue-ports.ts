@@ -123,6 +123,11 @@ export interface PrologueStartInput {
     instructions: readonly import("./prologue-role-materials.js").InstructionPart[];
     tools: string[];
   };
+  /**
+   * The round's own words to the model, in order: they go to the tail of the round's dynamic system part, never into the
+   * character's instructions, so those stay byte for byte the same from round to round (KV-cache prefix, decision 92 ⑤).
+   */
+  round_tail?: readonly string[];
   compaction?: { prompt: string; above_tokens: number }; ending_review?: { prompt: string };
   task: string;
   task_material_id?: string;

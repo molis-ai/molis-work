@@ -144,16 +144,6 @@ export function withFunctionsService<T>(
   finally { resource.close(); }
 }
 
-export async function withFunctionsServiceAsync<T>(
-  homeDirectory: string,
-  run: (service: ReturnType<typeof createFunctionsService>) => Promise<T>,
-  options: FunctionsHostOptions = {},
-): Promise<T> {
-  const resource = openFunctionsService(homeDirectory, options);
-  try { return await run(resource.service); }
-  finally { resource.close(); }
-}
-
 export function parseSceneFunctionKey(body: Readonly<Record<string, unknown>>): string | null | undefined {
   if (!("function_key" in body)) return undefined;
   const value = body.function_key;

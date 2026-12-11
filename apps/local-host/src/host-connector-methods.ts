@@ -6,11 +6,9 @@ import { oauthMethodOption } from "./connectors/oauth.js";
 import { OAUTH_CALLBACK, defaultOAuthCallbackHost, defaultOAuthCallbackPath } from "./connectors/oauth.js";
 import { declaredMcpMethod, mcpServerFor } from "./connectors/oauth.js";
 import type { McpServerConfiguration } from "./connectors/mcp-transport.js";
-import { builtinIntegrationDeclarations } from "./integration-registry.js";
 import type { McpServiceOwner } from "./integration-registry.js";
 import { PLATFORM_OWNER, type RegisteredConnectionService } from "./integration-declarations.js";
 import { connectorLinks } from "./connectors/store.js";
-import { installHostUiText } from "./ui-text-provider.js";
 import { productMcpClientEligible } from "./connectors/mcp-transport.js";
 import { connectorCli, cliAvailability } from "./connectors/cli.js";
 import { connectorProductAuth, productApiLoginReady, productDeviceLoginReady } from "./connectors/oauth.js";
@@ -40,15 +38,6 @@ export function connectorMethodsOf(service: RegisteredConnectionService, owner?:
   const { declaration } = service;
   const oauth = (grant: PluginOAuthMethodDeclaration["grant"]) => declaration.auth.methods.find((method): method is PluginOAuthMethodDeclaration => isDeclaredOAuth(method) && method.grant === grant);
   return projectMethods(service, oauth("authorization_code"), oauth("device"), declaration.auth.methods.find(declaredMcpMethod), owner);
-}
-
-export function connectorMethodsFor(connectorId: string, oauth?: PluginOAuthMethodDeclaration, device?: PluginOAuthMethodDeclaration,
-  declaredMcp?: PluginMcpMethodDeclaration | null, owner?: McpServiceOwner): readonly ConnectorMethodOption[] {
-  installHostUiText();
-  const service = builtinIntegrationDeclarations().connectionServices().find(entry => entry.declaration.service_id === connectorId);
-  if (!service) return [];
-  const mcp = declaredMcp === undefined ? service.declaration.auth.methods.find(declaredMcpMethod) : declaredMcp ?? undefined;
-  return projectMethods(service, oauth, device, mcp, owner);
 }
 
 function projectMethods({ declaration, owner: declarer, word }: RegisteredConnectionService,

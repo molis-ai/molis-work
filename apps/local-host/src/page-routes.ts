@@ -1,21 +1,30 @@
 import { matchDeclaredPageRoute, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
-import { effectivePluginManifests, projectKeyOf } from "./effective-plugin-manifests.js";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { directoryEntryEnabled, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import { runningPluginDirectory } from "./plugin-directory.js";
+import { captureRuntimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
+import { projectPluginPlatform, projectPluginPlatforms, type ProjectPluginState } from "./project-plugins.js";
 
 export interface ProjectPageRoute extends DeclaredPageRouteMatch {
-  readonly manifest: PluginManifest;
-  readonly project_plugin_id: string;
+  readonly owner: RuntimeStageOwner;
+  readonly directoryEntry: PluginDirectoryEntry;
 }
 
-/**
- * The page route some plugin declares (`ui.page_routes`, T-116 / PG-060) that answers this request, with the parameters it declares
- * and nothing else of the request. One matcher over every registered plugin's Manifest; the Host knows no plugin by name for it, and
- * a plugin reads what its own route means. The project's scope is already off `url.pathname`.
- */
-export function matchPageRoute(url: URL, projectId: string, home?: string): ProjectPageRoute | null {
-  const manifests = effectivePluginManifests(projectId, home);
-  const match = matchDeclaredPageRoute(manifests, url.pathname, url.searchParams);
-  if (!match) return null;
-  const manifest = manifests.find(item => item.plugin_uuid === match.plugin_id)!;
-  return { ...match, manifest, project_plugin_id: projectKeyOf(manifest) };
+/** The same per-partition installations supply the shell's entries, declared URLs and side tabs. */
+export function partitionUiDirectory(state: ProjectPluginState, home?: string): PluginDirectory {
+  return projectPluginPlatforms(state).flatMap(platform => runningPluginDirectory(platform.supervisor, home));
+}
+
+export function matchPageRoute(url: URL, state: ProjectPluginState, directory: PluginDirectory, shown: readonly string[]): ProjectPageRoute | null {
+  const enabled = new Set(shown);
+  for (const entry of directory) {
+    if (!directoryEntryEnabled(entry, enabled)) continue;
+    const platform = projectPluginPlatform(state, entry.plugin_id);
+    const manifest = platform?.supervisor.manifest(entry.plugin_id);
+    if (!manifest?.ui.page_routes?.length) continue;
+    const match = matchDeclaredPageRoute([manifest], url.pathname, url.searchParams);
+    if (!match) continue;
+    const owner = captureRuntimeStageOwner(platform, "project", { project_plugin_id: entry.id, manifest });
+    if (owner) return { ...match, owner, directoryEntry: entry };
+  }
+  return null;
 }

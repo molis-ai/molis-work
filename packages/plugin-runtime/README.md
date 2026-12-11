@@ -85,7 +85,7 @@ Host 使用 `runInPluginAction` 将已验证的安装、动作定义和调用控
 
 `listPluginProjectDatabases(database)` 只读项目库的现行插件 ledger，沿该 owner 的严格 parser 返回插件 UUID、库结构版本与表；不激活插件、不迁移或初始化账本，不向 Host 暴露跨 owner SQL。
 
-显式解除隔离时，Runtime 先把安装转为可恢复状态，再启动新激活，使启动期间声明的常驻作业接受同一安装检查；启动失败恢复隔离。普通恢复仍拒绝隔离安装，不能绕过用户决定。验证见 `tests/plugin-compatible-recovery-http.test.ts` 与 `tests/plugin-host-executor.test.ts`。
+显式解除隔离时，Runtime 先把安装转为可恢复状态，再启动新激活，使启动期间声明的常驻作业接受同一安装检查；启动失败恢复隔离。恢复成功将连续失败次数归零。只有恢复真正失败才消耗次数，普通恢复仍拒绝隔离安装，不能绕过用户决定。验证见 `tests/plugin-compatible-recovery-http.test.ts` 与 `tests/plugin-host-executor.test.ts`。
 
 - 负责：插件身份、安装、授予、隔离与生命周期（无插件版本号、无运行期签名、无原地升级/回滚引擎；升级视作安装带新 UUID 的新插件，同 UUID 更换内容须经本人显式替换）。
 - 不负责：Module 业务事实、提供方协议。

@@ -243,21 +243,6 @@ export function describeSqliteBaseline(baseline: SqliteBaseline): SqliteSchemaSh
   } finally { reference.close(); }
 }
 
-/** Runs `clear` in one immediate transaction on an existing Home store without creating a missing file. */
-export function clearInExistingHomeSqlite<T>(homeDirectory: string, storeName: string, baseline: SqliteBaseline,
-  clear: (db: ReturnType<typeof openBaselineHomeSqlite>) => T): T | undefined {
-  if (!existsSync(homeSqlitePath(homeDirectory, storeName))) return undefined;
-  const db = openBaselineHomeSqlite(homeDirectory, storeName, baseline);
-  try {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const result = clear(db);
-      db.exec("COMMIT");
-      return result;
-    } catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
-  } finally { db.close(); }
-}
-
 interface Held {
   readonly db: DatabaseSync;
   readonly dev: number;

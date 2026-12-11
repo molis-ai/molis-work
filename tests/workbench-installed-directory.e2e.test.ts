@@ -56,6 +56,7 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     await child.waitFor("document.querySelector('[data-note-key]')");
     const panel = await pluginFrameBrowser(t, driver, PACKAGE_PLUGIN_ID, undefined, `[data-directory-panel="${PACKAGE_PLUGIN_ID}"] iframe[data-plugin-frame]`);
     await panel.waitFor("document.querySelector('[data-note-index]')");
+    assert.equal(await page.evaluate("!!document.querySelector('[data-note-index]')"), false, "the package's directory markup stays inside its frame");
     assert.equal(await page.evaluate("window.beforeInstall === document"), true);
     await page.evaluate("document.querySelector('[data-global-search-open]').click()");
     await page.evaluate(`(() => {

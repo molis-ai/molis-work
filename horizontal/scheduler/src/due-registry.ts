@@ -4,7 +4,7 @@ import { ActionError, runIsMissed } from "@molis-ai/molis-work-contracts/platfor
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { openHomeBlockDatabase, readSqliteKeysetPage, rollbackPreservingError, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, readSqliteKeysetPage, rollbackPreservingError, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
 
@@ -47,7 +47,6 @@ CREATE INDEX IF NOT EXISTS due_done_expired ON due_done (due_at, install_id, par
 `;
 export const DUE_REGISTRY_BASELINE: SqliteBaseline = { version: 1, schema: DUE_REGISTRY_SCHEMA };
 export const DUE_REGISTRY_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/scheduler", schema: DUE_REGISTRY_SCHEMA };
-export const DUE_REGISTRY_HOME_STORE = { path: DUE_REGISTRY_STORE, library: { baseline: DUE_REGISTRY_BASELINE } } as const satisfies HomeStoreDeclaration;
 // Times are normalized to UTC. The remaining columns distinguish every owner, source and entry at that time.
 const DUE_ORDER = ["due_at", "install_id", "partition_id", "entry_key", "source"] as const;
 

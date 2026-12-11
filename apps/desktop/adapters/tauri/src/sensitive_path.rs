@@ -6,7 +6,7 @@
 use std::path::Path;
 
 /// Mirrors `CREDENTIAL_PATH_NAMES` in `packages/contracts/src/platform/credential-paths.ts`.
-pub(crate) const CREDENTIAL_PATH_NAMES: [&str; 15] = [
+pub(crate) const CREDENTIAL_PATH_NAMES: [&str; 16] = [
     ".env",
     ".npmrc",
     ".netrc",
@@ -22,6 +22,7 @@ pub(crate) const CREDENTIAL_PATH_NAMES: [&str; 15] = [
     ".pfx",
     ".aws",
     ".ssh",
+    ".key",
 ];
 
 const ENV_TEMPLATE_SUFFIXES: [&str; 3] = [".example", ".sample", ".template"];
@@ -58,6 +59,7 @@ pub(crate) fn is_credential_path(path: &str) -> bool {
             part.ends_with(".env")
                 || part.ends_with(".p12")
                 || part.ends_with(".pfx")
+                || part.ends_with(".key")
                 || CREDENTIAL_PATH_NAMES.contains(&part.as_str())
         })
 }

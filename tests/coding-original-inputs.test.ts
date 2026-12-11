@@ -164,6 +164,7 @@ test("MEM-35 production source assembly checks the current Coding installation w
       assert.deepEqual(installs.get(owner.install_id), stopped, "a source read cannot repair grants or restart an installation");
       assert.deepEqual((await person.candidates.list("project", owner.project_id)).map(item => item.candidate_id), [candidate.candidate_id]);
     }
+    installs.save(original);
     const grant = (allowed: boolean) => f.call(owner.project_id, "/api/memory/prefs", { scope: "project",
       prefs: { plugins: { [owner.plugin_id]: { allowed, kinds: ["convention"] } } } });
     assert.equal((await grant(false)).status, 200);

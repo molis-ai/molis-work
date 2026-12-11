@@ -143,7 +143,7 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
     return { ...item, read_by_range: true as const, delivery: "on-demand" as const, total_chars: item.text.length, delivered_chars: 0 };
   });
   let taskMaterialId: string | undefined;
-  if (request.workspace !== "none" && request.task.length > budgets.untrustedChars) {
+  if (request.task.length > budgets.untrustedChars) {
     taskMaterialId = "round-task-" + randomUUID();
     textMaterials.push({ material_id: taskMaterialId, title: "本轮请求", text: request.task, read_by_range: true,
       delivery: "on-demand", total_chars: request.task.length, delivered_chars: 0 });
@@ -153,7 +153,7 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   for (const item of textMaterials) {
     bytes = addMaterialBytes(bytes, agentTextMaterialContent(item, budgets.untrustedChars));
     if (item.read_by_range) {
-      if (request.workspace === "none") throw new Error("无工具会话不能按需读取原文");
+      if (request.workspace === "none" && item.material_id !== taskMaterialId) throw new Error("无工具会话不能按需读取原文");
       bytes = addMaterialBytes(bytes, item.title + "\n\n" + item.text);
     }
     if (ids.has(item.material_id)) throw new Error("文本材料选择重复");

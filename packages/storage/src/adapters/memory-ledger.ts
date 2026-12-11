@@ -10,7 +10,7 @@ import type {
   MemoryScope,
   MemoryUseRecord,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { isCompleteMemoryPrefs, isMemoryActor } from "@molis-ai/molis-work-contracts/services/memory";
+import { isMemoryActor } from "@molis-ai/molis-work-contracts/services/memory";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +23,6 @@ import { readDatabaseSpace, readStorageSpace } from "../space.js";
 import { homeSqlitePath } from "../home-sqlite.js";
 import { isDeepStrictEqual } from "node:util";
 import { createMemoryLedgerRetention } from "./memory-ledger-retention.js";
-import type { HomeStoreDeclaration } from "../home-stores.js";
 import type { SqliteBaseline } from "../sqlite-baseline.js";
 
 /**
@@ -101,8 +100,6 @@ function parseRevisionBody(body: string): MemoryRevision {
   }
   return { version: raw.version, change: raw.change as MemoryRevision["change"], by: raw.by, at: raw.at };
 }
-export type MemoryLedgerInspection = { readonly state: "absent" } | { readonly state: "complete";
-  readonly personal: MemoryPrefs; readonly project_default: MemoryPrefs };
 
 function inspectionTemporaryParent(source: string): string {
   const parent = realpathSync(tmpdir()), distance = relative(realpathSync(source), parent);
@@ -149,22 +146,6 @@ export function inspectMemoryLedgerSnapshot<T>(homeDirectory: string, read: (db:
 export function hasMemoryLedger(homeDirectory: string): boolean {
   try { return inspectMemoryLedgerSnapshot(homeDirectory, () => true) === true; }
   catch { return lstatSync(homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE), { throwIfNoEntry: false }) !== undefined; }
-}
-
-/** No SQLite connection touches the source: even WAL read marks belong only to a private disposable copy. */
-export function inspectMemoryLedger(options: { homeDirectory: string; actorId: string }): MemoryLedgerInspection {
-  if (!options.actorId) throw inspectionErrors.invalid("记忆资格检查需要可信操作者");
-  return inspectMemoryLedgerSnapshot(options.homeDirectory, db => {
-    const prefs = (key: string) => {
-      const row = db.prepare("SELECT body FROM memory_prefs WHERE actor_id = ? AND key = ?").get(options.actorId, key);
-      let value: unknown;
-      try { value = row ? JSON.parse(String(row.body)) : undefined; }
-      catch { throw inspectionErrors.invalid("记忆设置不是有效的现行数据"); }
-      if (!isCompleteMemoryPrefs(value)) throw inspectionErrors.invalid("记忆账本缺少完整的现行设置");
-      return value;
-    };
-    return { state: "complete" as const, personal: prefs("personal"), project_default: prefs("project-default") };
-  }) ?? { state: "absent" };
 }
 
 function preferenceRecords(db: DatabaseSync): Pick<MemoryLedgerPort, "prefs" | "savePrefs" | "deleteProjectPrefs"> {
@@ -377,6 +358,3 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
   };
   return ledger;
 }
-
-/** The memory ledger in the Home's store registry (W4-11). */
-export const MEMORY_LEDGER_HOME_STORE: HomeStoreDeclaration = { path: MEMORY_LEDGER_STORE, library: { baseline: MEMORY_LEDGER_BASELINE } };

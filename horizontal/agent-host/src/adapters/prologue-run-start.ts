@@ -80,7 +80,11 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     ...role.prompts.filter(prompt => !prompt.position),
     { body: role.character_instructions },
     ...role.prompts.filter(prompt => prompt.position === "after_character"),
-  ] : role.prompts;
+  ] : role.prompts.filter(prompt => prompt.position !== "round_tail");
+  // Pictures for a model not marked either way go with a line telling it not to guess (decision 51 ③); one marked as not seeing
+  // them never starts. Like the reply language, which comes last, it is about this round only.
+  const roundTail = [...(materials.image_materials?.length && model.vision === undefined ? [UNMARKED_IMAGES_NOTE] : []),
+    ...role.prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.body)];
   return {
     beforeStart: execution?.beforeStart,
     assertBeforeStart: execution?.assertBeforeStart,
@@ -98,10 +102,10 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     character: {
       id: role.role_id,
       name: role.role_id,
-      // Pictures for a model not marked either way go with a line telling it not to guess (decision 51 ③); one marked as not seeing them never starts.
-      instructions: [...instructionBodies, ...(materials.image_materials?.length && model.vision === undefined ? [{ body: UNMARKED_IMAGES_NOTE }] : [])],
+      instructions: instructionBodies,
       tools: [...role.host_tools],
     },
+    ...(roundTail.length ? { round_tail: roundTail } : {}),
     ...(role.compaction ? { compaction: { prompt: role.compaction.prompt.body, above_tokens: provenance.frozen.compaction?.above_tokens ?? role.compaction.above_tokens } } : {}), ...(role.ending_review ? { ending_review: { prompt: role.ending_review.prompt.body } } : {}),
     task: request.task,
     ...(role.memory ? { memory: structuredClone(role.memory) } : {}),

@@ -1,5 +1,5 @@
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { modulesProjectsContract } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECTS_CONTRACT_ID } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 import { previewProjectCopy, executeProjectCopy, type ProjectCopyPreviewView, type ProjectCopyReceipt, type ProjectCopySource } from "@molis-ai/molis-work-service-placement";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
@@ -77,7 +77,7 @@ function createProjectMetadataCopyOwner(
   targetSpaceId: string,
   authorize: () => void,
 ): ProjectCopySource {
-  const ownerId = modulesProjectsContract.contractId;
+  const ownerId = PROJECTS_CONTRACT_ID;
   const kind = `${ownerId}:project`;
   const owner: ProjectCopyOwner = {
     kinds: Object.freeze([kind]),

@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
-import { declaredStageContributionId, stageContributionId, stageDataAction, stageObjectAction, stageOpeningView, stageSurfaceDescriptors, renderStagePage, type PreparedStageView, type RenderedStagePage, type PluginRestartOffer, type UnavailablePluginStage } from "@molis-ai/molis-work-app-workbench";
+import { declaredStageContributionId, stageContributionId, stageDataAction, stageObjectAction, stageOpeningView, stageSurfaceDescriptors, renderStagePage, viewContributionId, type PreparedStageView, type RenderedStagePage, type PluginRestartOffer, type UnavailablePluginStage } from "@molis-ai/molis-work-app-workbench";
 import { PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByProjectKey } from "./plugin-registry.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -18,6 +18,7 @@ import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } 
 import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { runWithRegisteredText } from "./web-locale.js";
 import { pluginViewText } from "./plugin-host-services.js";
+import { hasStoredPackage } from "./installed-release.js";
 import { installedStageIdentity } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
@@ -25,14 +26,14 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 export type StageEntry = { readonly project_plugin_id: string; readonly manifest: PluginManifest;
   readonly workbench?: Pick<PluginWorkbenchRegistration, "clientFactory" | "clientMounts"> };
 
-/** A running contribution supplies its main surface. An installed package opens in the workbench frame. */
-export function projectHomeStageLocation(manifest: PluginManifest, contribution?: UiContribution) {
+/** Locate the first declared main surface on this running contribution. */
+export function projectHomeStageLocation(manifest: PluginManifest, contribution: UiContribution) {
   const view = stageOpeningView(manifest);
-  const surface = contribution
-    ? stageSurfaceDescriptors(manifest, contribution).find(item => item.target_slot_id === "workbench.main")?.surface_id
-    : "workbench";
-  if (!view || surface === undefined) return undefined;
-  return { view_id: view.view_id, surface };
+  if (!view) return undefined;
+  const name = view.stage_surfaces?.[0] ?? "workbench";
+  const main = contribution.descriptor.surfaces?.find(surface => surface.surface_id === name
+    && surface.target_slot_id === "workbench.main" && surface.format === "declarative-html");
+  return main && { view_id: view.view_id, surface: main.surface_id };
 }
 
 /** What a project page's plugin surfaces are drawn with: the project plugin services plus the page's escape. */
@@ -192,19 +193,20 @@ export interface RuntimeStageOwner {
 
   readonly installation_generation: string;
   readonly installation: SurfaceInstallationRef;
+  readonly packaged: boolean;
   readonly view: UiContribution;
   assertCurrent(): void;
 }
 
 /** Capture the running Manifest, contribution, installation generation and grants together. */
 export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; supervisor: PluginSupervisor } | undefined | null,
-  scope: RuntimeStageOwner["scope"], entry: StageEntry): RuntimeStageOwner | undefined {
+  scope: RuntimeStageOwner["scope"], entry: StageEntry, contributionId = stageContributionId(entry.manifest)): RuntimeStageOwner | undefined {
   if (!platform) return undefined;
   const pluginId = entry.manifest.plugin_uuid, active = platform.supervisor.state(pluginId), manifest = platform.supervisor.manifest(pluginId);
   if (active?.status !== "running" || !active.install_id || !manifest) return undefined;
   const record = platform.runtime.get(active.install_id), contribution = platform.supervisor.contribution(pluginId);
   if (record.state !== "running" || contribution?.kind !== "app") return undefined;
-  const id = stageContributionId(manifest), view = contribution.views?.find(item => item.descriptor.contribution_id === id);
+  const view = contribution.views?.find(item => item.descriptor.contribution_id === contributionId);
   if (!view) return undefined;
   const identity = installedStageIdentity(scope, record);
   // The supervisor's Manifest is the platform's deep-frozen copy (`platformDefinition`) unless the declaration was not plain data:
@@ -222,7 +224,19 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   };
   assertCurrent();
   return { scope, entry: { project_plugin_id: entry.project_plugin_id, manifest }, install_id: record.install_id, installation_generation: record.installation_generation,
-    installation: identity, producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.manifest_digest, grants]), view, assertCurrent };
+    installation: identity, packaged: hasStoredPackage(record), producer: JSON.stringify([scope, identity.install_id, identity.installation_generation, identity.manifest_digest, grants]), view, assertCurrent };
+}
+
+/** Bind a side view to its own live contribution, including plugins with no main stage. */
+export function runtimeSideView(platform: Parameters<typeof captureRuntimeStageOwner>[0], entry: StageEntry, viewId: string) {
+  const declaration = entry.manifest.ui.views?.find(view => view.view_id === viewId && view.slot === "side");
+  if (!declaration) return;
+  const contribution = viewContributionId(entry.manifest, declaration);
+  const owner = captureRuntimeStageOwner(platform, "project", entry, contribution);
+  if (!owner) return;
+  const sides = owner.view.descriptor.surfaces?.filter(item => item.target_slot_id === "workbench.side" && item.format === "declarative-html") ?? [];
+  const surface = sides.find(item => item.surface_id === viewId) ?? (sides.length === 1 ? sides[0] : undefined);
+  if (surface) return { owner, mount: { contribution_id: contribution, surface: surface.surface_id, target_slot_id: surface.target_slot_id } };
 }
 
 /** The owner of the stage, without reading its data or rendering it. */
@@ -302,22 +316,38 @@ export function shownRuntimeOwners(state: ProjectPluginState, shown: readonly st
 
 /** Choose once, read once, and keep only request-local guarded view references for later synchronous rendering. */
 export async function readRuntimeStageData(state: ProjectPluginState, shown: readonly string[],
-  bind: (action: ActionDefinition, owner: RuntimeStageOwner) => BoundActionClient, requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}) {
+  bind: (action: ActionDefinition, owner: RuntimeStageOwner) => BoundActionClient, requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}, pageOwner?: RuntimeStageOwner,
+  renderPackageDirectory?: (owner: RuntimeStageOwner, surfaces: readonly string[], data: unknown) => string) {
   const showing = new Set(shown), data: Record<string, unknown> = {}, views: Record<string, PreparedStageView | null> = {}, errors: Record<string, ActionError> = {};
+  const panels: Record<string, string> = {};
   const entries = shownStageEntries(state, showing);
+  if (pageOwner && !entries.some(entry => entry.project_plugin_id === pageOwner.entry.project_plugin_id)) entries.push(pageOwner.entry);
   for (const entry of entries) {
     if (!stageContributionId(entry.manifest)) continue;
-    const selected = runtimeStageOwner(state, entry), key = `${selected.scope}:${entry.project_plugin_id}`, owner = selected.owner;
+    const selected = pageOwner?.entry.project_plugin_id === entry.project_plugin_id ? { scope: pageOwner.scope, owner: pageOwner } : runtimeStageOwner(state, entry);
+    const key = `${selected.scope}:${entry.project_plugin_id}`, owner = selected.owner;
     views[key] = null;
     // The Home renderer uses this presence mark for installed packages and opens their own authorized page.
     if (!owner) continue;
-    try { stageSurfaceDescriptors(owner.entry.manifest, owner.view); }
+    let directorySurfaces: string[];
+    try {
+      directorySurfaces = stageSurfaceDescriptors(owner.entry.manifest, owner.view)
+        .filter(surface => surface.target_slot_id === "workbench.directory").map(surface => surface.surface_id);
+    }
     catch (error) { hostLog.warn("plugins", "stage_surface_invalid", error, { plugin_id: entry.manifest.plugin_uuid }); continue; }
+    if (owner.packaged && owner !== pageOwner && !(renderPackageDirectory && directorySurfaces.length)) continue;
     try {
       const result = await readRuntimeStageOwner(owner, bind, requests[entry.project_plugin_id] ?? {}, false, false);
       owner.assertCurrent();
       if (result === undefined && stageDataAction(owner.entry.manifest)) continue;
-      if (result !== undefined) data[entry.project_plugin_id] = result;
+      if (result !== undefined && (!owner.packaged || owner === pageOwner)) data[entry.project_plugin_id] = result;
+      if (owner.packaged) {
+        if (renderPackageDirectory && directorySurfaces.length) {
+          try { panels[entry.project_plugin_id] = renderPackageDirectory(owner, directorySurfaces, result); }
+          catch (error) { hostLog.warn("plugins", "partition_stage_render_failed", error, { plugin_id: entry.manifest.plugin_uuid }); }
+        }
+        continue;
+      }
       views[key] = { producer: owner.producer, get descriptor() { owner.assertCurrent(); return owner.view.descriptor; }, render: request => { owner.assertCurrent(); return owner.view.render(request); },
         drawText: draw => {
           owner.assertCurrent();
@@ -329,7 +359,7 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
       errors[entry.project_plugin_id] = error;
     }
   }
-  return { data, views, errors };
+  return { data, views, errors, panels };
 }
 
 /** Rank the project home cards by the shell's rail (ui-host's one placement rule), with one directory entry per shell key. */

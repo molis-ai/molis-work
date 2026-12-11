@@ -393,7 +393,7 @@ function bindFrameDocument(frame: HTMLIFrameElement, scope: FrameScope, document
 
 async function openFrameGrant(root: HTMLElement, pack: Pick<FramePack, "plugin_id" | "view_id" | "projection" | "authorization">, scope: FrameScope, route: (path: string) => string,
   mount: import("@molis-ai/molis-work-contracts/platform/ui").UiClientMount | null, leaving: () => Extract<FrameUp, {type: "on-closing"}>["action"]) {
-  const projected = pack.projection ? await molisWorkRequest<{ authorization: NonNullable<FramePack["authorization"]>; page: { mode: string; plugin_id: string } }>(
+  const projected = pack.projection ? await molisWorkRequest<{ authorization: NonNullable<FramePack["authorization"]>; page: { mode: string; plugin_id: string } & Pick<FramePack, "pageRoutes" | "fragmentRoutes"> }>(
     pack.projection, { control: true, headers: { accept: "application/json" }, signal: scope.signal }) : null;
   if (pack.projection && (!projected?.authorization?.page_id || !projected.authorization.storage_scope
     || projected.page?.mode !== "code" || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
@@ -475,6 +475,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const { grant, page } = staticFrame
     ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
     : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
+  const pageRoutes = page?.pageRoutes ?? pack.pageRoutes, fragmentRoutes = page?.fragmentRoutes ?? pack.fragmentRoutes;
   const clientModule = staticFrame ? undefined : codeClientModule(page ?? host.page?.() ?? null);
   const surfaces = await surfacesRead;
   scope.assertCurrent();
@@ -526,9 +527,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const ownLocalPath = () => {
     const prefix = route("");
     const pathname = prefix && location.pathname.startsWith(prefix) ? (location.pathname.slice(prefix.length) || "/") : location.pathname;
-    return pack.pageRoutes?.length && matchesDeclaredRoute(pathname, pack.pageRoutes) ? pathname : "";
+    return pageRoutes?.length && matchesDeclaredRoute(pathname, pageRoutes) ? pathname : "";
   };
-  if (pack.pageRoutes?.length && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
+  if (pageRoutes?.length && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
     const notifyOwnUrl = () => {
       if (!scope.alive) return;
       const pathname = ownLocalPath();
@@ -770,7 +771,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (["ui", "link", "navigate-own", "replace-own-url", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
     if (message.type === "navigate-own") {
       if (navigatedOwn || host.side) return;
-      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.pageRoutes) : null;
+      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pageRoutes) : null;
       if (!target) return;
       navigatedOwn = true;
       const dest = target.pathname + target.search + target.hash;
@@ -780,7 +781,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     }
     if (message.type === "replace-own-url") {
       if (host.side || document.body.hasAttribute("data-pane-embedded") || document.querySelectorAll("[data-tab-pane]").length > 1) return;
-      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.pageRoutes) : null;
+      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pageRoutes) : null;
       if (!target) return;
       const dest = target.pathname + target.search + target.hash;
       if (message.push) history.pushState(history.state, "", dest);
@@ -790,8 +791,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "read-page-fragment") {
       const id = message.id;
       if (!Number.isSafeInteger(id) || id <= 0 || fragmentReads.has(id)) return;
-      const fragmentTarget = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.fragmentRoutes) : null;
-      const pageTarget = !fragmentTarget && typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.pageRoutes) : null;
+      const fragmentTarget = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), fragmentRoutes) : null;
+      const pageTarget = !fragmentTarget && typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pageRoutes) : null;
       const target = fragmentTarget ?? pageTarget;
       if (!target) {
         if (scope.alive) port.postMessage({ type: "page-fragment-result", id, error: "View unavailable" } satisfies FrameDown);
@@ -892,7 +893,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope, interactionGate.consume);
       } else if (message.type === "link") {
         if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => host.showToast?.(String(error.message), true));
-        else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pack.pageRoutes);
+        else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pageRoutes);
       }
       else if (message.type === "context") {
         const { context, refusal } = frameAssistantContext(message.value, pack.plugin_id);

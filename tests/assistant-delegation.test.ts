@@ -190,7 +190,11 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     store.preferences.set("web-user", "budgets", JSON.stringify({ ...store.preferences.budgets("web-user"), followUps, materialsPerSend }));
     for (let index = 0; index < followUps; index++) {
       await delegation.follow_up(child.work.work_id, `修订第 ${index + 1} 段`);
-      await until(async () => (await graph()).every(node => node.node_id === "work" || ["succeeded", "failed", "cancelled"].includes(node.state)), "follow-up ended");
+      await until(async () => {
+        await service.read(sent.work.work_id);
+        const nodes = await graph();
+        return nodes.every(node => node.node_id === "work" ? node.continuation?.state === "started" : ["succeeded", "failed", "cancelled"].includes(node.state));
+      }, "parent took up the completed follow-up");
     }
     // The parent cannot start another follow-up after using its configured allowance.
     await assert.rejects(delegation.follow_up(child.work.work_id, "再改一次"), (error: unknown) => error instanceof ActionError && error.code === "assistant.limit" && error.kind === "invalid", "follow-ups are bounded");

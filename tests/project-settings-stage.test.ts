@@ -1,10 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  isProjectSettingsWorkbenchPath,
-  projectSettingsPageFromPath,
-  projectSettingsPath,
-} from "../apps/workbench/dist/project-settings-stage.js";
 import { SETTINGS_DIRECTORY_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/settings-directory.js";
 import { PROJECT_SETTINGS_PAGE_STYLES } from "../apps/workbench/dist/styles/project-settings-page.js";
 import {
@@ -15,21 +10,6 @@ import {
   renderMolisWorkWorkbenchStylesheet,
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
-
-test("project settings workbench paths include workspace settings and existing category pages", () => {
-  assert.equal(projectSettingsPageFromPath("/settings"), "general");
-  assert.equal(projectSettingsPageFromPath("/settings/general"), "general");
-  assert.equal(projectSettingsPageFromPath("/settings/workspaces"), "workspaces");
-  assert.equal(projectSettingsPageFromPath("/settings/guidance"), "guidance");
-  assert.equal(projectSettingsPageFromPath("/settings/rules"), "rules");
-  assert.equal(projectSettingsPageFromPath("/settings/planning"), null);
-  assert.equal(projectSettingsPageFromPath("/settings/appearance"), null);
-  assert.equal(isProjectSettingsWorkbenchPath("/settings/rules"), true);
-  assert.equal(isProjectSettingsWorkbenchPath("/settings/planning"), false);
-  assert.equal(projectSettingsPath("general"), "/settings");
-  assert.equal(projectSettingsPath("rules"), "/settings/rules");
-});
-
 
 const webService = {
   provider: "macos-launchagent" as const,

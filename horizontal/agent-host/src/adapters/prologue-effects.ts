@@ -25,6 +25,7 @@ export interface PrologueEffects {
   /** First-class SDK `ScopedStorage` guard observing logical unprefixed kinds (`sessions`, `memories`, `memory-candidates`). */
   readonly storageGuard: StorageGuard;
   call<T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T>;
+  guardStorage<T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T>;
   memory<T>(control: AgentMemoryExecutionControl | undefined, work: () => Promise<T>): Promise<T>;
   start<T>(execution: AgentStartExecution | undefined, work: () => Promise<T>): Promise<T>;
   bindStart(execution: AgentStartExecution): () => void;
@@ -311,6 +312,14 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     const frame = { control, active: true, accepted: false };
     return calls.run(frame, work);
   };
+  const guardStorage = <T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T> => {
+    const enclosing = calls.getStore();
+    if (!enclosing?.active) return call(control, work);
+    return call({
+      beforeEffect: async () => { await calls.run(enclosing, beforeEffect); await control.beforeEffect(); },
+      assert_current: () => { calls.run(enclosing, assertCurrent); requireSynchronous(control.assert_current()); },
+    }, work);
+  };
   const memory = <T>(control: AgentMemoryExecutionControl | undefined, work: () => Promise<T>): Promise<T> => {
     const inherited = calls.getStore(), original = control ?? (inherited?.active ? inherited.control : undefined);
     if (!original) return work();
@@ -341,7 +350,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     };
     const value: unknown = Reflect.get(object, key); return typeof value === "function" ? value.bind(object) : value;
   } });
-  return { observeSessionWrites, close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); }, host: { ...host, storage }, runtimeHost: { ...host, storage: runtimeStorage }, storageGuard, call, memory, start, bindStart, session, beforeEffect, assertCurrent, observeMemoryWrites, accepted: () => calls.getStore()?.accepted ?? false,
+  return { observeSessionWrites, close() { closed = true; for (const observation of observers) observation.closed = true; observers.clear(); }, host: { ...host, storage }, runtimeHost: { ...host, storage: runtimeStorage }, storageGuard, call, guardStorage, memory, start, bindStart, session, beforeEffect, assertCurrent, observeMemoryWrites, accepted: () => calls.getStore()?.accepted ?? false,
     accept() { const frame = calls.getStore(); if (frame) { frame.accepted = true; frame.active = false; } },
     detach: <T>(work: () => T) => calls.exit(work), bind: (memory: AgentMemoryCapability, control: AgentMemoryExecutionControl) => wrap(memory, control) };
 }

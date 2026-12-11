@@ -1,7 +1,7 @@
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
   type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
@@ -46,8 +46,9 @@ interface OnceGrant { readonly grantId: string; readonly scopeKey: PermissionSco
 interface ConversationGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly conversationId: string }
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
+const isLocalAccess = (capability: string) => capability.startsWith("local:");
 /** Capabilities that keep an explicit off decision when their allow is withdrawn. */
-const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith(capabilities.service(""))
+const keptOff = (capability: string) => isLocalAccess(capability) || capability.startsWith(capabilities.service(""))
   || capability.startsWith(capabilities.action(""));
 /**
  * Capabilities whose stored record carries durable revocation/tombstone state (`S-work-delegations`, `S-77`):
@@ -171,7 +172,7 @@ export type LocalPermissionService = UnifiedPermissionService & {
 
 export function createPermissionService(options: PermissionServiceOptions): LocalPermissionService {
   const now = options.now ?? (() => new Date());
-  const listeners = new Set<(event: PermissionRevokedEvent) => void>();
+  const listeners = new Set<Parameters<UnifiedPermissionService["onRevoked"]>[0]>();
   const onceGrants = new Map<string, OnceGrant>();
   /** "This conversation" answers on the personal-space card (S-mcp-personal-binding), by grant id; memory only, gone on restart. */
   const conversationGrants = new Map<string, ConversationGrant>();
@@ -214,7 +215,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
    * Tells every listener about every revoked row. The revocation is already committed, so one listener's failure must not keep the others or
    * the later rows from hearing it (an in-flight call's abort may be among them, C-09); each failure is reported once all are told.
    */
-  function emit(rows: readonly Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">[]) {
+  function emit(rows: readonly Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">[], pending?: Promise<void>[]) {
     if (rows.length > 0) {
       revocationSeq += 1;
       for (const row of rows) lastRevokedAt.set(keyOf(row.scope_key, row.subject_key, row.capability), revocationSeq);
@@ -224,7 +225,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       const event: PermissionRevokedEvent = { scopeKey: row.scope_key as PermissionScopeKey, subjectKey: row.subject_key, capability: row.capability, grantId: row.grant_id };
       for (const listener of [...listeners]) {
         try {
-          listener(event);
+          listener(event, pending && (ended => { pending.push(ended); }));
         } catch (error) {
           failures.push(error);
         }
@@ -291,6 +292,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.grant_id, row.scope_key, row.subject_key, row.capability, row.effect, row.origin, row.source,
         row.subject_label_json, row.coverage_json, row.created_at);
       remember(row);
+      // An explicit local-access deny can take away a grant inherited from another scope (C-09).
+      if (effect === "deny" && !opposite && isLocalAccess(input.capability)) revoking!.push(row);
     } else if (input.coverage !== undefined) {
       const nextCoverage = JSON.stringify(input.coverage);
       if (row.coverage_json !== nextCoverage) {
@@ -305,7 +308,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
    * One transaction on the library. The index changes as rows are written, so a write that fails (and rolls back) leaves it read again from
    * the library on next use: an allow it added is never seen, a row it removed comes back. Revocations are told only after the commit.
    */
-  const write = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T => {
+  const write = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>, pending?: Promise<void>[]): T => {
     const revoked: Row[] = [];
     revoking = revoked;
     let result: T;
@@ -318,9 +321,17 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     } finally {
       revoking = undefined;
     }
-    emit(revoked);
+    emit(revoked, pending);
     return result;
   };
+
+  /** The transaction and revocation dispatch stay synchronous. The caller receives confirmation after its workers exit. */
+  async function confirmWithdrawal<T>(change: (pending: Promise<void>[]) => T): Promise<T> {
+    const pending: Promise<void>[] = [];
+    const result = change(pending);
+    await Promise.all(pending);
+    return result;
+  }
 
   const lookup: GrantLookup = {
     find: (scopeKey, subjectKey, capability) => {
@@ -340,14 +351,28 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     },
   };
 
-  async function recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }> {
+  async function recordGrant(caller: PermissionCaller, input: PermissionGrantInput, assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }> {
     requirePerson(caller);
     const lifespan: GrantLifespan = input.lifespan ?? "permanent", effect = input.effect ?? "allow";
+    const check = (db: DatabaseSync) => {
+      if (!assertBeforeStore) return;
+      const scopeKey = permissionScopeKey(input.scope);
+      const rows = db.prepare("SELECT * FROM permission_grants WHERE scope_key = ? AND subject_key = ? AND capability = ?")
+        .all(scopeKey, input.subjectKey, input.capability).map(rowOf);
+      // A conditional store must compare and replace the rows in this transaction, including a denial written by another owner.
+      const cached = index.get(keyOf(scopeKey, input.subjectKey, input.capability));
+      if (cached?.allow) forget(cached.allow);
+      if (cached?.deny) forget(cached.deny);
+      for (const row of rows) remember(row);
+      const current = rows.find(row => row.effect === "deny") ?? rows[0];
+      requireSynchronous(assertBeforeStore(current && record(current)));
+    };
     if (input.lifespan === "once") {
       if (effect === "deny") throw new ActionError("actions.input_invalid", "一次性的只有允许，拒绝要长期记下");
       // The type asks for the call, but the input is built at run time: a one-time grant no call is bound to could never be spent or dropped.
       if (typeof input.call_id !== "string" || input.call_id === "") throw new ActionError("actions.input_invalid", "仅本次的授权要绑定它答复的那一次调用");
       const grantId = randomUUID();
+      if (assertBeforeStore) withDb(check);
       onceGrants.set(grantId, { grantId, scopeKey: permissionScopeKey(input.scope), subjectKey: input.subjectKey, capability: input.capability, callId: input.call_id });
       return { grantId, lifespan };
     }
@@ -367,7 +392,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       conversationIndex.set(key, grantId);
       return { grantId, lifespan };
     }
-    const row = write(db => store(db, input, effect));
+    const row = await confirmWithdrawal(pending => write(db => { check(db); return store(db, input, effect); }, pending));
     return { grantId: row.grant_id, lifespan };
   }
 
@@ -400,7 +425,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
       // Turning off a platform service, this computer's access, or an action/assistant policy that was allowed by default takes no stored
       // allow away, yet it is a revocation all the same (C-09): in-flight calls relying on it are told at once.
-      if (!hadDecision) revoking!.push(denied);
+      if (!hadDecision && !isLocalAccess(input.capability)) revoking!.push(denied);
     } else if (slot?.allow) remove(db, slot.allow);
   }
 
@@ -429,20 +454,20 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     } else remove(db, row);
   }
 
-  function patchToggleSync(caller: PermissionCaller, input: Parameters<UnifiedPermissionService["patchToggle"]>[1]): void {
+  function patchToggleSync(caller: PermissionCaller, input: Parameters<UnifiedPermissionService["patchToggle"]>[1], pending?: Promise<void>[]): void {
     requirePerson(caller);
-    write(db => { applyToggleInTx(db, input); });
+    write(db => { applyToggleInTx(db, input); }, pending);
   }
 
-  function revokeSync(caller: PermissionCaller, grantId: string): void {
+  function revokeSync(caller: PermissionCaller, grantId: string, pending?: Promise<void>[]): void {
     requirePerson(caller);
     const once = onceGrants.get(grantId) ?? forgetConversation(grantId);
     if (once) {
       onceGrants.delete(grantId);
-      emit([{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }]);
+      emit([{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }], pending);
       return;
     }
-    write(db => { applyRevokeInTx(db, grantId); });
+    write(db => { applyRevokeInTx(db, grantId); }, pending);
   }
 
   function applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void {
@@ -516,7 +541,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     copyGrantsFrom: async (caller, from: PluginUuid, to: PluginUuid, copyOptions?: CopyGrantsOptions) => {
       requirePerson(caller);
       const allowed = copyOptions?.capabilities ? new Set(copyOptions.capabilities) : undefined;
-      return write(db => {
+      return confirmWithdrawal(pending => write(db => {
         // A copied allow never lifts a deny the successor already carries.
         // Predecessor-read grants belong only to the specific pair that agreed to them (C-10) and never transfer.
         // When `copyOptions.capabilities` is given, only `allow` rows declared by the successor are copied (C-11); `deny` rows still carry over.
@@ -533,7 +558,7 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
           if (!before) copied += 1;
         }
         return copied;
-      });
+      }, pending));
     },
     setDirectoryAccess: async (caller, partitionId, dirId, mode) => {
       requirePerson(caller);
@@ -554,8 +579,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     updateGrantCoverageSync,
     revocationEpoch: () => revocationSeq,
     revokedSince: (epoch, scopeKey, subjectKey, capability) => (lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch,
-    patchToggle: async (caller, input) => { patchToggleSync(caller, input); },
-    revoke: async (caller, grantId) => { revokeSync(caller, grantId); },
+    patchToggle: (caller, input) => confirmWithdrawal(pending => patchToggleSync(caller, input, pending)),
+    revoke: (caller, grantId) => confirmWithdrawal(pending => revokeSync(caller, grantId, pending)),
     onRevoked: (listener) => {
       listeners.add(listener);
       return () => {

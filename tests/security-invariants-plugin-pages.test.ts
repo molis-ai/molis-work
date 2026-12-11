@@ -1085,7 +1085,12 @@ test("X1-04 C-11 a page invalidates only its own installation and cannot supply 
   assert.equal((await invalidate(one.id, { topics: ["search"], subjects: [{ kind: "note", id: "界".repeat(6000) }], revision: "wide" }, headers)).status, 200);
   const broad = await wide.promise;
   assert.deepEqual([broad.topics, broad.subjects, broad.partition_id, broad.plugin_uuid], [["search"], undefined, f.space.project_id, one.id]);
-  const oversized = await invalidate(one.id, { topics: ["search"], reason: "x".repeat(256000) }, headers);
+  // L5-16 bounds the whole buffered JSON request at 256 KiB.
+  const envelope = { topics: ["search"], reason: "" };
+  const reason = "x".repeat(256 * 1024 - Buffer.byteLength(JSON.stringify(envelope)));
+  assert.equal((await invalidate(one.id, { ...envelope, reason }, headers)).status, 200);
+  const oversized = await invalidate(one.id, { ...envelope, reason: reason + "x" }, headers);
+  assert.equal(oversized.status, 413);
   assert.equal((await oversized.json()).code, "actions.input_too_large");
 
 });

@@ -1,4 +1,4 @@
-import type { HomeStoreDeclaration, HomeTables, SqliteBaseline } from "@molis-ai/molis-work-storage";
+import type { HomeTables, SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { blueprintConfigJournal } from './replication.js';
 
 export const BLUEPRINTS_STORE = "home";
@@ -36,4 +36,3 @@ export const BLUEPRINTS_HOME_TABLES: HomeTables = {
     },
   },
 };
-export const BLUEPRINTS_HOME_STORE: HomeStoreDeclaration = { path: BLUEPRINTS_STORE, library: { baseline: BLUEPRINTS_BASELINE } };

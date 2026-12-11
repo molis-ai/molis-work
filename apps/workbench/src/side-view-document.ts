@@ -6,8 +6,7 @@ import { COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERE
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { renderWorkbenchDocument, WORKBENCH_UI_SLOTS } from "./document-shell.js";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
-import { pluginFrameDeclarations, type PluginDirectory } from "./plugin-directory.js";
-import { builtinPluginDirectory, sideEntries } from "./plugin-catalog.js";
+import { pluginDirectoryFor, sideEntries } from "./plugin-catalog.js";
 import { createWorkbenchUiHost } from "./ui-composition.js";
 import { SIDE_LINKS_SCRIPT } from "./side-panel.js";
 import { homeToolKeysScript } from "./home-plugin-navigation.js";
@@ -16,9 +15,10 @@ import { CONTEXT_PANE_FACTORY_SCRIPT } from "./scripts/client/context-actions.js
 import { knowledgeClientTag } from "./settings-knowledge.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
 import { renderAppearanceNotice } from "./settings-appearance.js";
-import { scriptJson } from "./plugin-directory.js";
+import { pluginFrameDeclarations, scriptJson, type PluginDirectory } from "./plugin-directory.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
+import type { UiClientMount } from "@molis-ai/molis-work-contracts/platform/ui";
+import { INSTALLED_PLUGIN_BUNDLE, renderInstalledPluginBody } from "./installed-plugin/client-asset.js";
 
 
 /**
@@ -56,6 +56,8 @@ export interface SideViewDocumentInput {
   readonly routePrefix: string;
   readonly enabled: readonly ProjectPluginId[];
   readonly directory?: PluginDirectory;
+  readonly resolve?: (view: ReturnType<typeof sideEntries>[number], model: SideViewModel) =>
+    { mount: UiClientMount; projection?: string; producer?: string; html?: string } | undefined;
   readonly lang: string;
   readonly headHtml: string;
   readonly themeBootstrapScript: string;
@@ -66,40 +68,43 @@ export interface SideViewDocumentInput {
 const uiHost = createWorkbenchUiHost();
 
 export function renderSideViewDocument(input: SideViewDocumentInput): string | null {
-  const directory = input.directory ?? builtinPluginDirectory();
+  const directory = pluginDirectoryFor(input.directory);
   const view = sideEntries(input.enabled, directory).find(entry => entry.project_plugin_id === input.projectPluginId && entry.view_id === input.viewId);
-  if (!view) return renderSideEnableDocument(input);
-  // R8, C-10: the bound renderer and its side declaration must have the same owner.
-  const surface = uiHost.list().find(descriptor => descriptor.plugin_id === view.plugin_id && descriptor.contribution_id === view.contribution_id)?.surfaces
-    ?.find(candidate => candidate.target_slot_id === WORKBENCH_UI_SLOTS.side.slot_id);
-  if (!surface) return null;
+  if (!view) return renderSideEnableDocument(input, directory);
   const model: SideViewModel = { project_id: input.projectId, route_prefix: input.routePrefix, view_id: view.view_id, primitives: { escape: escapeHtml, text: input.translate } };
-  const html = uiHost.mount({ slot: WORKBENCH_UI_SLOTS.side, contribution: { contribution_id: view.contribution_id, surface: surface.surface_id, model } }).html;
-  const surfaceClient = pluginSurfaceClients().find(entry => entry.plugin_id === view.plugin_id);
-  const sideConfig = {
-    routePrefix: input.routePrefix,
-    projectId: input.projectId,
-    surfaceClient: surfaceClient
-      ? { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === surfaceClient.plugin_id)?.ui), id: surfaceClient.id, view_id: view.view_id, plugin_id: surfaceClient.plugin_id, bundle: surfaceClient.bundle, assets: surfaceClient.assets }
-      : null,
-  };
-  const client = surfaceClient
-    ? `const __sideCfg = JSON.parse(document.querySelector('script[data-side-view-config]')?.textContent || '{}');
+  const source = input.resolve?.(view, model);
+  if (input.resolve && !source) return null;
+  const registered = pluginSurfaceClients().find(entry => entry.id === view.project_plugin_id && entry.plugin_id === view.plugin_id);
+  const surfaceClient = source?.projection
+    ? { id: view.project_plugin_id, view_id: view.view_id, plugin_id: view.plugin_id, bundle: INSTALLED_PLUGIN_BUNDLE, assets: [], projection: source.projection }
+    : registered && { id: registered.id, view_id: view.view_id, plugin_id: registered.plugin_id, bundle: registered.bundle, assets: registered.assets };
+  if (!surfaceClient) return null;
+  let html = source?.html ?? renderInstalledPluginBody(view.plugin_id);
+  if (!input.resolve) {
+    // The standalone workbench preview has no running partition.
+    const descriptor = uiHost.list().find(item => item.contribution_id === view.contribution_id && item.plugin_id === view.plugin_id);
+    const surface = descriptor?.surfaces?.find(item => item.target_slot_id === WORKBENCH_UI_SLOTS.side.slot_id);
+    if (!surface) return null;
+    html = uiHost.mount({ slot: WORKBENCH_UI_SLOTS.side, contribution: { contribution_id: view.contribution_id, surface: surface.surface_id, model } }).html;
+  }
+  const framed = renderPluginFrameSurface(html, view.project_plugin_id, view.title, false, false, surfaceClient.bundle, source?.mount,
+    view.plugin_id, source?.producer, Boolean(source && !source.projection), source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined);
+  const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient } };
+  const client = `const __sideCfg = JSON.parse(document.querySelector('script[data-side-view-config]')?.textContent || '{}');
       // The view's frame; when it cannot open, the reason and 「重试」 stand in its place, and 「重试」 opens the frame again here.
       const sideRoot=document.querySelector('[data-side-view-root]'), sideSurface=document.querySelector('[data-deferred-surface]');
       const mountSide=()=>{
         sideRoot.querySelector('[data-side-view-failure]')?.remove();sideSurface.hidden=false;sideRoot.inert=true;sideRoot.setAttribute('aria-busy','true');
         void molisPluginFrames.mount(sideSurface, {mountPluginClient, projectId:()=>__sideCfg.projectId, projectTitle:()=>"", route:path=>__sideCfg.routePrefix+path, side:true, page:(${SIDE_PAGE_SCRIPT}), status:status=>parent.postMessage({type:'molis:side-status',status},location.origin), openItem:(plugin,itemId,title)=>parent.postMessage({type:'molis:side-main-open', plugin, itemId, title, from:__sideCfg.surfaceClient.id}, location.origin)}, __sideCfg.surfaceClient).then(()=>{if(sideRoot.isConnected){sideRoot.inert=false;sideRoot.removeAttribute('aria-busy');}}).catch(error=>{if(!sideRoot.isConnected)return;sideRoot.inert=false;sideRoot.removeAttribute('aria-busy');sideSurface.hidden=true;const failure=document.createElement('div');failure.className='mw-empty mw-empty--error';failure.setAttribute('role','alert');failure.dataset.sideViewFailure='';const words=document.createElement('p');molisWorkRequest.show(words,error);const retry=document.createElement('button');retry.type='button';retry.className='mw-btn mw-btn--secondary';retry.textContent=globalThis.t.text("common.control.retry");retry.addEventListener('click',mountSide);failure.append(words,retry);sideRoot.append(failure);});
       };
-      mountSide();`
-    : "";
+      mountSide();`;
   return renderWorkbenchDocument({
     lang: input.lang,
     title: `${view.title} · Molis Work`,
     // The workbench's own stylesheet (cached with the page), so a plugin's view looks here as it does on the stage.
     head_html: `<script>${input.themeBootstrapScript}</script>${input.headHtml}<link rel="stylesheet" href="/assets/molis-work-workbench.css">${appearanceHead(input.appearance)}<style>${SIDE_VIEW_STYLES}</style>`,
     body_attributes: { "data-project-id": input.projectId, "data-route-prefix": input.routePrefix, "data-side-view": `${input.projectPluginId}/${view.view_id}`, ...(input.accountRegistration ? {inert:true,'data-account-registering':true}:{}) },
-    body_html: `${renderIconSprite()}<main class="side-view" data-side-view-root${surfaceClient ? ' inert aria-busy="true"' : ''}>${surfaceClient ? renderPluginFrameSurface(html, input.projectPluginId, view.title, false) : html}</main>${renderAppearanceNotice(input.appearance)}
+    body_html: `${renderIconSprite()}<main class="side-view" data-side-view-root inert aria-busy="true">${framed}</main>${renderAppearanceNotice(input.appearance)}
     <script type="application/json" data-side-view-config>${scriptJson(sideConfig)}</script>
     <script src="/assets/molis-work-plugin-frame.js"></script>
     <script>${MICRO_INTERACTION_CLIENT_SCRIPT}
@@ -136,18 +141,17 @@ ${FEEDBACK_CLIENT_SCRIPT}
  * This document only stands in for the view's address until then; once enabled, the tab opens the address again and gets the view's
  * own document (a navigation, not a refresh of this one).
  */
-function renderSideEnableDocument(input: SideViewDocumentInput): string | null {
+function renderSideEnableDocument(input: SideViewDocumentInput, directory: PluginDirectory): string | null {
   if (input.projectId !== PERSONAL_SPACE_PROJECT_ID) return null;
-  const entry = SHIPPED_WORKBENCH_PARTS.find(part => part.project_plugin_id === input.projectPluginId
-    && part.manifest.ui.views?.some(candidate => candidate.slot === "side" && candidate.view_id === input.viewId && Boolean(candidate.keys)));
-  const view = entry && sideEntries([entry.project_plugin_id as ProjectPluginId]).find(side => side.view_id === input.viewId);
+  const entry = directory.find(entry => entry.id === input.projectPluginId && entry.ui.views.some(view => view.slot === "side" && view.view_id === input.viewId && view.keys));
+  const view = entry && sideEntries([entry.id], [entry]).find(side => side.view_id === input.viewId);
   if (!entry || !view) return null;
-  const id = JSON.stringify(entry.project_plugin_id), space = JSON.stringify(PERSONAL_SPACE_PROJECT_ID);
+  const id = scriptJson(entry.id), space = scriptJson(PERSONAL_SPACE_PROJECT_ID);
   return renderWorkbenchDocument({
     lang: input.lang,
     title: `${view.title} · Molis Work`,
     head_html: `<script>${input.themeBootstrapScript}</script>${input.headHtml}<link rel="stylesheet" href="/assets/molis-work-workbench.css">${appearanceHead(input.appearance)}<style>${SIDE_VIEW_STYLES}${SIDE_ENABLE_STYLES}</style>`,
-    body_attributes: { "data-project-id": input.projectId, "data-route-prefix": input.routePrefix, "data-side-view": `${input.projectPluginId}/${input.viewId}`, "data-side-enable": entry.project_plugin_id },
+    body_attributes: { "data-project-id": input.projectId, "data-route-prefix": input.routePrefix, "data-side-view": `${input.projectPluginId}/${input.viewId}`, "data-side-enable": entry.id },
     body_html: `${renderIconSprite()}<main class="side-view side-enable" data-side-view-root><p>${escapeHtml(input.translate("workbench.side-view.enable-personal", { name: view.title }))}</p>
       <div class="side-enable-actions"><button class="mw-btn mw-btn--primary" type="button" data-side-enable-confirm>${escapeHtml(input.translate("workbench.side-view.enable-confirm"))}</button></div>
       <p class="side-enable-error" role="alert" data-side-enable-error hidden></p></main>

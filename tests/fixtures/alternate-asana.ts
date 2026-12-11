@@ -25,6 +25,9 @@ export function alternateAsanaIntegration(): PluginDefinition {
       }) },
       capabilities: service.capabilities.map((capability, index) => ({ ...capability, label: index === 0 ? "Read Asana updates" : "Check the current account" })),
       setup_links: service.setup_links?.map(link => ({ ...link, label: "Asana settings" })),
+      guides: service.guides?.map(guide => ({ ...guide, note: "Connect the Asana fixture account",
+        ...(guide.connected_note === undefined ? {} : { connected_note: "Asana fixture account connected" }),
+        links: guide.links.map(link => ({ ...link, label: "Asana settings" })) })),
     }],
   } };
 }

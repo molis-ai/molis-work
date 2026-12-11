@@ -39,8 +39,8 @@ const PAGES_SCHEMA = `
 `;
 /**
  * Pages' library in each partition it is enabled in (`databases.partition`, U2): `<partition root>/libraries/<plugin_uuid>.db`, given to that
- * partition's instance as `services.database`. Deleting the partition deletes the file. A document's pinned 成果 version is recorded on its
- * row in the same commit as the 成果 itself (`pinned_rows`).
+ * partition's instance as `services.database`. Deleting the partition deletes the file. A document's pinned 成果 version is published
+ * through `services.artifacts` (`artifacts:write`) and recorded on its row.
  */
 export const PAGES_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "pages.project-deletion.data" }, order: 10 }, version: 1,
   read_permission: "pages:read", write_permission: "pages:write", schema: PAGES_SCHEMA };

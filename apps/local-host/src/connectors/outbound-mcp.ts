@@ -5,6 +5,7 @@ import {
   ActionError,
   bindActionHandler,
   defineErrorCodes,
+  requireSynchronous,
   type ActionAvailability,
   type ActionCallContext,
   type ActionDefinition,
@@ -926,7 +927,7 @@ export async function manageProjectMcp(
   const { owner, server } = entry;
   await caller.beforeEffect();
   if (input.action === "remove") {
-    await library.control(owner, server.id, "remove", { expected_version: server.version, signal: caller.signal, beforeDispatch: caller.beforeEffect });
+    await library.control(owner, server.id, "remove", { expected_version: server.version, signal: caller.signal, beforeDispatch: caller.beforeEffect, assertCurrent: caller.assert_authority_current });
   } else if (input.action === "check") {
     await checkProjectMcp(home, library, owner, server, caller);
   } else {
@@ -940,7 +941,7 @@ export async function manageProjectMcp(
       ...(server.transport === "stdio"
         ? { directory: server.directory, executable: server.executable, argv: server.argv }
         : { endpoint: server.endpoint, auth: { kind: server.credential === "present" ? "keep-existing" : "none" } }),
-    });
+    }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, assertCurrent: caller.assert_authority_current });
   }
   let verification: { available: boolean; reason?: string } | undefined;
   if (input.action === "enable") {
@@ -979,6 +980,7 @@ async function checkProjectMcp(
     if (!revision || !current || projectMcpRevision(home, current) !== revision) {
       throw projectMcpErrors.changed("检查期间连接已变化，请重新检查");
     }
+    requireSynchronous(caller.assert_authority_current?.());
     withConnectorObservations(home, store => store.check(server.id, {
       at: new Date().toISOString(),
       revision,
@@ -991,6 +993,7 @@ async function checkProjectMcp(
       expected_version: server.version,
       signal: caller.signal,
       beforeDispatch: caller.beforeEffect,
+      assertCurrent: caller.assert_authority_current,
     });
   } catch (error) {
     await remember("failed").catch(() => undefined);

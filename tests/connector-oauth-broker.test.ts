@@ -7,10 +7,21 @@ import { join } from "node:path";
 import test from "node:test";
 import ts from "typescript";
 import { catalogOAuthMethod } from "@molis-ai/molis-work-integration-catalog";
+import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
 import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken } from "../apps/local-host/src/connectors/oauth.ts";
 import { connectorProtocolSecrets } from "../apps/local-host/src/connectors/store.ts";
-import { connectorMethodsFor } from "../apps/local-host/src/host-connector-methods.ts";
+import { connectorMethodsOf } from "../apps/local-host/src/host-connector-methods.ts";
+import { builtinIntegrationDeclarations } from "../apps/local-host/src/integration-registry.ts";
+import { installHostUiText } from "../apps/local-host/src/ui-text-provider.ts";
+
+/** The methods the connections directory offers for a built-in service, from that service's own registration. */
+function methodsOf(serviceId: string) {
+  installHostUiText();
+  const service = builtinIntegrationDeclarations().connectionServices().find(entry => entry.declaration.service_id === serviceId);
+  assert.ok(service, `${serviceId} is a built-in connection service`);
+  return connectorMethodsOf(service);
+}
 
 const base = "https://auth.molis.ai";
 const local = "http://127.0.0.1:4257";
@@ -159,7 +170,7 @@ test("production Host uses the cloud broker for start, callback, identity and re
     return Response.json({ data: { gid: "original-account", name: "Molis tester", email: "tester@example.test" } });
   }) as typeof fetch;
   try {
-    assert.equal(connectorMethodsFor("asana", catalogOAuthMethod("asana")).find(m => m.kind === "oauth")?.login_ready, true);
+    assert.equal(methodsOf("asana").find(m => m.kind === "oauth")?.login_ready, true);
     const started = await startApiOAuth(directory, { serviceId: "asana", displayName: "Work", clientId: "", origin: local }, transport);
     const authorize = new URL(started.authorization_url);
     const returned = await f.request(`/callback?state=${encodeURIComponent(authorize.searchParams.get("state")!)}&code=provider-code`);

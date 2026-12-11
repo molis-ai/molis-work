@@ -8,6 +8,7 @@ import { cogniaScriptedResponse } from "./cognia-model-response.js";
 import { endingReviewAnswer } from "./ending-review.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
+import { memorySelectionAnswer } from "./memory-selection-answer.js";
 import { isWorkTitle, WORK_TITLE } from "./work-title.js";
 
 export type ScriptedCall = { name: string; input: unknown };
@@ -29,9 +30,9 @@ export async function scriptedModelServer(t: TestContext, script: (body: Record<
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8"), body = JSON.parse(raw) as Record<string, unknown>;
-    // The Home's background knowledge cards (specs/project-knowledge §5), background memory extraction (memory.extract) and a
-    // new work's automatic title are answered aside and kept out of both lists unless explicitly opted in: they are not the assistant's calls.
-    const background = isKnowledgeOrganize(raw) ? organizedCardFor(raw)
+    // Memory selection, background knowledge and extraction, and work titles have their own requests before or beside the conversation.
+    const selection = Array.isArray(body.tools) && body.tools.some(tool => tool.name === "submit_answer") ? memorySelectionAnswer(body) : undefined;
+    const background = selection ? { name: "submit_answer", input: selection } : isKnowledgeOrganize(raw) ? organizedCardFor(raw)
       : !options.includeMemoryExtract && isMemoryExtract(raw) ? MEMORY_EXTRACT_EMPTY : isWorkTitle(raw) ? WORK_TITLE : undefined;
     if (background === undefined) allRequests.push(body);
     const reviewed = background ?? endingReviewAnswer(body, review);

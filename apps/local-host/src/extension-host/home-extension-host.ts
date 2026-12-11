@@ -3,9 +3,10 @@
  * `local_access` (`local:files` / `local:network`) was explicitly granted by the person run in a separate tier ExtensionHost carrying
  * only the approved capability while still enforcing C-03/C-04 hard floors, so ordinary plugins are never widened.
  */
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
+import { catalogWorkspaceRoots } from "../catalog-workspace-roots.js";
 import { ExtensionHost } from "./extension-host.js";
-import { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type LocalAccessPolicy } from "./launch.js";
+import { BUILTIN_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type LocalAccessPolicy } from "./launch.js";
 
 const hosts = new Map<string, Map<string, Promise<ExtensionHost>>>();
 const standaloneHosts = new Map<string, Promise<ExtensionHost>>();
@@ -26,8 +27,9 @@ export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAcce
   if (existing) return existing;
   const effective = tier === "none" ? undefined : { ...(localAccess?.files ? { files: true } : {}), ...(localAccess?.network ? { network: true } : {}) };
   const started = (async () => {
-    const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-    return new ExtensionHost({ launch: await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, effective ? { localAccess: effective, home } : undefined) });
+    const roots = extensionHostCodeRoots(home);
+    const workspaceRoots = process.platform === "linux" && effective?.files ? catalogWorkspaceRoots(home)() : undefined;
+    return new ExtensionHost({ launch: await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, { home, localAccess: effective, workspaceRoots }) });
   })();
   tiers.set(tier, started);
   // A launch that failed (e.g. unsupported platform) is tried again on the next use, not remembered.
@@ -47,7 +49,7 @@ export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost
   const existing = standaloneHosts.get(key);
   if (existing) return existing;
   const started = (async () => {
-    const roots = assertCodeRoots([EXTENSION_HOST_DIRECTORY, BUILTIN_PLUGINS_DIRECTORY], {});
+    const roots = [EXTENSION_HOST_DIRECTORY, BUILTIN_PLUGINS_DIRECTORY];
     return new ExtensionHost({ launch: await extensionHostLaunch(roots) });
   })();
   standaloneHosts.set(key, started);

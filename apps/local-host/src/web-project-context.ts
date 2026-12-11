@@ -4,6 +4,8 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { effectivePluginManifests, projectKeyOf } from "./effective-plugin-manifests.js";
+import { currentProjectPluginState } from "./project-plugins.js";
+import { partitionUiDirectory, type ProjectPageRoute } from "./page-routes.js";
 import { observeReviewSettlements } from "./review-settlement-events.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { bindLocalWebActions, bindWebEntryActions, localWebActionContext, type LocalWebActionClient, type LocalWebEntry } from "./local-web-actions.js";
@@ -17,7 +19,6 @@ import type { ResolvedWebBoardOptions } from "./web-types.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import type { ShelfRouteProjectPlugins } from "./shelf-part-http.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
-import type { ProjectPageRoute } from "./page-routes.js";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
 import { matchingActions } from "./local-host-types.js";
@@ -53,9 +54,17 @@ export interface ProjectRuntimeContext extends ProjectRequestContext {
   readonly webEntryActions: ReturnType<typeof bindWebEntryActions>;
   readonly pluginServices: ProjectPluginServices;
   readonly pluginPorts: ProjectPluginSurfacePorts;
-  readonly pageRoute: () => ProjectPageRoute | null;
+  readonly readPageRoute: () => Promise<ProjectPageRoute | null>;
   readonly readWebView: () => Promise<MolisWorkWebView>;
   readonly readArtifactDisplay: ReadArtifactDisplay;
+}
+
+/** Cold links use the same prepared partition as a page reached from the shell. */
+export function readProjectUi(context: ProjectRequestContext) {
+  return context.localHost.withProject(context.hostReference, runtime => {
+    const state = currentProjectPluginState(runtime.store, runtime.project_id) ?? {};
+    return { state, directory: partitionUiDirectory(state, context.serverOptions.homeDirectory) };
+  }, { activatePlugins: true });
 }
 
 /** The services every project plugin surface is given: the unified action client, the Home, its plugins and settled reviews. */

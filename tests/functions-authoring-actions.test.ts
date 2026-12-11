@@ -17,8 +17,9 @@ import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-run
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { ConnectorConnectionStore } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { FUNCTIONS_HOME_STORE, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
-import { functionsConnectionSnapshot, withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
+import { FUNCTIONS_HOME_TABLES, functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionsConnectionSnapshot, withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 
 const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] };
 
@@ -81,7 +82,8 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
     assistant: { ...granted, audience: "agent", principal: { kind: "assistant" } },
     mcp: { ...granted, audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } },
     workflow: { ...granted, audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } },
-    "handed in for the person": { ...owner, audience: "plugin", delegated_by: plugin },
+    // As the Host builds a call a plugin's action directory hands on from the person's direct entry (P0-B: it carries the entry's proof).
+    "handed in for the person": { ...owner, audience: "plugin", delegated_by: plugin, delegated_audience: "user", delegated_from_person: true },
   };
   const person = as(owner);
   const { function: rule } = await person.invoke(authoring.create, { primitive: "noul" });
@@ -164,7 +166,7 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   const managing = bindActionClient(service, () => ({ ...owner, actor_id: "caller", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: id } }));
   const save = (name: string) => managing.invoke(authoring.update, { id: rule.id, patch: { name } });
   // What the store holds on disk: the database and its write-ahead log, byte for byte. A refusal leaves both, and the rule's version, as they were.
-  const file = homeSqlitePath(home, FUNCTIONS_HOME_STORE.path);
+  const file = homeSqlitePath(home, FUNCTIONS_HOME_TABLES.block);
   const onDisk = async () => Promise.all([file, `${file}-wal`].map(path => readFile(path).catch(() => null)));
   const refusedUntouched = async (name: string, code = "functions.edit_not_allowed") => {
     const [before, kept] = [await onDisk(), rules.get(rule.id)];

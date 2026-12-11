@@ -15,8 +15,8 @@ import { taskPageKey } from "./tasks.js";
 const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
 const nullableText = { type: ["string", "null"] };
-const turn = object({ turn_id: id, task_id: id, kind: { enum: ["user", "assistant", "system"] }, text, important: { type: "boolean" }, why: text, created_at: text },
-  ["turn_id", "task_id", "kind", "text", "important", "created_at"]);
+const turn = object({ turn_id: id, task_id: id, kind: { enum: ["user", "assistant", "system", "awaiting-input", "awaiting-review"] }, text, important: { type: "boolean" }, why: text, created_at: text,
+  session: object({ runtime_id: id, session_id: id }), run: object({ session_id: id, run_id: id }) }, ["turn_id", "task_id", "kind", "text", "important", "created_at"]);
 const task = object({ task_id: id, title: text, instructions: text, hour: { type: "integer", minimum: 0, maximum: 23 }, minute: { type: "integer", minimum: 0, maximum: 59 },
   notify_important: { type: "boolean" }, enabled: { type: "boolean" }, unread: { type: "boolean" }, job_id: nullableText,
   last_run_at: nullableText, last_error: nullableText, created_at: text, updated_at: text, turns: { type: "array", items: turn }, clock_label: text, next_due_at: nullableText,

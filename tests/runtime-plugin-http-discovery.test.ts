@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import type { PluginDefinition, PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginExecutor, PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, runningPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
@@ -592,12 +592,17 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   const form = await pluginFrameBrowser(t, browser, "form");
   await form.waitFor("!!document.querySelector('[data-form-new]')");
 
-  // Reach real quarantine through the Runtime's recovery budget, then use the other Host-generated operation.
-  for (let attempt = 0; attempt < 4 && platform.runtime.get(installId).state !== "quarantined"; attempt++) {
-    await platform.runtime.reportCrash(installId);
-    await platform.supervisor.restart(FORM_PLUGIN_ID);
+  // Reach real quarantine the way the Runtime still quarantines: after a crash, consecutive failed starts spend the recovery budget.
+  // A successful restart clears the count, so crash-and-recover cycles never quarantine (spec §3.4 ruling 5). The executor's start
+  // really fails here; the release below starts it normally again.
+  const executor = Reflect.get(platform.runtime, "executor") as PluginExecutor;
+  const failing = t.mock.method(executor, "start", async () => { throw new Error("fixture start failure"); });
+  await platform.runtime.reportCrash(installId);
+  for (const expected of ["crashed", "crashed", "quarantined"] as const) {
+    assert.equal((await platform.supervisor.restart(FORM_PLUGIN_ID)).status, "failed");
+    assert.equal(platform.runtime.get(installId).state, expected);
   }
-  assert.equal(platform.runtime.get(installId).state, "quarantined");
+  failing.mock.restore();
   await reloadPage();
   await click('[data-plugin-strip] [data-plugin-id="form"]');
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart`), "release-quarantine");

@@ -22,8 +22,9 @@ export const installedStageIdentity = (scope: SurfaceInstallationRef["scope"], r
   ({ scope, ...installedPageRelease(record) });
 
 const STAGE_INSTALLATION = "installation";
-export function installedStagePath(prefix: string, pluginId: string, installation: SurfaceInstallationRef): string {
-  return prefix + "/plugins/" + encodeURIComponent(pluginId) + "?" + FRAME_QUERY + "&" + STAGE_INSTALLATION + "=" + encodeURIComponent(JSON.stringify(installation));
+export function installedStagePath(prefix: string, pluginId: string, installation: SurfaceInstallationRef, sideView?: string): string {
+  return prefix + "/plugins/" + encodeURIComponent(pluginId) + "?" + FRAME_QUERY + "&" + STAGE_INSTALLATION + "=" + encodeURIComponent(JSON.stringify(installation))
+    + (sideView === undefined ? "" : "&side=" + encodeURIComponent(sideView));
 }
 
 export function requestedStageInstallation(url: URL): SurfaceInstallationRef | undefined {

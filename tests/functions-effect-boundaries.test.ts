@@ -7,7 +7,8 @@ import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai
 import type { TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { functionAuthoringActions as authoring, functionsActions, functionsActionProvider, ruleFunctionProvider, ruleFunctionAction, FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
-import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 
 const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] };

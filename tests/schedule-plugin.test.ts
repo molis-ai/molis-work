@@ -346,7 +346,7 @@ test("PWA-149 a due round starts the reader role with the task's title, and a fa
     const agents = { run: async (input: unknown) => {
       if (fails) throw new Error("后台 Agent 暂时不可用");
       runs.push(input as Record<string, unknown>);
-      return { text: "今天没有到期的待办。", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1" } } as never;
+      return { phase: "completed", text: "今天没有到期的待办。", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1", session_id: "s" } } as const;
     } };
     const brief = createScheduleConversationTask(db, { title: "晨报", instructions: "列出到期待办", hour: 8, minute: 0, notify_important: true });
     await handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents));

@@ -10,11 +10,12 @@ import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } fro
  * worker. A call that was running when the worker ended is not repeated: it failed, and said why. An instance being stopped, or stopped,
  * is never started again that way: a load that finishes after the stop began ends its worker and fails.
  *
- * Stopping an instance waits for the plugin's own stop hook as long as the Host waits for any plugin's (`PLUGIN_STOP_HOOK_MS`, BL-367),
- * then ends its worker whatever the hook did: a hook that hangs holds up no stop, uninstall or upgrade.
+ * Ordinary stopping runs the plugin's stop hook (BL-367). A local-access withdrawal ends the worker as soon as UPS reports the commit
+ * and can interrupt an ongoing stop hook. Any later load uses the remaining grants (C-09).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { InstructionPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import {
   PLUGIN_PACKAGE_FILES, pluginErrors,
@@ -28,13 +29,14 @@ import { nonBlockingStub } from './extension-host/peer.js';
 import { BUILTIN_PLUGINS_DIRECTORY, type LocalAccessPolicy } from './extension-host/launch.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
+import type { InstalledLocalAccess } from './installed-local-access.js';
 import { awaitPluginStopHook } from './plugin-stop-hook.js';
 
 export interface CodeDefinitionPorts {
   /** The Home's ExtensionHost (optionally for an approved `local_access` tier). */
   host(localAccess?: LocalAccessPolicy): Promise<ExtensionHost>;
-  /** Resolve approved `local_access` (`local:files`/`local:network`) from `UnifiedPermissionService`, when declared. */
-  localAccess?(manifest: PluginManifest, projectId?: string | null): Promise<LocalAccessPolicy | undefined>;
+  /** Take the worker's approved local access and subscribe to its withdrawal before loading any code. */
+  localAccess?(manifest: PluginManifest, projectId: string | null | undefined, revoke: () => Promise<void> | undefined): InstalledLocalAccess | undefined;
   /** Hold the definition's Agent declarations while an instance runs; the returned function withdraws them. */
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
 }
@@ -74,6 +76,8 @@ interface Instance {
   loaded?: PluginDefinition;
   contribution?: PluginContribution;
   restarting?: Promise<void>;
+  releaseAccess?: () => void;
+  ending?: Promise<void>;
   stopped: boolean;
 }
 
@@ -97,13 +101,6 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   const passiveKey = `${own}/partition-sync`;
   let passiveLoaded: PluginDefinition | undefined, passiveLoading: Promise<void> | undefined;
 
-  const resolveHost = async (projectId?: string | null): Promise<ExtensionHost> => {
-    const access = manifest.local_access?.files || manifest.local_access?.network
-      ? await ports.localAccess?.(manifest, projectId)
-      : undefined;
-    return ports.host(access);
-  };
-
   // A worker under the key while the code is being started again is the new one, not the one `loaded` came from.
   const live = (instance: Instance) => !instance.stopped && !instance.restarting && !!instance.loaded && !!instance.host?.running(instance.key);
 
@@ -119,23 +116,48 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     return { ...started, syncProjections: activeSyncProjections({ manifest, syncProjection: loaded.syncProjection }, context, started) };
   }
 
-  async function load(instance: Instance): Promise<void> {
+  async function loadWorker(instance: Instance): Promise<PluginDefinition> {
+    if (instance.ending) await instance.ending;
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-    const activeHost = await resolveHost(instance.context.project_id);
-    if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+    instance.ending = undefined;
+    instance.releaseAccess?.();
+    let revoked = false;
+    const access = ports.localAccess?.(manifest, instance.context.project_id, () => {
+      revoked = true;
+      instance.ending ??= instance.host?.unload(instance.key);
+      return instance.ending;
+    });
+    instance.releaseAccess = access?.release;
+    const activeHost = await ports.host(access?.policy);
+    if (revoked || instance.stopped) throw pluginStopped(manifest.plugin_uuid);
     instance.host = activeHost;
-    const loaded = await activeHost.load(instance.key, entry, about, spec.passive ? { passive: true } : undefined);
+    return activeHost.load(instance.key, entry, about, spec.passive ? { passive: true } : undefined);
+  }
+
+  async function endWorker(instance: Instance): Promise<void> {
+    const release = instance.releaseAccess;
+    instance.ending ??= instance.host?.unload(instance.key);
+    await instance.ending;
+    release?.();
+    if (instance.releaseAccess === release) instance.releaseAccess = undefined;
+  }
+
+  function assertWorkerLive(instance: Instance): void {
+    if (instance.stopped || !instance.host?.running(instance.key)) throw pluginStopped(manifest.plugin_uuid);
+  }
+
+  async function load(instance: Instance): Promise<void> {
     try {
+      const loaded = await loadWorker(instance);
+      assertWorkerLive(instance);
       verifyEventTypes(loaded);
       const contribution = await startLoaded(loaded, instance.context);
-      // Stopped while its code was starting again: the worker it started is not kept.
-      if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+      assertWorkerLive(instance);
       instance.generation += 1;
       instance.loaded = latest = loaded;
       instance.contribution = contribution;
     } catch (error) {
-      // The worker under this key is this load's, unless the instance was stopped and started anew: that worker is the new instance's.
-      if ((instances.get(instance.key) ?? instance) === instance && activeHost.running(instance.key)) activeHost.unload(instance.key);
+      await endWorker(instance);
       throw error;
     }
   }
@@ -232,53 +254,47 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     async start(context) {
       const key = keyOf(context);
       if (instances.has(key)) throw pluginErrors.state_invalid('这个插件在这里已经在运行');
-      const instance: Instance = { key, context, generation: 0, stopped: false };
+      const instance: Instance = { key: `${key}/${++serial}`, context, generation: 0, stopped: false };
       instances.set(key, instance);
       let withdraw: (() => void) | undefined;
       try {
-        const activeHost = await resolveHost(context.project_id);
-        // Stopped while the Host was being reached: no worker was loaded for it yet, and none is.
-        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-        instance.host = activeHost;
         // The code is loaded before the Agent declarations are held: what it declares is what is held.
-        const loaded = await activeHost.load(key, entry, about, spec.passive ? { passive: true } : undefined);
-        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+        const loaded = await loadWorker(instance);
+        assertWorkerLive(instance);
         verifyEventTypes(loaded);
         latest = loaded;
         withdraw = ports.hold?.(definition, context.install_id);
         const contribution = await startLoaded(loaded, context);
-        if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
+        assertWorkerLive(instance);
         Object.assign(instance, { loaded, contribution, generation: 1 });
         held.set(instance, withdraw);
         return routed(instance, contribution, [], new WeakMap()) as PluginContribution;
       } catch (error) {
-        // A stop that came first already let go of the key; a start after it may hold the key now, and its worker is not this one's.
-        if (instances.get(key) !== instance && instances.has(key)) {
-          instance.stopped = true;
-          withdraw?.();
-          throw error;
-        }
-        instances.delete(key);
+        if (instances.get(key) === instance) instances.delete(key);
         instance.stopped = true;
-        if (instance.host?.running(key)) instance.host.unload(key);
+        await endWorker(instance);
         withdraw?.();
         throw error;
       }
     },
 
     async stop(context) {
-      const instance = instances.get(keyOf(context));
+      const key = keyOf(context);
+      const instance = instances.get(key);
       if (!instance) return;
-      instances.delete(instance.key);
+      instances.delete(key);
       const running = live(instance);
       instance.stopped = true;
-      // The worker's own stop hook, waited for as an in-process one is; the worker ends after it, or once the Host stops waiting.
       try { if (running) await awaitPluginStopHook({ ...instance.loaded!, manifest }, context, context.project_id ? 'project' : 'home', 'host'); }
+      catch (error) {
+        if (!instance.ending || !(error instanceof ActionError) || error.code !== 'extension_host.plugin_stopped') throw error;
+      }
       finally {
-        if (instance.host?.running(instance.key)) instance.host.unload(instance.key);
+        await endWorker(instance);
         if (instances.size === 0 && passiveHost?.running(passiveKey)) {
-          passiveHost.unload(passiveKey);
+          const unloaded = passiveHost.unload(passiveKey);
           passiveLoaded = undefined;
+          await unloaded;
         }
         held.get(instance)?.();
         held.delete(instance);
@@ -335,7 +351,7 @@ export interface InstalledDefinitionPorts {
   /** The Home's ExtensionHost, where every code package runs alongside shipped built-ins. */
   extensionHost?(localAccess?: LocalAccessPolicy): Promise<ExtensionHost>;
   /** Resolve approved `local_access` (`local:files` / `local:network`) from `UnifiedPermissionService` for the active partition (or Home). */
-  localAccess?(manifest: PluginManifest, projectId?: string | null): Promise<LocalAccessPolicy | undefined>;
+  localAccess?: CodeDefinitionPorts['localAccess'];
 }
 
 /** The words of each definition built from a stored package, keyed by the definition the Runtime holds. */

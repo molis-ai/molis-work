@@ -4,6 +4,7 @@ import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifec
 import { declaredOnlyHolds, registerPluginAgentDefinitions, updatePluginAgentDefinitions, forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginHomeFor } from "./home-side.js";
 import { installedDefinitions } from './installed-code-definition.js';
+import { installedLocalAccess } from './installed-local-access.js';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pluginErrors, type PluginContribution, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -26,10 +27,6 @@ import { installedLifecycle, onlyOne, uninstallInstalledRecord, type InstalledLi
 import { isPackageReadFailure, RecoveryErrors } from './installed-recovery-errors.js';
 import { hostLog } from './host-log.js';
 import { homeExtensionHost } from './extension-host/home-extension-host.js';
-import type { LocalAccessPolicy } from './extension-host/launch.js';
-import { activePermissionService, hasHomePermissionStore, homePermissionServiceFor } from './permission-host.js';
-import { capability, permissionScopeKey, subjectKeyOf } from '@molis-ai/molis-work-contracts/platform/permissions';
-import type { LocalPermissionService } from '@molis-ai/molis-work-service-permissions';
 import type { PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 
 export interface InstalledPluginHostOptions {
@@ -202,48 +199,12 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const withdraw = (pluginId: string) => integrations.detach(pluginId);
   // A package's actions are registered by the Runtime when its instance starts, as any plugin's; an integration package's sources join the Home's registry here.
   const expose = async (release: InstalledRelease): Promise<void> => { if (release.packaged.manifest.kind === 'integration') await integrations.attach(release); };
-  let watchedPermissionService: LocalPermissionService | undefined;
-  let unwatchLocalAccess: (() => void) | undefined;
-  const attachLocalAccessWatcher = (service: LocalPermissionService | undefined): void => {
-    if (!service || watchedPermissionService === service || closed) return;
-    unwatchLocalAccess?.();
-    watchedPermissionService = service;
-    unwatchLocalAccess = service.onRevoked(event => {
-      if (closed) return;
-      if (event.capability !== capability.localFiles && event.capability !== capability.localNetwork) return;
-      if (!event.subjectKey.startsWith('plugin:')) return;
-      const pluginId = event.subjectKey.slice('plugin:'.length);
-      if (!owned.has(pluginId)) return;
-      void reloading.reload(pluginId).catch(error => hostLog.warn("plugins", "local_access_revoke_reload_failed", error, { plugin_id: pluginId }));
-    });
-  };
-  const resolveLocalAccess = async (manifest: PluginManifest): Promise<LocalAccessPolicy | undefined> => {
-    const declared = manifest.local_access;
-    if (!declared?.files && !declared?.network) return undefined;
-    if (closed || switchedOff.has(manifest.plugin_uuid) || !isHere(manifest.plugin_uuid)) return undefined;
-    const service = activePermissionService(homeDirectory) ?? (hasHomePermissionStore(homeDirectory) ? homePermissionServiceFor(homeDirectory) : undefined);
-    if (!service) return undefined;
-    attachLocalAccessWatcher(service);
-    // `recordInstallConsent` stores `local:files` and `local:network` in Home scope; check both Home and this partition
-    // scope via `listGrantsSync` so project-scoped packages honor their lasting grants while an explicit `deny` in either
-    // scope always wins (C-09).
-    const subjectKey = subjectKeyOf({ kind: "plugin", pluginUuid: manifest.plugin_uuid });
-    const homeScopeKey = permissionScopeKey({ kind: "home" });
-    const partitionScopeKey = permissionScopeKey({ kind: "partition", partitionId: projectId });
-    const granted = (cap: string): boolean => {
-      const rows = [
-        ...service.listGrantsSync({ scopeKey: homeScopeKey, subjectKey, capabilityPrefix: cap }),
-        ...service.listGrantsSync({ scopeKey: partitionScopeKey, subjectKey, capabilityPrefix: cap }),
-      ].filter(row => row.capability === cap);
-      return rows.some(row => row.effect === "allow") && !rows.some(row => row.effect === "deny");
-    };
-    const files = declared.files ? granted(capability.localFiles) : false;
-    const network = declared.network ? granted(capability.localNetwork) : false;
-    return files || network ? { ...(files ? { files: true } : {}), ...(network ? { network: true } : {}) } : undefined;
-  };
   const { definition, forget: forgetDefinitions } = installedDefinitions({
     extensionHost: localAccess => homeExtensionHost(homeDirectory, localAccess),
-    localAccess: resolveLocalAccess,
+    localAccess: (manifest, _partitionId, revoke) => {
+      if (closed || switchedOff.has(manifest.plugin_uuid) || !isHere(manifest.plugin_uuid)) return undefined;
+      return installedLocalAccess(homeDirectory, projectId, manifest, revoke);
+    },
     holdAgentDefinitions: (definition, installId) => registerPluginAgentDefinitions(pluginHomeFor(homeDirectory), definition, installId, platformNow(definition.manifest.plugin_uuid).runtime.get(installId)) });
   const declared = declaredOnlyHolds(pluginHomeFor(homeDirectory));
   const registerPrompts = (release: InstalledRelease, state: 'enabled' | 'disabled') => {
@@ -291,9 +252,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       });
     }
     await platform.closeCoordination().catch(error => { failures.push(error); });
-    unwatchLocalAccess?.();
-    unwatchLocalAccess = undefined;
-    watchedPermissionService = undefined;
     privateStorage.close();
     live.delete(reloading);
     if (failures.length) throw new AggregateError(failures, '安装插件停止失败');
@@ -331,7 +289,6 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       await stopHere(pluginId);
       try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
     } };
-  attachLocalAccessWatcher(activePermissionService(homeDirectory) ?? (hasHomePermissionStore(homeDirectory) ? homePermissionServiceFor(homeDirectory) : undefined));
   /**
    * An installation taken off from another partition goes here too, by the Runtime's own uninstall of its tombstone: without the Host's clean-up
    * it writes nothing and runs this partition's executor clean-up (what the installation was granted and kept here), and the Runtime here lets

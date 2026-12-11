@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { AgentRunRef, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import { assertClockTime, formatClockTime } from "./calendar.js";
 import { scheduleErrors } from "./error.js";
@@ -15,12 +16,14 @@ export interface ScheduleTaskDatabase {
   transaction<T>(operation: () => T): (() => T) & { immediate(): T };
 }
 
-type ScheduleConversationTurnKind = "user" | "assistant" | "system";
+type ScheduleConversationTurnKind = "user" | "assistant" | "system" | "awaiting-input" | "awaiting-review";
 
 export interface ScheduleConversationTurnRecord {
   turn_id: string;
   task_id: string;
   kind: ScheduleConversationTurnKind;
+  session?: AgentSessionRef;
+  run?: AgentRunRef;
   text: string;
   important: boolean;
   why?: string;
@@ -82,6 +85,9 @@ interface TurnRow {
   turn_id: string;
   task_id: string;
   kind: string;
+  runtime_id: string | null;
+  session_id: string | null;
+  run_id: string | null;
   text: string;
   important: number;
   why: string | null;
@@ -233,6 +239,8 @@ export function appendScheduleConversationTurn(
   input: {
     task_id: string;
     kind: ScheduleConversationTurnKind;
+    session?: AgentSessionRef;
+    run?: AgentRunRef;
     text: string;
     important?: boolean;
     why?: string;
@@ -251,9 +259,9 @@ export function appendScheduleConversationTurn(
   const unread = input.mark_unread === true ? 1 : 0;
   db.transaction(() => {
     db.prepare(`
-      INSERT INTO schedule_conversation_turns (turn_id, task_id, kind, text, important, why, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(turnId, task.task_id, input.kind, text, important, input.why ?? null, clock);
+      INSERT INTO schedule_conversation_turns (turn_id, task_id, kind, text, important, why, created_at, runtime_id, session_id, run_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(turnId, task.task_id, input.kind, text, important, input.why ?? null, clock, input.session?.runtime_id ?? null, input.session?.session_id ?? null, input.run?.run_id ?? null);
     db.prepare(`
       UPDATE schedule_conversation_tasks
       SET unread = CASE WHEN ? = 1 THEN 1 ELSE unread END,
@@ -314,6 +322,7 @@ function toTurn(row: TurnRow): ScheduleConversationTurnRecord {
     turn_id: row.turn_id,
     task_id: row.task_id,
     kind: row.kind as ScheduleConversationTurnKind,
+    ...(row.runtime_id && row.session_id && row.run_id ? { session: { runtime_id: row.runtime_id, session_id: row.session_id }, run: { session_id: row.session_id, run_id: row.run_id } } : {}),
     text: row.text,
     important: row.important === 1,
     ...(row.why === null ? {} : { why: row.why }),

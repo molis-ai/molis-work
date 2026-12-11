@@ -86,8 +86,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * Work uses its original reference to look up the current key for the calling
    * channel. Prologue receives a separate handle for each channel and reference.
    */
-  resolveCredential?: (credentialRef: string, channel: CredentialChannel) => string | null | Promise<string | null>;
-  resolveMcpConnection?: (connectionId: string, endpoint: string) => HostMcpConnection | Promise<HostMcpConnection>;
+  resolveCredential?: (credentialRef: string, channel: CredentialChannel, control?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMcpOperationControl) => string | null | Promise<string | null>;
+  resolveMcpConnection?: (connectionId: string, endpoint: string, control?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMcpOperationControl) => HostMcpConnection | Promise<HostMcpConnection>;
   saveMcpConnection?: SaveMcpConnection;
   subscribeMcpConnections?: (listener: (connectionId: string) => void) => () => void;
 }

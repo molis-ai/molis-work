@@ -1,6 +1,7 @@
 import type { PrologueCredentialInput } from "../inference.js";
 import { createHash } from "node:crypto";
 import type { ExactRef } from "@prologue/sdk";
+import type { AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 
 /** Prologue's own credential store, as much of it as this bridge needs. */
@@ -8,7 +9,7 @@ export interface PrologueCredentialHost {
   writeCredential(input: {
     label: string;
     secret: { plaintext: Uint8Array };
-  }): Promise<{ ref: ExactRef<"credential"> }>;
+  }, control?: AgentMcpOperationControl): Promise<{ ref: ExactRef<"credential"> }>;
 }
 
 /**
@@ -46,12 +47,12 @@ export class PrologueCredentialBridge {
     return this.#exchange("model", credentialRef, resolve, signal);
   }
 
-  mcpRefFor(credentialRef: string): Promise<ExactRef<"credential">> {
-    return this.#exchange("mcp", credentialRef);
+  mcpRefFor(credentialRef: string, control?: AgentMcpOperationControl): Promise<ExactRef<"credential">> {
+    return this.#exchange("mcp", credentialRef, this.#resolve, control?.signal, control);
   }
 
   async #exchange(
-    channel: CredentialChannel, credentialRef: string, resolve = this.#resolve, signal?: AbortSignal,
+    channel: CredentialChannel, credentialRef: string, resolve = this.#resolve, signal?: AbortSignal, control?: AgentMcpOperationControl,
   ): Promise<ExactRef<"credential">> {
     if (resolve === undefined) {
       throw new Error(
@@ -59,9 +60,11 @@ export class PrologueCredentialBridge {
         + "两边的密钥库是分开的，密钥必须交接一次",
       );
     }
-    signal?.throwIfAborted();
-    const plaintext = await resolve(credentialRef, channel);
-    signal?.throwIfAborted();
+    const check = () => { signal?.throwIfAborted(); control?.assertCurrent?.(); };
+    check();
+    const plaintext = await resolve(credentialRef, channel, control);
+    if (control) await control.beforeDispatch?.();
+    check();
     if (credentialRef === "" || plaintext === null || plaintext.trim() === "") {
       throw new Error(`密钥库里没有 ${credentialRef} 对应的密钥`);
     }
@@ -70,21 +73,21 @@ export class PrologueCredentialBridge {
     const cached = this.#exchanged.get(label);
     if (cached?.digest === digest) {
       const ref = await cached.result;
-      signal?.throwIfAborted();
-      if (await resolve(credentialRef, channel) !== plaintext) throw new Error("凭据在交接期间已改变");
-      signal?.throwIfAborted();
+      check();
+      if (await resolve(credentialRef, channel, control) !== plaintext) throw new Error("凭据在交接期间已改变");
+      check();
       return ref;
     }
     const bytes = new TextEncoder().encode(plaintext);
-    const result = this.#host.writeCredential({ label, secret: { plaintext: bytes } })
+    const result = this.#host.writeCredential({ label, secret: { plaintext: bytes } }, control)
       .then((snapshot) => snapshot.ref)
       .finally(() => bytes.fill(0));
     this.#exchanged.set(label, { digest, result });
     try {
       const ref = await result;
-      signal?.throwIfAborted();
-      if (await resolve(credentialRef, channel) !== plaintext) throw new Error("凭据在交接期间已改变");
-      signal?.throwIfAborted();
+      check();
+      if (await resolve(credentialRef, channel, control) !== plaintext) throw new Error("凭据在交接期间已改变");
+      check();
       return ref;
     } catch (error) {
       if (this.#exchanged.get(label)?.result === result) this.#exchanged.delete(label);

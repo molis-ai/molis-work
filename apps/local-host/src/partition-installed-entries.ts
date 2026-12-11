@@ -1,36 +1,13 @@
-import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
-import type { LocalAccessPolicy } from "./extension-host/launch.js";
 import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
 import { codePackageDefinition } from "./installed-code-definition.js";
+import { installedLocalAccess } from "./installed-local-access.js";
 import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
-import { activePermissionService, hasHomePermissionStore, homePermissionServiceFor } from "./permission-host.js";
 import type { PluginPlatformEntry } from "./plugin-platform.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
-
-/**
- * Resolves approved `local_access` (`local:files` / `local:network`) from `UnifiedPermissionService` for an installed package,
- * checking Home scope and (when given) partition scope so an explicit `deny` in either scope always wins (`C-09`).
- */
-export function resolveInstalledLocalAccess(home: string, partitionId: string | null, manifest: PluginManifest): LocalAccessPolicy | undefined {
-  const declared = manifest.local_access;
-  if (!declared?.files && !declared?.network) return undefined;
-  const service = activePermissionService(home) ?? (hasHomePermissionStore(home) ? homePermissionServiceFor(home) : undefined);
-  if (!service) return undefined;
-  const subjectKey = subjectKeyOf({ kind: "plugin", pluginUuid: manifest.plugin_uuid });
-  const scopes = [permissionScopeKey({ kind: "home" }), ...(partitionId ? [permissionScopeKey({ kind: "partition", partitionId })] : [])];
-  const granted = (cap: string): boolean => {
-    const rows = scopes.flatMap(scopeKey => service.listGrantsSync({ scopeKey, subjectKey, capabilityPrefix: cap }))
-      .filter(row => row.capability === cap);
-    return rows.some(row => row.effect === "allow") && !rows.some(row => row.effect === "deny");
-  };
-  const files = declared.files ? granted(capability.localFiles) : false;
-  const network = declared.network ? granted(capability.localNetwork) : false;
-  return files || network ? { ...(files ? { files: true } : {}), ...(network ? { network: true } : {}) } : undefined;
-}
 
 const isAvailableStoredPackage = (record: PluginInstanceRecord): record is PluginInstanceRecord & { readonly package_digest: string } =>
   hasStoredPackage(record) && isAvailableInstallState(record);
@@ -74,7 +51,7 @@ function buildInstalledEntry(home: string, record: PluginInstanceRecord & { read
     const entry: PluginPlatformEntry = {
       definition: codePackageDefinition(release, {
         host: localAccess => homeExtensionHost(home, localAccess),
-        localAccess: (manifest, projectId) => Promise.resolve(resolveInstalledLocalAccess(home, projectId ?? null, manifest)),
+        localAccess: (manifest, projectId, revoke) => installedLocalAccess(home, projectId, manifest, revoke),
       }),
       deployment: record.deployment,
       grants: record.grants,

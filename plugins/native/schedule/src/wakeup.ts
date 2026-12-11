@@ -1,4 +1,5 @@
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupControl } from "@molis-ai/molis-work-contracts/services/scheduler";
+import type { PluginAgentRunResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import { nextDailyLocalDue } from "./calendar.js";
 import { isScheduleJobNotFound } from "./error.js";
@@ -23,7 +24,7 @@ export interface ScheduledTaskRunner {
     history: readonly { kind: string; text: string }[];
     /** The object the task is about, named in the round's words. */
     subject?: { kind: string; id: string } | null;
-  }, control?: ScheduleWakeupControl): Promise<{ text: string } & ScheduleRoundReport>;
+  }, control?: ScheduleWakeupControl): Promise<({ text: string } & ScheduleRoundReport) | Exclude<PluginAgentRunResult, { phase: "completed" }>>;
 }
 
 export interface ScheduleJobPort {
@@ -74,21 +75,22 @@ export async function handleScheduleTaskWakeup(
   };
   try {
     assertCurrent();
-    const { text, important, why } = await runner.run({
+    const raw = await runner.run({
       task_id: task.task_id,
       title: task.title,
       instructions: task.instructions,
       history,
       subject: task.subject,
     }, control);
+    const important = "important" in raw && raw.important;
     await writeTurn(() => {
       const current = assertCurrent();
       const turn = appendScheduleConversationTurn(db, {
         task_id: task.task_id,
-        kind: "assistant",
-        text,
+        ...("phase" in raw ? { kind: raw.phase, session: raw.session, run: raw.run } : { kind: "assistant" }),
+        text: "text" in raw ? raw.text : "questions" in raw ? raw.questions.map(item => item.prompt).join("\n") : "",
         important,
-        why,
+        ...("why" in raw ? { why: raw.why } : {}),
         mark_unread: important && current.notify_important,
       }, now);
       // A one-off task has run its one time; it stops in the same write as its answer unless it was rescheduled to a future time while the round ran.
@@ -97,7 +99,7 @@ export async function handleScheduleTaskWakeup(
       }
       return turn;
     });
-    return { detail: important ? "important" : "ok" };
+    return { detail: "phase" in raw ? raw.phase : important ? "important" : "ok" };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // A lost lease writes nothing; it is asked inside the write, so it cannot be lost between the check and the write. A pause

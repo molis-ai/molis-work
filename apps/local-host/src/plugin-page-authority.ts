@@ -18,7 +18,7 @@ import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import type { PageActionRequest } from "./plugin-page-actions.js";
 import { installedPageRelease, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pageSurfaceSlotState, type SurfaceSlotSource } from "./surface-slot-state.js";
-import type { RuntimeStageOwner } from "./project-plugin-stages.js";
+import { projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
 export { installedPageRelease };
 
 interface PageOwner {
@@ -74,17 +74,19 @@ interface PageSelection {
   assertCurrent(): void;
 }
 
-export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner): PageSelection {
+export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, side?: { view_id: string; surface: string }): PageSelection {
   const release = installedPageRelease(record);
   const descriptor = owner.view.descriptor;
-  const mount = descriptor.surfaces?.find(surface => surface.surface_id === "workbench" && surface.target_slot_id === "workbench.main" && surface.format === "declarative-html");
+  const selected = side ?? projectHomeStageLocation(owner.entry.manifest, owner.view);
+  const mount = descriptor.surfaces?.find(surface => surface.surface_id === selected?.surface
+    && surface.target_slot_id === (side ? "workbench.side" : "workbench.main") && surface.format === "declarative-html");
   if (!mount || owner.scope !== (project_id === null ? "home" : "project") || !sameInstalledRelease(release, owner.installation)) throw refused();
   owner.assertCurrent();
   const surfaceSlotSource = descriptor.slots.some(slot => slot.accepts_forms?.length) ? {
     contribution_id: descriptor.contribution_id, surface: mount.surface_id, target_slot_id: mount.target_slot_id,
     producer: owner.producer, slots: descriptor.slots, installation: owner.installation,
   } : undefined;
-  return { install_id: release.install_id, installation_generation: release.installation_generation, project_id, release, view_id: stageOpeningView(owner.entry.manifest)?.view_id, surfaceSlotSource, assertCurrent() {
+  return { install_id: release.install_id, installation_generation: release.installation_generation, project_id, release, view_id: selected?.view_id, surfaceSlotSource, assertCurrent() {
     const now = current();
     if (now?.state !== "running" || !sameInstalledRelease(release, now)) throw refused();
     owner.assertCurrent();

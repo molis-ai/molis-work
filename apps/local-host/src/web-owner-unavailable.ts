@@ -20,8 +20,6 @@ export function projectPluginMembershipForPage(catalog: MolisWorkProjectCatalog,
   }
 }
 
-const PAGE = /^\/(?:settings|capabilities|planning|assistant|side)(?:\/|$)/u;
-
 const BLOCK_TEXT = { projects: "workbench.owner-unavailable.block.projects", shelf: "workbench.owner-unavailable.block.shelf", home: "workbench.owner-unavailable.block.home" } as const;
 
 /** The part's name for the card's title, in the person's words. */
@@ -59,8 +57,8 @@ export async function withOwnerUnavailablePage(context: WebRequestContext, proje
       sendLocalWebJson(response, failure.status, failure.body);
       return;
     }
-    // A project page may be declared by the very store that refused the read.
-    if (!projectId && url.pathname !== "/" && !PAGE.test(url.pathname)) throw error;
+    // The unavailable ledger may be the only record of which plugin serves this project URL.
+    if (!projectId && url.pathname !== "/" && !/^\/(?:settings|capabilities|planning|assistant|side)(?:\/|$)/u.test(url.pathname)) throw error;
     const selectedId = projectId ?? url.searchParams.get("project");
     const prefix = projectId ? `/projects/${encodeURIComponent(projectId)}` : "", reloadHref = prefix + url.pathname + url.search;
     // The project's name and saved plugins come from the catalog; when the catalog is the store refused, there is nothing to read them from.

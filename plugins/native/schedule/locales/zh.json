@@ -227,6 +227,8 @@
     "schedule.actions.runs-decide.description": "决定对一次错过的定时运行立即补跑一次，或直接跳过。",
     "schedule.project-deletion.data": "定时任务与提醒",
     "schedule.wakeup.ok": "已运行",
+    "schedule.wakeup.awaiting-input": "等待答复",
+    "schedule.wakeup.awaiting-review": "等待审核",
     "schedule.wakeup.already-handled": "本次已处理",
     "schedule.wakeup.operation-cancelled": "定时执行已取消",
     "schedule.wakeup.operation-inactive": "定时执行已暂停或完成",

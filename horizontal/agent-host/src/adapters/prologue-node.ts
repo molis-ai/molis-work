@@ -172,7 +172,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const effects = prologueEffects(host);
   const closeEffects = onFailureClose(() => effects.close());
   const decisions = createPrologueReviewDecisions(effects, options.app.appId);
-  const delegations = createPrologueDelegations(effects, options.permissions);
+  const delegations = createPrologueDelegations(options.permissions);
   const closeDelegations = onFailureClose(() => delegations.close());
   options.reviewQueue?.bindDecisionStore(decisions);
   options.reviewQueue?.bindPermissions(options.permissions);
@@ -236,17 +236,23 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Sites the person allowed earlier, as approvals the person can take back at once (not as rules fixed at start).
   if (surfaceHost && options.reviewQueue) for (const entry of options.surfaces!.siteDecisions()) if (entry.decision === "allow") surfaceHost.decide(entry);
   const credentials = new PrologueCredentialBridge({
-    host: { writeCredential: (input) => runtime.credentials.write(input) },
+    host: { writeCredential: (input, control) => control ? effects.guardStorage({
+      beforeEffect: () => control.beforeDispatch?.(), assert_current: () => control.assertCurrent?.(),
+    }, () => runtime.credentials.write(input)) : runtime.credentials.write(input) },
     resolve: options.resolveCredential,
   });
   const mcpLibrary = createPrologueMcpLibrary(runtime, {
+    withStorageGuard: (control, operation) => effects.guardStorage({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, operation),
     withDispatchGuard: (guard, operation) => withDispatchControl(dispatchGuards, guard, operation),
     requestGuard: transport => createMcpRequestGuard(transport, dispatchGuards),
     directoryAuthorized: options.checks?.directoryAuthorized,
     holdDirectory: options.checks?.holdWorkspaceDirectory,
-    resolveConnection: options.resolveMcpConnection, saveConnection: options.saveMcpConnection,
+    resolveConnection: options.resolveMcpConnection && ((id, endpoint, control) => options.resolveMcpConnection!(id, endpoint, {
+      signal: control?.signal, beforeDispatch: control?.beforeEffect, assertCurrent: control?.assertCurrent,
+    })),
+    saveConnection: options.saveMcpConnection,
     subscribeConnections: options.subscribeMcpConnections,
-    credentialRefFor: (ref) => credentials.mcpRefFor(ref),
+    credentialRefFor: (ref, control) => credentials.mcpRefFor(ref, { signal: control?.signal, beforeDispatch: control?.beforeEffect, assertCurrent: control?.assertCurrent }),
   });
   const closeMcp = onFailureClose(() => mcpLibrary.dispose());
   const surfaces = () => surfaceHost;

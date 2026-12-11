@@ -48,9 +48,9 @@ function toolCallContextFromParams(params: Record<string, unknown>): McpToolCall
 
 /** Wire protocol only. The caller provides audience-filtered tools and the authorized application. */
 export async function handleMcpMessage(
-  message: Record<string, unknown>, ports: Omit<McpProtocolPorts, "tools"> & {
-    tools: McpProtocolPorts["tools"] | ((context: McpToolCallContext) => Promise<McpToolList>);
-  },
+  message: Record<string, unknown>, ports: McpProtocolPorts | (Omit<McpProtocolPorts, "tools"> & {
+    listTools(context: McpToolCallContext): Promise<McpToolList>;
+  }),
 ): Promise<Record<string, unknown> | null> {
   const method = message.method as string;
   const msgId = message.id;
@@ -75,12 +75,12 @@ export async function handleMcpMessage(
   if (method === "ping") return { jsonrpc: "2.0", id: msgId, result: {} };
   if (method === "tools/list") {
     try {
-      const result = typeof ports.tools === "function"
-        ? await ports.tools(toolCallContextFromParams((message.params ?? {}) as Record<string, unknown>))
+      const result = "listTools" in ports
+        ? await ports.listTools(toolCallContextFromParams((message.params ?? {}) as Record<string, unknown>))
         : { tools: await ports.tools };
       return { jsonrpc: "2.0", id: msgId, result };
     } catch (error) {
-      return { jsonrpc: "2.0", id: msgId, error: { code: -32603, message: typeof ports.tools === "function" ? ports.formatToolError(error) : "Tool discovery failed" } };
+      return { jsonrpc: "2.0", id: msgId, error: { code: -32603, message: "listTools" in ports ? ports.formatToolError(error) : "Tool discovery failed" } };
     }
   }
   if (method === "tools/call") {

@@ -82,8 +82,8 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
       || (body.operation === "discover" && body.capability !== undefined)) throw new ActionError("actions.input_invalid", "动作传输参数无效");
     if (body.runtime_session_id !== undefined && (typeof body.runtime_session_id !== "string" || !body.runtime_session_id.trim()
       || !clientId.startsWith("runtime:"))) throw new ActionError("actions.input_invalid", "Runtime 会话元数据无效");
-    // Grants are matched by client id alone, and `agent:` ids are the Host's own runtimes (the built-in Agent, later a task's grant
-    // subject): a forwarding process naming one would borrow that client's grants. Nothing outside the Host may speak as them.
+    // Client grants belong to the authenticated client. A personal-space conversation grant also checks its reported session.
+    // The Host owns `agent:` identities; a forwarding process may never borrow their grants.
     if (actionClientAudience(clientId) === "agent") throw new ActionError("actions.input_invalid", "内部 Agent 的身份不能经网关使用");
     // The number of the operation an invocation belongs to is the forwarding process's own and takes this one shape; a discovery has none.
     if (body.operation === "invoke" ? !isUuid(body.call_id) : body.call_id !== undefined) throw new ActionError("actions.input_invalid", "调用编号无效");

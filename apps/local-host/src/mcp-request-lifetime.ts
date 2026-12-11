@@ -34,7 +34,7 @@ export function handleLocalMcpRequest(message: Record<string, unknown>, signal: 
   // The Host creates the operation number; a client's metadata cannot supply it.
   return requests.run({ signal }, () => withCallId(newCallId(), async () => {
     signal?.throwIfAborted();
-    const reply = await handleMcpMessage(message, { serverInfo: MCP_SERVER_INFO, tools: ports.tools,
+    const reply = await handleMcpMessage(message, { serverInfo: MCP_SERVER_INFO, listTools: ports.tools,
       callTool: async (name, input, context) => withCallIdMeta(await ports.callTool(name, input, context)),
       formatToolError: error => formatMcpToolError(error, recordedCallId()),
     });

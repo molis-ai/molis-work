@@ -8,15 +8,15 @@ import { PERSONAL_CLIENT_PROMPT_KEY, capability, type PermissionGrantRecord } fr
 import type { AuthorizationEntry, AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isRuntimeContextMcpTool, RUNTIME_MCP_TOOLS, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createHostPermissions, hostEnabledPlugins, LocalMcpServer, onAttentionChange, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, hostEnabledPlugins, LocalMcpServer, MolisWorkLocalHost, onAttentionChange, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
+import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { assertMcpActionAuthority, clientSubjectKey, personalConfirmationNeeded, resolveMcpActionContext, settingsPerson } from "../apps/local-host/dist/mcp-client-calls.js";
 import { authorizeMcpAction, authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { answerPersonalAccess } from "../apps/local-host/dist/personal-access-http.js";
 import { createPersonalAccessRequests, REQUEST_TTL_MS } from "../apps/local-host/dist/personal-access-requests.js";
 import { forwardMcpContext } from "../apps/local-host/dist/mcp-context-client.js";
 import { settingsReader } from "../apps/local-host/dist/mcp-action-access.js";
-import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
-import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { homeProbe } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -52,6 +52,13 @@ async function withPermissions(t: test.TestContext) {
   const host = { inspectActions: async () => [read], actionClient: () => { throw new Error("not reached"); }, homeActionClient: () => { throw new Error("not reached"); },
     permissions: held } as never;
   return { held, home, host };
+}
+
+async function embeddedHost(t: test.TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "molis-personal-embedded-"));
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  t.after(async () => { try { await host.close(); } finally { await rm(home, { recursive: true, force: true }); } });
+  return { home, host, withCatalog: host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog };
 }
 
 test("S-mcp-personal-binding a client the person has not answered is refused in the personal space and asks once on their page", async t => {
@@ -251,6 +258,14 @@ test("S-mcp-personal-binding resident and embedded binding validate the session 
       await h.host.permissions!.service.patchToggle(settingsPerson("personal"), { scope: PERSONAL, subjectKey: clientSubjectKey(client), capability: capability.clientUse, enabled: true });
       await bind("personal", "session", session);
       assert.deepEqual((await bindings()).map(row => [row.project_id, row.stable_work_context_id]), [["personal", session.runtimeSessionId]]);
+      await h.host.permissions!.service.patchToggle(settingsPerson("personal"), { scope: PERSONAL, subjectKey: clientSubjectKey(client), capability: capability.clientUse, enabled: false });
+      const next = { ...session, runtimeSessionId: "next-session" };
+      await assert.rejects(bind("personal", "session", next), refused("mcp.personal_confirmation_pending"));
+      await h.web.post("/api/settings/mcp/personal-access", { client_id: client, answer: "conversation", conversation_id: next.runtimeSessionId });
+      await bind("personal", "session", next);
+      assert.deepEqual((await bindings()).map(row => row.stable_work_context_id).sort(), ["conv-bound", "next-session"]);
+      await assert.rejects(bind("personal", "session", session), refused("mcp.personal_confirmation_pending"));
+      await h.web.post("/api/settings/mcp/personal-access", { client_id: client, answer: "deny" });
     } finally { await embedded?.close(); }
   }
 });
@@ -270,9 +285,12 @@ test("S-mcp-personal-binding a missing permission service refuses an external bi
 });
 
 test("S-mcp-personal-binding tools/list keeps connection tools and a waiting hint until its own conversation is allowed", async t => {
-  const h = await openTestHome(t);
-  const project = await h.withCatalog({ homeDirectory: h.home }, catalog => catalog.getProject("personal"));
-  const server = new LocalMcpServer(h.withCatalog, "runtime", { projectId: project.project_id, databasePath: project.database_path, webBaseUrl: h.origin },
+  const h = await embeddedHost(t);
+  await h.withCatalog({ homeDirectory: h.home }, catalog => {
+    for (const id of ["first", "other"]) catalog.bindRuntimeContext({ project_id: "personal", actor_id: CLIENT, binding_scope: "session",
+      context: { runtime_id: "codex", stable_work_context_id: id, host_declares_stable: true } });
+  });
+  const server = new LocalMcpServer(h.withCatalog, "runtime", null,
     { homeDirectory: h.home, runtimeContext: { runtime_id: "codex", stable_work_context_id: null, host_declares_stable: false } }, h.host);
   const list = async (sessionId: string) => {
     const message = await server.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { _meta: { threadId: sessionId } } });
@@ -286,7 +304,7 @@ test("S-mcp-personal-binding tools/list keeps connection tools and a waiting hin
     assert.ok(pending._meta["molis-work/personal-access"].message);
     const projects = JSON.parse(await server.callTool("molis_work_v1_context_list_projects", {}));
     assert.equal(projects.personal_space.project_id, "personal");
-    await h.web.post("/api/settings/mcp/personal-access", { client_id: CLIENT, answer: "conversation", conversation_id: "first" });
+    await answerPersonalAccess(h.home, h.host, CLIENT, "conversation", "first", noControl);
     const granted = await list("first");
     assert.equal(granted._meta, undefined);
     assert.ok(granted.tools.some(tool => !isRuntimeContextMcpTool(tool.name)));
@@ -332,7 +350,7 @@ test("S-mcp-personal-binding the twenty-first waiting client displaces the oldes
 });
 
 test("S-mcp-personal-binding a failed stored answer restores the original card and preserves earlier consent until retry", async t => {
-  const h = await openTestHome(t), held = h.host.permissions!;
+  const h = await embeddedHost(t), held = h.host.permissions!;
   const answer = (choice: "conversation" | "deny", conversation: string) => answerPersonalAccess(h.home, h.host, CLIENT, choice, conversation, noControl);
   held.personalRequests.ask(CLIENT, "already-allowed");
   await answer("conversation", "already-allowed");
@@ -374,11 +392,16 @@ test("S-mcp-personal-binding settings list and revoke an individual conversation
   assert.deepEqual((await held.service.listGrants(reader, { ...query, scopeKey: "home" })).items, []);
   const first = grants.find(row => row.lifespan === "conversation" && row.conversationId === "first")!;
   const path = "/api/settings/authorizations";
-  const list = () => h.web.get<AuthorizationList>(path + "?owner=mcp-client&project=personal");
+  const list = async (): Promise<AuthorizationList> => {
+    const result = await fetch(h.origin + path + "?owner=mcp-client&project=personal", { headers: { "x-molis-work-control-token": h.controlToken } });
+    assert.equal(result.status, 200);
+    return result.json();
+  };
   const entry = (await list()).entries.find(row => row.id === first.grantId)!;
   assert.equal(entry.lifetime, "conversation");
   assert.ok(entry.reason?.includes("first"));
   assert.ok(entry.title.length && !entry.title.includes(capability.clientUse));
+  assert.deepEqual(entry.scope, [capability.clientUse]);
   assert.deepEqual(entry.changes, ["revoke"]);
   const revoked = await h.web.post<AuthorizationEntry>(path, { owner: entry.owner, id: entry.id, expected: entry.expected, kind: "revoke" });
   assert.equal(revoked.status, "revoked");

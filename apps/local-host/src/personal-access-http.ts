@@ -1,16 +1,16 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, isExternalRuntimeClient, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { mcpErrors } from "./mcp-errors.js";
-import { clientSubjectKey, settingsPerson } from "./mcp-client-calls.js";
-import { settingsReader } from "./mcp-action-access.js";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
-import { recordGrantChanges } from "./observation-grants.js";
-import { readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
-import { readErrorWord } from "./ui-error-words.js";
+import { settingsReader } from "./mcp-action-access.js";
+import { clientSubjectKey, settingsPerson } from "./mcp-client-calls.js";
+import { mcpErrors } from "./mcp-errors.js";
+import { recordGrantChanges } from "./observation-grants.js";
 import type { PersonalAccessRequest } from "./personal-access-requests.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { readErrorWord } from "./ui-error-words.js";
+import { readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
 
 /** The person's three answers on the personal-space card (user 12-10): allow (lasting), this conversation only, don't allow (remembered). */
 export const PERSONAL_ACCESS_ANSWERS = ["allow", "conversation", "deny"] as const;

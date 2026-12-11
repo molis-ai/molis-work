@@ -131,7 +131,7 @@ test("B10-R3 RAC-444 RAC-2365 SLIM-05: the Assistant store applies its baseline 
 
 test("S-13 executor handover attributes each opening and the current instruction to its recorded author", async () => {
   const { tasks, store, service } = directory([{ plugin: PLUGIN, views: roleViews(PLUGIN, "样例", KIND) }]);
-  const work = store.create({ actor_id: "web-user", title: "交接", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: PROJECT });
+  const work = store.create({ actor_id: "web-user", title: "交接", scope: "project", origin: null, project_ref: PROJECT });
   const entries = [[undefined, "（Molis 转告）本人原话\n保留第二行"], ["host", "等候已结束"], ["assistant", "核对委派结果"], ["page", "材料页说明"]] as const;
   entries.forEach(([written_by, text], i) => store.addRound(work.work_id, {
     run_id: `author-${i}`, written_by, text, materials: [], context: null, started_at: `2026-09-28T00:00:0${i}.000Z`,

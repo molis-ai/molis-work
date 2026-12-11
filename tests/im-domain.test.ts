@@ -221,7 +221,7 @@ test("IM input validation rejects arrays, malformed pagination, oversize bodies 
     const person = await f.person("测试"), room = (await f.post(person.session, "/rooms", { title: "验证群" })).body.room as ImRoom;
     const route = `/rooms/${room.id}/messages`;
     for (const body of [[], null, "text", 2]) assert.equal((await f.call(person.session, "POST", route, body)).status, 400);
-    for (const body of ["", " ", 2, [], { text: "正文" }, "x".repeat(12001)]) assert.equal((await f.post(person.session, route, { body })).status, 400);
+    for (const body of ["", " ", 2, [], { text: "正文" }]) assert.equal((await f.post(person.session, route, { body })).status, 400);
     assert.equal((await f.call(person.session, "POST", route, { body: "没有client_id" })).status, 400);
     assert.equal((await f.post(person.session, route, { body: "中".repeat(25000) })).status, 413);
     assert.equal((await f.call(person.session, "POST", route, {}, { "content-type": "text/plain" })).status, 415);
@@ -233,8 +233,18 @@ test("IM input validation rejects arrays, malformed pagination, oversize bodies 
     }
     assert.equal((await f.call(person.session, "PUT", route)).status, 405);
     assert.equal((await f.call(person.session, "GET", "/rooms/%2F/messages")).status, 400);
+    const body = "正文\n" + "x".repeat(12_001) + "  \r\n最后一行";
+    const posted = await f.post(person.session, route, { body });
+    assert.equal(posted.status, 200);
+    const message = posted.body.message as ImMessage;
+    assert.equal(message.body, body);
     const response = await f.call(person.session, "GET", route);
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(response.status, 200);
+    const readBack = (response.body as ImMessagePage).messages.find(item => item.id === message.id);
+    assert.equal(readBack?.body, body);
+    const stored = f.db.prepare("SELECT body FROM im_messages WHERE id = ?").get(message.id) as { body: string } | undefined;
+    assert.equal(stored?.body, body);
     f.db.prepare("UPDATE mw_sessions SET revoked=1 WHERE id=?").run(person.session);
     assert.equal((await f.post(person.session, route, { body: "被撤销" })).status, 401);
     assert.equal((await f.call(person.session, "GET", "/session")).status, 401);

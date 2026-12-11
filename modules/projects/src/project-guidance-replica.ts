@@ -124,6 +124,26 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
       } catch (error) { if (error instanceof ActionError) throw error; throw collision(); }
     }
   }
+  function apply(candidate: string, input: unknown, replace: boolean) {
+    scoped(candidate);
+    if (!isRecord(input) || !fields(input, ["space_id", "project_id", "entries", "revisions"])
+      || input.space_id !== spaceId || input.project_id !== projectId) throw invalid();
+    const entries = rows(input.entries, projectId, ENTRY_COLUMNS, row => text(row.guidance_id) && Number.isSafeInteger(row.position)
+      && text(row.created_by) && text(row.created_at) && text(row.updated_by) && text(row.updated_at));
+    const revisions = rows(input.revisions, projectId, REVISION_COLUMNS, row => text(row.revision_id) && text(row.guidance_id)
+      && text(row.changed_by) && CHANGE_KINDS.includes(String(row.change_kind)) && text(row.created_at));
+    if (new Set(entries.map(row => row.guidance_id)).size !== entries.length
+      || new Set(revisions.map(row => row.revision_id)).size !== revisions.length) throw invalid();
+    if (replace) {
+      // The journal has retained both compared branches in this transaction. Replacing the chosen copy
+      // also replaces its revision history. The ordinary receive path still rejects revision collisions.
+      db.prepare("DELETE FROM guidance_revisions WHERE project_id=?").run(projectId);
+      db.prepare("DELETE FROM guidance_entries WHERE project_id=?").run(projectId);
+    }
+    mergeEntries(entries);
+    mergeRevisions(revisions);
+    authorize();
+  }
   return createSqliteReplica(namespacedReplicaDatabase(db, PROJECT_GUIDANCE_JOURNAL), {
     authorize, authorizeKey: scoped, conflictState: createSyncConflictState, belongsToProject: (candidate, id) => candidate === key && id === projectId,
     read(candidate) {
@@ -131,19 +151,7 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
       const facts = read();
       return facts.entries.length || facts.revisions.length ? facts : null;
     },
-    apply(candidate, input) {
-      scoped(candidate);
-      if (!isRecord(input) || !fields(input, ["space_id", "project_id", "entries", "revisions"])
-        || input.space_id !== spaceId || input.project_id !== projectId) throw invalid();
-      const entries = rows(input.entries, projectId, ENTRY_COLUMNS, row => text(row.guidance_id) && Number.isSafeInteger(row.position)
-        && text(row.created_by) && text(row.created_at) && text(row.updated_by) && text(row.updated_at));
-      const revisions = rows(input.revisions, projectId, REVISION_COLUMNS, row => text(row.revision_id) && text(row.guidance_id)
-        && text(row.changed_by) && CHANGE_KINDS.includes(String(row.change_kind)) && text(row.created_at));
-      if (new Set(entries.map(row => row.guidance_id)).size !== entries.length
-        || new Set(revisions.map(row => row.revision_id)).size !== revisions.length) throw invalid();
-      mergeEntries(entries);
-      mergeRevisions(revisions);
-      authorize();
-    },
+    apply: (candidate, input) => apply(candidate, input, false),
+    replace: (candidate, input) => apply(candidate, input, true),
   });
 }

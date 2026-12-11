@@ -78,6 +78,43 @@ test('T2-02 neither a foreign team copy nor a different project is retained as a
   assert.deepEqual(target.guidance.read('p1').entries,[]);
 });
 
+test('T2-02 accepting a compared same-revision guidance conflict keeps the losing branch for review', t => {
+  const owner = library(t, true), member = library(t, true);
+  const sender = projectGuidanceReplica(owner.db, 'p1', 'tenant', () => {});
+  const receiver = projectGuidanceReplica(member.db, 'p1', 'tenant', () => {});
+  const { entry } = owner.guidance.add('p1', LOCAL_PERSON_ACTOR_ID, { ...write, kind: 'constraint', content: 'Shared original', idempotency_key: 'create' });
+  const baseline = sender.next()!;
+  receiver.receive({ ...baseline, revision: 1 });
+  sender.acknowledge(baseline.key, baseline.operationId, 1);
+
+  for (const [copy, content] of [[owner, 'Owner chosen branch'], [member, 'Member retained branch']] as const) {
+    const edited = copy.guidance.update('p1', LOCAL_PERSON_ACTOR_ID, { ...write, guidance_id: entry.guidance_id, action: 'edit',
+      kind: 'constraint', content, idempotency_key: 'concurrent-edit' });
+    assert.equal(edited.entry.revision, 2);
+  }
+  const published = sender.next()!;
+  const event = { ...published, revision: 2 };
+  sender.acknowledge(published.key, published.operationId, 2);
+  receiver.receive(event);
+  const comparison = receiver.inspectConflict!(event.key)!;
+  assert.equal(comparison.revision, 2);
+  assert.equal(member.guidance.read('p1').entries[0]?.content, 'Member retained branch');
+  assert.deepEqual(pendingTeamGuidanceRevisions(member.db).map(row => row.content), ['Member retained branch']);
+  assert.throws(() => receiver.resolve(event.key, 'remote', comparison.revision, '0'.repeat(64)), { code: 'sync_journal.sync_conflict', message: 'sync.comparison_changed' });
+  assert.deepEqual(receiver.counts(), {pending: 1, conflicts: 1});
+
+  receiver.resolve(event.key, 'remote', comparison.revision, comparison.state);
+  assert.deepEqual(receiver.counts(), {pending: 0, conflicts: 0});
+  assert.deepEqual(pendingTeamGuidanceRevisions(member.db), []);
+  assert.deepEqual(member.guidance.read('p1'), owner.guidance.read('p1'));
+  const [recovery] = receiver.recoveries!();
+  const retained = receiver.inspectRecovery!(recovery!.id);
+  assert.deepEqual(retained?.local, comparison.local);
+  assert.deepEqual(retained?.remote, comparison.remote);
+  receiver.receive(event, { retry: true });
+  assert.deepEqual(member.guidance.read('p1'), owner.guidance.read('p1'));
+});
+
 test('T7 a team guidance receipt removes only its local draft prefix and received entries are never rescued as drafts',t=>{
   const writer=library(t,true),target=library(t,true);
   const sender=projectGuidanceReplica(writer.db,'p1','tenant',()=>{});

@@ -150,6 +150,7 @@
       "board_cursor",
       "line",
       "notices",
+      "personal_access",
       "plugin_events_pending",
       "tasks"
     ]
@@ -763,6 +764,7 @@
       "line",
       "mainline_summary",
       "notices",
+      "personal_access",
       "plugin_events_pending",
       "tasks"
     ]

@@ -122,8 +122,8 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
   } else gaps.push({ code: "directory-unavailable", category: "skills" }, { code: "directory-unavailable", category: "roles" });
   gaps.push({ code: "directory-unavailable", category: "hooks" }, { code: "directory-unavailable", category: "commands" });
   return { rows, gaps, hints: connectors.hints, assertCurrent: () => {
-    const settings = new Map(definitions?.skills.settings(project.project_id).map(row => [settingsKey(row.install_id, row.skill_id), row.revision]));
-    for (const [key, revision] of settingsRevisions) if ((settings.get(key) ?? 0) !== revision) throw changed();
+    const settings = definitions?.skills.effectiveSettings(project.project_id);
+    for (const [key, revision] of settingsRevisions) if ((settings?.get(key)?.revision ?? 0) !== revision) throw changed();
     for (const row of tracked.values()) row.assertCurrent();
     connectors.assertCurrent();
   } };

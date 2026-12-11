@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SkillCatalogEntry, SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillCatalogEntry, SkillSettingsSetRequest, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 
-type Write = Pick<ActionCallContext, "actor_id" | "project_id"> & { input: SkillSettingsSetRequest; record(entry: SkillCatalogEntry): void };
+type Write = Pick<ActionCallContext, "actor_id" | "project_id"> & { input: SkillSettingsSetRequest; record(entry: SkillCatalogEntry, previous?: SkillState): void };
 const scoped = new AsyncLocalStorage<Write>();
 
 /** A Host operation can record the exact revision before this local write returns to its caller. */

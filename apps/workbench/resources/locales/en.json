@@ -9519,6 +9519,7 @@
         "other": "Ran {count} turns on its own and paused for your check-in. Send a message whenever you’re ready for it to continue."
       }
     },
+    "workbench.skill-catalog.set-state.description": "Set how a Skill is used in this space or across all spaces. This space’s choice takes precedence. Clearing a choice restores the inherited setting.",
     "workbench.skill-catalog.assistant": "Assistant",
     "workbench.automation-candidates.skill-effect": "Makes this installed skill available in matching conversations.",
     "workbench.automation-candidates.skill-risk-scripts": "Includes scripts. Existing tool permissions still apply.",

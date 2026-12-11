@@ -9,6 +9,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { ensureStorageSpace, homeSqlitePath, personalStorageSpace, readSqliteStore, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -25,13 +26,25 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   if (!executable) { t.skip("Chrome is required for the project Home composer"); return; }
   const installation = realpathSync(mkdtempSync(join(tmpdir(), "team-composer-revocation-")));
   t.after(() => rmSync(installation, { recursive: true, force: true }));
-  const issuer = "https://auth.example.test", userId = "composer-author", app = "work";
-  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, "composer-team");
+  const issuer = "https://auth.example.test", userId = "composer-author", app = "work", teamId = "composer-team";
+  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, teamId);
   const personalHome = join(installation, "spaces", personal.spaceId);
   const teamHome = join(installation, "teams", personal.spaceId, team.spaceId);
   ensureStorageSpace(personalHome, personal);
   (await openMolisWorkProjectCatalog({ homeDirectory: personalHome })).close();
   ensureStorageSpace(teamHome, team);
+  let revoked = false;
+  const assertTeamCurrent = () => {
+    if (revoked) throw new ActionError("actions.forbidden", "Team access ended");
+  };
+  t.after(bindTeamCatalogAuthority(teamHome, {
+    assertCurrent: assertTeamCurrent,
+    async readStatus() {
+      return { teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+        limitBytes: 0, usedBytes: 0, planCode: null, creditBalance: null,
+        abilities: { deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
+    },
+  }));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: teamHome });
   let projectId: string, otherProjectId: string;
   try {
@@ -47,10 +60,7 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   const document = pages.create({ title: "Shared page", body: {type:"doc",content:[{type:"paragraph", attrs:{note:sharedNote}, content:[{type:"text",text:"Shared paragraph"}]}]} });
   pages.close();
   const key = "molis.assistant.new-draft:" + projectId;
-  let revoked = false;
-  const host = await serveTestHost(null, { home: teamHome, assertAccountCurrent() {
-    if (revoked) throw new ActionError("actions.forbidden", "Team access ended");
-  } });
+  const host = await serveTestHost(null, { home: teamHome, assertAccountCurrent: assertTeamCurrent });
   let browser: ChromeHarness | undefined;
   const input = { personalHome, teamHome, userId, assertCurrent() {} };
   const shared = "Words filled from a team page:";

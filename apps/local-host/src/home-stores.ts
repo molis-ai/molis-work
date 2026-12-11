@@ -9,7 +9,7 @@ import { KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
 import { APPEARANCE_HOME_TABLES, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
-import { CHARACTERS_HOME_TABLES } from "@molis-ai/molis-work-module-characters";
+import { charactersStore } from "./characters-store.js";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
 import { FUNCTIONS_HOME_TABLES } from "@molis-ai/molis-work-module-judgment-rules";
@@ -70,7 +70,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   CONVERSATION_ATTACHMENTS_HOME_TABLES,
   FUNCTIONS_HOME_TABLES,
   DUE_REGISTRY_HOME_TABLES,
-  CHARACTERS_HOME_TABLES,
+  charactersStore.tables,
   BLUEPRINTS_HOME_TABLES,
   EXTERNAL_SESSIONS_HOME_TABLES,
   MEMORY_LEDGER_HOME_TABLES,

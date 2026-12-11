@@ -7,7 +7,7 @@ import test from "node:test";
 import { describeSqliteSchema, ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, personalStorageSpace, readDatabaseSpace, registerHomeTables, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { AssistantStore, ASSISTANT_STORE_BASELINE } from "@molis-ai/molis-work-app-local-host";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
-import { openCharacters } from "@molis-ai/molis-work-module-characters";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { MAINLINE_HOME_TABLES, MainlineStore } from "@molis-ai/molis-work-service-mainline";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 

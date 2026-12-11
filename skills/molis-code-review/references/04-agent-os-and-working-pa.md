@@ -18,7 +18,7 @@
 - **三分类全量登记（决定 74）**：所有指令、角色提示词、基础/辅助提示词、判断提示词与系统技能，必须登记在 `editable`、`internal`（不向用户展示、不导出，所有保存/重置/导入/同步路径一律硬拒覆盖并防磁盘篡改）、`user-owned` 三类之一；严禁在模块、宿主或插件中残留未登记的裸提示词字符串。
 - **英文单份 + 正文哈希**：平台与官方插件写给模型看的提示词与系统 Skill 正文只保留一份英文（严查 `.en.md` 双份对照或按 UI 语言分叉多套内联提示词），以正文内容哈希替代提示词版本号。
 - **回复语言单点注入与不可信数据围栏**：
-  - 平台仅在唯一位置（`reply-language/<lang>.md` / `AgentStartAuthority.reply_language`）将回复语言注入 `Dynamic system` 尾部。
+  - 平台仅在唯一位置（`horizontal/prompts` 的 `replyLanguageLine` / `AgentStartAuthority.reply_language`）将回复语言注入 `Dynamic system` 尾部。
   - 有界单次调用必须显式声明 `reply_language: "follow" | "none"`——给人看的正文用 `"follow"`，**结构化 JSON 抽取器必须用 `"none"`（严禁盲灌回复语言干扰抽取）**，且所有不可信外部/用户侧材料必须用 `fencedMaterials` 围栏隔离。
 
 ### 1.3 KV-Cache 双缓存域稳定与 Context over Control

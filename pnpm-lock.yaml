@@ -916,9 +916,6 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
-      '@molis-ai/molis-work-service-prompts':
-        specifier: workspace:*
-        version: link:../../horizontal/prompts
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage

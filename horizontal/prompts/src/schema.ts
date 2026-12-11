@@ -7,7 +7,7 @@ export const promptEditsJournal = personalConfigJournal(PROMPT_EDITS_NAMESPACE, 
 
 /**
  * What the prompt register keeps in `home/home.db`: the person's current version of each prompt, every version they saved, each prompt's
- * recent uses, and the texts the person wrote themselves (`OwnPromptTexts`). Shipped bodies are never stored: they are read from the code and the packages that ship them.
+ * recent uses, and the texts the person wrote themselves (`openOwnPromptTexts`). Shipped bodies are never stored: they are read from the code and the packages that ship them.
  */
 export const PROMPT_TABLES_SQL = `
 CREATE TABLE IF NOT EXISTS prompt_edits (

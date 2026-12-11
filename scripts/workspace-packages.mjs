@@ -164,6 +164,7 @@ export const WORKSPACE_PACKAGES = [
     registeredPluginDependencies: true,
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-sync-replication",
+      "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-sync-journal",
       "@molis-ai/molis-work-module-local-collab",
       // The platform's plugin studio (47-1 C): its workflow, drafts and the surface the Host serves.

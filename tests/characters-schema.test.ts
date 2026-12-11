@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { openCharacters } from "@molis-ai/molis-work-module-characters";
+import { openCharacters } from "./fixtures/characters-store.js";
 
 test("W1-18-CHARACTER-SCHEMA-01 SLIM-05 an empty Character store initializes in home/home.db and current drafts reopen", () => {
   const home = mkdtempSync(join(tmpdir(), "character-baseline-"));

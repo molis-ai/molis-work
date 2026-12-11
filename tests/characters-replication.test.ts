@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
-import { openCharacters, createCharactersReplicationBinding } from "@molis-ai/molis-work-module-characters";
+import { openCharacters, createCharactersReplicationBinding } from "./fixtures/characters-store.js";
 
 // TSA-03. Personal drafts have no project or artifact dependencies.
 function personalScope(spaceId: string) {

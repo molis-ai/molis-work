@@ -2,6 +2,7 @@ import { defineErrorCodes } from "../platform/actions.js";
 import type { PromptClass, PromptDefinition, PromptKind, PromptReplyLanguage } from "../platform/model-prompts.js";
 import type { AgentPromptLayer } from "../platform/plugin-agent.js";
 import type { AgentDefinitionSource } from "./agent-definitions.js";
+import type { ReplicaDatabase } from "../platform/plugin-sync-registration.js";
 
 /** One owner's prompts, registered together: a platform module's, or one Plugin installation's. */
 export interface PromptOwnerRegistration {
@@ -53,6 +54,23 @@ export interface PromptOverridesFile {
   /** Every edited prompt, however many, each `body` whole. `title` is a reminder only; `base_hash` is the default it was written against. */
   overrides: Array<{ owner_id: string; prompt_id: string; title: string; base_hash: string; body: string }>;
 }
+
+/**
+ * The texts a person wrote for the model themselves (class `user-owned`: a Character's instructions). There is no shipped default behind one, so there is
+ * nothing to compare or restore: the module that owns the record says which text is whose.
+ */
+export interface OwnPromptTextStore {
+  /** The text as it was written; empty when nothing was ever written under this id. */
+  read(promptId: string): string;
+  write(promptId: string, body: string): void;
+  remove(promptId: string): void;
+}
+
+/**
+ * One owner's own texts, read and written on the module's connection, so each is part of the transaction of the record it belongs to. The Host
+ * hands a module this; `horizontal/prompts` keeps the texts.
+ */
+export type OpenOwnPromptTexts = (db: ReplicaDatabase, ownerId: string) => OwnPromptTextStore;
 
 /** A prompt body's hash as it is recorded: lower-case hex SHA-256. */
 export const PROMPT_HASH_PATTERN = "^[0-9a-f]{64}$";

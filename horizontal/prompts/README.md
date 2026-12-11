@@ -16,7 +16,7 @@ Agent 的一轮走 `inForce`：角色由几段 `kind: "agent"` 的提示词按�
 | --- | --- |
 | [src/register.ts](src/register.ts) | `PromptRegister`：登记、设置页读到的样子、保存与恢复默认、取有效正文、直接调用的两路文字、用量 |
 | [src/text.ts](src/text.ts) | 正文哈希、`composePrompt`（把几段整段拼起来）、`fillPrompt`（填程序算出来的值）、唯一的一句回复语言 |
-| [src/own-texts.ts](src/own-texts.ts) | `OwnPromptTexts`：本人自己写的正文（角色指令），和它所属的记录在同一个事务里读写 |
+| [src/own-texts.ts](src/own-texts.ts) | `openOwnPromptTexts`：本人自己写的正文（角色指令），由 Host 交给拥有那条记录的模块，和记录在同一个事务里读写 |
 | [src/schema.ts](src/schema.ts) | `home/home.db` 里的表：`prompt_edits`、`prompt_edit_history`、`prompt_calls`、`prompt_own_texts` |
 | [src/replication.ts](src/replication.ts) | 本人的改写在自己几台设备之间同步 |
 

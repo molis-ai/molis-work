@@ -9,8 +9,8 @@ import { characterErrors, parseCharacterTools, type CharacterDefaultSelection, t
   type CharacterRoleRef, type CharacterSectionStatus, type CharacterTaskSelection, type CharacterTemplateAdoptionInput, type EffectiveCharacterSelection, type PersonalCharacterRef,
   type ProjectCharacterMemberRef, type ProjectCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { promptHash, type OwnPromptTexts } from "@molis-ai/molis-work-service-prompts";
-import { characterTexts, memberText } from "./repository.js";
+import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
+import { memberText } from "./repository.js";
 
 /** What a section holds: the way of working, or what it may use. The title always comes from the original. */
 type SectionValue = { work_style: { instructions: string }; capabilities: Pick<CharacterRoleContent, "host_tools" | "action_tools"> };
@@ -42,13 +42,12 @@ export const roleContentOf = (draft: Pick<CharacterRecord, "title" | "instructio
 
 /** What a member records of the original when it changes a section: the tools as they were, the instructions by their hash. */
 const acknowledgedOf = (content: CharacterRoleContent, section: CharacterRoleSection): unknown =>
-  section === "work_style" ? promptHash(content.instructions) : sectionOf(content, section);
+  section === "work_style" ? createHash("sha256").update(content.instructions).digest("hex") : sectionOf(content, section);
 
 /** Resolves roles only within the caller's owner and project. */
 export class CharacterRoles {
-  private readonly texts: OwnPromptTexts;
   constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly records: { get(id: string): CharacterRecord | null },
-    private readonly now: () => string = () => new Date().toISOString()) { this.texts = characterTexts(db); }
+    private readonly texts: OwnPromptTextStore, private readonly now: () => string = () => new Date().toISOString()) {}
 
   originOf(characterId: string): BlueprintPartOrigin | null {
     const row = this.db.prepare("SELECT origin FROM character_origins WHERE character_id = ? AND owner_actor_id = ?").get(characterId, this.actorId) as { origin: string } | undefined;
@@ -375,8 +374,7 @@ export const stableRefOf = (ref: CharacterRoleRef): PersonalCharacterRef | Proje
  * The project is deleted: its members, its default and its adoption receipts go, whoever owns them. The person's
  * originals and personal default name no project, so they stay. Inside the caller's transaction.
  */
-export function purgeRoleProjectRows(db: DatabaseSync, projectId: string): void {
-  const texts = characterTexts(db);
+export function purgeRoleProjectRows(db: DatabaseSync, projectId: string, texts: OwnPromptTextStore): void {
   for (const { member_id } of db.prepare("SELECT member_id FROM character_members WHERE project_id = ?").all(projectId) as Array<{ member_id: string }>) texts.remove(memberText(member_id));
   db.prepare("DELETE FROM character_members WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM character_defaults WHERE project_id = ?").run(projectId);

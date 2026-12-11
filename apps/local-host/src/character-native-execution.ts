@@ -1,9 +1,10 @@
+import { charactersStore } from "./characters-store.js";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { mkdirSync, mkdtempSync, writeFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { characterErrors, type CharacterContent, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
 import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import { openCharacterRuns, type CharactersImportPorts, type CharacterRunRecord } from "@molis-ai/molis-work-module-characters";
+import type { CharactersImportPorts, CharacterRunRecord } from "@molis-ai/molis-work-module-characters";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
 import { folderBusyNotice } from "./folder-busy.js";
@@ -57,7 +58,7 @@ function sameRequest(previous: CharacterRunRecord, owner: { actorId: string; pro
 }
 
 /**
- * Native launches use the Character content admitted at startup. Characters records each run in its own store (`openCharacterRuns`). The terminal
+ * Native launches use the Character content admitted at startup. Characters records each run in its own store (`charactersStore.openRuns`). The terminal
  * is reached by the run's panel alone, so nothing of the run goes to the Sessions registry and its output is not recorded.
  * A native Agent writes where it runs, so it starts only in a read-write folder of the project (SSC-15): a read-only one is refused.
  */
@@ -67,8 +68,8 @@ export function characterNativeExecution(options: { home: string; actorId: strin
   /** Makes the folder on disk if it is a default location not made yet, before a run starts there (§3 「碰磁盘的调用方」). */
   prepare?(workspaceId: string): Promise<void>;
   spawn(request: PtySpawnRequest): PtySpawnResult; executable(runtime: CharacterImportRuntimeId): string | null }): Pick<CharactersImportPorts, "execution" | "launch" | "runs"> {
-  const runs = <T>(action: (store: ReturnType<typeof openCharacterRuns>["runs"]) => T): T => {
-    const handle = openCharacterRuns(options.home, options.actorId, options.projectId);
+  const runs = <T>(action: (store: ReturnType<typeof charactersStore.openRuns>["runs"]) => T): T => {
+    const handle = charactersStore.openRuns(options.home, options.actorId, options.projectId);
     try { return action(handle.runs); } finally { handle.close(); }
   };
   return {

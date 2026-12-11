@@ -1,4 +1,5 @@
-import { characterFromRow, characterTexts, characterToRow, originalText } from "./repository.js";
+import { characterFromRow, characterToRow, originalText } from "./repository.js";
+import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
 import { syncError } from './sync-errors.js';
 import type { DatabaseSync } from "node:sqlite";
 import type { CharacterRecord } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -103,12 +104,12 @@ export function initializeCharactersReplication(db: DatabaseSync): void {
   });
 }
 
-export function createCharactersReplica(db: DatabaseSync, actorId: string, context: {
+export function createCharactersReplica(db: DatabaseSync, actorId: string, texts: OwnPromptTextStore, context: {
   spaceId: string; authorize(): void; conflictState?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState;
 }): SyncReplicaAdapter {
   const binding = readDatabaseSpace(db);
   if (binding?.kind !== "personal" || binding.spaceId !== context.spaceId) throw syncError("scope", "sync.character_space_mismatch");
-  const ledger = namespacedReplicaDatabase(db, "characters"), texts = characterTexts(db);
+  const ledger = namespacedReplicaDatabase(db, "characters");
   const idFromKey = (key: string): string => {
     let parts: unknown;
     try { parts = JSON.parse(key); } catch { invalid(); }

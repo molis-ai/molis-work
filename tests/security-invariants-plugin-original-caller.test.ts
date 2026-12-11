@@ -10,7 +10,8 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { captureHostLog, createHostPermissions, charactersProvider, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openHomePluginStore, partitionPluginScope, seedDemoBoard, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { charactersActions, createCharactersReplicationBinding, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { createCharactersReplicationBinding, openCharacters } from "./fixtures/characters-store.js";
+import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { installIdentity, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";

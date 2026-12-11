@@ -1,3 +1,5 @@
+import { ROUND_TEXT_READER, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
+import { TEXT_READ_UNITS } from "@molis-ai/molis-work-contracts/text-range";
 import { assertSubtaskRun } from "./assistant-subtask-binding.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MethodHandoff } from "./assistant-method-materials.js";
@@ -147,10 +149,10 @@ export class AssistantDispatch {
 
   /** What the executor is told when the Assistant hands it a work: the person's requests, where it got to, and its objects. */
   private async handoverBrief(work: StoredWork): Promise<string> {
-    // Every request the person made here, each as they wrote it (decision 91): the executor reads them whole in its task.
+    // Every request the person made here, each as they wrote it (decision 91): the executor receives the full note.
     const asked = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin").map(round => `- ${round.text}`);
     const part = work.session_id ? await this.link.assistantPart(work).catch(() => null) : null;
-    const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n").slice(-1500) ?? "";
+    const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n") ?? "";
     const objects = await this.link.workObjects(work);
     // The executor reads files, not the plugins' objects: what this work made or started from travels as it reads now.
     const readable = objects.filter(object => object.relation !== "session" && (object.state === "current" || object.state === "changed"))
@@ -218,9 +220,13 @@ export class AssistantDispatch {
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
     const handover = Boolean(work.handover_brief);
-    const task = handover ? `${work.handover_brief}\n\n用户现在的要求：${text}` : text;
+    const brief = work.handover_brief;
+    const material = brief && brief.length > TEXT_READ_UNITS ? { material_id: "work-handover", title: work.title, text: brief } : undefined;
+    // A long brief includes personal requests. Refer to the whole note without quoting a partial request.
+    const note = material ? truncateForModel(material.text, 0, `${ROUND_TEXT_READER} ${JSON.stringify({ id: material.material_id, offset: 0 })}`) : brief;
+    const task = handover ? `${note}\n\n用户现在的要求：${text}` : text;
     intent?.handed?.();
-    const runId = await executor.start(sessionId, this.inputs.compose(task, told, context), skills, intent?.resume_answer);
+    const runId = await executor.start(sessionId, this.inputs.compose(task, told, context), skills, intent?.resume_answer, material);
     handoff?.accepted();
     if (work.handover_brief) work = this.store.update(this.actorId, work.work_id, null, { handover_brief: undefined }, false);
     this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}) });
@@ -350,7 +356,7 @@ export class AssistantDispatch {
         dispatchHanded = true;
         const delegation = !intent?.report_only && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
         // D-13 / AST-29: toggling Personal Space cross-space permissions governs subsequent reads only (C-09) and never wipes conversation history.
-        const started = await host.start(RUNTIME, roundStartInput(work, { history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task: text, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
+        const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task: text, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer, ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
           { ...authority, ...(delegation ? { delegation } : {}), handing: () => intent?.handed?.() });
         handoff.accepted(); return started;

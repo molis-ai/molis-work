@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { agentErrors } from "../errors.js";
 import { childCallerTask } from "./prologue-session-opening.js";
@@ -173,7 +174,7 @@ export function createPrologueSubagents(
   hooks: PrologueSubagentHooks = {},
 ): NonNullable<PrologueRuntimePort["subagents"]> {
   const owned = (run: AgentRunRef) => runtime.subagents.list().filter(child => child.parentSession.id === run.session_id && child.parentRun.id === run.run_id);
-  const defaultMaxTurns = hooks.defaultMaxTurns ?? 20;
+  const defaultMaxTurns = hooks.defaultMaxTurns ?? DEFAULT_ASSISTANT_BUDGETS.childTurns;
 
   const childOf = (run: AgentRunRef, id: string) => {
     const child = owned(run).find(one => one.ref.id === id);

@@ -47,7 +47,7 @@ interface ReportPorts {
 
 /** The least time between two reads of one project's table. */
 const LOOK_MS = 1000;
-/** Maximum tasks reported in one combined round so the message stays well under MAX_TEXT. */
+/** Maximum tasks reported in one combined round. */
 const REPORT_BATCH_LIMIT = 20;
 /** Bounded transient retries per project before waiting for the next real project change. */
 const MAX_TRANSIENT_RETRIES = 5;

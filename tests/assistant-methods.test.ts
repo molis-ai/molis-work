@@ -11,7 +11,7 @@ import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAutoChars, skillCatalogAct
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
@@ -306,7 +306,7 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const roleWhole = (await roundMaterials([role("角".repeat(roleRoom))])).materials.find(m => m.material_id === "role-r1");
   assert.equal(roleWhole?.text.length, roleRoom, "a role that fills one material goes whole");
   assert.doesNotThrow(() => agentTextMaterialContent(roleWhole!), "and the runtime takes it as it is");
-  assert.ok(roleRoom + 1 < CONVERSATION_ATTACHMENT_LIMITS.material_text_chars, "a role longer than one material is still within brought text's bound");
+  assert.ok(roleRoom + 1 < DEFAULT_ASSISTANT_BUDGETS.materialChars, "a role longer than one material is still within brought text's bound");
   // P1AH4-05: the same rejection is translated at the exit, including when the reader changes language.
   await assert.rejects(roundMaterials([role("角".repeat(roleRoom + 1))]), (e: unknown) => {
     assert.ok(e instanceof ActionError);
@@ -564,7 +564,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
         reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
     }
-    const { round_materials: most } = CONVERSATION_ATTACHMENT_LIMITS;
+    const { materialsPerSend: most } = DEFAULT_ASSISTANT_BUDGETS;
     const full = Array.from({ length: most }, (_, i) => ({ material_id: `c${i}`, kind: "text" as const, title: `材料 ${i}`, explicit: true, text: i < 5 ? "长".repeat(18_000) : `短 ${i}` }));
     const sentC = await service.send({ work_id: workC.work_id, text: "继续处理", request_id: "overflow-sent-1", materials: full }, {});
     await until(async () => (await service.read(sentC.work.work_id)).work.state === "completed", "case C");
@@ -574,7 +574,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
 
     // Case D (U-LIM, decision 91): a text past one material's bound sent straight to the Send entry is kept and given to the round
     // whole, under the title it came with.
-    const { material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
+    const { materialChars: one } = DEFAULT_ASSISTANT_BUDGETS;
     const longText = "长🟢\n".repeat(Math.ceil((one + 10) / 4));
     const sentD = await service.send({ text: "看这一段", request_id: "overflow-one-1",
       materials: [{ material_id: "d1", kind: "text", title: "长文", explicit: true, text: longText }] }, {});
@@ -594,7 +594,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
 
     // A long request stays in the conversation and is offered to the model through the round's reader.
     const workF = store.create({ actor_id: "web-user", scope: { kind: "personal" }, title: "长消息", origin: null });
-    const words = "字".repeat(CONVERSATION_ATTACHMENT_LIMITS.material_text_chars + 1) + "\n🟢末尾";
+    const words = "字".repeat(DEFAULT_ASSISTANT_BUDGETS.materialChars + 1) + "\n🟢末尾";
     const sentF = await service.send({ work_id: workF.work_id, text: words, request_id: "long-words" }, {});
     await until(async () => (await service.read(workF.work_id)).work.state === "completed", "case F");
     assert.deepEqual(store.rounds(workF.work_id).map(item => item.text), [words]);

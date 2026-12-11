@@ -27,7 +27,7 @@ export const SUGGEST_HOST_TOOL = GATEWAY_TOOLS.suggest;
  * (prologue-execution-rules.ts), so it must never share the `molis-action-` prefix every action asks under.
  */
 export const SUGGEST_TOOL_PREFIX = "molis-suggest-";
-/** Below the SDK's tool observation limit (64 KiB), so a recorded suggestion is never truncated. */
+/** The suggestion preview fits the default SDK observation budget. */
 const SUGGEST_RESULT_BYTES = 32 * 1024;
 
 function knowledgeSubjectHashRef(subject: ActionSubject): string {

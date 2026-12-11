@@ -47,7 +47,8 @@ export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapt
 export { isValidStoryPoints } from "./execution-plan.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
-export { assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
+export { ROUND_TEXT_READER } from "./adapters/prologue-text-reader.js";
+export { DELEGATION_TOOLS, assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
 export { effectiveContextWindow, effectiveCompactionAboveTokens, windowOutputCeiling } from "./adapters/prologue-frozen.js";
 export { SUBAGENT_DEFAULT_MAX_ATTEMPTS } from "./adapters/prologue-subagents.js";
 export { createPrologueImageIntake } from "./adapters/prologue-images.js";
@@ -89,7 +90,7 @@ export type {
   AgentCapabilityRegistrar,
 } from "./capability-registration.js";
 export { PrologueAgentAdapter, PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
-export { createPrologueNodeAdapter, SUBAGENT_DEFAULT_TURNS } from "./adapters/prologue-node.js";
+export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";
 export { createCommandDispatchGuard } from "./adapters/prologue-dispatch.js";
 export { observeRun, type RoundObserver, type RunObservationStart } from "./adapters/prologue-run-observation.js";

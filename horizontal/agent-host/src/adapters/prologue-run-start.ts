@@ -1,4 +1,4 @@
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -30,8 +30,8 @@ type FrozenRole = NonNullable<AgentStartRequest["role"]>;
  */
 async function checkRoundStartable(context: RunStartContext, request: AgentStartRequest) {
   const { runtime, descriptor } = context;
-  const { textMaterials, imageMaterials, taskMaterialId } = validateRunAttachments(request, Boolean(runtime.images));
-  if (request.budget?.max_turns !== undefined && (!Number.isSafeInteger(request.budget.max_turns) || request.budget.max_turns < 1 || request.budget.max_turns > 100)) throw new Error("执行轮次预算必须为 1–100 的整数");
+  parseAgentRunBudget(request.budget);
+  const { textMaterials, imageMaterials, taskMaterialId } = validateRunAttachments(request, Boolean(runtime.images), runtime.budgets);
   const model = await context.ports.modelConfiguration(request.model_selection);
   if (model === null) {
     throw agentErrors.model_not_configured("还没有配置可用的模型");
@@ -154,7 +154,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
   const original = await runtime.sessions.originalInput?.(request.session.session_id, request);
   const { textMaterials, imageMaterials, taskMaterialId, model, role, mode } = await checkRoundStartable(context, request);
   const at = store.now().toISOString();
-  const frozen = { ...freezeRunStart({ request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
+  const frozen = { ...freezeRunStart({ budgets: runtime.budgets, request, role, model, textMaterials, imageMaterials, defaultWindow: runtime.defaultContextWindowTokens, callId: execution?.call_id }),
     ...(original ? { original_input: original.ref } : {}), ...(request.continued_from ? { continued_from: request.continued_from } : {}) };
 
   // The pictures are taken in for this Run only and let go when it is over (or refused): their own copy is the caller's attachment.

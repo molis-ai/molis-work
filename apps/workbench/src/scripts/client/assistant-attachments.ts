@@ -13,7 +13,7 @@ import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/s
  * one that still does not fit says so. How many pictures one Send shows is not counted here: the model's runtime says when a round
  * is more than it takes, and the person is told its reason (batch 113, BLIND-20).
  *
- * File sizes and the number of attachments are checked before upload. Text goes to the Host whole;
+ * File sizes are checked before upload. The Host checks the count against the personal setting at Send. Text goes to the Host whole;
  * the receiving round can read longer originals by range.
  *
  * `take` turns what the composer hands over into the Host's materials (implementation-plan §3.3): an attachment is the material
@@ -78,14 +78,6 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     } catch { return null; }
     finally { bitmap.close(); }
   };
-  // One Send's tally: a material that fits is counted, one past a limit says which and is not.
-  const number = (count) => ({ kind: "number", number: count, style: "decimal" });
-  const fits = (sum, material) => {
-    if (material.kind === "image") return "";
-    if (sum.count >= limits.round_materials) return readText("workbench.assistant-attachments.most-materials-time", { count: number(limits.round_materials) });
-    sum.count++;
-    return "";
-  };
   const pick = (item) => {
     const { subject, pin } = item.ref;
     return { material_id: "pick-" + crypto.randomUUID(), kind: "object", title: item.title, explicit: true, reference: item.search ? { hit_id: item.search.hit_id } : { material: item.ref },
@@ -112,8 +104,8 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
   };
   return {
     accept: ".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.html,.htm,.pdf,application/pdf,.docx,.xlsx,.pptx,text/*,image/png,image/jpeg,image/gif,image/webp,.heic,.heif,image/heic,image/heif",
-    /** One file onto the strip, beside what the strip already carries: a file past one Send's limits says so now. */
-    async upload(file, beside = []) {
+    /** Read one supported file onto the strip. */
+    async upload(file) {
       let one = named(file);
       const why = refused(one);
       if (why) return { state: "failed", reason: why };
@@ -122,27 +114,18 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
         if (!smaller) return { state: "failed", reason: readText(known ? "workbench.assistant-attachments.image-still-over-5-mb" : "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can") };
         one = smaller;
       }
-      const sum = { count: 0 };
-      beside.forEach((item) => { const material = materialOf(item); if (material) fits(sum, material); });
-      // The count is known before anything is read or kept; the text only after.
-      const early = fits({ ...sum }, { kind: isImage(one) ? "image" : "file" });
-      if (early) return { state: "failed", reason: early };
       const material = await read(one);
-      const over = fits(sum, material);
-      if (over) return { state: "failed", reason: over };
       held.set(material.material_id, material);
       return { state: "attached", ref: material.material_id, title: material.title };
     },
     /** The material read for an attachment's ref, or null: what the side pane's 待发送 names it as (a picture, a file). */
     material: (ref) => held.get(ref) || null,
     take(list) {
-      const materials = [], over = [], positions = new Map(), sum = { count: 0 };
+      const materials = [], over = [], positions = new Map();
       list.forEach((item, index) => {
         const material = materialOf(item);
         if (!material) { over.push({ index, reason: readText("workbench.assistant-attachments.can-t-read-file") }); return; }
-        const reason = fits(sum, material);
-        if (reason) over.push({ index, reason });
-        else { materials.push(material); positions.set(material.material_id, index); }
+        materials.push(material); positions.set(material.material_id, index);
       });
       return { materials, over, positions };
     },

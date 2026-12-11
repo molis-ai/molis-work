@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-role-materials.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import path from "node:path";
@@ -26,13 +27,13 @@ const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.ma
   return entry.name;
 });
 
-export function childPromptDelivery(role: ChildRole, windowTokens?: number) {
-  return rolePromptDelivery([...role.prompts, TASKBOARD_PROMPT], windowTokens);
+export function childPromptDelivery(role: ChildRole, windowTokens?: number, budgets = DEFAULT_ASSISTANT_BUDGETS) {
+  return rolePromptDelivery([...role.prompts, TASKBOARD_PROMPT], windowTokens, [], false, budgets);
 }
 
-async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>) {
+async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   // Every sub-task holds a step on the board, so it is told once how the board is used.
-  const instructionsRef = await stageInstructions(runtime, delivery.instructions);
+  const instructionsRef = await stageInstructions(runtime, delivery.instructions, budgets.instructionChars);
   // A child reads no memory: the Host chose the parent round's memories for that round alone. Said explicitly, since an
   // undeclared policy now follows the parent's.
   return runtime.characters.create({ id, name: role.name, role: role.role_id,
@@ -40,7 +41,7 @@ async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, 
 }
 
 /** The Host can re-register only the frozen role it originally registered for this exact child. */
-export function childRoleRestorer(runtime: Runtime) {
+export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   const preparing = new Map<string, Promise<void>>();
   return async (ref: ExactRef<"character">, role: ChildRole, child: SubagentHandle, business: boolean, delivery: ReturnType<typeof childPromptDelivery>): Promise<void> => {
     if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("原子角色不可核验");
@@ -54,7 +55,7 @@ export function childRoleRestorer(runtime: Runtime) {
     const existing = preparing.get(ref.id);
     if (existing) return existing;
     const tools = [...role.host_tools.map(prologueToolName), ...(business ? businessChildTools(child.tools ?? [], role.execution) : [])];
-    const publication = registerChildRole(runtime, ref.id, role, tools, delivery).then(one => {
+    const publication = registerChildRole(runtime, ref.id, role, tools, delivery, budgets).then(one => {
       if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("原子角色引用不一致");
     });
     preparing.set(ref.id, publication);
@@ -83,8 +84,8 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) continue;
     assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, input.character.tools, input.workspace === "business");
     const tools = [...role.host_tools.map(prologueToolName), ...(input.workspace === "business" ? businessChildTools(actionNames, role.execution) : [])];
-    const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens);
-    const registered = await registerChildRole(runtime, `molis-child-${randomUUID()}`, role, tools, delivery);
+    const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens, deps.options.budgets);
+    const registered = await registerChildRole(runtime, `molis-child-${randomUUID()}`, role, tools, delivery, deps.options.budgets);
     if (delivery.materials.length) childMaterials.set(registered.ref.id, delivery);
     childRoles.set(exactCharacterKey(registered.ref), role);
   }

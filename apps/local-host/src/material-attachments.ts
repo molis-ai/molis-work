@@ -140,8 +140,7 @@ function attachmentOf(row: AttachmentRow): ConversationAttachment {
   return { ref, title: row.title, kind: row.kind, media_type: row.media_type, byte_length: row.byte_length, ...(row.text_meta ? { text: JSON.parse(row.text_meta) as NonNullable<ConversationAttachment["text"]> } : {}) };
 }
 interface AttachmentRow { sha256: string; title: string; kind: "image" | "document"; media_type: string; byte_length: number; text: string | null; text_meta: string | null }
-/** `admit` sees a newly read document's text before anything is kept: a caller with no room for it throws, and nothing is written. */
-type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: () => void | Promise<void>; admit?: (text: string) => void };
+type AttachmentWrite = ConversationAttachmentUploadRequest & { beforeEffect?: () => void | Promise<void> };
 /** Host-owned views can download an original once the caller's saved reference has been checked. */
 export type AttachmentRead = Omit<ConversationAttachmentRequest, "as"> & { as: ConversationAttachmentRequest["as"] | "original" };
 export type AttachmentReadResult = ConversationAttachmentContent & { original?: Uint8Array };
@@ -233,7 +232,6 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
     if (current && existsSync(target)) return { attachment: attachmentOf(current), created: false };
   }
   const read = saved || image ? null : await documentText(name, bytes, options.signal);
-  if (read) options.admit?.(read.text);
   const row: AttachmentRow = saved ?? { sha256, title: name, kind: image ? "image" : "document", media_type: image ?? mediaTypeOf(name), byte_length: bytes.length,
     text: read?.text ?? null, text_meta: read ? JSON.stringify(read.meta) : null };
   const temporary = path.join(directory, `.${sha256}.${randomUUID()}`);

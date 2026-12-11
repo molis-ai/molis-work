@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
 /** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
 import type { UiLanguageTag } from "../platform/ui-text.js";
 import { ActionError } from "../platform/action-errors.js";
@@ -134,15 +135,11 @@ export interface AgentImageMaterial {
   media_type: string;
 }
 
-/**
- * The most one text material the runtime takes, its source header included, in UTF-16 units. A longer text is split into
- * several materials by its sender; signed data cannot be split, so this is its whole limit. Work owns this number: the Agent Host
- * hands it to Prologue as `config.context.maxUntrustedChars`, the most one untrusted context item carries (user decision 2026-12-03).
- */
-export const AGENT_TEXT_MATERIAL_CHARS = 20_000;
+/** Default SDK inline budget including the source header (R8, §9 Q1). Long originals can travel by reference. */
+export const AGENT_TEXT_MATERIAL_CHARS = DEFAULT_ASSISTANT_BUDGETS.untrustedChars;
 
 /** Metadata and verbatim body share one data resource, never a role/system prompt. */
-export function agentTextMaterialContent(material: AgentTextMaterial): string {
+export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
   if (!material || typeof material.title !== "string" || (!material.read_by_range && material.title.length > 2000) || !okStr(material.material_id, 240) || typeof material.text !== "string") {
     throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
@@ -155,10 +152,10 @@ export function agentTextMaterialContent(material: AgentTextMaterial): string {
   if (badSubj || (material.material_ref !== undefined && (!material.material_ref || typeof material.material_ref !== "object")) || (material.read_revision !== undefined && !okStr(material.read_revision, 200))) {
     throw new ActionError("actions.input_invalid", "材料的来源引用或读取版本无效", { kind: "invalid" });
   }
-  if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." });
+  const pointer = material.read_by_range === true ? JSON.stringify({ material_id: material.material_id, tool: "read-round-text", units: material.title.length + 2 + material.text.length, content: "Original title, then two newlines, then original text. Read the ranges needed for the task." }) : undefined;
   const header = JSON.stringify(sourced ? { title: material.title, artifact_id: material.source_artifact_id, version: material.source_version } : { title: material.title, material_id: material.material_id });
-  const content = `${header}\n\n${material.text}`;
-  if (content.length > AGENT_TEXT_MATERIAL_CHARS) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(AGENT_TEXT_MATERIAL_CHARS).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
+  const content = pointer ?? `${header}\n\n${material.text}`;
+  if (content.length > maxChars) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(maxChars).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
   return content;
 }
 
@@ -448,6 +445,10 @@ export interface AgentDelegatedWork {
   requirements?: AgentDelegatedAcceptance;
 }
 
+export interface AgentReportRange {
+  work_id: string; request_id: string; run_id: string; offset: number; length: number;
+}
+
 export interface AgentDelegation {
   /**
    * `character`: one of the professional roles offered this round (its id); the sub-task then runs as exactly that role.
@@ -457,6 +458,8 @@ export interface AgentDelegation {
   start(input: { title: string; brief: string; acceptance: string; materials?: Array<{ title: string; text: string }>; character?: string; for_event?: { kind: string; id: string }; track?: true; requirements?: AgentDelegatedRequirement[] }, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   /** The delegated works (all, or the given ones), waiting up to `wait_ms` for them to finish or need the person. */
   status(input: { work_ids?: string[]; wait_ms?: number }, signal?: AbortSignal): Promise<AgentDelegatedWork[]>;
+  /** One page of a terminal report from a person's accepted request in this work's own child. */
+  readReport?(range: AgentReportRange, signal?: AbortSignal): Promise<{ text: string; next: number | null }>;
   /** Tell a delegated work what to fix or add (its next round); bounded per work. */
   follow_up(workId: string, text: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;
   stop(workId: string, signal?: AbortSignal): Promise<AgentDelegatedWork>;

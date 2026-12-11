@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
 import { personalContinuationOpenings } from "./prologue-session-opening.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
@@ -13,7 +14,7 @@ import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionN
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
-import { AGENT_TEXT_MATERIAL_CHARS, type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
@@ -38,7 +39,7 @@ import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { QUESTIONNAIRE_ANSWER_LIMITS } from "./prologue-questions.js";
-import { MAX_COMPOSED_INSTRUCTION_CHARS, TOOL_OBSERVATION_BYTES, readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
+import { readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import { SESSION_INDEX_SCHEMA, sameSessionOwner, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import type { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
@@ -47,9 +48,6 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
  * The runtime the Node composition makes, and the port it hands the adapter (W4-06 split these out of
  * `initializePrologueNodeAdapter`, which now only puts the parts together).
  */
-
-/** Turns a subagent may take when its dispatch does not say; the user set it to 20. */
-export const SUBAGENT_DEFAULT_TURNS = 20;
 
 /** The Prologue runtime on the Node host, with the Host's limits, posture and the rules every round runs under. */
 /**
@@ -61,6 +59,7 @@ export const SUBAGENT_DEFAULT_TURNS = 20;
  */
 export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
   boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean) {
+  const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
   return createRuntime({
     app: options.app,
     host: effects.runtimeHost,
@@ -87,12 +86,11 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     slots: {
       ...(memoryAccess.extractor ? { "memory-extractor": { implementation: "molis-host-memory-extractor", version: "1.0.0", impl: memoryAccess.extractor } } : {}),
     },
-    // The runtime's turn default is what a subagent gets when its dispatch names none; the user set it to 20.
     // Decision 88 / D8: cross-session envelopes and waits have no 7-day expiry; they wait until settled or cancelled (100-year finite SDK horizon).
-    // Background commands belong to the session and keep running after its round (the person's decision), at most four at a time.
+    // Background commands belong to the session and keep running after its round (the person's decision).
     // Images from one folder use one intake batch. Prologue also reads this intake limit when mounting a run's text resources.
-    config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: 24_000 }, background: { outliveRun: true, maxPerSession: 4 }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: SUBAGENT_DEFAULT_TURNS }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: 32, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: 1000, maxBytes: TOOL_OBSERVATION_BYTES }, questionnaire: QUESTIONNAIRE_ANSWER_LIMITS, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
-      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: MAX_COMPOSED_INSTRUCTION_CHARS, maxUntrustedChars: AGENT_TEXT_MATERIAL_CHARS }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 4 } } },
+    config: { ...(options.memory ? { memory: options.memory.policy } : {}), delivery: { defaultTtlMs: UNBOUNDED_WAIT_HORIZON_MS, maxPeopleBodyChars: budgets.peopleBodyChars }, background: { outliveRun: true, maxPerSession: budgets.backgroundPerSession }, waits: { maxDeadlineMs: UNBOUNDED_WAIT_HORIZON_MS }, agent: { maxTurns: budgets.childTurns }, skill: { maxBodyChars: MAX_SKILL_BODY_CHARS }, tool: { deferToolSchemasBeyond: budgets.eagerToolSchemas, maxTimeoutMs: Number.MAX_SAFE_INTEGER, observation: { maxLines: budgets.observationLines, maxBytes: budgets.observationBytes }, questionnaire: QUESTIONNAIRE_ANSWER_LIMITS, ...(options.questionTypes?.length ? { askUserQuestionTypes: options.questionTypes } : {}),
+      ...(options.referenceKinds?.length && options.questionTypes?.includes("reference") ? { askUserReferenceKinds: options.referenceKinds } : {}) }, context: { maxInstructionChars: budgets.instructionChars, maxUntrustedChars: budgets.untrustedChars }, resource: { publish: { maxBytes: RUN_MATERIAL_BYTES.item, maxTotalBytes: 512 * 1024 * 1024 }, intake: { maxItemsPerBatch: Number.MAX_SAFE_INTEGER, maxItemBytes: RUN_MATERIAL_BYTES.item, maxBatchBytes: RUN_MATERIAL_BYTES.batch } }, model: { images: { maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: budgets.imagesPerResponse } } },
     network: { model: true, mcp: true, loopback: true },
     posture: { sandbox: options.reviewQueue ? "workspace-write" : "read-only" },
     // A step's wait only says what the step waits for and ends the run; what it rests on is checked when it is registered (prologue-checkers.ts).
@@ -332,7 +330,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     restore: id => deps.recovery.restore(id),
     originalInput: (id, input) => resolveOriginalInput(deps.index, id, input),
     readOriginalInput: ref => readOriginalInput(deps.index, ref),
-    notify: sessionNotifier(deps.runtime, deps.index, deps.effects),
+    notify: sessionNotifier(deps.runtime, deps.index, deps.effects, deps.options.budgets?.peopleBodyChars),
     async inputIdByKey(sessionId, key) {
       const index = await deps.index.read(sessionId), session = index && await deps.runtime.sessions.open(index.ref);
       return index && session ? originalInputIdByKey(index, session, key) : undefined;
@@ -527,13 +525,13 @@ async function continueSubagentAttempt(
   execution?.assertSubagent?.(role);
   const { childIndex, baseFrozen, directory, directoryProof, rootRef, renewedRoot } = await prepareContinuationWorkspace(deps, input, parentIndex, parentAttempt, role);
   const business = parentAttempt.frozen.workspace === "business";
-  const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens);
+  const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets);
   await restoreRole(child.character, role, child, business, delivery);
   const work = await bindExistingWorkDelegation(deps.delegations, execution?.delegation, parentAttempt.frozen.role_id, parentIndex.owner);
   const authority = continuationAuthority(deps, { parentRun, execution }, role, work,
     continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof));
   const { assertCurrent, control, bound } = authority;
-  const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent, parentAttempt.frozen.model_context?.window_tokens) : undefined;
+  const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets) : undefined;
   if (business) {
     if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("业务子任务接续需要当前宿主动作授权");
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
@@ -657,7 +655,7 @@ async function continueSubagentAttempt(
 }
 
 function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["subagents"]> {
-  const restoreRole = childRoleRestorer(deps.runtime);
+  const restoreRole = childRoleRestorer(deps.runtime, deps.options.budgets);
   const port = createPrologueSubagents(deps.runtime, async run => {
       const index = await deps.index.read(run.session_id), attempts = index?.attempts.filter(attempt => attempt.run_id === run.run_id) ?? [], attempt = attempts[0];
       if (!attempt || !attempt.frozen.directory && attempt.frozen.workspace !== "business") throw agentErrors.directory_unauthorized("原父任务没有工作区或业务归属");
@@ -676,7 +674,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
         errors: { ...attempt.subagent_errors, ...deps.state.subagentBridgeErrors.get(run.run_id) },
       };
     }, {
-      defaultMaxTurns: SUBAGENT_DEFAULT_TURNS,
+      defaultMaxTurns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
       readQuestion: async (parent, child, id, revision) => readPendingQuestion(deps, { session_id: child.session.id, run_id: child.run.id }, id, revision, await childQuestionScope(deps.index, parent, child)),
       answerQuestion: async (parent, child, answer) => (await answerPending(deps, await childQuestionScope(deps.index, parent, child))({ session_id: child.session.id, run_id: child.run.id }, answer)) as "delivered" | "queued",
       async extendBudget(parentRun, subagentId, addAttempts) {
@@ -745,6 +743,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     if (!from || !to || from.project_id !== project || !sameSessionOwner(from, to)) throw agentErrors.session_unknown("这封信不属于这个项目");
   };
   return {
+    budgets: deps.options.budgets,
     defaultContextWindowTokens: DEFAULT_CONTEXT_WINDOW_TOKENS,
     listenModelRequests(listen) {
       const heard = (request: ModelRequestObserved) => listen(request, () => runLineage(runtime, request.runId));

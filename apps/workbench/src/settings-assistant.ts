@@ -1,3 +1,4 @@
+import { ASSISTANT_BUDGET_SETTING, assistantBudgetFields } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderAssistantPreferenceForms } from "./settings-assistant-preference-forms.js";
 import { t as uiText, renderButton, renderListToolbar, renderObjectRow, renderPreActionFacts, renderSettingRow, renderSettingsSection, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -421,6 +422,11 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
   const idleForm = root.querySelector("[data-assistant-model-idle]"), idleError = idleForm.querySelector("[data-model-idle-error]");
   preference(${JSON.stringify(MODEL_IDLE_SETTING)}, idleForm, idleForm.querySelector("[data-inherit]"), idleForm.querySelector("[data-model-idle-source]"), idleError,
     () => idleForm.elements.minutes.valueAsNumber, value => { idleForm.elements.minutes.value = String(value); });
+  const budgetForm = root.querySelector("[data-assistant-budgets]"), budgetError = budgetForm.querySelector("[data-budgets-error]");
+  const budgetFields = ${JSON.stringify(assistantBudgetFields)};
+  preference(${JSON.stringify(ASSISTANT_BUDGET_SETTING)}, budgetForm, budgetForm.querySelector("[data-inherit]"), budgetForm.querySelector("[data-budgets-source]"), budgetError,
+    () => Object.fromEntries(budgetFields.map(field => [field, budgetForm.elements[field].valueAsNumber])),
+    value => { for (const field of budgetFields) budgetForm.elements[field].value = String(value[field]); });
   const report = root.querySelector("[data-assistant-report]"), reportError = root.querySelector("[data-report-error]");
   const r = report.elements;
   const dayNames = new Intl.DateTimeFormat(document.documentElement.lang, { weekday: "long", timeZone: "UTC" });
@@ -442,7 +448,7 @@ globalThis.molisWorkBindAssistantSettings = (container = document) => {
     });
   async function loadPreferences() {
     try { for (const item of (await rulesApi("/preferences")).values) fields.get(item.key)?.(item); }
-    catch (failure) { for (const error of [rangeError, reportError, idleError]) { molisWorkRequest.show(error, failure); error.hidden = false; } }
+    catch (failure) { for (const error of [rangeError, reportError, idleError, budgetError]) { molisWorkRequest.show(error, failure); error.hidden = false; } }
   }
   void loadPreferences(); void refreshUsage();
   if (location.hash === "#contributions") { contributionsFold.open = true; void loadContributions(); }

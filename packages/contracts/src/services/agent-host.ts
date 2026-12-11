@@ -68,6 +68,7 @@ export type {
   AgentDeliveryReport,
   AgentDelivery,
   AgentDelegation,
+  AgentReportRange,
   AgentMemoryTools,
   AgentActionClient,
   AgentFrozenRole,

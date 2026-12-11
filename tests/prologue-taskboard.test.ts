@@ -1,3 +1,4 @@
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -20,7 +21,8 @@ const response = (text: string, tool?: {name:string; input:unknown}) => {
   return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
 };
 
-const boardAdapter = (root: string, endpoint: string) => createPrologueNodeAdapter({
+const boardAdapter = (root: string, endpoint: string, budgets = DEFAULT_ASSISTANT_BUDGETS) => createPrologueNodeAdapter({
+  budgets,
   permissions: testPermissionService(), boardPermission: sameProjectBoards,
   app: { appId: "60b14a55-d147-43c6-bb07-01a4e6ae4aaf", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
   reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
@@ -161,7 +163,8 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     }
     throw new Error(stage);
   });
-  const make = () => boardAdapter(root, modelEndpoint);
+  const budgets = { ...DEFAULT_ASSISTANT_BUDGETS, planBaseTurns: 10, planTurnsPerStep: 4 };
+  const make = () => boardAdapter(root, modelEndpoint, budgets);
   let adapter=await make();
   const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
   const plan={source:{artifact_id:'fixed-plan',version:1},title:'Original plan',steps:[{id:'step-1',title:'读取 sample.txt',acceptance:'内容为 ORIGINAL PLAN EVIDENCE'},{id:'step-2',title:'核对材料',acceptance:'记录结果，不修改文件'}]};
@@ -180,7 +183,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     assert.match(done.step_board!.nodes[0].reports.at(-1)!.note,/ORIGINAL PLAN EVIDENCE/);
     // Taking a step up (board-open) starts it without a note; what the round reported on step-2 is these four, in order.
     assert.deepEqual(done.step_board!.nodes[1].reports.map(report=>report.note),['等待明确第二步的完成依据','从原材料核对后阻塞已解除','重新核对第二步','第二步已按原材料核对，无文件修改']);
-    assert.equal(done.frozen.budget?.max_turns,14);assert.deepEqual(done.frozen.execution_plan,plan);
+    assert.equal(done.frozen.budget?.max_turns, budgets.planBaseTurns + plan.steps.length * budgets.planTurnsPerStep);assert.deepEqual(done.frozen.execution_plan,plan);
     stage='guards';turn=0;const second=await host.start('prologue',request(other),authority);const failedSteps=await finish(second.ref);
     assert.equal(failedSteps.phase,'completed',JSON.stringify(failedSteps));
     // Each conversation has its own board (rc.4 swap): the other conversation's plan is on its board, not the first one's,

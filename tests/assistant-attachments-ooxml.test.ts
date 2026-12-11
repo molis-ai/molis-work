@@ -357,31 +357,26 @@ test("BLIND-20 AssistantMaterialAccess attaches .xlsx/.pptx, refuses ZIP bombs c
     assert.equal(emojiChunks.map(c => c.text).join(""), emojiText, "surrogate pairs are never corrupted across chunk boundaries");
     assert.ok(emojiChunks.every(c => !/[\uD800-\uDBFF]$|^[\uDC00-\uDFFF]/u.test(c.text)));
 
-    // Long text attachment (95,000+ chars, well past 60,000 material_text_chars) kept whole and delivered as readable chunks
+    // The whole original remains readable across attachment pages.
     const headMarker = "HEAD_SECTION_START\n";
     const midMarker = "\nMIDDLE_SECTION_MARK\n";
     const tailMarker = "\nTAIL_SECTION_END";
     const longText = headMarker + "甲".repeat(45_000) + midMarker + "乙".repeat(50_000) + tailMarker;
-    const longMat = await access.readAttachment({ name: "long-report.txt", data: Buffer.from(longText, "utf8").toString("base64"), room: 100_000 });
+    const longMat = await access.readAttachment({ name: "long-report.txt", data: Buffer.from(longText, "utf8").toString("base64") });
     assert.equal(longMat.truncated, undefined, "a document within attachment storage is chunked rather than silently truncated");
     assert.equal(longMat.total_chars, longText.length);
     assert.ok((longMat.chunks ?? 0) >= 6);
     assert.ok(longMat.text?.includes(tailMarker));
 
-    // documentInputs expands into ordered chunks carrying every character including middle & tail
-    const expanded = await access.documentInputs([longMat]);
-    assert.equal(expanded.length, longMat.chunks);
-    assert.equal(expanded.map(part => part.text ?? "").join(""), longText);
-    assert.equal(expanded[0]!.chunk?.index, 1);
-    assert.equal(expanded.at(-1)!.chunk?.index, expanded.length);
-    assert.ok(expanded.at(-1)!.text!.endsWith(tailMarker));
-
-    // readAttachmentChunks supports indexed chunk retrieval and rejects out-of-range indices
-    const lastChunk = await access.readAttachmentChunks(longMat.file_attachment!, { index: expanded.length });
-    assert.equal(lastChunk.chunk?.text, expanded.at(-1)!.text);
+    const inputs = await access.documentInputs([longMat]);
+    assert.deepEqual(inputs.map(item => item.text), [longText]);
+    const pages = await Promise.all(Array.from({ length: longMat.chunks! }, (_, i) =>
+      access.readAttachmentChunks(longMat.file_attachment!, { index: i + 1 })));
+    assert.equal(pages.map(page => page.chunk!.text).join(""), longText);
+    const lastChunk = pages.at(-1)!;
     assert.equal(lastChunk.total_chars, longText.length);
     await assert.rejects(
-      access.readAttachmentChunks(longMat.file_attachment!, { index: expanded.length + 1 }),
+      access.readAttachmentChunks(longMat.file_attachment!, { index: longMat.chunks! + 1 }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid",
     );
   } finally {

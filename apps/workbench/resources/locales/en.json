@@ -41,6 +41,27 @@
     "workbench.settings-assistant.report-month-day": "Day of the month",
     "workbench.settings-assistant.report-time": "Preparation time",
     "workbench.settings-assistant.report-timezone": "Time zone",
+    "workbench.settings-assistant.budgets": "Execution budgets",
+    "workbench.settings-assistant.budgets-invalid": "Check the whole-number budget fields.",
+    "workbench.settings-assistant.budgets-effect": "Assistant delegation, follow-up and round limits take effect with the next action. Prologue runtime settings take effect after restarting the host.",
+    "workbench.settings-assistant.budget-materials-per-send": "Non-image materials per send",
+    "workbench.settings-assistant.budget-material-chars": "Inline characters per attachment",
+    "workbench.settings-assistant.budget-material-chars-per-send": "Inline attachment characters per send",
+    "workbench.settings-assistant.budget-round-turns": "Turns per assistant round",
+    "workbench.settings-assistant.budget-child-turns": "Default turns per subagent run",
+    "workbench.settings-assistant.budget-plan-base-turns": "Base turns for a plan",
+    "workbench.settings-assistant.budget-plan-turns-per-step": "Extra turns per plan step",
+    "workbench.settings-assistant.budget-active-delegations": "Concurrent delegated tasks",
+    "workbench.settings-assistant.budget-follow-ups": "Follow-ups per delegated task",
+    "workbench.settings-assistant.budget-auto-rounds": "Consecutive automatic rounds",
+    "workbench.settings-assistant.budget-background-per-session": "Background commands per session",
+    "workbench.settings-assistant.budget-eager-tool-schemas": "Tool schemas to load immediately",
+    "workbench.settings-assistant.budget-observation-lines": "Lines per tool result",
+    "workbench.settings-assistant.budget-observation-bytes": "Bytes per tool result",
+    "workbench.settings-assistant.budget-images-per-response": "Images per model response",
+    "workbench.settings-assistant.budget-people-body-chars": "Characters per session message",
+    "workbench.settings-assistant.budget-untrusted-chars": "Characters per inline material",
+    "workbench.settings-assistant.budget-instruction-chars": "Characters in combined instructions",
     "workbench.settings-assistant.model-idle": "Model response",
     "workbench.settings-assistant.model-idle-invalid": "Enter a positive whole number of minutes within the supported range.",
     "workbench.settings-assistant.model-idle-minutes": "Stop after this many minutes without model activity",
@@ -1012,24 +1033,10 @@
     "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "The file is over 25 MB; bring only the part you need",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "File too large; bring only the part you need",
     "workbench.assistant-attachments.image-still-over-5-mb": "This image is still over 5 MB after compressing; try cropping to the part you need",
-    "workbench.assistant-attachments.most-materials-time": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "At most {count} item at a time",
-        "other": "At most {count} items at a time"
-      }
-    },
     "workbench.assistant-attachments.document-save-as-pdf-or-text": "This kind of file can’t be read yet. Save it as PDF or plain text first",
     "workbench.assistant-attachments.sheet-save-as-csv-or-pdf": "Spreadsheet files can’t be read yet. Save the file as CSV or PDF first",
     "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can": "Only PNG, JPEG, GIF or WebP images can be added",
     "workbench.assistant-attachments.only-text-documents-images-can-be-read": "You can bring text, PDF, Word and images. Audio and video are not transcribed.",
-    "workbench.assistant-attachments.text-over-total-bring-only-part-need": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "The text brought this time is over {count} character in all; bring only the part you need",
-        "other": "The text brought this time is over {count} characters in all; bring only the part you need"
-      }
-    },
     "workbench.assistant-board-frame.assistant-specimen": "Assistant specimen",
     "workbench.assistant-board-frame.bring-three-files-simulated": "Bring three files (simulated)",
     "workbench.assistant-board-frame.move-one-step-simulated": "Move on one step (simulated)",

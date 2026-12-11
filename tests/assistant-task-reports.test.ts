@@ -163,7 +163,7 @@ test("PWA-156 the Assistant opens each report's conversation and starts its roun
 });
 
 // Batch 97-1 (specs/post-anticorruption-roadmap/reference/batches/97.md): a round that only reports is no step the work took by itself. It neither
-// counts toward the rounds in a row a work may go on alone (DELEGATION_LIMITS.autoRounds, 8) nor starts that count again.
+// counts toward the rounds in a row a work may go on alone under its personal budget nor starts that count again.
 const projectWork = (store: AssistantStore) => {
   const work = store.create({ actor_id: "user", title: "周报", scope: { kind: "project", project_id: "p" }, project_ref: P, origin: null });
   return store.update("user", work.work_id, null, { session_id: "s-main" });
@@ -199,7 +199,9 @@ test("RRC-01 RRC-02 rounds that only report neither use up nor start again what 
   let db = open(), store = new AssistantStore(db);
   const work = projectWork(store);
   store.addRound(work.work_id, roundOf("person"));
-  for (let i = 1; i <= 7; i++) store.addRound(work.work_id, roundOf(`went-on-${i}`, { written_by: "host" }));
+  const autoRounds = 4;
+  store.preferences.set("user", "budgets", JSON.stringify({ ...store.preferences.budgets("user"), autoRounds }));
+  for (let i = 1; i < autoRounds; i++) store.addRound(work.work_id, roundOf(`went-on-${i}`, { written_by: "host" }));
   for (let i = 1; i <= 3; i++) store.addRound(work.work_id, roundOf(`report-${i}`, { written_by: "host", report_only: true }));
   db.close();
   // Restarted: the stored mark, not anything this process remembered, tells a report from a round the work went on in.
@@ -219,11 +221,11 @@ test("RRC-01 RRC-02 rounds that only report neither use up nor start again what 
   try {
     eligible("k8");
     assert.deepEqual(await service.continuations.takeUp(store.get("user", work.work_id)), { run: { run_id: "run-1", session_id: "s-main" } },
-      "seven rounds it went on in and three reports after them: the eighth on its own still starts");
+      "reports leave the last budgeted automatic round available");
     store.addRound(work.work_id, roundOf("report-4", { written_by: "host", report_only: true }));
     eligible("k9");
     const refused = await service.continuations.takeUp(store.get("user", work.work_id));
-    assert.equal((refused as { refused?: { code: string } }).refused?.code, "assistant.auto_round_cap", "the ninth stops at the cap, as without any report");
+    assert.equal((refused as { refused?: { code: string } }).refused?.code, "assistant.auto_round_cap", "the next automatic round stops at the personal limit");
     assert.equal(runs, 1, "nothing started for it");
     assert.ok(service.notices.notices(null).some(notice => notice.work_id === work.work_id && "original" in notice.text && notice.text.label?.key === "workbench.assistant-notice.handoff-blocked"), "the person is told why it stopped");
     store.addRound(work.work_id, roundOf("person-again"));

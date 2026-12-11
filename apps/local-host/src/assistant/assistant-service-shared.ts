@@ -32,13 +32,6 @@ import type { AssistantLandingPorts } from "./assistant-landing.js";
 /** What the Assistant's service and its collaborators share: the Host port, the runtime's name, and checks every one of them makes. */
 export const RUNTIME = "prologue";
 
-/**
- * The person's own words in one message, draft or answer. Not brought text: what pages, files and picks bring goes beside the
- * words as materials and follows `CONVERSATION_ATTACHMENT_LIMITS` (one file's beginning, a round's count and total). Longer
- * words are refused as they are, never cut, so nothing the person wrote is lost without them knowing.
- */
-export const MAX_TEXT = 20_000;
-
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts, Pick<AssistantFollowUpPorts<StoredWork>, "pages"> {
   reminderSourceName?(pluginId: string, installId: string): string | undefined;
   /** Withdraw only unfinished setup requests owned by this work's session. */
@@ -128,9 +121,8 @@ export interface AssistantCaller {
 
 export const sessionRef = (work: StoredWork): AgentSessionRef => ({ session_id: work.session_id!, runtime_id: RUNTIME });
 
-export function checkText(value: unknown, field: string, max?: number): string {
+export function checkText(value: unknown, field: string): string {
   if (typeof value !== "string" || !value.trim()) throw assistantErrors.invalid(`${field}不能为空`);
-  if (max !== undefined && value.length > max) throw assistantErrors.invalid(`${field}超过 ${max} 字，请缩短或作为附件添加`);
   return value;
 }
 

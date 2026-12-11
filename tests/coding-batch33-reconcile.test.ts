@@ -26,7 +26,8 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
   let boardId = "";
   let planPrefix = "";
   let probeText = "";
-  const submitPlan = planningResponse({
+  // Each scenario plans in a new session, so each gets its own planner turn that submits the plan once.
+  const plannerTurn = () => planningResponse({
     title: "后台命令对账计划",
     steps: [
       { title: "启动后台构建并核对产物", acceptance: "拿到退出码 0 且产物齐备", story_points: 3, estimate_reason: "涉及构建命令" },
@@ -35,6 +36,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
     blockers: [],
     change_reason: "",
   });
+  let submitPlan = plannerTurn();
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
     if (phase === "plan") return submitPlan();
@@ -95,6 +97,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
   const runScenario = async (reconcileAction: "rerun" | "confirm-done") => {
     phase = "plan";
     execTurn = 0;
+    submitPlan = plannerTurn();
     const created = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
     const sid = created.body.session.session_id;
     const planRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {

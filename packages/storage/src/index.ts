@@ -91,6 +91,7 @@ export { forwardConflictPages, stableScopeConflictPages, registerPartitionConfli
 export { openMemoryLedger, inspectMemoryLedger, hasMemoryLedger, type MemoryLedgerInspection, MEMORY_LEDGER_STORE, MEMORY_LEDGER_BASELINE, MEMORY_LEDGER_HOME_STORE, MEMORY_LEDGER_HOME_TABLES } from "./adapters/memory-ledger.js";
 export { openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "./adapters/knowledge-cards.js";
 export { openOverviewIndex, type PartitionRootOf } from "./adapters/overview-index.js";
+export { rankTextCandidates } from "./adapters/rank-text-candidates.js";
 export { openTextSearchIndex, normalizeSearchText, searchTokens, searchQueryPlan, TEXT_SEARCH_STORE, TEXT_SEARCH_HOME_STORE, type TextSearchIndexOptions } from "./adapters/text-search-index.js";
 export { hasReplicaHistory,replicaSchemaSql, initializeReplica, replicaMarkSql, replicaMarkRowsSql, queueReplicaChange, readReplicaExtras, writeReplicaExtras, replicaTransaction, createSqliteReplica, namespacedReplicaDatabase, type ReplicaInputValue,type ReplicaOutputValue,type ReplicaDatabase, type SqliteReplica, type ReplicaReceiveDisposition } from './replica.js';
 export { initializeAggregateReplication, createAggregateReplica, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';

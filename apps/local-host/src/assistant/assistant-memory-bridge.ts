@@ -107,7 +107,7 @@ export class AssistantMemoryBridge {
     const owner = !external && context.object ? await this.objectOwner(work, context.object.kind, context.source.plugin_id) ?? context.source.plugin_id : undefined;
     const situation = context && !external ? { ...(context.source.plugin_id ? { plugin_id: context.source.plugin_id } : {}), ...(context.object ? { object_kind: context.object.kind } : {}),
       ...(context.object && owner ? { objects: [{ plugin_id: owner, kind: context.object.kind, id: context.object.id }] } : {}) } : {};
-    const chosen = await memory.forRun(this.memoryCaller(work, null), { query: `${task} ${work.title}`, limit: 16, budget_chars: 3000,
+    const chosen = await memory.forRun(this.memoryCaller(work, null), { query: `${task} ${work.title}`,
       ...(Object.keys(situation).length ? { situation } : {}) }).catch(() => null);
     if (chosen) this.recalled.set(work.work_id, chosen.receipt_id);
     this.chosenMemory.set(work.work_id, chosen);

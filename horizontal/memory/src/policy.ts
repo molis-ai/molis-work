@@ -30,7 +30,7 @@ export function automaticMemoryHold(kind: MemoryKind, basis: MemoryBasis | null,
   return null;
 }
 
-/** A suggestion left alone this long has gone quietly; a learned candidate waits no longer than this (one value for all three). */
+// R8 product preset MEM-21 (inventory A2 #42): an unaccepted candidate expires after 14 days.
 export const CANDIDATE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Formation already bounds this SDK deadline; reads never recreate it from the ledger's timestamp. */

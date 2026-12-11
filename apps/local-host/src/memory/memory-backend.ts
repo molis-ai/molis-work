@@ -1,3 +1,4 @@
+import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import type { AgentMemoryCandidateEntry, AgentMemoryCapability, AgentMemoryEntry, AgentMemoryExecutionControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryErrors, type MemoryBackendPort, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
@@ -26,6 +27,7 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
   const view = ({ scope: _scope, owner: _owner, ...entry }: AgentMemoryEntry) => entry;
   const candidateView = ({ scope: _scope, owner: _owner, ...entry }: AgentMemoryCandidateEntry) => entry;
   return {
+    rank: rankTextCandidates,
     previewSessionPurge: async input => {
       const memory = await store();
       if (!memory.previewSessionPurge) throw memoryErrors.unavailable("当前运行时不能完整预览会话记忆");

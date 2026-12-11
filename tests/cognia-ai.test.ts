@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { generateCogniaDraft, ownCogniaStores } from "@molis-ai/molis-work-plugin-cognia";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -50,23 +51,39 @@ test("a schema answer supplies the title, verbatim body and only the fixed sourc
 test("a query uses only the materials picked from its domain, in the model's order", async t => {
   const { store, stores } = fixture(t);
   const domain = store.createDomain("Knowledge"), other = store.createDomain("Other");
-  store.createMaterial({ title: "知识导入", body: "单向导入应保留原文和来源。", domain_id: domain.id });
-  store.createMaterial({ title: "Unrelated", body: "No shared words with the question at all.", domain_id: domain.id });
-  store.createMaterial({ title: "知识导入秘密", body: "OTHER_DOMAIN_SECRET", domain_id: other.id });
-  const input = { mode: "query", question: "What should an import keep?", domain_id: domain.id };
-  const draft = await generateCogniaDraft(stores, input, { complete: async prompt => {
+  const first = store.createMaterial({ title: "知识导入", body: "单向导入应保留原文和来源。カタログ", domain_id: domain.id });
+  // Fill an actual catalog page, so the earlier matching revision is on a later page.
+  for (let i = 0; i < 100; i++) {
+    store.createMaterial({ title: "Other material", body: "Unrelated", domain_id: domain.id });
+  }
+  assert.ok(store.materialPage({ domain_id: domain.id }, {}).next_cursor);
+  store.createMaterial({ title: "カタログの手順", body: "Second reference.", domain_id: domain.id });
+  store.createMaterial({ title: "知识导入秘密", body: "カタログ OTHER_DOMAIN_SECRET", domain_id: other.id });
+  const input = { mode: "query", question: "カタログ", domain_id: domain.id };
+  const draft = await generateCogniaDraft(stores, input, { retrieval: { rank: rankTextCandidates }, complete: async prompt => {
     const data = modelPromptText(prompt);
     assert.ok(!data.includes("OTHER_DOMAIN_SECRET") && !data.includes("知识导入秘密"));
     if (prompt.instruction.prompt_id === "cognia.pick") {
       const catalog = parseFencedMaterials<{ label: string; title: string }[]>(data);
       const labelOf = (title: string) => catalog.find(entry => entry.title === title)!.label;
-      return { value: { labels: [labelOf("Unrelated"), labelOf("知识导入")] }, text: "" };
+      assert.deepEqual(new Set(catalog.slice(0, 2).map(entry => entry.title)), new Set([first.title, "カタログの手順"]));
+      return { value: { labels: [labelOf(first.title), labelOf("カタログの手順")] }, text: "Extra prose mentions M99" };
     }
     return { value: { title: "原则", body: "保留原文与来源 [S1] [S2]", cited: ["S1", "S2"] }, text: "" };
   } });
-  assert.deepEqual(draft.references.map(r => r.title), ["Unrelated", "知识导入"]);
-  for (const labels of [[], ["M9"]]) {
-    await assert.rejects(generateCogniaDraft(stores, input, { complete: async prompt => {
+  assert.deepEqual(draft.references.map(r => r.title), [first.title, "カタログの手順"]);
+  const translated = await generateCogniaDraft(stores, { ...input, question: "What should an import keep?" }, {
+    retrieval: { rank: rankTextCandidates }, complete: async prompt => {
+      if (prompt.instruction.prompt_id === "cognia.pick") {
+        const catalog = parseFencedMaterials<{ label: string; title: string }[]>(modelPromptText(prompt));
+        return { value: { labels: [catalog.find(entry => entry.title === first.title)!.label] }, text: "" };
+      }
+      return { value: { title: "Imports", body: "Keep the original.", cited: ["S1"] }, text: "" };
+    },
+  });
+  assert.deepEqual(translated.references.map(ref => ref.title), [first.title]);
+  for (const labels of [[], ["outside-catalog"]]) {
+    await assert.rejects(generateCogniaDraft(stores, input, { retrieval: { rank: rankTextCandidates }, complete: async prompt => {
       assert.equal(prompt.instruction.prompt_id, "cognia.pick", "an empty selection never pays for an answer");
       return { value: { labels }, text: "" };
     } }), { code: "cognia.invalid" });

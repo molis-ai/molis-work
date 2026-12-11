@@ -1,23 +1,4 @@
 /**
- * Deterministic text rules of the memory service: recall keywords, sameness, and the gate's instruction shapes. No model is asked;
- * the same text always gives the same answer. Nothing here refuses a password: what the person asks to keep is kept (user decision 61).
- */
-
-/** Recall keywords: Latin words of three or more characters, and every adjacent pair of Chinese characters. */
-export function recallKeywords(text: string): string[] {
-  const latin = text.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
-  const han = [...text.matchAll(/[一-鿿]+/g)].flatMap(run => { const chars = [...run[0]]; return chars.length === 1 ? [chars[0]!] : chars.slice(0, -1).map((char, index) => char + chars[index + 1]); });
-  return [...new Set([...latin, ...han])].slice(0, 60);
-}
-
-/** Share of the query's keywords found in the text (0–1); 0 for an empty query. */
-export function keywordScore(keywords: readonly string[], text: string): number {
-  if (!keywords.length) return 0;
-  const haystack = text.toLowerCase();
-  return keywords.filter(word => haystack.includes(word)).length / keywords.length;
-}
-
-/**
  * Two suggestions are the same suggestion when they are equal apart from spacing, punctuation and case. This is bookkeeping among suggestions (one is made once),
  * not a claim about what is kept: punctuation and symbols can turn a request round (“不，要” / “不要”, “>” / “<”), so whether a memory already says something is `sameWords`.
  */

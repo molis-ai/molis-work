@@ -234,11 +234,11 @@ export interface MemoryRecallRequest {
   /** Default: personal, plus the caller's project when it has one. */
   scopes?: MemoryScope[];
   kinds?: MemoryKind[];
-  /** At most 20; default 8. */
+  /** Optional caller cap on the number returned. */
   limit?: number;
-  /** Characters of memory text at most; default 2000, at most 4000. What does not fit is listed in `omitted`. */
+  /** Optional character budget for the returned text and origin. What does not fit is listed in `omitted`. */
   budget_chars?: number;
-  /** What the memories are used for, shown as 最近用于 (display only, bounded; grants nothing). */
+  /** What the memories are used for, shown as 最近用于 (display only; grants nothing). */
   used_for?: string;
 }
 
@@ -251,7 +251,6 @@ export interface MemoryRecalled {
   source: MemorySource;
   origin: string;
   applies: MemoryApplies;
-  score: number;
 }
 
 export interface MemoryRecallResponse {
@@ -261,8 +260,8 @@ export interface MemoryRecallResponse {
   items: MemoryRecalled[];
   /** `conflict`: it contradicts another one recalled here that wins (newer, and the person's own words over automatic ones). */
   omitted: Array<{ memory_id: string; scope: MemoryScope; reason: "budget" | "limit" | "conflict" }>;
-  /** How it was recalled, as it really happened. `keyword-cjk`: keywords plus two-character pieces of Chinese text. */
-  method: "keyword-cjk" | "keyword" | "vector";
+  /** An empty query lists eligible memories in store order. */
+  method: "full-text" | "unfiltered";
   /** Recorded use; the same id appears in each memory's 最近用于. */
   receipt_id: string;
 }
@@ -423,7 +422,9 @@ export function isMemoryClassRestrictions(value: unknown): value is MemoryClassR
 export function isCompleteMemoryPrefs(value: unknown): value is MemoryPrefs {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const prefs = value as Record<string, unknown>;
-  if (Object.keys(prefs).length !== 9 || !["enabled", "task_recall", "form", "auto", "learn_from_work", "learn_from_ui"].every(key => typeof prefs[key] === "boolean") || !isMemoryClassRestrictions(prefs.class_restrictions)) return false;
+  const switches = ["enabled", "task_recall", "form", "auto", "auto_merge", "learn_from_work", "learn_from_ui"];
+  if (!Object.keys(prefs).every(key => switches.includes(key) || ["class_restrictions", "consumers", "plugins"].includes(key))
+    || !switches.every(key => typeof prefs[key] === "boolean") || !isMemoryClassRestrictions(prefs.class_restrictions)) return false;
   const consumers = prefs.consumers, plugins = prefs.plugins;
   if (!consumers || typeof consumers !== "object" || Array.isArray(consumers)
     || Object.keys(consumers).length !== MEMORY_CONSUMERS.length
@@ -539,18 +540,18 @@ export const memoryClassRestrictionsSchema = { type: "array", items: { type: "ob
   read: { enum: ["inherit", "explicit-only", "off"] }, form: { enum: ["inherit", "off"] } },
   required: ["selector", "read", "form"] } };
 const prefsSchema = { type: "object", properties: {
-  enabled: { type: "boolean" }, task_recall: { type: "boolean" }, form: { type: "boolean" }, auto: { type: "boolean" }, learn_from_work: { type: "boolean" }, learn_from_ui: { type: "boolean" },
+  enabled: { type: "boolean" }, task_recall: { type: "boolean" }, form: { type: "boolean" }, auto: { type: "boolean" }, auto_merge: { type: "boolean" }, learn_from_work: { type: "boolean" }, learn_from_ui: { type: "boolean" },
   consumers: { type: "object", properties: Object.fromEntries(MEMORY_CONSUMERS.map(key => [key, { type: "boolean" }])), required: [...MEMORY_CONSUMERS] },
   plugins: { type: "object", additionalProperties: { type: "object", properties: { allowed: { type: "boolean" }, kinds: { type: "array", items: kindSchema } }, required: ["allowed", "kinds"] } }, class_restrictions: memoryClassRestrictionsSchema },
-  required: ["enabled", "task_recall", "form", "auto", "learn_from_work", "learn_from_ui", "consumers", "plugins", "class_restrictions"] };
+  required: ["enabled", "task_recall", "form", "auto", "auto_merge", "learn_from_work", "learn_from_ui", "consumers", "plugins", "class_restrictions"] };
 const prefsInputSchema = { type: "object", properties: {
-  enabled: { type: "boolean" }, task_recall: { type: "boolean" }, form: { type: "boolean" }, auto: { type: "boolean" }, learn_from_work: { type: "boolean" }, learn_from_ui: { type: "boolean" },
+  enabled: { type: "boolean" }, task_recall: { type: "boolean" }, form: { type: "boolean" }, auto: { type: "boolean" }, auto_merge: { type: "boolean" }, learn_from_work: { type: "boolean" }, learn_from_ui: { type: "boolean" },
   consumers: { type: "object", properties: Object.fromEntries(MEMORY_CONSUMERS.map(key => [key, { type: "boolean" }])) },
   plugins: { type: "object", additionalProperties: { type: "object", properties: { allowed: { type: "boolean" }, kinds: { type: "array", maxItems: 4, items: kindSchema } }, required: ["allowed"] } }, class_restrictions: memoryClassRestrictionsSchema },
   };
 const prefsViewSchema = { type: "object", properties: { scope: scopeSchema, project_id: nullableText, prefs: prefsSchema }, required: ["scope", "project_id", "prefs"] };
 const recalledSchema = { type: "object", properties: { memory_id: text, version: { type: "integer", minimum: 1 }, scope: scopeSchema, kind: formalKindSchema, text, source: sourceSchema,
-  origin: text, applies: appliesSchema, score: { type: "number" } }, required: ["memory_id", "version", "scope", "kind", "text", "source", "origin", "applies", "score"] };
+  origin: text, applies: appliesSchema }, required: ["memory_id", "version", "scope", "kind", "text", "source", "origin", "applies"] };
 const memoryText = { type: "string", minLength: 1, pattern: "\\S" };
 const memoryId = { type: "string", minLength: 1, maxLength: 200 };
 
@@ -573,10 +574,10 @@ export const memoryActions = {
     input_schema: { type: "object", properties: { query: { type: "string" },
       situation: { type: "object", properties: { plugin_id: { type: "string", maxLength: 200 }, object_kind: { type: "string", maxLength: 200 }, objects: objectList, task: { type: "string" } } },
       scopes: { type: "array", maxItems: 3, items: scopeSchema }, kinds: { type: "array", maxItems: 4, items: kindSchema },
-      limit: { type: "integer", minimum: 1 }, budget_chars: { type: "integer", minimum: 100 }, used_for: { type: "string" } } },
+      limit: { type: "integer", minimum: 1 }, budget_chars: { type: "integer", minimum: 0 }, used_for: { type: "string" } } },
     output_schema: { type: "object", properties: { state: { enum: ["ok", "off"] }, reason: nullableText, items: { type: "array", items: recalledSchema },
       omitted: { type: "array", items: { type: "object", properties: { memory_id: text, scope: scopeSchema, reason: { enum: ["budget", "limit", "conflict"] } }, required: ["memory_id", "scope", "reason"] } },
-      method: { enum: ["keyword-cjk", "keyword", "vector"] }, receipt_id: text }, required: ["state", "reason", "items", "omitted", "method", "receipt_id"] } } } as ActionDefinition<MemoryRecallRequest, MemoryRecallResponse>,
+      method: { enum: ["full-text", "unfiltered"] }, receipt_id: text }, required: ["state", "reason", "items", "omitted", "method", "receipt_id"] } } } as ActionDefinition<MemoryRecallRequest, MemoryRecallResponse>,
   list: { capability_id: "memory.list", operation: "query", action: { ...reads, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_READ_PERMISSION],
     title: "列出记住的事", description: "列出个人记忆与当前项目的记忆（正文、类别、来源、适用情境、状态与最近使用），可按范围、类别、来源、状态筛选。用于回答“你记住了我什么”。",
     input_schema: { type: "object", properties: { scope: { enum: ["personal", "project", "character", "all"] }, kinds: { type: "array", maxItems: 4, items: kindSchema },

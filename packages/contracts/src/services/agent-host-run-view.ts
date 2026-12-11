@@ -49,6 +49,8 @@ export interface AgentTurnView {
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
 
 export interface AgentToolActivity {
+  /** Frozen material identified by a successful content read. */
+  read_material_id?: string;
   call_id: string;
   name: string;
   /** Safe target summary (path, command, query). Never raw credentials. */
@@ -95,6 +97,9 @@ export interface AgentTokenCount {
 /** Partial values are known subtotals; estimated values are not provider bills. */
 export type AgentUsageCoverage = "unknown" | "reported" | "estimated" | "partial" | "partial-estimated";
 
+/** R8 protocol catalog for missing or incomplete usage receipts. */
+export const AGENT_USAGE_UNAVAILABLE_CODES = ["unreported", "partial", "estimated", "interrupted"] as const;
+
 export interface AgentRunUsage {
   /** These totals include attributed calls; incomplete operations may lack final receipts. */
   compaction?: { recorded_calls: number; incomplete: boolean };
@@ -103,7 +108,7 @@ export interface AgentRunUsage {
   /** Per-field provenance; absent when the runtime reports none. Unknown numeric placeholders must not be displayed. */
   coverage?: Record<"input" | "output" | "cached_input" | "cache_creation" | "cost_usd", AgentUsageCoverage>;
   /** Missing, interrupted or estimated scope; known subtotals remain readable with this warning. */
-  unavailable_reason?: string;
+  unavailable_reason?: typeof AGENT_USAGE_UNAVAILABLE_CODES[number];
   /**
    * How much of the model's window the latest main call used: its whole prompt as the provider counted it (cached
    * parts included). Absent until a call is recorded; compaction calls never count.
@@ -206,6 +211,7 @@ export interface AgentRunView {
   phase: AgentRunPhase;
   /** Why a stopped Run stopped, without reading the person's language: "person" for the person's stop, "host" for the Host,
    *  a guardrail or the runtime. Absent while the Run has not stopped. */
+  readonly error_code?: string;
   readonly stop_reason_code?: "person" | "host";
   frozen: AgentFrozenStart;
   turns: AgentTurnView[];

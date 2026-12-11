@@ -107,17 +107,16 @@ export function installSubmit(page: CogniaPage): void {
     const data = new FormData(page.form);
     setBusy(page, true);
     fail(page, "");
-    const previousLabel = page.submit.textContent;
+    const previousFlow = page.flow, previousLabel = page.submit.textContent;
     const processing = uiText.text("cognia.dialog.processing");
     page.submit.textContent = processing;
     try {
       await runStep(page, data);
     } catch (error) {
       fail(page, messageOf(error));
-      page.submit.textContent = previousLabel;
     } finally {
       setBusy(page, false);
-      if (page.submit.textContent === processing) page.submit.textContent = previousLabel;
+      if (page.flow === previousFlow) page.submit.textContent = previousLabel;
     }
   });
 }

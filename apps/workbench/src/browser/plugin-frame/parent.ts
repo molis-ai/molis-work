@@ -41,7 +41,7 @@ import { pageOpenRecords } from "./open-record.js";
 import { createFrameInteractionGate, type FrameGestureCheck } from "./interaction-credential.js";
 import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
 import { frameEnvironment } from "./appearance.js";
-import { frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
+import { displayedLanguage, frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageComposerSourcePicker } from "./composer-source-picker.js";
 import { pageToolbarActions } from "./toolbar-actions.js";
@@ -953,7 +953,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow, itemTab: ownItemTab(root, pack),
     nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
-      ? { language: { tag: (pageLanguage() || "zh") as import("@molis-ai/molis-work-contracts/platform/ui").UiLanguageTag, html_lang: document.documentElement.lang || "zh-CN", intl: document.documentElement.lang || "zh-CN", direction: "ltr" }, owner: pack.plugin_id, packs: [] }
+      ? { language: displayedLanguage(), owner: pack.plugin_id, packs: [] }
       : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
     stage: frameStageWords(root, pack.id),
     projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),

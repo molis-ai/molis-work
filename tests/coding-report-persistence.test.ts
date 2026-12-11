@@ -32,7 +32,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
       { turn_id: "steer", kind: "user", text: "不要发布", at: null, steer: { id: "steer", state: "unread" } }],
     activity: [{ call_id: "lost-tool", name: "编辑", target: "cart.js", summary: "", state: "unknown", at: null }],
     command_outputs: [{ call_id: "check", run_id: "failed" }, { call_id: "missing", run_id: "failed" }],
-    usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "未报告" }, awaiting_input: [], stop_reason: "检查失败",
+    usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, awaiting_input: [], stop_reason: "检查失败",
   };
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (!runtimeAvailable) throw new Error("runtime offline");
@@ -131,7 +131,7 @@ const steerRun = (): AgentRunView => ({
     { turn_id: "s4", kind: "user", text: "顺便看日志", at: null, steer: { id: "s4", state: "unread", about: "earlier" } },
     { turn_id: "s5", kind: "user", text: "不要动数据库", at: null, steer: { id: "s5", state: "withdrawn" } },
     { turn_id: "answer", kind: "assistant", text: "改好了", at: null }],
-  activity: [], command_outputs: [], usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "未报告" }, awaiting_input: [],
+  activity: [], command_outputs: [], usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, awaiting_input: [],
   // Stage 3d-2: step reports naming supplements; one quotes the smuggled words.
   step_board: { taskboard_id: "plan", plan: 1, version: 3, terminal: true, nodes: [
     { id: "step-1", state: "succeeded", reports: [{ note: "建好 fixture", at_ms: 1 }] },

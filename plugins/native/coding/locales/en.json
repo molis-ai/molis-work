@@ -1495,7 +1495,6 @@
     "coding.server.coop-action": "That collaboration action isn’t supported",
     "coding.server.delegation-changed": "The collaboration just changed; refresh and try again",
     "coding.server.delegation-ended": "This delegation has ended ({state}); this action is only recorded and changes nothing",
-    "coding.server.delegation-hops": "A delegation can be handed on at most {max} times; this session is already hop {hops}",
     "coding.server.delegation-missing": "Can’t find this delegation",
     "coding.server.delegation-not-waiting": "This delegation is “{state}” and doesn’t need accepting",
     "coding.server.deliver-kind": "Choose to deliver a report or a fixed change",

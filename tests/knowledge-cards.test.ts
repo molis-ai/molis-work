@@ -670,3 +670,18 @@ test("D0019 a rare term at the end of a long repeated query is retained; D0032 f
   const matches = f.cards.search("a", "预算审计", 1);
   assert.equal(matches.length, 1); assert.equal(matches[0]!.subject.id, "true-later");
 });
+
+test("organizing continues after a busy day when the project has no configured quota", async t => {
+  const f = await fixture(t);
+  await f.indexAll();
+  const before = f.organizer.quota("a");
+  f.cards.addUsage("a", before.day, { pieces: 5_000, chars: 9_000_000 });
+  await f.organizer.kick("a");
+  const after = f.organizer.quota("a");
+  assert.equal(after.reached, false);
+  assert.equal(after.limit_pieces, null);
+  assert.equal(after.limit_chars, null);
+  assert.ok(f.written.length > 0);
+  assert.equal(after.used_pieces, 5_000 + f.written.length);
+  assert.equal(card(f, "p1").state, "ready");
+});

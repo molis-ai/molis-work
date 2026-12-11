@@ -169,6 +169,7 @@ const AUTOMATIC_SOURCES: readonly MemorySource[] = ["auto", "plugin"];
 const RELATED_TEXT = 0.3;
 /** Automatic memories unused this long are switched off with reason `unused`; the settings page says the same number in
  * `workbench.settings-memory.disabled-reason.unused` (zh/en/ja), so change both together. */
+// R8 product preset (MEM-70): inactivity of automatic memories only.
 const UNUSED_AFTER_DAYS = 90;
 const KIND_WEIGHT: Record<MemoryFormalKind, number> = { preference: 1, convention: 1, habit: 1, "project-decision": 1, experience: 0.85, fact: 0.75 };
 const SOURCE_WEIGHT: Record<MemorySource, number> = { said: 1, manual: 1, accepted: 0.95, imported: 0.9, auto: 0.85, plugin: 0.8 };

@@ -323,7 +323,7 @@ test("durable interrupted prefix retains content, settled tools and one closed q
       assert.equal(view?.activity.find(activity => activity.call_id === "ask-1")?.state, "unknown");
       assert.equal(view?.awaiting_input.length, 1);
       assert.equal(view?.awaiting_input[0]?.answerable, false);
-      assert.match(view!.usage.unavailable_reason!, /未完整/);
+      assert.equal(view!.usage.unavailable_reason, "interrupted");
       if (closed) assert.match(view!.turns.at(-1)!.text, /已保存的正文/);
       await assert.rejects(adapter.control(ref, { kind: "resume" }), /历史执行没有活动控制句柄/);
     } finally { await adapter.close(); }
@@ -582,7 +582,7 @@ test("R38-RECOVERY-LIVE-03: closing an inspected interruption refreshes the same
     assert.equal(view.latest_run?.turns[0]?.text, "原要求");
     assert.match(view.latest_run!.turns[1]!.text, /已执行：修改 cart.mjs/);
     assert.equal(view.latest_run!.turns[1]!.kind, "notice");
-    assert.match(view.latest_run!.usage.unavailable_reason!, /中断/);
+    assert.equal(view.latest_run!.usage.unavailable_reason, "interrupted");
     assert.equal(view.latest_run?.ended_at, null, "恢复时刻不能冒充原执行结束时刻");
     assert.equal((await adapter.read(ref)).awaiting_input[0]?.prompt, "是否执行测试？");
     assert.equal(calls, 1);
@@ -712,3 +712,38 @@ for (const operation of ["recovery", "checkpoint"] as const) {
     } finally { release.resolve(); await pending.catch(() => undefined); await adapter.close(); }
   });
 }
+
+test("restoring material reads and a denial uses exact frozen ids, completed calls and the SDK error code", async () => {
+  const ref = { run_id: "material-run", session_id: "material-session" };
+  const subject = { kind: "page", id: "owner-page" };
+  const materialRef = { subject, pin: { mode: "current" as const, read_revision: "r2" } };
+  const gateway = { provider_id: "system.materials", capability_id: "materials.read", input: { ref: materialRef, mode: "text" } };
+  const read = (id: string, name: string, input: Record<string, unknown>, outcome: "returned" | "failed", text: string) => [
+    { type: "tool-call" as const, call: { id, name, input } },
+    { type: "tool-result" as const, callId: id, name, outcome, text },
+  ];
+  const runtime: PrologueRuntimePort = {
+    sessions: { create: async () => { throw new Error("unused"); }, restore: async () => ({ title: "Sources", owner, runs: [{
+      ref, task: "Read the second document", started_at: "2026-09-20T00:00:00Z",
+      frozen: { role_id: "reader", execution: "read-only", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [],
+        text_materials: [{ material_id: "first", title: "同名", material_ref: materialRef, read_revision: "r2" },
+          { material_id: "second", title: "同名" }], budget: null,
+        directory: { canonical_path: "/tmp/original", realpath_verified: true } },
+      events: [
+        ...read("old", "read-capability", gateway, "returned", JSON.stringify({ ref: materialRef, read_revision: "r1", state: "ok", text: "old" })),
+        ...read("fresh", "read-capability", gateway, "returned", JSON.stringify({ ref: materialRef, read_revision: "r2", state: "ok", text: "current" })),
+        ...read("other", "search", { id: "first" }, "returned", JSON.stringify({ text: "同名 first second" })),
+        ...read("failed", "read-round-text", { id: "first", offset: 0 }, "failed", "同名"),
+        ...read("read", "read-round-text", { id: "second", offset: 0 }, "returned", JSON.stringify({ text: "first", next: null })),
+        { type: "failed", error: { code: "EFFECT_NOT_AUTHORIZED", safeMessage: "許可されていません" } },
+      ],
+    }] }) },
+    startAgentRun: async () => { throw new Error("restore must not execute"); }, shutdown: async () => {},
+  };
+  const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
+  try {
+    const { latest_run } = await adapter.readSession({ session_id: ref.session_id, runtime_id: "prologue" });
+    assert.deepEqual(latest_run?.activity.map(activity => activity.read_material_id), [undefined, "first", undefined, undefined, "second"]);
+    assert.equal(latest_run?.error_code, "EFFECT_NOT_AUTHORIZED");
+  } finally { await adapter.close(); }
+});

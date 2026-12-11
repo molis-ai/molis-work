@@ -49,7 +49,7 @@ export function questionDraftMaterial(question: AgentPendingQuestion, draft: unk
     : [`- ${words(held.text) || (Array.isArray(held.pick) ? held.pick.map(words).filter(Boolean).join("、") : words(held.pick)) || "（没填）"}`];
   const text = [
     `原来的问题：${question.prompt}`,
-    ...(question.unavailable_reason ? [`它结束的原因：${question.unavailable_reason}`] : []),
+    ...(question.unavailable_code ? [`Question status: ${question.unavailable_code}`] : question.unavailable_reason ? [`它结束的原因：${question.unavailable_reason}`] : []),
     "用户写了但没交出去、也没确认过的回答草稿：",
     ...lines,
   ].join("\n");

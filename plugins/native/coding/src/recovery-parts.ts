@@ -68,8 +68,7 @@ export interface CodingRoundMaterialsRunInput {
   readonly activity?: readonly {
     readonly name: string;
     readonly state: string;
-    readonly target?: string;
-    readonly output?: string;
+    readonly read_material_id?: string;
   }[];
 }
 
@@ -414,41 +413,9 @@ export function buildEnvironmentChecklistHtml(readiness: CodingEnvironmentReadin
 
 function wasMaterialContinuedRead(
   activity: CodingRoundMaterialsRunInput["activity"],
-  item: {
-    readonly material_id?: string;
-    readonly title?: string;
-    readonly source_artifact_id?: string;
-    readonly subject?: { readonly id: string };
-    readonly material_ref?: { readonly subject?: { readonly id: string } };
-  },
+  item: { readonly material_id?: string },
 ): boolean {
-  const tokenSet = new Set<string>();
-  const addToken = (candidate: string | undefined, minLength: number) => {
-    const trimmed = candidate?.trim();
-    if (trimmed && trimmed.length >= minLength) tokenSet.add(trimmed);
-  };
-  addToken(item.source_artifact_id, 3);
-  addToken(item.material_id, 3);
-  if (item.material_id) {
-    const beforeRev = item.material_id.split("@")[0];
-    addToken(beforeRev, 4);
-    const colon = beforeRev?.indexOf(":") ?? -1;
-    if (beforeRev && colon > 0) addToken(beforeRev.slice(colon + 1), 4);
-  }
-  addToken(item.subject?.id ?? item.material_ref?.subject?.id, 4);
-  addToken(item.title, 6);
-  const tokens = [...tokenSet];
-  if (!tokens.length) return false;
-  return (activity || []).some(act => {
-    if (act.state !== "completed") return false;
-    const isMaterialReadTool = act.name.startsWith("molis-action-")
-      || act.name === "read-capability"
-      || act.name.includes("knowledge.read")
-      || act.name.includes("materials.read");
-    if (!isMaterialReadTool) return false;
-    const hay = `${act.target || ""}\n${act.output || ""}`;
-    return tokens.some(tok => hay.includes(tok));
-  });
+  return Boolean(item.material_id && activity?.some(call => call.state === "completed" && call.read_material_id === item.material_id));
 }
 
 /** A round's materials as the card lists them: the ones sent with the task, and the ones the envelope had no room for. */

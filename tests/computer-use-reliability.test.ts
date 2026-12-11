@@ -73,13 +73,15 @@ function acted(driver: ComputerDriver, action: HostSurfaceAction = click()): Pro
 // Decision 78 / §5.9 rule 6: repeating is never refused; how many identical steps in a row changed nothing is a fact for the model.
 test("CU-G07: a step that leaves the tree unchanged says so, and identical repeats are counted, never refused", async () => {
   const steps: Step[] = [];
-  const driver = new ComputerDriver(desk({ steps }));
+  const counts: number[] = [];
+  const driver = new ComputerDriver({ ...desk({ steps }), noteRepeats: count => counts.push(count) });
   const look = async () => new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT) as Uint8Array);
   await look();
   const notes: string[] = [];
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     const receipt = await acted(driver);
     assert.match(receipt.tree, /没有变化/, `attempt ${attempt} should say the tree did not change`);
+    assert.equal(counts.at(-1), attempt);
     notes.push(receipt.tree.slice(receipt.tree.indexOf("\n\n")));
     if (attempt > 1) assert.ok(notes.at(-1)!.includes(String(attempt)), `attempt ${attempt} carries how many times in a row`);
   }
@@ -216,7 +218,7 @@ test("CU-G06: unnamed containers are left out, and node ids still point at the r
 test("CU-G09: a long window title is offered in full, because the menu path matches it exactly", async () => {
   const long = `A long document name ${"x".repeat(120)}.txt`;
   const windows = ["Notes", ...Array.from({ length: 17 }, (_, i) => `Sheet ${i}`), long];
-  const driver = new ComputerDriver(desk({ windows, menus: ["窗口"], windowMenuItems: windows.map(title => ({ title })) }));
+  const driver = new ComputerDriver(desk({ windows, menus: ["ウインドウ"], windowMenuItems: windows.map(title => ({ title })) }));
   const text = new TextDecoder().decode(await observeSurface(driver.surface(), "accessibility-tree", TEST_CONTEXT));
   assert.match(text, new RegExp(long.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")));
 });

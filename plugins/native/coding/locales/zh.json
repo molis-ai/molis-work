@@ -1417,7 +1417,6 @@
     "coding.server.coop-action": "不支持的协作操作",
     "coding.server.delegation-changed": "协作状态刚刚变化，请刷新后再操作",
     "coding.server.delegation-ended": "这个委派已结束（{state}）；这次操作只记录，不改变结果",
-    "coding.server.delegation-hops": "委派最多转交 {max} 层；这个会话本身已是第 {hops} 层委派",
     "coding.server.delegation-missing": "找不到这个委派",
     "coding.server.delegation-not-waiting": "这个委派现在是「{state}」，不需要再接受",
     "coding.server.deliver-kind": "请选择交付报告或固定变更",

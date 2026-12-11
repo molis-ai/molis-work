@@ -282,28 +282,28 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       const targetRow = byNative.get("sess-none")!;
       assert.equal(targetRow.attribution_revision, 0);
       const confirmed = await svc.attributionSet(
-        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-b" }, expected_revision: 0 },
+        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-b" } },
         PERSON_CALLER,
       );
       assert.equal(confirmed.attribution.state, "confirmed");
       assert.equal(confirmed.attribution_revision, 1);
 
       const leftUnfiled = await svc.attributionSet(
-        { session_key: targetRow.session_key, decision: { kind: "leave_unfiled" }, expected_revision: 1 },
+        { session_key: targetRow.session_key, decision: { kind: "leave_unfiled" } },
         PERSON_CALLER,
       );
       assert.equal(leftUnfiled.attribution.state === "unfiled" ? leftUnfiled.attribution.reason : undefined, "left_unfiled");
       assert.equal(leftUnfiled.attribution_revision, 2);
 
       const cleared = await svc.attributionSet(
-        { session_key: targetRow.session_key, decision: { kind: "clear" }, expected_revision: 2 },
+        { session_key: targetRow.session_key, decision: { kind: "clear" } },
         PERSON_CALLER,
       );
       assert.equal(cleared.attribution.state === "unfiled" ? cleared.attribution.reason : undefined, "no_relation");
       assert.equal(cleared.attribution_revision, 3, "clear never resets attribution_revision to 0");
 
       const noCas = await svc.attributionSet(
-        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-a" }, expected_revision: 0 },
+        { session_key: targetRow.session_key, decision: { kind: "project", project_id: "proj-a" } },
         PERSON_CALLER,
       );
       assert.equal(noCas.attribution.state, "confirmed", "Decision 70 / P1-05: single-user save succeeds without CAS rejection");
@@ -447,10 +447,10 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
       assert.equal(suggestCalls, 2, "retry forces fresh model call");
 
       // Project AI read toggle succeeds without single-user CAS blocking (Decision 70 / P1-05).
-      const permit1 = await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, personInProject("proj-1"));
+      const permit1 = await svc.projectAiReadSet({ allowed: true }, personInProject("proj-1"));
       assert.equal(permit1.allowed, true);
       assert.equal(permit1.revision, 1);
-      const permit2 = await svc.projectAiReadSet({ allowed: false, expected_revision: 0 }, personInProject("proj-1"));
+      const permit2 = await svc.projectAiReadSet({ allowed: false }, personInProject("proj-1"));
       assert.equal(permit2.allowed, false);
       assert.ok(permit2.revision >= 1);
     } finally {
@@ -499,7 +499,7 @@ test("F-horiz-runtime-44: cold-start historyAuthorize succeeds in linked_project
         PERSON_CALLER,
       );
       await svc1.waitForDiscoveryIdle();
-      await svc1.projectAiReadSet({ allowed: true, expected_revision: 0 }, personInProject("proj-1"));
+      await svc1.projectAiReadSet({ allowed: true }, personInProject("proj-1"));
       const listed = await svc1.list({ view: "all" }, PERSON_CALLER);
       assert.equal(listed.sessions.length, 1);
       assert.equal(listed.sessions[0]?.attribution.state, "automatic");

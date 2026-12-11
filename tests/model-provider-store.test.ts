@@ -144,6 +144,9 @@ test("不合法的 id、格式和空 Base URL 都被挡住", async () => {
     assert.throws(() => item.store.upsert({ ...base, provider_id: "ok", base_url: "   " }),
       (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)));
     assert.deepEqual(item.store.list(), before);
+    const model_id = "namespace/".repeat(32) + "モデル";
+    const saved = item.store.upsert({ ...base, provider_id: "long-id", models: [{ model_id, enabled: true }] });
+    assert.equal(item.store.get(saved.provider_id)?.models[0]?.model_id, model_id);
   } finally {
     item.db.close();
     await rm(item.directory, { recursive: true, force: true });

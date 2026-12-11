@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { workbench as feedWorkbench } from "@molis-ai/molis-work-plugin-feed/registration";
@@ -84,8 +85,42 @@ test("plugin market client script stays valid JavaScript inside the workbench bu
   new Function(script);
 });
 
-test("RAC-1824 the market entry is looked for in the switcher's own group, and the update dot is lit on the switcher alone", () => {
-  assert.ok(PLUGIN_WORKBENCH_FACTORY_SCRIPT.includes(`const marketLink = document.querySelector('[data-global-menu] [data-plugin-id="market"]');`), "the market entry has one place to be found");
-  assert.ok(PLUGIN_WORKBENCH_FACTORY_SCRIPT.includes(`updateCount.closest(".plugin-picker")?.toggleAttribute("data-market-updates", updates.length > 0);`), "the dot is lit on the switcher");
-  assert.doesNotMatch(PLUGIN_WORKBENCH_FACTORY_SCRIPT, /data-plugin-strip\] \[data-plugin-id="market"\]|account-global-menu/, "neither the rail nor an account menu is looked at");
+test("the switcher shows available updates and the market can retry a failed update query", async () => {
+  const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+  const identity = (value: string) => value;
+  const status = { textContent: "" }, retry = { hidden: true };
+  const picker = new Map<string, boolean>();
+  const badge = { hidden: true, textContent: "", closest: (selector: string) => selector === ".plugin-picker"
+    ? { toggleAttribute: (name: string, active: boolean) => picker.set(name, active) } : null };
+  const marketLink = { setAttribute() {}, querySelector: (selector: string) => selector === "[data-market-update-count]" ? badge : null };
+  const field = { value: "", options: [], selectedOptions: [], dataset: {}, replaceChildren() {}, addEventListener() {}, matches: () => false, querySelectorAll: () => [] };
+  let click: (event: { target: { closest(selector: string): object | null } }) => void;
+  const market = { querySelectorAll: () => [], querySelector: (selector: string) =>
+    selector === "[data-market-status]" ? status : selector === "[data-market-retry]" ? retry : field,
+    addEventListener(name: string, handler: typeof click) { if (name === "click") click = handler; } };
+  const document = { addEventListener() {}, querySelector: (selector: string) =>
+    selector === '[data-work-surface="market"]' ? market : selector === '[data-global-menu] [data-plugin-id="market"]' ? marketLink : null };
+  let available = true;
+  const request = Object.assign(async (url: string) => {
+    if (url === "/api/settings/project-plugins") return { projects: [] };
+    assert.equal(url, "/api/plugins/runtime/updates");
+    if (!available) throw new Error("offline");
+    return { updates: [{ plugin_id: "installed-extension" }] };
+  }, { show: (node: typeof status, error: Error) => { node.textContent = error.message; } });
+  const mount = runInNewContext("(" + PLUGIN_WORKBENCH_FACTORY_SCRIPT + ")", { document, molisWorkRequest: request, t: { text: identity }, addEventListener() {} });
+  const client = mount({ projectId: "project", route: identity, translate: identity, mountPluginClient: () => null });
+  await turn();
+  assert.equal(picker.get("data-market-updates"), true);
+  assert.equal(badge.hidden, false);
+  available = false;
+  client.open("market");
+  await turn();
+  assert.equal(status.textContent, "offline");
+  assert.equal(retry.hidden, false);
+  assert.equal(picker.get("data-market-updates"), false);
+  available = true;
+  click!({ target: { closest: selector => selector === "[data-market-retry]" ? retry : null } });
+  await turn();
+  assert.equal(retry.hidden, true);
+  assert.equal(picker.get("data-market-updates"), true);
 });

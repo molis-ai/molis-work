@@ -31,11 +31,11 @@ test("RAC-127 / RAC-128: provider preserves resolver receivers, per-call tokens,
       paths.push(url.pathname);
       if (url.pathname.endsWith("/profile")) return Response.json({ historyId: "200", emailAddress: "ME@example.test" });
       if (url.pathname.endsWith("/messages")) {
-        assert.equal(url.searchParams.get("maxResults"), "50");
-        return Response.json({ messages: [{ id: "m1" }, { id: "m1" }] });
+        return url.searchParams.has("pageToken") ? Response.json({ messages: [{ id: "m1" }, { id: "m2" }] })
+          : Response.json({ messages: [{ id: "m1" }], nextPageToken: "more" });
       }
       assert.equal(url.searchParams.get("format"), "metadata");
-      return Response.json({ id: "m1", snippet: "Read the document", labelIds: ["INBOX", "UNREAD", "STARRED"], payload: { headers: [{ name: "Subject", value: "A decision" }, { name: "From", value: "colleague@example.test" }, { name: "To", value: "me@example.test" }] } });
+      return Response.json({ id: url.pathname.split("/").at(-1), snippet: "Read the document", labelIds: ["INBOX", "UNREAD", "STARRED"], payload: { headers: [{ name: "Subject", value: "A decision" }, { name: "From", value: "colleague@example.test" }, { name: "To", value: "me@example.test" }] } });
     },
   };
   const provider = createGmailProvider(options);
@@ -44,7 +44,7 @@ test("RAC-127 / RAC-128: provider preserves resolver receivers, per-call tokens,
   const result = await provider.sync({ cursor: null }, connectorControl());
   assert.equal(result.ok, true, JSON.stringify(result));
   if (!result.ok) assert.fail("full sync failed");
-  assert.deepEqual(paths, ["/gmail/v1/users/me/profile", "/gmail/v1/users/me/profile", "/gmail/v1/users/me/messages", "/gmail/v1/users/me/messages/m1"]);
+  assert.deepEqual(paths, ["/gmail/v1/users/me/profile", "/gmail/v1/users/me/profile", "/gmail/v1/users/me/messages", "/gmail/v1/users/me/messages/m1", "/gmail/v1/users/me/messages", "/gmail/v1/users/me/messages/m2"]);
   assert.equal(options.calls, 2);
   // W5-10 equivalence guard preserves the original count of clock reads, not a public plugin contract.
   // Reassess this count if an accepted W5-11 spec changes the behavior.
@@ -52,7 +52,7 @@ test("RAC-127 / RAC-128: provider preserves resolver receivers, per-call tokens,
   const cursor = result.cursor;
   assert.ok(cursor && typeof cursor === "object" && "historyId" in cursor);
   assert.equal(cursor.historyId, "200");
-  assert.equal(result.items.length, 1);
+  assert.deepEqual(result.items.map(item => item.externalId), ["gmail-msg-m1", "gmail-msg-m2"]);
   const item = result.items[0];
   assert.equal(item.externalId, "gmail-msg-m1");
   assert.equal(item.title, "A decision");
@@ -74,4 +74,28 @@ test("RAC-127: auth-ref methods remain instance-bound and absent optional resolv
   const absent = createGmailProvider({ getNowMs: () => assert.fail("absent resolver evaluated its arguments") });
   assert.equal((await absent.health(connectorControl())).ok, false);
   assert.equal((await absent.sync({ cursor: null }, connectorControl())).ok, false);
+});
+
+test("a failed later Gmail page leaves the watermark uncommitted and a retry includes that page", async () => {
+  let failing = true;
+  const provider = createGmailProvider({
+    resolveUsableToken: async () => ({ ok: true as const, accessToken: "fixture" }),
+    fetchImpl: async input => {
+      const url = new URL(input);
+      if (url.pathname.endsWith("/profile")) return Response.json({ historyId: "301", emailAddress: "me@example.test" });
+      if (url.pathname.endsWith("/messages")) {
+        if (!url.searchParams.has("pageToken")) return Response.json({ nextPageToken: "next" });
+        return failing ? new Response(null, { status: 503 }) : Response.json({ messages: [{ id: "last" }] });
+      }
+      return Response.json({ id: "last", labelIds: ["INBOX", "UNREAD"], snippet: "Last page", payload: { headers: [] } });
+    },
+  });
+  const initial = await provider.sync({ cursor: null }, connectorControl());
+  assert.equal(initial.ok, false);
+  assert.ok(!("cursor" in initial));
+  failing = false;
+  const retry = await provider.sync({ cursor: null }, connectorControl());
+  assert.ok(retry.ok);
+  assert.deepEqual(retry.items.map(item => item.externalId), ["gmail-msg-last"]);
+  assert.equal(retry.cursor?.historyId, "301");
 });

@@ -48,6 +48,7 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-doing{display:flex;flex-direction:column;gap:2px;min-width:0}
 .side-computer-app{font:var(--weight-title,600) 12px/1.2 var(--font);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .side-computer-activity{font:13px/1.3 var(--font);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-computer-activity[data-repeating]{white-space:normal;overflow-wrap:anywhere}
 .side-computer-controls{display:flex;gap:4px;flex:none}
 .side-computer-btn{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:var(--weight-title,600) 12px/1 var(--font)}
 .side-computer-btn[hidden]{display:none}
@@ -144,7 +145,9 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
     if(acting){
       appEl.textContent=state.target?('『'+state.target.name+'』'):(state.control?.activity?.app||'');
       const paused=mode==='paused'?globalThis.t.text("workbench.side-panel-computer.paused-why",{why:state.control?.paused_reason==='person-input'?globalThis.t.text("workbench.side-panel-computer.moved-mouse-keyboard"):globalThis.t.text("workbench.side-panel-computer.paused")}):mode==='taken-over'?globalThis.t.text("workbench.side-panel-computer.have-taken-over"):'';
-      activityEl.textContent=paused||state.control?.activity?.summary||globalThis.t.text("workbench.side-panel-computer.using-computer");
+      const repeats=state.control?.activity?.unchanged_repeats||0;
+      activityEl.toggleAttribute("data-repeating", !paused && repeats > 1);
+      activityEl.textContent=paused||(repeats>1?globalThis.t.text("workbench.side-panel-computer.unchanged-repeats",{count:repeats}):"")||state.control?.activity?.summary||globalThis.t.text("workbench.side-panel-computer.using-computer");
       placeMarker(mode==='assistant'?state.control?.activity?.point:null);
     }else marker.hidden=true;
     const show={pause:mode==='assistant',handback:mode==='paused'||mode==='taken-over',takeover:mode==='assistant'||mode==='paused',shelf:!!state.record_id,stop:acting};

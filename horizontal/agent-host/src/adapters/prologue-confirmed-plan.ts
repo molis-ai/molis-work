@@ -207,7 +207,7 @@ function reportBy(runtime: Runtime, report: Report, session: string): ReportAuth
 function reportNote(runtime: Runtime, report: Report, session: string): string {
   if (!report.handover) return report.note;
   const name = (one: Assignee) => ownerOf(runtime, one, session).label;
-  // Prologue supplies an unstructured handover note. Translate known SDK labels for display only.
+  // R8 third-party format fallback: Prologue supplies an unstructured handover note. Translate known SDK labels for display only.
   const why = /^taken on by subagent /.test(report.note) ? "派出子任务时交给它"
     : /ended \((\w+)\) without finishing/.test(report.note) ? "子任务结束时没做完，交回" : report.note;
   return `${name(report.handover.from)} → ${name(report.handover.to)}（${why}）`;

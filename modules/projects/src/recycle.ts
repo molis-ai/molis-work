@@ -45,7 +45,7 @@ export class ProjectRecycle {
     const lifecycle = this.db.prepare('SELECT recycled,generation FROM project_recycle WHERE project_id=?').get(projectId) as { recycled: number; generation: number } | undefined;
     const facts = [project, lifecycle ?? null,
       this.db.prepare('SELECT * FROM partition_plugins WHERE partition_id=? ORDER BY plugin_id').all(projectId),
-      this.db.prepare('SELECT * FROM project_portable_plugins WHERE project_id=? ORDER BY plugin_id').all(projectId),
+      this.db.prepare('SELECT * FROM partition_enablement WHERE partition_id=? ORDER BY plugin_id').all(projectId),
       this.db.prepare('SELECT * FROM workspace_project_memberships WHERE project_id=? ORDER BY membership_id').all(projectId)];
     return { project_id: projectId, display_name: String(project.display_name), database_path: projectDatabasePath(this.projectsDirectory, projectId),
       recycled: lifecycle?.recycled === 1, generation: lifecycle?.generation ?? 0,

@@ -18,9 +18,9 @@ export function documentRecovery<T>(access: DocumentAccess<T>): Pick<SyncReplica
     }),
     resolve: (key, choice, expectedRevision, expectedState) => transaction(state => {
       const row = state.conflicts.find(conflict => conflict.event.key === key);
-      if (!row || row.waiting || !['local', 'remote'].includes(choice) || row.event.revision !== expectedRevision) throw syncError('conflict', '冲突版本已变化或尚待关联资产，请重新查看');
+      if (!row || row.waiting || !['local', 'remote'].includes(choice) || row.event.revision !== expectedRevision) throw syncError('conflict', 'sync.conflict_version_or_dependency_changed');
       authorizeDocumentKey(access,state,key,row.event.value);
-      if(expectedState!==undefined&&comparison(state,key,row.event,documentRead(access,state,key))!==expectedState)throw syncError('conflict','比较内容已变化，请重新查看');
+      if(expectedState!==undefined&&comparison(state,key,row.event,documentRead(access,state,key))!==expectedState)throw syncError('conflict','sync.comparison_changed');
       preserve(access, state, key, choice, row.event.value);
       if (choice === 'remote') owner.apply(state.data, key, structuredClone(row.event.value));
       state.changes = state.changes.filter(change => change.key !== key);
@@ -37,11 +37,11 @@ export function documentRecovery<T>(access: DocumentAccess<T>): Pick<SyncReplica
     }),
     restoreRecovery: (id, choice, expectedRevision) => transaction(state => {
       const row = state.history.find(history => history.id === id);
-      if (!row || !['local', 'remote'].includes(choice) || !Number.isSafeInteger(expectedRevision)) throw syncError('invalid', '恢复记录或选择无效');
+      if (!row || !['local', 'remote'].includes(choice) || !Number.isSafeInteger(expectedRevision)) throw syncError('invalid', 'sync.recovery_choice_invalid');
       const key = row.key;
       authorizeDocumentKey(access,state,key,row.local);authorizeDocumentKey(access,state,key,row.remote);
       const localUndo=row.choice==='local_delete'&&choice==='local'&&documentRead(access,state,key)===null;
-      if (documentHead(state, key) !== expectedRevision || !localUndo&&state.changes.some(change => change.key === key) || state.outbox.some(out => out.operation.key === key) || state.conflicts.some(conflict => conflict.event.key === key)) throw syncError('conflict', '此资产已有新修改或待处理内容，请重新查看');
+      if (documentHead(state, key) !== expectedRevision || !localUndo&&state.changes.some(change => change.key === key) || state.outbox.some(out => out.operation.key === key) || state.conflicts.some(conflict => conflict.event.key === key)) throw syncError('conflict', 'sync.recovery_pending_changes');
       preserve(access, state, key, 'restore_' + choice, row.remote);
       owner.apply(state.data, key, structuredClone(choice === 'local' ? row.local : row.remote));
       access.mark(state, key);

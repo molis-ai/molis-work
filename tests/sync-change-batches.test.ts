@@ -70,7 +70,7 @@ for(const overflow of [0,1])test('UTF-8 batch at 2 MiB + '+overflow+' bytes',asy
 test('invalid ordered receipt leaves the whole frozen group pending',async t=>{
   const f=setup(t,['x','y'],()=>Response.json({receipts:[{accepted:true,revision:1},{accepted:true,revision:0}]}));
   await f.client.run();
-  assert.match(f.client.status().error??'',/回执/);
+  assert.equal(f.client.status().error?.[0]?.code,'sync.receipt_revision_invalid');
   assert.deepEqual(f.settled,[]);
 });
 

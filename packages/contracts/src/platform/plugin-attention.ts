@@ -52,7 +52,7 @@ CREATE INDEX ${ATTENTION_ENTRIES_TABLE}_status ON ${ATTENTION_ENTRIES_TABLE}(sta
  * the platform provides its binding (format, tracking and checks are the platform's), so the owner writes no sync code for it.
  */
 export const ATTENTION_SYNC_COLLECTION: PluginSyncCollection = {
-  id: ATTENTION_SYNC_COLLECTION_ID, title: "Attention", schema_version: 1, database: "partition", requires: [],
+  id: ATTENTION_SYNC_COLLECTION_ID, title: "Attention", schema_version: 1, requires: [],
   tracking: [{ table: ATTENTION_ENTRIES_TABLE, key: [{ scope: "projectId" }, { literal: "attention" }, { column: "entry_id" }] }],
 };
 

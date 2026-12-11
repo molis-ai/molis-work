@@ -59,7 +59,7 @@ test('PCSYNC-01/11/15/25 independent public-SDK owner is discovered by actual Ho
   assert.deepEqual(comparison.local,{sync_runtime:1,spaceId:space.spaceId,projectId:PERSONAL_SPACE_PROJECT_ID,value:{text:'target unique edit',attachment:null}});
   assert.deepEqual(comparison.remote,{sync_runtime:1,spaceId:space.spaceId,projectId:PERSONAL_SPACE_PROJECT_ID,value:{text:'source edit',attachment:null}});
   samples[1].edit('portable', { text: 'newer unique target edit', attachment: bytes.toString('base64') });
-  await assert.rejects(() => clients[1].resolve(namespace, key, 'remote', comparison.revision, comparison.state), /比较内容已变化/);
+  await assert.rejects(() => clients[1].resolve(namespace, key, 'remote', comparison.revision, comparison.state), error => (error.details?.reason ?? error.code) === 'sync.comparison_changed');
   const current = clients[1].inspectConflict(namespace, key); await clients[1].resolve(namespace, key, 'remote', current.revision, current.state);
   assert.equal(samples[1].read().notes.portable.text, 'source edit');
   const retained = clients[1].recoveries(namespace)[0]; assert.deepEqual(clients[1].inspectRecovery(namespace, retained.id).local,current.local);
@@ -85,8 +85,8 @@ test('PCSYNC-01/11/15/25 independent public-SDK owner is discovered by actual Ho
   const restored=await clients[2].history.restore(namespace,key,inspected.revision,inspected.currentRevision,'third-device-history');assert.ok(restored.revision>inspected.currentRevision);
   assert.deepEqual(samples[2].read().notes.portable,current.local.value);assert.equal(clients[2].status().error,null,'normal dynamic discovery can refresh while a manual recovery runs');
   await clients[0].run();await clients[1].run();assert.deepEqual(samples[0].read(),samples[2].read());assert.deepEqual(samples[1].read(),samples[2].read());
-  await assert.rejects(()=>clients[2].history.purge(namespace,key,inspected.revision,restored.revision,false),/确认/);
-  await assert.rejects(()=>clients[2].history.restore(namespace,key,inspected.revision,inspected.currentRevision,'stale-third-device'),/版本已变化/);
+  await assert.rejects(()=>clients[2].history.purge(namespace,key,inspected.revision,restored.revision,false),error=>(error.details?.reason??error.code)==='sync.confirm_purge');
+  await assert.rejects(()=>clients[2].history.restore(namespace,key,inspected.revision,inspected.currentRevision,'stale-third-device'),error=>(error.details?.reason??error.code)==='sync.version_changed');
   await clients[2].history.purge(namespace,key,inspected.revision,restored.revision,true);
   await assert.rejects(()=>clients[2].history.inspect(namespace,key,inspected.revision));assert.deepEqual(samples[2].read().notes.portable,current.local.value,'purging a backup never deletes the restored head');
 });

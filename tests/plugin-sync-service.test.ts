@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPluginSyncService, assertPluginSyncDeclarations } from '@molis-ai/molis-work-plugin-runtime';
-import type { PluginSyncServicePort } from '@molis-ai/molis-work-plugin-runtime';
+import { createPluginSyncService, assertPluginSyncDeclarations } from '@molis-ai/molis-work-module-sync-replication';
+import type { PluginSyncServicePort } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 

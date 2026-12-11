@@ -16,5 +16,5 @@ const codes = defineErrorCodes('storage', {
   replica_journal_invalid: 'invalid',
 });
 export function replicaError(reason: keyof typeof codes) {
-  return codes[reason]('项目同步数据校验失败，已保留原内容（' + reason + '）');
+  return codes[reason]('storage.' + reason);
 }

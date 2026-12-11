@@ -1,7 +1,7 @@
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { syncActionError } from '@molis-ai/molis-work-sync-journal';
 import type { SyncTrackedTable } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 const identifier = /^[a-z][a-z0-9_]*$/u;
-const denied = (): never => { throw new ActionError('actions.input_invalid', '同步追踪超出当前插件的数据归属'); };
+const denied = (): never => { throw syncActionError('actions.input_invalid', 'sync.tracking_outside_plugin'); };
 /** Validate and detach the declarative tracker before the platform compiles its own SQL. */
 export function validateSyncTracking(tracking: readonly SyncTrackedTable[], tables: ReadonlyMap<string, ReadonlySet<string>>): readonly SyncTrackedTable[] {
   if (!Array.isArray(tracking) || !tracking.length || tracking.length > 100) denied();

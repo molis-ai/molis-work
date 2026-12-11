@@ -1,8 +1,8 @@
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { syncActionError } from './project-replica-sync-errors.js';
 import { createSyncConflictState, isRecord, splitFields, SECRET_TOKEN_PATTERNS } from '@molis-ai/molis-work-plugin-sdk';
 import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
 
-const invalid = () => new ActionError('actions.input_invalid', '个人配置的同步内容无效，原内容已保留');
+const invalid = () => syncActionError('actions.input_invalid', 'sync.config_content_invalid');
 const refuse = (): never => { throw invalid(); };
 // C-02: reject likely credentials before exporting personal configuration.
 const secretName = /(?:^|[_ .-])(?:password|passwd|secrets?|tokens?|credentials?|api[_ -]?keys?|private[_ -]?keys?|authorization|keychain)(?:$|[_ .-])/iu;
@@ -35,7 +35,7 @@ export function assertPortableConfig(value: unknown, maximumBytes?: number): voi
     }
   };
   inspect(value, 0);
-  if (maximumBytes !== undefined && Buffer.byteLength(JSON.stringify(value)) > maximumBytes) throw new ActionError('actions.input_invalid', '个人配置超过同步体积上限，原内容已保留');
+  if (maximumBytes !== undefined && Buffer.byteLength(JSON.stringify(value)) > maximumBytes) throw syncActionError('actions.input_invalid', 'sync.config_too_large');
 }
 
 /** Static SQL supplied by the same owner that declares the business table. */
@@ -63,7 +63,7 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
     assertPortableConfig(value, owner.maximumBytes);
     const { fields: row, rest } = splitFields(value, ['space_id', 'data'], refuse);
     if (!('space_id' in row) || !('data' in row)) refuse();
-    if (row.space_id !== context.spaceId || row.data === null) throw new ActionError('actions.forbidden', '个人配置不属于当前空间');
+    if (row.space_id !== context.spaceId || row.data === null) throw syncActionError('actions.forbidden', 'sync.config_space_mismatch');
     return { data: row.data, rest };
   };
   const replicaDb = namespacedReplicaDatabase(db, namespace);

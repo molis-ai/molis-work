@@ -11,7 +11,7 @@ export function pinSyncProtection(home:string,namespace:string,authorize:()=>voi
     try {
       const protectedMode=protection?1:0;
       const row=db.prepare('SELECT protected FROM sync_payload_modes WHERE namespace=?').get(namespace);
-      if(row&&row.protected!==protectedMode)throw syncError('scope','同步集合的本机保护配置已变化，原数据已保留');
+      if(row&&row.protected!==protectedMode)throw syncError('scope','sync.protection_changed');
       if(!row)db.prepare('INSERT INTO sync_payload_modes VALUES (?,?)').run(namespace,protectedMode);
       authorize();db.exec('COMMIT');
     }catch(error){rollbackPreservingError(error, () => db.exec('ROLLBACK'));throw error;}

@@ -1,11 +1,12 @@
-import { rollbackPreservingError } from "./transaction-errors.js";
-import { sqliteErrorName } from "./sqlite-connection.js";
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { sqliteErrorName } from "@molis-ai/molis-work-storage";
 import {authorizeReplicaValue,replicaKeyVisible} from './replica-authorization.js';
 import type {SQLInputValue,SQLOutputValue} from "node:sqlite";
 export type ReplicaInputValue=SQLInputValue;
 export type ReplicaOutputValue=SQLOutputValue;
 import { randomUUID } from 'node:crypto';
-import {syncError} from './project-replica-sync-errors.js';
+import {syncError,syncFailureCode} from './project-replica-sync-errors.js';
 import {platformErrorKind} from '@molis-ai/molis-work-contracts/platform/actions';
 import {canonicalJsonValue, createSyncConflictIndex} from '@molis-ai/molis-work-plugin-sdk';
 import {replicaRecovery} from './replica-recovery.js';
@@ -21,8 +22,13 @@ export function hasReplicaHistory(db:ReplicaDatabase,key:string):boolean {
  return ['replica_changes','replica_heads','replica_outbox','replica_conflicts','replica_resolutions'].some(table=>!!db.prepare(`SELECT 1 FROM ${table} WHERE key=? LIMIT 1`).get(key));
 }
 /** Only trusted composition code supplies this namespace, never wire data. */
+/** Complete body-presence predicate for a journal's frozen, conflict and recovery data. */
+export function hasReplicaBodies(db:ReplicaDatabase):boolean {
+  return !!db.prepare(`SELECT 1 WHERE EXISTS(SELECT 1 FROM replica_outbox) OR
+    EXISTS(SELECT 1 FROM replica_conflicts) OR EXISTS(SELECT 1 FROM replica_resolutions)`).get();
+}
 export function namespacedReplicaDatabase(db:ReplicaDatabase,namespace:string):ReplicaDatabase {
-  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new Error('INVALID_REPLICA_NAMESPACE');
+  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
   const sql=(text:string)=>text.replace(/\breplica_/g,namespace+'_replica_');
   return {exec:text=>db.exec(sql(text)),prepare:text=>db.prepare(sql(text))};
 }
@@ -40,7 +46,7 @@ const REPLICA_SCHEMA_SQL = `
   `;
 /** Complete journal fragment, included in its owner's versioned baseline. */
 export function replicaSchemaSql(namespace?:string):string {
- if(namespace&&!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new Error('INVALID_REPLICA_NAMESPACE');
+ if(namespace&&!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
  return namespace?REPLICA_SCHEMA_SQL.replace(/\breplica_/g,namespace+'_replica_'):REPLICA_SCHEMA_SQL;
 }
 
@@ -48,20 +54,20 @@ export function replicaSchemaSql(namespace?:string):string {
 export function initializeReplica(db: ReplicaDatabase,initialize=true): boolean {
   db.prepare("SELECT waiting FROM replica_conflicts LIMIT 0").all();
   const created = initialize && !!db.prepare('INSERT OR IGNORE INTO replica_state(id,device) VALUES (1,?) RETURNING id').get(randomUUID());
-  if(!db.prepare('SELECT device,cursor,applying FROM replica_state WHERE id=1').get())throw syncError('invalid','同步日志状态缺失，原数据已保留');
+  if(!db.prepare('SELECT device,cursor,applying FROM replica_state WHERE id=1').get())throw syncError('invalid','sync.journal_state_missing');
   return created;
 }
 
 /** Owner supplies an SQL key expression; identifiers/expressions must never come from user input. */
 export function replicaMarkSql(keyExpression: string, condition = '1=1', namespace?: string): string {
-  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new Error('INVALID_REPLICA_NAMESPACE');
+  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
   const prefix = namespace ? namespace + '_' : '';
   return `INSERT INTO ${prefix}replica_changes(key) SELECT ${keyExpression} WHERE (SELECT applying FROM ${prefix}replica_state WHERE id=1)=0 AND (${condition});`;
 }
 
 /** Trusted owner SELECT returns a column named key. Enqueue all affected keys in the business transaction. */
 export function replicaMarkRowsSql(selectKeys: string, namespace?: string): string {
-  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new Error('INVALID_REPLICA_NAMESPACE');
+  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
   const prefix = namespace ? namespace + '_' : '';
   return `INSERT INTO ${prefix}replica_changes(key) SELECT key FROM (${selectKeys}) WHERE (SELECT applying FROM ${prefix}replica_state WHERE id=1)=0;`;
 }
@@ -80,7 +86,7 @@ export function readReplicaExtras(db: ReplicaDatabase, key: string): Record<stri
   const row = db.prepare('SELECT json FROM replica_extras WHERE key=?').get(key);
   if (!row) return undefined;
   const value: unknown = JSON.parse(String(row.json));
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw syncError('invalid', '同步保留内容无效，原数据已保留', { sync_key: key });
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw syncError('invalid', 'sync.retained_content_invalid', { sync_key: key });
   return value as Record<string, unknown>;
 }
 /** Write in the owner's apply transaction; `undefined` (nothing unknown, or the key deleted) removes the row. */
@@ -93,14 +99,14 @@ export function writeReplicaExtras(db: ReplicaDatabase, key: string, extras: Rec
  * No server event/revision is invented; unuploaded originals remain durable until an explicit recovery decision.
  */
 export function retainLocalReplicaSnapshot(db:{prepare(sql:string):{run(...parameters:string[]):unknown}},key:string,value:unknown,authorize:()=>void,protection?:import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncLocalProtection):void {
-  authorize();if(typeof key!=='string'||!key||key.length>500||value===null)throw syncError('invalid','本机删除保留内容无效');
+  authorize();if(typeof key!=='string'||!key||key.length>500||value===null)throw syncError('invalid','sync.deletion_snapshot_invalid');
   // No byte cap of the platform's own: the preimage stays on this device and is never uploaded as it is. Only what the runtime cannot hold
   // (a string past V8's length, a value past SQLite's) refuses it, as the same `limit` error, and the deletion's transaction rolls back.
   const serial=replicaSerialization(authorize,protection);
   try {
     db.prepare("INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,'local_delete',?,?)").run(key,serial.write(value,key,'recovery_local'),serial.write(null,key,'recovery_remote'));
   } catch (error) {
-    if(error instanceof RangeError||sqliteErrorName(error)==='SQLITE_TOOBIG')throw syncError('limit','本机删除保留内容超过上限，原件已保留');
+    if(error instanceof RangeError||sqliteErrorName(error)==='SQLITE_TOOBIG')throw syncError('limit','sync.deletion_snapshot_too_large');
     throw error;
   }
   authorize();
@@ -119,7 +125,7 @@ export interface SqliteReplica extends SyncReplicaAdapter {
   inspectReceive(event: SyncEvent, options?: {retry?: boolean}): ReplicaReceiveDisposition;
 }
 function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaSerialization>, event: SyncEvent, options?: {retry?: boolean}, mergesConcurrent=false, ownedLocally?: (key:string)=>boolean): {kind: ReplicaReceiveDisposition; through?: number} {
-  if(!Number.isSafeInteger(event.revision)||event.revision<1||typeof event.key!=='string')throw new Error('SYNC_INVALID_EVENT');
+  if(!Number.isSafeInteger(event.revision)||event.revision<1||typeof event.key!=='string')throw new ActionError('sync.invalid_event', 'SYNC_INVALID_EVENT', {kind: 'internal'});
   const cursor=Number(db.prepare('SELECT cursor FROM replica_state WHERE id=1').get()!.cursor);
   const head=Number(db.prepare('SELECT revision FROM replica_heads WHERE key=?').get(event.key)?.revision??0);
   if(event.revision<=cursor&&(!options?.retry||event.revision<=head))return {kind:'ignore'};
@@ -127,7 +133,7 @@ function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaS
   const out=db.prepare('SELECT through_seq,operation FROM replica_outbox WHERE key=?').get(event.key);
   const mutation=out ? serial.read(out.operation,event.key,'outbox') as SyncMutation : undefined;
   if(mutation&&mutation.operationId===event.operationId){
-    if(canonical(mutation)!==canonical({operationId:event.operationId,key:event.key,base:event.base,value:event.value}))throw syncError('invalid','同步回执与待提交内容不一致',{sync_key:event.key});
+    if(canonical(mutation)!==canonical({operationId:event.operationId,key:event.key,base:event.base,value:event.value}))throw syncError('invalid','sync.receipt_mismatch',{sync_key:event.key});
     return {kind:'acknowledge',through:Number(out!.through_seq)};
   }
   if(ownedLocally?.(event.key))return {kind:'own'};
@@ -142,8 +148,8 @@ type ProjectMembership = (key:string, projectId:string, retained:()=>readonly Sy
 function projectChanges(db: ReplicaDatabase, projectId: string, authorize: () => void, belongs: ProjectMembership | undefined, serial: ReturnType<typeof replicaSerialization>): boolean {
   return replicaTransaction(db,()=>{
     authorize();
-    if(typeof projectId!=='string'||!projectId||projectId.length>500)throw syncError('invalid','项目同步范围无效');
-    if(!belongs)throw syncError('unsupported','此内容尚未提供项目变更判断，原件已保留');
+    if(typeof projectId!=='string'||!projectId||projectId.length>500)throw syncError('invalid','sync.project_scope_invalid');
+    if(!belongs)throw syncError('unsupported','sync.project_check_unsupported');
     const keys=db.prepare('SELECT key FROM replica_changes UNION SELECT key FROM replica_outbox UNION SELECT key FROM replica_conflicts').all();
     const changed=keys.some(row=>{
       const key=String(row.key),result=belongs(key,projectId,()=>{
@@ -154,7 +160,7 @@ function projectChanges(db: ReplicaDatabase, projectId: string, authorize: () =>
         if(conflict)retained.push(serial.read(conflict.event,key,'conflict') as SyncEvent);
         authorize();return retained;
       });
-      if(typeof result!=='boolean')throw syncError('invalid','项目同步范围判断无效');
+      if(typeof result!=='boolean')throw syncError('invalid','sync.project_check_invalid');
       return result;
     });
     authorize();return changed;
@@ -200,9 +206,9 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
 }): SqliteReplica {
   const serial=replicaSerialization(()=>owner.authorize(),owner.protection);
   const comparison=(key:string,event:SyncEvent,local:unknown)=>{
-    if(!owner.conflictState)throw syncError('unsupported','此资产未接入内容比较指纹，原内容已保留');
+    if(!owner.conflictState)throw syncError('unsupported','sync.fingerprint_unsupported');
     const state=owner.conflictState(event,local,Number(db.prepare('SELECT MAX(seq) AS seq FROM replica_changes WHERE key=?').get(key)?.seq??0));
-    if(typeof state!=='string'||!/^[a-f0-9]{64}$/.test(state))throw syncError('invalid','内容比较指纹无效');return state;
+    if(typeof state!=='string'||!/^[a-f0-9]{64}$/.test(state))throw syncError('invalid','sync.fingerprint_invalid');return state;
   };
   const head=(key:string)=>Number(db.prepare('SELECT revision FROM replica_heads WHERE key=?').get(key)?.revision??0);
   const cursor=()=>Number(db.prepare('SELECT cursor FROM replica_state WHERE id=1').get()!.cursor);
@@ -227,9 +233,9 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     try{authorizeReplicaValue(owner,key);const value=load();authorizeReplicaValue(owner,key,value);return value;}catch(error){owner.authorize();
       const kind=error&&typeof error==='object'?(('kind' in error?error.kind:undefined)??('code' in error&&typeof error.code==='string'?platformErrorKind(error.code):undefined)):undefined;
       const reason=kind==='too_large'?'limit':kind==='forbidden'?'scope':kind&&kind!=='invalid'?'busy':'invalid';
-      throw syncError(reason,replicaFailureMessage(error),{sync_key:key});}
+      throw syncError(reason,syncFailureCode(error,'sync.apply_failed'),{sync_key:key});}
   };
-  const owned=owner.ownedLocally?(key:string)=>{const result=owner.ownedLocally!(key);if(typeof result!=='boolean')throw syncError('invalid','本机专属判断无效');return result;}:undefined;
+  const owned=owner.ownedLocally?(key:string)=>{const result=owner.ownedLocally!(key);if(typeof result!=='boolean')throw syncError('invalid','sync.ownership_result_invalid');return result;}:undefined;
   // A key only this device writes was rewritten elsewhere. A change of ours already waiting goes out on the new base by itself; with
   // none, our row is queued once, and only when the copy differs from it. Until this device changes the row again, a second rewrite
   // only marks the key held: two devices that share an identity (a copied Home, a restored backup) stop after one resend each.
@@ -247,7 +253,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
-    authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','复制主人尚未提供独立标识授权');owner.authorizeKey(key,value);owner.authorize();},
+    authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','sync.copy_key_check_missing');owner.authorizeKey(key,value);owner.authorize();},
     ...(owner.maintain?{maintain(){owner.authorize();owner.maintain!();owner.authorize();}}:{}),
     ...(owner.locate?{locate(key:string){owner.authorize();const target=owner.locate!(key);owner.authorize();return target;}}:{}),
     hasProjectChanges:projectId=>projectChanges(db,projectId,owner.authorize,owner.belongsToProject,serial),
@@ -255,11 +261,11 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       authorizeReplicaValue(owner,event.key,event.value);const decision=receiveDecision(db,serial,event,options,owner.mergesConcurrent,owned);owner.authorize();return decision.kind;
     });},
     acknowledge(key,operationId,revision){replicaTransaction(db,()=>{
-      authorizeReplicaValue(owner,key);if(!Number.isSafeInteger(revision)||revision<1)throw syncError('invalid','同步回执版本无效');
+      authorizeReplicaValue(owner,key);if(!Number.isSafeInteger(revision)||revision<1)throw syncError('invalid','sync.receipt_revision_invalid');
       const out=db.prepare('SELECT through_seq,operation FROM replica_outbox WHERE key=?').get(key);
-      if(!out){if(head(key)>=revision)return;throw syncError('conflict','同步回执已不属于当前待提交内容');}
+      if(!out){if(head(key)>=revision)return;throw syncError('conflict','sync.receipt_stale');}
       const mutation=serial.read(out.operation,key,'outbox') as SyncMutation;authorizeReplicaValue(owner,key,mutation.value);
-      if(mutation.operationId!==operationId||mutation.key!==key||revision<=mutation.base)throw syncError('invalid','同步回执与待提交内容不一致');
+      if(mutation.operationId!==operationId||mutation.key!==key||revision<=mutation.base)throw syncError('invalid','sync.receipt_mismatch');
       db.prepare('DELETE FROM replica_changes WHERE key=? AND seq<=?').run(key,Number(out.through_seq));
       db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);settleReassert(key,Number(out.through_seq));settleDeletion(key,mutation.value);
       db.prepare('INSERT INTO replica_heads VALUES (?,?) ON CONFLICT(key) DO UPDATE SET revision=MAX(revision,excluded.revision)').run(key,revision);owner.authorize();
@@ -291,10 +297,10 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       } else if(decision.kind==='own') {
         setHead(event);reassert(event);
       } else if(decision.kind==='conflict') {
-        conflict(event,'两台设备修改了同一项，双方内容均已保留');
+        conflict(event,'sync.concurrent_edits');
       } else {
         try { replicaTransaction(db,()=>{apply(event);setHead(event);db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(event.key);}); }
-        catch(error) { owner.authorize(); conflict(event,replicaFailureMessage(error),missingDependency(error)); }
+        catch(error) { owner.authorize(); conflict(event,syncFailureCode(error,'sync.apply_failed'),missingDependency(error)); }
       }
       owner.authorize();
       db.prepare('UPDATE replica_state SET cursor=MAX(cursor,?) WHERE id=1').run(event.revision);
@@ -328,22 +334,22 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
         if(!replicaKeyVisible(owner,event.key,event.value))continue;
         const sending=!!db.prepare('SELECT 1 FROM replica_outbox WHERE key=?').get(event.key);
         if(sending||(!owner.mergesConcurrent&&db.prepare('SELECT 1 FROM replica_changes WHERE key=?').get(event.key))){
-          conflict(event,'两台设备修改了同一项，双方内容均已保留');continue;
+          conflict(event,'sync.concurrent_edits');continue;
         }
         try{replicaTransaction(db,()=>{apply(event);setHead(event);db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(event.key);owner.authorize();});}
-        catch(error){owner.authorize();conflict(event,replicaFailureMessage(error),missingDependency(error));}
+        catch(error){owner.authorize();conflict(event,syncFailureCode(error,'sync.apply_failed'),missingDependency(error));}
       }
       owner.authorize();
     });},
     resolve(key,choice,expectedRevision,expectedState){replicaTransaction(db,()=>{
       owner.authorize();
       const row=db.prepare('SELECT key,event,waiting FROM replica_conflicts WHERE key=?').get(key);
-      if(!row)throw new Error('SYNC_CONFLICT_MISSING');
-      if(row.waiting)throw new Error('关联资产尚未到达，请稍后重试同步');
+      if(!row)throw new ActionError('sync.conflict_changed', 'SYNC_CONFLICT_MISSING', {kind: 'internal'});
+      if(row.waiting)throw new ActionError('sync.dependency_pending','sync.dependency_pending',{kind:'conflict'});
       const event=serial.read(row.event,String(row.key),'conflict') as SyncEvent;authorizeReplicaValue(owner,key,event.value);
-      if(expectedRevision!==undefined&&event.revision!==expectedRevision)throw syncError('conflict','冲突版本已变化，请重新查看');
-      if(expectedState!==undefined&&comparison(key,event,read(key))!==expectedState)throw syncError('conflict','比较内容已变化，请重新查看');
-      if(choice!=='local'&&choice!=='remote')throw new Error('SYNC_INVALID_CHOICE');
+      if(expectedRevision!==undefined&&event.revision!==expectedRevision)throw syncError('conflict','sync.conflict_version_changed');
+      if(expectedState!==undefined&&comparison(key,event,read(key))!==expectedState)throw syncError('conflict','sync.comparison_changed');
+      if(choice!=='local'&&choice!=='remote')throw new ActionError('sync.conflict_choice_invalid', 'SYNC_INVALID_CHOICE', {kind: 'internal'});
       db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,choice,serial.write(read(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
       if(choice==='remote')apply(event,true);
       db.prepare('DELETE FROM replica_changes WHERE key=?').run(key);
@@ -374,9 +380,4 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
 
 function canonical(value:unknown):string {
   return JSON.stringify(canonicalJsonValue(value));
-}
-
-/** JSON parser diagnostics may quote source text; never persist it as a sync failure reason. */
-function replicaFailureMessage(error:unknown):string {
-  return error instanceof SyntaxError?'同步内容格式无效，原内容已保留':error instanceof Error?error.message:'无法应用同步内容';
 }

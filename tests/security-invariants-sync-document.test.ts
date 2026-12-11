@@ -1,3 +1,4 @@
+import { syncRefusal } from './fixtures/sync-refusal.js';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -73,8 +74,7 @@ test('PCSYNC-14 document isolates unavailable reads, waits for dependencies and 
   const f = fixture(); f.edit('one', 'unique'); const source = f.raw(); f.bad();
   assert.throws(() => f.doc.replica.next(), error => {
     assert.ok(error instanceof Error && 'details' in error);
-    assert.equal(error.message, '同步内容格式无效，原内容已保留');
-    assert.ok(JSON.stringify(error.details).includes('one'));
+    assert.deepEqual(error.details, {reason:'sync.content_format_invalid', sync_key:'one', sync_waiting:false});
     assert.doesNotMatch(String(error), /PRIVATE_DOCUMENT/);
     return true;
   });
@@ -96,7 +96,7 @@ test('S-135 PCSYNC-14 explicit temporary byte unavailability keeps the original 
   const f=fixture();f.edit('one','original');f.edit('healthy','another item');f.unavailable(true);const before=f.raw();
   assert.throws(()=>f.doc.replica.next(),error=>{
     assert.ok(error&&typeof error==='object'&&'code' in error&&'kind' in error&&'details' in error);
-    assert.equal(error.code,'plugin.sync_unavailable');assert.equal(error.kind,'unavailable');assert.deepEqual(error.details,{sync_key:'one',sync_waiting:false});
+    assert.equal(error.code,'plugin.sync_unavailable');assert.equal(error.kind,'unavailable');assert.deepEqual(error.details,{sync_key:'one',reason:'sync.asset_unavailable',sync_waiting:false});
     assert.doesNotMatch(String(error),/PRIVATE_ORIGINAL_PATH/);return true;
   });
   assert.equal(f.raw(),before);const healthy=f.doc.replica.next({excludeKeys:['one']})!;assert.equal(healthy.key,'healthy');
@@ -106,7 +106,7 @@ test('S-135 PCSYNC-14 explicit temporary byte unavailability keeps the original 
 test('S-135 PCSYNC-15/16 JSON comparison rejects newer local text even when the remote revision is unchanged', () => {
   const f=fixture();f.edit('one','before');f.doc.replica.receive({operationId:'remote',key:'one',base:0,revision:1,value:'remote'});
   const shown=f.doc.replica.inspectConflict!('one')!;f.edit('one','new local');
-  assert.throws(()=>f.doc.replica.resolve('one','remote',shown.revision,shown.state),/比较内容已变化/);
+  assert.throws(()=>f.doc.replica.resolve('one','remote',shown.revision,shown.state),syncRefusal('sync.comparison_changed'));
   assert.equal(f.doc.read().items[0]!.body,'new local');assert.equal(f.doc.replica.recoveries!().length,0);
   const current=f.doc.replica.inspectConflict!('one')!;f.doc.replica.resolve('one','remote',current.revision,current.state);
   assert.equal(f.doc.replica.inspectRecovery!(f.doc.replica.recoveries!()[0]!.id)!.local,'new local');

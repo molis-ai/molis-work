@@ -133,7 +133,9 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     // Taking a plugin out of a partition is the partition's membership (`partition_plugins`); its Home installation stays as it was (batch 109-3,
     // WBR-23), so what is left of it here is that Home row while nothing of it runs in this partition, drawn as the card that adds it back.
     const removed = !!builtin && !wanted && membership.removed.has(id) && record.state !== "running";
-    if (!wanted && !removed) return [];
+    // SCS-11: a package switched off in this partition is still its member and can offer its exact installation for recovery.
+    const switchedOffHere = packaged && record.state === "disabled" && membership.disabled.has(id);
+    if (!wanted && !removed && !switchedOffHere) return [];
     if (exact && exact.kind !== "app" && exact.kind !== "native") return [];
     const platform = packaged ? installed?.platformFor(id) : project && projectPluginPlatform(project, id);
     const activation = platform?.supervisor.state(id);

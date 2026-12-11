@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
-import { declaredStageContributionId, stageContributionId, stageDataAction, stageObjectAction, stageOpeningView, stageSurfaceDescriptors, renderStagePage, viewContributionId, type PreparedStageView, type RenderedStagePage, type PluginRestartOffer, type UnavailablePluginStage } from "@molis-ai/molis-work-app-workbench";
-import { PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByProjectKey } from "./plugin-registry.js";
+import { stageContributionId, stageDataAction, stageObjectAction, stageOpeningView, stageSurfaceDescriptors, renderStagePage, viewContributionId, type PreparedStageView, type RenderedStagePage, type PluginRestartOffer, type UnavailablePluginStage } from "@molis-ai/molis-work-app-workbench";
+import { buildRegistration } from "./plugin-registry.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -10,6 +10,8 @@ import { isFrozenRegisteredManifest, type PluginRuntime, type PluginSupervisor }
 import { lookingForArea, optionalPluginQuery, type MolisWorkWebView } from "./web-view.js";
 import type { UiContribution, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
+import { installedProjectPlugins } from "./effective-plugin-manifests.js";
+import { hasStoredPackage } from "./installed-release.js";
 import { hostLog } from "./host-log.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
@@ -18,8 +20,7 @@ import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } 
 import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
 import { runWithRegisteredText } from "./web-locale.js";
 import { pluginViewText } from "./plugin-host-services.js";
-import { hasStoredPackage } from "./installed-release.js";
-import { installedStageIdentity } from "./installed-stage-identity.js";
+import { installedManifestMatches, runningInstallationMatches, installedStageIdentity } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
 /** A plugin whose stage the project page draws: a catalog registration. */
@@ -57,7 +58,7 @@ export interface ProjectRuntimeStageOptions {
 }
 
 /**
- * Draws the non-built-in partition plugin stages (`partitionStageEntries`, such as Host fixtures) from their already-prepared views.
+ * Draws the selected partition stages from their already-prepared views.
  */
 export function renderPartitionPluginStages(
   entries: readonly StageEntry[],
@@ -67,11 +68,11 @@ export function renderPartitionPluginStages(
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [], unavailable: UnavailablePluginStage[] = [];
   let page: RenderedStagePage | undefined;
   for (const entry of entries) {
-    const view = options.views?.[`project:${entry.project_plugin_id}`];
+    const view = options.views?.[`project:${entry.manifest.plugin_uuid}`];
     if (!view) continue;
     try {
-      const result = renderStagePage(view, options.model(entry.project_plugin_id), entry.project_plugin_id,
-        options.page_owner === entry.manifest.plugin_uuid, request => view.render(request), { manifest: entry.manifest, producer: view.producer });
+      const result = renderStagePage(view, options.model(entry.manifest.plugin_uuid), entry.project_plugin_id,
+        options.page_owner === entry.manifest.plugin_uuid, request => view.render(request), { manifest: entry.manifest, producer: view.producer, client: entry.workbench });
       if (result.page) page = result.page;
       if (result.html) html.push(result.html);
       if (result.panels) panels[entry.project_plugin_id] = result.panels;
@@ -97,17 +98,17 @@ export function renderProjectRuntimeStages(state: ProjectPluginState, store: Loc
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
   let page: RenderedStagePage | undefined;
   const unavailable: UnavailablePluginStage[] = [];
-  const candidates = [
-    ...PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => shown.has(entry.project_plugin_id))
-      .map(entry => ({ entry: entry as StageEntry, contributionId: declaredStageContributionId(entry) })),
-  ];
-  for (const { entry, contributionId } of candidates) {
-    const pluginId = entry.manifest.plugin_uuid;
+  const catalog = installedProjectPlugins(options.homeDirectory);
+  for (const { manifest, source } of catalog) {
+    if (!manifest || !shown.has(manifest.plugin_uuid) || source !== "builtin") continue;
+    const entry = buildRegistration(manifest);
+    const contributionId = stageContributionId(manifest);
+    if (!entry) continue;
+    const pluginId = manifest.plugin_uuid;
     if (!runs.has(pluginId) || !contributionId) continue;
-    const key = `project:${entry.project_plugin_id}`;
-    if (options.views && !Object.hasOwn(options.views, key)) continue;
+    const key = `project:${pluginId}`;
     const prepared = options.views ? options.views[key] : undefined;
-    const stage = runtimeStage(state, store, entry, contributionId, options, prepared);
+    const stage = runtimeStage(state, store, entry, options, prepared);
     if ("html" in stage) {
       if (stage.page) page = stage.page;
       if (stage.html) html.push(stage.html);
@@ -119,14 +120,7 @@ export function renderProjectRuntimeStages(state: ProjectPluginState, store: Loc
   return { html, panels, overlays, surfaces, unavailable, ...(page ? { page } : {}) };
 }
 
-/** The view of the project instance that draws this stage: the contribution the Manifest names, with its `workbench` surface. */
-function stageView(state: ProjectPluginState, pluginId: string, contributionId: string): UiContribution | undefined {
-  const contribution = projectPluginPlatform(state, pluginId)?.supervisor.contribution(pluginId);
-  return contribution?.kind === "app" ? contribution.views?.find(item => item.descriptor.contribution_id === contributionId
-    && item.descriptor.surfaces?.some(surface => surface.surface_id === "workbench")) : undefined;
-}
-
-function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, entry: StageEntry, contributionId: string,
+function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, entry: StageEntry,
   options: ProjectRuntimeStageOptions, prepared: PreparedStageView | null | undefined): ReturnType<typeof renderStagePage> | UnavailablePluginStage {
   const { homeDirectory, model, drawn } = options;
   const pluginId = entry.manifest.plugin_uuid;
@@ -147,14 +141,15 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
       ?? uiText.text(active?.status === "starting" ? "workbench.project-plugin-stages.starting" : running
         ? "workbench.project-plugin-stages.plugin-running-but-has-not-provided-page" : "workbench.project-plugin-stages.plugin-not-running"));
   }
-  const view = prepared === undefined ? stageView(state, pluginId, contributionId) : prepared;
+  const owner = options.views ? undefined : captureRuntimeStageOwner(platform, "project", entry);
+  const view = prepared ?? (owner && preparedStageView(owner));
   if (!view) return unavailableStage(state, entry, uiText.text("workbench.project-plugin-stages.plugin-page-not-registered"));
   try {
-    const own = model(entry.project_plugin_id);
-    const manifest = platform?.supervisor.manifest(pluginId) ?? entry.manifest;
+    const own = model(pluginId);
+    const manifest = owner?.entry.manifest ?? entry.manifest;
     return renderStagePage(view, own, entry.project_plugin_id, options.page_owner === pluginId,
       request => view.render(request), { manifest, rendered: drawn, client: entry.workbench,
-        producer: prepared?.producer ?? captureRuntimeStageOwner(platform, "project", entry)?.producer });
+        producer: view.producer });
   } catch (error) {
     hostLog.warn("plugins", "project_stage_failed", error, { plugin_id: pluginId });
     return unavailableStage(state, entry, uiText.text("workbench.project-plugin-stages.plugin-page-could-not-be-loaded"));
@@ -205,7 +200,8 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   const pluginId = entry.manifest.plugin_uuid, active = platform.supervisor.state(pluginId), manifest = platform.supervisor.manifest(pluginId);
   if (active?.status !== "running" || !active.install_id || !manifest) return undefined;
   const record = platform.runtime.get(active.install_id), contribution = platform.supervisor.contribution(pluginId);
-  if (record.state !== "running" || contribution?.kind !== "app") return undefined;
+  const source = platform.supervisor.activeInstance(pluginId)?.source?.();
+  if (!source || !runningInstallationMatches(record, source) || !installedManifestMatches(record, manifest) || contribution?.kind !== "app") return undefined;
   const view = contribution.views?.find(item => item.descriptor.contribution_id === contributionId);
   if (!view) return undefined;
   const identity = installedStageIdentity(scope, record);
@@ -215,7 +211,8 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
   const descriptor = JSON.stringify(view.descriptor), declaration = frozen ? "" : JSON.stringify(manifest), render = view.render, grants = [...record.grants].sort().join("\0");
   const assertCurrent = () => {
     const now = platform.supervisor.state(pluginId), installed = platform.runtime.get(record.install_id);
-    if (now?.status !== "running" || now.install_id !== identity.install_id || installed.state !== "running"
+    const currentSource = platform.supervisor.activeInstance(pluginId)?.source?.();
+    if (!currentSource || !runningInstallationMatches(installed, currentSource) || installed.plugin_id !== pluginId || now?.status !== "running" || now.install_id !== identity.install_id
       || installed.installation_generation !== identity.installation_generation || installed.manifest_digest !== identity.manifest_digest
       || [...installed.grants].sort().join("\0") !== grants || platform.supervisor.manifest(pluginId) !== manifest
       || !(frozen && isFrozenRegisteredManifest(manifest)) && JSON.stringify(manifest) !== declaration
@@ -257,7 +254,7 @@ export async function pinOwnerRead(owner: RuntimeStageOwner, action: ActionDefin
   if (owner.entry.manifest.actions?.filter(item => item.capability_id === action.capability_id).length !== 1 || action.operation !== "query"
     || action.action.effect !== "read" || !action.action.audiences.includes("user")) throw new ActionError("actions.input_invalid", "页面读取必须是本 Manifest 唯一的本人只读查询");
   const client = bind(action, owner), matches = (await client.discover()).filter(view => view.capability_id === action.capability_id
-    && view.provider.plugin_install_id === owner.install_id && (owner.scope === "home" ? !view.provider.project_id : Boolean(view.provider.project_id)));
+    && view.provider.plugin_id === owner.entry.manifest.plugin_uuid && view.provider.plugin_install_id === owner.install_id && (owner.scope === "home" ? !view.provider.project_id : Boolean(view.provider.project_id)));
   owner.assertCurrent();
   if (matches.length !== 1) throw new ActionError("actions.forbidden", "原插件的读取提供方不再唯一可用");
   return { client, pinned: { ...action, provider_id: matches[0]!.provider.provider_id } };
@@ -287,24 +284,18 @@ export async function readRuntimeStageOwner(owner: RuntimeStageOwner, bind: (act
   return result;
 }
 
-/**
- * The non-built-in plugins this partition runs (such as a Host's fixture), read from their running instance here.
- */
-export function partitionStageEntries(state: ProjectPluginState, showing: ReadonlySet<string>): StageEntry[] {
-  return [...showing].filter(id => !builtinPluginByProjectKey(id)).flatMap(id => {
-    const manifest = projectPluginPlatform(state, id)?.supervisor.manifest(id);
-    return manifest ? [{ project_plugin_id: id, manifest }] : [];
-  });
-}
-
-/** One shown plugin's stage entry by its key: a built-in, else the plugin this partition runs under that key. */
-export function stageEntryFor(state: ProjectPluginState, key: string): StageEntry | undefined {
-  return builtinPluginByProjectKey(key) ?? partitionStageEntries(state, new Set([key]))[0];
+/** Resolve a stage by the running partition's UUID. Client bindings belong only to the build's own installation. */
+export function stageEntryFor(state: ProjectPluginState, pluginId: string): StageEntry | undefined {
+  const platform = projectPluginPlatform(state, pluginId);
+  const manifest = platform?.supervisor.manifest(pluginId);
+  if (!platform || !manifest || manifest.plugin_uuid !== pluginId) return undefined;
+  const active = platform.supervisor.state(pluginId);
+  const build = active?.install_id && !hasStoredPackage(platform.runtime.get(active.install_id)) && buildRegistration(manifest);
+  return build ? { ...build, manifest } : { project_plugin_id: pluginId, manifest };
 }
 
 function shownStageEntries(state: ProjectPluginState, showing: ReadonlySet<string>): StageEntry[] {
-  return [...PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => showing.has(entry.project_plugin_id)),
-    ...partitionStageEntries(state, showing)];
+  return [...showing].flatMap(id => stageEntryFor(state, id) ?? []);
 }
 
 /** The running owners of the plugins a project page shows that have a stage, in the order the Host lists its plugins (GAS-01). */
@@ -314,6 +305,19 @@ export function shownRuntimeOwners(state: ProjectPluginState, shown: readonly st
   return entries.flatMap(entry => stageContributionId(entry.manifest) ? runtimeStageOwner(state, entry).owner ?? [] : []);
 }
 
+function preparedStageView(owner: RuntimeStageOwner): PreparedStageView {
+  return {
+    producer: owner.producer,
+    get descriptor() { owner.assertCurrent(); return owner.view.descriptor; },
+    render(request) { owner.assertCurrent(); return owner.view.render(request); },
+    drawText(draw) {
+      owner.assertCurrent();
+      const reader = pluginViewText(owner.view);
+      return reader ? runWithRegisteredText(reader, draw) : draw();
+    },
+  };
+}
+
 /** Choose once, read once, and keep only request-local guarded view references for later synchronous rendering. */
 export async function readRuntimeStageData(state: ProjectPluginState, shown: readonly string[],
   bind: (action: ActionDefinition, owner: RuntimeStageOwner) => BoundActionClient, requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}, pageOwner?: RuntimeStageOwner,
@@ -321,11 +325,10 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
   const showing = new Set(shown), data: Record<string, unknown> = {}, views: Record<string, PreparedStageView | null> = {}, errors: Record<string, ActionError> = {};
   const panels: Record<string, string> = {};
   const entries = shownStageEntries(state, showing);
-  if (pageOwner && !entries.some(entry => entry.project_plugin_id === pageOwner.entry.project_plugin_id)) entries.push(pageOwner.entry);
   for (const entry of entries) {
     if (!stageContributionId(entry.manifest)) continue;
-    const selected = pageOwner?.entry.project_plugin_id === entry.project_plugin_id ? { scope: pageOwner.scope, owner: pageOwner } : runtimeStageOwner(state, entry);
-    const key = `${selected.scope}:${entry.project_plugin_id}`, owner = selected.owner;
+    const selected = pageOwner?.entry.manifest.plugin_uuid === entry.manifest.plugin_uuid ? { scope: pageOwner.scope, owner: pageOwner } : runtimeStageOwner(state, entry);
+    const key = `${selected.scope}:${entry.manifest.plugin_uuid}`, owner = selected.owner;
     views[key] = null;
     // The Home renderer uses this presence mark for installed packages and opens their own authorized page.
     if (!owner) continue;
@@ -337,10 +340,10 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
     catch (error) { hostLog.warn("plugins", "stage_surface_invalid", error, { plugin_id: entry.manifest.plugin_uuid }); continue; }
     if (owner.packaged && owner !== pageOwner && !(renderPackageDirectory && directorySurfaces.length)) continue;
     try {
-      const result = await readRuntimeStageOwner(owner, bind, requests[entry.project_plugin_id] ?? {}, false, false);
+      const result = await readRuntimeStageOwner(owner, bind, requests[entry.manifest.plugin_uuid] ?? {}, false, false);
       owner.assertCurrent();
       if (result === undefined && stageDataAction(owner.entry.manifest)) continue;
-      if (result !== undefined && (!owner.packaged || owner === pageOwner)) data[entry.project_plugin_id] = result;
+      if (result !== undefined && (!owner.packaged || owner === pageOwner)) data[entry.manifest.plugin_uuid] = result;
       if (owner.packaged) {
         if (renderPackageDirectory && directorySurfaces.length) {
           try { panels[entry.project_plugin_id] = renderPackageDirectory(owner, directorySurfaces, result); }
@@ -348,23 +351,18 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
         }
         continue;
       }
-      views[key] = { producer: owner.producer, get descriptor() { owner.assertCurrent(); return owner.view.descriptor; }, render: request => { owner.assertCurrent(); return owner.view.render(request); },
-        drawText: draw => {
-          owner.assertCurrent();
-          const reader = pluginViewText(owner.view);
-          return reader ? runWithRegisteredText(reader, draw) : draw();
-        } };
+      views[key] = preparedStageView(owner);
     } catch (error) {
       if (!(error instanceof ActionError) || !["actions.forbidden", "actions.plugin_disabled", "actions.missing", "actions.provider_changed", "actions.input_invalid"].includes(error.code)) throw error;
-      errors[entry.project_plugin_id] = error;
+      errors[entry.manifest.plugin_uuid] = error;
     }
   }
-  return { data, views, errors, panels };
+  return { data, views, errors, panels, entries };
 }
 
 /** Rank the project home cards by the shell's rail (ui-host's one placement rule), with one directory entry per shell key. */
 export function projectHomeRailOrder(entries: PluginDirectory): ReadonlyMap<string, number> {
   const directory = [...new Map(entries.map(entry => [entry.id, entry])).values()];
-  const registry = directoryRegistry(directory, directory.map(entry => entry.id));
+  const registry = directoryRegistry(directory, directory.map(entry => entry.plugin_id));
   return new Map([...placedDirectoryViews(registry, "navigator"), ...stageOnlyDirectoryViews(registry)].map(({ id }, index) => [id, index]));
 }

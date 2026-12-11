@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -506,7 +507,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
   }, sceneAvailability: (_caller, scene) => feedUnavailable && scene.definition.scene_id === "feed.capture"
     ? { available: false, code: "actions.connection_required", reason: feedReason } : { available: true } } });
   const host: MolisWorkLocalHost = home.host;
-  const project = await home.createProject("Scene candidate budget", ["feed"]);
+  const project = await home.createProject("Scene candidate budget", [builtinPluginUuid("feed")]);
   const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/`;
   const inboxId = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", feedId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
   const inbox = prefix + inboxId + "/judgment", feed = prefix + feedId, catalog = feed + "/out-rules/judgments";

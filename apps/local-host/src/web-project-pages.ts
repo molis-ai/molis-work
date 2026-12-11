@@ -218,12 +218,12 @@ export function createLocalProjectPagesHttp(ports: {
       sendJson(response, 404, { error: "页面内容不存在" });
       return true;
     }
-    const stageError = stageErrorsOf(view)?.[owner.entry.project_plugin_id];
+    const stageError = stageErrorsOf(view)?.[match.plugin_id];
     if (stageError) {
       sendJson(response, actionHttpStatus(stageError), actionErrorBody(stageError));
       return true;
     }
-    const rawStage = view.stage_data?.[owner.entry.project_plugin_id];
+    const rawStage = view.stage_data?.[match.plugin_id];
     const payload = asStagePayload(rawStage);
     if (payload?.route_error) {
       const { status, error, code } = payload.route_error;
@@ -233,7 +233,7 @@ export function createLocalProjectPagesHttp(ports: {
     const stageData = !owner.packaged && payload?.artifact_subject_id
       ? { ...payload, artifact_context: await readSubjectArtifactContext(payload.artifact_subject_id, artifactActions, readArtifactDisplay, view.project?.project_id, homeDirectory) }
       : rawStage;
-    const rendered = renderOwnedPageSurface(owner, match.route_id, declaredStageModel(owner.entry.project_plugin_id, view), stageData, match.params);
+    const rendered = renderOwnedPageSurface(owner, match.route_id, declaredStageModel(match.plugin_id, view), stageData, match.params);
     if (!rendered && match.kind === "fragment") {
       sendJson(response, 404, { error: "页面内容不存在" });
       return true;
@@ -261,17 +261,16 @@ export function createLocalProjectPagesHttp(ports: {
     const eventCursor = homeDirectory ? await pluginPagesFor(homeDirectory).events.settledCursor(options.projectId ?? null) : undefined;
     let view = await readWebView(match);
     if (!isRoot && match) {
-      const { owner } = match;
       if (!pageStillShown(match, view)) {
         sendJson(response, 404, { error: "页面不存在" });
         return true;
       }
-      const stageError = stageErrorsOf(view)?.[owner.entry.project_plugin_id];
+      const stageError = stageErrorsOf(view)?.[match.plugin_id];
       if (stageError) {
         sendJson(response, actionHttpStatus(stageError), actionErrorBody(stageError));
         return true;
       }
-      const routeError = asStagePayload(view.stage_data?.[owner.entry.project_plugin_id])?.route_error;
+      const routeError = asStagePayload(view.stage_data?.[match.plugin_id])?.route_error;
       if (routeError) {
         sendJson(response, routeError.status, { error: routeError.error });
         return true;
@@ -284,10 +283,10 @@ export function createLocalProjectPagesHttp(ports: {
       view = { ...view, enabled_plugins: projectConfiguration.plugins,
         project: view.project && store ? { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, view.project.project_id, withMolisWorkProjectCatalog) } : view.project };
     }
-    if (store) view = await withStageArtifactContexts(view, artifactActions, readArtifactDisplay, homeDirectory, match?.owner.packaged ? match.owner.entry.project_plugin_id : undefined);
-    if (store && projectConfiguration !== null) {
+    if (store) view = await withStageArtifactContexts(view, artifactActions, readArtifactDisplay, homeDirectory, match?.owner.packaged ? match.plugin_id : undefined);
+    if (store) {
       if (!pluginServices) throw new Error("项目插件缺少统一动作服务装配");
-      view = await withProjectPluginSurfaces(view, { store, projectId: options.projectId, homeDirectory, configuration: projectConfiguration, pluginServices, match, stageModel: declaredStageModel });
+      view = await withProjectPluginSurfaces(view, { store, projectId: options.projectId, homeDirectory, configuration: projectConfiguration ?? { plugins: view.shown_plugins ?? [] }, pluginServices, match, stageModel: declaredStageModel });
     }
     if (!isRoot && match && !view.page_stage) view = { ...view, initial_plugin: match.owner.entry.project_plugin_id };
     if (url.searchParams.has("workbenchPane")) view = { ...view, pane_plugin: url.searchParams.get("panePlugin") || "home" };

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { fireScheduleDue, openScheduleDatabase, scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
@@ -38,10 +39,10 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "自动判断", actor_id: "test" });
   const project = catalog.getProject(created.project_id);
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" });
   // The person turned these plugins on, as the product's enable records it (决定 70 行为即授权; batch 113 P3).
-  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"].map(builtinPluginUuid));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
@@ -216,10 +217,10 @@ test("a plugin reminder gets the saved Inbox next step like every other arrival,
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "提醒判断", actor_id: "test" });
   const project = catalog.getProject(created.project_id);
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" });
   // The person turned these plugins on, as the product's enable records it (决定 70 行为即授权; batch 113 P3).
-  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"].map(builtinPluginUuid));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
@@ -496,9 +497,9 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "Inbox targeted refresh", actor_id: "owner" });
   const project = catalog.getProject(created.project_id);
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "owner" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "owner" });
-  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "owner" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "owner" });
+  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"].map(builtinPluginUuid));
   catalog.close();
 
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
@@ -570,6 +571,10 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     const pRuntime = await projectPluginRuntime(host, reference);
     const installed = pRuntime.install({ definition: plugin, deployment: "local", grants: ["fixture:bfp"] }).install;
     await pRuntime.start(installed.install_id);
+    // A2 / A3: the scene can call the installed judge only after the project enables that UUID.
+    await withCatalog({ homeDirectory: home }, catalog => catalog.addProjectPlugin({
+      project_id: project.project_id, plugin_id: plugin.manifest.plugin_uuid, actor_id: "owner",
+    }));
     pluginStop = async () => { await pRuntime.stop(installed.install_id); };
 
     const caller: ActionCallContext = {
@@ -596,7 +601,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
       model: {
         data: initialStage,
         route_prefix: `/projects/${project.project_id}`,
-        shown_plugins: ["inbox"],
+        shown_plugins: [builtinPluginUuid("inbox")],
         primitives: { escape: escapeHtml, icon, text: readText, formatDate: value => value },
       },
     })));

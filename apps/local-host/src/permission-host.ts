@@ -18,7 +18,7 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
 import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
-import { installedPluginDeclarations, projectKeyOf } from "./effective-plugin-manifests.js";
+import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
 import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -692,11 +692,11 @@ export async function inheritPredecessorGrants(service: UnifiedPermissionService
 
 /** Q3: an explicit enable agrees only in the caller's space, up to the current installation's confirmed permissions. */
 export function recordEnabledPluginConsent(service: LocalPermissionService, home: string | undefined, caller: PermissionCaller,
-  pluginKeys: readonly string[]): void {
-  if (!pluginKeys.length) return;
-  const enabled = new Set(pluginKeys), scope = consentScope(caller.project_id);
+  pluginIds: readonly string[]): void {
+  if (!pluginIds.length) return;
+  const enabled = new Set(pluginIds), scope = consentScope(caller.project_id);
   for (const { plugin_id, manifest, confirmedGrants } of installedPluginDeclarations(home)) {
-    if (manifest && confirmedGrants && (enabled.has(plugin_id) || enabled.has(projectKeyOf(manifest)))) {
+    if (manifest && confirmedGrants && enabled.has(plugin_id)) {
       recordConfirmedConsent(service, caller, manifest, confirmedGrants, scope, scope);
     }
   }
@@ -712,9 +712,9 @@ export function recordBuildMemberPermissions(service: LocalPermissionService, ho
 }
 
 /** The person's sample project or a trusted setup can enable members before a Host has opened this Home. */
-export async function recordProjectEnabledConsentAtHome(home: string, partitionId: string, pluginKeys: readonly string[]): Promise<void> {
+export async function recordProjectEnabledConsentAtHome(home: string, partitionId: string, pluginIds: readonly string[]): Promise<void> {
   recordEnabledPluginConsent(homePermissionServiceFor(home), home,
-    { principal: { kind: "human", entry: "workbench" }, project_id: partitionId }, pluginKeys);
+    { principal: { kind: "human", entry: "workbench" }, project_id: partitionId }, pluginIds);
 }
 
 export { catalogWorkspaceRoots };

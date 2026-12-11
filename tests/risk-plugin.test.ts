@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -22,7 +23,7 @@ const ref = (definition: { capability_id: string }) => ({ capability_id: definit
 const code = async (operation: Promise<unknown>) => { try { await operation; return "accepted"; } catch (error) { return error instanceof ActionError ? error.code : String(error); } };
 
 test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones across personal Homes", { timeout: 90_000 }, async t => {
-  const { owner, source, target } = await syncOwnerPair(t, ["risk"], 2);
+  const { owner, source, target } = await syncOwnerPair(t, ["risk"].map(builtinPluginUuid), 2);
   const call = (device: typeof source, definition: Parameters<typeof ref>[0], input: unknown, index = 0) => device.actions(index).invoke(
     { ...person(RISK_WRITE, device.project(index).project_id), actor_id: owner }, ref(definition), input) as Promise<{ risk: RiskRecord; events: unknown[]; links: unknown[] }>;
   const made = (await call(source, riskActions.create, { title: "Delivery risk", statement: "Schedule slips", impact: "high", likelihood: "low" })).risk;
@@ -118,7 +119,7 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const index = await f.request("/api/settings/project-plugins");
   const { projects } = await index.json() as { projects: Array<{ project_id: string; revision: string }> };
   const revision = projects.find(row => row.project_id === here.project_id)!.revision;
-  const added = await f.request(`/api/settings/projects/${encodeURIComponent(here.project_id)}/plugins`, { method: "POST", body: { plugin_id: "risk", expected_revision: revision } });
+  const added = await f.request(`/api/settings/projects/${encodeURIComponent(here.project_id)}/plugins`, { method: "POST", body: { plugin_id: builtinPluginUuid("risk"), expected_revision: revision } });
   assert.equal(added.status, 200, await added.clone().text());
   const client = host.actionClient(here.reference);
   const caller: ActionCallContext = person([...RISK_WRITE], here.project_id);

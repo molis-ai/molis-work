@@ -189,6 +189,8 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     const followUps = 3, materialsPerSend = 2;
     store.preferences.set("web-user", "budgets", JSON.stringify({ ...store.preferences.budgets("web-user"), followUps, materialsPerSend }));
     for (let index = 0; index < followUps; index++) {
+      // Prologue #248 delivers a settled wait to the parent at its next model boundary before it accepts another hand-out.
+      await until(async () => (await graph()).find(node => node.node_id === "work")?.continuation?.state === "started", "parent took up the previous hand-back");
       await delegation.follow_up(child.work.work_id, `修订第 ${index + 1} 段`);
       await until(async () => {
         await service.read(sent.work.work_id);

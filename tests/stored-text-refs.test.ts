@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -97,7 +98,7 @@ test("BL-work-brief-source-name-text: a source's name is kept as its Manifest's 
   const here = await f.project("来源名字");
   const path = `/api/settings/projects/${encodeURIComponent(here.project_id)}/plugins`;
   const { projects } = await (await f.request("/api/settings/project-plugins")).json() as { projects: Array<{ project_id: string; revision: string }> };
-  const added = await f.request(path, { method: "POST", body: { plugin_id: "work-brief", expected_revision: projects.find(row => row.project_id === here.project_id)!.revision } });
+  const added = await f.request(path, { method: "POST", body: { plugin_id: builtinPluginUuid("work-brief"), expected_revision: projects.find(row => row.project_id === here.project_id)!.revision } });
   assert.equal(added.status, 200, await added.clone().text());
   // A plugin source whose Manifest declares `name_text`, as the Plugin Runtime registers it (the title is the Manifest's `name` as written).
   const todo = pluginIdOf("todo"), named: OwnedTextRef = { owner: todo, key: "todo.directory.name", fallback: "待办" };
@@ -122,7 +123,7 @@ test("BL-work-brief-source-name-text: the Plugin Runtime names a plugin's provid
   const here = await f.project("名字来源");
   const { projects } = await (await f.request("/api/settings/project-plugins")).json() as { projects: Array<{ project_id: string; revision: string }> };
   const added = await f.request(`/api/settings/projects/${encodeURIComponent(here.project_id)}/plugins`, { method: "POST",
-    body: { plugin_id: "todo", expected_revision: projects.find(row => row.project_id === here.project_id)!.revision } });
+    body: { plugin_id: builtinPluginUuid("todo"), expected_revision: projects.find(row => row.project_id === here.project_id)!.revision } });
   assert.equal(added.status, 200, await added.clone().text());
   // Todo runs in the Home; its actions are offered in the project to a caller who may read it.
   const todo = pluginIdOf("todo"), views = await f.host.actionClient(here.reference).discover(person(["todo:read"], here.project_id));

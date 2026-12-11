@@ -147,7 +147,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
   const projectId = project.project_id;
   catalog.changeDirectories({ project_id: projectId, actor_id: "web-user", change: { kind: "set_default", target: { workspace_path: folder } },
     expected_revision: catalog.projectDirectories(projectId).revision });
-  for (const plugin_id of ["goals", "git"]) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "web-user" });
+  for (const plugin_id of ["goals", "git"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "web-user" });
   catalog.close();
   const workspace = (await withMolisWorkProjectCatalog({ homeDirectory: home }, item => item.listWorkspaceDirectory(projectId))).find(item => item.canonical_path === folder)!;
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId });
@@ -260,7 +260,7 @@ test("Git and Coding read the linked folder through the one action in a real Hos
     const created = await request("/api/settings/projects", "POST", { display_name: "读取同一个动作", user_confirmed: true });
     assert.equal(created.status, 201);
     const id = created.body.project.project_id as string;
-    for (const pluginId of ["coding", "git"]) assert.equal((await request(`/api/settings/projects/${id}/plugins`, "POST", { plugin_id: pluginId, expected_revision: await projectPluginRevisionAt(origin, id) })).status, 200);
+    for (const pluginId of ["coding", "git"].map(builtinPluginUuid)) assert.equal((await request(`/api/settings/projects/${id}/plugins`, "POST", { plugin_id: pluginId, expected_revision: await projectPluginRevisionAt(origin, id) })).status, 200);
     const directory = path.join(root, "repository"); await mkdir(join(directory, "src"), { recursive: true });
     await writeFile(join(directory, "note.txt"), "中文🙂\nfirst\n");
     await writeFile(join(directory, "chart.png"), PNG);

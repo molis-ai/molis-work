@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -269,7 +270,7 @@ test("UPP-30 the runtime panel applies project readability to cached scheduled r
   const inFlight = titles();
   try {
     await beforeOverviewResponds(inFlight, entered.promise, projected);
-    await home.web.delete(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, a.project_id) });
+    await home.web.delete(`/api/settings/projects/${a.project_id}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, a.project_id) });
   } finally { release.resolve(); }
   const afterRemoval = await inFlight;
   assert.ok(!afterRemoval.includes(a.project_id) && afterRemoval.includes(b.project_id), "B2R-02: removal while the Home run source waits applies to this response");

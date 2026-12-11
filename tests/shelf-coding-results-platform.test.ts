@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -56,7 +57,7 @@ async function consumer(t: Parameters<typeof openTestHome>[0], home: TestHome, p
 }
 
 test("W5-01-CODING-13 a plugin declaring the report type gets Coding's own Markdown through the real Host, which rejects missing versions", { timeout: 90_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Coding text", ["coding"]);
+  const home = await openTestHome(t), project = await home.createProject("Coding text", [builtinPluginUuid("coding")]);
   await seed(home, project);
   const shelfLike = await consumer(t, home, project, { name: "shelf-like", permissions: shelfPermission, grants: ["artifact:read"] });
   const document = await shelfLike.invoke(codingResultDocument, { reference: REPORT });
@@ -68,7 +69,7 @@ test("W5-01-CODING-13 a plugin declaring the report type gets Coding's own Markd
 });
 
 test("113 P 0a PW-6 PW-4 W5-01-CODING-14 a plugin declaring the consumed type reads by the default action policy until the person denies it; without Coding in the project, or as a person or an MCP client, the text is not reachable", { timeout: 90_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Coding text refused", ["coding"]), without = await home.createProject("No Coding", ["schedule"]);
+  const home = await openTestHome(t), project = await home.createProject("Coding text refused", [builtinPluginUuid("coding")]), without = await home.createProject("No Coding", [builtinPluginUuid("schedule")]);
   await seed(home, project);
   const input = { reference: REPORT };
   // BL-566: action permission never replaces the consumed type; PW-6 still answers the action grant independently.

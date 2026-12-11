@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
@@ -14,7 +15,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 
 test("installing a new service updates Feed, Inbox, document import and the declared connector group", async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Catalog consumers", ["feed", "inbox"]);
+  const project = await home.createProject("Catalog consumers", ["feed", "inbox"].map(builtinPluginUuid));
   const client = typedActionClient(home.host.actionClient(project.reference));
   const service = "team-notebook", document = "notebook-page";
   const base = integrationPackage(undefined, { serviceId: service }).payload.manifest;

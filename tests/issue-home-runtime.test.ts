@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential, partitionPluginScope, pluginPagesFor, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import assert from "node:assert/strict";
@@ -205,7 +206,7 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   const home = await mkdtemp(join(tmpdir(), "issue-entry-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const served = await serveTestHost(t, { home, host }), { origin, controlToken: token } = served, clientId = "runtime:issue-check";
-  const project = await served.createProject("Issue 录入", ["issues"]), base = `/projects/${project.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;
+  const project = await served.createProject("Issue 录入", [builtinPluginUuid("issues")]), base = `/projects/${project.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;
   const request = (path: string, body?: unknown, authorized = true) => fetch(origin + path, { method: body === undefined ? "GET" : "POST",
     headers: { "content-type": "application/json", origin, referer: `${origin}/projects/${project.project_id}`,
       ...(authorized ? { "x-molis-work-control-token": token } : {}), "x-molis-work-idempotency-key": randomUUID() },

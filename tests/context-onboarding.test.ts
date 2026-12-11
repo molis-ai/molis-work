@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
@@ -250,9 +251,9 @@ test('local scope → grounded summary → one real project and editable source 
   assert.equal(a.phase,'complete',JSON.stringify({error:a.error,other_phase:b.phase,other_error:b.error}));assert.equal(a.project_id,b.project_id);
   // The chooser introduces the new project in the words the person accepted: the summary's first paragraph, without its headings or [S1] marks.
   const introduced=readProjectArrival(dir).projects[a.project_id]?.description;assert.match(introduced??'',/10 月 8 日/);assert.doesNotMatch(introduced??'',/\[S\d+\]|^#/);
-  await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.ok(catalog.projectPluginMembership(a.project_id).plugins.includes('pages'));});
+  await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.ok(catalog.projectPluginMembership(a.project_id).plugins.includes(builtinPluginUuid('pages')));});
   // 113 P3 (user 12-05 popup 「两条路都算」): the person's adoption is their agreement to exactly the plugins it turned on, in the new project.
-  assert.ok(consented.length>=1&&consented.every(([project,enabled])=>project===a.project_id&&JSON.stringify(enabled)===JSON.stringify(['pages'])),JSON.stringify(consented));
+  assert.ok(consented.length>=1&&consented.every(([project,enabled])=>project===a.project_id&&JSON.stringify(enabled)===JSON.stringify([builtinPluginUuid('pages')])),JSON.stringify(consented));
   const pages=openPagesStore(dir,a.project_id!);try{assert.equal(pages.list().length,2);const summary=pages.get(a.summary_open!.id);assert.match(JSON.stringify(summary.body),/openPlugin=pages/);pages.update(summary.id,{title:'手动修改后'});}finally{pages.close();}
   await adoptContextJourney(dir,id,{title:'重复请求'},ports);
   const reopened=openPagesStore(dir,a.project_id!);try{assert.equal(reopened.get(a.summary_open!.id).title,'手动修改后');assert.equal(reopened.list().length,2);}finally{reopened.close();}
@@ -506,7 +507,7 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
   const projects = async () => (await served.web.get<{ projects: Array<{ project_id: string }> }>("/api/settings/projects")).projects;
   const materials = "本周跟进项目进度，记录待决定的日期与负责人。";
   // Todo drafts only where the drafting partition has it (batch 108): the personal space starts with Schedule alone.
-  await addProjectPlugin(served.web, "personal", "todo");
+  await addProjectPlugin(served.web, "personal", builtinPluginUuid("todo"));
   try {
     await served.web.post(route, { id });
     await served.web.post(`${journey}/selection`, { sources: [{ kind: "browser", selected: true, text: materials }] });
@@ -989,7 +990,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   await mkdir(folder); await writeFile(join(folder, 'package.json'), '{"name":"my-app"}'); await writeFile(join(folder, 'README.md'), '# My app\nShip the login page');
   // A taker as onboarding sees one: its declared action, called through a client bound to that action alone (§7.7 C1).
   const declared = onboardingTakers('code_root')[0]!, calls: { project: string; input: Record<string, unknown> }[] = [];
-  const taker = { ...declared, plugin_id: '052b032b-70a6-4437-ae7e-e9a67da02dff', name: 'Test taker' };
+  const taker = { ...declared, plugin_id: builtinPluginUuid('risk'), surface: 'risk', name: 'Test taker' };
   // The materials are kept first by the plugin that keeps documents (contract-design §2.5); every other call is the code-root taker's.
   const keeper = onboardingTakers('documents')[0]!, base = pagesPorts(dir);
   const take = async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => {
@@ -1007,11 +1008,11 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     return adoptContextJourney(dir, id, { title: pick ? 'Ticked' : 'Not ticked', body: ready.summary!.body,
       ...pick ? { take: pick, code_root: '/tmp/not-the-folder', workspace_path: '/tmp/not-the-folder' } : {} }, ports);
   };
-  const unticked = await journeyOf(undefined), ticked = await journeyOf('052b032b-70a6-4437-ae7e-e9a67da02dff');
-  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: '052b032b-70a6-4437-ae7e-e9a67da02dff', project_plugin_id: declared.project_plugin_id, code_root: folder, default_set: true });
+  const unticked = await journeyOf(undefined), ticked = await journeyOf(taker.plugin_id);
+  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: taker.plugin_id, surface: taker.surface, code_root: folder, default_set: true });
   assert.deepEqual(ticked.take_result?.open, { item_id: 'session-1', title: 'From getting started' });
   await pagesPorts(dir).withCatalog({ homeDirectory: dir }, async catalog => {
-    assert.ok(catalog.projectPluginMembership(ticked.project_id).plugins.includes(declared.project_plugin_id), 'the taker is in the project');
+    assert.ok(catalog.projectPluginMembership(ticked.project_id).plugins.includes(taker.plugin_id), 'the taker is in the project');
     const output = catalog.projectDirectories(ticked.project_id).directories.find(d => d.default)!;
     assert.equal(output.canonical_path, await realpath(folder), 'the folder is the default working directory, set by the Host');
     assert.equal(calls.length, 1); assert.equal(calls[0]!.project, ticked.project_id);
@@ -1019,18 +1020,18 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     assert.equal(calls[0]!.input.request_id, `onboarding:${ticked.id}:take`);
     const materials = calls[0]!.input.materials as { ref: { pin: { mode: string } } }[];
     assert.ok(materials.length >= 1 && materials.every(item => item.ref.pin.mode === 'fixed'), 'the round\'s fixed versions go with the folder');
-    assert.ok(!catalog.projectPluginMembership(unticked.project_id).plugins.includes(declared.project_plugin_id), 'not ticked: the taker is not added');
+    assert.ok(!catalog.projectPluginMembership(unticked.project_id).plugins.includes(taker.plugin_id), 'not ticked: the taker is not added');
     assert.notEqual(catalog.projectDirectories(unticked.project_id).directories.find(d => d.default)!.canonical_path, await realpath(folder), 'a material folder is not made the default working directory');
   });
   // BCD-17: a repeat does not call the taker again; a plugin that declares nothing, or a round with no such folder, is refused.
-  assert.equal((await adoptContextJourney(dir, ticked.id, { take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, ports)).phase, 'complete'); assert.equal(calls.length, 1);
+  assert.equal((await adoptContextJourney(dir, ticked.id, { take: taker.plugin_id }, ports)).phase, 'complete'); assert.equal(calls.length, 1);
   // A taker that refuses does not hold the round: the project and materials are made, it completes, and says nothing was handed.
   const refusing = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id === keeper.take.capability_id
     ? base.take(home, project, definition) : ({ discover: async () => [], discoverOne: async () => undefined, invoke: async () => { throw new ActionError('actions.conflict', 'not now', { kind: 'conflict' }); } }) };
   const refusedId = randomUUID(); withContextJourneys(dir, s => s.create(refusedId));
   selectContextSources(dir, refusedId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, refusedId, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, refusedId, refusing); const refusedReady = await waitContextJourney(dir, refusedId);
-  const refused = await adoptContextJourney(dir, refusedId, { title: 'Refused', body: refusedReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, refusing);
+  const refused = await adoptContextJourney(dir, refusedId, { title: 'Refused', body: refusedReady.summary!.body, take: taker.plugin_id }, refusing);
   assert.equal(refused.phase, 'complete', refused.error ?? ''); assert.deepEqual(refused.take_result, { open: null, materials: 0, of: refused.take_result!.of, not_taken: 'refused' });
   // A transient failure is not a refusal: the round completes, but says it could not hand over rather than that the plugin said no.
   const transient = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id === keeper.take.capability_id
@@ -1038,7 +1039,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   const transientId = randomUUID(); withContextJourneys(dir, s => s.create(transientId));
   selectContextSources(dir, transientId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, transientId, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, transientId, transient); const transientReady = await waitContextJourney(dir, transientId);
-  const unavailable = await adoptContextJourney(dir, transientId, { title: 'Unavailable', body: transientReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, transient);
+  const unavailable = await adoptContextJourney(dir, transientId, { title: 'Unavailable', body: transientReady.summary!.body, take: taker.plugin_id }, transient);
   assert.equal(unavailable.phase, 'complete', unavailable.error ?? ''); assert.equal(unavailable.take_result?.not_taken, 'unavailable');
   // Only the folder the person picked goes (BCD-17): a round that failed after the folder became the default, and whose default the person
   // changed before retrying, completes without handing anything over.
@@ -1052,7 +1053,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
       return client.invoke(definition, input);
     } };
   } };
-  const failed = await adoptContextJourney(dir, movedId, { title: 'Moved', body: movedReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, failing);
+  const failed = await adoptContextJourney(dir, movedId, { title: 'Moved', body: movedReady.summary!.body, take: taker.plugin_id }, failing);
   assert.equal(failed.phase, 'failed');
   await pagesPorts(dir).withCatalog({ homeDirectory: dir }, catalog => catalog.commit(() => catalog.changeDirectories({ project_id: failed.project_id, actor_id: 'web-user',
     change: { kind: 'set_default', target: { workspace_path: elsewhere } }, expected_revision: catalog.projectDirectories(failed.project_id).revision })));
@@ -1065,7 +1066,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   const plain = randomUUID(); withContextJourneys(dir, s => s.create(plain));
   selectContextSources(dir, plain, { sources: [{ kind: 'directory', selected: true, files: [await staged(dir, plain, 'brief.md', '# Brief\nLaunch')] }] });
   startContextJourney(dir, plain, ports); const ready = await waitContextJourney(dir, plain);
-  await assert.rejects(adoptContextJourney(dir, plain, { title: 'x', body: ready.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, ports), /不能这样交出去/);
+  await assert.rejects(adoptContextJourney(dir, plain, { title: 'x', body: ready.summary!.body, take: taker.plugin_id }, ports), /不能这样交出去/);
 });
 
 

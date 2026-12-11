@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 // RAC-20: streaming preserves the Host-issued project identity.
 import assert from "node:assert/strict";
@@ -28,7 +29,7 @@ test("S-31 W5-01-STREAM-01 a partition route keeps the Host-issued project's ide
   const declared = issuesManifest.routes!.find(candidate => candidate.route_id === "issues.create")!, originalStream = declared.stream;
   declared.stream = "ndjson";
   t.after(() => { if (originalStream === undefined) delete declared.stream; else declared.stream = originalStream; });
-  const { home, host, request, project } = await serveHomeRuntime(t), current = await project("Stream into this project", ["issues"]);
+  const { home, host, request, project } = await serveHomeRuntime(t), current = await project("Stream into this project", [builtinPluginUuid("issues")]);
   // The partition's instance starts when its route is first asked for.
   assert.equal((await request(`/projects/${current.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/list`)).status, 200);
   const { platform, install } = await partitionInstallation(host, current, ISSUES_PLUGIN_ID);
@@ -65,7 +66,7 @@ async function issueCreateRoute(host: MolisWorkLocalHost, request: (path: string
 
 test("S-31 a partition plugin's route runs in the project its path names; without the prefix there is none to run", { timeout: 60_000 }, async t => {
   const { home, request, project } = await serveHomeRuntime(t);
-  const one = await project("一号项目", ["issues"]), two = await project("二号项目", ["issues"]);
+  const one = await project("一号项目", [builtinPluginUuid("issues")]), two = await project("二号项目", [builtinPluginUuid("issues")]);
   const create = (prefix: string, query = "") => request(`${prefix}/api/plugins/${ISSUES_PLUGIN_ID}/create${query}`, { method: "POST", body: issue });
 
   const inOne = await create(`/projects/${one.project_id}`);
@@ -96,7 +97,7 @@ test("S-31 a project that does not exist, or does not have the plugin, refuses t
   // The probe is a Host fixture, which runs in every partition without being added (batch 109-3: no Home runtime runs an ordinary plugin).
   const probe = homeProbe("routeprobe", undefined, "project");
   const { home, host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
-  const shown = await project("显示 Issue", ["issues"]), hidden = await project("没有 Issue");
+  const shown = await project("显示 Issue", [builtinPluginUuid("issues")]), hidden = await project("没有 Issue");
   for (const space of [hidden, shown]) await grantHomeProbe(host, space, probe);
   const create = (projectId: string) => request(`/projects/${encodeURIComponent(projectId)}/api/plugins/${ISSUES_PLUGIN_ID}/create`, { method: "POST", body: issue });
 
@@ -167,20 +168,20 @@ test("S-31 a plugin cannot name the project itself: a project on a control the H
 
 test("S-31 a project that takes the plugin away while its route waits gets no write", { timeout: 60_000 }, async t => {
   const { home, host, origin, request, project } = await serveHomeRuntime(t);
-  const one = await project("等待中移除", ["issues"]);
+  const one = await project("等待中移除", [builtinPluginUuid("issues")]);
   const route = await issueCreateRoute(host, request, one), original = route.handle.bind(route);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   // The route waits, as one waiting for a model or a service would, after the Host's checks at the start and before its write.
   route.handle = async routed => { entered.resolve(); await release.promise; return original(routed); };
   const pending = request(`/projects/${one.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/create`, { method: "POST", body: issue });
   await entered.promise;
-  const remove = await request(`/api/settings/projects/${one.project_id}/plugins`, { method: "DELETE", body: { plugin_id: "issues", expected_revision: await projectPluginRevisionAt(origin, one.project_id) } });
+  const remove = await request(`/api/settings/projects/${one.project_id}/plugins`, { method: "DELETE", body: { plugin_id: builtinPluginUuid("issues"), expected_revision: await projectPluginRevisionAt(origin, one.project_id) } });
   assert.equal(remove.status, 200, await remove.clone().text());
   release.resolve();
   const response = await pending;
   assert.notEqual(response.status, 200, await response.clone().text());
   assert.ok(createRows(home).every(row => !row.ok), "the write found the plugin gone and did not run");
-  const add = await request(`/api/settings/projects/${one.project_id}/plugins`, { method: "POST", body: { plugin_id: "issues", expected_revision: await projectPluginRevisionAt(origin, one.project_id) } });
+  const add = await request(`/api/settings/projects/${one.project_id}/plugins`, { method: "POST", body: { plugin_id: builtinPluginUuid("issues"), expected_revision: await projectPluginRevisionAt(origin, one.project_id) } });
   assert.equal(add.status, 200, await add.clone().text());
   const listed = await (await request(`/projects/${one.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/list`)).json() as { items: unknown[] };
   assert.deepEqual(listed.items, [], "added back, the project's Issues has no record of it");
@@ -188,7 +189,7 @@ test("S-31 a project that takes the plugin away while its route waits gets no wr
 
 test("S-31 a project's control ends with its request: kept and used later, it is refused, not run as the person's own", { timeout: 60_000 }, async t => {
   const { home, host, request, project } = await serveHomeRuntime(t);
-  const one = await project("请求结束", ["issues"]);
+  const one = await project("请求结束", [builtinPluginUuid("issues")]);
   const route = await issueCreateRoute(host, request, one), original = route.handle.bind(route);
   let kept: PluginExecutionControl | undefined;
   route.handle = async routed => { kept = routed.execution; return original(routed); };
@@ -208,7 +209,7 @@ test("S-31 a project's control ends with its request: kept and used later, it is
 // Security invariant S-03 (docs/system/SECURITY-INVARIANTS.md): a plugin's route reads at most the body its Manifest declares (`max_body_bytes`).
 // Todo runs in the personal space it is added to since batch 108, and keeps its declared limit there.
 test("S-03 a plugin route's own body limit refuses one byte more before the action runs; Todo declares the 1,000,000 it had", { timeout: 60_000 }, async t => {
-  const { request, personal } = await serveHomeRuntime(t), space = await personal(["todo"]);
+  const { request, personal } = await serveHomeRuntime(t), space = await personal([builtinPluginUuid("todo")]);
   const items = `/projects/${space.project_id}/api/plugins/${todoManifest.plugin_uuid}/items`;
   const sized = (bytes: number) => JSON.stringify({ title: "x".repeat(bytes - 12) });
   assert.equal(Buffer.byteLength(sized(1_000_001)), 1_000_001);

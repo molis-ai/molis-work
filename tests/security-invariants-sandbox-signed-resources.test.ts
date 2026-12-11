@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -343,7 +344,7 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
   const members = membersOf(r.h.home, first);
   assert.ok(members.includes(ID));
   assert.ok(members.includes(dependency), "the installed package marked enable_with is enabled in the same partition");
-  assert.ok(members.includes("inbox"), "a built-in marked enable_with is enabled under its catalog key");
+  assert.ok(members.includes(builtinPluginUuid("inbox")), "a built-in marked enable_with is enabled under its catalog key");
   assert.equal(members.includes(OPTIONAL_DEPENDENCY), false, "a dependency without enable_with is not");
   assert.deepEqual(await r.query({ op: "db.read" }, dependency), [], "the dependency now runs here, over this partition's own library");
   assert.equal(membersOf(r.h.home, second).includes(ID), false, "nothing is enabled anywhere else");

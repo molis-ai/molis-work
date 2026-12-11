@@ -39,7 +39,7 @@
 | 13 | `apps/local-host/src/memory/memory-plugin-scene.ts:109-118` | 记忆场景首次读取后缓存到重启 | 新装插件的场景要重启才认 | A1 | 已合 #3013（A1） |
 | 14 | `apps/local-host/src/judgment-rules-host.ts:25` | 规则目标只读自带插件的 `subject_offer_choices` | 外装插件的选项当不了规则目标 | A1 | 已合 #3013（A1） |
 | 15 | `apps/local-host/src/state-machine-registry.ts:17-23` | Home / 项目作用域按自带插件判 | 外装个人空间插件被判成项目作用域 | A1 | 已合 #3013（A1） |
-| 16 | `apps/local-host` 约 6 处（`permission-host.ts:679`、`project-host.ts:706`、`project-workspace-actions.ts:167`、`project-plugin-enablement.ts:58`、`personal-sync.ts:32`、`project-plugin-stages.ts:288`） | `builtinPluginByProjectKey(k) ?? builtinPluginByManifestId(k)` | 短 key 与 UUID 两套身份，下游到处分支 | A5 | 待做 |
+| 16 | `apps/local-host` 约 6 处（`permission-host.ts:679`、`project-host.ts:706`、`project-workspace-actions.ts:167`、`project-plugin-enablement.ts:58`、`personal-sync.ts:32`、`project-plugin-stages.ts:288`） | `builtinPluginByProjectKey(k) ?? builtinPluginByManifestId(k)` | 短 key 与 UUID 两套身份，下游到处分支 | A5 | 本批实现（project-host 双查已由 A3 删除） |
 | 17 | `artifact-type-registry.ts:162-171`、`onboarding-takers.ts:37-42` 等 | 「自带 + 外装」合并逻辑各写一份 | 缺统一目录口 | A1（P1） | 已合 #3013（A1；类型作用域部分此前已合 #2809） |
 | 18 | `horizontal/agent-host/src/adapters/prologue-surfaces.ts:286,293`、`apps/local-host/src/agent-definitions/system-prompts.ts:34`、`horizontal/agent-host/src/taskboard-prompt.ts:17`、`apps/local-host/src/assistant/assistant-review-words.ts:26` | 提示词和文案里写「Coding」 | 停用或替换 Coding 后引导错误 | A1 | 已合 #3013（A1） |
 | 19 | `apps/workbench/src/browser/knowledge/common.ts:57` | `if (/coding/u.test(name)) return "Coding";` | 名字带 coding 的读者都被标成 Coding | A1 | 已合 #3013（A1） |
@@ -50,7 +50,7 @@
 | 24 | `apps/workbench/src/side-panel-browser.ts:268`、`side-panel-computer.ts:171` | 1500 ms 轮询审查状态 | 固定轮询 | A4 | 已合 #3013（A4） |
 | 25 | `apps/workbench/src/browser/plugin-frame/parent.ts:840` | `location.reload()`（`refreshShell`） | — | — | 已合 #2808（删 `refreshShell`） |
 | 26 | `apps/workbench/src/scripts/context-onboarding.ts:335,346` | 引导文案默认有 Goals、Todo | 仅显示 | A4 | 已合 #3013（A4） |
-| 27 | `apps/local-host/src/side-files-http.ts:89-91`、`apps/local-host/src/plugin-page-workspaces.ts:32-33` | 只用自带插件目录查项目里是否可见 | 外装插件的文件来源、页面改工作目录时漏查项目开关；按运行时插件身份统一查可见性（同 #7、#16） | A2 / A5 | 待做（A2 部分已合 #3013；A5 部分未做） |
+| 27 | `apps/local-host/src/side-files-http.ts:89-91`、`apps/local-host/src/plugin-page-workspaces.ts:32-33` | 只用自带插件目录查项目里是否可见 | 外装插件的文件来源、页面改工作目录时漏查项目开关；按运行时插件身份统一查可见性（同 #7、#16） | A2 / A5 | A2 已合 #3013；本批统一按安装的 UUID 校验 |
 | 28 | `packages/plugin-sdk/src/subject-pages.ts:35` | 对象读取器有多个时，给模型的错误详情列出候选的 `official` | 模型可能按出身挑提供方；从错误候选中去掉该字段（同 #22） | A1 | 已合 #3013（A1） |
 
 ## A2. 业务上限、超时与截断

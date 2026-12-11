@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createTestSourcePull } from "./fixtures/source-pull.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
@@ -39,7 +40,7 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry, optio
   // Registered before the Home's own close, so the plugins stop while the project is still open.
   let stop = async () => {}; t.after(() => stop());
   const test = await openTestHome(t);
-  const project = await test.createProject("Source pull", ["feed"]), reference = project.reference, host = test.host;
+  const project = await test.createProject("Source pull", [builtinPluginUuid("feed")]), reference = project.reference, host = test.host;
   const runtime = await host.withProject(reference, runtime => runtime);
   const feeds = new Map<string, string>(), fetched: string[] = [];
   const sourcePullFetch = async (input: string | URL) => {

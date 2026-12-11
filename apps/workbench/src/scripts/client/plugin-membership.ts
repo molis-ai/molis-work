@@ -136,7 +136,7 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
   // page does); the ones that went with a plugin are taken out. Pages the page already has are never replaced.
   const stageKey = node => node.dataset.pluginOwner && node.dataset.pluginContribution && node.dataset.pluginSurface
     ? [node.dataset.pluginOwner, node.dataset.pluginContribution, node.dataset.pluginSurface].join(":") : node.dataset.workSurface;
-  const ownerStages = (root, id) => [...root.querySelectorAll('[data-work-surface]')].filter(node => node.dataset.pluginSlot === "workbench.main" ? node.dataset.pluginClient === id : topLevel(node) && node.dataset.workSurface === id);
+  const ownerStages = (root, id) => [...root.querySelectorAll('[data-work-surface]')].filter(node => node.dataset.pluginSlot === "workbench.main" ? node.dataset.pluginOwner === id : topLevel(node) && (node.dataset.pluginOwner === id || node.dataset.installedPlugin === id));
   const patchStages = (next, came, gone) => {
     const livePool = document.querySelector('[data-surface-pool]'); if (!livePool) return;
     for (const id of gone) {
@@ -213,7 +213,10 @@ export const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = `(host) => {
       : (gone.includes(pluginId) ? 'removed' : also.length ? 'ar' : '');
     const receipt = kind ? { kind, id: pluginId, name, also } : null;
     // What leaves is left first: a pane showing it goes back to where it was.
-    gone.forEach((id) => host.leavePlugin?.(id));
+    gone.forEach(id => {
+      const surface = tileOf(id)?.querySelector("[data-work-surface-open]")?.dataset.workSurfaceOpen;
+      if (surface) host.leavePlugin?.(surface);
+    });
     for (const selector of ['script[data-plugin-directory]', '#workbench-plugin-titles']) {
       const live = document.querySelector(selector), updated = next.querySelector(selector);
       if (live && updated) live.textContent = updated.textContent;

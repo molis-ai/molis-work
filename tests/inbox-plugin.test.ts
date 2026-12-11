@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { inboxActions, inboxContentActions, createInboxContentHandlers, inboxManifest, INBOX_ACTION_PERMISSIONS, renderInboxWorkbench } from "@molis-ai/molis-work-plugin-inbox";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -86,7 +87,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   const created = await catalog.createProject({ display_name: "Inbox 项目", actor_id: "test" });
   // Inbox's Pages results read through Pages, which the project adds itself (batch 107).
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   const functionEnv: NodeJS.Dict<string> = {};
   catalog.close();
@@ -118,7 +119,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
       "x-molis-work-control-token": TOKEN,
       "x-molis-work-idempotency-key": "add-feed",
     },
-    body: JSON.stringify({ plugin_id: "feed", expected_revision: await projectPluginRevisionAt(origin, project.project_id) }),
+    body: JSON.stringify({ plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) }),
   });
   assert.equal(addFeed.status, 200);
 
@@ -343,7 +344,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const visible = await (await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json();
   assert.deepEqual(visible, internal, "MCP writes must be visible through the actual HTTP entry");
 
-  await withCatalog({ homeDirectory }, catalog => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "test" }));
+  await withCatalog({ homeDirectory }, catalog => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" }));
   // Inbox runs per-partition (113-4): removed from this partition, its actions stay visible as unavailable (`actions.plugin_disabled`, BL-088) and refuse invocation.
   assert.deepEqual((await actions.discover(caller)).find(action => action.capability_id === inboxActions.list.capability_id)?.availability,
     { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" });
@@ -352,13 +353,13 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.equal((await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).status, 403);
   assert.equal((await webFetch(`${origin}${prefix}/api/stage/inbox`)).status, 403);
   // Feed needs Inbox (its companion), so removing Inbox took Feed out of the project too.
-  assert.ok(!(await withCatalog({ homeDirectory }, catalog => catalog.projectPluginMembership(project.project_id))).plugins.includes("feed"));
-  await withCatalog({ homeDirectory }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "inbox", actor_id: "test" }));
+  assert.ok(!(await withCatalog({ homeDirectory }, catalog => catalog.projectPluginMembership(project.project_id))).plugins.includes(builtinPluginUuid("feed")));
+  await withCatalog({ homeDirectory }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" }));
   await host.closeProject(reference);
   // Feed owns its item's entry, and the Inbox lists an owned entry only while its owner runs in the project (PG-094 S12): with
   // Inbox back but Feed still out, the entry is kept but not listed; putting Feed back lists it again.
   assert.deepEqual(await actions.invoke(caller, inboxActions.list, {}), { ...internal, items: [] });
-  await withCatalog({ homeDirectory }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "test" }));
+  await withCatalog({ homeDirectory }, catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" }));
   assert.deepEqual(await actions.invoke(caller, inboxActions.list, {}), internal, "reopening registers actions and retains the real business state");
 
   const feedDb = feedDatabaseOf(library.db, project.project_id);

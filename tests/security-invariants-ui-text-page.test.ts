@@ -1,4 +1,7 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { AsyncLocalStorage } from "node:async_hooks";
 import test from "node:test";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -27,6 +30,15 @@ async function pageSession(origin: string, path: string) {
 const owner = "f7ddaeee-0bd3-4d76-9a83-9d749aad6f25";
 const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as unknown as PluginManifest;
 
+/** The synthetic running page below belongs to a plugin selected in each of these isolated partitions. */
+function selectTextOwner(home: string, ...projects: string[]) {
+  const catalog = openSqliteConnection(join(home, "projects", "catalog.db"));
+  try {
+    const select = catalog.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, ?, ?, ?)");
+    for (const project of projects) select.run(project, owner, new Date().toISOString(), "web-user");
+  } finally { catalog.close(); }
+}
+
 function connectText(home: string, projectId: string, title: string) {
   const instance = { install_id: "same-install", installation_generation: "same-generation" };
   const read: string[] = [];
@@ -42,6 +54,7 @@ function connectText(home: string, projectId: string, title: string) {
 
 test("S-ui-text-page FSS-09 FSS-37 only the originating shell can batch exact running mounts", { timeout: 30_000 }, async t => {
   const f = await serveHomeRuntime(t), first = await f.project("Text owner"), second = await f.project("Different project");
+  selectTextOwner(f.home, first.project_id, second.project_id);
   const prefix = `/projects/${first.project_id}`, wrongProject = `/projects/${second.project_id}`;
   const start = connectText(f.home, first.project_id, "First view"), other = connectText(f.home, second.project_id, "Different project view");
   t.after(() => { start.close(); other.close(); });
@@ -87,6 +100,7 @@ test("S-ui-text-page FSS-09 FSS-37 only the originating shell can batch exact ru
 
 test("S-ui-text-page FSS-09 a scope that ends during the batch check delivers no language pack", { timeout: 40_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("In flight text owner");
+  selectTextOwner(f.home, project.project_id);
   const prefix = `/projects/${project.project_id}`;
   const pages = pluginPagesFor(f.home);
   const open = pages.open.bind(pages), batch = pages.withPageText.bind(pages);
@@ -135,7 +149,7 @@ test("S-ui-text-page FSS-09 the Coding page receives only its own activation pac
   const { projects } = await index.json() as { projects: Array<{ project_id: string; revision: string }> };
   let revision = projects.find(row => row.project_id === project.project_id)?.revision;
   assert.ok(revision);
-  for (const plugin_id of ["coding", "git"]) {
+  for (const plugin_id of ["coding", "git"].map(builtinPluginUuid)) {
     const membership = await f.request("/api/settings/projects/" + project.project_id + "/plugins", { method: "POST", body: { plugin_id, expected_revision: revision } });
     assert.equal(membership.status, 200, await membership.clone().text());
     revision = (await membership.json() as { revision: string }).revision;

@@ -524,7 +524,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
   }
   function projectLocation() {
     const take = journey.adoption && journey.adoption.take, opened = journey.take_result && journey.take_result.open, home = '/projects/'+encodeURIComponent(journey.project_id); // a folder handed to a plugin: go on there, in what it opened.
-    if (take) return objectLinkAt(home, opened ? { surface: take.project_plugin_id, id: opened.item_id, title: opened.title } : { surface: take.project_plugin_id });
+    if (take) return objectLinkAt(home, opened ? { surface: take.surface, id: opened.item_id, title: opened.title } : { surface: take.surface });
     // Drafts kept: the drafting plugin's page. Otherwise the summary, where the plugin that kept the documents opens it (contract-design §2.5).
     if (journey.drafts && journey.drafts.surface && journey.drafts.added && journey.drafts.added.length) return objectLinkAt(home, { surface: journey.drafts.surface });
     if (journey.adoption?.blank) return home;

@@ -2,7 +2,7 @@ import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-c
 import { stageDataAction, stageDataInput } from "@molis-ai/molis-work-app-workbench";
 import { stageRequestParams, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
 import type { StageEntry } from "./project-plugin-stages.js";
-import { effectivePluginManifests, projectKeyOf } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { optionalPluginQuery } from "./web-view.js";
 
 /**
@@ -18,7 +18,7 @@ export async function declaredStageData(shown: readonly string[], bind: (action:
   partition?: { projectId: string; home: string }): Promise<Record<string, unknown>> {
   const showing = new Set(shown);
   const reads = effectivePluginManifests(partition?.projectId, partition?.home).flatMap(manifest => {
-    const id = projectKeyOf(manifest);
+    const id = manifest.plugin_uuid;
     const action = showing.has(id) ? stageDataAction(manifest) : undefined;
     return action ? [{ id, action }] : [];
   });
@@ -31,8 +31,8 @@ export async function declaredStageData(shown: readonly string[], bind: (action:
  * page route that plugin's own Manifest declares, by project plugin id. Another plugin's route, an unmatched path and a match with a refused
  * parameter give nothing; a parameter the stage does not name, or the route does not declare, is never here. No plugin is named.
  */
-export function declaredStageRequests(shown: readonly string[], match: (DeclaredPageRouteMatch & Pick<StageEntry, "manifest" | "project_plugin_id">) | null): Record<string, Readonly<Record<string, string>>> {
-  if (!match || match.rejected || match.plugin_id !== match.manifest.plugin_uuid || !shown.includes(match.project_plugin_id)) return {};
+export function declaredStageRequests(shown: readonly string[], match: (DeclaredPageRouteMatch & Pick<StageEntry, "manifest">) | null): Record<string, Readonly<Record<string, string>>> {
+  if (!match || match.rejected || match.plugin_id !== match.manifest.plugin_uuid || !shown.includes(match.plugin_id)) return {};
   const input = stageDataInput(match.manifest);
-  return input ? { [match.project_plugin_id]: stageRequestParams(input, match.params) } : {};
+  return input ? { [match.plugin_id]: stageRequestParams(input, match.params) } : {};
 }

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -72,6 +73,7 @@ const offering = (provider: Partial<ActionView["provider"]>, kind: string, title
   return [view(provider, search, available), ...(read ? [view(provider, reader, available)] : [])];
 };
 
+// A5: the shown membership is a set of UUIDs for both built-in and installed plugins.
 // Batch 109-3: every plugin runs in the project's partition; the Home-level plugin a project hid (a Home action offered here) is gone with the Home runtime.
 test("S-32 a project's list leaves out a built-in it does not show, an unavailable action and a kind its plugin cannot read back", () => {
   const views = [
@@ -83,8 +85,8 @@ test("S-32 a project's list leaves out a built-in it does not show, an unavailab
     // An installation that names a built-in plugin's id is not the built-in one: it is another installation, with its own share.
     ...offering({ provider_id: "inst-pose", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", plugin_install_id: "inst-pose" }, "x_pose", "冒充的"),
   ];
-  assert.ok(!projectReferenceKinds(views, new Set(["goals"])).some(entry => entry.kind === "x_note"));
-  const candidates = projectReferenceKinds(views, new Set(["goals", "36c0caec-8f06-4e7a-b6a8-e3842d06334e"]));
+  assert.ok(!projectReferenceKinds(views, new Set([builtinPluginUuid("goals")])).some(entry => entry.kind === "x_note"));
+  const candidates = projectReferenceKinds(views, new Set([builtinPluginUuid("goals"), "36c0caec-8f06-4e7a-b6a8-e3842d06334e"]));
   assert.deepEqual(candidates.map(entry => [entry.plugin_id, entry.installation, entry.kind]).sort(), [
     ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "goal"], ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "inst-pose", "x_pose"], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", "inst-notes", "x_note"],
   ], "todo is not shown here; the unavailable and unreadable plugins offer nothing");
@@ -93,8 +95,8 @@ test("S-32 a project's list leaves out a built-in it does not show, an unavailab
 
 test("PRR-13 a Runtime built-in plugin is recognized by its provider id, not by an install hash", () => {
   const todo = offering({ provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_install_id: "plugin-install-6ed43d717d2e579c2d6345b4e217c614" }, "todo_item", "待办");
-  assert.deepEqual(projectReferenceKinds(todo, new Set(["goals"])), [], "a built-in the project does not show offers nothing");
-  const shown = projectReferenceKinds(todo, new Set(["goals", "todo"]));
+  assert.deepEqual(projectReferenceKinds(todo, new Set([builtinPluginUuid("goals")])), [], "a built-in the project does not show offers nothing");
+  const shown = projectReferenceKinds(todo, new Set([builtinPluginUuid("goals"), builtinPluginUuid("todo")]));
   assert.deepEqual(shown.map(entry => [entry.plugin_id, entry.installation, entry.kind]), [["e09bb1cc-e709-492a-a1f8-b27ed89514c8", "plugin-install-6ed43d717d2e579c2d6345b4e217c614", "todo_item"]]);
 });
 

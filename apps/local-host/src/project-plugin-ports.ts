@@ -1,7 +1,7 @@
 import { hasStoredPackage, isPersonalScopePackage, type InstalledPackageRepair } from './installed-release.js';
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
-import { registeredInstallationManifest } from "./ui-text-provider.js";
+import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
+import { installedManifestMatches } from "./installed-stage-identity.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -114,7 +114,7 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
  * Enables a package in the partition it was installed into, with what its Manifest turns on with it (`dependencies[].enable_with`, V9): the
  * catalog's registry knows the package once its installation stands, and enables its companions in the same change.
  */
-function enableInPartition(source: ProjectPluginHost, projectId: string, moved: (members: { builtins: boolean }) => void): ((pluginId: string) => Promise<void>) | undefined {
+function enableInPartition(source: ProjectPluginHost, projectId: string, companionsMoved: () => void): ((pluginId: string) => Promise<void>) | undefined {
   const runner = source.catalog?.(), home = source.options.homeDirectory;
   if (!runner || !home) return undefined;
   return async pluginId => {
@@ -130,7 +130,10 @@ function enableInPartition(source: ProjectPluginHost, projectId: string, moved: 
       return { before: current.plugins, after: saved.plugins };
     });
     // The package and what it enables with it (`dependencies[].enable_with`) are members now, as a membership action would have made them.
-    if (change) moved(partitionMembersMoved(home, projectId, change.before, change.after));
+    if (change) {
+      const moved = partitionMembersMoved(home, projectId, change.before, change.after);
+      if ([...moved.keys()].some(id => id !== pluginId)) companionsMoved();
+    }
   };
 }
 
@@ -223,9 +226,9 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     assertCurrent?.();
     const scopeOpen = () => projectScopeOpen(source, projectId);
     let companions = false;
-    const enableHere = enableInPartition(source, projectId, members => { companions ||= members.builtins; }), onlyHere = leaveOtherPartitions(source, projectId);
+    const enableHere = enableInPartition(source, projectId, () => { companions = true; }), onlyHere = leaveOtherPartitions(source, projectId);
     await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
-    // A built-in plugin it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
+    // A companion it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
     if (companions) await refreshRunningProjectPlugins(runtime.store, projectId)
       .catch(error => hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }));
   });
@@ -381,7 +384,7 @@ export function readHomeInstallRecords(home: string): PluginInstanceRecord[] {
 export function installedHomePlugins(home: string | undefined, keptFor?: string): InstalledPluginEntry[] {
   if (!home) return [];
   const partitioned = perPartitionPlugins(home);
-  return observedHomeRows(readHomeInstallRecords(home).filter(record => !partitioned.has(record.plugin_id)), keptFor);
+  return personalSpacePluginRows(home, keptFor).filter(({ record }) => !partitioned.has(record.plugin_id));
 }
 
 /**
@@ -400,16 +403,10 @@ export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: 
 /** A personal-space read includes installations with a library per partition. Their install record lives in the same Home table. */
 export function personalSpacePluginRows(home?: string, keptFor?: string): InstalledPluginEntry[] {
   if (!home) return [];
-  const packages = new PluginPackageStore(home);
-  return observedHomeRows(readHomeInstallRecords(home), keptFor).map(({ record }) => ({
-    record, manifest: registeredInstallationManifest(record) ?? packages.installedManifest(record),
-  }));
-}
-
-/** The rows a Home read lists: what is installed, an uninstall still pending, and the one kept for `keptFor`. */
-function observedHomeRows(records: readonly PluginInstanceRecord[], keptFor?: string): InstalledPluginEntry[] {
-  return records.filter(record => record.state !== "uninstalled" || isPendingUninstall(record) || (record.plugin_id === keptFor && record.retain_private_data))
-    .map(record => ({ record, manifest: undefined }));
+  return [...homeInstallationDirectory(home).values()].flatMap(({ record, manifest }) => {
+    if (!record || (record.state === "uninstalled" && !isPendingUninstall(record) && !(record.plugin_id === keptFor && record.retain_private_data))) return [];
+    return [{ record, manifest: installedManifestMatches(record, manifest) ? manifest : undefined }];
+  });
 }
 
 /** The project's built-in Runtime plugins (Coding, Files, Git, ...): started once per project, their actions registered. */

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
@@ -77,7 +78,7 @@ test("the Host's own MCP server: a Todo failure carries its code line", async t 
   const catalog = await host.configurePersonalPlanning(home, access.withCatalog)({ homeDirectory: home }, current => current);
   const created = await catalog.createProject({ display_name: "待办 MCP", actor_id: "test" });
   // Todo answers in the partitions it is added to (batch 108); a new project starts without it.
-  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "todo", actor_id: "test" });
+  catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("todo"), actor_id: "test" });
   const project = catalog.getProject(created.project_id);
   const web = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   let external: LocalMcpServer | undefined;

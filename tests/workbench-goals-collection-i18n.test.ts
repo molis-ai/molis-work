@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
@@ -49,7 +50,7 @@ function view(): GoalsCollectionWebView {
       cursor: 0, goals: [], relations: [], goal_tree_proposals: [] },
     project: { project_id: PROJECT, display_name: "Collection test" }, projects: [{ project_id: PROJECT, display_name: "Collection test" }],
     route_prefix: `/projects/${PROJECT}`, demo: false, active_goal_id: null,
-    goals: [], archived_goals: [], trashed_goals: [], enabled_plugins: ["goals"],
+    goals: [], archived_goals: [], trashed_goals: [], enabled_plugins: [builtinPluginUuid("goals")],
     counts: { waiting_for_human: 0, executing: 0, execution_blocked: 0, execution_pending: 0, satisfied: 0, invalidated: 0, trashed: 0, archived: 0 },
     input_bindings: [], policy_bindings: [], events: [],
     feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },

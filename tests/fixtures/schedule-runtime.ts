@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -52,7 +53,7 @@ export function scheduledOwnerPlugin(options: OwnerOptions = {}) {
   return { id, definition, context, actions: (projectId?: string) => context(projectId).services!.actions!, calls: () => calls, execute: (handler: typeof execute) => { execute = handler; } };
 }
 
-export async function scheduleRuntimeFixture(t: TestContext, plugins: readonly string[] = ["feed", "inbox"], options: OwnerOptions = {}) {
+export async function scheduleRuntimeFixture(t: TestContext, plugins: readonly string[] = ["feed", "inbox"].map(builtinPluginUuid), options: OwnerOptions = {}) {
   const owner = scheduledOwnerPlugin(options), { id, definition } = owner;
   const f = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } }), project = await f.createProject("Schedule public runtime", plugins);
   const client = f.host.actionClient(project.reference);

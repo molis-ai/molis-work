@@ -146,7 +146,7 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
         : [relation(needs.filter(id => !addedIds.includes(id)), "workbench.plugin-workbench.also-adds-list"),
           relation(neededBy.filter(id => !addedIds.includes(id)), "workbench.plugin-workbench.plugins-that-depend-not-added-list")].filter(Boolean).join(" · ");
       if (title) button.title = title; else button.removeAttribute("title");
-      const update = added && currentProject ? updates?.find(item => item.project_plugin_id === card.dataset.marketPlugin && item.plugin_id === card.dataset.marketRuntimeId) : null;
+      const update = added && currentProject ? updates?.find(item => item.plugin_id === card.dataset.marketPlugin) : null;
       const upgradeButton = card.querySelector("[data-market-upgrade]");
       upgradeButton.dataset.marketUpgrade = update?.plugin_id || "";
       upgradeButton.hidden = !update;

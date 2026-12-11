@@ -1,8 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { projectKeyOf } from "./effective-plugin-manifests.js";
-import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { WebRequestContext } from "./web-route-table.js";
@@ -30,7 +29,7 @@ export async function changePageWorkspace(context: WebRequestContext, project: L
   const expectedRevision = confirmed ? body.expected_revision as string : undefined;
   const beforeEffect = async () => {
     page.assertCurrent();
-    if (shown && isPluginUuid(page.plugin_id) && !(await shown()).includes(projectKeyOf({ plugin_uuid: page.plugin_id }))) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
+    if (shown && !hostSurfaceByManifestId(page.plugin_id) && !(await shown()).includes(page.plugin_id)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
     page.assertCurrent();
   };
   const control = { signal: page.signal, beforeEffect, assert_authority_current: page.assertCurrent };

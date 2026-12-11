@@ -1,4 +1,5 @@
 import { syncRefusal } from './fixtures/sync-refusal.js';
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
 import {defaultPrefs} from '@molis-ai/molis-work-service-memory';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
@@ -35,7 +36,7 @@ function moduleFixture(t:TestContext){
   const db=openTestSqlite(':memory:');t.after(()=>db.close());db.pragma('foreign_keys = ON');createProjectsSchema(db);db.exec(replicaSchemaSql());
   const ledger=borrowedReplicaDatabase({exec:sql=>db.exec(sql),prepare:sql=>db.prepare(sql)});initializeReplica(ledger);installProjectReplicationJournal(db,replicaMarkSql);
   let current=true;const authorize=()=>{if(!current)throw new Error('revoked');},options={spaceId,authorize,excludedProjectIds:['personal-root']};
-  const projects=new ProjectsModule({db,spaceId,projects_directory:'/source/private-only',outputs_directory:'/source/private-only-outputs',now:()=>at,plugins:{has:id=>['goals','pages'].includes(id),initial:()=>['goals'],companions:()=>[]}});
+  const projects=new ProjectsModule({db,spaceId,projects_directory:'/source/private-only',outputs_directory:'/source/private-only-outputs',now:()=>at,plugins:{has:id=>['goals','pages'].map(builtinPluginUuid).includes(id),initial:()=>[builtinPluginUuid('goals')],companions:()=>[]}});
   const owner=projectReplicationOwner(db,options),replica=createSqliteReplica(ledger,{...owner,conflictState:createSyncConflictState});
   const create=(id:string,synced=false)=>{const p=projects.lifecycle.prepareRecord({project_id:id,display_name:'项目',data_class:'user'});projects.lifecycle.register(p,synced?'project.sync_prepared':'project.created','alice');return p;};
   return {db,projects,replica,owner,options,create,revoke:()=>{current=false;}};
@@ -84,14 +85,14 @@ test('PCSYNC-15/20 single-user project rename applies directly without local CAS
 test('PCSYNC-20 portable Projects carry only name and time: plugin changes are the enablement kind, never a project upload, and directories stay local',t=>{
   const f=moduleFixture(t),p=f.create('project-a',true);
   const settle=()=>{const next=f.replica.next();if(next)f.replica.acknowledge(next.key,next.operationId,1);};settle();
-  f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
-  f.projects.commands.removeProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
+  f.projects.commands.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});
+  f.projects.commands.removeProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'});
   assert.equal(f.replica.counts().pending,0,'plugin membership never queues the project record (V4: enablement is its own kind)');
   f.replica.receive({key:p.project_id,operationId:'remote:1',base:1,revision:2,value:value(p.project_id)});
   assert.equal(f.replica.counts().conflicts,0);assert.equal(f.replica.counts().pending,0,'passive apply never echoes an upload');
   assert.equal(f.projects.query.getProject(p.project_id).database_path,p.database_path);
   assert.equal(f.projects.query.getProject(p.project_id).display_name,'新名称');
-  assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id),['goals'],'a project record never turns a plugin on');
+  assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id),[builtinPluginUuid('goals')],'a project record never turns a plugin on');
   const projection=f.owner.read(p.project_id)!;assert.deepEqual(Object.keys(projection).sort(),['format','project','spaceId']);
   assert.doesNotMatch(JSON.stringify(projection),/private-only|database_path|actor_id|canonical_path|plugins/);
 });
@@ -111,7 +112,7 @@ test('PCSYNC-15 project metadata user edits, conflict retention, stale confirmat
 test('PCSYNC-20 rejects foreign scope, extra path, grant or plugin fields, unknown format and lifecycle deletion without writes',t=>{
   const f=moduleFixture(t),p=f.create('project-a',true),before=f.owner.read(p.project_id);
   for(const invalid of [null,{...value(p.project_id),spaceId:'personal:bob'},{...value(p.project_id),format:2},{...value(p.project_id),database_path:'/etc'},
-    {...value(p.project_id),permissions:['*']},{...value(p.project_id),project:{...value(p.project_id).project,database_path:'/etc'}},{...value(p.project_id),plugins:['goals']},value('another-project')]){
+    {...value(p.project_id),permissions:['*']},{...value(p.project_id),project:{...value(p.project_id).project,database_path:'/etc'}},{...value(p.project_id),plugins:[builtinPluginUuid('goals')]},value('another-project')]){
     assert.throws(()=>f.owner.apply(p.project_id,invalid),{code:invalid===null?'catalog.sync_project_lifecycle':'catalog.sync_project_invalid'});assert.deepEqual(f.owner.read(p.project_id),before);
   }
   assert.throws(()=>validatePortableProject('personal-root',value('personal-root'),f.options),{code:'catalog.sync_project_scope'});
@@ -121,7 +122,7 @@ function homes(t:TestContext){const root=mkdtempSync(join(tmpdir(),'project-meta
 
 test('PCSYNC-01 local-space Project edits remain local and cannot register for personal sync',async t=>{
   const f=homes(t),home=join(f.root,'local');
-  await withMolisWorkProjectCatalog({homeDirectory:home},async c=>{const p=await c.createProject({display_name:'本机项目',actor_id:'local'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'local'});c.renameProject(p.project_id,'本机改名','local','本机项目');});
+  await withMolisWorkProjectCatalog({homeDirectory:home},async c=>{const p=await c.createProject({display_name:'本机项目',actor_id:'local'});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'local'});c.renameProject(p.project_id,'本机改名','local','本机项目');});
   const db=openTestSqlite(join(home,'projects','catalog.db'),{readonly:true});try{assert.equal((db.prepare('SELECT COUNT(*) AS n FROM project_catalog_replica_changes').get() as { n: number }).n,0);}finally{db.close();}
   assert.throws(()=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog),/不属于当前个人空间/);
 });
@@ -178,13 +179,13 @@ test('PCSYNC-MCP-RECONNECT-02 readonly inspection cannot release another connect
 
 test('PCSYNC-20 actual Host passive creation and fresh catalog journal round-trip rename without source paths or automatic activation',async t=>{
   const f=homes(t),a=f.make('a'),b=f.make('b');
-  const project=await withMolisWorkProjectCatalog({homeDirectory:a},async c=>{const p=await c.createProject({display_name:'源项目',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});return p;});
+  const project=await withMolisWorkProjectCatalog({homeDirectory:a},async c=>{const p=await c.createProject({display_name:'源项目',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});return p;});
   const registration=(home:string)=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);
   const ar=registration(a),br=registration(b);await ar.refresh();await br.refresh();
   const mutation=ar.withReplica(r=>r.next())!;assert.equal(mutation.key,project.project_id);const event={...mutation,revision:1};
   await br.prepare(event);br.withReplica(r=>r.receive(event));ar.withReplica(r=>r.acknowledge(mutation.key,mutation.operationId,1));
   assert.deepEqual(br.withReplica(r=>r.counts()),{pending:0,conflicts:0});
-  await withMolisWorkProjectCatalog({homeDirectory:b},c=>{const p=c.getProject(project.project_id);assert.notEqual(p.database_path,project.database_path);assert.ok(p.database_path.startsWith(realpathSync(b)));assert.equal(p.display_name,'源项目');assert.ok(!c.projectPluginRequirements(p.project_id).some(p=>p.plugin_id==='feed'),'the catalog record alone brings no plugin: enablement is its own kind');c.renameProject(p.project_id,'目标改名','alice','源项目');});
+  await withMolisWorkProjectCatalog({homeDirectory:b},c=>{const p=c.getProject(project.project_id);assert.notEqual(p.database_path,project.database_path);assert.ok(p.database_path.startsWith(realpathSync(b)));assert.equal(p.display_name,'源项目');assert.ok(!c.projectPluginRequirements(p.project_id).some(p=>p.plugin_id===builtinPluginUuid('feed')),'the catalog record alone brings no plugin: enablement is its own kind');c.renameProject(p.project_id,'目标改名','alice','源项目');});
   const rename=br.withReplica(r=>r.next())!;await ar.prepare({...rename,revision:2});ar.withReplica(r=>r.receive({...rename,revision:2}));
   await withMolisWorkProjectCatalog({homeDirectory:a},c=>assert.equal(c.getProject(project.project_id).display_name,'目标改名'));
   assert.equal(ar.withReplica(r=>r.counts()).pending,0);
@@ -203,20 +204,19 @@ test("a synced project's required external port provider is installed independen
         definition: { manifest: pkg.manifest, execution: "sandbox", package_digest: kept.digest, start() { assert.fail("catalog reads cannot start a plugin"); } },
         deployment: "local", grants: pkg.manifest.permissions.map(item => item.permission) });
     } finally { db.close(); }
-    return pkg.manifest;
   };
   await withMolisWorkProjectCatalog({ homeDirectory: source }, () => {});
   install(source, producer);
-  const installedReader = install(source, reader);
+  install(source, reader);
   const project = await withMolisWorkProjectCatalog({ homeDirectory: source }, async catalog => {
     const created = await catalog.createProject({ display_name: "Port reader", actor_id: "alice" });
     const members = catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: reader.plugin_uuid, actor_id: "alice" });
     assert.ok(members.includes(producer.plugin_uuid), "enabling the consumer also enables its required producer");
     return created.project_id;
   });
-  // Even a surface displaying just the reader obtains its required producer from the Home's directory.
-  const [row] = runningPluginDirectory({ enabledPluginIds: () => [reader.plugin_uuid], state: () => ({ status: "running" }),
-    manifest: () => installedReader }, source);
+  // Even when the installed reader failed to start, its card still names its required provider from the Home directory.
+  const [row] = runningPluginDirectory({ enabledPluginIds: () => [reader.plugin_uuid], state: () => ({ status: "failed" }),
+    manifest: () => undefined }, source);
   assert.ok(row?.companions?.includes(producer.plugin_uuid));
   assert.ok(row.requires?.includes(producer.plugin_uuid));
   const replica = (home: string) => createPersonalCatalogRegistration(home, spaces.space.spaceId, "alice", () => {}, withMolisWorkProjectCatalog);

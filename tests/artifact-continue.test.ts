@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -9,7 +10,7 @@ test("a pinned document, form, deck and table each continue as a new object of t
   // Pinning is a Home project's: the project library and the plugin library commit one transaction (batch 06 N12), so the project
   // lives in a test Home rather than a standalone library.
   const home = await openTestHome(t);
-  const project = await home.createProject("Artifact continue", ["pages", "form", "ppt", "dataset"]);
+  const project = await home.createProject("Artifact continue", ["pages", "form", "ppt", "dataset"].map(builtinPluginUuid));
   const { origin, controlToken } = home, base = `${origin}/projects/${project.project_id}`;
   const post = async (path: string, body: unknown, status = 200) => {
     const response = await fetch(base + path, { method: "POST", body: JSON.stringify(body),

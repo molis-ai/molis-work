@@ -13,7 +13,7 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
   const { evaluate, waitFor, navigate, command, sessionId, origin, projectId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=todo` }, sessionId));
-  await waitFor("document.querySelector('[data-assistant-composer]') && document.querySelector('button[data-plugin-id=todo].is-current')", 20_000);
+  await waitFor("document.querySelector('[data-assistant-composer]') && document.querySelector('button[data-work-surface-open=todo].is-current')", 20_000);
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const measure = () => domCounters(command, sessionId);
   const split = async () => {
@@ -28,8 +28,8 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
   };
   const switchAround = async (settle = false) => {
     for (const plugin of ["coding", "pages", "issues", "todo"]) {
-      await evaluate(`document.querySelector('button[data-plugin-id=${plugin}]').click()`);
-      await waitFor(`document.querySelector('button[data-plugin-id=${plugin}].is-current')`, 15_000);
+      await evaluate(`document.querySelector('button[data-work-surface-open=${plugin}]').click()`);
+      await waitFor(`document.querySelector('button[data-work-surface-open=${plugin}].is-current')`, 15_000);
       if (settle) await waitFor(`document.querySelector('[data-work-surface=${plugin}]:not([data-pane-clone])')?.dataset.uiClientState === 'ready'`, 30_000);
       await pause(250);
     }

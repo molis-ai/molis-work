@@ -1,6 +1,7 @@
 import type { AgentQuestionType } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isSubjectReader, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { effectivePluginManifests, projectKeyOf } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { boundReferenceKinds, type ReferenceKindCandidate } from "@molis-ai/molis-work-service-agent-host";
 
 /**
@@ -42,8 +43,9 @@ export function projectReferenceKinds(views: readonly ActionView[], shown: Reado
   const plugins = new Map<string, { pluginId: string; installation: string; views: ActionView[] }>();
   for (const view of views) {
     const pluginId = view.provider.plugin_id ?? view.provider.provider_id;
-    if (!view.availability.available || (shown && view.provider.plugin_id && !shown.has(projectKeyOf({ plugin_uuid: pluginId })))) continue;
-    const key = view.provider.plugin_install_id ?? pluginId;
+    if (!view.availability.available || (shown && isPluginUuid(pluginId) && !shown.has(pluginId))) continue;
+    // One installation is one plugin: another installation that names a built-in plugin's id is not that plugin.
+    const key = view.provider.plugin_install_id ?? view.provider.provider_id;
     if (!plugins.has(key)) plugins.set(key, { pluginId, installation: key, views: [] });
     plugins.get(key)!.views.push(view);
   }

@@ -103,11 +103,12 @@ function median(runs: readonly Counts[]): Counts {
 // tooling/gates/call-budget.json, because a number that may only fall is not a CI check any more.
 test("S-partition-wake-scope · the personal overview opens no sleeping project, starts no plugin instance and opens nothing per project", { timeout: 120_000 }, async t => {
   const measure = await callMeter(t);
+  const { builtinPluginUuid } = await import("./fixtures/builtin-plugin-uuids.js");
   // Move Date past request caches without running intervals or deferred search and knowledge refreshes.
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: startedAt });
   const { openTestHome } = await import("./fixtures/test-home.js");
   const home = await openTestHome(t, { host: { clock: () => new Date() } });
-  await home.createProject("Overview wake scope", ["goals", "pages"]);
+  await home.createProject("Overview wake scope", ["goals", "pages"].map(builtinPluginUuid));
   let now = startedAt;
   const { OVERVIEW_PROVIDER_ID, overviewReadAction } = await import("@molis-ai/molis-work-contracts/platform/plugin");
   const { existingPartitionPluginHost } = await import("@molis-ai/molis-work-app-local-host");
@@ -133,7 +134,7 @@ test("S-partition-wake-scope · the personal overview opens no sleeping project,
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, async (catalog: MolisWorkProjectCatalog) => {
     for (let index = 0; index < 19; index++) {
       const { project_id } = await catalog.createProject({ display_name: `Dormant ${index}`, actor_id: overviewPerson.actor_id });
-      catalog.addProjectPlugin({ project_id, plugin_id: "todo", actor_id: overviewPerson.actor_id });
+      catalog.addProjectPlugin({ project_id, plugin_id: builtinPluginUuid("todo"), actor_id: overviewPerson.actor_id });
       const todo = openTodoStore(home.home, undefined, project_id);
       try { todo.create({ title: "G4 " + index }, { actor: "user", actorId: overviewPerson.actor_id }); }
       finally { todo.close(); }

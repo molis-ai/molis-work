@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -382,7 +383,7 @@ test("surfaces.compose@1: a plugin-slot names the plugin and its slot and no oth
     ["query", "concurrent", ["user", "plugin"], "command", ["user"], "local_write"]);
   const service = serving(SURFACES_PROVIDER_ID, [compose], [answering(compose, () => description([]))]);
   const ask = (input: unknown, audience: ActionCallContext["audience"] = "user") => service.invoke(context(audience), reference(compose), input);
-  await ask(composeRequest({ kind: "plugin-slot", plugin_id: "goals", slot_id: "goals.detail.evidence" }));
+  await ask(composeRequest({ kind: "plugin-slot", plugin_id: builtinPluginUuid("goals"), slot_id: "goals.detail.evidence" }));
   await ask(composeRequest({ kind: "conversation" }), "plugin");
   await ask({ ...composeRequest({ kind: "conversation" }), delivery_subjects: [note], expanded: true });
   await ask({ ...composeRequest({ kind: "discussion" }), expanded: true });
@@ -390,10 +391,10 @@ test("surfaces.compose@1: a plugin-slot names the plugin and its slot and no oth
   // A caller named in the input is dropped before the service: the answer is the one for the caller the Host passed.
   assert.deepEqual(await ask({ slot: { kind: "home" }, actor_id: "someone-else" }), await ask({ slot: { kind: "home" } }));
   for (const [what, input] of [
-    ["a plugin-slot without its slot", composeRequest({ kind: "plugin-slot", plugin_id: "goals" })],
-    ["the old name of the place", composeRequest({ kind: "plugin-mount", plugin_id: "goals", slot_id: "goals.detail.evidence" })],
-    ["the old name of the slot", composeRequest({ kind: "plugin-slot", plugin_id: "goals", mount_id: "goals.detail.evidence" })],
-    ["a conversation naming a plugin", composeRequest({ kind: "conversation", plugin_id: "goals" })],
+    ["a plugin-slot without its slot", composeRequest({ kind: "plugin-slot", plugin_id: builtinPluginUuid("goals") })],
+    ["the old name of the place", composeRequest({ kind: "plugin-mount", plugin_id: builtinPluginUuid("goals"), slot_id: "goals.detail.evidence" })],
+    ["the old name of the slot", composeRequest({ kind: "plugin-slot", plugin_id: builtinPluginUuid("goals"), mount_id: "goals.detail.evidence" })],
+    ["a conversation naming a plugin", composeRequest({ kind: "conversation", plugin_id: builtinPluginUuid("goals") })],
     ["an unknown place", composeRequest({ kind: "page" })],
     ["an unknown task", { slot: { kind: "home" }, task: "playing" }],
     ["deliveries in a discussion", { ...composeRequest({ kind: "discussion" }), delivery_subjects: [note] }],

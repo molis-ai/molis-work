@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -17,13 +18,13 @@ test("where a capability is used comes from each owner of saved references: work
   const home = await mkdtemp(join(tmpdir(), "action-usages-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "使用位置", actor_id: "web-user" });
-  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "workflows", actor_id: "web-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("workflows"), actor_id: "web-user" });
   // The workflow's first station is Feed's: Feed and the Inbox are Runtime plugins (FI-6), so their actions are there only in a project that uses them.
-  for (const plugin_id of ["feed", "inbox"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
+  for (const plugin_id of ["feed", "inbox"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
   catalog.close();
   // The person turned these plugins on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
   // enable records it, which writing the catalog directly does not, or the plugin does not start.
-  await recordProjectEnabledConsentAtHome(home, project.project_id, ["workflows", "feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, ["workflows", "feed", "inbox"].map(builtinPluginUuid));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   // The Home is served so that the client's grant is saved the way a person saves it; this file keeps its own host (it needs `src` imports of the usage action).
   const served = await serveTestHost(t, { home, host });

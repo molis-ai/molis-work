@@ -120,7 +120,7 @@ export function renderPluginRail(
   const have = new Set(enabled);
   const extendIds = extendPluginIds(directory);
   const cards = pluginMarketCards(directory);
-  const externalHome = directory.filter(entry => entry.home && !entry.chosen).map(entry => entry.id);
+  const externalHome = directory.filter(entry => entry.home && !entry.chosen).map(entry => entry.plugin_id);
   const addable = [...cards.map(card => card.id), ...externalHome].filter(id => !have.has(id) && !extendIds.has(id));
   const everyone = [...enabled, ...addable];
   const entries = directoryPlugins(directory, everyone);
@@ -133,10 +133,10 @@ export function renderPluginRail(
   const sitesOf = new Map(cards.map(card => [card.id, card.sites]));
   const zoned = (html: string, zone: string) => html.replace("<button ", `<button data-rail-zone="${zone}" `).replace("<a ", `<a data-rail-zone="${zone}" `);
   const link = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string; chosen?: boolean }, zone: string, suffix = "") =>
-    zoned(pluginLink(primitives, { ...plugin, hint: plugin.hint ?? hints[plugin.id] }, "plugin-rail-item", suffix), zone);
+    zoned(pluginLink(primitives, { ...plugin, hint: plugin.hint ?? hints[plugin.surface] }, "plugin-rail-item", suffix), zone);
   // What adding one adds with it, and what removing one takes with it (the Projects service applies both, so the tile says so). Both
   // read the Host's marks on the directory (W5-02 B1); the Host's own registry decides, whatever the page says.
-  const marks = new Map(directory.map(entry => [entry.id, entry]));
+  const marks = new Map(directory.map(entry => [entry.plugin_id, entry]));
   const companionsOf = (id: string): readonly string[] => marks.get(id)?.companions ?? [];
   const alongWith = (id: string): string[] => companionsOf(id).filter(other => other !== id && !have.has(other));
   const requiresOf = (id: string): readonly string[] => marks.get(id)?.requires ?? companionsOf(id);
@@ -152,8 +152,8 @@ export function renderPluginRail(
   }).join("|");
   // 「在旁边打开」: the pointer's way to what ⌥↵ on the tile does (PFG-23). Every tile has it, so adding or removing a plugin
   // changes no markup; it answers only for a plugin of the project.
-  const besideButton = (plugin: { id: string; label: string }, owned: boolean) => renderButton({ variant: "secondary", size: "sm", icon: "columns", iconOnly: true, className: "rail-beside", disabled: !owned,
-    label: uiText.text("workbench.immersive-shell.open-beside-name", { name: plugin.label }), attrs: { "data-rail-beside": plugin.id, title: uiText.text("workbench.immersive-shell.open-beside") } });
+  const besideButton = (plugin: { surface: string; label: string }, owned: boolean) => renderButton({ variant: "secondary", size: "sm", icon: "columns", iconOnly: true, className: "rail-beside", disabled: !owned,
+    label: uiText.text("workbench.immersive-shell.open-beside-name", { name: plugin.label }), attrs: { "data-rail-beside": plugin.surface, title: uiText.text("workbench.immersive-shell.open-beside") } });
   // One button, two states: a plus while the plugin is not in the project, a red trash can once it is. Both glyphs are in the
   // button, so a change of state is the tile's class and nothing more; the stylesheet shows the one that fits.
   const toggleButton = (plugin: { id: string; label: string }, owned: boolean, along: readonly string[]) => {
@@ -176,7 +176,7 @@ export function renderPluginRail(
     const owned = installed || have.has(plugin.id);
     const label = escapeHtml(plugin.label);
     const along = owned ? [] : alongWith(plugin.id), dependents = owned ? dependentsOf(plugin.id) : [], affected = owned ? affectedBy(plugin.id, dependents) : [];
-    const hint = hints[plugin.id] ? `<small class="plugin-rail-hint">${escapeHtml(hints[plugin.id])}</small>` : "";
+    const hint = hints[plugin.surface] ? `<small class="plugin-rail-hint">${escapeHtml(hints[plugin.surface])}</small>` : "";
     const main = owned ? link(plugin, zone, mark)
       : `<button class="immersive-plugin-link plugin-rail-item" type="button" data-rail-zone="${zone}" aria-disabled="true" tabindex="-1" aria-label="${uiText("workbench.immersive-shell.name-not-added", { name: plugin.label })}">${renderPluginGlyph(icon, plugin)}<span>${label}</span>${hint}${mark}</button>`;
     // The tile carries the group its view declares.
@@ -256,13 +256,13 @@ export function renderDirectoryPluginSections(
   settingsSection = "",
 ): string {
   const entries = directoryPlugins(directory, enabled);
-  const current = directorySurface(clientPluginDirectory(directory, entries.map(entry => entry.id)), activeDirectory);
+  const current = directorySurface(clientPluginDirectory(directory, entries.map(entry => entry.surface)), activeDirectory);
   const plugins = entries.flatMap((plugin) => {
-    const panel = panels[plugin.id] || "";
+    const panel = panels[plugin.surface] || "";
     if (!panel) return [];
-    const identity = directoryPanelIdentity(plugin.id, panel);
-    const visible = plugin.id === current;
-    return [`<section class="plugin-section is-expanded" data-plugin-section="${plugin.id}"${identity.wrap ? ` data-directory-panel="${plugin.id}"` : ""} data-plugin-expanded="true"${visible ? "" : " hidden"}>${pluginLink(primitives, plugin)}<div class="plugin-section-body" id="plugin-section-body-${plugin.id}">${panel}</div></section>`];
+    const identity = directoryPanelIdentity(plugin.surface, panel);
+    const visible = plugin.surface === current;
+    return [`<section class="plugin-section is-expanded" data-plugin-section="${plugin.surface}"${identity.wrap ? ` data-directory-panel="${plugin.surface}"` : ""} data-plugin-expanded="true"${visible ? "" : " hidden"}>${pluginLink(primitives, plugin)}<div class="plugin-section-body" id="plugin-section-body-${plugin.surface}">${panel}</div></section>`];
   }).join("");
   return `${plugins}${settingsSection}`;
 }
@@ -345,13 +345,13 @@ export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directo
     ? `<small class="plugin-market-sites" data-market-sites>${uiText("workbench.immersive-shell.uses-side-panel-browser-sites-2", { sites: join(plugin.sites) })}</small>` : "";
   // What adding one brings, and what removing one takes, in the same words the Projects service applies (W5-02 B1 marks, RAC-1310).
   const cards = pluginMarketCards(directory), cardIds = new Set(cards.map(card => card.id));
-  const marks = new Map(directory.map(entry => [entry.id, entry]));
+  const marks = new Map(directory.map(entry => [entry.plugin_id, entry]));
   const companionsOf = (id: string): readonly string[] => marks.get(id)?.companions ?? [];
   const related = (ids: readonly string[]) => ids.filter(id => cardIds.has(id));
   const rows = cards.map(plugin => {
     const needs = related(companionsOf(plugin.id).filter(id => id !== plugin.id));
     const neededBy = dependentPlugins(plugin.id, cardIds, companionsOf);
-    return `<article class="mw-card" data-market-plugin="${plugin.id}" data-market-runtime-id="${plugin.runtime_id}"${needs.length ? ` data-market-needs="${needs.join(" ")}"` : ""}${neededBy.length ? ` data-market-needed-by="${neededBy.join(" ")}"` : ""}><div class="plugin-market-icon">${renderPluginGlyph(icon, { glyph: plugin.glyph as PluginIconName, ...(plugin.icon_svg_data_uri ? { icon_svg_data_uri: plugin.icon_svg_data_uri } : {}) })}</div><div class="plugin-market-copy"><h2>${escapeHtml(plugin.label)}</h2><p>${escapeHtml(plugin.copy)}</p>${sites(plugin)}<small class="plugin-market-version" data-market-version hidden></small></div><button class="mw-btn mw-btn--secondary" type="button" data-market-upgrade hidden disabled>${uiText("workbench.immersive-shell.upgrade")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-open="${plugin.id}" hidden>${uiText("common.control.open")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-add="${plugin.id}" disabled>${uiText("workbench.immersive-shell.add")}</button></article>`;
+    return `<article class="mw-card" data-market-plugin="${plugin.id}"${needs.length ? ` data-market-needs="${needs.join(" ")}"` : ""}${neededBy.length ? ` data-market-needed-by="${neededBy.join(" ")}"` : ""}><div class="plugin-market-icon">${renderPluginGlyph(icon, { glyph: plugin.glyph as PluginIconName, ...(plugin.icon_svg_data_uri ? { icon_svg_data_uri: plugin.icon_svg_data_uri } : {}) })}</div><div class="plugin-market-copy"><h2>${escapeHtml(plugin.label)}</h2><p>${escapeHtml(plugin.copy)}</p>${sites(plugin)}<small class="plugin-market-version" data-market-version hidden></small></div><button class="mw-btn mw-btn--secondary" type="button" data-market-upgrade hidden disabled>${uiText("workbench.immersive-shell.upgrade")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-open="${plugin.surface}" hidden>${uiText("common.control.open")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-add="${plugin.id}" disabled>${uiText("workbench.immersive-shell.add")}</button></article>`;
   }).join("");
   return `<div class="plugin-market-body">
     <header class="plugin-market-heading"><div><h1>${uiText("workbench.immersive-shell.plugin")}</h1><p>${uiText("workbench.immersive-shell.add-plugins-project-open-ones-already-use")}</p></div><div class="plugin-market-destination"><label id="plugin-market-destination-label" for="plugin-market-project-trigger">${uiText("workbench.immersive-shell.add-2")}</label><button type="button" class="plugin-market-project-trigger" id="plugin-market-project-trigger" data-market-project-trigger popovertarget="plugin-market-project-menu" aria-labelledby="plugin-market-destination-label plugin-market-project-label" aria-haspopup="listbox" aria-expanded="false" disabled><strong id="plugin-market-project-label" data-market-project-label></strong>${icon("chevron-down")}</button><div id="plugin-market-project-menu" popover="auto" class="plugin-market-project-popover" data-market-project-popover role="listbox" aria-labelledby="plugin-market-destination-label"><nav data-market-project-options></nav></div><select data-market-project hidden tabindex="-1" aria-hidden="true" disabled></select><template data-market-project-check>${icon("check")}</template></div></header>

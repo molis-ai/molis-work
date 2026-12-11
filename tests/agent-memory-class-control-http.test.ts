@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises";
@@ -105,7 +106,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   });
   withCatalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
   served = await serveTestHost(null, { home, host });
-  const project = await served.createProject("Run memory action policy", ["coding"]);
+  const project = await served.createProject("Run memory action policy", [builtinPluginUuid("coding")]);
   // The run's folder is the project's default working directory, set the way the settings page sets it.
   type Directories = { directories: Array<{ workspace_id: string; default: boolean }>; revision: string };
   const folders = `/projects/${project.project_id}/api/project-settings/directories`, { revision } = await served.web.get<Directories>(folders);

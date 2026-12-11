@@ -120,8 +120,8 @@ export interface ContextJourney {
     /** The drafts the person kept. Kept as given once adoption starts, so a retry adds the same ones (a retry takes no new input). */
     keep?: string[];
     /** The plugin that keeps the materials and the summary as documents: installed in the new project. */
-    documents?: { plugin_id: string; project_plugin_id: string };
-    take?: { plugin_id: string; project_plugin_id: string; code_root: string; default_set?: true };
+    documents?: { plugin_id: string };
+    take?: { plugin_id: string; surface: string; code_root: string; default_set?: true };
   };
   /** What that plugin answered: where the person goes on, and how many of the round's materials went with the folder; `not_taken` when nothing was handed (the plugin gone, the output no longer the folder, or the plugin refused). */
   take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: "unavailable" | "moved" | "refused" };

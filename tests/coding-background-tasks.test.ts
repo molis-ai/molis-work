@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { BackgroundTasksReadResult, HomeBackgroundTaskRow, HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -27,7 +28,7 @@ const source = (path: string) => readFileSync(fileURLToPath(new URL(`../${path}`
 
 async function openCodingReviewProject(t: TestContext) {
   const home = await openTestHome(t);
-  const project = await home.createProject("Coding reviews", ["coding"]);
+  const project = await home.createProject("Coding reviews", [builtinPluginUuid("coding")]);
   await startProjectPlugins(home.host, project.reference);
   const { project_id } = project;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id, permissions: ["artifact:read"] };
@@ -139,7 +140,7 @@ test("W5-01-CODING-32 UPP-37 Coding declares its background tasks as a read-only
 
 test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or waiting in every partition, newest first, from the overview rows Coding writes; the stop route (CODING-35) stays in the project and the English (CODING-50) follows", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const alpha = await home.createProject("Alpha", ["coding"]), beta = await home.createProject("Beta", ["coding"]), unopened = await home.createProject("Unopened", ["coding"]);
+  const alpha = await home.createProject("Alpha", [builtinPluginUuid("coding")]), beta = await home.createProject("Beta", [builtinPluginUuid("coding")]), unopened = await home.createProject("Unopened", [builtinPluginUuid("coding")]);
   const without = await home.createProject("Without Coding");
   for (const project of [alpha, beta, without]) await startProjectPlugins(home.host, project.reference);
   const later = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
@@ -218,7 +219,7 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
 
 test("W5-01-CODING-51 stopping and starting Coding again is not a Home restart: a round recorded as running is still running, not cut off", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Reopened", ["coding"]);
+  const project = await home.createProject("Reopened", [builtinPluginUuid("coding")]);
   await startProjectPlugins(home.host, project.reference);
   const coding = codingSessions(home.home, project.project_id), at = new Date().toISOString();
   await coding.create(noEffect, { project_id: project.project_id, session_id: "r1", title: "在跑的任务", runtime_id: "prologue", at });
@@ -237,7 +238,7 @@ test("W5-01-CODING-51 stopping and starting Coding again is not a Home restart: 
 
 test("W5-01-CODING-34 Coding's reader lists the sessions that are active or hold the person's open steps, tolerates a column it cannot parse, and writes nothing", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Reader", ["coding"]);
+  const project = await home.createProject("Reader", [builtinPluginUuid("coding")]);
   const library = codingLibrary(home.home, project.project_id), coding = library.sessions, projectId = project.project_id;
   t.after(() => library.close());
   const add = async (id: string, state: string, at: string) => {
@@ -314,7 +315,7 @@ test("W5-01-CODING-38 the Home and the page name no plugin: the sources that rea
 
 test("W5-01-CODING-39 UPP-07 reading the list writes nothing in a project and opens none", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
-  const project = await home.createProject("Quiet", ["coding"]);
+  const project = await home.createProject("Quiet", [builtinPluginUuid("coding")]);
   const store = new LocalProjectDatabase(project.database_path);
   t.after(() => store.close());
   const projectId = project.project_id, library = codingLibrary(home.home, projectId), coding = library.sessions;

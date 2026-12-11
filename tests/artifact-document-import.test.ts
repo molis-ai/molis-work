@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -33,7 +34,7 @@ async function fixture(t: test.TestContext, { pages = false } = {}) {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
     try {
       const created = await catalog.createProject({ display_name: "Import project", actor_id: "fixture-user" });
-      catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+      catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
       ({ database_path: databasePath, project_id: projectId } = created);
     } finally { catalog.close(); }
   }
@@ -449,9 +450,9 @@ test("catalog project HTTP imports keep independent snapshots and all read paths
   });
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: directory });
   const alpha = await catalog.createProject({ display_name: "Alpha imports", actor_id: "fixture-user" });
-  catalog.addProjectPlugin({ project_id: alpha.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+  catalog.addProjectPlugin({ project_id: alpha.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
   const beta = await catalog.createProject({ display_name: "Beta imports", actor_id: "fixture-user" });
-  catalog.addProjectPlugin({ project_id: beta.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+  catalog.addProjectPlugin({ project_id: beta.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
   for (const project of [alpha, beta]) {
     assert.throws(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "artifacts", actor_id: "fixture-user" }),
       (error: unknown) => error instanceof Error && "code" in error && error.code === "catalog.plugin_not_found");
@@ -806,7 +807,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     process.env.MOLIS_WORK_HOME = otherHome;
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
     const project = await catalog.createProject({ display_name: "Registry imports", actor_id: "fixture-user" });
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "pages", actor_id: "fixture-user" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "fixture-user" });
     // PG-077: Artifacts is a platform provider; the project needs no plugin opt-in.
     catalog.close();
     host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });

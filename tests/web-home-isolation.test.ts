@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -35,7 +36,7 @@ test("RAC-212: Web resolves environment Home once for Catalog, control token and
   try {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: envHome });
     const project = await catalog.createProject({ display_name: "Env Home Test", actor_id: "env-home-test" });
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "env-home-test" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "env-home-test" });
     catalog.close();
     const start = async () => {
       server = createMolisWorkWebServer();
@@ -103,7 +104,7 @@ test("explicit Web homes read only their own connections and survive service rec
       const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
       try {
         const { project_id } = await catalog.createProject({ display_name: "连接", actor_id: "test" });
-        if (!catalog.listProjectPlugins(project_id).includes("feed")) catalog.addProjectPlugin({ project_id, plugin_id: "feed", actor_id: "test" });
+        if (!catalog.listProjectPlugins(project_id).includes(builtinPluginUuid("feed"))) catalog.addProjectPlugin({ project_id, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
         projects.push(project_id);
       } finally { catalog.close(); }
     }
@@ -181,7 +182,7 @@ test("async home scopes and retained stores keep secrets and body keys in their 
  */
 const CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const withRequestFixture = async (run: (fixture: { base: string; host: MolisWorkLocalHost; projectId: string; goals: BoundActionClient;
-  post: (path: string, body: unknown, headers?: Record<string, string>) => Promise<Response> }) => Promise<void>, plugins: readonly string[] = ["goals"]) => {
+  post: (path: string, body: unknown, headers?: Record<string, string>) => Promise<Response> }) => Promise<void>, plugins: readonly string[] = [builtinPluginUuid("goals")]) => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-call-id-web-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "编号", actor_id: "test" });
@@ -258,7 +259,7 @@ test("W3-01 C a plugin's route the door let through, whose call is refused befor
     // A plugin route also has the Host read the project's folders (BL-521, `announceProjectOpened`, `projects.directories.get@1`) under
     // the same request; they come from the Home catalog, so that read succeeds and, succeeding, leaves no row of its own.
     assert.deepEqual(rows.filter(row => !feedRows.includes(row)).map(row => [row.capability_id, row.code]), []);
-  }, ["feed", "inbox"]);
+  }, ["feed", "inbox"].map(builtinPluginUuid));
 });
 
 test("W3-01 C every request has a number of its own, and a number sent by the client is never taken", { timeout: 60_000 }, async () => {

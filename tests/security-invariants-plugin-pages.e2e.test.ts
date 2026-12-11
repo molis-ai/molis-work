@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -174,7 +175,8 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
 });
 
 test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selected by a trusted click, then opens its owned copy", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  // Shelf is a Host surface (#3017). Exercise its real picker in a project with no optional plugins.
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "shelf");
   // The IPC adapter is simulated; the opaque page, trusted picker, authorization and Shelf import are production paths.
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `if(window===top){
@@ -374,7 +376,8 @@ test("S-ui-text-page FSS-08 a replacement document before first connection never
 });
 
 test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visible typed requests still work", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  // A5: enable both participants so the visible frame can navigate to the same real target the hidden frame is denied.
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["cognia", "todo"] }); if (!browser) return;
   await pluginFrameInitScript(t, browser, `
     let factories;Object.defineProperty(globalThis,'molisWorkbenchPluginFactories',{configurable:true,get:()=>factories,set:value=>{
       factories=new Proxy(value,{set:(target,key,factory)=>{target[key]=host=>{window.uiForTest=host;return factory(host)};return true}});
@@ -403,7 +406,7 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
   assert.equal(await state(), before, "malformed arguments are ignored before the trusted UI is called");
   await child.evaluate("uiForTest.openPlugin('todo')");
   await browser.waitFor("document.querySelector('iframe[data-plugin-frame=todo]')");
-  await browser.click('[data-plugin-id=cognia]');
+  await browser.click('[data-work-surface-open=cognia]');
   await browser.waitFor("document.body.dataset.desktopSurface==='cognia'");
   await child.evaluate("uiForTest.openItem('todo','fake',undefined)");
   await browser.waitFor("document.body.dataset.desktopSurface==='todo'");
@@ -512,7 +515,11 @@ test("SEC: C-01 C-02 C-10 S-47 readPageFragment on pageRoute leaks neither molis
   const siblingSurfaces = await browser.evaluate<string[]>("[...document.querySelectorAll('[data-work-surface]')].map(el => el.getAttribute('data-work-surface')).filter(id => id && id !== 'goals')");
   assert.ok(siblingSurfaces.length > 0, "project shell embeds sibling plugin surfaces alongside Goals");
 
-  const pageRoute = `/projects/${browser.projectId}/`;
+  // A2 / C-10: the shared project root has no plugin owner. Goals owns the archive page response.
+  const root = `/projects/${browser.projectId}/`;
+  const shared = await goals.evaluate<string>(`globalThis.__secHost.readPageFragment(${JSON.stringify(root)}).then(() => 'allowed', error => error.message)`);
+  assert.equal(shared, "View unavailable");
+  const pageRoute = root + "archive";
   const result = await goals.evaluate<{ ok: boolean; status: number; text: string }>(`globalThis.__secHost.readPageFragment(${JSON.stringify(pageRoute)})`);
   assert.equal(result.ok, true);
   assert.equal(result.status, 200);
@@ -649,7 +656,7 @@ test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, u
 test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:read and UnifiedPermissionService authorization", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const projectId = browser.projectId!;
-  await addProjectPlugin(browser.web, projectId, "feed");
+  await addProjectPlugin(browser.web, projectId, builtinPluginUuid("feed"));
 
   // Seed one project artifact version and one Feed item.
   installProducers(browser.store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });

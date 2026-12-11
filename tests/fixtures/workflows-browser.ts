@@ -30,7 +30,7 @@ export async function openWorkflowsBrowser(t: TestContext, { open = true, chrome
   await browser.command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   if (open) {
-    await browser.click("[data-plugin-strip] [data-plugin-id=workflows]");
+    await browser.click("[data-plugin-strip] [data-work-surface-open=workflows]");
     await frame.waitFor(`document.querySelector('[data-wf-open="${a.workflow_id}"]')`);
     await frame.click(`[data-wf-open="${a.workflow_id}"]`);
     await frame.waitFor(`document.querySelector('.wf-editor')?.dataset.id === '${a.workflow_id}'`);

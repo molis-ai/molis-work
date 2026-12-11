@@ -103,7 +103,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
           const entry = sample.catalog.entries.find(item => item.plugin === proof.plugin);
           if (!entry) throw new ActionError("actions.provider_changed", "原对象的安装已变化");
           sample.fallbacks.set(JSON.stringify([proof.subject.kind, proof.subject.id]), proof);
-          return Boolean(objectStageLocation(sample.catalog.entries, entry, proof.open));
+          return Boolean(objectStageLocation(entry, proof.open));
         },
       } : {}),
       ...(sample?.discussion ? { discussion: sample.discussion } : {}),

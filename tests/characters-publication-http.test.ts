@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -16,7 +17,7 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const first = await catalog.createProject({ display_name: "角色发布", actor_id: "web-user" });
   const second = await catalog.createProject({ display_name: "角色复用", actor_id: "web-user" });
-  assert.equal(catalog.listProjectPlugins(first.project_id).includes("coding"), false);
+  assert.equal(catalog.listProjectPlugins(first.project_id).includes(builtinPluginUuid("coding")), false);
   catalog.close();
   const token = "character-test-control-token-123456789";
   let server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token });

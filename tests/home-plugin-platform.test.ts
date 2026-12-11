@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -189,7 +190,7 @@ test("W3-06-F-07 a project instance's operations keep POST protection, revision 
 // Images ran in the Home and borrowed a project's permissions through the project's path; since batch 108 it runs in each project it is
 // added to, so the project's own instance answers and its grants are that installation's.
 test("W5-01-HPR-01 a partition route answers in the project its path names and loses revoked grants", async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Project-only route grants", ["images"]);
+  const f = await serveHomeRuntime(t), project = await f.project("Project-only route grants", [builtinPluginUuid("images")]);
   const plugin = "9be7b865-e8f0-45b5-9a69-56d79237ad94", root = `/api/plugins/${plugin}`;
   const scoped = `/projects/${project.project_id}${root}`;
   const missing = await f.request(scoped + "/jobs", { method: "POST", body: {} });

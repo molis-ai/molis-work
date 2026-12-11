@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { buildFeedReaderUiModel, feedManifest, feedUiContribution, feedSourcePresentationId, FEED_UI_CONTRIBUTION_ID, type FeedItemRecord, type FeedSnapshot, type FeedStageData } from "@molis-ai/molis-work-plugin-feed";
@@ -43,19 +44,19 @@ function ownerStageFacts(view: MolisWorkWebView & Partial<{ goals: readonly Fixt
     return { entry_key: attentionEntryKey(entry), title: record ? "title" in record ? record.title : record.name : null,
       source_label: record && "source_label" in record ? record.source_label || record.source_kind : record && "name" in record ? record.name : null };
   });
-  return { ...view, stage_data: { feed, inbox: { entries: attention_entries, subjects, judgments: attention_entries.flatMap(entry => entry.next_judgment ? [entry.next_judgment] : []) }, ...view.stage_data } };
+  return { ...view, stage_data: { [feedManifest.plugin_uuid]: feed, [builtinPluginUuid("inbox")]: { entries: attention_entries, subjects, judgments: attention_entries.flatMap(entry => entry.next_judgment ? [entry.next_judgment] : []) }, ...view.stage_data } };
 }
 
 export function renderPersistedFeedItemDetail(item: FeedItemRecord, routePrefix = "") {
   return runWithLocale(currentLocale(), () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, () => {
-    const stage = renderer.stageFragmentModel("feed", { route_prefix: routePrefix, shown_plugins: ["feed"], project: null, demo: false },
+    const stage = renderer.stageFragmentModel(feedManifest.plugin_uuid, { route_prefix: routePrefix, shown_plugins: [builtinPluginUuid("feed")], project: null, demo: false },
       { item, materials: { items: item.materials, next_cursor: null }, inbox_active: false, promote_available: true }, { id: item.item_id, surface: "persisted-detail" });
     return feedUiContribution.render({ contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "persisted-detail", model: buildFeedReaderUiModel(stage as Parameters<typeof buildFeedReaderUiModel>[0]) });
   }));
 }
 export const renderFeedWorkbenchFragment = (view: MolisWorkWebView) => {
   const ready = ownerStageFacts(view);
-  return renderer.declaredPageSurface("feed", "workbench-fragment", ready, ready.stage_data!.feed);
+  return renderer.declaredPageSurface(feedManifest.plugin_uuid, "workbench-fragment", ready, ready.stage_data![feedManifest.plugin_uuid]);
 };
 
 /** The workbench sheet and the sheets the plugins bring themselves (PG-070): the rules a page with every plugin frame loaded has. */
@@ -67,8 +68,8 @@ export function renderMolisWorkWeb(view: MolisWorkWebView, goalId?: string, arch
   view = ownerStageFacts(view);
   const selection = trash ? "trash" : archive ? "archive" : "current";
   return renderer.renderMolisWorkWeb({ ...view, page_owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", cli_availability: cli,
-    stage_request: { ...view.stage_request, goals: { collection: selection, ...(goalId ? { goal_id: goalId } : {}) } },
-    stage_data: { ...view.stage_data, goals: { collection: view, selection, selected: null, presentation_states: [] } },
+    stage_request: { ...view.stage_request, [builtinPluginUuid("goals")]: { collection: selection, ...(goalId ? { goal_id: goalId } : {}) } },
+    stage_data: { ...view.stage_data, [builtinPluginUuid("goals")]: { collection: view, selection, selected: null, presentation_states: [] } },
   }, token);
 }
 function fragment(surface: string, view: MolisWorkWebView, goalId: string | undefined, selection: "current" | "archive" | "trash"): string {

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { onboardingProposal, onboardingText } from "./fixtures/onboarding-model.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
@@ -70,7 +71,7 @@ async function fixture(t: TestContext, todoModel: ((input: ModelPromptInput) => 
     todoBatches: async (projectId = PERSONAL_SPACE_PROJECT_ID) => (await (await take(dir, projectId, todoOrganizeActions.list)).invoke(todoOrganizeActions.list, {})).items,
   };
   // Todo is in the personal space, where onboarding drafts: the platform adds no plugin there on its own (V6).
-  await withCatalog({ homeDirectory: dir }, catalog => catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: "todo", actor_id: LOCAL_PERSON_ACTOR_ID }));
+  await withCatalog({ homeDirectory: dir }, catalog => catalog.addProjectPlugin({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: builtinPluginUuid("todo"), actor_id: LOCAL_PERSON_ACTOR_ID }));
   const id = randomUUID();
   withContextJourneys(dir, store => store.create(id));
   selectContextSources(dir, id, { sources: [{ kind: "browser", selected: true, text: MAIL }] });

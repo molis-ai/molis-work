@@ -1,11 +1,8 @@
-import { builtinPluginByProjectKey, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
-import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { everyShippedPluginWithoutCatalog, pluginCatalogFor } from "./home-side.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import { pluginReachable } from "./project-action-availability.js";
 
 /**
  * What a partition's membership read gave, the one judgement every plugin path takes it by (built-in and installed alike, C-09):
@@ -31,11 +28,7 @@ export async function readPartitionMembership<T>(
   return value === null ? { state: "unknown" } : { state: "known", value };
 }
 
-/**
- * One partition's member and disabled plugin UUIDs, normalized once from the project catalog so built-in plugins
- * (stored in `partition_plugins` by `project_plugin_id`) and installed packages
- * (stored by `plugin_uuid`) are judged by the exact same `members.has(plugin_id)` / `disabled.has(plugin_id)` rule.
- */
+/** A partition's stored membership and its explicit off switches, both keyed by UUID. */
 export interface PartitionPluginMembershipSet {
   readonly members: ReadonlySet<string>;
   readonly disabled: ReadonlySet<string>;
@@ -51,9 +44,8 @@ export async function readPartitionPluginMembershipSet(
   return readPartitionMembership(home, catalog => {
     if (!catalog.listPartitions().some(row => row.project_id === partitionId)) return null;
     const membership = catalog.projectPluginMembership(partitionId);
-    const pluginId = (key: string) => builtinPluginByProjectKey(key)?.manifest.plugin_uuid ?? key;
-    const members = new Set(membership.plugins.map(pluginId));
-    const disabled = new Set(catalog.disabledPartitionPlugins(partitionId).map(pluginId));
+    const members = new Set(membership.plugins);
+    const disabled = new Set(catalog.disabledPartitionPlugins(partitionId));
     return { members, disabled };
   }, everyWithoutCatalog);
 }
@@ -113,12 +105,12 @@ export async function partitionPluginMembers(
 }
 
 /** Compare what the supervisor is expected to run on either side of the committed Catalog change. */
-export function changedProjectPluginEnablement(before: ProjectPluginMembership, after: ProjectPluginMembership): ReadonlyMap<string, boolean> {
-  const previous = new Set(before.plugins), saved = new Set(after.plugins);
+export function changedProjectPluginEnablement(before: readonly string[], after: readonly string[]): ReadonlyMap<string, boolean> {
+  const previous = new Set(before), saved = new Set(after);
   const changed = new Map<string, boolean>();
-  for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
-    const desired = pluginReachable(entry, saved);
-    if (desired !== pluginReachable(entry, previous)) changed.set(entry.manifest.plugin_uuid, desired);
+  for (const id of new Set([...previous, ...saved])) {
+    const desired = saved.has(id);
+    if (desired !== previous.has(id)) changed.set(id, desired);
   }
   return changed;
 }

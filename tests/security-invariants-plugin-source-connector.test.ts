@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -247,7 +248,7 @@ async function hostRig(t: TestContext, options: { home?: string; sync?: (binding
 const needsAuth = (receipt: ConnectorPullReceipt) => !receipt.result.ok && receipt.result.failure === "needs_auth";
 
 test("S-97 S-71 E2 Feed binds and pulls an installed catalog source only for the person's record and while its provider is installed", async t => {
-  const h = await openTestHome(t), project = await h.createProject("Catalog accounts", ["feed", "inbox"]);
+  const h = await openTestHome(t), project = await h.createProject("Catalog accounts", ["feed", "inbox"].map(builtinPluginUuid));
   const client = typedActionClient(h.host.actionClient(project.reference));
   const installer = person(project.project_id), owner = { ...await h.host.localPersonContext(project.reference), locale: "ja" as const };
   const service = "field-notes", integration_id = "new-observations", secondSource = "field-reports", nonSource = "archived-documents";
@@ -518,7 +519,7 @@ test("S-97 RAC-1022: adapting uses the registry's adapter with no account, and a
 test("S-97 RAC-1023: through the platform, a plugin pulls with the person's binding only, an installation without the permission gets no connector, and another installation's binding is not its own", { timeout: 120_000 }, async t => {
   let stop = async () => {}; t.after(() => stop());
   const home = resolveMolisWorkHome(), test_ = await openTestHome(t);
-  const project = await test_.createProject("Connector source", ["feed"]), reference = project.reference;
+  const project = await test_.createProject("Connector source", [builtinPluginUuid("feed")]), reference = project.reference;
   const runtime = await test_.host.withProject(reference, runtime => runtime);
   const syncs: IntegrationBinding[] = [];
   const registry = homeIntegrationRegistry(home, (_integration, binding): IntegrationProviderPort => ({

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -30,12 +31,12 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
   const project = await withCatalog({ homeDirectory: home }, async catalog => {
     const project = await catalog.createProject({ display_name: "Home MCP", actor_id: "owner" });
     // Inbox and Feed are plugins of the project's Runtime: the Home dock offers what the project has enabled.
-    for (const plugin_id of ["feed", "inbox"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "owner" });
+    for (const plugin_id of ["feed", "inbox"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "owner" });
     return project;
   });
   // The person turned Feed and Inbox on (batch 113 P3): Inbox's connections:use is agreed as that enable records it, which writing the
   // catalog directly does not, or Inbox does not start.
-  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"]);
+  await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"].map(builtinPluginUuid));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const inputs: string[] = [];
   const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
@@ -218,7 +219,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     // The page's own view (the board) carries each entry's next judgment, read with the person's authority.
     const readInbox = async () => {
       const view = await (await fetch(`${prefix}/api/board`)).json() as { stage_data: { inbox: InboxStageData } };
-      const stage = view.stage_data.inbox;
+      const stage = view.stage_data[builtinPluginUuid("inbox")];
       assert.ok(stage.entries.some(entry => entry.entry_id === inboxEntry.entry_id), "the Web projection retains the original Inbox entry");
       return stage.judgments.find(record => record.subject.id === attentionEntryKey(inboxEntry)) ?? null;
     };

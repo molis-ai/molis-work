@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +17,7 @@ test("the Feed reader shows 「升格为 Goal」 only while the project has Goal
   try {
     const created = await catalog.createProject({ display_name: "读者", actor_id: "test" });
     projectId = created.project_id;
-    if (!catalog.listProjectPlugins(projectId).includes("feed")) catalog.addProjectPlugin({ project_id: projectId, plugin_id: "feed", actor_id: "test" });
+    if (!catalog.listProjectPlugins(projectId).includes(builtinPluginUuid("feed"))) catalog.addProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
     const store = new LocalProjectDatabase(catalog.getProject(projectId).database_path);
     try {
       const source = createLocalFeedSourceService(store.db, projectId).register({ kind: "web_query", query: "Review external input" }).source;
@@ -42,13 +43,13 @@ test("the Feed reader shows 「升格为 Goal」 only while the project has Goal
     for (const action of ["inbox", "save", "archive"]) assert.match(initial, new RegExp(`data-feed-action="${action}"`));
     // Once Goals is added to the project, the reader offers promotion.
     await withCatalog({ homeDirectory: home }, c => c.commit(() =>
-      c.addProjectPlugin({ project_id: projectId, plugin_id: "goals", actor_id: "test" })));
+      c.addProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("goals"), actor_id: "test" })));
     const withGoals = await detail();
     assert.match(withGoals, /data-feed-action="promote"/);
     for (const action of ["inbox", "save", "archive"]) assert.match(withGoals, new RegExp(`data-feed-action="${action}"`));
     // PEQ-01: Goals is removable like any other plugin; removing it hides promotion again.
     await withCatalog({ homeDirectory: home }, c => c.commit(() =>
-      c.removeProjectPlugin({ project_id: projectId, plugin_id: "goals", actor_id: "test" })));
+      c.removeProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("goals"), actor_id: "test" })));
     const without = await detail();
     assert.doesNotMatch(without, /data-feed-action="promote"/);
     for (const action of ["inbox", "save", "archive"]) assert.match(without, new RegExp(`data-feed-action="${action}"`));

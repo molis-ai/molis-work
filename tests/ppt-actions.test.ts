@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
@@ -15,7 +16,7 @@ import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { installHostUiText, runWithLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText } });
-  const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"]);
+  const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"].map(builtinPluginUuid));
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
@@ -680,7 +681,7 @@ test("P1-34 plugins-05: denying only model:invoke on PPT in UPS still lets PPT s
   const { host, createProject } = await openTestHome(t, {
     host: { completeText: async () => { throw new Error("A denied model call must never dispatch"); } },
   });
-  const { reference: ref } = await createProject("PPT partial grant", ["ppt", "pages"]);
+  const { reference: ref } = await createProject("PPT partial grant", ["ppt", "pages"].map(builtinPluginUuid));
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   // Ensure the project is closed before recording the explicit UPS deny so PPT starts fresh with only `model:invoke` denied.
   await host.closeProject(ref);

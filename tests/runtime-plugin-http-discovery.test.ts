@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // RAC-23: both Host routes close on cancellation or instance invalidation, before late effects.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -11,7 +12,8 @@ import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-wo
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, runningPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
-import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
+import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { deferred, holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -296,8 +298,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     const outside = await request(project.project_id, "notes", { text: "before enablement" });
     assert.equal(outside.status, 403);
     assert.equal((await outside.json()).code, "actions.plugin_disabled");
-    await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home },
-      catalog => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: pluginId, actor_id: "user" }));
+    await addProjectPlugin(new LocalHostHttpClient({ origin, controlToken: token }), project.project_id, pluginId);
     assert.equal((await request(project.project_id, "notes", { text: "no token" }, false)).status, 403);
     let response = await request(project.project_id, "notes", { text: "through real Web routing" });
     assert.equal(response.status, 200, await response.clone().text());
@@ -368,7 +369,7 @@ test("S-18 RAC-52 RAC-54 project revokes accepted work before awaiting stop and 
 
 test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running instance's; a stopped one shows the unavailable shell, never the catalog's", { timeout: 60_000 }, async t => {
   const { host, project, request } = await serveHomeRuntime(t);
-  const one = await project("Project stage has one Runtime owner", ["form"]);
+  const one = await project("Project stage has one Runtime owner", [builtinPluginUuid("form")]);
   const formUnavailable = /data-work-surface="form"[^>]*\bdata-project-plugin-unavailable\b/u;
   const page = async (locale = "zh") => {
     const response = await request(`/projects/${one.project_id}`, { headers: { cookie: `molis_work_locale=${locale}` } });
@@ -435,7 +436,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
 
 test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder says why and offers to start it again; one switched off, blocked, stopped or uninstalled gets no button", { timeout: 90_000 }, async t => {
   const { host, project, request } = await serveHomeRuntime(t);
-  const one = await project("Project placeholder restart", ["form"]);
+  const one = await project("Project placeholder restart", [builtinPluginUuid("form")]);
   await request(`/projects/${one.project_id}`); // opening the project page starts its plugin platform
   const platform = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, FORM_PLUGIN_ID));
   assert.ok(platform);
@@ -526,7 +527,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   });
   await platform.runtime.reportCrash(installId);
   await reloadPage();
-  await click('[data-plugin-strip] [data-plugin-id="form"]');
+  await click('[data-plugin-strip] [data-work-surface-open="form"]');
   await waitFor(`!!document.querySelector(${JSON.stringify(button)})`);
   const pageProof = await evaluate<string>('document.querySelector("meta[name=molis-work-page-session]").content');
   assert.notEqual(pageProof, browser.controlToken, "the page sends a session proof, never the Host control credential");
@@ -548,7 +549,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   assert.deepEqual(await evaluate("window.restartDispatches"), [], "RAC-613: a plugin's content, even with a forged workspace/pool/placeholder, cannot borrow the shell's request");
   assert.equal(requests.length, 0);
   await evaluate("document.querySelector('#restart-forgeries').remove()");
-  await click('[data-plugin-strip] [data-plugin-id="form"]');
+  await click('[data-plugin-strip] [data-work-surface-open="form"]');
   await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart = 'disable'`);
   await click(button);
   assert.deepEqual(await evaluate("window.restartDispatches"), [], "RAC-613: an unknown operation cannot turn into release-quarantine");
@@ -604,7 +605,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   }
   failing.mock.restore();
   await reloadPage();
-  await click('[data-plugin-strip] [data-plugin-id="form"]');
+  await click('[data-plugin-strip] [data-work-surface-open="form"]');
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart`), "release-quarantine");
   await click(button);
   await waitFor(`!document.querySelector(${JSON.stringify(stage)})`);

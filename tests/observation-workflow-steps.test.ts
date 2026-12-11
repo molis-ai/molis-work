@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -14,14 +15,15 @@ import { observed } from "./fixtures/observation-block.js";
 // Workflows reports as itself, in the call that made it, named by the run; a failed attempt and the retry that went through are two records
 // of the same run, told apart, and the action the station ran is the exit's record under the same call. The handoff's text is named, not copied.
 
+// A3 / Q3: a Host-owned step uses a Host permission held by the caller of Workflows continue.
 const STEP: ActionDefinition = { capability_id: "fixture.desk.ticket", operation: "command", action: { title: "建工单", description: "A workflow step target",
-  kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["workflows:write"], subject_kinds: [],
+  kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["model:invoke"], subject_kinds: [],
   input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
   output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } } };
 
 test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one run, each in the call that made it and joined to the action it ran", { timeout: 120_000 }, async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Workflow records", ["feed", "workflows"]);
+  const project = await served.createProject("Workflow records", ["feed", "workflows"].map(builtinPluginUuid));
   const seed = new LocalProjectDatabase(project.database_path);
   try {
     const source = createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "twitter-ai-observation" }).source;
@@ -83,7 +85,7 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
 
 test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff records no failed workflow step", { timeout: 120_000 }, async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Workflow cancel records", ["feed", "workflows"]);
+  const project = await served.createProject("Workflow cancel records", ["feed", "workflows"].map(builtinPluginUuid));
   const seed = new LocalProjectDatabase(project.database_path);
   try {
     const source = createLocalFeedSourceService(seed.db, project.project_id).register({

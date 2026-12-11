@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // SECURITY-INVARIANTS S-17, S-37, S-project-instructions-trust (the start-request half): the session an Agent round's tool calls carry is the one the Host checked against the Runtime's own record
 // when it started the round, for every plugin; it is never read from the start request or from a tool's input, and it grants nothing.
 // Each refusal asserts the refusal itself and that nothing was written (specs/ai-input-receipts D42, RCPT-391..395).
@@ -76,7 +77,7 @@ async function world(t: TestContext) {
     workspaceFor: () => ({ workspace_id: "w", canonical_path: home, realpath_verified: true, display_name: "workspace" }),
     directoriesFor: projectId => withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(projectId)) }));
   served = await serveTestHost(null, { home, host: localHost });
-  const project = await served.createProject("Round sessions", ["goals"]);
+  const project = await served.createProject("Round sessions", [builtinPluginUuid("goals")]);
   // The directory a round may write in is the project's output, as a person sets it in the project's settings; the Host holds no other.
   await setProjectDefaultFolder(served.web, project.project_id, home);
   const handled: Array<{ actor_id: string; runtime_session_id: string | undefined; audit_actor_id: string | undefined }> = [];

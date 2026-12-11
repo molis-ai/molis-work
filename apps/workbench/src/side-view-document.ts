@@ -143,10 +143,14 @@ ${FEEDBACK_CLIENT_SCRIPT}
  */
 function renderSideEnableDocument(input: SideViewDocumentInput, directory: PluginDirectory): string | null {
   if (input.projectId !== PERSONAL_SPACE_PROJECT_ID) return null;
-  const entry = directory.find(entry => entry.id === input.projectPluginId && entry.ui.views.some(view => view.slot === "side" && view.view_id === input.viewId && view.keys));
-  const view = entry && sideEntries([entry.id], [entry]).find(side => side.view_id === input.viewId);
-  if (!entry || !view) return null;
-  const id = scriptJson(entry.id), space = scriptJson(PERSONAL_SPACE_PROJECT_ID);
+  // A built-in that has never been enabled here has no running directory entry yet.
+  const entry = directory.find(entry => entry.id === input.projectPluginId)
+    ?? pluginDirectoryFor().find(entry => entry.id === input.projectPluginId);
+  if (!entry || input.enabled.includes(entry.plugin_id)
+    || !entry.ui.views.some(view => view.slot === "side" && view.view_id === input.viewId && view.keys)) return null;
+  const view = sideEntries([entry.plugin_id], [entry]).find(side => side.view_id === input.viewId);
+  if (!view) return null;
+  const id = scriptJson(entry.plugin_id), space = scriptJson(PERSONAL_SPACE_PROJECT_ID);
   return renderWorkbenchDocument({
     lang: input.lang,
     title: `${view.title} · Molis Work`,

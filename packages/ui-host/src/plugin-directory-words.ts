@@ -10,8 +10,9 @@ import { pluginTextOwner, resolveManifestText, sanitizeSvgDataUri, type Manifest
  * create buttons read it the way they read any Manifest.
  */
 export interface PluginDirectoryEntry {
-  /** The shell's key for the plugin: a built-in's project key, else the key the Host gave its surface. Safe in an attribute. */
+  /** Human-facing route segment of the surface. */
   readonly id: string;
+  /** Manifest UUID used for membership and ownership. */
   readonly plugin_id: string;
   readonly name: string;
   readonly summary?: string;
@@ -19,12 +20,12 @@ export interface PluginDirectoryEntry {
   readonly chosen: boolean;
   /**
    * Trusted marks the Host sets from its own registry of built-ins (W5-02 B1), never from a Manifest a package brings: the plugin
-   * runs in the Home's Runtime (`home`: a platform surface such as the plugin studio or the shelf), and the project keys it is shown
+   * runs in the Home's Runtime (`home`: a platform surface such as the plugin studio or the shelf), and the plugin UUIDs it is shown
    * and chosen together with (`companions`). Absent means not marked. The page uses them to draw and to pre-tick, and the Host's own
    * registry decides what a submitted list means. Every other plugin runs per partition (batch 109-3): nothing is "personal".
    */
   readonly home?: true;
-  /** Built-in project keys enabled together by the catalog. */
+  /** Manifest UUIDs enabled together by the catalog. */
   readonly companions?: readonly string[];
   /**
    * The companions it cannot work without: removing one of them removes this one too. A companion it only turns on with it (an optional

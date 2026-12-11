@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
@@ -975,13 +976,13 @@ test("Projects directory change, plugin membership, and rename succeed without o
         change: { kind: "set_instructions", off: true },
       });
       assert.equal(dirs2.instructions.off, true);
-      const mem1 = catalog.setProjectPlugin(project.project_id, LOCAL_PERSON_ACTOR_ID, { plugin_id: "todo", enabled: true });
-      assert.ok(mem1.plugins.includes("todo"));
+      const mem1 = catalog.setProjectPlugin(project.project_id, LOCAL_PERSON_ACTOR_ID, { plugin_id: builtinPluginUuid("todo"), enabled: true });
+      assert.ok(mem1.plugins.includes(builtinPluginUuid("todo")));
       const mem2 = catalog.setPartitionPlugins(project.project_id, LOCAL_PERSON_ACTOR_ID, {
         expected_revision: "stale-revision",
-        changes: [{ plugin_id: "pages", enabled: true }],
+        changes: [{ plugin_id: builtinPluginUuid("pages"), enabled: true }],
       });
-      assert.ok(mem2.plugins.includes("pages"));
+      assert.ok(mem2.plugins.includes(builtinPluginUuid("pages")));
       const renamed1 = catalog.renameProject(project.project_id, "Beta", LOCAL_PERSON_ACTOR_ID);
       assert.equal(renamed1.display_name, "Beta");
       const renamed2 = catalog.renameProject(project.project_id, "Gamma", LOCAL_PERSON_ACTOR_ID, "Alpha");

@@ -4,7 +4,6 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { consentSubject, pluginManifestDigest, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { consentsChanged } from "./consent-revision.js";
 import { pluginConsentSettingsDoor } from "./settings-entry-doors.js";
 
@@ -53,7 +52,7 @@ export const pluginConsentActions = {
     output_schema: { type: "object", properties: { consent: consentView }, required: ["consent"] } } } as ActionDefinition<{ plugin_id: string; port: string }, { consent: PluginConsentRecord }>,
 };
 
-export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => string = () => new Date().toISOString()): ActionHandlerBinding[] {
+export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => string = () => new Date().toISOString(), home?: string): ActionHandlerBinding[] {
   return [
     { capability_id: pluginConsentActions.list.capability_id, handle: (caller, input) => {
       pluginConsentSettingsDoor.entryOf(caller);
@@ -69,13 +68,19 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
     } },
     bindActionHandler(pluginConsentActions.grantDefaultSource, async (input, caller) => {
       pluginConsentSettingsDoor.entryOf(caller);
-      const manifest = builtinPluginByManifestId(input.plugin_id)?.manifest;
+      const { installedPluginDeclarations } = await import("./effective-plugin-manifests.js");
+      const current = () => installedPluginDeclarations(home).find(entry => entry.plugin_id === input.plugin_id && entry.source === "builtin");
+      const selected = current(), manifest = selected?.manifest;
       const source = manifest?.ports?.inputs?.find(port => port.port === input.port)?.default_source;
       const system = source ? systemOutputSource(source.plugin_id) : undefined;
       if (!manifest || !source || !system) throw new ActionError("actions.target_invalid", "只能同意宿主随带的插件声明、从平台资料服务读取的默认来源");
       const subject = consentSubject.defaultWiring(input.port, source);
       await caller.beforeEffect();
       pluginConsentSettingsDoor.entryOf(caller);
+      const latest = current();
+      if (latest?.manifest !== manifest || latest.record?.install_id !== selected?.record?.install_id || latest.record?.installation_generation !== selected?.record?.installation_generation
+        || latest.record?.manifest_digest !== selected?.record?.manifest_digest || !latest.confirmedGrants)
+        throw new ActionError("actions.provider_changed", "插件安装已变化，请重新读取");
       ledger.record({ plugin_id: manifest.plugin_uuid, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
         grants: [{ kind: "default_wiring", subject }], at: now() });
       const consent = ledger.consents(manifest.plugin_uuid).find(row => row.kind === "default_wiring" && row.subject === subject && row.revoked_at === null
@@ -94,7 +99,7 @@ export function assertPluginConsentActionEntry(caller: ActionCallContext, refere
 }
 
 /** The Host's own provider of the person's agreements; it grants nothing to a plugin. */
-export function pluginConsentProvider(ledger: PluginConsentLedger): ActionProviderRegistration {
+export function pluginConsentProvider(ledger: PluginConsentLedger, home?: string): ActionProviderRegistration {
   return { provider: { provider_id: PLUGIN_CONSENT_PROVIDER_ID, title: "插件的同意", title_text: { owner: "workbench", key: "workbench.provider.plugin-consent" }, kind: "system" },
-    definitions: Object.values(pluginConsentActions) as ActionDefinition[], handlers: pluginConsentHandlers(ledger) };
+    definitions: Object.values(pluginConsentActions) as ActionDefinition[], handlers: pluginConsentHandlers(ledger, undefined, home) };
 }

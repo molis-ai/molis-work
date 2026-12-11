@@ -90,14 +90,14 @@ async function openJourneyBrowser(t: TestContext, mode: true | "empty") {
   const batch = async () => {
     const drafter = onboardingTakers("drafts")[0]!;
     if (!personal) {
-      await addProjectPlugin(browser.web, PERSONAL_SPACE_PROJECT_ID, drafter.project_plugin_id);
+      await addProjectPlugin(browser.web, PERSONAL_SPACE_PROJECT_ID, drafter.plugin_id);
       const space = await localHost!.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog({ homeDirectory }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
       personal = localHost!.actionClient(molisWorkHostProjectReference({ databasePath: space.database_path, projectId: PERSONAL_SPACE_PROJECT_ID }));
     }
     const { batch: made } = await typedActionClient(personal).invoke({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...drafter.take.action.permissions] },
       drafter.take as ActionDefinition<OnboardingDraftInput, { batch: OnboardingDraftBatch }>,
       { title: "开始使用时整理的待办", origin: "onboarding", request_id: `onboarding:e2e:${++drafted}`, materials: [{ title: "张总：新版方案", text: MAIL }] });
-    return { plugin_id: drafter.plugin_id, surface: drafter.project_plugin_id, batch: made };
+    return { plugin_id: drafter.plugin_id, surface: drafter.surface, batch: made };
   };
   /** The input a `webkitdirectory` chooser takes is a directory path; the browser lists what it holds. */
   const setFiles = async (selector: string, paths: string[]) => {
@@ -606,8 +606,8 @@ async function seededScreens(journey: NonNullable<Awaited<ReturnType<typeof open
     item.adoption = { title: LONG_NAME, body: SUMMARY, blank: false };
     item.summary = { title: "新版方案", body: SUMMARY, references: [reference(1)] };
   });
-  // English names the current batch before the total; Chinese names the total first. Both must show the same exact counts.
-  const summaryProgress = locale === "en" ? /\b4\/8\b/ : /8\D+4/, todoProgress = locale === "en" ? /\b1\/6\b/ : /6\D+1/;
+  // A4 localizes the summary sentence. The draft counter uses current/total in both languages.
+  const summaryProgress = locale === "en" ? /\b4\/8\b/ : /8\D+4/, todoProgress = /\b1\/6\b/;
   // A long round stopped part-way: the checkpoint says how far reading, the summary's batches and the todo batches came.
   const longQueue = seed(item => {
     item.sources = [{ kind: "files", selected: true, files: fileMeta(12).map(file => ({ path: file.path, staged: MAIL_SHA256 })), reading: { done: 120, total: 300, references: [], issues: [] } }];

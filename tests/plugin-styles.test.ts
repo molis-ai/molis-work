@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -255,8 +256,8 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand frame she
   }
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   const baseView = { project: { project_id: "p1", display_name: "Demo" }, projects: [], route_prefix: "/projects/p1", demo: false };
-  const withoutGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["schedule"] }, "tok");
-  const withGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["goals", "schedule"] }, "tok");
+  const withoutGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: [builtinPluginUuid("schedule")] }, "tok");
+  const withGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["goals", "schedule"].map(builtinPluginUuid) }, "tok");
   assert.doesNotMatch(withoutGoals, /data-plugin-shell-style="goals"|molis-work-plugins\/goals\.css/, "PEQ-08: projects without Goals do not link goals.css");
   assert.doesNotMatch(withGoals, /data-plugin-shell-style="goals"/, "PEQ-08: shell never links Goals styles directly once Goals runs in srcdoc");
   assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "goals", "Goals")), `${link("goals")}<p>x</p>`, "PEQ-08: Goals frame document links goals.css on demand");

@@ -48,15 +48,15 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
       try { return JSON.parse(surf.getAttribute("data-assistant-context") || "null"); } catch { return null; }
     }
     const shown = document.querySelector(".plugin-rail-items [aria-current][data-plugin-id]");
-    if (background && background.object && shown && shown.dataset.pluginId === background.source.surface) {
-      return { plugin_id: background.source.surface, surface_title: background.source.title, object: background.object };
+    if (background && background.object && shown && shown.dataset.pluginId === background.source.plugin_id) {
+      return { plugin_id: shown.dataset.pluginId, surface: shown.dataset.workSurfaceOpen, surface_title: background.source.title, object: background.object };
     }
     // No declaration: the open tab still says which object the person is on.
     const tab = document.querySelector(".tab-item[aria-current='page'][data-item-id]");
     if (!tab) return null;
     const kind = declaredKinds[tab.dataset.plugin];
     const title = tab.getAttribute("title") || "";
-    return { plugin_id: tab.dataset.plugin, surface_title: title, ...(kind ? { object: { kind, id: tab.dataset.itemId, title } } : {}) };
+    return { plugin_id: tab.dataset.tabOwner, surface: tab.dataset.plugin, surface_title: title, ...(kind ? { object: { kind, id: tab.dataset.itemId, title } } : {}) };
   };
   /* What the person looks at is not what they work on. A page object goes with a Send only when it already belongs to
      the current work (opened from it, produced by it) or the person adds it with +; then the model sees it and the work
@@ -135,7 +135,7 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     const ctx = pageCtx();
     const cur = document.querySelector("[data-plugin-picker-current]");
     const active = document.querySelector(".plugin-rail-items [aria-current][data-plugin-id]");
-    const surf = (sel && sel.externalSession && joined.has("selection")) ? "sessions" : (ctx && ctx.plugin_id) || (active && active.dataset.pluginId) || "home";
+    const surf = (sel && sel.externalSession && joined.has("selection")) ? "sessions" : (ctx && ctx.surface) || (active && active.dataset.workSurfaceOpen) || "home";
     const named = cur ? cur.querySelector(".plugin-picker-chip.is-focused") || cur.querySelector(".plugin-picker-chip") || cur : null;
     const title = (ctx && ctx.surface_title) || (named ? named.textContent.trim() : "");
     const res = { source: Object.assign({ surface:surf }, ctx && ctx.plugin_id ? { plugin_id: ctx.plugin_id } : {}, title ? { title } : {}), captured_at: new Date().toISOString() };

@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { captureHostLog, DEMO_PROJECT_ID, ensureProjectPlugins, handleProjectPluginHttp, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, projectPluginPlatform, recordProjectEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard,
   type HostLogEntry, type ProjectPluginHttpPorts } from "@molis-ai/molis-work-app-local-host";
@@ -32,9 +33,9 @@ async function fixture(t: TestContext) {
   const first = await catalog.createProject({ display_name: "设置事件一", actor_id: "user" });
   const second = await catalog.createProject({ display_name: "设置事件二", actor_id: "user" });
   // Git subscribes to workspace changes; a project that does not run it has nobody to tell.
-  for (const project of [first, second]) for (const plugin_id of ["git"] as const) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "user" });
+  for (const project of [first, second]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("git"), actor_id: "user" });
   catalog.close();
-  for (const project of [first, second]) await recordProjectEnabledConsentAtHome(home, project.project_id, ["git"]);
+  for (const project of [first, second]) await recordProjectEnabledConsentAtHome(home, project.project_id, [builtinPluginUuid("git")]);
   const heard: Array<Heard & { host: PluginHostEvents }> = [];
   const original = PluginHostEvents.prototype.broadcast;
   t.mock.method(PluginHostEvents.prototype, "broadcast", function (this: PluginHostEvents, input: Parameters<typeof original>[0]) {

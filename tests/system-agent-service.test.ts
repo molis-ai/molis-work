@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, mkdir, writeFile, rm, access } from "node:fs/promises";
@@ -46,7 +47,7 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
   await writeFile(join(directory, "note"), "after\n");
   const project = await catalog({ homeDirectory: home }, async c => {
     const project = await c.createProject({ display_name: "Headless Git", actor_id: "web-user" });
-    c.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
+    c.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("coding"), actor_id: "web-user" });
     // The repository is the project's output: Git reads the output when no folder is named (batch 05).
     c.changeDirectories({ project_id: project.project_id, actor_id: "web-user", change: { kind: "set_default", target: { workspace_path: directory } },
       expected_revision: c.projectDirectories(project.project_id).revision });

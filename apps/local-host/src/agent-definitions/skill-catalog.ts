@@ -339,8 +339,9 @@ export class SkillCatalog {
   async setState(caller: ActionExecutionContext, input: SkillSettingsSetRequest): Promise<SkillCatalogEntry> {
     if (input.scope === "project" && !caller.project_id) throw skillErrors.scope_mismatch("需要当前项目才能设置项目技能");
     const scoped = input.scope === "home" ? { ...caller, project_id: null } : caller;
-    // Await authority, then recheck the captured installation synchronously before committing.
-    const skills = await this.ports.withSkills(scoped, skills => skills);
+    // Await authority, then recheck the captured installation synchronously before committing. The person sets what their list shows:
+    // the same view decides whether the plugin is on, so a Skill listed as available is never refused as locked.
+    const skills = await this.ports.withSkills(scoped, skills => skills, catalogView(caller));
     await caller.beforeEffect();
     caller.assert_authority_current?.();
     caller.signal?.throwIfAborted();

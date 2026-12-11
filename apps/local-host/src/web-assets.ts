@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { constants, gzipSync } from "node:zlib";
 import { workbenchLanguageResource, type WorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
 import type { PlatformSurfaceClientPath } from "@molis-ai/molis-work-ui-host";
-import { BASELINE_REGISTRY, baselinePackageFile, COMPOSER_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { BASELINE_REGISTRY, baselinePackageFile, COMPOSER_CLIENT_SCRIPT, selectChevronSvg } from "@molis-ai/molis-work-design-system";
 import { appearanceSheet } from "./appearance-sheet.js";
 import { tightenServedJs, tightenServedCss } from "./served-page-text.js";
 import { sendLocalWebJson as sendJson } from "./web-http.js";
@@ -55,6 +55,12 @@ function bundledAppearanceFile(route: string): { body: string | Buffer; contentT
       const body = appearanceSheet();
       return body ? { body, contentType: "text/css; charset=utf-8" } : null;
     }
+    case "/assets/mw-chevron.svg":
+      return { body: selectChevronSvg("light"), contentType: "image/svg+xml" };
+    case "/assets/mw-chevron-dark.svg":
+      return { body: selectChevronSvg("dark"), contentType: "image/svg+xml" };
+    case "/assets/mw-chevron-mask.svg":
+      return { body: selectChevronSvg("mask"), contentType: "image/svg+xml" };
     case "/assets/inter-latin-variable.woff2":
     case "/assets/noto-sans-sc-400.woff2":
     case "/assets/noto-sans-sc-500-common.woff2":
@@ -209,7 +215,8 @@ export function createLocalWebAssets(ports: {
     const { etag } = asset;
     const headers = {
       "content-type": asset.contentType,
-      ...(asset.contentType === "font/woff2" ? { "access-control-allow-origin": "*" } : {}),
+      // Fonts and the shared mask are read from opaque srcdoc frames.
+      ...(asset.contentType === "font/woff2" || asset.contentType === "image/svg+xml" ? { "access-control-allow-origin": "*" } : {}),
       "cache-control": "private, max-age=0, must-revalidate",
       etag,
       "x-content-type-options": "nosniff",

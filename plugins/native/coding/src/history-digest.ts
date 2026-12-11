@@ -28,7 +28,6 @@ export const HISTORY_DIGEST_RATIO = 0.6;
 const LIMIT = 24_000;
 /** What the summary is written from; the model call takes at most 60 000 characters. */
 const MATERIAL_LIMIT = 58_000;
-const SUMMARY_LIMIT = 12_000;
 /** The person's standing supplements; past this the oldest give way, named by input, never silently. */
 const STANDING_LIMIT = 16_000;
 const PHASE: Record<string, string> = { completed: "已完成", failed: "出错结束", stopped: "已停止", cancelled: "已取消", "reconcile-required": "中断待核对" };
@@ -192,7 +191,6 @@ export function summaryDigest(runs: readonly CodingRunView[], summary: string, t
 
 /** The model's summary as the account a round carries, with the Host's own facts beside it. */
 function modelAccount(runs: readonly CodingRunView[], summary: string): string {
-  const text = clip(summary.replace(/^```[\w-]*\n([\s\S]*?)\n```$/, "$1"), SUMMARY_LIMIT);
   const head = `本会话前 ${runs.length} 轮的摘要由模型根据执行记录整理，宿主核实的事实附在后面，两者不一致时以宿主的为准。工具输出的原文没有带入这一轮：需要文件内容时请重新读取，不要凭记忆。已改动的文件以工作区当前内容为准。`;
   const files = [...new Set(runs.flatMap(changedFiles))];
   const facts = [
@@ -201,7 +199,7 @@ function modelAccount(runs: readonly CodingRunView[], summary: string): string {
     `- 最近一轮：\n${round(runs.at(-1)!, runs.length, true, true)}`,
   ].join("\n");
   const standing = standingSection(runs, true);
-  return [head, text, facts, ...(standing ? [standing] : [])].join("\n\n");
+  return [head, summary, facts, ...(standing ? [standing] : [])].join("\n\n");
 }
 
 export interface HistoryDigest {

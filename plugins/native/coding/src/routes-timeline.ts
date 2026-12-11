@@ -245,7 +245,7 @@ const ROUTES: RouteMaker[] = [
       const since = typeof request.query?.since === "string" && request.query.since ? request.query.since : null;
       const wait = Math.min(Math.max(Math.trunc(Number(request.query?.timeout ?? 20_000)) || 0, 0), 25_000);
       const result = await codingActions(a.context, beforeWrite).invoke(agent.waitRun, [session, { session_id: session.session_id, run_id: text(request.params.runId, "coding.field.run", 200) }, since, wait]);
-      return { version: result.version, runs: (await a.writeChecks.attach(session.session_id, await runsWithCards(a.context, record, [result.view], beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]))).map(codingRunForDisplay) };
+      return { version: result.version, runs: (await a.writeChecks.attach(session.session_id, await runsWithCards(a.context, record, [withRound(a.context, result.view)], beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]))).map(codingRunForDisplay) };
     });
   },
   // Scrolling back reads earlier rounds a page at a time, with what the timeline shows beside them.

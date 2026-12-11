@@ -1550,6 +1550,7 @@
     "coding.session.lifecycle-unavailable": "状态暂不可确认",
     "coding.session.name": "会话名称",
     "coding.session.name-saved": "会话名称已保存。",
+    "coding.session.title-draft-reply": "会话标题未生成 · 查看模型原文",
     "coding.session.new-title": "新编码会话",
     "coding.session.priority": "优先",
     "coding.session.reconcile": "待核对结果",

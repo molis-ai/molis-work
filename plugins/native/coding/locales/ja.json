@@ -1620,6 +1620,7 @@
     "coding.session.lifecycle-unavailable": "状態を確認できません",
     "coding.session.name": "セッション名",
     "coding.session.name-saved": "セッション名を保存しました。",
+    "coding.session.title-draft-reply": "セッション名を生成できませんでした · モデルの返答を表示",
     "coding.session.new-title": "新しい Coding セッション",
     "coding.session.priority": "優先",
     "coding.session.reconcile": "結果の確認待ち",

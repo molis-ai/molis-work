@@ -56,7 +56,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
     if (!round) return;
     // A session still untitled is named beside the following, from its first request, whoever started this round; only for a
     // call that recorded its receipt, as nothing else is set off in the name of a refused one (session-naming.ts).
-    const naming = round.receipted ? nameUntitledSession(a, execution, sessionId, model, codingJobWrite(control)).catch(() => null) : null;
+    const naming = round.receipted ? nameUntitledSession(a, execution, sessionId, round.run, model, codingJobWrite(control)).catch(() => null) : null;
     try { await followRound(control, round); } finally { await naming; }
   });
   async function followRound(control: PluginJobControl, round: NonNullable<Parameters<typeof begin>[0]>) {

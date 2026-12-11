@@ -45,19 +45,26 @@ const SENSITIVE_KEY_RE =
 
 const COOKIE_KEY_RE = /^(?:[a-z0-9_]+_)?cookie$/u;
 
-const ALREADY_REDACTED_RE = /^\[REDACTED(?: [A-Z0-9 _-]+)?\]$/u;
+const REDACTED_MARKER = String.raw`\[REDACTED(?: [A-Z0-9 _-]+)?\]`;
+const ALREADY_REDACTED_RE = new RegExp(`^${REDACTED_MARKER}$`, "u");
 const MAX_JSON_OBJECT_DEPTH = 64;
 const MAX_JSON_STRING_PARSE_DEPTH = 6;
 
 const FLAT_KEY_NAMES = String.raw`(?:[A-Za-z0-9]{1,24}[_-]){0,3}(?:password|passwd|passphrase|secret(?:[_-]?key)?|api[_-]?key|private[_-]?key|credentials?|authorization|cookie|token)|session`;
 
+// C-02: redact the whole credential value, including text beside a redaction marker inside it.
 const FLAT_KV_RE = new RegExp(
-  String.raw`(?:^|(?<=[^A-Za-z0-9_\\])|(?<=\\[nrt]))((?:"|')?(?:${FLAT_KEY_NAMES})(?:"|')?)([ \t]*[:=][ \t]*)(?!\[REDACTED\b)(?:"(?!\[REDACTED\b)(?:[^"\\\r\n]|\\.)*"|'(?!\[REDACTED\b)(?:[^'\\\r\n]|\\.)*'|[^\s&,;}\]]+)`,
+  String.raw`(?:^|(?<=[^A-Za-z0-9_\\])|(?<=\\[nrt]))((?:"|')?(?:${FLAT_KEY_NAMES})(?:"|')?)([ \t]*[:=][ \t]*)(?:"((?:[^"\\\r\n]|\\.)*)"|'((?:[^'\\\r\n]|\\.)*)'|(${REDACTED_MARKER}[^\s&,;}\]]*|[^\s&,;}\]]+))`,
   "gi",
 );
 
 const ESCAPED_JSON_KV_RE = new RegExp(
-  String.raw`(\\"(?:${FLAT_KEY_NAMES})\\")([ \t]*:[ \t]*\\")(?!\[REDACTED\b)(?:[^"\\\r\n]|\\(?!"))*(\\")`,
+  String.raw`(\\"(?:${FLAT_KEY_NAMES})\\")([ \t]*:[ \t]*\\")((?:[^"\\\r\n]|\\(?!"))*)(\\")`,
+  "gi",
+);
+
+const AUTH_TOKEN_RE = new RegExp(
+  String.raw`(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))((?:Bearer|Basic)[ \t]+)(${REDACTED_MARKER}[A-Za-z0-9._+/=-]*|[A-Za-z0-9._+/=-]{6,})`,
   "gi",
 );
 
@@ -102,19 +109,19 @@ function redactFlatSecrets(value: string): string {
   }
   const headers = (parts.length ? parts.join("") + value.slice(kept) : value)
     .replace(
-      /(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,15}:\/\/)(?!\[REDACTED\b)[^/\s:@]+:[^/\s@]+@/gi,
+      /(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))([a-z][a-z0-9+.-]{0,15}:\/\/)[^/\s:@]+:[^/\s@]+@/gi,
       "$1[REDACTED]@",
     )
     .replace(
-      /(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))(authorization|proxy-authorization|cookie|set-cookie)\s*:\s*(?!\[REDACTED\b)[^\r\n]*/gi,
-      "$1: [REDACTED]",
+      /(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))(authorization|proxy-authorization|cookie|set-cookie)\s*:\s*([^\r\n]*)/gi,
+      (match, key: string, credential: string) => ALREADY_REDACTED_RE.test(credential.trim()) ? match : `${key}: [REDACTED]`,
     )
-    .replace(
-      /(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))(Bearer|Basic)([ \t]+)(?!\[REDACTED\b)[A-Za-z0-9._+/=-]{6,}/gi,
-      "$1$2[REDACTED]",
-    )
-    .replace(ESCAPED_JSON_KV_RE, "$1$2[REDACTED]$3")
-    .replace(FLAT_KV_RE, "$1$2[REDACTED]")
+    .replace(AUTH_TOKEN_RE, (match, scheme: string, credential: string) =>
+      ALREADY_REDACTED_RE.test(credential) ? match : `${scheme}[REDACTED]`)
+    .replace(ESCAPED_JSON_KV_RE, (match, key: string, separator: string, credential: string, quote: string) =>
+      ALREADY_REDACTED_RE.test(credential) ? match : `${key}${separator}[REDACTED]${quote}`)
+    .replace(FLAT_KV_RE, (match, key: string, separator: string, doubleQuoted?: string, singleQuoted?: string, unquoted?: string) =>
+      ALREADY_REDACTED_RE.test(doubleQuoted ?? singleQuoted ?? unquoted ?? "") ? match : `${key}${separator}[REDACTED]`)
     .replace(COMBINED_SECRET_TOKEN_RE, "[REDACTED TOKEN]");
   // Consume the entire possible first segment even on a miss. Each dot-delimited segment is inspected at most three times.
   const header = /(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))eyJ[A-Za-z0-9_-]{10,}/g, tail = /\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/y;

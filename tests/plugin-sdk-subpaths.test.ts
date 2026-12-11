@@ -104,6 +104,26 @@ test("W5-01-CODING-62: redactSecrets masks copied credentials and leaves the res
   assert.equal(redactSecrets("plain words, no secrets: 42"), "plain words, no secrets: 42");
 });
 
+test("C-02: redaction protects complete credential values and is safe to repeat", () => {
+  const sample = "sample-tail-821";
+  const placeholder = "[REDACTED]";
+  const specimens = [
+    `Settings: password="${placeholder} ${sample}"; status=ready`,
+    `Settings: password='${placeholder} ${sample}'; status=ready`,
+    `Settings: password=${placeholder}${sample}; status=ready`,
+    `Header:\nAuthorization: ${placeholder} ${sample}\nstatus=ready`,
+    `Authorization data: Bearer ${placeholder}${sample} status=ready`,
+    `URL: https://${placeholder}:${sample}@example.test/ status=ready`,
+    `Entry: ${JSON.stringify(JSON.stringify({ password: `${placeholder} ${sample}` })).slice(1, -1)} status=ready`,
+  ];
+  for (const specimen of specimens) {
+    const redacted = redactSecrets(specimen);
+    assert.equal(redacted.includes(sample), false);
+    assert.ok(redacted.includes("status=ready"));
+    assert.equal(redactSecrets(redacted), redacted);
+  }
+});
+
 test("W5-01-CODING-63: there is one copy: Coding and Feed hold and export none of it", () => {
   for (const gone of ["plugins/native/coding/src/highlight.ts", "plugins/native/feed/src/rich-content.ts", "plugins/native/feed/src/context.ts"]) {
     assert.equal(existsSync(join(root, gone)), false, gone);

@@ -250,8 +250,8 @@ export interface UnifiedPermissionService {
    * and identity comes from the call context, never from input. A caller `isDirectHuman` does not accept is refused
    * (`actions.forbidden`, `details.floor` C-05) before anything is stored or revoked.
    */
-  /** Records a grant; lasting unless `once`. Uninstalling, reinstalling, restarting or upgrading never removes one. */
-  recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
+  /** Records a grant. A Host owner can guard the write synchronously against the current lasting grant (deny takes precedence). */
+  recordGrant(caller: PermissionCaller, input: PermissionGrantInput, assertBeforeStore?: (current: PermissionGrantRecord | undefined) => void): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
   /** Records the grant the person's own action is. */
   recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{ readonly grantId: string }>;
   /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`), intersected with `options.capabilities` when given (C-11). */

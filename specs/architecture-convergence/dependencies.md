@@ -166,4 +166,4 @@ AC-20 移除置物架登记与公开出口的回边。AC-21 后实际扫描 4,43
 另在 AC-24 的同一批源码中用 TypeScript AST 查找调用形式的动态 import 和直接 require，再核对调用方绑定。有 11 个动态 import 和 1 个真正的 require。Goals 表单的三个同名 require 调用是设置输入框必填属性的局部函数。
 
 - 仓内相对路径共 5 次调用、4 对不同文件。demo-seed 延迟加载 project-host，项目 SQL worker 延迟加载升级、语句引擎及已安装库读取。把这 4 条边并入静态图重新计算，9 组含环分量的成员均相同。
-- 其余 7 次分别是 PDF worker 的 pdfjs-dist、RSS 的 Node DNS、两个入口读取可选的 node-pty，以及按实际插件载入开发入口、原生插件发行物和沙箱 worker 的运行包。后三者的模块由运行输入决定，其边界见[开发加载器](../../packages/plugin-runtime/src/development-loader.ts)、[发行物加载](../../apps/local-host/src/native-plugin-release-artifact.ts)与沙箱 worker（`packages/plugin-sandbox/src/worker.ts`，已删）。
+- 其余 7 次分别是 PDF worker 的 pdfjs-dist、RSS 的 Node DNS、两个入口读取可选的 node-pty，以及按实际插件载入开发入口、原生插件发行物和沙箱 worker 的运行包。后三者的模块由运行输入决定，其边界见[开发加载器](../../packages/plugin-runtime/src/development-loader.ts)、发行物加载（`apps/local-host/src/native-plugin-release-artifact.ts`，已不再打包发行物，现为 [`host-code-registration.ts`](../../apps/local-host/src/host-code-registration.ts)）与沙箱 worker（`packages/plugin-sandbox/src/worker.ts`，已删）。

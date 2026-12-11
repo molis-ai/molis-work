@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, DEMO_PROJECT_ID, cachedMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionSceneBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionSceneBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { definePlugin, defineSubjectContextAction, defineWorkEventsAction, defineSubjectOffersAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,8 +15,10 @@ import { ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import { HOME_DOCK_SCENE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
-import { withFunctionsService, withFunctionsServiceAsync, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
-import { homeActions, homeDockScene, homeDockBindingId, HOME_ACTION_PERMISSIONS, createHomeJudgmentTrigger } from "../apps/local-host/dist/home-actions.js";
+import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
+import { homeActions, homeDockScene, homeDockBindingId, HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
+import { feedHomeJudgmentTrigger } from "@molis-ai/molis-work-plugin-feed";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -152,7 +154,12 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "feed_item", id: item.item_id }] }), { code: "actions.subject_incompatible" });
     await scenes.bind(caller, binding);
     stopInboxOnly();
-    const automatic = createLocalFeedApplication(runtime.store.db, { homeJudgment: createHomeJudgmentTrigger({ scenes, context: () => caller, projectId: reference.project_id }) });
+    // Feed's own trigger, as its runtime assembles it: it asks Home's public action through the directory of whoever brought the item in.
+    const directory = host.actionClient(reference);
+    const automatic = createLocalFeedApplication(runtime.store.db, { homeJudgment: feedHomeJudgmentTrigger({ projectId: reference.project_id, directory: explicit => ({
+      discover: async () => directory.discover(explicit ?? caller),
+      invoke: async <Output>(target: ActionReference, input: unknown) => await directory.invoke(explicit ?? caller, target, input) as Output,
+    }) }) });
     assert.throws(() => feedDatabaseOf(runtime.store.db).transaction(() => {
       automatic.ingestItem({ source, externalId: "rollback", title: "自动材料", summary: "自动材料", occurredAt: new Date().toISOString(), attention: { reason: "manual" } });
       throw new Error("roll back");

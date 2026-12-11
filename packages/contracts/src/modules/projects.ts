@@ -1,6 +1,5 @@
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "../platform/refresh.js";
 import type { TextRef } from "../platform/ui.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import { defineErrorCodes, inputSchemaFor, type ActionDefinition, type ActionMetadata, type ActionSchema } from "../platform/actions.js";
 import {
   MATERIAL_ORIGIN_ANSWER_SCHEMA, MATERIAL_ORIGIN_QUERY_SCHEMA, MATERIAL_ORIGIN_SCHEMA, MATERIAL_REF_SCHEMA,
@@ -26,12 +25,8 @@ const workspaceErrors = defineErrorCodes("catalog.context", {
 
 export const projectCatalogErrors = { ...projectErrors, ...workspaceErrors };
 
-export const modulesProjectsContract = {
-  contractId: "io.molis.work.module.projects.v1",
-  kind: "module",
-  maturity: "partial",
-  ssot: "docs/modules/projects.md",
-} as const satisfies ContractDescriptor;
+/** The projects module's contract id; sync names the project catalog's owner by it. */
+export const PROJECTS_CONTRACT_ID = "io.molis.work.module.projects.v1";
 
 /** One project, one database: `project_id` names both the catalog entry and the Goals board inside it. */
 export interface ProjectRecord {

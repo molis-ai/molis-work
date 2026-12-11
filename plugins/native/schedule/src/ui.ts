@@ -155,6 +155,7 @@ function renderTaskRow(task: ScheduleConversationTaskView, p: ScheduleUiPrimitiv
  * language; an assistant turn with no body is a round that wrote nothing (plugins-10).
  */
 function turnText(turn: ScheduleConversationTaskView["turns"][number]): string {
+  if (turn.kind === "awaiting-input" || turn.kind === "awaiting-review") return turn.text || scheduleWakeupNoteText(turn.kind);
   if (turn.kind === "system") return turn.text ? uiText.text("schedule.turn.round-failed", { reason: turn.text }) : uiText.text("schedule.turn.round-failed-no-reason");
   if (turn.kind === "assistant" && !turn.text) return uiText.text("schedule.turn.empty-reply");
   return turn.text;
@@ -169,7 +170,7 @@ function renderTaskDetail(task: ScheduleConversationTaskView, p: ScheduleUiPrimi
   // A task that is off has no next round, whatever time its last wakeup was set for (a one-off task that ran, a paused one).
   const next = enabled && task.next_due_at ? `${uiText.text("schedule.label.next")} ${p.escape(p.formatDate(task.next_due_at))}` : uiText.text("schedule.label.not-scheduled");
   const turns = task.turns.map((turn) => {
-    const who = turn.kind === "assistant" ? uiText.text("schedule.turn.assistant") : turn.kind === "system" ? uiText.text("schedule.turn.system") : uiText.text("schedule.turn.instructions");
+    const who = turn.kind === "user" ? uiText.text("schedule.turn.instructions") : turn.kind === "assistant" ? uiText.text("schedule.turn.assistant") : uiText.text("schedule.turn.system");
     const important = turn.important ? `<span class="mw-status mw-status--attention mw-status--plain">${uiText("schedule.turn.important")}</span>` : "";
     return `<article class="schedule-turn schedule-turn--${p.escape(turn.kind)}"><header><small>${p.escape(who)}</small>${important}<time>${p.escape(p.formatDate(turn.created_at))}</time></header><p>${p.escape(turnText(turn))}</p></article>`;
   }).join("");

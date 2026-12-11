@@ -53,21 +53,27 @@ export interface AgentMcpServerView {
   resources: string[];
 }
 
+export interface AgentMcpOperationControl {
+  signal?: AbortSignal;
+  beforeDispatch?(): void | Promise<void>;
+  assertCurrent?(): void;
+}
+
 export interface AgentMcpLibrary {
   /** Host management only: configuration provenance and safe views across projects; this grants no invocation authority. */
   catalog?(): Promise<Array<{ owner: AgentSkillOwner; server: AgentMcpServerView }>>;
   list(owner: AgentSkillOwner): Promise<AgentMcpServerView[]>;
-  save(owner: AgentSkillOwner, input: AgentMcpServerInput): Promise<AgentMcpServerView>;
-  control(owner: AgentSkillOwner, id: string, action: "connect" | "refresh" | "disconnect" | "cancel" | "remove", options?: { expected_version?: number; signal?: AbortSignal; beforeDispatch?(): void | Promise<void> }): Promise<void>;
+  save(owner: AgentSkillOwner, input: AgentMcpServerInput, options?: AgentMcpOperationControl): Promise<AgentMcpServerView>;
+  control(owner: AgentSkillOwner, id: string, action: "connect" | "refresh" | "disconnect" | "cancel" | "remove", options?: AgentMcpOperationControl & { expected_version?: number }): Promise<void>;
   validateSources(owner: AgentSkillOwner, selected: readonly AgentMcpSourceRef[]): Promise<AgentMcpSourceRef[]>;
-  validate(owner: AgentSkillOwner, selected: readonly AgentMcpToolRef[]): Promise<AgentMcpToolRef[]>;
+  /** A credential refresh during validation carries the caller's original lifetime in `options`. */
+  validate(owner: AgentSkillOwner, selected: readonly AgentMcpToolRef[], options?: AgentMcpOperationControl): Promise<AgentMcpToolRef[]>;
   /** Connected tools with the input shape the server declared, for the shared action directory. */
   tools?(owner: AgentSkillOwner): Promise<AgentMcpToolDescriptor[]>;
   /** Whether this exact tool version is callable right now (connected, same configuration and shape). Synchronous. */
   live?(ref: AgentMcpToolRef): boolean;
   /** One call outside an Agent run. Recheck Host authority after asynchronous preparation and at the runtime's dispatch gate. */
-  call?(owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>, options?: {
-    signal?: AbortSignal; beforeDispatch?(): void | Promise<void>; assertCurrent?(): void;
+  call?(owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>, options?: AgentMcpOperationControl & {
     /** Host observation only, after preparation and the business dispatch guard; never grants authority. */
     onBusinessDispatch?(): void;
     onBusinessResult?(outcome: "succeeded" | "failed" | "unknown"): void;

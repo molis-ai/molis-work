@@ -2,7 +2,7 @@ import { renderInteractionOptions } from "@molis-ai/molis-work-design-system";
 import { t as uiText, icon as uiIcon, renderAlert, renderButton, renderSettingRow, renderSettingsSection, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-/** Standalone hub / embed fold stack. Workbench exclusive settings use project-settings-stage. */
+/** Standalone hub / embed fold stack. */
 import type { ProjectSettingsPage as ProjectSettingsFoldId } from "./platform-settings-registry.js";
 export type { ProjectSettingsFoldId };
 

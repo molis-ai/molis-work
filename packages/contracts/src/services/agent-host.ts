@@ -147,6 +147,7 @@ export type {
   AgentMcpServerInput,
   AgentMcpServerView,
   AgentMcpLibrary,
+  AgentMcpOperationControl,
   AgentMcpToolDescriptor,
   AgentMcpCallResult,
   AgentSubagentState,

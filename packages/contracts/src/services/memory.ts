@@ -5,7 +5,6 @@ import type { MemoryPrefs, MemoryPrefsView, MemoryPrefsWriteRequest } from "./me
 export { memoryPreferenceMarkerPrefix, type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-preferences.js";
 export { memoryLearningActions } from "./memory-learning.js";
 export type { MemoryLearningRequest, MemoryLearningTaskRequest, MemoryLearningResult, MemoryLearningEnqueued, MemoryLearningOwnedSource } from "./memory-learning.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import { memoryPageAction } from "./memory-queries.js";
 import { isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas } from "./memory-session.js";
@@ -16,13 +15,6 @@ export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessi
 export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-queries.js";
 
 /** Platform memory (`specs/prologue-memory-strategy/spec.md`): Prologue Memory owns encrypted text, versions, deletion and isolation; Host Memory Service owns policy, write gate, recall orchestration and settings pages. */
-export const servicesMemoryContract = {
-  contractId: "io.molis.work.service.memory.v1",
-  kind: "service",
-  maturity: "partial",
-  ssot: "specs/prologue-memory-strategy/spec.md",
-} as const satisfies ContractDescriptor;
-
 export const MEMORY_PROVIDER_ID = "system.memory";
 export const MEMORY_READ_PERMISSION = "memory:read";
 export const MEMORY_RECALL_PERMISSION = "memory:recall";

@@ -16,7 +16,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 type NodeHostModule = {
-  createNodeHost(options?: { beforeCommandDispatch?: ReturnType<typeof createCommandDispatchGuard> }): {
+  createNodeHost(options?: { storageRoot?: string; beforeCommandDispatch?: ReturnType<typeof createCommandDispatchGuard> }): {
     declareSandbox(input: { posture: "workspace-write" }): Promise<void>;
     authorizeRoot(input: { path: string }): Promise<{ readonly ref: { readonly kind: "authorized-root"; readonly id: string; readonly revision: number } }>;
     runCommand(input: {
@@ -216,7 +216,7 @@ type GuardControl = NonNullable<ReturnType<GuardStore["getStore"]>>;
 async function commandBoundary(t: TestContext) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-node-dispatch-")));
   const guards: GuardStore = new AsyncLocalStorage<GuardControl>();
-  const host = createNodeHost({ beforeCommandDispatch: createCommandDispatchGuard(guards) });
+  const host = createNodeHost({ storageRoot: join(root, "runtime"), beforeCommandDispatch: createCommandDispatchGuard(guards) });
   await host.declareSandbox({ posture: "workspace-write" });
   const { ref: rootRef } = await host.authorizeRoot({ path: root });
   t.after(async () => {

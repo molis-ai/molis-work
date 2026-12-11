@@ -44,8 +44,8 @@ export const briefArtifactPreviewHandler = bindArtifactPreview(briefArtifactPrev
 });
 
 /**
- * Fixes a version: the brief's row and the artifact version commit in one transaction with the project's 成果库 (`pinned_rows`), so
- * neither exists without the other. Versions are append-only, so the version read before the transaction is the one fixed in it.
+ * Fixes a version: the artifact version is published through `services.artifacts` from inside the transaction that writes the brief's
+ * row. Versions are append-only, so the version read before the transaction is the one fixed in it.
  */
 export function createFixHandlers(ports: BriefPorts, database: PluginDatabase, artifacts: PluginArtifactClient | undefined, signature: string): ActionHandlerBinding[] {
   return [

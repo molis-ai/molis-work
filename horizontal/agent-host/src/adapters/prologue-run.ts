@@ -470,7 +470,8 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     session: deps.effects.session(session),
     ...(readers.length ? { tools: readers } : {}),
     ...(parts.binding ? { collaboration: { board: parts.binding.board, ...(parts.binding.node ? { node: parts.binding.node } : {}) } } : {}),
-    ...(root ? { rootRef: root.ref } : business ? { workspace: "app" as const } : { workspace: "none" as const }),
+    // A root-free role with a long task can read its own frozen inputs. Its tool names still come solely from this round.
+    ...(root ? { rootRef: root.ref } : business || input.task_material_id ? { workspace: "app" as const } : { workspace: "none" as const }),
     // A digest round carries earlier rounds in its task; replaying them verbatim too is what stopped long sessions.
     ...(input.history === "digest" ? {} : { history: "session" as const, readOpening: sessionOpeningReader(index, deps.index) }),
     // Supplements kept in the session for the next round come in only when the Host says so (specs/ai-input-receipts §4.4).

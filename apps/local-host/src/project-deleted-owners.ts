@@ -82,9 +82,9 @@ function searchOwnerWithoutService(home: string): ProjectDeletedOwner {
 /**
  * The owners of a project's data in the Home that are plain files, as the packages that keep them declare it. A built-in plugin's
  * own library (`databases.partition`) lives in the project's directory and goes with it, running no code of the plugin's. These come
- * from the catalog without the Host naming the plugin. The modules that are no plugin,
- * Functions, Characters and the 成果库's originals, export a declaration of what they keep (`ProjectDataDeclaration`), and the Host
- * names them here. They run in the order the declarations
+ * from the catalog without the Host naming the plugin. The modules that are no plugin and keep plain files (the 成果库's originals)
+ * export a declaration of what they keep (`ProjectDataDeclaration`), and the Host names them here; their rows in the Home's
+ * blocks go by their own `forgetProject` in `HOME_DATABASE_TABLES`. They run in the order the declarations
  * ask (`order`, then catalog order), which is the order the confirmation dialog lists them in.
  */
 type DeclaredOwner = ProjectDeletedOwner & { order?: number };

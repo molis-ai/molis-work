@@ -1,4 +1,5 @@
 import type { AgentRunRef, AgentSessionRef } from "../services/agent-host.js";
+import type { AgentPendingQuestion } from "../services/agent-interaction.js";
 
 /** One awaited run of a role declared by this plugin. Identity and workspace paths come from the Host. */
 export interface PluginAgentRunInput {
@@ -14,14 +15,14 @@ export interface PluginAgentRunInput {
   timeout_ms?: number;
 }
 
-export interface PluginAgentRunResult {
+/** The same references address the owner's read, answer and review entries while a run is waiting. */
+export type PluginAgentRunResult = {
   session: AgentSessionRef;
   run: AgentRunRef;
-  text: string;
-}
+} & ({ phase: "completed"; text: string } | { phase: "awaiting-input"; questions: readonly AgentPendingQuestion[] } | { phase: "awaiting-review" });
 
 /** Requires agent:run, a declared role and an active concurrent command or retained background job. */
 export interface PluginAgentClient {
-  /** Resolves only on completion. A run needing interaction is cancelled and reported to its plugin. */
+  /** Resolves when the round has an answer or reaches a point where it needs input or review. */
   run(input: PluginAgentRunInput): Promise<PluginAgentRunResult>;
 }

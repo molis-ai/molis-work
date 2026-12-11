@@ -57,6 +57,14 @@ export const MEMORY_EXTRACT = defineInstructionPrompt({
   ...promptBody("memory.extract"),
 });
 
+// R8 catalog data: the first registered, editable revision of the F1/Q4 selection instructions.
+export const MEMORY_RECALL = defineInstructionPrompt({
+  owner_id: MEMORY_OWNER, prompt_id: "memory.recall", version: 1, title: "为本轮任务选择记忆",
+  purpose: "从本轮任务有权读取的全文检索结果中选择相关记忆",
+  used_by: [{ key: "workbench.agent-memory.source-title", fallback: "记忆" }],
+  ...promptBody("memory.recall"),
+});
+
 /** Upkeep asks for possible duplicates and contradictions among one scope's memories; the person decides each pair. */
 export const MEMORY_TIDY = defineInstructionPrompt({
   owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", version: 3, title: "整理记忆：找重复与冲突",

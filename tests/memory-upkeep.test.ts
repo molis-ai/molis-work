@@ -44,6 +44,8 @@ test("SLIM-20-L1q upkeep considers all scoped memories and preserves the full mo
     const { memory: saved } = await memory.write(person(), { scope: "personal", text });
     expected.set(saved!.memory_id, text);
   }
+  const recalled = await memory.recall(assistant(), { query: "reference", scopes: ["personal"] });
+  assert.deepEqual(new Map(recalled.items.map(item => [item.memory_id, item.text])), expected);
   const ids = [...expected.keys()];
   const why = "范围不同".repeat(75);
   const found = ids.slice(1, 22).map((b, index) => ({ a: ids[0]!, b, why: `${why}${index}` }));
@@ -207,7 +209,7 @@ test("upkeep switches off expired and long-unused automatic memories, merges aut
   assert.ok(written.some(item => item.memory_id === oldAuto.memory_id) && written.some(item => item.memory_id === auto1.memory_id));
   clock.now = new Date(Math.max(...written.map(item => { assert.ok(item.created_at, "new writes have a known creation time"); return Date.parse(item.created_at); })) + 91 * 86_400_000);
   t.mock.timers.setTime(clock.now.getTime());
-  // The model finds the near-duplicates (their wording differs too much for the character-pair rule).
+  // Only the pairs the model identifies reach the duplicate handler.
   const maintenance = { ...person(null), operation_id: "581868a5-78c4-4c1a-883f-67734cba5c23" };
   const report = await memory.upkeep(maintenance, { projects: ["project-a"], tidy: async entries => ({ duplicates: ([[auto1.memory_id, auto3.memory_id], [said1.memory_id, said2.memory_id]] as Array<[string, string]>)
     .filter(([a, b]) => entries.some(item => item.memory_id === a) && entries.some(item => item.memory_id === b)), conflicts: [] }) });
@@ -313,6 +315,32 @@ test("upkeep retains short child operations for a long parent when a merge is re
   assert.equal(calls.length, completedCalls, "completed steps are not dispatched again");
   assert.deepEqual((await memory.changes(person(), { limit: 50 })), changes);
   assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${keep.memory_id}`)!.body, linked);
+});
+
+test("a model-selected paraphrase waits for review when the person turns off automatic merging during selection", async t => {
+  const env = await memoryHome(t, { now: new Date("2026-09-30T08:00:00Z") });
+  const memory = await env.open();
+  const a = await env.automatic(memory, "merge-a", "project", "发布前先跑全量回归", "convention");
+  const b = await env.automatic(memory, "merge-b", "project", "Run the regression suite before shipping", "convention");
+  const result = await memory.upkeep(person(), { projects: ["project-a"], tidy: async () => {
+    memory.savePrefs(person(), "project", { auto_merge: false });
+    return { duplicates: [[a.memory_id, b.memory_id]], conflicts: [] };
+  } });
+  assert.equal(result.merged, 0);
+  const pair = (await memory.pairs(person(), { scope: "project" })).find(pair => pair.kind === "duplicate");
+  assert.deepEqual(new Set([pair?.a.text, pair?.b.text]), new Set([a.text, b.text]));
+  assert.deepEqual(new Set((await memory.list(person(), { scope: "project" })).items.map(item => item.memory_id)), new Set([a.memory_id, b.memory_id]));
+  await env.close();
+  const reopened = await env.open();
+  assert.equal(reopened.prefs(person(), "project").prefs.auto_merge, false);
+  await reopened.resolvePair(person(), pair!.pair_id, "both");
+  reopened.savePrefs(person(), "project", { auto_merge: true });
+  await reopened.write(person(), { scope: "project", text: "New material for the next maintenance pass" });
+  const again = await reopened.upkeep(person(), { projects: ["project-a"], tidy: async () => ({
+    duplicates: [[a.memory_id, b.memory_id]], conflicts: [],
+  }) });
+  assert.equal(again.merged, 0, "a later model pass honors the person's decision to keep both");
+  assert.ok((await reopened.list(person(), { scope: "project" })).items.some(item => item.memory_id === b.memory_id));
 });
 
 for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps original sources until the person chooses ${deletion}`, { timeout: 60_000 }, async t => {

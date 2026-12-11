@@ -79,8 +79,8 @@ export interface AgentRecalledMemory {
   scopes: Array<{ scope: "user" | "project" | "character"; owner: string }>;
   task: boolean;
   skip: boolean;
-  budget_tokens: number;
-  budget_chars: number;
+  budget_tokens?: number;
+  budget_chars?: number;
   /** Trusted applicability facts, independently of model/search query input. */
   facts?: { plugins?: string[]; object_kinds?: string[]; objects?: Array<{ plugin_id: string; kind: string; id: string }> };
   /** The namespaces this Run reads (`null`: entries without one), narrowing its opening recall and in-Run expansion. */

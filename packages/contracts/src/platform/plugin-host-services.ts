@@ -75,6 +75,8 @@ export interface PluginPredecessorClient {
 }
 
 export interface PluginHostServices {
+  /** Local full-text matches in relevance order, as positions in the texts the caller supplied. */
+  readonly retrieval?: { rank: import("../services/search.js").RankTextCandidates };
   readonly sync?: import("./plugin-sync.js").PluginSyncClient;
   /** Pure archive projection; never imports or starts a runtime. */
   readonly savedHistory?: {

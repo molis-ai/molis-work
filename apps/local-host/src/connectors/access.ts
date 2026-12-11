@@ -15,11 +15,10 @@ import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchQueryResponse, type WebSearchR
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { type PluginConnectionDispatch, type PluginConnectionTarget, type PluginConnectionsPort, type PluginConnectorPort, type SourceAccountPort, assertSourceAccountMethod, createSourceAccountClient, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
-import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, rankTextCandidates, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { agentMcpEndpoint } from "../agent-connector-ports.js";
 import { ANYSEARCH_TRANSPORT_PROFILE_ID, createAnySearchTransport } from "../anysearch-transport.js";
 import { accountDriver, webSearchDriver } from "../builtin-drivers.js";
@@ -1255,15 +1254,14 @@ function anySearchDriver(beforeDispatch: () => Promise<void>): WebSearchDriver {
   };
 }
 
-/** The paragraph of the result text that says most about the query, without images, link targets or headings marks; at most 300 characters. */
+/** Select a complete paragraph from the provider’s Markdown snippet. */
 function snippetOf(markdown: string, query: string): string {
+  // R8 third-party format: Markdown images, link targets and ATX heading markers are presentation.
   const text = markdown.replace(/!\[[^\]]*\]\([^)]*\)/gu, "").replace(/\[([^\]]*)\]\([^)]*\)/gu, "$1").replace(/^[ \t]*#{1,6}[ \t]*/gmu, "");
-  const terms = new Set(query.toLowerCase().match(/[a-z][a-z0-9+-]{2,}/gu) ?? []);
-  for (const phrase of query.match(/[\p{Script=Han}]+/gu) ?? []) for (let index = 0; index + 1 < phrase.length; index++) terms.add(phrase.slice(index, index + 2));
-  const paragraphs = text.split(/\n\s*\n/gu).map((body, index) => ({ body: body.replace(/\s+/gu, " ").trim(), index })).filter(item => item.body.length >= 40);
-  const best = paragraphs.map(item => ({ ...item, score: [...terms].filter(term => item.body.toLowerCase().includes(term)).length }))
-    .sort((a, b) => b.score - a.score || a.index - b.index)[0]?.body ?? text.replace(/\s+/gu, " ").trim();
-  return cutWithEllipsis(best, 300);
+  const paragraphs = text.split(/\n\s*\n/gu).map(body => body.replace(/\s+/gu, " ").trim()).filter(Boolean);
+  if (paragraphs.length < 2) return paragraphs[0] ?? "";
+  const [match] = rankTextCandidates(query, paragraphs);
+  return paragraphs[match ?? 0]!;
 }
 
 // ---------------------------------------------------------------------------

@@ -112,6 +112,14 @@ test("ASC-54 D5-05: the built-in source answers with one AnySearch search and th
   }
 });
 
+test("the connector returns the matching paragraph even when it is short and written in kana", async t => {
+  const related = "カタログを開く";
+  await withBuiltin(t, { snippet: "Background material in a different language.\n\n" + related }, async (_seen, search) => {
+    const answer = await search.query({ query: "カタログ" });
+    assert.deepEqual(answer.results.map(result => result.snippet), [related]);
+  });
+});
+
 test("ASC-54 SUP-06: a search the caller cancels while AnySearch has not answered ends at once as cancelled, with no clock and no last use", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-web-search-"));
   const before = process.env.MOLIS_WORK_HOME;

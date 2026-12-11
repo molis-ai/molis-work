@@ -12,7 +12,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-w
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import type { AgentMemoryExecutionControl, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MemoryService, recallKeywords, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
@@ -287,11 +287,6 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     assert.equal(memory.prefs(manager, "project").prefs.enabled, false);
 
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
-});
-
-test("recall words cover Chinese two-character pieces and Latin words", () => {
-  assert.deepEqual(recallKeywords("NSM 这周"), ["nsm", "这周"]);
-  assert.ok(recallKeywords("北极星指标").includes("星指"));
 });
 
 test("QEA-53 · a work suggests only where allowed; public actions accept a reworded lesson or decline it without repeat suggestions", { timeout: 90_000 }, async t => {

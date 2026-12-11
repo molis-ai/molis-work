@@ -23,7 +23,7 @@ const PROXY_VARIABLES = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY",
  *  `result`: `private` makes the one result an address on a private network (`intranet.example`, 10.0.0.5); `redirect-private` keeps the
  *  public result and has its page redirect there. Nothing answers on the private address: a connection to it fails the test. */
 export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; dnsRecord?: string; proxy: boolean; hold?: boolean; status?: number; reset?: boolean;
-  result?: "private" | "redirect-private" }) {
+  snippet?: string; result?: "private" | "redirect-private" }) {
   let markSent!: () => void;
   const seen = { connections: 0, calls: [] as string[], arguments: [] as unknown[], recordQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }),
     answer: (_status?: number): void => { throw new Error("no held request to answer"); } };
@@ -58,7 +58,7 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
       const respond = (status = 200) => {
         const payload = rpc.params.name === "extract"
           ? { markdown: "# Research source\n\nUsers review interviews by linking each conclusion to the original words." }
-          : { results: [{ url: input.result === "private" ? INTRANET_PAGE : "https://research.example/interviews", title: "Interview research", snippet: "Original evidence" }] };
+          : { results: [{ url: input.result === "private" ? INTRANET_PAGE : "https://research.example/interviews", title: "Interview research", snippet: input.snippet ?? "Original evidence" }] };
         const bytes = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } }));
         const response = Object.assign(Readable.from([bytes]), { statusCode: status, complete: true, rawHeaders: [],
           headers: { "content-length": String(bytes.length) } });

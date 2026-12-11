@@ -22,7 +22,7 @@ const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJ
 const worker: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT_A, consumer: "agent" };
 const automatic = { scope: "project" as const, text: "以后周报把风险放在前面", kind: "convention" as const,
   basis: "repeated" as const, why: "两项独立工作中重复提出", from: "extraction" as const };
-const originalPrefs = { enabled: true, task_recall: true, form: true, auto: true, learn_from_work: true, learn_from_ui: true,
+const originalPrefs = { enabled: true, task_recall: true, form: true, auto: true, auto_merge: true, learn_from_work: true, learn_from_ui: true,
   consumers: { assistant: true, agent: true, ui: true, plugin: true, mcp: false }, plugins: {}, class_restrictions: [] };
 
 function scratch(t: TestContext) {

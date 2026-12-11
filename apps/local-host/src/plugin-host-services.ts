@@ -1,3 +1,4 @@
+import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { givenService } from "./plugin-declared-services.js";
 import { pluginEvidenceFor } from "./plugin-evidence-service.js";
 import { installHostUiText } from "./ui-text-provider.js";
@@ -392,6 +393,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: artifactService.process } : {}),
       ui: ui.client,
       interaction: pluginInteraction,
+      retrieval: { rank(query: string, candidates: readonly string[]) { assertActive(); return rankTextCandidates(query, candidates); } },
       ...(parts.sync === undefined ? {} : {sync: parts.sync}),
       ...(database === undefined ? {} : { database }),
       ...(parts.ownerFiles === undefined ? {} : { ownerFiles: parts.ownerFiles }),

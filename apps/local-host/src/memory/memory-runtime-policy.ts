@@ -45,7 +45,7 @@ const ACTIONS = ["read", "write", "approve"] as const;
 const KINDS = ["preference", "convention", "fact", "experience", "habit", "project-decision"] as const;
 
 /** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`); the person's live switches narrow it below. */
-function declaredPolicy(readScenes: () => readonly string[], extractor?: AgentMemoryExtractor): Options["policy"] {
+function declaredPolicy(readScenes: () => readonly string[], extractor?: AgentMemoryExtractor, selection?: Options["selection"]): Options["policy"] {
   return {
     version: 1, preset: "manual",
     taxonomy: { version: 1,
@@ -60,7 +60,7 @@ function declaredPolicy(readScenes: () => readonly string[], extractor?: AgentMe
         const scenes = readScenes();
         return scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
           actions: ACTIONS, formation: extractor ? ["run-end" as const] : [],
-          read: { modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
+          read: { ...(selection ? { algorithm: selection.algorithm } : {}), modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
           write: { approval: "person-or-policy" as const, classes: { scenes } },
         }));
       },
@@ -169,7 +169,7 @@ function bySpace(caller: AgentMemoryCaller, places: readonly Place[], state: Sta
 
 /** SDK authority sees only trusted caller bindings and current owner facts, never model-supplied permissions. */
 export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | undefined, extractor?: AgentMemoryExtractor,
-  home?: string): Options {
+  home?: string, selection?: Options["selection"]): Options {
   const scenes = () => memorySceneTaxonomy(home);
   const callerAllowed = (caller: AgentMemoryCaller) => caller.actor_id === LOCAL_PERSON_ACTOR_ID
     && MEMORY_CONSUMERS.some(value => value === caller.consumer) && caller.current_scene !== undefined && scenes().includes(caller.current_scene)
@@ -271,9 +271,10 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
 
   return {
     // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
-    policy: { ...declaredPolicy(scenes, extractor), ...(extractor ? { formation: { maxSlots: 144 },
+    policy: { ...declaredPolicy(scenes, extractor, selection), ...(extractor ? { formation: { maxSlots: 144 },
       limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) },
     ...(extractor ? { extractor } : {}),
+    ...(selection ? { selection } : {}),
     async authorize(caller, request, session, target) {
       const state = await current(caller);
       const first = state ? judge(caller, request, state, session, target) : { allowed: false };

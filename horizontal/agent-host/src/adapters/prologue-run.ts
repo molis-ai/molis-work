@@ -978,7 +978,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
           await recordMaterials(input.provenance.frozen.text_materials);
           return start();
         }
-      }), input.disposeDispatch).catch(async (error: unknown) => {
+      }), prepareDispatch, input.disposeDispatch).catch(async (error: unknown) => {
       onAborted(); actionController?.abort();
       // Not accepted by the SDK: refused while the context was still being packed (the runtime creates the run only after
       // that) is a settled refusal; anything else, or a caller no longer current, takes the intent back.

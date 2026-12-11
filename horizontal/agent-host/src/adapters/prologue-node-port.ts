@@ -83,6 +83,8 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     // Each request a round's loop sends, as the runtime handed it to the Host, for the round's work record (observation, batch 28).
     onModelRequest: request => { for (const listen of modelRequests) { try { listen(request); } catch { /* a listener's fault stays its own */ } } },
     slots: {
+      // R8: the SDK slot contract requires a semantic version for this implementation.
+      ...(memoryAccess.recaller ? { "memory-recaller": { implementation: memoryAccess.recaller.algorithm, version: "1.0.0", impl: memoryAccess.recaller } } : {}),
       ...(memoryAccess.extractor ? { "memory-extractor": { implementation: "molis-host-memory-extractor", version: "1.0.0", impl: memoryAccess.extractor } } : {}),
     },
     // Decision 88 / D8: cross-session envelopes and waits have no 7-day expiry; they wait until settled or cancelled (100-year finite SDK horizon).

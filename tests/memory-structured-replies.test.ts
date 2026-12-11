@@ -5,12 +5,13 @@ import type { AgentMemoryExtractionRequest } from "@molis-ai/molis-work-contract
 import { createHostObservation, hostTextGeneration, memoryExtractor, MolisWorkLocalHost, type HostTextGeneration } from "@molis-ai/molis-work-app-local-host";
 import { readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-selection.js";
 import { runUpkeep } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memoryServiceHome, originalMemorySources } from "./fixtures/memory-service-home.js";
 import { observed } from "./fixtures/observation-block.js";
 
-test("formation and tidy apply only submitted drafts and pairs, keeping invalid replies with their runs", async t => {
+test("recall, formation and tidy use submitted answers and keep invalid replies with their runs", async t => {
   const project = "reports", sources = originalMemorySources([project]);
   const env = await memoryServiceHome(t, { projects: [project], sources: sources.port });
   const memory = await env.open();
@@ -52,6 +53,16 @@ test("formation and tidy apply only submitted drafts and pairs, keeping invalid 
       assert.deepEqual(saved?.value, [[project, prompt, result.kept, text]]);
     }
   }
+
+  const selection = modelMemorySelection(env.home, () => track);
+  const choose = () => selection.select({ caller: person, query: "周报", candidates: [
+    { position: 0, text: quote, updated_at_ms: Date.now() },
+  ], signal: new AbortController().signal, beforeDispatch: async () => {}, assertCurrent() {} });
+  await invalidAnswers("memory.recall", { positions: [0] }, async () => {
+    assert.deepEqual((await choose()).positions, []);
+  });
+  response = () => cogniaScriptedResponse({ name: "submit_answer", input: { positions: [0] } });
+  assert.deepEqual((await choose()).positions, [0]);
 
   await invalidAnswers("memory.extract", formation, async () => {
     assert.deepEqual((await extractor.extract(person, request)).drafts, []);

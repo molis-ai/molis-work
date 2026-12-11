@@ -6,10 +6,11 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, pluginControlActions, pluginInstallActions, pluginInstallProvider, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, PLUGIN_INSTALL_PERMISSIONS, PluginHostExecutor, PluginInstallService, PluginPackageStore, existingPartitionPluginHost, pluginControlActions, pluginInstallActions, pluginInstallProvider, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
+import { PACKAGE_ACTIONS, PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { caller, installedPackageHost, sandboxTimeout, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
 
@@ -151,6 +152,95 @@ test("BL623-02 S-84 the same UUID retains its data across an identical install a
   } finally { await h.close(); }
 });
 
+for (const persistentCrash of [false, true]) {
+  test(`G3 S-84 an installed plugin retries once per project open and ${persistentCrash ? "stays quarantined after repeated failures" : "recovers from a transient startup failure"}`, async t => {
+    const h = await openTestHome(t);
+    const project = await createPackageProject(h, "Startup recovery");
+    const projectId = project.project_id;
+    // Control the fixture's entrypoint outcome. Installation, action registration, recovery and quarantine use the production host.
+    let starts = 0, writes = 0;
+    const start = PluginHostExecutor.prototype.start;
+    t.mock.method(PluginHostExecutor.prototype, "start", function (this: PluginHostExecutor, ...args: Parameters<typeof start>) {
+      const [definition, context] = args;
+      if (definition.manifest.plugin_uuid !== PACKAGE_PLUGIN_ID) return start.apply(this, args);
+      return start.call(this, { ...definition, start() {
+        starts++;
+        if (starts === 2 || persistentCrash && starts > 2) throw new Error("fixture startup failure");
+        return { kind: "app", views: [], actions: [
+          { capability_id: PACKAGE_ACTIONS.add, handle: () => { writes++; return true; } },
+          { capability_id: PACKAGE_ACTIONS.list, handle: () => [] },
+        ] };
+      } }, context);
+    });
+    await project.install(codeBundle(packageAuthor()));
+    const ref = h.host.projects().find(row => row.project_id === projectId)!;
+    const who = { ...caller, project_id: projectId }, client = h.host.actionClient(ref);
+    await client.invoke(who, { capability_id: PACKAGE_ACTIONS.add }, { text: "kept" });
+    await h.host.closeProject(ref);
+    if (persistentCrash) {
+      // A cold link can prepare its plugin directory before the same request renders the project page.
+      const withProject = h.host.withProject.bind(h.host);
+      t.mock.method(h.host, "withProject", (reference: typeof ref, operation: Parameters<typeof withProject>[1]) =>
+        withProject(reference, operation, { activatePlugins: true }), { times: 1 });
+    }
+    const open = async () => {
+      const response = await fetch(h.origin + "/projects/" + projectId + "/");
+      assert.equal(response.status, 200);
+      await response.text();
+    };
+    const state = () => {
+      const platform = existingPartitionPluginHost(h.home)?.platform(PACKAGE_PLUGIN_ID, projectId);
+      assert.ok(platform);
+      const { state, recovery_count } = platform.runtime.get(PACKAGE_PLUGIN_ID);
+      return [state, recovery_count];
+    };
+    await open();
+    assert.deepEqual(state(), ["crashed", 0], "the opening that failed does not retry itself");
+    await h.host.inspectActions(who, ref);
+    assert.deepEqual(state(), ["crashed", 0], "action discovery consumes no recovery attempt");
+    await open();
+    if (persistentCrash) {
+      assert.deepEqual(state(), ["crashed", 1]);
+      await open();
+      assert.deepEqual(state(), ["crashed", 2]);
+      await open();
+      assert.deepEqual(state(), ["quarantined", 3]);
+      await open();
+      assert.deepEqual(state(), ["quarantined", 3]);
+      assert.equal(starts, 5, "the quarantined plugin never entered startup again");
+    } else {
+      assert.equal(state()[0], "running");
+      assert.equal(starts, 3, "the next opening started the plugin once");
+      assert.deepEqual(await client.invoke(who, { capability_id: PACKAGE_ACTIONS.list }, {}), []);
+      const installed = (await project.overview()).find(row => row.plugin_id === PACKAGE_PLUGIN_ID);
+      assert.equal(installed?.state, "running");
+      assert.equal(installed.recovery_error, null);
+      await project.disable(PACKAGE_PLUGIN_ID);
+      await assert.rejects(client.invoke(who, { capability_id: PACKAGE_ACTIONS.add }, { text: "blocked" }), refused("actions.plugin_disabled"));
+      assert.equal(writes, 1, "the disabled call did not reach the handler");
+      const other = await h.createProject("Without the notes plugin");
+      await assert.rejects(h.host.actionClient(other.reference).invoke({ ...who, project_id: other.project_id },
+        { capability_id: PACKAGE_ACTIONS.add }, { text: "absent" }), refused("actions.missing"));
+      await h.host.closeProject(ref);
+      await open();
+      await assert.rejects(client.invoke(who, { capability_id: PACKAGE_ACTIONS.list }, {}), refused("actions.plugin_disabled"));
+      assert.equal(starts, 3, "a disabled installation stays off when the project reopens");
+      const row = (await project.overview()).find(item => item.plugin_id === PACKAGE_PLUGIN_ID)!;
+      await h.web.post(`/projects/${projectId}/api/plugin-trust/installed/enable`, {
+        plugin_id: PACKAGE_PLUGIN_ID, expected_installation: projectInstallation(row),
+      });
+      assert.equal(await client.invoke(who, { capability_id: PACKAGE_ACTIONS.add }, { text: "enabled" }), true);
+      assert.equal(writes, 2);
+      await project.disable(PACKAGE_PLUGIN_ID);
+      await project.uninstall(PACKAGE_PLUGIN_ID);
+      await open();
+      assert.equal(existingPartitionPluginHost(h.home)?.platform(PACKAGE_PLUGIN_ID, projectId), undefined);
+      assert.equal(starts, 4, "uninstall prevented another start");
+      await assert.rejects(client.invoke(who, { capability_id: PACKAGE_ACTIONS.list }, {}), refused("actions.missing"));
+    }
+  });
+}
+
 // The person's switch-off is the partition's, kept with its member row in the project catalog (batch 109-3, user decision 2026-11-28), so the
 // restart cases run in a project the catalog holds, as every project of a real Home is.
 test("BL623-03 S-84 a signed plugin switched off keeps its data and stays off across a restart; switched on it runs again", sandboxTimeout, async () => {
@@ -160,10 +250,10 @@ test("BL623-03 S-84 a signed plugin switched off keeps its data and stays off ac
     await add(h, "one");
     assert.deepEqual(await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID }), { plugin_id: PACKAGE_PLUGIN_ID, state: "disabled" });
     assert.equal((await only(h)).state, "disabled");
-    assert.equal(await h.operation("notes.add"), undefined, "its actions are no longer offered");
+    await assert.rejects(h.client.invoke(caller, { capability_id: PACKAGE_ACTIONS.add }, { text: "blocked" }), refused("actions.plugin_disabled"));
     await h.reopen();
     assert.equal((await only(h)).state, "disabled", "a restart does not start it");
-    assert.equal(await h.operation("notes.add"), undefined);
+    await assert.rejects(h.client.invoke(caller, { capability_id: PACKAGE_ACTIONS.add }, { text: "blocked" }), refused("actions.plugin_disabled"));
     assert.deepEqual(await h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID }), { plugin_id: PACKAGE_PLUGIN_ID, state: "running" });
     assert.ok(await h.operation("notes.add"), "its actions are offered again");
     await add(h, "two");
@@ -174,14 +264,26 @@ test("BL623-03 S-84 a signed plugin switched off keeps its data and stays off ac
 async function upgradeWhileOff(restart: boolean) {
   const h = await installedPackageHost({ catalog: true }), publisher = packageAuthor();
   try {
-    await h.install(codeBundle(publisher));
+    const previousList = { capability_id: "fixture.notes.previous_list" };
+    await h.install(codeBundle(publisher, (files, manifest) => {
+      files[PLUGIN_PACKAGE_FILES.entry] = PACKAGE_CODE.replace(PACKAGE_ACTIONS.list, previousList.capability_id);
+      return { ...manifest, actions: manifest.actions!.map(action =>
+        action.capability_id === PACKAGE_ACTIONS.list ? { ...action, ...previousList } : action) };
+    }));
     await add(h, "one");
     await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
     if (restart) await h.reopen();
+    await assert.rejects(h.client.invoke(caller, previousList, {}), refused("actions.plugin_disabled"));
     await h.install(codeBundle(publisher, upgrade()));
     const after = await only(h);
     assert.equal(after.state, "disabled", "a new package never switches it on");
-    assert.equal(await h.operation("notes.add"), undefined, "and offers no action");
+    await assert.rejects(h.client.invoke(caller, { capability_id: PACKAGE_ACTIONS.add }, { text: "blocked" }), refused("actions.plugin_disabled"));
+    await assert.rejects(h.client.invoke(caller, { capability_id: PACKAGE_ACTIONS.list }, {}), refused("actions.plugin_disabled"));
+    await assert.rejects(h.client.invoke(caller, previousList, {}), refused("actions.missing"));
+    if (restart) {
+      await h.reopen();
+      await assert.rejects(h.client.invoke(caller, { capability_id: PACKAGE_ACTIONS.list }, {}), refused("actions.plugin_disabled"));
+    }
     await h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID });
     await add(h, "two");
     assert.deepEqual(await notes(h), ["one", "v2:two"], "switched on, it is the new version, with the data it had");

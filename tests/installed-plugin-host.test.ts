@@ -191,7 +191,7 @@ test('Host discovery and invocation keep the installed identity across an upgrad
     assert.equal(installed.records()[0]!.install_id, fixture.install.install_id);
     assert.notEqual(installed.records()[0]!.manifest_digest, fixture.install.manifest_digest);
     await installed.lifecycle('disable', next);
-    assert.equal((await client.discover(caller)).some(view => view.capability_id.startsWith('installedfixture.')), false);
+    await assert.rejects(client.invoke(caller, action('read'), null), { code: 'actions.plugin_disabled' });
     await installed.lifecycle('enable', next);
     dispose();
     await assert.rejects(client.invoke(caller, action('lookup'), null), { code: "actions.dependency_missing" });
@@ -269,7 +269,7 @@ test('explicitly disabled installations stay disabled after Host restart and onl
     assert.deepEqual(await rig.switchedOff(), [fixture.release.pluginId], "the person's 停用 is kept in the partition's member row");
     assert.equal(withInstalls(home, rows => rows.get(fixture.install.install_id)?.state), 'installed', "the Home's install row is not touched");
     await rig.host.close(); rig.reopen();
-    assert.equal((await rig.host.actionClient(fixture.ref).discover(here)).some(view => view.capability_id.startsWith('installedfixture.')), false);
+    await assert.rejects(rig.host.actionClient(fixture.ref).invoke(here, fixtureAction(fixture.release, 'read'), null), { code: 'actions.plugin_disabled' });
     const restored = await rig.control(); assert.equal(restored.installations()[0]?.state, 'disabled');
     await rig.switchOn();
     assert.deepEqual(await rig.switchedOff(), []);
@@ -329,7 +329,7 @@ async function hostWithProject(home: string, fixture: Awaited<ReturnType<typeof 
   let host = open();
   const control = async () => (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store, projectId, homeDirectory: home,
     actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: projectId } }));
-  const generated = async () => (await host.actionClient(fixture.ref).discover(here)).filter(view => view.capability_id.startsWith('installedfixture.')).length;
+  const generated = async () => (await host.actionClient(fixture.ref).discover(here)).filter(view => view.capability_id.startsWith('installedfixture.') && view.availability.available).length;
   // The person's own door in the project (`plugins.installed.disable` / `enable`): what keeps 「停用」 across a restart (batch 109-3).
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
     user_action: { source: 'management' as const, conversation_ref: 'installed:switch', message_ref: 'installed:switch' } };
@@ -367,7 +367,7 @@ test('a disabled installation switches versions and stays disabled, before and a
     assert.equal(await rig.generated(), 0, 'nothing of it is offered while it is off');
     // A code package declares no route of its own: its actions are the only way in, and while it is off they run nothing.
     const off = await rig.host.actionClient(fixture.ref).invoke({ ...caller, project_id: fixture.projectId }, action(fixture.release, 'read'), null).then(() => undefined, (error: unknown) => error);
-    assert.equal((off as { code?: string } | undefined)?.code, 'actions.missing', 'and it runs nothing');
+    assert.equal((off as { code?: string } | undefined)?.code, 'actions.plugin_disabled', 'the disabled installation refuses the call');
     await rig.host.close();
     assert.deepEqual(await stateOnDisk(), { state: 'installed', package_digest: v2.digest, off: true }, 'the record on disk moved and the plugin is still off here');
 
@@ -412,7 +412,7 @@ test('UPP-21 S-partition-isolation an installed package follows the membership r
   const control = async (host: MolisWorkLocalHost) => (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store,
     projectId: fixture.projectId, homeDirectory: home, actions: { registry: host.actionRegistry(fixture.ref), client: { ...host.actionClient(fixture.ref), ...host.syncActionClient(fixture.ref) }, project_id: fixture.projectId } }));
   const listed = (installed: Awaited<ReturnType<typeof control>>) => installed.installations().filter(row => row.pluginId === fixture.release.pluginId).map(row => row.state);
-  const generated = async (host: MolisWorkLocalHost) => (await host.actionClient(fixture.ref).discover(here)).filter(view => view.capability_id.startsWith('installedfixture.')).length;
+  const generated = async (host: MolisWorkLocalHost) => (await host.actionClient(fixture.ref).discover(here)).filter(view => view.capability_id.startsWith('installedfixture.') && view.availability.available).length;
   const read = fixtureAction(fixture.release, 'read');
   let host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {

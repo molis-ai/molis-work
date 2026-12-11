@@ -72,7 +72,7 @@ export interface ProjectPluginState {
   error?: string;
   updateObservers?(): void;
   stopObservers?(): void;
-  refreshEnablement?(): Promise<ProjectPluginRefreshResult | null>;
+  refreshEnablement?(reason?: "open" | "refresh"): Promise<ProjectPluginRefreshResult | null>;
   /** The `consentRevision` this project last reconciled its default wirings at. */
   reconciledAt?: number;
   /** This partition's view of the per-partition assembly: every project plugin runs as its own (plugin, partition) instance. */
@@ -235,7 +235,7 @@ async function stopPlatformPlugins(platform: PluginPlatform, projectId: string):
 const SQLITE_READONLY_DBMOVED = 1032;
 const libraryMoved = (error: unknown) => (error as { errcode?: unknown } | null)?.errcode === SQLITE_READONLY_DBMOVED;
 
-export async function ensureProjectPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
+export async function ensureProjectPlugins(ports: ProjectPluginPorts, reason: "open" | "refresh" = "refresh"): Promise<ProjectPluginState> {
   const homeDirectory = ports.homeDirectory === undefined ? undefined : resolveConfiguredHome(ports.homeDirectory);
   const boards = started.get(ports.store) ?? new Map<string, StartedProject>();
   const existing = boards.get(ports.projectId);
@@ -248,7 +248,7 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts): Promise<P
       if (ports[key] !== undefined) Object.assign(existing.ports, { [key]: ports[key] });
     }
     const state = await existing.ready;
-    await state.refreshEnablement?.();
+    await state.refreshEnablement?.(reason);
     state.updateObservers?.();
     // Reconcile a changed consent ledger on this next project request; revoking itself does not broadcast to open projects.
     if (state.reconciledAt !== consentRevision()) {
@@ -312,9 +312,9 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
     failure: pluginId => live()?.failure(pluginId, partitionId),
   };
   record.updateObservers = () => live()?.updateObservers(partitionId);
-  record.refreshEnablement = async () => {
+  record.refreshEnablement = async reason => {
     const own = live();
-    return own ? own.refresh(partitionId) : null;
+    return own ? own.refresh(partitionId, reason) : null;
   };
   record.reconciledAt = consentRevision();
   try {

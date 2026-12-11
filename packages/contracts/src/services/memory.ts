@@ -789,6 +789,8 @@ export interface MemoryLedgerPort {
   revisions(memoryId: string): MemoryRevision[];
   addRevision(memoryId: string, revision: MemoryRevision): void;
   pruneRevisions?(memoryId: string, throughVersion: number): void;
+  /** Run a proposal's duplicate check and SDK write in sequence with other proposals for this destination. */
+  withProposalIntake<T>(scope: MemoryScope, owner: string, submit: () => Promise<T>): Promise<T>;
   /** The Host's notes about candidates (why, from which work, why held back); the candidates themselves are Prologue's. */
   candidates(actorId: string): MemoryCandidateRecord[];
   saveCandidate(record: MemoryCandidateRecord): void;

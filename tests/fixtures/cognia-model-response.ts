@@ -21,3 +21,13 @@ export function cogniaScriptedResponse(tool?: { name: string; input: unknown }, 
   emit("message_stop", {});
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
+
+/** A planner sends the proposed data once, then finishes its turn in normal prose. */
+export function planningResponse(plan: Record<string, unknown>) {
+  let submitted = false;
+  return async () => {
+    if (submitted) return cogniaModelResponse("Submitted for review.");
+    submitted = true;
+    return cogniaScriptedResponse({ name: "submit-result", input: plan });
+  };
+}

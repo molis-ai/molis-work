@@ -3568,6 +3568,7 @@
     "workbench.kit.origin-business": "Molis Work内蔵ツール：このプロジェクトの記録を読み書きします",
     "workbench.kit.origin-gateway": "Molis Work内蔵ツール：プラットフォーム経由でアクションを実行します",
     "workbench.kit.origin-plan-step": "Molis Work内蔵ツール：このターンの計画ステップを記録します",
+    "workbench.kit.origin-role-result": "この役割がラウンドの結果を提出するためのツール",
     "workbench.kit.origin-runtime": "Molis Work内蔵ツール",
     "workbench.kit.origin-subagent": "Molis Work内蔵ツール：サブタスクを分けて並列処理します",
     "workbench.kit.outbound-closed": "外部非公開",

@@ -2483,7 +2483,7 @@
     "coding.server.plan-confirmed-unreadable": "確定済みの計画を読み取れません。元の計画をもう一度確認してください。",
     "coding.server.plan-source-mismatch": "計画の参照元が現在のセッションと一致しません。",
     "coding.server.plan-confirm-version": "先にこの計画のリビジョンを確定してください。",
-    "coding.server.plan-answer-invalid": "応答内のコード計画の形式が無効なため、ステップを読み取れませんでした。",
+    "coding.server.plan-answer-invalid": "この計画ラウンドでは有効な計画が提出されませんでした",
     "coding.server.goal-unavailable": "このゴールはアーカイブまたは削除されたか、現在のプロジェクトのものではありません。選び直してください。",
     "coding.server.goal-owner-mismatch": "ゴールコンテキストの所有先が一致しません。",
     "coding.server.goal-archived-deleted": "ゴールはアーカイブまたは削除されています。選び直してください。",

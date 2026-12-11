@@ -1,3 +1,4 @@
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
@@ -104,6 +105,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
       name: role.role_id,
       instructions: instructionBodies,
       tools: [...role.host_tools],
+      ...(role.host_tools.includes(SUBMIT_RESULT_TOOL) && role.result_schema ? { result_schema: role.result_schema } : {}),
     },
     ...(roundTail.length ? { round_tail: roundTail } : {}),
     ...(role.compaction ? { compaction: { prompt: role.compaction.prompt.body, above_tokens: provenance.frozen.compaction?.above_tokens ?? role.compaction.above_tokens } } : {}), ...(role.ending_review ? { ending_review: { prompt: role.ending_review.prompt.body } } : {}),

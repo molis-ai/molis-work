@@ -12,7 +12,7 @@ export interface StepNode {
   readonly id: string;
   readonly title?: string;
   readonly state: string;
-  readonly inserted?: boolean;
+  readonly inserted?: AgentStepBoard["nodes"][number]["inserted"];
   readonly parent_id?: string;
   readonly story_points?: number | null;
   readonly estimate_source?: "agent" | "human";

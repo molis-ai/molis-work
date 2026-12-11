@@ -1532,6 +1532,7 @@
     "workbench.assistant-frame.sample-does-not-carry-out-simulated": "The sample does not carry this out (simulated)",
     "workbench.assistant-frame.sample-does-not-open-title-simulated": "The sample does not open “{title}” (simulated)",
     "workbench.assistant-frame.sample-has-no-more-steps": "The sample has no more steps",
+    "workbench.assistant-http.invalid-work-scope": "Choose the current project or your personal space for this work.",
     "workbench.assistant-http.data-changed-after-was-suggested": "the data changed after it was suggested",
     "workbench.assistant-http.suggestion-title-did-not-run-why-read-latest": "The suggestion “{title}” did not run: {why}. Read the latest state and prepare a fresh card for it as things are now.",
     "workbench.assistant-island.add-answer-correct": "Add, answer or correct…",

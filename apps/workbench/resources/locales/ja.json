@@ -1472,6 +1472,7 @@
     "workbench.assistant-frame.sample-does-not-carry-out-simulated": "サンプルではこの操作を実行しません（シミュレーション）",
     "workbench.assistant-frame.sample-does-not-open-title-simulated": "サンプルでは「{title}」を開きません（シミュレーション）",
     "workbench.assistant-frame.sample-has-no-more-steps": "サンプルのステップはすべて完了しました",
+    "workbench.assistant-http.invalid-work-scope": "この作業の作成先には、現在のプロジェクトか個人スペースを選んでください。",
     "workbench.assistant-http.data-changed-after-was-suggested": "提案後にデータが変更されました",
     "workbench.assistant-http.suggestion-title-did-not-run-why-read-latest": "提案「{title}」は未実行です：{why}。最新状態を読み現在の状況に合わせカードを作り直してください。",
     "workbench.assistant-island.add-answer-correct": "補足・回答・訂正を入力…",

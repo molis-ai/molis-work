@@ -86,11 +86,11 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
    */
   methods?: {
     /** The roles Plugins running in this scope offer, with one read of the project's and the Home's install records. */
-    roles(project: LocalHostProjectReference | undefined): Promise<ScopedRole[]>;
+    roles(project: LocalHostProjectReference): Promise<ScopedRole[]>;
     readRole(installId: string, pluginId: string, roleId: string): RoleMaterial;
     recordRoleUse(material: RoleMaterial, caller: string): void;
     /** The Skills the catalog offers the Assistant in this scope and the person turned on (`skills.catalog.list@1`). */
-    skills(project: LocalHostProjectReference | undefined): Promise<SkillCatalogEntry[]>;
+    skills(project: LocalHostProjectReference): Promise<SkillCatalogEntry[]>;
     /** The bodies of the Skills the person named for one round, in one `skills.body.read@1`. */
     readSkills(work: StoredWork, refs: readonly SkillSelection[], categories: Set<string>): Promise<SkillBodyReadResult[]>;
     /** A Skill one round accepted, as the catalog's record of uses keeps it. */
@@ -106,12 +106,12 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   onProgress?(): void;
 }
 
-/** Where a Send came from: the page's own project, when there is one. Only used to scope a new work. */
+/** The page acting for this request, bound to its own partition. */
 export interface AssistantCaller {
   readonly allowConnectionChoice?: boolean;
   /** Attested by the protected send owner, never read from a business input. */
   original_input?: Omit<HostOfferedOriginalInput, "action">;
-  project_ref?: LocalHostProjectReference;
+  project_ref: LocalHostProjectReference;
   /** The language of the page that sends, read at the Host's entry and never from the input. Absent: the round follows the language last used. */
   reply_locale?: WebLocale;
   /** Set by the discussion controller, never read from HTTP input. */
@@ -125,6 +125,11 @@ export interface AssistantCaller {
   beforeStart?: () => Promise<void>;
   assertBeforeStart?: () => void;
 }
+
+/** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
+export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference };
+/** Internal round controls carry no authority to select an account. */
+export type AssistantRoundControl = Pick<AssistantCaller, "beforeStart" | "assertBeforeStart" | "reply_locale">;
 
 export const sessionRef = (work: StoredWork): AgentSessionRef => ({ session_id: work.session_id!, runtime_id: RUNTIME });
 

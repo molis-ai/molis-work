@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantRelatedAction, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRelatedAction, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, installHostUiText, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillCatalogActions, SKILLS_PERMISSIONS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import type { AssistantMethod, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantMethod, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { describeObjects } from "../apps/local-host/dist/assistant/assistant-present.js";
@@ -16,9 +16,11 @@ import { contextWords } from "../apps/local-host/dist/assistant/assistant-contex
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
+import { accountQuestion, homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-connector-categories.js";
+import { workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
+import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { testProjectReference } from "./fixtures/test-home.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalPartition as personal } from "./fixtures/assistant-partition.js";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
@@ -103,6 +105,42 @@ test("a plugin in the personal space finds the result of a Home work, while the 
     const result = await clients.get(space.project_id)!.invoke(assistantRelatedAction, object);
     assert.deepEqual(result.works.map(row => [row.work_id, row.relation]), space.project_id === PERSONAL_SPACE_PROJECT_ID ? [[work.work.work_id, "result"]] : []);
   }
+});
+
+test("only the personal space or Home can answer a Home work's account question", async t => {
+  const f = await serveHomeRuntime(t), other = await f.project("Atlas");
+  const selected = withConnectorConnections(f.home, store => {
+    store.createToken({ serviceId: "linear", displayName: "Team A", token: "fixture-a" });
+    return store.createToken({ serviceId: "linear", displayName: "Team B", token: "fixture-b" }).connection_id;
+  });
+  const category = "project-tracker";
+  const choice = accountQuestion(category, (await homeCategoryAccounts(f.home)).get(category)!);
+  await connectorAssistantModel(t, f.home, (_body, turn) => turn === 1
+    ? { name: "ask-user", input: { why: "Select an account", questions: [{ id: choice.id, type: "choice", prompt: "Which account?",
+      options: choice.choices.map(({ label }) => ({ label })) }] } }
+    : "Done.", undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
+  const { work } = await f.web.post<AssistantSendResult>("/api/assistant/send", { text: "Choose an account", request_id: crypto.randomUUID() });
+  const path = "/api/assistant/works/" + work.work_id, store = f.host.assistantStore!();
+  const { run_id, awaiting_input: [pending] } = await untilSetup(async () =>
+    (await f.web.get<AssistantWorkView>(path)).rounds.find(round => round.awaiting_input.length), "the account question");
+  const question = pending!.questions![0]!, label = choice.choices.find(row => row.connection_id === selected)!.label;
+  const answer = { run_id, pending_id: pending!.pending_id, pending_revision: pending!.pending_revision,
+    answers: [{ question: question.index, indexes: [question.options.find(row => row.label === label)!.index] }] };
+  const binding = () => store.setting(LOCAL_PERSON_ACTOR_ID, workConnectionsKey(work.work_id));
+  await assert.rejects(f.web.post(`/projects/${other.project_id}${path}/answer`, answer), { status: 403, code: "assistant.scope" });
+  assert.equal(binding(), null);
+  await f.web.post(path + "/answer", answer);
+  assert.deepEqual(JSON.parse(binding()!), { [category]: selected });
+});
+
+test("the Assistant HTTP entry refuses a non-string scope before a send or page card", async t => {
+  const f = await serveHomeRuntime(t);
+  for (const scope of [null, {}, false]) {
+    for (const path of ["/api/assistant/send", "/api/assistant/cards"]) {
+      await assert.rejects(f.web.post(path, { scope, text: "Draft", request_id: crypto.randomUUID() }), { status: 403, code: "assistant.scope" });
+    }
+  }
+  assert.deepEqual(f.host.assistantStore!().list(LOCAL_PERSON_ACTOR_ID), []);
 });
 
 test("Home lists the personal space's plugin roles, selected methods and capabilities, even when another partition has removed the plugin", async t => {

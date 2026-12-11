@@ -184,7 +184,7 @@ export class AssistantWorkReads {
    * declarations are registered before its roles are listed (after a Host restart too). A role id two Plugins share is two roles,
    * both listed for the person or the Assistant to choose.
    */
-  private async offered(project: LocalHostProjectReference | undefined): Promise<{ methods: AssistantMethod[]; roles: ScopedRole[] }> {
+  private async offered(project: LocalHostProjectReference): Promise<{ methods: AssistantMethod[]; roles: ScopedRole[] }> {
     const port = this.ports.methods;
     if (!port) return { methods: [], roles: [] };
     const skills = await port.skills(project).catch(() => [] as SkillCatalogEntry[]), roles = await port.roles(project);
@@ -196,10 +196,10 @@ export class AssistantWorkReads {
    * this read. The same Plugin's role found twice (the Plugin runs both in the project and in the Home) is one identity in two places
    * and refused; the person stops one of them.
    */
-  async readRole(work: StoredWork | null, selection: Extract<AssistantMethodSelection, { kind: "role" }>): Promise<ReadRoleMaterial> {
+  async readRole(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, selection: Extract<AssistantMethodSelection, { kind: "role" }>): Promise<ReadRoleMaterial> {
     const port = this.ports.methods;
     if (!port) throw assistantErrors.invalid("这个角色已不再提供，请重新选择");
-    const { roles } = await this.offered(work?.project_ref);
+    const { roles } = await this.offered(work.project_ref);
     const scoped = pickScopedRole(roles, selection.plugin_id, selection.role_id, { gone: () => assistantErrors.invalid("这个角色已不再提供，请重新选择"),
       twice: () => assistantErrors.conflict("这个插件的同一角色出现了两份，请先停用其中一处安装") });
     scoped.assertCurrent();
@@ -211,7 +211,7 @@ export class AssistantWorkReads {
       if (current.user_revision !== material.user_revision || current.body !== material.body) throw assistantErrors.invalid("角色资料的用户修订已变化，请重新选择");
     };
     return { ...roleMethod(scoped), body: material.body, effective: material.effective, user_revision: material.user_revision,
-      handoff: { assertCurrent, accepted: () => port.recordRoleUse(material, `assistant:${work?.work_id ?? "read"}`) } };
+      handoff: { assertCurrent, accepted: () => port.recordRoleUse(material, `assistant:${work.work_id ?? "read"}`) } };
   }
 
   /**

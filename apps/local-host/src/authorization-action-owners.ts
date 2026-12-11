@@ -95,7 +95,7 @@ export function assistantPolicyEntry(key: string, policy: Pick<Policy, "enabled"
     ...(view ? { action: { capability_id: view.capability_id, provider_id: view.provider_id } } : {}) };
 }
 
-export async function readAssistantPolicy(host: MolisWorkLocalHost, owner: AssistantStore, reference: LocalHostProjectReference | undefined, id: string,
+export async function readAssistantPolicy(host: MolisWorkLocalHost, owner: AssistantStore, reference: LocalHostProjectReference, id: string,
   caller: ActionExecutionContext, change?: Extract<AuthorizationChange, { owner: "assistant-policy" }>): Promise<AuthorizationDetail> {
   const [capability_id, provider_id] = parsedArray(id);
   if (typeof capability_id !== "string" || typeof provider_id !== "string") throw missing();

@@ -1,4 +1,4 @@
-import { actionReachesAudience, ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReachesAudience, ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { shippedParts } from "./plugin-registry.js";
 import { AGENT_AUTHORIZATIONS_PROVIDER_ID, AUTHORIZATION_OWNERS, agentAuthorizationActions, type AuthorizationChange, type AuthorizationDetail,
   type AuthorizationEntry, type AuthorizationFilter, type AuthorizationKey, type AuthorizationList, type AuthorizationOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -205,8 +205,11 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       const grants = await listClientGrants(service, caller);
       return readMcpAuthorization(service, key.id, clientNames(ports, grants), grant => grantTitle(ports, grant), caller, change?.owner === key.owner ? change : undefined);
     }
-    case "assistant-policy":
-      return readAssistantPolicy(ports.host, ports.assistant(), ports.contextProject ? ports.projects.get(ports.contextProject) : undefined, key.id, caller, change?.owner === key.owner ? change : undefined);
+    case "assistant-policy": {
+      const reference = ports.projects.get(ports.contextProject ?? PERSONAL_SPACE_PROJECT_ID);
+      if (!reference) throw missing();
+      return readAssistantPolicy(ports.host, ports.assistant(), reference, key.id, caller, change?.owner === key.owner ? change : undefined);
+    }
     case "uninstalled-plugin":
       return uninstalledPluginAuthorization(ports.home, key.id, caller, change?.owner === "uninstalled-plugin" ? change : undefined);
     case "desktop-app":

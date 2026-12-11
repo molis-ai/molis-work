@@ -28,6 +28,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 
 import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // S-50 (PG-009, specs/coding-migration C5; batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(b)): a
 // person-reviewed operation is started only by the installation that declared its kind in its own Manifest (`reviews.kinds`) and holds
 // `review:<kind>`, and is approved and run only while that same activation still holds it. The Git plugin declares and holds the four
@@ -523,7 +524,7 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plug
 });
 
 test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed and written whole", { timeout: 60_000 }, async t => {
-  const f = await gitHomeHost(t, { plugins: ["git", "coding"], pluginManifests: [codingManifest], host: { completeText: undefined } });
+  const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), builtinPluginUuid("coding")], pluginManifests: [codingManifest], host: { completeText: undefined } });
   const { web } = await serveTestHost(t, { home: f.home, host: f.host });
   await connectorAssistantModel(t, f.home, () => "Done.", undefined, f.withCatalog);
   const projectApi = `/projects/${f.projectId}/api`;

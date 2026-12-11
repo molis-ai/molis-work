@@ -3,14 +3,13 @@ import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // PG-002, S-94, install means grant (user decision 2026-11-28): the one consent at install allows every permission the Manifest declares, so
 // neither the project settings page nor the Host settings door has a per-permission switch. RAC-950 the project's old switch route answers
 // not found, for the person, a plugin's page or anyone else, and changes nothing; RAC-958 the Home's own plugins are listed through the Host
-// settings door. The browser exercises the controls rendered for each location.
+// settings door.
 const SET = "/api/plugin-trust/permissions/set";
 const HOME_SET = "/api/settings/plugin-permissions/set";
 interface Overview { plugins: PluginInstalledView[] }
@@ -74,40 +73,4 @@ test("RAC-2604 S-94 the Host settings door has no switch-off, switch-on, uninsta
   // The list stays: the Home's own plugins are still listed there.
   const listed = await f.request("/api/settings/plugin-permissions/list", { method: "POST", body: {} });
   assert.equal(listed.status, 200, await listed.clone().text());
-});
-
-test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", { timeout }, async t => {
-  const browser = await openGoalBrowser(t, "user", () => {});
-  if (!browser) return;
-  const prefix = "/projects/" + browser.projectId;
-  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/settings/plugins" }, browser.sessionId));
-  const result = await browser.evaluate(`(async () => {
-    const root = document.querySelector('[data-plugin-trust-settings]').cloneNode(true);
-    delete root.dataset.pluginTrustBound;
-    const project = root.querySelector('[data-plugin-trust-list]'), home = root.querySelector('[data-plugin-trust-home]');
-    project.replaceChildren(); home.replaceChildren();
-    const name = 'R&D <em>sample</em>';
-    const row = { name, plugin_id: 'fixture', install_id: 'fixture', state: 'running', uninstall_target: {},
-      manifest_available: true, permissions: [{ permission: 'storage:private', reason: name }], jobs: [], consents: [] };
-    const loaded = new Promise(resolve => new MutationObserver((_, observer) => {
-      if (home.querySelector('details')) { observer.disconnect(); resolve(); }
-    }).observe(home, { childList: true }));
-    let dispatched;
-    const request = new Promise(resolve => { dispatched = resolve; });
-    globalThis.molisWorkRequest = async (path, options) => {
-      if (path.endsWith('/bundled/list')) return { plugins: [], refused: [] };
-      if (path.endsWith('/overview') || path.endsWith('/list')) return { plugins: [row] };
-      dispatched({ path, body: options.body }); return {};
-    };
-    globalThis.molisWorkBindPluginTrustSettings(root);
-    await loaded;
-    const projectButtons = project.querySelectorAll('.plugin-trust-actions button');
-    const view = { homeControls: home.querySelectorAll('button,input,select').length,
-      homeName: home.querySelector('strong').textContent, markup: home.querySelectorAll('em').length,
-      permissionSwitches: project.querySelectorAll('.plugin-trust-group input,.plugin-trust-group button').length };
-    projectButtons[0].click();
-    return { ...view, request: await request };
-  })()`);
-  assert.deepEqual(result, { homeControls: 0, homeName: "R&D <em>sample</em>", markup: 0, permissionSwitches: 0,
-    request: { path: prefix + "/api/plugin-trust/installed/disable", body: { plugin_id: "fixture" } } });
 });

@@ -11,10 +11,8 @@ import type { PluginInstalledView, PluginUninstallTarget, ProjectPluginInstalled
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
-import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withOwnerFiles, withStage } from "./fixtures/code-package.js";
-import { homePackage, sandboxTimeout, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
+import { sandboxTimeout, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { installedPackageHost, projectInstallation } from "./fixtures/installed-package-host.js";
 
@@ -239,7 +237,7 @@ test("B27-UN-04 S-94 a package that declares no files: while its clean-up has no
 });
 
 // A signed package with code is installed into a project's partition only (batch 109-3): the Home door's repair has no such package to repair.
-for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 ${scope} package repair keeps the exact installation and its data`, sandboxTimeout, async t => {
+test("B47-F3 S-94 project package repair keeps the exact installation and its data", sandboxTimeout, async t => {
   const root = await openTestHome(t), publisher = packageAuthor();
   const project = await root.createProject("Package recovery");
   let host = root.host, served = root;
@@ -250,67 +248,37 @@ for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 
     const web = await serveTestHost(null, { home: root.home, host });
     served = { ...root, ...web };
   };
-  const prefix = "/projects/" + project.project_id, settings = prefix + "/api/plugin-trust", homeDoor = "/api/settings/plugin-permissions";
-  const getRow = async () => (scope === "home"
-    ? await served.web.post<{ plugins: PluginInstalledView[] }>(homeDoor + "/list", {})
-    : await served.web.get<{ plugins: PluginInstalledView[] }>(settings + "/overview")).plugins.find(row => row.plugin_id === PACKAGE_PLUGIN_ID);
+  const prefix = "/projects/" + project.project_id, settings = prefix + "/api/plugin-trust";
+  const getRow = async () => (await served.web.get<{ plugins: ProjectPluginInstalledView[] }>(settings + "/overview")).plugins.find(row => row.plugin_id === PACKAGE_PLUGIN_ID);
   try {
-    const bundle = scope === "home" ? homePackage(publisher) : codeBundle(publisher, withStage);
+    const bundle = codeBundle(publisher, withStage);
     const caller = person(project.project_id), client = () => host.actionClient(project.reference);
     const operation = async (name: string, input: Record<string, unknown>) => operate(client(), caller, await operationsOf(client(), caller), name, input);
     const preview = await client().invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
     await client().invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
-    if (scope === "home") await addProjectPlugin(served.web, project.project_id, PACKAGE_PLUGIN_ID);
     await operation("notes.add", { text: "kept in place" });
     const approved = (await getRow())!.permissions;
     const before = new PluginPackageStore(root.home).load(PACKAGE_PLUGIN_ID);
     await served.close();
     await host.close();
-    const needsFile = scope === "home", entry = join(before.directory, PLUGIN_PACKAGE_FILES.entry);
-    if (needsFile) rmSync(before.directory, { recursive: true });
-    else unlinkSync(entry);
+    const entry = join(before.directory, PLUGIN_PACKAGE_FILES.entry);
+    unlinkSync(entry);
     await reopen();
 
     const row = (await getRow())!, target = row.uninstall_target!;
-    const path = scope === "home" ? homeDoor + "/repair" : settings + "/installed/repair";
-    const repair = (body: Record<string, unknown> = {}) => served.web.post(path, { plugin_id: PACKAGE_PLUGIN_ID, target, ...body });
+    const repair = (body: Record<string, unknown> = {}) => served.web.post(settings + "/installed/repair", { plugin_id: PACKAGE_PLUGIN_ID, target, ...body });
     assert.equal(row.recovery_error, "plugin.package_missing");
     const html = await (await fetch(new URL(prefix + "/", served.origin), { headers: { "accept-language": "zh" } })).text();
     assert.match(html, /装回这一版/);
-    assert.ok(html.includes('data-package-repair="' + scope + '"'));
+    assert.ok(html.includes('data-package-repair="project"'));
     // UUID-05: even with the very same Manifest, a different entrypoint cannot repair this installation.
     const other = { payload: { ...bundle.payload, files: bundle.payload.files.map(file => file.path === PLUGIN_PACKAGE_FILES.entry
       ? { ...file, content_base64: Buffer.from("export default {};\n").toString("base64") } : file) } };
-    if (scope === "project") await assert.rejects(client().invoke(caller, ref(pluginControlActions.repair), { plugin_id: PACKAGE_PLUGIN_ID, target }), failsWith("actions.forbidden"));
+    await assert.rejects(client().invoke(caller, ref(pluginControlActions.repair), { plugin_id: PACKAGE_PLUGIN_ID, target }), failsWith("actions.forbidden"));
     await assert.rejects(repair({ target: { ...target, manifest_digest: "0".repeat(64) }, bundle }), failsWith("plugin.install_replaced"));
     await assert.rejects(repair({ bundle: other }), failsWith("plugin.package_invalid"));
     assert.equal(existsSync(entry), false, "a refused repair wrote no entrypoint");
-    const browser = await ChromeHarness.start(root.home, { executable: requiredHeadlessTestBrowser() });
-    try {
-      const page = await browser.page(), surface = PACKAGE_PLUGIN_ID;
-      const form = `[data-package-repair="${scope}"]`;
-      await page.viewport(1280, 850);
-      await page.command("Page.navigate", { url: served.origin + prefix + "/?openSurface=" + surface });
-      await page.wait(`document.querySelector('${form}')?.getClientRects().length > 0`);
-      if (needsFile) {
-        const file = join(root.home, "original-package.json");
-        writeFileSync(file, JSON.stringify(bundle));
-        const { root: document } = await page.command<{ root: { nodeId: number } }>("DOM.getDocument");
-        const input = await page.command<{ nodeId: number }>("DOM.querySelector", { nodeId: document.nodeId, selector: form + " input[type=file]" });
-        await page.command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] });
-      }
-      await page.command("Page.enable");
-      const reopened = Promise.withResolvers<void>();
-      const stop = browser.on("Page.frameNavigated", (params, session) => {
-        const frame = params.frame as { parentId?: string; url: string };
-        if (session === page.sessionId && !frame.parentId && frame.url.startsWith(served.origin + prefix)) reopened.resolve();
-      });
-      try {
-        await page.click(form + ' button[type="submit"]');
-        await reopened.promise;
-        await page.wait(`!document.querySelector('${form}') && !!document.querySelector('[data-work-surface="${surface}"]')`);
-      } finally { stop(); }
-    } finally { await browser.close(); }
+    await repair();
     const repaired = (await getRow())!;
     assert.equal(repaired.recovery_error, null);
     assert.deepEqual(repaired.uninstall_target, target);

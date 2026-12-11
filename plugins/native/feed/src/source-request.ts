@@ -2,7 +2,7 @@ import type { PluginSourceVocabulary, PublicFeedAddressedDefinition, SourcePullR
 import { feedErrors } from "./contract/feed.js";
 import type { FeedSourceRecord } from "./projection.js";
 import type { FeedSourceProviders, RegisterFeedSourceInput } from "./source-ports.js";
-import { sha256, normalizeQuery } from "./source-input.js";
+import { sha256, checkedQuery } from "./source-input.js";
 const WEB_QUERY_DEFINITION_ID = "web-search";
 /** How many of a web query's first results Feed asks the platform to read the page of: Feed's own choice, the platform fixes none. */
 const WEB_QUERY_PAGES = 3;
@@ -52,12 +52,12 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
     };
   }
   if (input.kind === "web_query") {
-    const query = normalizeQuery(input.query);
+    const query = checkedQuery(input.query);
     return {
       kind: "web_query",
       definitionId: WEB_QUERY_DEFINITION_ID,
       config: { query },
-      configFingerprint: sha256(query),
+      configFingerprint: sha256(query.trim()),
       name: input.name?.trim() || `网页查询：${query}`,
       description: "固定公开网页查询；每次手动同步重新搜索，失败时不回退 Mock。",
     };
@@ -92,7 +92,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
  */
 export function sourcePullRequestFor(source: FeedSourceRecord, operationId: string, providers: FeedSourceProviders): SourcePullRequest {
   const base = { operation_id: operationId, source_name: source.name };
-  if (source.kind === "web_query") return { kind: "web_query", ...base, query: normalizeQuery(String(source.config.query ?? "")), read_pages: WEB_QUERY_PAGES };
+  if (source.kind === "web_query") return { kind: "web_query", ...base, query: checkedQuery(String(source.config.query ?? "")), read_pages: WEB_QUERY_PAGES };
   const cursor = { cursor: source.cursor };
   if (source.kind === "youtube_channel") return { kind: "public_feed", ...base, definition_id: providers.youtube.definitionId, address: providers.youtube.normalizeChannel(String(source.config.channel_id ?? "")), ...cursor };
   if (source.kind === "custom_rss") return { kind: "public_feed", ...base, definition_id: providers.customRss.definitionId, address: providers.customRss.normalizeUrl(String(source.config.feed_url ?? "")), ...cursor };

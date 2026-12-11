@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { capability, isDirectHuman, permissionScopeKey, permissionSubjectOf, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
@@ -10,6 +11,7 @@ import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TAB
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { listCatalogWorkspaceRoots } from "@molis-ai/molis-work-module-projects";
 import { homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, readSqliteStore, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { syncIntegrationRegistry } from "./integration-registry.js";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
@@ -87,6 +89,7 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * there is no fallback to another process's state or to stored records.
  */
 export interface HostPermissionAnswersOptions {
+  readonly bundledAccountEnabled?: (pluginId: string) => boolean;
   /** Synchronous lookup of authorized `workspaces.canonical_path` roots for a partition (or specific workspace id). */
   readonly workspaceRoots?: (partitionId: string, workspaceId?: string) => readonly string[];
   /** Synchronous lookup of whether an external MCP server is enabled in the Home/scope. */
@@ -172,11 +175,13 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins, options?: Hos
     set !== undefined && (set.enabledPluginIds().includes(pluginUuid) || set.grantsOf(pluginUuid) !== undefined));
   const authorizedRoots = options?.workspaceRoots ?? (() => []);
   return {
-    enabled: (subject: PermissionSubject, scope: PermissionScope) => {
+    enabled: (subject: PermissionSubject, scope: PermissionScope, asked?: string) => {
       switch (subject.kind) {
         // The same for every row of a directory pass, so read once in it; outside a pass (a call's gate, a check before an effect) every time.
         case "plugin": return rememberInDirectoryPass(enabled, `${scope.kind === "partition" ? scope.partitionId : ""}\0${subject.pluginUuid}`,
-          () => serving(scope, subject.pluginUuid).length > 0);
+          () => serving(scope, subject.pluginUuid).length > 0)
+          // A Home integration worker has only its account port. Its lifecycle vouches for that service alone.
+          || (asked === capability.service(PLUGIN_CONNECTIONS_PERMISSION) && options?.bundledAccountEnabled?.(subject.pluginUuid) === true);
         case "mcp": return options?.mcpEnabled ? options.mcpEnabled(subject.serverId, scope) : false;
         // The Host's own Agent rounds (`agent:<runtime>`) are the Host's, not an outside client: enabled wherever the round runs. An outside
         // client is enabled only by the person's switch in the space (`client:use`), which the evaluator reads (batch 113 BLIND-14).
@@ -285,7 +290,7 @@ export function onPluginAuthorityChanged(home: string, activation: PluginInstanc
   return () => { stopRevocations(); stopActivation(); };
 }
 
-function homeKey(home: string): string {
+export function homeKey(home: string): string {
   const resolved = resolve(home);
   if (!existsSync(resolved)) return resolved;
   try { return realpathSync(resolved); } catch { return resolved; }
@@ -318,7 +323,7 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
     database: work => withHomeDatabase(key, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: hostPermissionAnswers(
       { partition: () => [], home: () => undefined },
-      { workspaceRoots: catalogWorkspaceRoots(key), mcpEnabled: homeMcpEnabled(key) },
+      { workspaceRoots: catalogWorkspaceRoots(key), mcpEnabled: homeMcpEnabled(key), bundledAccountEnabled: id => syncIntegrationRegistry(key)?.bundledAccountEnabled(id) === true },
     ),
     callEnded: onCallEnded,
     invalidations: (stale: () => void) => {
@@ -343,6 +348,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   let stopCallEnded: (() => void) | undefined;
   const memory = home ? undefined : memoryPermissionDatabase();
   const hostOptions: HostPermissionAnswersOptions = {
+    bundledAccountEnabled: home ? id => syncIntegrationRegistry(home)?.bundledAccountEnabled(id) === true : undefined,
     workspaceRoots: options?.workspaceRoots ?? (home ? catalogWorkspaceRoots(home) : undefined),
     mcpEnabled: options?.mcpEnabled ?? (home ? homeMcpEnabled(home) : undefined),
   };

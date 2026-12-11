@@ -39,6 +39,9 @@ const bearerHost = (
  * Replaces the former closed platform `CONNECTOR_REQUEST_SERVICES` / `CONNECTOR_ACCOUNT_ORIGINS` tables.
  */
 export const CATALOG_SERVICE_REQUEST_PROFILES: Readonly<Record<string, CatalogServiceRequestProfile>> = {
+  "brave-search": { origins: ["https://api.search.brave.com"], request_credential: { token: { header: "x-subscription-token" } } },
+  "deepseek-search": bearerHost(["https://api.deepseek.com"]),
+  tavily: bearerHost(["https://api.tavily.com"]),
   "google-calendar": bearerHost(["https://www.googleapis.com"], ["https://openidconnect.googleapis.com"]),
   "google-drive": bearerHost(["https://www.googleapis.com"], ["https://openidconnect.googleapis.com"]),
   outlook: bearerHost(["https://graph.microsoft.com"]),

@@ -120,7 +120,7 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 - SQLite、Filesystem、Blob：`packages/storage/src/adapters/`
 - PTY：`horizontal/runtime-host/src/adapters/`
 - Tauri、Keychain、Updater：`apps/desktop/adapters/`
-- GitHub、Gmail、RSS 等官方集成：统一收口于 `plugins/official-integrations/catalog/`（官方集成 4 合 1，按标准 `ExtensionHost` 集成包动态加载）
+- GitHub、Gmail、RSS 等官方集成：统一收口于 `plugins/official-integrations/catalog/`（官方集成 4 合 1）。来源拉取与连接账号的网页搜索由 `ExtensionHost` 运行，凭据在宿主账号请求发出时附加。账号检查与预览、文档导入、邮箱引导、CLI、公共 Feed 与仓库读取仍使用宿主加载的 `integrations/host-drivers.cjs`；该包也提供品牌图标、OAuth 回调别名、本机 MCP 声明和测试替代入口。
 
 Adapter 只翻译 Port 与具体技术调用，不拥有业务事实。只有形成独立发布物或多个真实消费者的版本压力时，才升格为 package。
 

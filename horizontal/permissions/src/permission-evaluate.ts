@@ -18,7 +18,7 @@ export interface PermissionHost {
    * (`client:use`, read from the grants by the evaluator), so the Host answers false for one unless it is the Host's own Agent. A subject with
    * nothing to enable (the person, the assistant, a task, a site) is enabled.
    */
-  enabled(subject: PermissionSubject, scope: PermissionScope): boolean;
+  enabled(subject: PermissionSubject, scope: PermissionScope, capability?: string): boolean;
   /**
    * The Layer 0 floors that need the file system, held for every subject, the person included: a path out of its folder's root or through a
    * link (`isPathInsideRoot` on the resolved path) and the other C-02..C-07 refusals.
@@ -244,7 +244,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (own.deny || held.deny) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
   const homeClientExplicit = request.subject.kind === "mcp_client" && request.scope.kind === "home" && !request.caller.project_id && Boolean(own.allow && !own.deny);
-  if (!host.enabled(request.subject, request.scope) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) return deny("C-09", "disabled");
+  if (!host.enabled(request.subject, request.scope, capability) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) return deny("C-09", "disabled");
   const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};

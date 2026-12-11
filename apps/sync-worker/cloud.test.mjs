@@ -8,6 +8,17 @@ import {join} from 'node:path';
 import {PersonalSync} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 
+test('the migrated D1 schema rejects duplicate memory revisions within the same team', async t => {
+ const {db} = await cloudFixture(t);
+ const insert = (space, id) => db.prepare(
+  "INSERT INTO team_memory(space,id,publisher,revision) VALUES(?,?,'alice',1)",
+ ).bind(space,id).run();
+ await insert('team-a','first');
+ await insert('team-b','second');
+ await assert.rejects(insert('team-a','third'),/UNIQUE constraint failed: team_memory.space, team_memory.revision/);
+ assert.equal(await db.prepare("SELECT name FROM sqlite_master WHERE name='ix_team_memory_revision'").first(),null);
+});
+
 test('PCSYNC-OPT-01 signed rounds reuse an Auth proof and mutations still check live Auth',async t=>{
  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
  const jwk={...publicKey.export({format:'jwk'}),kid:'sync-test',alg:'EdDSA',use:'sig'};

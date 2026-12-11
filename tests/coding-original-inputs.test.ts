@@ -154,17 +154,19 @@ test("MEM-35 production source assembly checks the current Coding installation w
   assert.ok(platform, "Coding runs in its project's partition");
   const installs = platform.installRecords;
   const person = adapter.memory!.withCaller({ actor_id: owner.actor_id, project_id: owner.project_id,
-    consumer: "ui", person: true, current_scene: "coding", purpose: "management" });
+    consumer: "ui", person: true, current_scene: "common", purpose: "management" });
   {
     const original = installs.get(owner.install_id); assert.ok(original); assert.equal(original.state, "running");
-    // Stopping invalidates the original source. Uninstalling also removes the runtime's authority for this plugin scene.
-    for (const [state, code] of [["disabled", "MEMORY_NOT_ACCEPTED"], ["uninstalled", "MEMORY_SCOPE_DENIED"]] as const) {
+    // A1 withdraws Coding's scene for both states. A person in the common scene still reaches the independent source check.
+    for (const state of ["disabled", "uninstalled"] as const) {
       const stopped: PluginInstanceRecord = { ...original, state }; installs.save(stopped);
-      await assert.rejects(propose(), { code }, state);
+      await assert.rejects(propose(), { code: "MEMORY_SCOPE_DENIED" }, state);
+      await assert.rejects(propose(person), { code: "MEMORY_NOT_ACCEPTED" }, state);
       assert.deepEqual(installs.get(owner.install_id), stopped, "a source read cannot repair grants or restart an installation");
       assert.deepEqual((await person.candidates.list("project", owner.project_id)).map(item => item.candidate_id), [candidate.candidate_id]);
     }
     installs.save(original);
+    assert.deepEqual((await propose(person)).sources, candidate.sources, "the same source is readable again with the installation running");
     const grant = (allowed: boolean) => f.call(owner.project_id, "/api/memory/prefs", { scope: "project",
       prefs: { plugins: { [owner.plugin_id]: { allowed, kinds: ["convention"] } } } });
     assert.equal((await grant(false)).status, 200);

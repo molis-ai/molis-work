@@ -1,6 +1,7 @@
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantContextSnapshot, AssistantLanding } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { hasExternalSessionContext, isExternalSessionObject, SESSIONS_SURFACE_ID } from "./assistant-external-sessions.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { chunked } from "./assistant-material-parts.js";
@@ -41,10 +42,10 @@ export function checkLanding(context: AssistantContextSnapshot): { landing?: Ass
     ...(headings.length ? { heading_path: headings } : {}), ...(before ? { before } : {}), ...(after ? { after } : {}), ...(selected ? { selected } : {}) } };
 }
 
-/** The round's material for the landing, when its object is still the person's to use in the work's project. */
-export async function landingMaterials(ports: AssistantLandingPorts, projectId: string | null, context: AssistantContextSnapshot | null): Promise<AgentTextMaterial[]> {
+/** The round's material for the landing, when its object is still the person's to use in the work's partition. */
+export async function landingMaterials(ports: AssistantLandingPorts, projectId: PartitionId, context: AssistantContextSnapshot | null): Promise<AgentTextMaterial[]> {
   const landing = context?.landing;
-  if (!landing || !projectId || !ports.readReferences) return [];
+  if (!landing || !ports.readReferences) return [];
   const [owned] = await ports.readReferences(projectId, [{ kind: landing.object.kind, id: landing.object.id }]).catch(() => [null]);
   if (!owned) return [];
   const lines = [`对象：${owned.label}（${landing.object.kind}，标识 ${landing.object.id}）`,

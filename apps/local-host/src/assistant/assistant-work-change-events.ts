@@ -1,4 +1,3 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type HostAssistantWorkChangedPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "../host-log.js";
 import { runningProjectPlatforms } from "../running-project-platforms.js";
@@ -15,11 +14,11 @@ export async function announceAssistantWorkChanged(homeDirectory: string, store:
   try {
     let work;
     try { work = store.get(actorId, workId); } catch { return; }
-    const id = identity(work), partition = id.project_id ?? PERSONAL_SPACE_PROJECT_ID;
+    const id = identity(work);
     const objects = new Map(store.relations.forWork(id).map(row => [JSON.stringify([row.object.kind, row.object.id]), row.object]));
     if (!objects.size) return;
     for (const { projectId, platform } of await runningProjectPlatforms(homeDirectory)) {
-      if (projectId !== partition) continue;
+      if (projectId !== id.project_id) continue;
       for (const object of objects.values()) {
         const payload: HostAssistantWorkChangedPayload = { work_id: workId, subject: { kind: object.kind, id: object.id } };
         try { platform.hostEvents.notifySubjectOwner(object.kind, { event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1, payload, correlation_id: workId }); }

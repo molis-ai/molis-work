@@ -17,7 +17,6 @@ import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js"
 import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
 import { currentProjectPluginPlatforms } from "./project-plugins.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
-import { spaceOf } from "./personal-space.js";
 import { setOffByPluginPage } from "./plugin-page-commands.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-service-allow.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -410,7 +409,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
  * only `allow` lets it through, and a Host without a permission service refuses.
  */
 export function servicePermission(service: () => UnifiedPermissionService | undefined, projectId: string | null): (record: { readonly plugin_id: string; readonly grants: readonly string[] }, permission: string, use?: { readonly read?: true }) => boolean {
-  const space = projectId ? spaceOf(projectId) : null;
+  const space = projectId || null;
   return (record, permission, use) => {
     const permissions = service();
     if (!permissions) return false;
@@ -467,7 +466,7 @@ function refusedTo(permissions: ActionPermissionService, pluginUuid: string, spa
 export function serviceSwitchedOff(service: () => UnifiedPermissionService | undefined, pluginUuid: string, projectId: string | null, permission: string): boolean {
   const permissions = service();
   if (!permissions) return true;
-  const space = projectId ? spaceOf(projectId) : null, principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
+  const space = projectId || null, principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
   const effect = hostServiceEffect(permission);
   const ask = (scope: PermissionScope) => permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space },
     capability: capability.service(permission), effect: effect === undefined ? "read" : serviceEffectClass(effect) });
@@ -523,7 +522,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     if (own && through.length === 0 && pageOutsideProvider === undefined) return true;
     const permissions = service();
     if (!permissions) return false;
-    const space = caller.project_id ? spaceOf(caller.project_id) : null;
+    const space = caller.project_id || null;
     // Every platform service the action names is asked of each plugin the call passes through (C-09, C-11; 统筹 12-05 security review).
     // The person's act in a trusted Host entry uses their authority. Any other call needs each intermediary's own live service grants.
     const askedOf = [...new Set([...(plugin !== undefined && !own ? [plugin] : []), ...(pageOutsideProvider ? [pageOutsideProvider] : []), ...through])];
@@ -584,7 +583,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
  */
 export async function recordInstallConsent(service: UnifiedPermissionService, manifest: Pick<PluginManifest, "plugin_uuid" | "permissions"> & Partial<Pick<PluginManifest, "local_access" | "supersedes">>,
   partitionId: string | null, caller: PermissionCaller, needsStoredAllow: readonly string[] = HELD_SERVICES): Promise<void> {
-  const home: PermissionScope = { kind: "home" }, space: PermissionScope = partitionId === null ? home : { kind: "partition", partitionId: spaceOf(partitionId) };
+  const home: PermissionScope = { kind: "home" }, space: PermissionScope = partitionId === null ? home : { kind: "partition", partitionId };
   const subjectKey = pluginSubjectKey(manifest.plugin_uuid), declared = manifest.local_access;
   const items: Array<readonly [PermissionScope, string]> = [
     ...(declared?.files ? [[home, capability.localFiles] as const] : []),

@@ -65,7 +65,7 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
   const { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated } = (${ASSISTANT_WORK_OBJECTS_FACTORY_SCRIPT})({ api, joined, open: () => Boolean(panel && !panel.hidden),
     current: () => (view && view.work.work_id === curId ? view : null), repaint: () => paintMats(), readText });
   /** The page's session of the plugin a new work aims at, which it continues instead of starting another. */
-  const executorSession = (id) => { const offer = id === "assistant" ? null : executorOffer(id), ctx = pageCtx(); return offer && ctx && ctx.object && ctx.object.kind === offer.session_kind ? ctx.object.id : null; };
+  const executorSession = (id) => { const offer = id === "assistant" ? null : executorOffer(id), ctx = pageCtx(); return selectedPartition() === project?.id && offer && ctx && ctx.object && ctx.object.kind === offer.session_kind ? ctx.object.id : null; };
   const pageObject = () => {
     const ctx = pageCtx();
     if (!ctx || !ctx.object || removed.has("object")) return null;

@@ -13,6 +13,7 @@ const NEAR_REMINDER_RATIO = 0.85;
 
 interface SpaceRecordRow {
   readonly seq: number;
+  /** null = 不属于任何分区; the personal space is "personal", like any partition. */
   readonly project_id: string | null;
   readonly owner_kind: "plugin" | "service" | "shell";
   readonly owner_id: string | null;

@@ -684,8 +684,8 @@ m_assistant_related_test("RAC-912: a page and the person both read in the call's
   const { asked, invoke } = harness();
   const reader = readerOf(cogniaManifest, "cognia_material");
   await invoke(plugin(cogniaManifest, reader.action.permissions), { kind: "cognia_material", id: "m1" });
-  await invoke({ ...plugin(cogniaManifest, reader.action.permissions), project_id: null }, { kind: "cognia_material", id: "m2" });
+  await m_assistant_related_assert.rejects(() => invoke({ ...plugin(cogniaManifest, reader.action.permissions), project_id: null }, { kind: "cognia_material", id: "m2" }), { code: "actions.project_required" });
   await invoke(person, { kind: "cognia_material", id: "m3" });
-  m_assistant_related_assert.deepEqual(asked.map(item => [item.id, item.project_id]), [["m1", "p1"], ["m2", null], ["m3", "p1"]]);
+  m_assistant_related_assert.deepEqual(asked.map(item => [item.id, item.project_id]), [["m1", "p1"], ["m3", "p1"]]);
 });
 }

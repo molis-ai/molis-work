@@ -31,7 +31,10 @@ export const MEMORY_CONFIGURE_PERMISSION = "memory:configure";
 export const MEMORY_EXPORT_PERMISSION = "memory:export";
 export const MEMORY_PERMISSIONS = [MEMORY_READ_PERMISSION, MEMORY_RECALL_PERMISSION, MEMORY_WRITE_PERMISSION, MEMORY_CONFIGURE_PERMISSION, MEMORY_EXPORT_PERMISSION] as const;
 
-/** Whose it is: personal (every project), project (only there), or Character (only in work that Character carries). */
+/**
+ * Whose it is: personal = 本人级 (the person's own layer, used in every partition), project (only in that partition, the personal
+ * space included), or Character (only in work that Character carries).
+ */
 export type MemoryScope = "personal" | "project" | "character";
 /** What it is. Decides whether it may be written automatically, how it weighs in recall and who may read it. */
 export type MemoryKind = "preference" | "convention" | "fact" | "experience";

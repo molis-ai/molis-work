@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -56,7 +57,7 @@ for (const stage of ["state", "materials", "runtime", "enqueue"] as const) {
     let barrierUsed = false, key = "";
     const barrier = async () => { if (barrierUsed || !key || schedule.find(key)?.state !== "running") return;
       barrierUsed = true; entered.resolve(); await release.promise; };
-    const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+    const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
       authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), ...(stage === "runtime" ? { beforeStart: barrier } : {}) }),
       projectTitle: async () => { if (stage === "materials") await barrier(); return "Project"; }, timeZone: "UTC" }, "web-user");
     t.after(async () => { release.resolve(); service.continuations.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
@@ -138,7 +139,7 @@ for (const stage of ["session.read", "run.start"] as const) {
         return { accepted: true };
       } })) });
     const client = local.actionClient(project), store = new AssistantStore(db);
-    const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host, projectTitle: async () => "Project", timeZone: "UTC",
+    const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, projectTitle: async () => "Project", timeZone: "UTC",
       // The person's client bound as the Host binds it: the follow-up's control joins its checks at each call (bindActionClient).
       authority: async work => assistantRoundActions(local, work, () => new Set()), personActions: async () => bindActionClient(client,
         () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] })) }, "web-user");
@@ -171,7 +172,7 @@ test("D0199 a second beforeStart refusal after Host acceptance adds no assistant
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   let accepted = false, refused = 0;

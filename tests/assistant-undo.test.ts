@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -90,7 +91,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
       undefined, undefined, undefined, () => store.confirmAlways("web-user")),
     // The person's own actions, for taking a change back by their click.
@@ -132,8 +133,8 @@ test("a change that can be undone runs when asked without a confirmation, and th
 
 test("a round that makes exactly an offered undo's change spends that undo: the panel stops offering a take-back that can only fail", () => {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
-  const work = store.create({ actor_id: "web-user", title: "今日要闻", scope: { kind: "personal" }, origin: null });
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("not used"); }, authority: async () => { throw new Error("not used"); } }, "web-user");
+  const work = store.create({ actor_id: "web-user", title: "今日要闻", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
   const view = (definition: ActionDefinition) => ({ ...definition, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } }) as never;
   service.outcomes.recordResult(work, view(add), { text: "周三前交方案" }, { note: { id: "note-1" } });
   assert.deepEqual(store.undos("web-user", work.work_id).map(undo => undo.state), ["available"]);
@@ -175,7 +176,7 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
     modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
       undefined, undefined, undefined, () => store.confirmAlways("web-user")),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
@@ -269,6 +270,7 @@ test("F-host-subsystems-02 undo still persists undone after external commit even
   let disconnectAfterCommit = false;
   const controller = new AbortController();
   const service = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home"],
     host: async () => { throw new Error("not used"); },
     authority: async () => { throw new Error("not used"); },
@@ -282,14 +284,14 @@ test("F-host-subsystems-02 undo still persists undone after external commit even
     }),
   }, "web-user");
   try {
-    const work = store.create({ actor_id: "web-user", title: "断连撤销", scope: { kind: "personal" }, origin: null });
+    const work = store.create({ actor_id: "web-user", title: "断连撤销", scope: { kind: "personal" }, project_ref: personalPartition, origin: null });
     const view = { ...add, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as never;
     service.outcomes.recordResult(work, view, { text: "只撤销一次" }, { note: { id: "note-disconnect" } });
     const [record] = store.undos("web-user", work.work_id);
     assert.ok(record);
     disconnectAfterCommit = true;
     await service.outcomes.undo(work.work_id, record.undo_id, {
-      project_id: null,
+      project_id: personalPartition.project_id,
       entry: undefined,
       signal: controller.signal,
       beforeEffect: async () => controller.signal.throwIfAborted(),

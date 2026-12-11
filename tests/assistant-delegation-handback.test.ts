@@ -1,3 +1,4 @@
+import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { spawn } from "node:child_process";
@@ -74,7 +75,7 @@ async function fixture(t: TestContext, name: string, children: string[], options
   const nodes = () => adapter.collaboration!.boards!.read(store.get("web-user", sent.work.work_id).taskboard_id!);
   const root = async () => (await nodes()).find(node => node.node_id === "work")!;
   const open = (): AssistantService => {
-    const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+    const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
       authority: async work => {
         if (!work.delegated_by) await hooks.beforeAuthority?.();
         const refused = options.refuse?.(); if (refused) throw new Error(refused); return assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)); },
@@ -283,7 +284,7 @@ test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = new DatabaseSync(database), store = new AssistantStore(db);
-  const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); });
   const parent = store.get("web-user", said.parent!), graph = () => adapter.collaboration!.boards!.read(parent.taskboard_id!);

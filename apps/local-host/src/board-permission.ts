@@ -1,7 +1,6 @@
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf, type CallPrincipal, type EditableAssetKind, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { spaceOf } from "./personal-space.js";
 
 /** Whose conversation is calling (its session owner, from the runtime's own index) and whose board it reaches. */
 export interface BoardPermissionAsk {
@@ -26,9 +25,9 @@ export function hostBoardPermission(service: UnifiedPermissionService | undefine
     const principal: CallPrincipal = caller.plugin_id === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: caller.plugin_id };
     try {
       return service.check({
-        scope: { kind: "partition", partitionId: spaceOf(target.project) },
+        scope: { kind: "partition", partitionId: target.project },
         subject: permissionSubjectOf(principal),
-        caller: { principal, project_id: spaceOf(caller.project_id) },
+        caller: { principal, project_id: caller.project_id },
         capability: BOARD_CAPABILITY,
         effect: action === "read" ? "read" : "local_write",
       }).verdict === "allow";

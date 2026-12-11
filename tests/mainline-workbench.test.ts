@@ -1,3 +1,4 @@
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -68,9 +69,11 @@ async function assistantFixture(t: TestContext) {
   const items = new Map<string, { project_id: string; item_id: string; name: string; held: Array<{ kind: string; id: string; title: string }> }>([
     ["item-a", { project_id: "proj-1", item_id: "item-a", name: "首版发布清单", held: [{ kind: "note", id: "n1", title: "发布检查单" }] }],
     ["item-b", { project_id: "proj-1", item_id: "item-b", name: "客户方案定稿", held: [] }],
+    ["mine", { project_id: personalPartition.project_id, item_id: "mine", name: "个人草稿", held: [] }],
     ["item-other", { project_id: "proj-2", item_id: "item-other", name: "别的项目的事", held: [] }],
   ]);
   const service: AssistantService = new AssistantService(store, {
+    personalSpace,
     pages: async () => ["home"],
     host: async () => host,
     authority: async (work) => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)),
@@ -132,7 +135,7 @@ async function assistantFixture(t: TestContext) {
   return { service, store, items, requests, done };
 }
 
-test("MLN-16: an Assistant conversation started in a work item belongs to it, gets its context, rejects invalid/forged/personal ids, and keeps its history after the item is removed", { timeout: 90_000 }, async (t) => {
+test("MLN-16: an Assistant conversation started in a work item belongs to it, gets its context, rejects missing and foreign items in every partition, and keeps its history after the item is removed", { timeout: 90_000 }, async (t) => {
   const { service, store, items, requests, done } = await assistantFixture(t);
   const projectRef = { project_id: "proj-1", storage_key: "memory:proj-1" };
 
@@ -169,11 +172,17 @@ test("MLN-16: an Assistant conversation started in a work item belongs to it, ge
     (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid",
   );
 
-  // Personal scope cannot attach a project work_item_id.
+  const mine = await service.send({ text: "继续写草稿", work_item_id: "mine", request_id: "req-mln16-mine" }, {});
+  assert.equal(mine.work.work_item_id, "mine");
+  assert.deepEqual(mine.work.scope, { kind: "project", project_id: personalPartition.project_id });
+  await done(mine.work.work_id, 1);
+  // A personal work cannot take an item from an ordinary project.
+  const beforeForeign = store.list("web-user").length;
   await assert.rejects(
     service.send({ text: "个人空间发事项", scope: { kind: "personal" }, work_item_id: "item-a", request_id: "req-mln16-personal" }, {}),
-    (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid",
+    (error: unknown) => error instanceof ActionError && error.code === "assistant.not_found",
   );
+  assert.equal(store.list("web-user").length, beforeForeign);
 
   // Foreign project / nonexistent work_item_id is rejected and creates no work.
   const beforeCount = store.list("web-user").length;

@@ -1,3 +1,4 @@
+import { testProjectReference } from "./fixtures/test-home.js";
 // S-platform-identities (batch 113 W1-f ①b): an identity the platform registers is the platform's from the Host's start, so a plugin
 // cannot take it in the gap before the platform's provider registers lazily, and nobody answers a call to it in that gap.
 import assert from "node:assert/strict";
@@ -130,7 +131,7 @@ test("S-platform-identities a Home plugin cannot take a Home platform identity r
     await host.shelf?.ready();
     const system = ensureSystemAgentService(host, directory);
     await system.ready;
-    assistantServiceFor({ localHost: host, homeDirectory: directory, agentHost: system.agentHost, agentReady: () => system.ready,
+    assistantServiceFor({ localHost: host, homeDirectory: directory, projectReference: testProjectReference(host, directory), agentHost: system.agentHost, agentReady: () => system.ready,
       projectTitle: async () => null, pages: async () => [] });
     const platform = host.status().capabilities.flatMap(({ capability_id, action_provider: provider }) =>
       provider?.kind === "system" ? [{ capability_id }] : []);

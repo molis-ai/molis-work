@@ -153,10 +153,11 @@ export class AssistantDelegations {
         // And as much text in all as one Send carries, counting each text as far as it is brought.
         const carried = (input.materials ?? []).reduce((sum, material) => sum + Math.min(typeof material?.text === "string" ? material.text.length : 0, one), 0);
         if (carried > inAll) throw assistantErrors.limit(`一个子任务带的文字合计最多 ${inAll} 个字符：这一件没有开始。只带它需要的部分再委托`);
+        const partition = workReference(parent);
         const host = await this.ports.host(), assertCurrent = await this.#holdParent(host, parent, signal);
         const graphs = await this.#graphs(host), taskboard_id = graphOf();
         // A professional role, when asked for: exactly one the person can choose here now — never a stand-in.
-        const role = input.character ? delegationRole(this.ports.characters ? await this.ports.characters(workReference(parent)) : null, input.character) : undefined;
+        const role = input.character ? delegationRole(this.ports.characters ? await this.ports.characters(partition) : null, input.character) : undefined;
         const nodes = await graphs.read(taskboard_id);
         assertCurrent();
         const children = store.delegatedBy(actorId, { taskboard_id }, "any");
@@ -173,7 +174,7 @@ export class AssistantDelegations {
         const listed = (input.requirements ?? []).map((item, index) => ({ id: `r${index + 1}`, statement: item.statement, ...(item.expected ? { expected: item.expected } : {}), requires_person: item.requires_person === true }));
         const node_id = `p-${randomUUID().slice(0, 12)}`;
         const child = store.create({ actor_id: actorId, title: input.title, scope: parent.scope, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
-          origin: { surface: "assistant", title: `「${parent.title}」委托` }, project_ref: parent.project_ref,
+          origin: { surface: "assistant", title: `「${parent.title}」委托` }, project_ref: partition,
           delegated_by: { taskboard_id, node_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}) },
           // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
           ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),

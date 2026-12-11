@@ -177,7 +177,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.ok(refused, "the sub-task was told why its first report of the round wrote nothing");
 });
 
-test("PWA-145 S-assistant-delivery-own-object: a personal sub-task records its requirements on its own object and receives the report tool", { timeout: 90_000 }, async t => {
+test("PWA-145 S-assistant-delivery-own-object: a personal sub-task reports only on its own required object", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-delegation-acceptance-personal-"));
   const f = await openTestHome(t), local = f.host;
   const personal = await f.withCatalog({ homeDirectory: f.home }, catalog => {
@@ -185,12 +185,17 @@ test("PWA-145 S-assistant-delivery-own-object: a personal sub-task records its r
     return { project_id: row.project_id, storage_key: row.database_path };
   });
   const requests: Array<{ child: boolean; tools: string[]; raw: string }> = [];
-  let step = 0;
+  let step = 0, reported = false;
   const script = [() => reply({ name: "delegate-work", input: { title: "清单", brief: "起草「清单」。", acceptance: "两条", requirements: [{ statement: "列出两件事" }] } }), () => reply(undefined, "已交给子任务。")];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw) as { messages: unknown; tools?: Array<{ name: string }> }, child = JSON.stringify(body.messages).includes("委托的子任务");
     requests.push({ child, tools: (body.tools ?? []).map(tool => tool.name), raw });
+    if (child && !reported) {
+      reported = true;
+      return reply({ name: "report-delivery", input: { summary: "清单第一版", checks: [
+        { requirement_id: "r1", verdict: "supports", method: "读了清单", observed: "列出了两件事" }] } });
+    }
     return child ? reply(undefined, "清单：两件事。") : step < script.length ? script[step++]!() : reply(undefined, "好了。");
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
@@ -208,7 +213,17 @@ test("PWA-145 S-assistant-delivery-own-object: a personal sub-task records its r
   assert.deepEqual(child.project_ref, personal);
   assert.equal(child.delegated_by?.requirements, 1);
   assert.deepEqual(child.serves, [{ kind: "assistant_work", id: sent.work.work_id }]);
-  assert.equal((await service.delegation(store.get("web-user", sent.work.work_id))!.status({ work_ids: [child.work_id] }))[0]?.requirements?.items[0]?.statement, "列出两件事");
+  const parent = store.get("web-user", sent.work.work_id);
+  const [status] = await service.delegation(parent)!.status({ work_ids: [child.work_id] });
+  assert.equal(status?.requirements?.version, "v1");
+  assert.deepEqual(status?.requirements?.items.map(item => [item.statement, item.reported]), [["列出两件事", true]]);
+  assert.equal(service.delivery(parent), undefined);
+  assert.ok(requests.filter(request => !request.child).every(request => !request.tools.includes("report-delivery")));
+  const parentSubject = { provider_id: "system.assistant.rules", subject: { kind: "assistant_work", id: parent.work_id } };
+  const { views: [parentReport] } = await local.actionClient(personal).invoke(await local.localPersonContext(personal),
+    { provider_id: ACCEPTANCE_PROVIDER_ID, capability_id: acceptanceActions.read.capability_id }, { subjects: [parentSubject] }) as AcceptanceReadResult;
+  assert.deepEqual(parentReport!.requirements, []);
+  assert.equal(parentReport!.version, null);
   const brief = requests.find(request => request.child)!;
   assert.match(brief.raw, /r1：列出两件事/);
   assert.ok(brief.tools.includes("report-delivery"));

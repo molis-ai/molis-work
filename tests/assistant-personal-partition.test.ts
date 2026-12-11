@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantService, AssistantStore, LocalHost, assistantRelatedAction, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
@@ -78,10 +79,9 @@ test("110-1d: personal work asked from a project page, the Home or the personal 
 
 test("a plugin in the personal space finds the result of a Home work, while the same plugin in another project cannot", async t => {
   const notes = composerSourcePlugin(), object = { kind: NOTE_KIND, id: "draft" };
-  type Related = { works: { work_id: string; relation: string }[] };
-  const read = new Map<string, () => Promise<Related>>();
+  const clients = new Map<string, PluginActionClient>();
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [{ ...notes.definition, start(context) {
-    read.set(context.project_id!, async () => await context.services!.actions!.invoke(assistantRelatedAction, object) as Related);
+    clients.set(context.project_id!, context.services!.actions!);
     return notes.definition.start!(context);
   } }] } });
   await connectorAssistantModel(t, f.home, () => "完成。", undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
@@ -92,7 +92,7 @@ test("a plugin in the personal space finds the result of a Home work, while the 
   await service.outcomes.receiveResult(work.work.work_id, { object, source: { surface: "notes" } });
   for (const space of [await f.personal(), await f.project("Other project")]) {
     await grantPartitionFixture(f.host, space, notes.id);
-    const result = await read.get(space.project_id)!();
+    const result = await clients.get(space.project_id)!.invoke(assistantRelatedAction, object);
     assert.deepEqual(result.works.map(row => [row.work_id, row.relation]), space.project_id === PERSONAL_SPACE_PROJECT_ID ? [[work.work.work_id, "result"]] : []);
   }
 });

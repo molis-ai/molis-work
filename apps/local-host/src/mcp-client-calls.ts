@@ -1,6 +1,6 @@
-import { isIrreversible, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  capability, permissionScopeKey, subjectKeyOf, type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord,
+  PERSONAL_CLIENT_PROMPT_KEY, capability, permissionScopeKey, subjectKeyOf, type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord,
   type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mcpErrors } from "./mcp-errors.js";
@@ -33,6 +33,13 @@ export const actionClientPrincipal = (clientId: string): CallPrincipal => client
  */
 export const isExternalRuntimeClient = (clientId: string) => clientId.startsWith("runtime:") && !clientId.startsWith("runtime:cross-device:");
 
+/**
+ * The clients the personal-space card asks the person about (S-mcp-personal-binding): Runtime sessions on this computer. Both the check that
+ * puts a request on the card and the card's answer use this one test, so no client waits on a card its answer could not store. Any other
+ * client (a cross-device member, a Host agent) is refused in the personal space unless the person turned its switch on there in settings.
+ */
+export const asksPersonalSpaceCard = (clientId: string) => isExternalRuntimeClient(clientId);
+
 /** A system action that needs no permission and undoes nothing is every client's: it is no grant (a deletion or a send out is C-08). */
 export function openByDefault(view: ActionRow): boolean {
   return view.provider.kind === "system" && view.action.permissions.length === 0 && !isIrreversible(view.action.effect);
@@ -46,6 +53,7 @@ export function clientActionScope(view: ActionRow, caller: Pick<ActionCallContex
 
 const permissionCaller = (caller: ActionCallContext): PermissionCaller => ({
   principal: caller.principal ?? actionClientPrincipal(caller.actor_id), project_id: caller.project_id, ...(caller.call_id ? { call_id: caller.call_id } : {}),
+  ...(caller.runtime_session_id ? { runtime_session_id: caller.runtime_session_id } : {}),
 });
 
 /** The client's key in the permission service: `mcp_client:<client_id>`. */
@@ -101,12 +109,29 @@ export function resolveMcpActionContext(caller: ActionCallContext, catalog: read
   };
 }
 
+/**
+ * Whether an outside client's call into the personal space waits on the person's card (S-mcp-personal-binding): the personal space is never its
+ * default, so until the person allows it (lasting, or for this conversation) or says no, the permission service answers with that card.
+ */
+export function personalConfirmationNeeded(service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext): boolean {
+  if (!service || caller.project_id !== PERSONAL_SPACE_PROJECT_ID || !asksPersonalSpaceCard(caller.actor_id)) return false;
+  const decision = service.check({ scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subject: { kind: "mcp_client", clientId: caller.actor_id },
+    caller: permissionCaller(caller), capability: capability.clientUse, effect: "read" });
+  return decision.verdict === "prompt" && decision.promptKey === PERSONAL_CLIENT_PROMPT_KEY;
+}
+
+/** The refusal while the person has not answered the personal-space card yet; the client may try again once they did. */
+export const personalConfirmationPending = () => mcpErrors.personal_confirmation_pending(
+  "Molis Work is asking the person whether this client may use their personal space; try again after they answer the card on their screen",
+  { project_id: PERSONAL_SPACE_PROJECT_ID });
+
 /** Refuses an action the client may not call now (its switch off, the action turned off, revoked mid-flight, or a send or deletion not allowed). */
 export function assertMcpActionAuthority(caller: ActionCallContext, catalog: readonly ActionRow[], service: McpPermissionService | undefined,
   reference: ActionReference, fence?: McpRevocationFence): void {
   const allowed = resolveMcpActionContext(caller, catalog, service, fence).allowed_actions ?? [];
   if (!allowed.some(item => item.capability_id === reference.capability_id
     && (!reference.provider_id || item.provider_id === reference.provider_id))) {
+    if (personalConfirmationNeeded(service, caller)) throw personalConfirmationPending();
     throw mcpGrantErrors.action_revoked("This client cannot use this capability now: in Settings › External access, turn on its switch for this space or allow this capability");
   }
 }

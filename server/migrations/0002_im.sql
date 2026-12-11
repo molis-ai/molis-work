@@ -60,6 +60,16 @@ CREATE TABLE im_project_shares (
   PRIMARY KEY (tenant_id,project_id)
 );
 
+-- How many times Auth has refused an account's writes to a team, counted by every request that asked. A write reads
+-- the count before its own membership check and commits only while it is unchanged, so a refusal seen by any request
+-- after that check began stops the write inside its own transaction (S-team-discussion).
+CREATE TABLE im_member_denials (
+  tenant_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  denials INTEGER NOT NULL CHECK (denials > 0),
+  PRIMARY KEY (tenant_id,user_id)
+);
+
 -- Failed predicates abort the D1 batch; successful requests insert zero rows.
 CREATE TABLE im_transaction_guards (
   access_denied INTEGER CONSTRAINT im_access_denied CHECK(access_denied IS NULL),

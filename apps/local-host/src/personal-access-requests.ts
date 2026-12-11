@@ -27,22 +27,32 @@ export interface PersonalAccessRequests {
   take(clientId: string, conversationId?: string): PersonalAccessRequest | null;
   /** Puts a taken request back when the answer could not be stored, so the card shows again. */
   restore(request: PersonalAccessRequest): void;
+  close(): void;
 }
 
-/** One card per client, and at most this many clients waiting: past it, the oldest waiting request gives way. */
+/** Owner-bounded buffer (CODE-QUALITY §4, 110-3): keep at most 20 distinct clients waiting on the person. */
 const MAX_WAITING = 20;
-/** A card no one answered goes away after this long; the client's next call asks again. */
+/** Same owner-bounded buffer: give an unanswered card 15 minutes on screen before the client must ask again. */
 export const REQUEST_TTL_MS = 15 * 60_000;
 
 export function createPersonalAccessRequests(now: () => Date = () => new Date()): PersonalAccessRequests {
   const waiting = new Map<string, PersonalAccessRequest>();
+  let expiry: NodeJS.Timeout | undefined;
+  const oldestFirst = () => [...waiting.values()].sort((a, b) => a.asked_at.localeCompare(b.asked_at));
   const prune = () => {
-    const oldest = now().getTime() - REQUEST_TTL_MS;
-    for (const [clientId, request] of waiting) if (Date.parse(request.asked_at) <= oldest) waiting.delete(clientId);
+    const before = waiting.size, cutoff = now().getTime() - REQUEST_TTL_MS;
+    for (const [clientId, request] of waiting) if (Date.parse(request.asked_at) <= cutoff) waiting.delete(clientId);
+    if (before !== waiting.size) attentionChanged(null);
+  };
+  const scheduleExpiry = () => {
+    clearTimeout(expiry);
+    const first = oldestFirst()[0];
+    if (first) expiry = setTimeout(() => { prune(); scheduleExpiry(); }, Math.max(0, Date.parse(first.asked_at) + REQUEST_TTL_MS - now().getTime())).unref();
   };
   const put = (request: PersonalAccessRequest) => {
     waiting.set(request.client_id, request);
-    while (waiting.size > MAX_WAITING) waiting.delete(waiting.keys().next().value!);
+    if (waiting.size > MAX_WAITING) waiting.delete(oldestFirst()[0]!.client_id);
+    scheduleExpiry();
     attentionChanged(null);
   };
   return {
@@ -50,18 +60,20 @@ export function createPersonalAccessRequests(now: () => Date = () => new Date())
       prune();
       if (!waiting.has(clientId)) put({ client_id: clientId, conversation_id: conversationId, asked_at: now().toISOString() });
     },
-    pending: () => { prune(); return [...waiting.values()]; },
+    pending: () => { prune(); return oldestFirst(); },
     take(clientId, conversationId) {
       prune();
       const request = waiting.get(clientId);
       if (!request || (conversationId !== undefined && request.conversation_id !== conversationId)) return null;
       waiting.delete(clientId);
+      scheduleExpiry();
       attentionChanged(null);
       return request;
     },
     restore(request) {
       prune();
-      if (!waiting.has(request.client_id)) put(request);
+      if (!waiting.has(request.client_id) && Date.parse(request.asked_at) + REQUEST_TTL_MS > now().getTime()) put(request);
     },
+    close() { clearTimeout(expiry); waiting.clear(); },
   };
 }

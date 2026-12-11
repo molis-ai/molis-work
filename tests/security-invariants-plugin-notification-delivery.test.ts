@@ -32,7 +32,7 @@ test("RAC-1010: a notification receiver is one action's intake { accepts: [notif
   const intake = (manifest: PluginManifest) => receiving(manifest).action.intake as unknown as Record<string, unknown>;
   assert.equal(parse(() => {}), null);
   assert.deepEqual(intakeMaterial(receiving(feedManifest).action.intake, "notification"), { kind: "notification" });
-  assert.match(parse(manifest => Object.assign(manifest, { notifications: { receive: { capability_id: "feed.notifications.receive" } } }))!, /notifications 不再在 Manifest 声明/u);
+  assert.match(parse(manifest => Object.assign(manifest, { notifications: { receive: { capability_id: "feed.notifications.receive" } } }))!, /"notifications"/u);
   const onto = (id: string) => (manifest: PluginManifest) => {
     const declared = intake(manifest);
     delete (receiving(manifest).action as unknown as Record<string, unknown>).intake;

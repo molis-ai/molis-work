@@ -2,8 +2,6 @@
 import { PROMPT_COMMANDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 
 export const AGENT_RUN_PERMISSION = "agent:run";
-export const SCHEDULE_READ_PERMISSION = "schedule:read";
-export const SCHEDULE_WRITE_PERMISSION = "schedule:write";
 export const NOTIFICATIONS_WRITE_PERMISSION = "notifications:write";
 export const PLUGINS_READ_PERMISSION = "plugins:read";
 export const TERMINAL_RUN_PERMISSION = "terminal:run";
@@ -25,9 +23,9 @@ export type HostServiceEffect = "read" | "local_write" | "local_read" | "exec" |
  */
 export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> = {
   "artifact:read": "read", "artifacts:read": "read", "projects:exist": "read", [PLUGINS_READ_PERMISSION]: "read", [DIRECTORY_READ_PERMISSION]: "read",
-  [SCHEDULE_READ_PERMISSION]: "read", "attention:read": "read", "context-ledger:read": "read", "model:read": "read",
+  "attention:read": "read", "context-ledger:read": "read", "model:read": "read",
   "materials:read": "read", "materials:original": "read",
-  "artifact:write": "local_write", [SCHEDULE_WRITE_PERMISSION]: "local_write", [NOTIFICATIONS_WRITE_PERMISSION]: "local_write",
+  "artifact:write": "local_write", [NOTIFICATIONS_WRITE_PERMISSION]: "local_write",
   "attention:write": "local_write", "context-ledger:write": "local_write", "storage:private": "local_write",
   "model:invoke": "local_write", [AGENT_RUN_PERMISSION]: "local_write", "evidence:collect": "local_write",
   "materials:fetch_local": "exec", [TERMINAL_RUN_PERMISSION]: "exec", "vcs:run": "exec", "local-tools:read": "local_read",

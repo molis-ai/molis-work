@@ -1,3 +1,4 @@
+import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { caller, installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageMethod } from "./fixtures/code-package.js";
 import { extensionHostCodeRoots, extensionHostLaunch, homeAgentDefinitions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
@@ -315,6 +316,26 @@ test("A3 S-84 enabling before followHostBuild uses the current build's permissio
   assert.ok(rows.some(row => row.capability === capability.service(current)));
   assert.equal(rows.some(row => row.capability === capability.service(retired)), codingManifest.permissions.some(item => item.permission === retired));
   assert.deepEqual(records.get(old.install_id), old);
+});
+
+test("G9 S-84 an unknown top-level Manifest field refuses install before any writes", async t => {
+  const h = await harness();
+  t.after(h.done);
+  const author = packageAuthor();
+  const bundle = codeBundle(author, (_files, manifest) => ({ ...manifest, extra_field: 1 }));
+  await assert.rejects(h.service.preview({ bundle }, who), error => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "plugin.manifest_invalid");
+    assert.deepEqual(error.details, { reason: "unknown_field", field: "extra_field" });
+    const messages = ["en", "zh", "ja"].map(locale => localizeActionErrorResponse(error, locale).body.error);
+    for (const message of messages) assert.match(message, /"extra_field"/u);
+    assert.equal(new Set(messages).size, 3, "each language names the offending field in its own words");
+    return true;
+  });
+  h.nothingWritten();
+  const preview = await h.service.preview({ bundle: codeBundle(author) }, who);
+  await h.service.confirm({ preview_id: preview.preview_id, consent: true }, who);
+  assert.deepEqual(h.installed, [{ project: who.project_id, plugin: PACKAGE_PLUGIN_ID }]);
 });
 
 test("RAC-383 S-84 an unknown runtime scope is refused before installation with plugin.manifest_invalid, before anything is written", async () => {

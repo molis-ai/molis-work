@@ -1,7 +1,8 @@
+import { reusableInput } from "./prologue-exact-permission.js";
 import type { Effect, EffectOrigin, PolicySnapshot } from "@prologue/sdk";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { canonicalJsonText, extractActionDelegation, isRecord, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { extractActionDelegation, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import { reviewProposalVersion } from "../review-decisions.js";
 import type { WorkDelegationPermission } from "../delegation-permissions.js";
@@ -36,8 +37,7 @@ function choiceFor(view: ActionView, input: unknown): AgentDelegationActionChoic
   if (result.state === "resolved") return { kind: "objects", action, operations: result.operations.map(row => ({ key: row.key,
     targets: Object.entries(row.targets).map(([key, id]) => ({ key, ids: [id] })) })) };
   if (result.reason !== "undeclared" || !isRecord(input)) return undefined;
-  const exact = canonicalJsonText(input);
-  if (!exact || exact.length > 12_000 || redactSecrets(exact) !== exact) return undefined;
+  if (!reusableInput(input)) return undefined;
   return { kind: "exact", action, input: structuredClone(input) };
 }
 

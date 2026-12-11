@@ -5,10 +5,6 @@
       "count": 1,
       "remove_by": "协议常量保留（git_host：Git 远端主机线索类型，非 Git 插件耦合）"
     },
-    "apps/local-host/src/plugin-service-permissions.ts": {
-      "count": 2,
-      "remove_by": "协议常量保留（schedule:read / schedule:write：平台定时服务通用 Manifest 权限名，非 Schedule 插件耦合）"
-    },
     "apps/local-host/src/source-pull-intent.ts": {
       "count": 1,
       "remove_by": "协议常量保留（@adeptify/intelligence-client exact_rss_ingest 输入 kind: \"feed\"，RSS 订阅协议而非 Feed 插件耦合）"

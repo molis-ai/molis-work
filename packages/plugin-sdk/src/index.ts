@@ -7,7 +7,6 @@ declare global {
 }
 
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHash } from "node:crypto";
 export { createExecutionLifetime, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
 import { parsePluginManifest } from "./manifest.js";
@@ -267,14 +266,7 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
 }
 
 export function assertManifest(manifest: PluginManifest): void {
-  try {
-    parsePluginManifest(manifest);
-  } catch (error) {
-    if (error instanceof ActionError && Object.hasOwn(manifestFailures, error.code)) {
-      throw manifestFailures[error.code as keyof typeof manifestFailures](error.message);
-    }
-    throw error;
-  }
+  parsePluginManifest(manifest);
 }
 
 function digest(value: string): string {
@@ -336,13 +328,6 @@ export { defineObjectExportAction, defineObjectPutAction, defineObjectRemoveActi
 export type { PlacementExportInput, PlacementExport, PlacementPutInput, PlacementRemoveInput, PlacementRemoved, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Say what an action really does where its id would be misread (a `delete_preview` deletes nothing); `plugin: false` keeps it from generated plugins. */
-
-const manifestFailures = {
-  "plugin.manifest_invalid": pluginErrors.manifest_invalid,
-  "plugin.entrypoint_missing": pluginErrors.entrypoint_missing,
-  "plugin.permission_invalid": pluginErrors.permission_invalid,
-  "plugin.declaration_invalid": pluginErrors.declaration_invalid,
-} as const;
 
 export { decodeMaterialUpload } from "./material-upload.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";

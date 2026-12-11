@@ -18,8 +18,11 @@ export async function workPermissionHttp(workId: string, method: "GET" | "POST",
   const { lifetime = "work", review_id, version, mode, expected_version, candidate_digest, selected } = fields;
   if ((lifetime !== "work" && lifetime !== "ongoing") || (review_id !== undefined || version !== undefined)
     && (typeof review_id !== "string" || !review_id || typeof version !== "string" || !version)) throw assistantErrors.invalid("工作权限请求无效");
-  if (Object.keys(fields).some(key => !(method === "GET" ? ["lifetime", "review_id", "version", "selected"]
-    : ["lifetime", "review_id", "version", "mode", "expected_version", "candidate_digest", "selected"]).includes(key))) {
+  const subsetPreview = method === "POST" && fields.kind === "preview";
+  const keys = ["lifetime", "review_id", "version"];
+  if (subsetPreview) keys.push("kind", "selected");
+  else if (method === "POST") keys.push("mode", "expected_version", "candidate_digest", "selected");
+  if (Object.keys(fields).some(key => !keys.includes(key))) {
     throw assistantErrors.invalid("工作权限请求包含不支持的字段");
   }
   const work = owner.get(LOCAL_PERSON_ACTOR_ID, workId);
@@ -34,7 +37,7 @@ export async function workPermissionHttp(workId: string, method: "GET" | "POST",
     }
     return ports.agentHost.reviews.delegationChoice(review_id, version);
   };
-  const needsReview = method === "GET" || mode === "automatic", original = needsReview ? reviewChoice() : undefined;
+  const needsReview = method === "GET" || subsetPreview || mode === "automatic", original = needsReview ? reviewChoice() : undefined;
   const wanted = original?.choice;
   const assertCurrent = () => {
     control.assertCurrent(); original?.assertPending();
@@ -45,12 +48,12 @@ export async function workPermissionHttp(workId: string, method: "GET" | "POST",
     permissions: [], validate_authority: control.beforeEffect, assert_authority_current: assertCurrent };
   const client = bindActionClient(ports.localHost.actionClient(project, false), () => request);
   const proposal = { work_id: work.work_id, lifetime } satisfies Omit<AgentDelegationProposal, "choices">;
+  if (subsetPreview) {
+    const preview = await client.invoke(agentDelegationActions.prepare, { ...proposal, choices: selectWorkPermission(wanted, "automatic", selected) });
+    assertCurrent();
+    return { status: 200, body: { preview } };
+  }
   if (method === "GET") {
-    if (typeof selected === "string") {
-      const preview = await client.invoke(agentDelegationActions.prepare, { ...proposal, choices: selectWorkPermission(wanted, "automatic", selected.split(",")) });
-      assertCurrent();
-      return { status: 200, body: { preview } };
-    }
     const current = await client.invoke(agentDelegationActions.prepare, { ...proposal, choices: [] });
     const automatic = wanted ? await client.invoke(agentDelegationActions.prepare, { ...proposal, choices: [wanted] }) : null;
     if (automatic && current.storage_version !== automatic.storage_version) throw new ActionError("actions.conflict", "工作权限已变化，请重新查看");

@@ -90,9 +90,9 @@ test("RAC-405 the platform names a platform permission and what it lets a plugin
   }
   // Any package may use Git (user decision 130): it is its own line on the install sheet, in plain words.
   assert.deepEqual(say(zh, "vcs:run"), { name: "会在项目文件夹里使用 Git", meaning: "在项目文件夹里运行 git 和 gh，用来查看、保存和提交改动", own: false });
-  // The platform's scheduling service: reading what is scheduled has its own words, apart from scheduling (user 12-05); neither is the plugin's own.
-  assert.deepEqual(say(zh, "schedule:read"), { name: "查看已安排的定时任务", meaning: null, own: false });
-  assert.deepEqual(say(zh, "schedule:write"), { name: "安排到点要做的事", meaning: null, own: false });
+  for (const permission of ["schedule:read", "schedule:write"]) {
+    assert.deepEqual(say(zh, permission), { name: "插件自己的权限", meaning: null, own: true }, permission);
+  }
   // F-cf-05: prototype keys are not entries; they read as the plugin's own.
   for (const invalid of ["toString", "constructor", "__proto__", "valueOf", "hasOwnProperty:x"]) assert.equal(say(zh, invalid).own, true, invalid);
   // Every entry has its name, and its meaning if any, in all three languages; English carries no Chinese.

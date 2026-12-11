@@ -1,6 +1,7 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentDelegationActionChoice, AgentDelegationScope, AgentDelegationState, AuthorizationChange, AuthorizationDetail, AuthorizationEntry } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workDelegationKey, type WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -92,7 +93,7 @@ export async function readWorkAuthorization(store: WorkDelegationStore, host: Mo
   const summaries = (candidates: ReadonlyMap<number, Awaited<ReturnType<typeof resolveAssistantDelegationChoices>>["candidates"][number]> = new Map()) =>
     row!.scopes.map((scope, scope_index) => ({
       ...(candidates.get(scope_index) ?? { title: scopeName(scope, resolvedNames?.actions), state: "unavailable" as const,
-        ...(scope.kind !== "action-objects" ? { exact_parameters: scope.input_json } : {}) }),
+        ...(scope.kind !== "action-objects" && redactSecrets(scope.input_json) === scope.input_json ? { exact_parameters: scope.input_json } : {}) }),
       scope_index,
     }));
   if (!context || !choices.length) return { ...view, candidates: summaries(), availability: "unknown" };

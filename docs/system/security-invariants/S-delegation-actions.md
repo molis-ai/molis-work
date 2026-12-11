@@ -13,3 +13,5 @@
 同一用例文件还核对停止时拒绝迟到的原问题回答、撤销后用当前授权版本重试收口并拒绝旧版本和 Agent 调用、敏感精确参数不进入候选，以及原可撤销策略通过同一个 SDK effect 保存来源后才允许 Todo 写入。重启后读回原策略记录。工作管理的撤销结果区分授权已经失效与原停止回执待核对。
 
 服务连接的 MCP 动作由 `apps/local-host/src/connectors/outbound-mcp.ts` 绑定这一次的账号、当前连接修订、协议来源和实际工具指纹，完整参数来自原提案。授权预览不连服务。实际 HTTP 请求与 stdio 写管道在最后同步确认当前性后才计为派出。已派出的业务帧没有可靠结果时，原 SDK effect 进入待核对。回归 `tests/security-invariants-assistant-pages-permissions.test.ts`「Assistant reuses one real connector MCP tool」用两个有独立测试凭据的回环连接，逐项断言换连接、改参数和发送前切换修订无远端写入。测试另让服务实际写入后断开响应并查原审批回执。
+
+决定 92 ④：分页和参数折叠只改变显示，授权仍按原提案的完整规范 JSON 核对。回归 `tests/security-invariants-assistant-pages-permissions.test.ts`「H4: a person can keep a later scope」核对跨页收窄、越界编号、长参数末尾改动与敏感内容的拒绝；「Assistant reuses one real connector MCP tool」核对长参数的完整预览、重启后实际写入与末尾变动后的拒绝；「exact parameters are previewed」核对长文本末尾的敏感内容仍须逐次确认。`tests/security-invariants-run-dispatch.test.ts`「the original command is reused」覆盖长命令参数。`tests/authorization-settings.e2e.test.ts`「H4」用浏览器核对展开全文、逐层翻页及跨页收窄后实际保存的范围。目标名称仍按主人声明的单次读取条数分批核对。

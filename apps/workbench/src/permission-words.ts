@@ -77,8 +77,6 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     secret: entry("key", "amber", "use-keys-you-save", { meaning: "meaning-secret" }),
     capabilities: entry("target", "green", "use-other-plugins"),
     background: entry("clock", "plain", "work-in-background"),
-    // The platform's scheduling service: scheduling things; reading what is scheduled has its own words (`reads`).
-    schedule: entry("clock", "plain", "schedule-things"),
     connections: entry("link", "blue", "use-connected-accounts"),
     model: entry("sparkles", "accent", "use-your-model"),
     artifact: entry("file", "blue", "save-artifacts"),
@@ -89,16 +87,15 @@ export const PERMISSION_WORDS: { readonly exact: Readonly<Record<string, Permiss
     ui: entry("panel", "plain", "show-pages-and-panels"),
   },
   // The kinds of the platform's own permissions (the permissions its services and modules declare in contracts): one without a name above
-  // reads as the platform's, never as the plugin's. A kind with its own entry above (the scheduling service's) reads by that entry; a reserved prefix
+  // reads as the platform's, never as the plugin's. A kind with its own entry above reads by that entry; a reserved prefix
   // (`local:`, `sessions:`, `service:`…) is never a Manifest line (`isReservedCapability`), so it has no place here.
   platformKinds: ["acceptance", "actions", "agent", "appearance", "artifact", "attention", "background", "capabilities", "commands", "connections",
     "context-ledger", "directory", "evidence", "functions", "home", "journal", "judgments", "kit", "knowledge", "local-tools", "mainline",
     "materials", "mcp", "memory", "model", "network", "notifications", "placement", "plugin-data", "plugins", "projects", "review", "scenes", "search",
     "secret", "skills", "sources", "storage", "surface", "terminal", "ui", "vcs", "workspace"],
   // A kind's read (`<kind>:read`) in its own words, apart from the kind's stronger name, so agreeing to read never reads as agreeing to
-  // change (user 12-05: reading what is scheduled is not "schedule things").
+  // change.
   reads: {
-    schedule: entry("clock", "plain", "see-scheduled-things"),
     artifact: entry("file", "blue", "read-artifacts"),
     workspace: entry("folder", "blue", "read-workspace-folders"),
     sources: entry("link", "blue", "read-sources"),

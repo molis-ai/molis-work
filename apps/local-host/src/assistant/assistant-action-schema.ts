@@ -1,0 +1,39 @@
+import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
+import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { OFFSET_TIMESTAMP_FORMAT, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+
+export const decideInput = { type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 }, review_id: { type: "string", minLength: 1, maxLength: 200 },
+  version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", minLength: 1 } }, required: ["work_id", "review_id", "version", "decision"] } as const;
+export type ReviewDecision = Omit<InferActionInput<typeof decideInput>, "work_id">;
+
+const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength } as const);
+export const relatedInput = { type: "object", properties: { kind: text(120), id: text(256) }, required: ["kind", "id"] } as const;
+export type RelatedInput = InferActionInput<typeof relatedInput>;
+
+export const roleInput = { type: "object", required: ["plugin_id", "role_id"], properties: { plugin_id: { type: "string", title: "插件", pattern: UUID_PATTERN }, role_id: { type: "string", title: "角色", maxLength: 71 } } } as const;
+export type RoleInput = InferActionInput<typeof roleInput>;
+
+const KINDS = [["failed", "一轮失败"], ["needs-decision", "需要你确认或回答"], ["completed", "你不在时做完"], ["result", "插件交回结果"], ["material", "与工作目标相关的新资料"], ["reminder", "你在插件里设的提醒到时间"], ["connection", "服务连接需要你处理（要重新登录、密钥或权限被拒、一直连不上）"]] as const;
+export const addRuleInput = { type: "object", required: ["kind", "label"], properties: {
+  kind: { type: "string", title: "规则类型", enum: ["quiet", "pause"], description: "quiet：在某些页面不提醒；pause：暂停提醒到某时" },
+  surfaces: { type: "array", title: "在哪些页面", maxItems: 20, items: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,80}$" },
+    description: "页面 id。home 是项目主页，其余是已安装插件在工作台侧栏里的页面 id；写了没有安装的页面会被拒绝，回复里列出现有的页面。" },
+  except: { type: "array", title: "仍然提醒的情况", items: { type: "string", enum: KINDS.map(([id]) => id) }, description: KINDS.map(([id, name]) => `${id}=${name}`).join("，") },
+  until: { type: "string", format: "date-time", title: "到什么时候", description: "暂停必填；quiet 可不填（长期有效）" },
+  label: { type: "string", title: "规则说法", description: "用户的原话，例如“写文档时不要提醒，失败除外”" },
+} } as const;
+export type AddRuleInput = InferActionInput<typeof addRuleInput>;
+
+export const addFollowUpInput = { type: "object", required: ["text", "at", "label"], properties: {
+  text: { type: "string", title: "到时要做的事" },
+  at: { type: "string", format: "date-time", title: "第一次的时间", description: `${OFFSET_TIMESTAMP_FORMAT}；按本轮时区取目标时间的偏移量` },
+  repeat: { type: "string", title: "重复", enum: ["none", "daily", "weekly"], description: "none=一次，daily=每天，weekly=每周" },
+  label: { type: "string", title: "定时说法" },
+} } as const;
+export type AddFollowUpInput = InferActionInput<typeof addFollowUpInput>;
+
+export const threadId = { type: "string", minLength: 1, maxLength: 160 } as const;
+export const threadTarget = object({ provider_id: threadId, subject_kind: threadId, subject_id: threadId, thread_id: threadId });
+export const startThreadInput = object({ target: threadTarget, message_id: threadId,
+  draft: object({ text: { type: "string" }, revision: threadId }) }, ["target", "message_id"]);
+export type StartThreadReply = InferActionInput<typeof startThreadInput>;

@@ -1,21 +1,23 @@
 # 动作的版本字段与输入类型（路线书 05 第 4 项）
 
-状态：本批范围已实现（2026-11-06 设计；N22 余片按决定 29 在第 56 批第 3 项）。N22-06（#1893，`2d6c7b56b`）、N22-01（[#1909](https://github.com/molis-ai/molis-work/pull/1909)，`077073d7b`）、N22-02（[#1939](https://github.com/molis-ai/molis-work/pull/1939)，`87a97032bd`）、N22-04 试点（[#1923](https://github.com/molis-ai/molis-work/pull/1923)，`db4d1e32b`）与防回潮计数（[#1951](https://github.com/molis-ai/molis-work/pull/1951)，`c7acb8416e`）已合入；N14 两段（[#1913](https://github.com/molis-ai/molis-work/pull/1913)，`a49d656d8`；[#1961](https://github.com/molis-ai/molis-work/pull/1961)，`e8a75e8882`）已合入；第 05 批全批随 [#1979](https://github.com/molis-ai/molis-work/pull/1979)（`500d868df3`）合入。用户 2026-11-08 定拆分（[决定 29](../post-anticorruption-roadmap/reference/decisions.md#decision-29)，§9.1）：N14 和工具、样板留在第 05 批，余片移到[第 56 批第 3 项](../post-anticorruption-roadmap/reference/batches/56.md#batch-56-item-3)。N14 的界面用户 2026-11-06 选了「就地接住」（设计台实物 `docs/design/archive/rule-stale-reload/`，定样 PR 另开）；N22 的范围用户同日定为一次迁完（§9）。排进[第 05 批第 4 项](../post-anticorruption-roadmap/reference/batches/05.md#batch-05-item-4)，来源是[对抗式审查台账](../../docs/reviews/adversarial-review-2026-11-01.md) N14、N22。依据是 main `242d75d03`；#1790 合入（`a942bd9c3`）后复核过路径和行号，2026-11-07 按 #1877 勘误一轮。
+> 归档（2026-12-12）：判定为**已实现**。第 05 批交付工具、样板和 N14，第 56-3 批按第 13 节把全部动作迁完，检查由收口的第二个 PR 移进 `pnpm lint:ci`（PR 见[交付状态表](../../post-anticorruption-roadmap/reference/delivery-status.json)的 `batch-56-item-3`）。现行写法在[插件作者指南](../../../skills/molis-plugin-dev/authoring.md#one-schema-per-action-input)、[开发要求](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)和[公开合同 README](../../../packages/contracts/README.md)，检查见[门禁说明](../../../tooling/gates/README.md)。剩余事项已移到统一待办清单：BL-action-input-declared-vs-actual；创作台沙箱的输入检查归[第 114 批](../../post-anticorruption-roadmap/reference/batches/114.md)。
+
+状态：本批范围已实现（2026-11-06 设计；N22 余片按决定 29 在第 56 批第 3 项）。N22-06（#1893，`2d6c7b56b`）、N22-01（[#1909](https://github.com/molis-ai/molis-work/pull/1909)，`077073d7b`）、N22-02（[#1939](https://github.com/molis-ai/molis-work/pull/1939)，`87a97032bd`）、N22-04 试点（[#1923](https://github.com/molis-ai/molis-work/pull/1923)，`db4d1e32b`）与防回潮计数（[#1951](https://github.com/molis-ai/molis-work/pull/1951)，`c7acb8416e`）已合入；N14 两段（[#1913](https://github.com/molis-ai/molis-work/pull/1913)，`a49d656d8`；[#1961](https://github.com/molis-ai/molis-work/pull/1961)，`e8a75e8882`）已合入；第 05 批全批随 [#1979](https://github.com/molis-ai/molis-work/pull/1979)（`500d868df3`）合入。用户 2026-11-08 定拆分（[决定 29](../../post-anticorruption-roadmap/reference/decisions.md#decision-29)，§9.1）：N14 和工具、样板留在第 05 批，余片移到[第 56 批第 3 项](../../post-anticorruption-roadmap/reference/batches/56.md#batch-56-item-3)。N14 的界面用户 2026-11-06 选了「就地接住」（设计台实物 `docs/design/archive/rule-stale-reload/`，定样 PR 另开）；N22 的范围用户同日定为一次迁完（§9）。排进[第 05 批第 4 项](../../post-anticorruption-roadmap/reference/batches/05.md#batch-05-item-4)，来源是[对抗式审查台账](../../../docs/reviews/adversarial-review-2026-11-01.md) N14、N22。依据是 main `242d75d03`；#1790 合入（`a942bd9c3`）后复核过路径和行号，2026-11-07 按 #1877 勘误一轮。
 
 验收编号前缀 `AIC`，见 §12。
 
 
 > [!IMPORTANT]
-> **2026-12-04 第 113 批 A 线（D-16）取代本书判断规则部分**：判断规则一条一份、保存即生效，`functions.authoring.publish`、`expected_updated_at`、`functions.draft_stale`、`functions.published_immutable` 均已删除，编辑动作后保存的为准、多带的版本字段忽略不拒。第一部分（§1～§3）中关于 `functions` 的版本、过期与发布的规则，以及 AIC-01～09、AIC-16 的判断规则部分，只作历史记录；现行合同见 [modules/judgment-rules](../../modules/judgment-rules/README.md) 与 [合同变更](../../docs/system/CONTRACT-CHANGES.md) 第 8 节。
+> **2026-12-04 第 113 批 A 线（D-16）取代本书判断规则部分**：判断规则一条一份、保存即生效，`functions.authoring.publish`、`expected_updated_at`、`functions.draft_stale`、`functions.published_immutable` 均已删除，编辑动作后保存的为准、多带的版本字段忽略不拒。第一部分（§1～§3）中关于 `functions` 的版本、过期与发布的规则，以及 AIC-01～09、AIC-16 的判断规则部分，只作历史记录；现行合同见 [modules/judgment-rules](../../../modules/judgment-rules/README.md) 与 [合同变更](../../../docs/system/CONTRACT-CHANGES.md) 第 8 节。
 
 > [!IMPORTANT]
-> **2026-11-22 / 2026-11-25 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66) + 第 [`112`](../post-anticorruption-roadmap/reference/batches/112.md) 批）**：§8.2 N22 迁移矩阵排在 [`111`](../post-anticorruption-roadmap/reference/batches/111.md) 与 [`112`](../post-anticorruption-roadmap/reference/batches/112.md) 之后收口：① Shelf 收归纯平台 `modules/shelf` 单套动作，解除原 `T06/S6` 双快照锁；② 删除已彻底移除的 Alchemist（原 `N22-Z`）、已退役的 Files 与已于 `#2243` 删除的 Text Stats；③ 第 `112-2` 批将 Jelly 瘦身重构为 4 张关系表（删除私有 AI 与 53 动作 `JellyCommand` 大泥球分发器），§5.1 原「④ Jelly `unknown` 特例」自然消除；④ `T09/S5` 扩展覆盖 `109`（D6=B）迁入 `plugins/native/git` 的工作区 Git 与 `projects.workspace.writers.*` 动作；⑤ `T01`～`T13` / `S1`～`S9` 映射到终态 20 个平等 UPP 分区插件与纯平台 `system.*`。
+> **2026-11-22 / 2026-11-25 架构校准（[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66) + 第 [`112`](../../post-anticorruption-roadmap/reference/batches/112.md) 批）**：§8.2 N22 迁移矩阵排在 [`111`](../../post-anticorruption-roadmap/reference/batches/111.md) 与 [`112`](../../post-anticorruption-roadmap/reference/batches/112.md) 之后收口：① Shelf 收归纯平台 `modules/shelf` 单套动作，解除原 `T06/S6` 双快照锁；② 删除已彻底移除的 Alchemist（原 `N22-Z`）、已退役的 Files 与已于 `#2243` 删除的 Text Stats；③ 第 `112-2` 批将 Jelly 瘦身重构为 4 张关系表（删除私有 AI 与 53 动作 `JellyCommand` 大泥球分发器），§5.1 原「④ Jelly `unknown` 特例」自然消除；④ `T09/S5` 扩展覆盖 `109`（D6=B）迁入 `plugins/native/git` 的工作区 Git 与 `projects.workspace.writers.*` 动作；⑤ `T01`～`T13` / `S1`～`S9` 映射到终态 20 个平等 UPP 分区插件与纯平台 `system.*`。
 
 > [!IMPORTANT]
-> **2026-12-12 第 56-3 批按[第 13 节](#plan-56-3)执行（[决定 96](../post-anticorruption-roadmap/reference/decisions.md#decision-96)）**：§8 的分片、排程和快照队列只作历史参考；§5.2 的 S 片已取消；§5.1 的「一个包怎样算迁完」以第 13 节为准，多一条「存储层的类型也要改」。
+> **2026-12-12 第 56-3 批按[第 13 节](#plan-56-3)执行（[决定 96](../../post-anticorruption-roadmap/reference/decisions.md#decision-96)）**：§8 的分片、排程和快照队列只作历史参考；§5.2 的 S 片已取消；§5.1 的「一个包怎样算迁完」以第 13 节为准，多一条「存储层的类型也要改」。
 
 > [!IMPORTANT]
-> **2026-12-05 第 56-3 批反返工校准（[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-01，对齐 `#2392` 与[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)）**：① **`tooling/gates/actions/*.tsv`（`actions.tsv`/`host-actions.tsv`）已随 `#2392` 删除**，§8.4 快照排队规则与 `pnpm actions:update` 均已作废，不再据此切分或串行排队；② **取消旧 S 片的运行时 Schema 收紧**：按决定 70（只守 `C-01..C-12` 硬底线、反对在运行期叠设非安全收紧与 `additionalProperties: false`），`56-3` 不再新增运行期输入拒绝约束，专注纯编译期 `InferActionInput` + `bindActionHandler` 类型安全收口；③ **两波收口、仍严守第 `57` 批前归零**：Wave 1（在 `111`/`112` 后）仅迁接口已稳定插件与共享核心，明确跳过即将在 `114`–`125` 重写的 `Schedule`/`Workflows`/`Goals`/`Feed`/`judgment-rules`/`agent-host`；阶段 2 新写或重写的动作全部原生用 `InferActionInput`；Wave 2 收尾剩余重写完的包并开 `N22-Z`＋编译期 `N22-G` 0-cast 门禁，确保进入第 `57` 批前处理器输入 `as` 清零。
+> **2026-12-05 第 56-3 批反返工校准（[决定 84](../../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-01，对齐 `#2392` 与[决定 70](../../post-anticorruption-roadmap/reference/decisions.md#decision-70)）**：① **`tooling/gates/actions/*.tsv`（`actions.tsv`/`host-actions.tsv`）已随 `#2392` 删除**，§8.4 快照排队规则与 `pnpm actions:update` 均已作废，不再据此切分或串行排队；② **取消旧 S 片的运行时 Schema 收紧**：按决定 70（只守 `C-01..C-12` 硬底线、反对在运行期叠设非安全收紧与 `additionalProperties: false`），`56-3` 不再新增运行期输入拒绝约束，专注纯编译期 `InferActionInput` + `bindActionHandler` 类型安全收口；③ **两波收口、仍严守第 `57` 批前归零**：Wave 1（在 `111`/`112` 后）仅迁接口已稳定插件与共享核心，明确跳过即将在 `114`–`125` 重写的 `Schedule`/`Workflows`/`Goals`/`Feed`/`judgment-rules`/`agent-host`；阶段 2 新写或重写的动作全部原生用 `InferActionInput`；Wave 2 收尾剩余重写完的包并开 `N22-Z`＋编译期 `N22-G` 0-cast 门禁，确保进入第 `57` 批前处理器输入 `as` 清零。
 
 ## 0. 给人讲清楚
 
@@ -526,7 +528,7 @@ node_modules/.bin/tsc -p <包>/tsconfig.json --noEmit --noErrorTruncation
 | **③ schema 管不了** | 跨字段、要读库、日历上不存在的日期；在动作之前的（`plugin-routes.ts` 里的 HTTP 体） | 留 | - | - |
 | **④ 类型上只能是 `unknown`** | 一个处理器服务很多定义，值在类型上本来就只能是 `unknown`，检查同时在收窄 | 留。删了就要写 `as`，方向反了 | - | - |
 
-**④ 原为 Jelly 旧实现特例（随 [`112-2`](../post-anticorruption-roadmap/reference/batches/112.md) 消除）。** 旧版全仓只有 `JellyCommand`（53 动作大泥球）是这种形状；`112-2` 将 Jelly 瘦身重构为 4 张关系表的独立类型化动作后，该特例随之消失。`Object.entries` 式的表驱动处理器另外只有 `plugins/native/pages/src/landing-actions.ts:39` 和 `apps/local-host/src/installed-plugin-consent-actions.ts:109`，它们不是这种形状。值是 `unknown` 不等于 ④：别的包碰到，先按 ② 算，真觉得是 ④ 就回来问。
+**④ 原为 Jelly 旧实现特例（随 [`112-2`](../../post-anticorruption-roadmap/reference/batches/112.md) 消除）。** 旧版全仓只有 `JellyCommand`（53 动作大泥球）是这种形状；`112-2` 将 Jelly 瘦身重构为 4 张关系表的独立类型化动作后，该特例随之消失。`Object.entries` 式的表驱动处理器另外只有 `plugins/native/pages/src/landing-actions.ts:39` 和 `apps/local-host/src/installed-plugin-consent-actions.ts:109`，它们不是这种形状。值是 `unknown` 不等于 ④：别的包碰到，先按 ② 算，真觉得是 ④ 就回来问。
 
 **搬之前的三问：**
 
@@ -596,7 +598,7 @@ find <暂存目录> -name '*.d.ts' -print0 | xargs -0 cat | wc -c               
 
 ## 7. 和第 06 批 N12 的边界
 
-N22 只动 N12 第 ④ 块（`normalizeProjectId`）；①②③⑤（两段固定、跨项目移动、复制、搜索与读正文）留在 [06 第 2 项](../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-2)。按「按批推进」，06 的实现要等第 05 批全部合入，所以第 05 批的这几片和 06 **不会同时改代码**。移到第 56 批的余片不等 06，可能和它同时改同一个插件，后到的 rebase（§8.6）。06 的设计稿可以照常写，开工时对着 N22-06 改过的 store 再核一次。
+N22 只动 N12 第 ④ 块（`normalizeProjectId`）；①②③⑤（两段固定、跨项目移动、复制、搜索与读正文）留在 [06 第 2 项](../../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-2)。按「按批推进」，06 的实现要等第 05 批全部合入，所以第 05 批的这几片和 06 **不会同时改代码**。移到第 56 批的余片不等 06，可能和它同时改同一个插件，后到的 rebase（§8.6）。06 的设计稿可以照常写，开工时对着 N22-06 改过的 store 再核一次。
 
 重复读值函数的现状（台账有出入）：`text` 读值型 38 个定义／21 个包；`optionalText` 10／5；`required` 真正读值的只有 `plugin-builder/agent-experience.ts:23`，其余是 `browser/dom.ts` 取元素（台账写 15）；`field` 8 个包（台账写 6）。`project(caller)` 小包装 12 份不算在 N22 里，其中 `form/src/content-actions.ts:32`、`ppt/src/content-actions.ts:57` 写的是各自的 `invalid`，只是两处写法不一致，调用方看不出差别（内核在处理器之前就拒），第 06 批顺手收；迁移时顺手收到 SDK 一个函数的话单独说明。
 
@@ -618,7 +620,7 @@ N22 只动 N12 第 ④ 块（`normalizeProjectId`）；①②③⑤（两段固�
 
 ### 8.2 分片表
 
-**去向（用户 2026-11-08 定，[决定 29](../post-anticorruption-roadmap/reference/decisions.md#decision-29)）：** 这张表还是全部分片的依据。留在第 05 批的是 N22-01、N22-04、N22-06（都已合入）、N22-02 和 N14；其余（N22-03、N22-05、T01～T13、S0～S9、N22-Z、N22-G）移到[第 56 批第 3 项](../post-anticorruption-roadmap/reference/batches/56.md#batch-56-item-3)，前置就绪后随时可开。下面说的「同时最多 3 个写手」「排在谁后面」是当时按一次迁完排的，余片的额度看第 56 批。
+**去向（用户 2026-11-08 定，[决定 29](../../post-anticorruption-roadmap/reference/decisions.md#decision-29)）：** 这张表还是全部分片的依据。留在第 05 批的是 N22-01、N22-04、N22-06（都已合入）、N22-02 和 N14；其余（N22-03、N22-05、T01～T13、S0～S9、N22-Z、N22-G）移到[第 56 批第 3 项](../../post-anticorruption-roadmap/reference/batches/56.md#batch-56-item-3)，前置就绪后随时可开。下面说的「同时最多 3 个写手」「排在谁后面」是当时按一次迁完排的，余片的额度看第 56 批。
 
 #1790、#1836、#1837 都已合入，这一条前置解除。「同时最多 3 个写手」把 N14 也算在内。写手一律子代理。
 
@@ -639,7 +641,7 @@ N22 只动 N12 第 ④ 块（`normalizeProjectId`）；①②③⑤（两段固�
 
 | 片 | 包（文件数） | 动作行 | `as` 处数 | 轨道 | 档位 | 排序依据与要注意的 |
 | --- | --- | --- | --- | --- | --- | --- |
-| T01 | Goals（18） | 76 | 63 | E | Sonnet 5.5 xhigh | 最大，最先开。它的写法是 `Input<"submitGoalTreeProposal">`，类型来自应用层接口，方向和别的包相反：推出来的类型要能赋给接口。排在 N22-02 之后：`goal-tree-action-schemas.ts:18` 的 `payload` 工具改之前推成 `unknown`，读字段编译报错，T 片又不许改 schema。等 39-2 与 44-2、44-3、44-4 搬走相应动作（项目指导、可信决定、要求认可、终端）、胶囊投影也删之后再迁，免得为要离开 Goals 的动作白迁一次，也不与 44-1 要改的合同文件（如 `platform/placement.ts`）冲突（2026-11-13 按插件同等地位收口改，[决定 42](../post-anticorruption-roadmap/reference/decisions.md#decision-42)） |
+| T01 | Goals（18） | 76 | 63 | E | Sonnet 5.5 xhigh | 最大，最先开。它的写法是 `Input<"submitGoalTreeProposal">`，类型来自应用层接口，方向和别的包相反：推出来的类型要能赋给接口。排在 N22-02 之后：`goal-tree-action-schemas.ts:18` 的 `payload` 工具改之前推成 `unknown`，读字段编译报错，T 片又不许改 schema。等 39-2 与 44-2、44-3、44-4 搬走相应动作（项目指导、可信决定、要求认可、终端）、胶囊投影也删之后再迁，免得为要离开 Goals 的动作白迁一次，也不与 44-1 要改的合同文件（如 `platform/placement.ts`）冲突（2026-11-13 按插件同等地位收口改，[决定 42](../../post-anticorruption-roadmap/reference/decisions.md#decision-42)） |
 | T02 | Feed（9） | 48 | 12 | E | Sonnet 5.5 high | |
 | T03 | Todo、Schedule（9） | 44 | 12 | E | Sonnet 5.5 high | 56-3 完成第 111 批前置后，把 `plugins/native/todo/src/actions.ts` 的局部 `bind` 换为 `bindActionHandler`，经目录创建、列出并核对调用者身份和输入顺序，错误输入、错误版本均拒绝，公开动作快照不变。Schedule 的 `bind` 包了写入检查。排在 N22-02 之后：`todo.changes.revert`、`todo.items.link` 同时有 `properties` 和顶层 `anyOf`、`oneOf`，工具改之前推成 `unknown` |
 | T04 | Pages、PPT、Form（9） | 96 | 7 | E | Sonnet 5.5 high | |
@@ -708,7 +710,7 @@ N22 只动 N12 第 ④ 块（`normalizeProjectId`）；①②③⑤（两段固�
 
 ### 8.4 快照怎么排队
 
-> **2026-12-05 [决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) 注记**：`tooling/gates/actions/*.tsv` 已随 PR `#2392` 彻底删除，下表关于 `actions.tsv`/`host-actions.tsv` 的串行排队及旧 S 片运行时收紧已退役；`56-3` 实际执行按顶部决定 84 校准（Wave 1 稳定包纯编译期 `InferActionInput` → 阶段 2 新/改动作原生写 `InferActionInput` → Wave 2 ＋ 编译期 `N22-Z`/`N22-G` 在第 `57` 批前归零），仅 `tooling/gates/api/` 队列规则保持有效。
+> **2026-12-05 [决定 84](../../post-anticorruption-roadmap/reference/decisions.md#decision-84) 注记**：`tooling/gates/actions/*.tsv` 已随 PR `#2392` 彻底删除，下表关于 `actions.tsv`/`host-actions.tsv` 的串行排队及旧 S 片运行时收紧已退役；`56-3` 实际执行按顶部决定 84 校准（Wave 1 稳定包纯编译期 `InferActionInput` → 阶段 2 新/改动作原生写 `InferActionInput` → Wave 2 ＋ 编译期 `N22-Z`/`N22-G` 在第 `57` 批前归零），仅 `tooling/gates/api/` 队列规则保持有效。
 
 **不是每包一份。** `tooling/gates/actions/` 一共 4 个文件：
 
@@ -800,7 +802,7 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 
 **全部处理器迁到推导类型，补约束，删重复检查。** 合同台原来推荐的是工具加试点（A），用户选了 B。否掉的是 A 和「全量只换类型」（C）。代价用户知道：跨 A、B、C1、E 约 30 片，第 06 批之后的实现要等它。**不降级。**
 
-**拆分（用户 2026-11-08 定，[决定 29](../post-anticorruption-roadmap/reference/decisions.md#decision-29)）：** 范围不变，仍然全部迁完，只改时间。三个条件：工具和样板留在第 05 批；提前加一道只许减少的防回潮计数（§9.2）；余片在第 57 批开工前全部合入，因为第一个外部版本之后再收紧输入要升版本、留过渡期。第 05 批和第 06～55 批不再等余片。代价：新旧写法并存到第 57 批之前，后面改同一个插件的批次可能撞文件。
+**拆分（用户 2026-11-08 定，[决定 29](../../post-anticorruption-roadmap/reference/decisions.md#decision-29)）：** 范围不变，仍然全部迁完，只改时间。三个条件：工具和样板留在第 05 批；提前加一道只许减少的防回潮计数（§9.2）；余片在第 57 批开工前全部合入，因为第一个外部版本之后再收紧输入要升版本、留过渡期。第 05 批和第 06～55 批不再等余片。代价：新旧写法并存到第 57 批之前，后面改同一个插件的批次可能撞文件。
 
 **一个用户定的例外（2026-11-06）：** 119 个公开合同定义（05② C-1 合入后 130 个，算上帮手生成的）和 15 组共享帮手留手写接口，证明加反向（§4.3、§4.4）。处理器这一半照样没有 `as`，编译时对照；这些是两份事实，由编译器钉住，钉不住的写进 §4.4 名单。否掉的是全部推导：动 14 份 API 快照、抢合同队列、TS7056 风险。这个方案也动 6 份（原先按 5 份估；#1939 实测 N22-02 4 份、N22-03 2 份，多出 `services/placement.txt`），差异只是字面量变窄。
 
@@ -808,9 +810,9 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 
 原来那条「`input as` 只许减少」是工具加试点方案的配套，用来容忍两种写法并存。当时按一口气迁完算，没有存量要容忍，所以不留它（2026-11-08 拆分后改了，见下面「过渡计数」）。但类型本身挡不住回潮：`ActionHandlerBinding.handle` 的 `input` 还是 `unknown`，谁都能再写一句 `input as X`。
 
-**过渡计数（用户 2026-11-08 定，[决定 29](../post-anticorruption-roadmap/reference/decisions.md#decision-29)）：** 拆分后新旧写法要并存到第 57 批之前，所以提前加一道只许减少的计数。它是第 05 批的一片，单独一个 PR，排在 #1926 之后（两边都改 `scripts/check-health-gates.mjs`、`tooling/gates/README.md`）。
+**过渡计数（用户 2026-11-08 定，[决定 29](../../post-anticorruption-roadmap/reference/decisions.md#decision-29)）：** 拆分后新旧写法要并存到第 57 批之前，所以提前加一道只许减少的计数。它是第 05 批的一片，单独一个 PR，排在 #1926 之后（两边都改 `scripts/check-health-gates.mjs`、`tooling/gates/README.md`）。
 
-- 数什么，两项：处理器输入上的 `as`，范围和下面 N22-G 第一条相同；定义处手写的输入类型，即 `createActionDefinition` 的第一个类型参数，或转交给它的包装函数的类型参数，不是 `InferActionInput` 的（用户 2026-11-08 定）。包装的判定、数字和看不到的写法原记于 `tooling/gates/README.md`「按文件计数、只许减少的项」（该计数门禁已随 `113-2` 退役，现行护栏见 [tooling/gates/README.md](../../tooling/gates/README.md)）。
+- 数什么，两项：处理器输入上的 `as`，范围和下面 N22-G 第一条相同；定义处手写的输入类型，即 `createActionDefinition` 的第一个类型参数，或转交给它的包装函数的类型参数，不是 `InferActionInput` 的（用户 2026-11-08 定）。包装的判定、数字和看不到的写法原记于 `tooling/gates/README.md`「按文件计数、只许减少的项」（该计数门禁已随 `113-2` 退役，现行护栏见 [tooling/gates/README.md](../../../tooling/gates/README.md)）。
 - 按文件计数，对照 merge-base 只许减少，新文件从 0 开始，测试不数。
 - N22-G 开绝对门禁时删掉。
 
@@ -882,11 +884,11 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 | 2026-11-06 | `input as` 只许减少的门禁不做 | 留作过渡 | 那是工具加试点方案的配套；一次迁完没有存量要容忍。2026-11-08 拆分后有了存量，改为留过渡计数，§9.2 |
 | 2026-11-06 | **防回潮用一条绝对门禁**（用户定）：N22-Z 之后单独一个小 PR，处理器的输入参数上不许有 `as`，基线为 0，例外写明理由，测试不查 | 不加门禁；品牌类型封死 | §9.2。不加门禁成果会被慢慢磨掉；品牌类型要改 189 个测试文件 |
 | 2026-11-07 | **N22-04 的结论**（统筹定，评审台同意）：§5.2 的 Jelly 例子改到 `aiInput` 的笔记分支；检查分四类，① 类不改哈希和错误码；Jelly 的读值函数留下，登 `BL-jelly-command-readers`；样板收进 §5.4 | 照原例子加在共享片段上；删读值函数 | 共享片段实跑弄坏所有读取和写命令。删读值函数要么一处 `as`，要么 33 个处理器分开写。代价：`store` 那层的 `as` 留着，N22-G 查不到 |
-| 2026-11-08 | **N22 拆分**（用户定，[决定 29](../post-anticorruption-roadmap/reference/decisions.md#decision-29)）：工具和样板留第 05 批，余片移第 56 批、第 57 批开工前合完；提前加只许减少的过渡计数，N22-G 开时删 | 继续在第 05 批一次迁完 | 范围不变，第 05 批和第 06～55 批不再等这 27 片迁移；第一个外部版本之后再收紧输入要升版本，所以第 57 批是最晚的时间。§9.1、§9.2 |
+| 2026-11-08 | **N22 拆分**（用户定，[决定 29](../../post-anticorruption-roadmap/reference/decisions.md#decision-29)）：工具和样板留第 05 批，余片移第 56 批、第 57 批开工前合完；提前加只许减少的过渡计数，N22-G 开时删 | 继续在第 05 批一次迁完 | 范围不变，第 05 批和第 06～55 批不再等这 27 片迁移；第一个外部版本之后再收紧输入要升版本，所以第 57 批是最晚的时间。§9.1、§9.2 |
 
 ## 12. 验收
 
-**归属（2026-11-08 拆分）：** 第 05 批证明 AIC-01～11、AIC-13～16、AIC-20，以及 AIC-12 的 Jelly 那半（N22-04）和 AIC-17 里 N22-02 的那半；AIC-12 其余、AIC-17 其余（T 片、N22-03）、AIC-18（N22-Z）、AIC-19（N22-G）移到[第 56 批第 3 项](../post-anticorruption-roadmap/reference/batches/56.md#batch-56-item-3)。
+**归属（2026-11-08 拆分）：** 第 05 批证明 AIC-01～11、AIC-13～16、AIC-20，以及 AIC-12 的 Jelly 那半（N22-04）和 AIC-17 里 N22-02 的那半；AIC-12 其余、AIC-17 其余（T 片、N22-03）、AIC-18（N22-Z）、AIC-19（N22-G）移到[第 56 批第 3 项](../../post-anticorruption-roadmap/reference/batches/56.md#batch-56-item-3)。
 
 | 编号 | 证明 |
 | --- | --- |
@@ -915,7 +917,7 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 
 ## 13. 第 56-3 批执行方案（2026-12-12 定）
 
-用户 2026-12-12 看过方案后定下（[决定 96](../post-anticorruption-roadmap/reference/decisions.md#decision-96)）。数字取自 `09d37ef660`，不含测试。
+用户 2026-12-12 看过方案后定下（[决定 96](../../post-anticorruption-roadmap/reference/decisions.md#decision-96)）。数字取自 `09d37ef660`，不含测试。
 
 ### 13.1 现状
 
@@ -966,7 +968,7 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 ### 13.4 防回潮检查
 
 - 拦三种写法：处理器输入上的强转、动作定义处手写的输入类型、把定义强转成手写类型。规则是 `tooling/gates/lint/no-handwritten-action-input.grit`（看语法树，反例在 `tests/ci-lint-rules.test.mjs`）；和退役的计数脚本逐文件比过，没有漏掉的文件。
-- 按[决定 89](../post-anticorruption-roadmap/reference/decisions.md#decision-89)，存量清零后才阻断，不留名单和例外。公开合同包和测试不在检查范围内。
+- 按[决定 89](../../post-anticorruption-roadmap/reference/decisions.md#decision-89)，存量清零后才阻断，不留名单和例外。公开合同包和测试不在检查范围内。
 - 它看不到存储层单独手写的同名类型，这一条靠改名试验和评审。
 - 外部插件作者的仓库不跑本仓库的 CI，打包后也看不出类型，所以不硬拒：靠 SDK 类型、`plugin create` 的模板和手册引导，运行时的输入检查兜底。
 
@@ -996,7 +998,7 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 一个动作只走一条路：入口 → 动作服务（核对身份和权限，按 schema 检查输入）→ 处理器 → 存储（写入前再核对授权）。查到两处跳过动作服务、直接调处理器，修好之前它们用到的处理器不能删检查：
 
 - `apps/local-host/src/computer/computer-record-source.ts`：没有项目时的电脑记录页，自己拼了调用者身份。第 ⑥ 步改走动作服务。
-- `apps/local-host/src/plugin-studio-sandbox.ts`：沙箱试运行不按 schema 检查输入。交给[第 114 批](../post-anticorruption-roadmap/reference/batches/114.md)。
+- `apps/local-host/src/plugin-studio-sandbox.ts`：沙箱试运行不按 schema 检查输入。交给[第 114 批](../../post-anticorruption-roadmap/reference/batches/114.md)。
 
 ### 13.7 复查
 
@@ -1006,7 +1008,7 @@ S 片：再加每个约束一个拒绝用例，PR 列出留下的检查和理由
 
 ### 13.8 已知的不一致
 
-Issues 的 `issues.update`、`issues.delete` 声明了 `expected_version`，README 写「冲突不覆盖」，但存储层没有读它，实际是后保存的为准（与[决定 88](../post-anticorruption-roadmap/reference/decisions.md#decision-88) D6 一致）。字段删不删另行决定，本批不改行为。
+Issues 的 `issues.update`、`issues.delete` 声明了 `expected_version`，README 写「冲突不覆盖」，但存储层没有读它，实际是后保存的为准（与[决定 88](../../post-anticorruption-roadmap/reference/decisions.md#decision-88) D6 一致）。字段删不删另行决定，本批不改行为。
 
 ### 13.9 开工前审查（2026-12-12，`ff22bb3641`）
 

@@ -593,3 +593,11 @@ test("the stage list reads by cursor: tasks, then other plugins' alarms, then op
   assert.deepEqual((await actions.invoke(scheduleActions.reminders, { cursor: reminders.next_cursor })).reminders.map(item => item.job_id), ["j-off"]);
   db.close();
 });
+
+test("a skipped spring hour does not shift tomorrow's daily task", t => {
+  const original = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  t.after(() => { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; });
+  const next = nextDailyLocalDue(2, 30, new Date("2026-03-08T12:00:00-04:00"));
+  assert.equal(next.toISOString(), "2026-03-09T06:30:00.000Z");
+});

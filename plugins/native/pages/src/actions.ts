@@ -12,7 +12,6 @@ import { assertPagesBodySize, MAX_BODY_CHARS } from "./document.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { pagesErrors } from "./error.js";
-import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_PLUGIN_ID, type PagesBody, type PagesFolder, type PagesRecord, type PagesInputSnapshot, type PagesGenerationRecord } from "./contract.js";
 import { PAGES_AI_COMMANDS, type PagesAiRequest, type PagesAiResult } from "./ai.js";
 import { runPagesAi } from "./ai-run.js";

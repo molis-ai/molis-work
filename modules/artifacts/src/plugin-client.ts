@@ -5,7 +5,7 @@ import { pluginArtifactErrors } from "./plugin-errors.js";
 import type {
   PluginArtifactClient, PluginArtifactWriter, PluginStartContext, PluginProcessItemClient,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindActionHandler, type ActionDefinition, type ActionRegistryPort, type SyncActionClient, type ActionCallContext, type ActionAvailability, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type ActionRegistryPort, type SyncActionClient, type ActionCallContext, type ActionAvailability, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createPluginArtifactOperations, type PluginArtifactOperationsInput } from "./plugin-operations.js";
 import { pluginArtifactContracts, referenceInput, ownInput, processInput, artifactInput, normalizeConsumableFilter } from "./plugin-action-contracts.js";
@@ -21,39 +21,48 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   plugin_caller: HostPluginCaller;
 }): { client: PluginArtifactClient; process: PluginProcessItemClient; writer(permit: () => void, author: () => string): PluginArtifactWriter; dispose(): void } {
   const { context, actor_id } = input;
-  const manifest = structuredClone(input.manifest);
+  const { manifest } = input;
   if (manifest.plugin_uuid !== context.plugin_id) {
     throw pluginArtifactErrors.plugin_denied("Host 的 Plugin Manifest 与安装上下文不匹配");
   }
-  function requirePermission(permission: string): void {
-    if (!manifest.permissions.some(item => item.permission === permission)) {
-      throw pluginArtifactErrors.plugin_denied("Manifest 未声明该成果权限");
-    }
-    context.requireGrant(permission);
-  }
+  const permissions = manifest.permissions.map(item => item.permission);
   const denied = (reason: string): ActionAvailability => {
     const error = pluginArtifactErrors.plugin_denied(reason);
     return { available: false, code: error.code, kind: error.kind, reason: error.message };
   };
   const available = (permission: string): ActionAvailability => {
-    try { requirePermission(permission); return { available: true }; }
+    try { context.requireGrant(permission); return { available: true }; }
     catch (error) { return denied((error as Error).message); }
   };
   const operations = createPluginArtifactOperations({ api: input.api, process: input.process, manifest,
     project_id: input.project_id, actor_id, author: input.author, assertInput: input.assertInput, assertCallerCurrent: input.assertCallerCurrent,
     authorize: permission => context.requireGrant(permission) });
-  const { providerId, read, head, own, publish, recordItem, processHead, processOwn, list } = sdkArtifactActions(context.install_id);
-  const definitions = [read, head, own, publish, recordItem, processHead, processOwn, list];
+  const providerId = `sdk.artifacts.${context.install_id}`;
+  const definitions: ActionDefinition[] = [], handlers: ActionHandlerBinding[] = [];
+  function bind<I>(contract: ActionDefinition<I>, run: (value: I) => unknown) {
+    const permission = contract.action.permissions[0]!;
+    if (!permissions.includes(permission)) return;
+    const definition = { ...contract, capability_id: `${providerId}.${contract.capability_id}`, provider_id: providerId };
+    definitions.push(definition);
+    handlers.push(bindActionHandler(definition, run, { execution: "sync", availability: () => available(permission) }));
+    return definition;
+  }
+  const read = bind(actions.read, value => operations.client.read(value));
+  const head = bind(actions.head, ({ artifact_id }) => operations.client.head(artifact_id));
+  const own = bind(actions.own, value => operations.client.readOwn(value));
+  const publish = bind(actions.publish, value => operations.client.publish(value));
+  const recordItem = bind(actions.record, value => operations.process.record(value));
+  const processHead = bind(actions.processHead, ({ artifact_id }) => operations.process.head(artifact_id));
+  const processOwn = bind(actions.processOwn, value => operations.process.readOwn(value));
+  const list = bind(actions.list, filter => operations.client.listConsumable(filter));
   const caller: ActionCallContext = { actor_id, project_id: input.actions.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: input.plugin_caller.plugin_id }, host_plugin: input.plugin_caller,
-    plugin_install_id: context.install_id, permissions: manifest.permissions.map(item => item.permission), allowed_actions: definitions };
-  const readAccess = { execution: "sync", availability: () => available("artifact:read") } as const;
-  const writeAccess = { execution: "sync", availability: () => available("artifact:write") } as const;
+    plugin_install_id: context.install_id, permissions, allowed_actions: definitions };
   const pluginOwner = manifest.name_text !== undefined ? draftTextOwner(manifest) : null;
   const boundName = pluginOwner && manifest.name_text !== undefined ? tryOwnedTextRef(manifest.name_text, pluginOwner) : null;
   const pluginNameRef: OwnedTextRef = boundName
     ? ("literal" in boundName ? boundName : { ...boundName, fallback: boundName.fallback ?? manifest.name })
     : { literal: manifest.name };
-  const dispose = input.actions.registry.registerProvider({
+  const dispose = definitions.length ? input.actions.registry.registerProvider({
     provider: { provider_id: providerId, title: `${manifest.name} · 成果`,
       title_text: { owner: "workbench", key: "workbench.provider.artifacts-plugin-sdk" },
       title_args: { plugin: pluginNameRef },
@@ -61,20 +70,12 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
     definitions,
     availability: call => call.actor_id === actor_id && call.plugin_install_id === context.install_id
       ? { available: true } : denied("成果 SDK 属于其他安装实例或用户"),
-    handlers: [
-      bindActionHandler(read, value => operations.client.read(value), readAccess),
-      bindActionHandler(head, ({ artifact_id }) => operations.client.head(artifact_id), readAccess),
-      bindActionHandler(own, value => operations.client.readOwn(value), readAccess),
-      bindActionHandler(publish, value => operations.client.publish(value), writeAccess),
-      bindActionHandler(recordItem, value => operations.process.record(value), writeAccess),
-      bindActionHandler(processHead, ({ artifact_id }) => operations.process.head(artifact_id), readAccess),
-      bindActionHandler(processOwn, value => operations.process.readOwn(value), readAccess),
-      bindActionHandler(list, filter => operations.client.listConsumable(filter), readAccess),
-    ],
-  });
-  const invoke = (definition: ActionDefinition, value: unknown) => {
+    handlers,
+  }) : () => {};
+  const invoke = (definition: ActionDefinition | undefined, value: unknown) => {
+    if (!definition) throw pluginArtifactErrors.plugin_denied("Manifest 未声明该成果权限");
     // Also guards retained clients after a provider is replaced with the same stable identity.
-    requirePermission(definition.action.permissions[0]!);
+    context.requireGrant(definition.action.permissions[0]!);
     return input.actions.client.invokeSync(caller, definition, value);
   };
   return { dispose, writer: operations.writer, client: {
@@ -90,21 +91,20 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   } };
 }
 
-/** The SDK actions one installation reaches its 成果 through (sandboxed code calls them; the client above wraps them). */
-function sdkArtifactActions(installId: string) {
-  const providerId = `sdk.artifacts.${installId}`;
-  const titles = { read: "读取插件成果", head: "读取插件成果线的最新版本", own: "读取插件自己固定的版本", publish: "发布插件成果", record: "记下插件过程项",
-    "process-head": "读取插件过程项的最新版本", "process-own": "读取插件自己的过程项", list: "列出插件可消费的固定版本" };
-  const define = <Operation extends keyof typeof pluginArtifactContracts>(operation: Operation) => {
-    const read = operation !== "publish" && operation !== "record";
-    const contract = pluginArtifactContracts[operation];
-    const definition = createActionDefinition<InferActionInput<typeof pluginArtifactContracts[Operation]["input"]>>(`${providerId}.${operation}`, read ? "query" : "local_write", {
-      title: titles[operation], description: "使用当前安装实例的类型合同和生产者身份访问成果",
-      audiences: ["plugin"], permissions: [read ? "artifact:read" : "artifact:write"], subject_kinds: ["artifact"],
-      input_schema: contract.input, output_schema: contract.output,
-    });
-    return { ...definition, provider_id: providerId };
-  };
-  return { providerId, read: define("read"), head: define("head"), own: define("own"), publish: define("publish"), recordItem: define("record"),
-    processHead: define("process-head"), processOwn: define("process-own"), list: define("list") };
+/** Only the provider and the full capability id belong to an installation. */
+function action<Operation extends keyof typeof pluginArtifactContracts>(operation: Operation, title: string) {
+  const read = operation !== "publish" && operation !== "record";
+  const contract = pluginArtifactContracts[operation];
+  return createActionDefinition<InferActionInput<typeof pluginArtifactContracts[Operation]["input"]>>(operation, read ? "query" : "local_write", {
+    title, description: "使用当前安装实例的类型合同和生产者身份访问成果",
+    audiences: ["plugin"], permissions: [read ? "artifact:read" : "artifact:write"], subject_kinds: ["artifact"],
+    input_schema: contract.input, output_schema: contract.output,
+  });
 }
+
+const actions = {
+  read: action("read", "读取插件成果"), head: action("head", "读取插件成果线的最新版本"), own: action("own", "读取插件自己固定的版本"),
+  publish: action("publish", "发布插件成果"), record: action("record", "记下插件过程项"),
+  processHead: action("process-head", "读取插件过程项的最新版本"), processOwn: action("process-own", "读取插件自己的过程项"),
+  list: action("list", "列出插件可消费的固定版本"),
+};

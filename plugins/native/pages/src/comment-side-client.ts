@@ -1,3 +1,4 @@
+import { PAGES_PLUGIN_ID } from "./contract.js";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
@@ -140,7 +141,7 @@ export function mountComments(host: CommentSideHost): void {
     const expected = teamDrafts ? serialize(d) : null;
     try{
       const snapshot=d.ai&&d.includeDraft&&context.unsaved?await command({kind:'draft'}):null;
-      const offer=d.ai?{message_id:crypto.randomUUID(),purpose:'suggest',source:{surface:'pages'},
+      const offer=d.ai?{message_id:crypto.randomUUID(),purpose:'suggest',source:{surface:PAGES_PLUGIN_ID},
         object:{kind:'pages_document',id,title},text:d.body,thread:{thread_id:threadId,message_id:d.message_id||'',...(snapshot?{draft:{text:snapshot.text,revision:String(snapshot.version)}}:{})}}:null;
       if(!d.message_id){const data=await request<{thread: PagesCommentThread}>(pagePath(id),{thread_id:threadId,request_id:d.request_id,body:d.body,
         ...(d.reply_to?{reply_to:d.reply_to}:{}),anchor:d.anchor?.kind==='text'?{...d.anchor,excerpt:d.excerpt||''}:d.anchor||{kind:'document'}});

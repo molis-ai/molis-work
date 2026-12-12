@@ -1,3 +1,4 @@
+import { BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Script } from 'node:vm';
@@ -23,11 +24,11 @@ test('every registered browser factory parses after composing its shared helpers
 
 test('Home documents bind only declared own factories, by ID, without inheriting cascade authority', t => {
  const {homes,space}=personalSyncFixture(t), home=homes[0]!;
- const shelf=HOST_SURFACE_REGISTRATIONS.find(row=>row.manifest.plugin_uuid==='system.shelf')!;
+ const shelf=HOST_SURFACE_REGISTRATIONS.find(row=>row.manifest.plugin_uuid===SHELF_PLUGIN_ID)!;
  const original={manifest:shelf.manifest,syncDocuments:shelf.syncDocuments};
  t.after(()=>{Object.assign(shelf,original);});
  const real=personalDocumentRegistrations(home,space.spaceId,space.ownerUserId!,()=>{});
- assert.deepEqual(real.map(row=>row.selection),[{plugin_uuid:'system.shelf',collection_id:'copies'}]);
+ assert.deepEqual(real.map(row=>row.selection),[{plugin_uuid:SHELF_PLUGIN_ID,collection_id:'copies'}]);
  const calls:string[]=[];
  const file=shelf.manifest.sync!.collections[0]!.owner_document!;
  assert.ok(shelf.manifest.owner_files?.entries.some(entry=>entry.kind==='file' && entry.name===file));
@@ -38,7 +39,7 @@ test('Home documents bind only declared own factories, by ID, without inheriting
  const read=()=>personalDocumentRegistrations(home,space.spaceId,space.ownerUserId!,()=>{});
  const configure=(rows:typeof collections)=>Object.assign(shelf,{syncDocuments,manifest:{...original.manifest,sync:{protocol_version:1,collections:rows}}});
  configure(collections);
- const rows=read(), identity=(id:string)=>({plugin_uuid:'system.shelf',collection_id:id});
+ const rows=read(), identity=(id:string)=>({plugin_uuid:SHELF_PLUGIN_ID,collection_id:id});
  assert.deepEqual(rows.map(row=>row.selection),[identity('attachments'),identity('documents')]);
  assert.deepEqual(rows.map(row=>row.dependencies),[[identity('documents')],[]]);
  assert.deepEqual(calls,[]);
@@ -54,13 +55,13 @@ test('Home documents bind only declared own factories, by ID, without inheriting
 
 test('AC-M1-03 persistent built-ins expose their declared collections through the real coordinator', {timeout: 120_000}, async t => {
  // Inbox keeps nothing to sync since 44B PR3: its attention items are the platform's (system.attention, project library 2→3).
- const excluded = new Set(['diff', 'git', 'inbox']);
+ const excluded = new Set(['diff', 'git', 'inbox'].map(builtinPluginUuid));
  const expected = ['coding', 'cognia', 'dataset', 'feed', 'form', 'goals', 'images', 'issues', 'jelly',
-  'lingguang', 'pages', 'ppt', 'risk', 'schedule', 'shelf', 'todo', 'work-brief', 'workflows'];
+  'lingguang', 'pages', 'ppt', 'risk', 'schedule', 'todo', 'work-brief', 'workflows'].map(builtinPluginUuid).concat(SHELF_PLUGIN_ID).sort();
  // Of the host-framed surfaces only Shelf syncs; the Studio's drafts are the person's, in the personal partition, and do not sync (113 K1).
- const catalog = [...BUILTIN_PLUGIN_CATALOG.filter(entry => !excluded.has(entry.project_plugin_id)), ...HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync !== undefined)];
- assert.deepEqual(HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync === undefined).map(entry => entry.project_plugin_id), ['plugin-builder']);
- assert.deepEqual(catalog.map(entry => entry.project_plugin_id).sort(), expected);
+ const catalog = [...BUILTIN_PLUGIN_CATALOG.filter(entry => !excluded.has(entry.manifest.plugin_uuid)), ...HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync !== undefined)];
+ assert.deepEqual(HOST_FRAMED_SURFACES.filter(entry => entry.manifest.sync === undefined).map(entry => entry.manifest.plugin_uuid), [BUILDER_PLUGIN_ID]);
+ assert.deepEqual(catalog.map(entry => entry.manifest.plugin_uuid).sort(), expected);
  const {source, owner} = await syncOwnerPair(t, catalog.filter(entry => 'create' in entry).map(entry => entry.manifest.plugin_uuid));
  const {spaceId} = source.sync.policy();
  const runtime = await discoverRuntimeSyncCollections(source.home, spaceId, source.host, source.withCatalog, () => {});
@@ -75,14 +76,14 @@ test('AC-M1-03 persistent built-ins expose their declared collections through th
  const coordinator = new Set(source.sync.status().collections.map(({selection}) => key(selection.plugin_uuid, selection.collection_id)));
  for (const entry of catalog) {
   const collections = entry.manifest.sync?.collections;
-  assert.ok(collections?.length, `${entry.project_plugin_id} has a portable collection`);
+  assert.ok(collections?.length, `${entry.manifest.plugin_uuid} has a portable collection`);
   for (const collection of collections) {
    const identity = key(entry.manifest.plugin_uuid, collection.id);
    assert.ok(registered.has(identity), `${identity} has a real binding`);
    assert.ok(coordinator.has(identity), `${identity} is reachable through the coordinator`);
   }
  }
- for (const entry of BUILTIN_PLUGIN_CATALOG.filter(entry => excluded.has(entry.project_plugin_id))) {
+ for (const entry of BUILTIN_PLUGIN_CATALOG.filter(entry => excluded.has(entry.manifest.plugin_uuid))) {
   assert.equal(entry.manifest.sync, undefined);
   assert.equal([...coordinator].some(value => JSON.parse(value)[0] === entry.manifest.plugin_uuid), false);
  }

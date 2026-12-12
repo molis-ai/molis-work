@@ -1,7 +1,6 @@
 import { intakeMaterial, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OnboardingCodeRootTake, OnboardingDocumentsInput, OnboardingDocumentsResult, OnboardingDraftBatch, OnboardingDraftGetInput, OnboardingDraftInput, OnboardingDraftKeepInput,
   OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import { pluginSurface } from "./plugin-registry.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { pluginDisplayName } from "./ui-text-provider.js";
 
@@ -52,7 +51,7 @@ export function onboardingTakers<K extends OnboardingMaterialKind>(kind: K, proj
     const material = intakeMaterial(action.action.intake, "drafts"),
       get = material && own<DraftActions["get"]>(material.get), keep = material && own<DraftActions["keep"]>(material.keep);
     if (material && !(get && keep)) return [];
-    return [{ plugin_id: manifest.plugin_uuid, surface: pluginSurface(manifest), name: pluginDisplayName(manifest), take: { ...action, provider_id: manifest.plugin_uuid } as OnboardingTakes[K],
+    return [{ plugin_id: manifest.plugin_uuid, surface: manifest.plugin_uuid, name: pluginDisplayName(manifest), take: { ...action, provider_id: manifest.plugin_uuid } as OnboardingTakes[K],
       ...(get && keep ? { drafts: { get, keep, item_kind: (action.action.intake as { item_kind: string }).item_kind } } : {}) }];
   });
 }

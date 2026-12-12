@@ -228,7 +228,7 @@ test("W3-01 C a read on a page's own route that fails answers with the number of
     assert.equal(rows[0]!.code, "artifacts.workspace_unconfirmed");
     // Feed's own route and stage in a project that has no Feed are refused at the door (FI-7: the Runtime's route, the shell's stage):
     // no call ran, so no row, and the answer names no number.
-    for (const path of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", "/api/stage/feed"]) {
+    for (const path of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", `/api/stage/${builtinPluginUuid("feed")}`]) {
       const refused = await fetch(base + path);
       assert.equal(refused.status, 403, path);
       assert.equal(refused.headers.get("x-molis-work-call-id"), null, path);

@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "./contract.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { objectSchema as closed, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -138,7 +139,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ subject_id: request.params.sessionId, ...subjectRange(request) }),
     toRequest: input => ({ method: "GET", params: { sessionId: input.subject_id }, query: query(input, ["cursor", "page_size"]), body: {} }) }),
   // System search: every session of the project by version; its text is read back through `coding.subject`.
-  "coding.search-entries": entry(withActionText(defineSearchEntriesAction("coding.search.entries", [{ kind: "coding_session", title: "编码会话", surface: "coding", glyph: "code" }], "编码会话", ["artifact:read"]),
+  "coding.search-entries": entry(withActionText(defineSearchEntriesAction("coding.search.entries", [{ kind: "coding_session", title: "编码会话", surface: CODING_PLUGIN_ID, glyph: "code" }], "编码会话", ["artifact:read"]),
       "coding.action.search-entries.title", "coding.action.search-entries.description"), {
     toInput: request => ({ cursor: typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null, limit: Number(request.query.limit ?? 500) }),
     toRequest: input => ({ method: "GET", params: {}, query: query(input, ["cursor", "limit"]), body: {} }) }),

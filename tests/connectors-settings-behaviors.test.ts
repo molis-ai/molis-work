@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -17,7 +18,7 @@ import {
   catalogIntegrationManifest,
   catalogWhoami,
 } from "@molis-ai/molis-work-integration-catalog";
-import { feedManifest, feedUiContribution, FEED_PROJECT_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
+import { feedManifest, feedUiContribution, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
@@ -25,11 +26,10 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { connectorAccountActions, readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
 import { connectorDirectory, listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
-import { builtinConnectorMarks } from "../apps/local-host/dist/builtin-drivers.js";
+import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
 import { renderConnectorRequest } from "../apps/workbench/dist/settings-connector-request.js";
 import { renderConnectionAccount } from "../apps/workbench/dist/settings-connector-account.js";
-import { installConnectorMarks } from "@molis-ai/molis-work-app-workbench";
 import { bindLocalFeedSourceAccount, createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -121,8 +121,8 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
   );
   assert.equal(HOST_CONNECTOR_DIRECTORY.some((row) => row.availability === "placeholder"), false);
   for (const row of HOST_CONNECTOR_DIRECTORY) {
-    const icon = builtinConnectorMarks[row.connector_id];
-    if (icon) assert.ok(icon.includes("<svg"), row.connector_id);
+    const service = builtinIntegrationDeclarations().connectionService(row.connector_id);
+    if (service?.declaration.mark) assert.ok(service.markUri?.startsWith("data:image/svg+xml;charset=utf-8,"), row.connector_id);
     assert.equal(row.availability, "live", row.connector_id);
     assert.equal(row.capabilities.length, 2, row.connector_id);
     assert.ok(row.capabilities.every((item) => item.label.length > 0), row.connector_id);
@@ -140,8 +140,6 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
 });
 
 test("Connectors settings cards distinguish account states and never echo the secret", () => {
-  // The marks are the integration packages' own (`IntegrationDrivers.marks`); the Host installs them as it does here (44C-2).
-  installConnectorMarks(builtinConnectorMarks);
   const html = renderConnectorsSettings({
     connector_connections: [
       { connection_id: "11111111-1111-4111-8111-111111111111", service_id: "github", display_name: "工作 GitHub", account_label: "octocat", auth_method: "token", source: "managed", state: "connected", enabled: true },
@@ -189,7 +187,7 @@ test("Connectors settings cards distinguish account states and never echo the se
           { label: "Functions 可勾查看当前账号", fulfillment: "live" as const },
         ],
       },
-    ]).map(card => { const declared = HOST_CONNECTOR_DIRECTORY.find(entry => entry.connector_id === card.connector_id); return { ...card, method_options: declared?.method_options, card: declared?.card }; }),
+    ]).map(card => { const declared = HOST_CONNECTOR_DIRECTORY.find(entry => entry.connector_id === card.connector_id); return { ...card, mark_uri: builtinIntegrationDeclarations().connectionService(card.connector_id)?.markUri, method_options: declared?.method_options, card: declared?.card }; }),
   }, {
     readText: (text) => text,
     escapeHtml: (value) => String(value ?? ""),
@@ -208,7 +206,7 @@ test("Connectors settings cards distinguish account states and never echo the se
   assert.match(html, /data-connector-item="wechat"/);
   assert.match(html, /data-connector-mark="github"/);
   assert.match(html, /data-connector-mark="wechat"/);
-  assert.match(html, /<img src="data:image\/svg\+xml,/);
+  assert.match(html, /<img src="data:image\/svg\+xml;charset=utf-8,/);
   assert.match(html, /data-fulfillment="live"/);
   assert.match(html, /data-fulfillment="unfulfilled"/);
   assert.match(html, /Feed 拉未读通知/);
@@ -439,7 +437,7 @@ test("ASC-20 ASC-23: stopped Home and project connections can resume; external c
 
 test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
+  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const words = registeredBuiltinText(feedManifest);
   assert.ok(words);
   const panel = runWithLocale("zh", () => runWithRegisteredText(words, () => host.render({
@@ -667,11 +665,12 @@ test("SCAF-06 Connector next steps follow the active connection method and Feed 
   const render = (connections: NonNullable<Parameters<typeof renderConnectorsSettings>[0]["connector_connections"]>, hasFeedSlot = true) =>
     renderConnectorsSettings({ connectors: [{ ...entry, source_available: true, uses: hasFeedSlot ? ["source_pull"] : [] }], connector_connections: connections }, p)
       .split('data-connector-next>')[1]?.split('</section>')[0] ?? "";
+  const feedLink = new RegExp(`data-connector-next-link="${FEED_PLUGIN_ID}"`);
   assert.doesNotMatch(render([]), /data-connector-next-link/);
-  assert.match(render([row]), /settings\/coding-settings/);
-  assert.doesNotMatch(render([row]), /data-connector-next-link="feed"/);
-  assert.match(render([{ ...row, auth_method: "oauth" }]), /data-connector-next-link="feed"/);
-  assert.doesNotMatch(render([{ ...row, auth_method: "oauth" }], false), /data-connector-next-link="feed"/);
+  assert.match(render([row]), new RegExp(String.raw`settings\/${builtinPluginUuid("coding")}`));
+  assert.doesNotMatch(render([row]), feedLink);
+  assert.match(render([{ ...row, auth_method: "oauth" }]), feedLink);
+  assert.doesNotMatch(render([{ ...row, auth_method: "oauth" }], false), feedLink);
   assert.doesNotMatch(render([{ ...row, state: "disconnected" }]), /data-connector-next-link/);
-  assert.doesNotMatch(render([{ ...row, agent_available: false }]), /settings\/coding-settings/);
+  assert.doesNotMatch(render([{ ...row, agent_available: false }]), new RegExp(String.raw`settings\/${builtinPluginUuid("coding")}`));
 });

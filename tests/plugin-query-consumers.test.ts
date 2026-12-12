@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -75,11 +75,11 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     await assert.rejects(host.actionClient(reference).invoke({ ...caller, permissions: [] }, feedQueryActions.item, { item_id: item.item_id }), { code: "actions.forbidden" });
     await assert.rejects(host.actionClient(reference).invoke({ ...caller, project_id: "foreign" }, feedQueryActions.item, { item_id: item.item_id }), { code: "actions.scope_mismatch" });
     assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);
-    assert.match(await (await fetch(`${base}/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`)).text(), /正文只在获得读取权限后提供/);
+    assert.match(await (await fetch(`${base}/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`)).text(), /正文只在获得读取权限后提供/);
     // FBR-06: only the current owner's declared data parameters reach the common stage action.
-    assert.equal((await fetch(`${base}/api/stage/feed?page_size=200&filter=${encodeURIComponent(JSON.stringify({ search: "独立" }))}`)).status, 200);
+    assert.equal((await fetch(`${base}/api/stage/${builtinPluginUuid("feed")}?page_size=200&filter=${encodeURIComponent(JSON.stringify({ search: "独立" }))}`)).status, 200);
     for (const query of ["actor_id=other", "project_id=other", "object_id=other", "page_size=-1", "page_size=1&page_size=2", "offset=0", "filter=not-json", `filter=${encodeURIComponent(JSON.stringify({ project_id: "other" }))}`]) {
-      assert.equal((await fetch(`${base}/api/stage/feed?${query}`)).status, 400, query);
+      assert.equal((await fetch(`${base}/api/stage/${builtinPluginUuid("feed")}?${query}`)).status, 400, query);
     }
 
     disabled.add("04e96c4f-993a-405f-8b01-d65d1b47ef51"); disabled.add("4bf2ba62-9fbf-4992-afb8-a439d8224336");
@@ -88,7 +88,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     assert.equal(revoked.stage_data[builtinPluginUuid("feed")], undefined);
     assert.equal("feed_connector_auth" in revoked, false); assert.equal(await scheduleTasks(), 0);
     assert.equal(revoked.stage_data[builtinPluginUuid("inbox")].entries.length, 1, "Inbox retains its own authority");
-    for (const route of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", `/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`]) {
+    for (const route of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", `/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`]) {
       const response = await fetch(base + route); assert.equal(response.status, 403);
       assert.equal((await response.json() as { code: string }).code, "actions.plugin_disabled");
     }
@@ -214,7 +214,7 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
   assert.ok(initial.includes(`data-desktop-surface="${id}"`));
   assert.ok(initial.includes(`id="shell-directory-pane" data-desktop-directory="${id}"`));
   assert.doesNotMatch(initial.match(/<main class="immersive-workspace[^>]*>/u)![0], /is-plugin-directory-empty/u);
-  for (const requested of ["not-offered", "settings", "shelf"]) {
+  for (const requested of ["not-offered", "settings", SHELF_PLUGIN_ID]) {
     const response = await request(`${base}/?openPlugin=${requested}`), html = await response.text();
     assert.equal(response.status, 200);
     assert.ok(html.includes('id="shell-directory-pane" data-desktop-directory="root"'), `${requested} does not claim a main directory`);
@@ -260,7 +260,7 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
     const board = await fetch(origin + "/api/board"); assert.equal(board.status, 200);
     assert.equal(((await board.json()) as { stage_data: Record<string, { snapshot: { items: Array<{ item_id: string }> } }> }).stage_data[builtinPluginUuid("feed")]!.snapshot.items.some(row => row.item_id === item.item_id), true);
     for (const surface of ["persisted-detail", "frame-block"]) {
-      const response = await fetch(`${origin}/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=${surface}`);
+      const response = await fetch(`${origin}/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(item.item_id)}?surface=${surface}`);
       assert.equal(response.status, 200); assert.match(await response.text(), /Fixture owner body/);
     }
   } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await host.close(); await rm(home, { recursive: true, force: true }); }
@@ -296,7 +296,7 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   await host.actionClient(one.reference).invoke(caller, inboxActions.readJudgment, {});
   await host.sceneClient(one.reference).bind(caller, { binding_id: inboxSceneBindingId(one.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
     project_id: one.project_id, enabled: true, function: { capability_id: rule.capability_id }, title: "Inbox 下一步", href: base });
-  for (const path of [base, `${base}/api/stage/inbox`]) {
+  for (const path of [base, `${base}/api/stage/${INBOX_PLUGIN_ID}`]) {
     const response = await request(path); assert.equal(response.status, 200, await response.clone().text());
     assert.match(await response.text(), /已保存的外部判断/); assert.equal(executions, 0, "rendering reads declarations and never evaluates the judgment");
   }

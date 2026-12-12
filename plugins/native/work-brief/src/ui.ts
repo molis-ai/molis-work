@@ -1,3 +1,4 @@
+import { WORK_BRIEF_PLUGIN_ID } from "./identity.js";
 import type { UiContribution, UiContributionDeclaration, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderPluginStageShell, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -12,7 +13,6 @@ const WORK_BRIEF_SLOTS = { cite: "work-brief.cite", attention: "work-brief.atten
 const workBriefUiDescriptor: UiContributionDeclaration = {
   contribution_id: WORK_BRIEF_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "work-brief",
   label: "Work Brief",
   surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
   slots: Object.values(WORK_BRIEF_SLOTS).map(slot_id => ({ slot_id, accepts: [], accepts_forms: ["row"], max: slot_id === WORK_BRIEF_SLOTS.cite ? 8 : 12 })),
@@ -23,7 +23,7 @@ export const workBriefUiContribution: UiContribution = {
   descriptor: workBriefUiDescriptor,
   render(request: UiRenderRequest): string {
     if (request.surface !== "workbench") throw new Error(`Unknown Work Brief UI surface: ${String(request.surface)}`);
-    return renderPluginStageShell({ surface: "work-brief", label: uiText("work-brief.view.brief"), dataset: "workBrief",
+    return renderPluginStageShell({ surface: WORK_BRIEF_PLUGIN_ID, label: uiText("work-brief.view.brief"), dataset: "workBrief",
       body: `<div class="wb mw-layout-primitives" data-work-brief-body aria-live="polite"><p class="wb-muted" aria-busy="true">${uiText("work-brief.page.loading")}</p></div>` });
   },
 };

@@ -1,4 +1,3 @@
-import { INSTALLED_PLUGIN_BUNDLE } from "../../installed-plugin/client-asset.js";
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import { deferredSurfaceClients } from "../../plugin-workbench.js";
 import { readClientPluginDirectory, pluginFrameDeclarations } from "../../plugin-directory.js";
@@ -71,14 +70,13 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
     if (mounting.has(root)) return mounting.get(root);
     const source = root.dataset.pluginPageSource;
     const id = root.dataset.pluginClient || root.dataset.workSurface;
-    const installedBundle = ${JSON.stringify(INSTALLED_PLUGIN_BUNDLE)};
     const registered = packs.find(pack => pack.id === id);
     // R8, C-10: declarative surfaces with a Host-bound producer use the platform's frame bridge.
-    const base = source ? { id, plugin_id: root.dataset.installedPlugin, bundle: installedBundle, assets: [], projection: source }
+    const base = source ? { id, plugin_id: root.dataset.installedPlugin, bundle: id, assets: [], projection: source }
       : registered || (root.dataset.pluginProducer && root.dataset.pluginOwner === id
-        ? { id, plugin_id: id, bundle: installedBundle, assets: [] } : null);
+        ? { id, plugin_id: id, bundle: id, assets: [] } : null);
     if (!base) return Promise.resolve();
-    const dir = readDirectory(document).find(entry => entry.uuid === base.plugin_id);
+    const dir = readDirectory(document).find(entry => entry.id === base.plugin_id);
     const viewId = root.dataset.pluginView || dir?.opening_view;
     const toolbarActions = viewId && Array.isArray(dir?.view_toolbar_actions?.[viewId]) && dir.view_toolbar_actions[viewId].length
       ? dir.view_toolbar_actions[viewId] : undefined;

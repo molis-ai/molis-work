@@ -31,7 +31,7 @@ export const ASSISTANT_SIDE_KIT_PART = String.raw`  const sideText = globalThis.
   const objectGlyph = (object) => (object.subject && Object.hasOwn(kindGlyphs, object.subject.kind) && kindGlyphs[object.subject.kind]) || "file";
   /** The plugin's own name for where an object lives: the catalog's name for it (the host asks the tab workspace, which holds
    *  the catalog and the plugins installed at run time), never what one list in the page happens to show. */
-  const surfaceName = (surf) => surf ? ((host.pluginTitle && host.pluginTitle(surf)) || surf) : "";
+  const surfaceName = (surf) => surf ? ((host.pluginTitle && host.pluginTitle(surf)) || "") : "";
   /** A glyph on a small tinted square; its tone says waiting on you, done, a suggestion, or not there. */
   const tile = (name, tone) => { const box = el("span", "assistant-glyph" + (tone ? " is-" + tone : "")); box.append(typeof name === "string" ? glyph(name) : name); return box; };
   /** An action. Primary and secondary ones look like buttons; a quiet one (stop, take back, cancel) shows on hover or focus. */

@@ -1,3 +1,4 @@
+import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { arraySchema as array, objectSchema as object, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { PAGES_AI_COMMANDS, PAGES_AI_STYLES } from "./ai.js";
 import type { PagesRecord } from "./contract.js";
@@ -40,7 +41,7 @@ export const importDocumentsInput = object({ ...requestIdentity, documents: { ..
   folder_id: text }, ["request_id", "request_hash", "documents"]);
 export type PagesImportDocuments = InferActionInput<typeof importDocumentsInput>;
 
-export const snapshot = object({ entry_id: id, item_id: id, revision: version, title: text, body: text, url: { type: ["string", "null"] }, source_label: text, captured_at: text, provenance: array({ type: "object" }) });
+export const snapshot = object({ entry_plugin_uuid: { type: "string", pattern: UUID_PATTERN }, entry_id: id, item_id: id, revision: version, title: text, body: text, url: { type: ["string", "null"] }, source_label: text, captured_at: text, provenance: array({ type: "object" }) });
 export const generateInput = object({ ...requestIdentity, inputs: { ...array(snapshot), minItems: 1, maxItems: 20 }, title: text, instructions: { type: "string", minLength: 1, pattern: "\\S" } });
 export type PagesGenerate = InferActionInput<typeof generateInput>;
 

@@ -1,4 +1,4 @@
-/** Inbox-owned workbench styles served on demand at `/assets/molis-work-plugins/inbox.css` (PG-070, PEQ-08). */
+/** Inbox-owned workbench styles served on demand at `/assets/molis-work-plugins/<plugin_uuid>.css` (PG-070, PEQ-08). */
 export const INBOX_STYLES = `
   body.immersive-workbench .tab-pane-body > [data-inbox-workbench] { overflow: hidden; padding: 0; }
   body.immersive-workbench .tab-pane-body [data-inbox-workbench] .mw-detail-empty { display: grid; place-items: center; align-content: center; width: 100%; min-height: 100%; margin: 0; padding: 48px 24px; border-radius: 0; background: transparent; box-shadow: none; color: var(--muted); text-align: center; }

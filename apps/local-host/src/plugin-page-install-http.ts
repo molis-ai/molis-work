@@ -9,7 +9,6 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { installedStageSurface } from "./installed-stage-section.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
 import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
@@ -181,7 +180,7 @@ export async function pagePackageInstall(
           .catch(() => undefined);
     return {
       ...done,
-      ...(release ? { open_surface: installedStageSurface(release) } : {}),
+      ...(release ? { open_surface: release.pluginId } : {}),
     };
   }
   throw invalid("安装单请求无效");

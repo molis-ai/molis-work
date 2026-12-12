@@ -46,21 +46,10 @@ export interface PluginRegistration {
 }
 
 /**
- * A built-in plugin package's own workbench entry: the `workbench` export beside `registration` in its `src/registration.ts`, the
- * built-in counterpart of an installed package's `client.mjs`. It carries the plugin's key inside a project, which is also the surface
- * its pages and records open on.
- */
-export interface BuiltinPluginWorkbench extends PluginWorkbenchRegistration {
-  /** The plugin's key inside a project (`^[a-z0-9][a-z0-9-]*$`); the Manifest's `plugin_uuid` stays its identity. */
-  readonly project_plugin_id: string;
-}
-
-/**
  * One entry of the generated built-in catalog (`BUILTIN_PLUGIN_CATALOG`, `PLATFORM_PLUGIN_REGISTRATIONS`): a plugin's registration with
  * its own workbench entry, put together by `node scripts/generate-plugin-registry.mjs` and never written by hand.
  */
 export interface BuiltinPluginEntry extends PluginRegistration {
-  readonly project_plugin_id: string;
   readonly workbench: PluginWorkbenchRegistration;
 }
 
@@ -70,7 +59,6 @@ export interface BuiltinPluginEntry extends PluginRegistration {
  * off or adds it to a project. Shelf's code is mounted by the Host itself (`ShelfPart`, 113-4), never through this registration.
  */
 export interface HostSurfaceRegistration {
-  readonly project_plugin_id: string;
   readonly manifest: PluginManifest;
   readonly workbench: PluginWorkbenchRegistration;
   /** The platform's own owner bindings for the collections its Manifest's `sync` declares (Shelf's copies). */

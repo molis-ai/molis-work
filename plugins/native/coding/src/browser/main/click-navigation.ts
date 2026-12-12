@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { loadArtifacts } from "./artifacts.js";
@@ -53,10 +54,10 @@ async function openSession(page: Page, target: HTMLButtonElement, event: MouseEv
   const id = target.dataset.codingSession || "", session = s.state.sessions.find(item => item.session_id === id);
   const title = session ? sessionTitle(session) : (target.querySelector(".coding-session-title,strong,.mw-dir-row__title")?.textContent || "").trim();
   if ((event.metaKey || event.ctrlKey) && host.openBeside) {
-    host.openBeside("coding", id, title);
+    host.openBeside(CODING_PLUGIN_ID, id, title);
     return;
   }
-  host.openItem("coding", id, title);
+  host.openItem(CODING_PLUGIN_ID, id, title);
   await select(page, id);
 }
 
@@ -118,7 +119,7 @@ export const NAVIGATION_CLICKS: readonly ClickRule[] = [
   ["[data-coding-prompt]", usePrompt],
   ["[data-coding-new]", startSession],
   ["[data-coding-session]", openSession],
-  ["[data-coding-open-beside]", page => page.host.openBeside?.("coding")],
+  ["[data-coding-open-beside]", page => page.host.openBeside?.(CODING_PLUGIN_ID)],
   ["[data-coding-filter]", (page, target) => {
     page.directory.querySelectorAll("[data-coding-filter]").forEach(item => item.setAttribute("aria-pressed", String(item === target)));
     renderDirectory(page);
@@ -131,7 +132,7 @@ export const NAVIGATION_CLICKS: readonly ClickRule[] = [
   }],
   ["[data-coding-board-expand]", expandBoard],
   ["[data-coding-goal-face-visit]", (page, target) => {
-    const surface = typeof page.host.surfaceFor === "function" ? page.host.surfaceFor("goal") : "goals";
+    const surface = page.host.surfaceFor?.("goal");
     if (target.dataset.goalId && surface) page.host.openItem(surface, target.dataset.goalId, target.dataset.goalTitle || "");
   }],
   ["[data-coding-latest]", (page, target) => {

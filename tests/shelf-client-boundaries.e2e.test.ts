@@ -1,3 +1,4 @@
+import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -62,7 +63,7 @@ async function openShelfBrowser(t: TestContext) {
     [hidden]{display:none!important}body{margin:0;font-family:system-ui}*{box-sizing:border-box}
     :root{--content-side:#f5f5f4;--content-paper:#fff;--content-ink:#242424;--content-muted:#777;--content-line:#ddd}
     [data-shelf=workbench]{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:900px}
-    ${SHELF_STYLES}</style></head><body data-desktop-surface="shelf">
+    ${SHELF_STYLES}</style></head><body data-desktop-surface="${SHELF_PLUGIN_ID}">
     ${withPageText("zh", ["shelf"], () => renderShelfWorkbench({ ...snapshot, selected_id: null, primitives: { escape, text: zh } }))}
     <script src="/fixture.js"></script></body></html>`;
   const script = `document.querySelector('[data-shelf=workbench]').hidden=false;

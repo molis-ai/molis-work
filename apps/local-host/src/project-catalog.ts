@@ -8,7 +8,7 @@ import { assertStorageOwner, releaseHeldHomeSqlite, retainStorageOwner, type Sto
 import { acquireHomeOwner } from "./home-storage-lifetime.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ManagedProjectFiles } from "./managed-project-files.js";
-import { readCatalogAccess } from "./team-catalog-access.js";
+import { authorizeProjectCreation } from "./team-catalog-access.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { homeProjectPlugins, installedProjectPlugins, pluginChanged } from "./effective-plugin-manifests.js";
 import { PersonalProjectProvisioner } from './personal-project-provisioner.js';
@@ -402,8 +402,10 @@ export class MolisWorkProjectCatalog {
   async createProjectAndBindRuntimeContext(input: CreateAndBindRuntimeContextInput, beforeEffect: () => void = () => undefined): Promise<MolisWorkRuntimeContextResolution> {
     return notifyAfterAsync(this.homeDirectory, this.runtimeContexts.createProjectAndBindRuntimeContext(input, {
       registerProject: (record, eventType, actorId) => { beforeEffect(); this.projects.lifecycle.register(record, eventType, actorId); },
-      provisionCreatedProject: async (input, commit) =>
-        this.projectFiles.provisionCreatedProject(input, commit, await this.authorizeProjectCreation(beforeEffect)),
+      provisionCreatedProject: async (input, commit) => {
+        const guard = await authorizeProjectCreation(this.homeDirectory, beforeEffect);
+        return this.projectFiles.provisionCreatedProject(input, commit, guard.check, guard.beforeAcquire);
+      },
     }));
   }
   listRuntimeContextBindingEvents(
@@ -461,15 +463,8 @@ export class MolisWorkProjectCatalog {
     return notifyAfter(this.homeDirectory, this.projects.commands.changeDirectories(input));
   }
   async createProject(input: CreateMolisWorkProjectInput, beforeEffect?: () => void, author?: PermissionCaller): Promise<MolisWorkProjectRecord> {
-    const check = await this.authorizeProjectCreation(beforeEffect);
-    return notifyAfterAsync(this.homeDirectory, this.projectFiles.createProject(input, false, check, author));
-  }
-
-  /** Local creation stages files before commit. A live Billing decision must precede both. */
-  private async authorizeProjectCreation(beforeEffect?: () => void): Promise<() => void> {
-    beforeEffect?.();
-    const access = await readCatalogAccess(this.homeDirectory);
-    return () => { beforeEffect?.(); access.requireWritable(); };
+    const guard = await authorizeProjectCreation(this.homeDirectory, beforeEffect);
+    return notifyAfterAsync(this.homeDirectory, this.projectFiles.createProject(input, false, guard.check, author, guard.beforeAcquire));
   }
   /** The personal space, which every Home has from the catalog's first open: the same record each time. */
   async ensurePersonalSpace(actorId = LOCAL_PERSON_ACTOR_ID): Promise<MolisWorkProjectRecord> {

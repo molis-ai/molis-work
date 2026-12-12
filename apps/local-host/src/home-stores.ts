@@ -1,4 +1,5 @@
 import { CLOUD_IM_TABLES } from "./cloud-im-cache.js";
+import { TEAM_PUBLICATION_TABLES } from "./team-memory-publications.js";
 import { TEAM_PAGE_DRAFT_TABLES } from "./team-page-drafts.js";
 import { DUE_REGISTRY_HOME_TABLES } from "@molis-ai/molis-work-service-scheduler";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
@@ -59,6 +60,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   HOME_PLUGIN_RUNTIME_HOME_TABLES,
   ASSISTANT_HOME_TABLES,
   TEAM_PAGE_DRAFT_TABLES,
+  TEAM_PUBLICATION_TABLES,
   PLACEMENT_HOME_TABLES,
   AGENT_DEFINITIONS_HOME_TABLES,
   AGENT_DECLARATIONS_HOME_TABLES,

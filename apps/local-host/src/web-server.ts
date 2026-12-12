@@ -178,7 +178,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     const { periodicTasks: periodic } = composition;
     resources.push(["contextual-undos", () => composition.contextualUndoLifetime.abort()], ["periodic", () => periodic.stop()], ["host-wake", onHostWake(() => periodic.wake())]);
     const { im, browserHost, sites, computer, projectExists, activeScheduleCount } = createWebStorageResources({
-      home: storageHome, cloudImLease:serverOptions.cloudImLease, teamReadOnly:serverOptions.teamReadOnly, localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
+      home: storageHome, cloudImLease:serverOptions.cloudImLease, onTeamRevoked:serverOptions.onTeamRevoked, teamReadOnly:serverOptions.teamReadOnly, localHost, withCatalog, fixture, periodic, webViewCache, resources, server: () => server,
     });
     const activeWorkCount = (): number => {
       let inFlight = 0;

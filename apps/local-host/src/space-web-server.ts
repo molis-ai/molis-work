@@ -399,6 +399,10 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     };
     const surfaceLease=initialLease?{...initialLease,assertCurrent:assertAccountCurrent,signal:AbortSignal.any([initialLease.signal,retired.signal])}:undefined;
     const auth=selected.session?.auth, teamId=space.kind==='team'?space.teamId:null;
+    const onTeamRevoked=teamId&&initialLease ? () => {
+      try { assertAccountCurrent(); } catch { return; }
+      void handleRevocation(initialLease,space).catch(()=>{ /* The durable fence is retried on account recovery. */ });
+    } : undefined;
     const teamRealtime=teamId&&initialLease&&surfaceLease&&auth?new PluginRealtimeRooms(()=>{
       const endpoint=cloudServiceEndpoint()?.endpoint;
       assertAccountCurrent();
@@ -406,11 +410,13 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       return {endpoint,teamId,lease:{...surfaceLease,signal:AbortSignal.any([surfaceLease.signal,auth.cloudSignal()])}};
     },readOnly,undefined,()=>{
       try { assertAccountCurrent(); } catch { return; }
-      void refreshTeam(initialLease,true).catch(()=>undefined);
+      // A room can report a revocation while an older status read is in flight.
+      // Recheck in order. Even immediate re-admission cannot revive this surface.
+      void refreshTeam(initialLease,true).then(onTeamRevoked,onTeamRevoked);
     }):undefined;
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
-    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,teamReadOnly:readOnly,teamRealtime,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease?{cloudImLease:surfaceLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));
+    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:true,teamReadOnly:readOnly,teamRealtime,onTeamRevoked,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease?{cloudImLease:surfaceLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));
     core.address=address;
     result={home:directory,space,token,server:core,readOnly,teamRealtime,users:new Map(),connections:new Map(),responses:new Map()};
     if(space.kind!=='local'){
@@ -765,7 +771,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           }};
           authority.assertCurrent();
           if(url.pathname==='/api/team-ai')await handleTeamAiHttp(request,response,authority,home,entry.home,page);
-          else await handleTeamMemoryHttp(request,response,url,authority);
+          else await handleTeamMemoryHttp(request,response,url,{...authority,home:entry.home});
           return;
         }
         if(url.pathname==='/api/spaces'){

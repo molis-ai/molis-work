@@ -77,7 +77,18 @@ impl<'a> Mutation<'a> {
         change_store::replay(db, space, self.namespace, self.operation, &self.fingerprint).await
     }
 
-    pub async fn commit(&self, db: &D1Database, space: &str, limit: i64) -> ApiResult<Value> {
+    pub async fn commit(
+        &self,
+        db: &D1Database,
+        space: &str,
+        limit: i64,
+        team: Option<&super::Team>,
+    ) -> ApiResult<Value> {
+        if team.is_some() {
+            let mut result =
+                commit_batch(db, space, std::slice::from_ref(self), limit, team).await?;
+            return Ok(result["receipts"][0].take());
+        }
         // A new event returns its revision from the guarded insert. Only replays
         // need to load and verify the original fingerprint, even after pruning.
         let inserted = db
@@ -115,11 +126,22 @@ pub(super) async fn commit_batch(
     space: &str,
     mutations: &[Mutation<'_>],
     limit: i64,
+    team: Option<&super::Team>,
 ) -> ApiResult<Value> {
     let mut statements = Vec::with_capacity(1 + 2 * mutations.len());
+    if let Some(team) = team {
+        statements.push(team.access.guard(db)?);
+    }
     statements.push(quota::prepare_publish(db, space, limit)?);
+    let mut receipt_indices = Vec::with_capacity(mutations.len());
     for m in mutations {
+        // Check each owner in batch order, including duplicate operation IDs.
+        if team.is_some() && m.namespace == super::team_assets::GUIDANCE && m.payload != "null" {
+            statements.push(db.prepare("INSERT INTO team_project_guard(space,project) VALUES(?,json_extract(?,'$[0]'))")
+                .bind(&[space.into(), m.key.into()])?);
+        }
         statements.push(change_store::prepare_insert(db, space, m)?);
+        receipt_indices.push(statements.len());
         statements.push(
             db.prepare(
                 "SELECT revision FROM sync_receipts WHERE space=? AND namespace=? AND operation=?",
@@ -132,13 +154,11 @@ pub(super) async fn commit_batch(
         .await
         .map_err(|error| write_failure(&super::d1_message(&error)))?;
     let mut receipts = Vec::with_capacity(mutations.len());
-    require(
-        results.len() == 1 + mutations.len() * 2,
-        503,
-        "INVALID_STORAGE",
-    )?;
-    for result in results.iter().skip(2).step_by(2) {
-        let rows = result.results::<Value>()?;
+    for index in receipt_indices {
+        let rows = results
+            .get(index)
+            .ok_or(Failure(503, "INVALID_STORAGE"))?
+            .results::<Value>()?;
         let revision = rows
             .first()
             .and_then(|r| r["revision"].as_i64())
@@ -165,6 +185,12 @@ fn fingerprint_input(
 }
 
 fn write_failure(text: &str) -> Failure {
+    if text.contains("TEAM_PROJECT_DENIED") {
+        return Failure(403, "TEAM_PROJECT_DENIED");
+    }
+    if text.contains(crate::team_access::CHANGED.1) {
+        return crate::team_access::CHANGED;
+    }
     if text.contains("IDEMPOTENCY_CONFLICT") {
         return Failure(409, "IDEMPOTENCY_CONFLICT");
     }
@@ -216,7 +242,7 @@ pub(super) async fn restore(
     }
     Mutation::parse(&input, "restore", source)
         .await?
-        .commit(db, space, limit)
+        .commit(db, space, limit, team)
         .await
 }
 

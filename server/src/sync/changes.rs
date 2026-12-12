@@ -11,8 +11,9 @@ pub(crate) async fn page(
     space: &str,
     namespace: &str,
     after: i64,
+    team: bool,
 ) -> ApiResult<Value> {
-    let rows = change_store::prepare_page(db, space, namespace, after)?
+    let rows = change_store::prepare_page(db, space, namespace, after, team)?
         .all()
         .await?
         .results()?;
@@ -48,11 +49,12 @@ pub(super) async fn followup(
     space: &str,
     namespace: &str,
     after: i64,
+    team: bool,
     limit: i64,
 ) -> ApiResult<Value> {
     let batch = db
         .batch(vec![
-            change_store::prepare_page(db, space, namespace, after)?,
+            change_store::prepare_page(db, space, namespace, after, team)?,
             db.prepare(quota::READ).bind(&[space.into()])?,
         ])
         .await?;

@@ -19,7 +19,7 @@ const clients = new Map<string, Set<CloudImClient>>();
 /** Revoke only this tenant's bindings and fence any of its in-flight room requests. */
 export function revokeCachedTeamIm(home: string, tenant: string): void {
   for (const client of clients.get(home) ?? []) client.fenceTenant(tenant);
-  withImCache(home, cache => cache.purgeTenant(tenant));
+  withImCache(home, cache => cache.isolateTenant(tenant));
   platformChanged(home, "cloud-im");
 }
 
@@ -43,6 +43,7 @@ export class CloudImClient {
     private lease: PersonalAccountLease,
     readonly teamId?: string,
     private readOnly = () => false,
+    private onTeamRevoked?: () => void,
   ) {
     this.origin = origin; // Resolved exclusively by the Host cloudServiceEndpoint configuration.
     const members = clients.get(home) ?? new Set<CloudImClient>();
@@ -78,27 +79,36 @@ export class CloudImClient {
       if (this.closed || tenant && epoch !== this.tenantEpochs.get(tenant)) throw cloudImFailure(403);
     };
     check();
-    const token = await this.lease.accessToken();
-    check();
-    if (link) this.assertLink(link);
-    const res = await fetch((auth ? this.lease.authOrigin : this.origin) + path, {
-      redirect: "manual",
-      signal: this.lease.signal,
-      method: body === undefined ? "GET" : "POST",
-      headers: {
-        Authorization: "Bearer " + token,
-        ...(!auth && this.teamId ? { [TEAM_ID_HEADER]: this.teamId } : {}),
-        ...(etag ? { "If-None-Match": etag } : {}),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    const send = (token: string) => {
+      check();
+      if (link) this.assertLink(link);
+      return fetch((auth ? this.lease.authOrigin : this.origin) + path, {
+        redirect: "manual",
+        signal: this.lease.signal,
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          ...(!auth && this.teamId ? { [TEAM_ID_HEADER]: this.teamId } : {}),
+          ...(etag ? { "If-None-Match": etag } : {}),
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    };
+    const first = await this.lease.accessToken();
+    let res = await send(first);
+    if (res.status === 401) {
+      await res.body?.cancel();
+      check();
+      res = await send(await this.lease.accessToken(first));
+    }
     if (!res.ok && res.status !== 304) {
       const failure = res.status===403 ? await res.json().catch(()=>null) as { error?: string } | null : null;
       check();
       if (tenant && (failure?.error==='TEAM_MEMBERSHIP_REVOKED'||failure?.error==='TEAM_SEAT_REVOKED')) {
         revokeCachedTeamIm(this.home,tenant);
-      } else if (link && (res.status === 403 || res.status === 401) && (!this.teamId || body === undefined)) {
+        if (tenant === this.teamId) this.onTeamRevoked?.();
+      } else if (link && res.status === 403 && (!this.teamId || body === undefined)) {
         this.cache((c) => c.revoke(link.room));
         this.notifyChanged();
       }
@@ -207,7 +217,8 @@ export class CloudImClient {
     if (!sent) throw cloudImFailure(503);
     return sent;
   }
-  refresh(link: Binding, incomingOnly = false): Promise<void> {
+  async refresh(link: Binding, incomingOnly = false): Promise<void> {
+    this.assertLink(link);
     const old = this.inflight.get(link.room);
     if (old) return old;
     const work = this.sync(link, incomingOnly).finally(() => this.inflight.delete(link.room));
@@ -224,13 +235,16 @@ export class CloudImClient {
           JSON.parse(row.payload),
           link,
         );
+        this.assertLink(link);
+        if (result?.message?.roomId !== link.room || result.message.authorUserId !== this.lease.userId || result.message.clientId !== row.client)
+          throw cloudImFailure(503);
         this.cache((c) => {
-          c.save(link.room, [result!.message], []);
+          c.save(link.room, [result.message], []);
           c.ack(link.room, row.client);
         });
         this.notifyChanged();
       } catch (err) {
-        if (cloudImStatus(err) === 400) this.cache((c) => c.ack(link.room, row.client));
+        if (cloudImStatus(err) === 400 || this.teamId && cloudImStatus(err) === 403) this.cache((c) => c.ack(link.room, row.client));
         throw err;
       }
     }
@@ -245,7 +259,13 @@ export class CloudImClient {
       );
       if (!page || page.afterSequence <= after) break;
       after = page.afterSequence;
-      this.cache((c) => c.save(link.room, page.messages, page.threads, after));
+      this.assertLink(link);
+      this.cache(c => {
+        c.save(link.room, page.messages, page.threads, after);
+        for (const message of page.messages) {
+          if (message.roomId === link.room && message.authorUserId === this.lease.userId) c.ack(link.room,message.clientId);
+        }
+      });
       this.notifyChanged();
       if (after >= page.lastSequence) break;
     }

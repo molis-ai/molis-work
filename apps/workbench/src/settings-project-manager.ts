@@ -36,6 +36,7 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
     const checked = project.project_id === selectedId ? " checked" : "";
     return `<label class="project-manager-row" data-project-row="${safe}"><input type="radio" name="project-focus" value="${safe}"${checked}><span><strong>${escapeHtml(project.display_name)}</strong><small>${projectKindShort()}</small></span></label>`;
   }).join("");
+  const creationDenied = view.can_create_project === false;
   const createChecked = selectedId === "create" ? " checked" : "";
   const details = view.projects.map((project) => renderProjectDetail(project, project.project_id === selectedId, primitives, folds)).join("");
   return `<section class="project-manager" data-project-manager aria-labelledby="settings-title">
@@ -64,11 +65,11 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
             <p>${uiText("workbench.settings-project-manager.create-empty-project-then-open-workbench")}</p>
           </div>
         </header>
-        <form class="inline-settings-form project-manager-create-form" data-project-create>
+        ${creationDenied ? `<p role="status">${uiText("common.error.team-policy-denied")}</p>` : `<form class="inline-settings-form project-manager-create-form" data-project-create>
           <label>${uiText("workbench.settings-project-manager.project-name")}<input name="display_name" required placeholder="${uiText("workbench.settings-project-manager.example-new-product-launch")}"></label>
           <p class="settings-form-error" role="alert" hidden></p>
           <button class="mw-btn mw-btn--primary" type="submit">${uiText("workbench.settings-project-manager.create-open")}</button>
-        </form>
+        </form>`}
       </article>
     </div>
   </section>`;

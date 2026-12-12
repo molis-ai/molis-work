@@ -741,3 +741,7 @@ Subject readers accept `{ subject_id, cursor?, page_size? }`. Use the SDK’s `s
 ### Realtime editing
 
 Declare `realtime: { rooms: true }` to open SDK rooms from a team plugin view. The Host scopes the connection to its originating page, project, plugin and tenant. A plugin owns its operation format and decides how to present conflicts. Keep the view’s authored draft separate from received room content.
+
+For a writable team room pass the page host to `connectRealtimeRoom`. The SDK uses `host.drafts.room` to append each operation and its edits before sending, restore outstanding IDs before replay, and remove only the acknowledged ID. Supply a restore callback to rebuild the local projection. Pass only the realtime bridge to a read-only preview so it cannot drain a writer's queue. Closing a connection leaves unconfirmed operations in the authorized replica. Treat `REALTIME_DRAFT_FAILED` as unsaved.
+
+Only the editor knows which ranges came from a person's input. The third argument to `submit` receives the operation ID and returns changed ranges grouped by their original ID. Return empty ranges for deleted contributions. Never attribute a snapshot, remote replay, programmatic replacement or model output to the person. The Host binds the installation, account replica, project and room, and recovers only surviving human contributions into Shelf. The operation payload stays in the team replica.

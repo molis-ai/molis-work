@@ -4,6 +4,7 @@ import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
 export interface WebServerOptions {
+  onTeamRevoked?: () => void;
   cloudImLease?: import("./personal-auth.js").PersonalAccountLease;
   /** Current entitlement for a team replica, bound by the installation surface. */
   teamReadOnly?: () => boolean;

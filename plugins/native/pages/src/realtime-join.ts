@@ -11,7 +11,7 @@ export const roomTitle = (value: JsonValue) =>
 export function readSharedPage(host: Parameters<typeof connectRealtimeRoom>[0], id: string) {
   return new Promise<{ title: string; body: PagesBody; readOnly: boolean }>((resolve, reject) => {
     let doc: ReturnType<typeof readSeed> = null, title = "", checkpoint: string | undefined;
-    const room = connectRealtimeRoom(host, id, event => {
+    const room = connectRealtimeRoom({realtime: host.realtime}, id, event => {
       if (event.type === "op") {
         doc = doc ? applyPageEdits(doc, event.value, event.id) : readSeed(event.value);
         title = roomTitle(event.value) ?? title;

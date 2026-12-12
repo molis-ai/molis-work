@@ -9,6 +9,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID, PAGES_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { ensureStorageSpace, homeSqlitePath, personalStorageSpace, readSqliteStore, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { PluginRealtimeRooms } from "../apps/local-host/dist/plugin-realtime.js";
+import { roomSocket } from "./fixtures/room-socket.js";
 import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -42,7 +44,7 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     async readStatus() {
       return { teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
         limitBytes: 0, usedBytes: 0, planCode: null, creditBalance: null,
-        abilities: { deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
+        abilities: { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
     },
   }));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: teamHome });
@@ -60,7 +62,27 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   const document = pages.create({ title: "Shared page", body: {type:"doc",content:[{type:"paragraph", attrs:{note:sharedNote}, content:[{type:"text",text:"Shared paragraph"}]}]} });
   pages.close();
   const key = "molis.assistant.new-draft:" + projectId;
-  const host = await serveTestHost(null, { home: teamHome, assertAccountCurrent: assertTeamCurrent });
+  const participant = {kind:"human",userId,id:"member"};
+  const lease = {signal:new AbortController().signal,assertCurrent:assertTeamCurrent,async accessToken(){return "test";}};
+  // Authorize the page and accept its seed, then withhold acknowledgements across navigation.
+  let seed: unknown;
+  const teamRealtime = new PluginRealtimeRooms(()=>({endpoint:"https://sync.invalid",teamId,lease}),()=>false,async (_,target,signal)=>{
+    const socket = roomSocket(data=>{
+      const message = JSON.parse(data);
+      if (message.type === "op" && message.value.seed && !seed) {
+        seed = {...message,seq:1,participant};
+        socket.emit("message",JSON.stringify(seed));
+      }
+    });
+    signal.addEventListener("abort",()=>socket.terminate(),{once:true});
+    setImmediate(()=>{
+      if (seed && target.channel==="room" && !target.after) socket.emit("message",JSON.stringify(seed));
+      socket.emit("message",JSON.stringify({type:"ready",readOnly:false,participant}));
+    });
+    return socket;
+  });
+  const host = await serveTestHost(null, { home: teamHome, assertAccountCurrent: assertTeamCurrent, teamRealtime });
+  const ownTitle=" 我的标题", ownBody="一骏的正文";
   let browser: ChromeHarness | undefined;
   const input = { personalHome, teamHome, userId, assertCurrent() {} };
   const shared = "Words filled from a team page:";
@@ -92,9 +114,9 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     const documentFrame = await pluginFrameBrowser(t, frames, PAGES_PROJECT_PLUGIN_ID);
     const comments = await pluginFrameBrowser(t, frames, PAGES_PROJECT_PLUGIN_ID, commentsOwner);
     const pagesUrl = `${host.origin}${projectPath}/?${new URLSearchParams({ openPlugin: PAGES_PROJECT_PLUGIN_ID, openItem: document.id })}`;
-    const openComments = async () => {
+    const openComments = async (title="Shared page") => {
       await page.command("Page.navigate", { url: pagesUrl });
-      await documentFrame.waitFor("document.querySelector('[data-pages-title]')?.value === 'Shared page'");
+      await documentFrame.waitFor(`document.querySelector('[data-pages-title]')?.value === ${JSON.stringify(title)}`);
       await page.wait(`document.querySelector('[data-side-tab="${commentsTab}"]:not([hidden])')`);
       assert.equal(await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open',{ detail:{tab:${JSON.stringify(commentsTab)}}, cancelable:true }))`), false);
       await comments.waitFor("document.querySelector('[data-comment-form]:not([hidden]) textarea:not([disabled])')").catch(async error => {
@@ -103,6 +125,15 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
       });
     };
     await openComments();
+    await documentFrame.waitFor("document.querySelector('.ProseMirror')?.isContentEditable === true");
+    await documentFrame.click("[data-pages-title]");
+    await documentFrame.evaluate("document.querySelector('[data-pages-title]').setSelectionRange(11,11)");
+    await page.command("Input.insertText", { text: ownTitle });
+    await documentFrame.click(".ProseMirror");
+    await documentFrame.evaluate("getSelection().collapse(document.querySelector('.ProseMirror p').firstChild, 2)");
+    await page.command("Input.imeSetComposition", {text:"yijun",selectionStart:5,selectionEnd:5});
+    await page.command("Input.insertText", { text: ownBody });
+    await documentFrame.waitFor(`document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(ownBody)})`);
     await comments.click("[data-comment-draft]");
     await page.command("Input.insertText", { text: comment });
     await comments.waitFor(`document.querySelector('[data-comment-draft][data-draft-kept]')?.value === ${JSON.stringify(comment)}`);
@@ -118,7 +149,9 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
       assert.ok(Date.now() < deadline, "the side view stored its active thread and typed drafts in the team Home");
       await new Promise(resolve => setTimeout(resolve, 25));
     }
-    await openComments();
+    await openComments("Shared page"+ownTitle);
+    await documentFrame.waitFor(`document.querySelector('[data-pages-title]').value === ${JSON.stringify("Shared page"+ownTitle)}
+      && document.querySelector('.ProseMirror').textContent.includes(${JSON.stringify(ownBody)})`);
     await comments.waitFor(`document.querySelector('[data-comment-draft]').value === ${JSON.stringify(comment)}`);
     await comments.click('[data-comment-mode="notes"]');
     await comments.waitFor(`${noteFieldRef}?.value === ${JSON.stringify(sharedNote + note)}`);
@@ -171,7 +204,7 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   const shelfRoot = testShelfRoot(personalHome);
   const contents = readdirSync(shelfRoot, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile() && entry.name.endsWith(".txt"))
     .map(entry => readFileSync(join(entry.parentPath, entry.name), "utf8"));
-  assert.equal(contents.length, 3);
+  assert.equal(contents.length, 5);
   const recovered = contents.map(file => {
     const separator = file.indexOf("\n\n");
     return { source: JSON.parse(file.slice(0, separator)), body: file.slice(separator + 2) };
@@ -188,5 +221,5 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     assert.equal(pageDraft.source.userId, userId);
     assert.equal(pageDraft.source.projectId, projectId);
   }
-  assert.deepEqual(pageDrafts.map(file => file.body).sort(), [comment, note].sort());
+  assert.deepEqual(pageDrafts.map(file => file.body).sort(), [comment, note, ownBody, ownTitle].sort());
 });

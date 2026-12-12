@@ -1,5 +1,6 @@
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import type { RealtimeBridge, RealtimeEvent, RealtimeMessage } from "@molis-ai/molis-work-contracts/platform/realtime";
+import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { RealtimeDraft, RealtimeDraftEdit, RealtimeBridge, RealtimeEvent, RealtimeMessage } from "@molis-ai/molis-work-contracts/platform/realtime";
 
 export type { RealtimeBridge, RealtimeEvent, RealtimeMessage, RealtimeParticipant } from "@molis-ai/molis-work-contracts/platform/realtime";
 
@@ -7,18 +8,19 @@ export interface RealtimeRoom {
   /** A null value withdraws this participant's presence. */
   presence(value: JsonValue, ai?: boolean): void;
   /** The id stays the same across reconnects, including when the acknowledgement was lost. */
-  submit(value: JsonValue, ai?: boolean): string;
+  submit(value: JsonValue, ai?: boolean, edits?: (id: string) => RealtimeDraftEdit[]): string;
   close(): void;
 }
 
-const terminal = new Set(["TEAM_MEMBERSHIP_REVOKED", "TEAM_SEAT_REVOKED", "TEAM_ACCESS_DENIED",
+const terminal = new Set(["TEAM_ACCESS_CHANGED", "TEAM_PROJECT_DENIED", "TEAM_MEMBERSHIP_REVOKED", "TEAM_SEAT_REVOKED", "TEAM_ACCESS_DENIED",
   "TEAM_POLICY_DENIED", "TENANT_DISABLED", "SESSION_EXPIRED", "SPACE_OWNERSHIP_MISMATCH"]);
 
 /** Consume the ordered log, then flush outstanding local edits. Only the plugin interprets the payload. */
 export function connectRealtimeRoom(
-  host: { readonly realtime?: RealtimeBridge },
+  host: { readonly realtime?: RealtimeBridge; readonly drafts?: UiPageDrafts },
   room: string,
   listen: (event: RealtimeEvent) => void,
+  restore?: (drafts: RealtimeDraft[]) => void,
 ): RealtimeRoom {
   const bridge = host.realtime;
   if (!bridge) throw new Error("REALTIME_UNAVAILABLE");
@@ -32,6 +34,8 @@ export function connectRealtimeRoom(
   let aiAllowed = true;
   let closed = false;
   const pending = new Map<string, Extract<RealtimeMessage, { type: "op" }>>();
+  const store = host.drafts?.room;
+  const saving = new Set<string>();
   const presence = new Map<boolean, Extract<RealtimeMessage, { type: "presence" }>>();
 
   function detach() {
@@ -47,6 +51,15 @@ export function connectRealtimeRoom(
     detach();
     pending.clear();
     presence.clear();
+  }
+
+  function storageFailed() {
+    if (closed) return;
+    close();
+    listen({type: "error", code: "REALTIME_DRAFT_FAILED"});
+  }
+  function acknowledge(id: string) {
+    if (pending.delete(id) && store) void store(room, {ack: id}).catch(storageFailed);
   }
 
   function reconnect() {
@@ -69,7 +82,7 @@ export function connectRealtimeRoom(
         return;
       case "op":
         if (event.seq > after + 1) { reconnect(); return; }
-        pending.delete(event.id);
+        acknowledge(event.id);
         if (event.seq <= after) return;
         after = event.seq;
         break;
@@ -84,6 +97,7 @@ export function connectRealtimeRoom(
         // Flush the older queue before the plugin can submit a new edit from its ready handler.
         if (!readOnly) {
           for (const op of pending.values()) {
+            if (saving.has(op.id)) continue;
             if (op.ai ? aiAllowed && resumedAI : resumed) send(op);
           }
         }
@@ -101,7 +115,7 @@ export function connectRealtimeRoom(
           readOnly = true;
           listen({ type: "ready", readOnly, aiAllowed: false });
         } else if (event.code === "TEAM_AI_DENIED" || event.code === "INVALID_REALTIME_FRAME") {
-          if (event.id) pending.delete(event.id);
+          if (event.id) acknowledge(event.id);
           if (event.code === "TEAM_AI_DENIED") {
             aiAllowed = false;
             presence.delete(true);
@@ -122,7 +136,16 @@ export function connectRealtimeRoom(
       });
     } catch { reconnect(); }
   }
-  queueMicrotask(connect);
+  // Restore local identities before consuming the server log. Replay may already contain
+  // their receipts, in which case nothing will be sent when the connection becomes ready.
+  if (store) {
+    void store(room).then(rows => {
+      if (closed) return;
+      for (const row of rows) pending.set(row.op.id, row.op);
+      restore?.(rows);
+      connect();
+    }).catch(storageFailed);
+  } else queueMicrotask(connect);
   return {
     presence(value, ai = false) {
       if (closed || (ai && (!aiAllowed || readOnly) && value !== null)) return;
@@ -130,14 +153,21 @@ export function connectRealtimeRoom(
       presence.set(ai, message);
       send(message);
     },
-    submit(value, ai = false) {
+    submit(value, ai = false, edits) {
       if (closed) throw new Error("REALTIME_CLOSED");
       if (readOnly) throw new Error("TEAM_SYNC_READ_ONLY");
       if (ai && !aiAllowed) throw new Error("TEAM_AI_DENIED");
       const id = crypto.randomUUID();
       const message = { type: "op" as const, id, value: structuredClone(value), ai };
+      const changes = edits?.(id) ?? [];
       pending.set(id, message);
-      send(message);
+      if (store) {
+        saving.add(id);
+        void store(room, {append: message, edits: changes}).then(() => {
+          saving.delete(id);
+          if (pending.has(id) && !readOnly && (!ai || aiAllowed)) send(message);
+        }, storageFailed);
+      } else send(message);
       return id;
     },
     close,

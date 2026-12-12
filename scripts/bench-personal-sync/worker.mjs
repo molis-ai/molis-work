@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import {openD1} from './d1.mjs';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 
 class DigestStream extends WritableStream {
@@ -18,48 +18,12 @@ class DigestStream extends WritableStream {
 }
 
 export async function openWorker(auth, origin, application, { signed = false, subtle = crypto.subtle, clock = Date, afterObject, teamAuth } = {}) {
-  const sql = new DatabaseSync(':memory:');
   const trace = new AsyncLocalStorage();
   const calls = [];
-  const baselines = new URL('../../server/migrations/', import.meta.url);
-  for (const file of readdirSync(baselines).filter(file => file.endsWith('.sql')).sort()) {
-    sql.exec(readFileSync(new URL(file, baselines), 'utf8'));
-  }
-  class Statement {
-    constructor(query, args = []) { this.query = query; this.args = args; }
-    bind(...args) { return new Statement(this.query, args); }
-    execute() {
-      const stmt = sql.prepare(this.query);
-      const numbered = [...this.query.matchAll(/\?(\d+)/g)].map(match => match[1]);
-      const args = numbered.length
-        ? [Object.fromEntries(numbered.map(index => ['?' + index, this.args[Number(index) - 1]]))]
-        : this.args;
-      const results = stmt.all(...args).map(row => ({ ...row }));
-      const changes = sql.prepare('SELECT changes() AS changes').get().changes;
-      return { success: true, results, meta: { changes } };
-    }
-    async first(column) {
-      trace.getStore().operations.push("first");
-      trace.getStore().d1++;
-      const row = this.execute().results[0];
-      return (column ? row?.[column] : row) ?? null;
-    }
-    async all() { trace.getStore().operations.push("all"); trace.getStore().d1++; return this.execute(); }
-    async run() { return this.all(); }
-  }
-  class D1Database {
-    prepare(query) { return new Statement(query); }
-    async batch(statements) {
-      trace.getStore().d1++;
-      trace.getStore().operations.push('batch');
-      sql.exec('BEGIN');
-      try {
-        const results = statements.map(stmt => stmt.execute());
-        sql.exec('COMMIT');
-        return results;
-      } catch (error) { sql.exec('ROLLBACK'); throw error; }
-    }
-  }
+  const {db, sql} = openD1(operation => {
+    const current = trace.getStore();
+    if (current) { current.operations.push(operation); current.d1++; }
+  });
   class R2Bucket {
     objects = new Map();
     async put(key, body) {
@@ -112,7 +76,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
     BILLING_ORIGIN: 'https://billing.example.test',
     SYNC_PERMANENT_CLEANUP: 'enabled',
   };
-  const worker = new module.namespace.default({ DB: new D1Database(), FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(), ...teamBindings,
+  const worker = new module.namespace.default({ DB: db, FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(), ...teamBindings,
     DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live', SYNC_QUOTA_BYTES: '100000000' });
   const request = async (url, init) => {
     const headers = new Headers(init.headers);
@@ -127,7 +91,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
     entry.endMs = performance.now();
     return new Response([204, 304].includes(response.status) ? null : bytes, { status: response.status, headers: response.headers });
   };
-  return { calls, sql, request, close: () => sql.close(), fetch: async (url, init) => {
+  return { calls, db, sql, request, close: () => sql.close(), fetch: async (url, init) => {
     const response = await request(url, init);
     if (!response.ok) assert.fail(url + ' ' + response.status + ' ' + await response.text());
     return response;

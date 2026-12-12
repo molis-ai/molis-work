@@ -1,5 +1,5 @@
 import type { CatalogCommit } from "./catalog-commit.js";
-import { promises as fs } from "node:fs";
+import { promises as fs, renameSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { ProjectsModule } from "@molis-ai/molis-work-module-projects";
@@ -15,7 +15,7 @@ export class ManagedProjectFiles {
   constructor(private readonly projects: Pick<ProjectsModule, "query" | "lifecycle">,
     private readonly projectsDirectory: string,
     private readonly validation: Pick<RuntimeProjectBindingValidation, "requiredActorId">, private readonly commit: CatalogCommit) {}
-async createProject(input: CreateMolisWorkProjectInput, synced=false, beforeEffect=()=>{}, author?: PermissionCaller): Promise<MolisWorkProjectRecord> {
+async createProject(input: CreateMolisWorkProjectInput, synced=false, beforeEffect=()=>{}, author?: PermissionCaller, beforeAcquire?: () => Promise<void>): Promise<MolisWorkProjectRecord> {
     beforeEffect();
     const actorId = this.validation.requiredActorId(input.actor_id);
     if (input.project_id) {
@@ -30,13 +30,14 @@ async createProject(input: CreateMolisWorkProjectInput, synced=false, beforeEffe
       beforeEffect();
       this.projects.lifecycle.register(record, synced ? "project.sync_prepared" : "project.created", actorId, author);
       return record;
-    }, beforeEffect);
+    }, beforeEffect, beforeAcquire);
   }
 
 async provisionCreatedProject<T>(
     input: { displayName: string; actorId: string; projectId?: string; reserved?: true },
     commit: (record: MolisWorkProjectRecord) => T,
     beforeEffect: () => void = () => undefined,
+    beforeAcquire?: () => Promise<void>,
   ): Promise<T> {
     beforeEffect();
     const record = this.projects.lifecycle.prepareRecord({
@@ -53,7 +54,7 @@ async provisionCreatedProject<T>(
     })) {
       beforeEffect();
       validateManagedProject(record.database_path, record.project_id);
-      return this.commit(() => { beforeEffect(); return commit(record); });
+      return this.commit(() => { beforeEffect(); return commit(record); }, beforeAcquire);
     }
     let promoted = false;
     try {
@@ -67,18 +68,26 @@ async provisionCreatedProject<T>(
       beforeEffect();
       await validateManagedProject(path.join(stagingDirectory, "molis-work.db"), record.project_id);
       beforeEffect();
-      try {
-        await fs.rename(stagingDirectory, projectDirectory);
-        promoted = true;
-        // Opened at its partition root it is bound to this Home's space at once, so a snapshot taken before any Host opens it accepts it.
+      const promote = () => {
+        try {
+          renameSync(stagingDirectory, projectDirectory);
+          promoted = true;
+        } catch (error) {
+          if (!input.projectId || !["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+          // A competing stable request owns this directory. Adopt only its validated database.
+        }
         validateManagedProject(record.database_path, record.project_id);
-      } catch (error) {
-        if (!input.projectId || !["EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-        // A competing stable request owns the promoted directory. Adopt only its validated database.
-        validateManagedProject(record.database_path, record.project_id);
-        await fs.rm(stagingDirectory, { recursive: true, force: true });
-      }
-      return await this.commit(() => { beforeEffect(); return commit(record); });
+      };
+      // A denied team creation must never expose a directory, even for a stable onboarding ID.
+      // Local and synced projects retain their crash recovery point before lock acquisition.
+      if (!beforeAcquire) promote();
+      const result = await this.commit(() => {
+        beforeEffect();
+        if (beforeAcquire) promote();
+        return commit(record);
+      }, beforeAcquire);
+      if (!promoted) await fs.rm(stagingDirectory, { recursive: true, force: true });
+      return result;
     } catch (error) {
       await fs.rm(stagingDirectory, { recursive: true, force: true });
       // Fixed identities can be adopted by a concurrent/restarted request; retain their promoted database for recovery.

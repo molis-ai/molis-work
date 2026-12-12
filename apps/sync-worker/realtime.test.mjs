@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {realtimeUpstream} from './fixtures/realtime-auth.mjs';
 import test from 'node:test';
+import {roomCatalog,target} from './fixtures/room-catalog.mjs';
 import {openTeamSocket} from './fixtures/team-socket.mjs';
 import {cloudFixture} from './testing.mjs';
 
 const origin = 'https://sync.example.test';
-const open = (t, cloud, user, params = {channel:'room', room:'meeting'}) =>
+const open = (t, cloud, user, params = target) =>
   openTeamSocket(t, cloud, 'Bearer ' + user, 't', params);
 
 test('TCO-RT-02 and TCO-RT-03: room admission, concurrent operations, replay, actor attribution and live withdrawal', async t => {
-  const {state,teamAuth} = realtimeUpstream();
+  const {state,teamAuth} = realtimeUpstream({bob:'ADMIN'});
   const cloud = await cloudFixture(t, {teamAuth});
+  await roomCatalog(cloud.transport);
   assert.equal((await open(t, cloud, 'unauthenticated')).response.status, 401);
   state.seats.delete('bob');
   assert.equal((await open(t, cloud, 'bob')).response.status, 403);
@@ -32,7 +34,7 @@ test('TCO-RT-02 and TCO-RT-03: room admission, concurrent operations, replay, ac
   assert.deepEqual([ai.kind,ai.userId,ai.initiator], ['ai','bob','bob']);
   alice.send(first);
   assert.deepEqual(await alice.take('op'), log.find(op => op.id === 'left'));
-  const replay = await open(t, cloud, 'alice', {channel:'room',room:'meeting',after:'1'});
+  const replay = await open(t, cloud, 'alice', {...target,after:'1'});
   assert.deepEqual(await replay.take('op'), log[1]);
   await replay.take('ready');
   state.active = false;
@@ -64,11 +66,45 @@ test('a successful authorized team write wakes an online reader with a payload-f
   await reader.take('ready');
   assert.equal((await cloud.transport(origin + '/v1/policy',{method:'PUT',headers,body:JSON.stringify(policy)})).status, 200);
   await reader.take('change-hint');
-  const project = {id:'shared',title:'Private project title',created_at:'now',updated_at:'now'};
+  const project = {id:'shared',title:'Private project title',created_at:'2026-12-10T12:00:00.000Z',updated_at:'2026-12-10T12:00:00.000Z'};
   const write = {namespace,policyRevision:1,attachments:[],mutation:{key:'shared',operationId:'once',base:0,value:{format:1,spaceId,project,plugins:[]}}};
   assert.equal((await cloud.transport(origin + '/v1/changes',{method:'POST',headers,body:JSON.stringify(write)})).status, 200);
   assert.deepEqual(await reader.take('change-hint'), {type:'change-hint'});
   const pull = await cloud.transport(origin + '/v1/changes?' + new URLSearchParams({namespace,after:'0'}),
     {headers:{...headers,Authorization:'Bearer bob'}});
   assert.equal((await pull.json()).events[0].key, 'shared');
+});
+
+test('room ownership survives rename, isolates peers and rejects stale connections and cursors', async t => {
+  const {teamAuth}=realtimeUpstream({bob:'ADMIN'});
+  const cloud=await cloudFixture(t,{teamAuth});
+  const update=await roomCatalog(cloud.transport);
+  const first=await open(t,cloud,'alice');
+  await first.take('ready');
+  assert.equal((await open(t,cloud,'bob',{channel:'room',room:target.room})).response.status,403);
+  await update('other');
+  const other=await open(t,cloud,'bob',{...target,project:'other'});
+  await other.take('ready');
+  await update('shared', [target.plugin], 'Renamed');
+  first.send({type:'op',id:'keep',value:'original'});
+  assert.equal((await first.take('op')).seq,1);
+  assert.equal((await open(t,cloud,'bob',{...target,project:'other',after:'1'})).response.status,400);
+  await update('shared',null);
+  assert.equal((await open(t,cloud,'bob')).response.status,403);
+  await update('shared');
+  first.send({type:'op',id:'stale',value:'private'});
+  assert.equal((await first.take('close')).code,4403);
+  const fresh=await open(t,cloud,'alice');
+  assert.equal((await fresh.take('op')).id,'keep');
+  await fresh.take('ready');
+  other.send({type:'op',id:'keep',value:'second'});
+  assert.equal((await other.take('op')).seq,1);
+  assert.equal(await cloud.db.prepare('SELECT count(*) AS n FROM team_room_ops').first('n'),2);
+  assert.ok(!fresh.events.some(e=>e.type==='op'));
+  const large = randomBytes(420000).toString('base64');
+  other.send({type:'op',id:'multipart',value:large});
+  assert.equal((await other.take('op')).seq,2);
+  const again=await open(t,cloud,'alice',{...target,project:'other',after:'1'});
+  assert.equal((await again.take('op')).value,large);
+  assert.ok(await cloud.db.prepare('SELECT MAX(parts) AS n FROM team_room_ops').first('n')>1);
 });

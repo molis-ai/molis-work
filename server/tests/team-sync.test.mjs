@@ -75,9 +75,9 @@ test('tenant catalog and guidance use the personal two-field transport with live
     },
   }});
   t.after(cloud.close);
-  const call = (path, body, {user = 'owner', tenant = teamId, method = body === undefined ? 'GET' : 'POST'} = {}) => cloud.request(
+  const call = (path, body, {user = 'owner', tenant = teamId, after, method = body === undefined ? 'GET' : 'POST'} = {}) => cloud.request(
     'https://sync.example.test' + path, {method, body: body === undefined ? undefined : JSON.stringify(body),
-      headers: {Authorization: 'Bearer ' + user, ...(tenant ? {'X-Molis-Team-Id': tenant} : {})}},
+      headers: {Authorization: 'Bearer ' + user, ...(after !== undefined && {'X-Molis-Sync-After':String(after)}), ...(tenant ? {'X-Molis-Team-Id': tenant} : {})}},
   );
   async function ok(response) {
     const result = await response;
@@ -92,7 +92,7 @@ test('tenant catalog and guidance use the personal two-field transport with live
 
   const spaceId = teamSpace(teamId);
   const policy = {spaceId, revision: 0, selections: [catalog, guidance]};
-  const value = {format: 1, spaceId, project: {id: 'p', title: 'Project', created_at: '2026-12-10T12:00:00.000Z', updated_at: '2026-12-10T12:00:00.000Z'}};
+  const value = {format: 1, spaceId, plugins: [], project: {id: 'p', title: 'Project', created_at: '2026-12-10T12:00:00.000Z', updated_at: '2026-12-10T12:00:00.000Z'}};
   const legacy = {plugin_id: catalog.plugin_uuid, publisher_id: 'molis', publisher_signature: 'official-project-catalog-binding',
     collection_id: catalog.collection_id, schema_version: 1};
   const legacyNamespace = JSON.stringify(Object.values(legacy));
@@ -121,6 +121,14 @@ test('tenant catalog and guidance use the personal two-field transport with live
   assert.equal((await ok(call('/v1/quota'))).usedBytes, 0);
   await deny(call('/v1/changes', {...create, mutation: {...create.mutation, value: {...value, directory: '/private'}}}), 403, 'TEAM_PERSONAL_ASSET');
   await deny(call('/v1/blobs/reserve', {namespace: namespace(catalog)}), 403, 'TEAM_PERSONAL_ASSET');
+  const {plugins: _omitted, ...withoutPlugins} = value;
+  for (const invalid of [withoutPlugins,{...value,spaceId:teamSpace('team-b')},
+    ...[{id:'different'}, {title:' \t '}, {created_at:'now'}, {updated_at:'2026-02-30T00:00:00.000Z'},
+      {privateFields:'private'}].map(change => ({...value,project:{...value.project,...change}}))]) {
+    await deny(call('/v1/changes',{...create,mutation:{...create.mutation,value:invalid}}),403,'TEAM_PERSONAL_ASSET');
+  }
+  assert.equal(cloud.sql.prepare('SELECT count(*) AS n FROM sync_receipts').get().n,0);
+  assert.equal((await ok(call('/v1/quota'))).usedBytes,0);
   const batch = await ok(call('/v1/changes', {changes: [create, guidanceChange]}));
   const revision = batch.receipts[0].revision;
   assert.equal((await ok(call(read(namespace(catalog)), undefined, {user: 'member'}))).events[0].key, 'p');
@@ -171,21 +179,53 @@ test('tenant catalog and guidance use the personal two-field transport with live
   await deny(call('/v1/changes', removal), 403, 'TEAM_POLICY_DENIED');
   grants['work.project.delete'].OWNER = 'ALL';
   version++;
+  const late = {...guidanceChange,mutation:{...guidanceChange.mutation,base:batch.receipts[1].revision,operationId:'late-guidance'}};
+  const beforeDeletion = receiptCount();
+  await deny(call('/v1/changes',{changes:[removal,late]}),403,'TEAM_PROJECT_DENIED');
+  assert.equal(receiptCount(),beforeDeletion);
+  assert.equal((await ok(call(current('p')))).event.revision,pluginRevision);
   const deletion = await ok(call('/v1/changes', removal));
+  await deny(call('/v1/changes',late),403,'TEAM_PROJECT_DENIED');
+  await deny(call('/v1/changes',guidanceChange),403,'TEAM_PROJECT_DENIED');
+  assert.equal(receiptCount(),beforeDeletion+1);
+  assert.deepEqual(await ok(call(read(namespace(guidance)))),{events:[],more:false});
+  await t.test('hidden guidance never consumes a page slot or hides the next live project', async () => {
+    // Adjacent saves to one key can be coalesced. Use distinct live projects across the page boundary.
+    const expected = [];
+    let followup;
+    for (let i=0; i<21; i++) {
+      const id = 'q-' + i, key = JSON.stringify([id,'project_guidance',id]);
+      const project = {...value,project:{...value.project,id}};
+      await ok(call('/v1/changes',{...create,mutation:{key:id,base:0,value:project,operationId:'create-'+id}}));
+      const mutation = {key,base:0,operationId:id,value:{...guidanceChange.mutation.value,project_id:id}};
+      const receipt = await ok(call('/v1/changes',{...guidanceChange,mutation}, i===20 ? {after:0} : {}));
+      expected.push([key,receipt.revision]);
+      followup = receipt.followup;
+    }
+    const page = after => ok(call('/v1/changes?' + new URLSearchParams({namespace:namespace(guidance),after})));
+    const first = await page(0);
+    assert.equal(first.more,true);
+    assert.deepEqual(followup.page,first);
+    const next = await page(first.events.at(-1).revision);
+    assert.equal(next.more,false);
+    const rows = [...first.events,...next.events];
+    assert.deepEqual(rows.map(row=>[row.key,row.revision]),expected);
+    assert.deepEqual(await page(rows.at(-1).revision),{events:[],more:false});
+  });
   const purge = {namespace: namespace(catalog), key: 'p', revision: deletion.revision, confirm: true};
   const paid = await ok(call('/v1/team/status'));
   assert.equal(paid.creditBalance, 7);
   assert.equal(paid.readOnly, false);
-  assert.deepEqual(paid.abilities, {deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true});
+  assert.deepEqual(paid.abilities, {createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true});
   assert.deepEqual((await ok(call('/v1/team/status', undefined, {user: 'admin'}))).abilities,
-    {deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false});
+    {createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false});
   assert.deepEqual((await ok(call('/v1/team/status', undefined, {user: 'member'}))).abilities,
-    {deleteProject: false, restoreProject: false, purgeProject: false, manageProjectPlugins: false});
+    {createProject: true, deleteProject: false, restoreProject: false, purgeProject: false, manageProjectPlugins: false});
   grants['work.project.create'].OWNER = 'NONE';
   grants['work.sync.purge'].OWNER = 'NONE';
   version++;
   assert.deepEqual((await ok(call('/v1/team/status'))).abilities,
-    {deleteProject: true, restoreProject: false, purgeProject: false, manageProjectPlugins: true});
+    {createProject: false, deleteProject: true, restoreProject: false, purgeProject: false, manageProjectPlugins: true});
   grants['work.project.create'].OWNER = 'ALL';
   grants['work.sync.purge'].OWNER = 'ALL';
   version++;

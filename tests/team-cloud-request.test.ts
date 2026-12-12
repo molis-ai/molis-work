@@ -10,7 +10,7 @@ import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
 import { createPagesPlugin, runPagesAi } from '@molis-ai/molis-work-plugin-pages';
 import { readRecords } from '@molis-ai/molis-work-service-observation';
-import { ensureStorageSpace, resetSecretStoreCache } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, releaseHeldHomeSqlite, resetSecretStoreCache } from '@molis-ai/molis-work-storage';
 import { pluginHomeFor } from '../apps/local-host/dist/home-side.js';
 import { createHostObservation } from '../apps/local-host/dist/observation-host.js';
 import { homeAgentDefinitions } from '../apps/local-host/dist/plugin-instructions.js';
@@ -18,6 +18,7 @@ import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-serv
 import { bindPrologueInference } from '../apps/local-host/dist/prologue-inference-host.js';
 import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
 import { runTeamAi } from '../apps/local-host/dist/team-ai-http.js';
+import { castTeamApproval } from '../apps/local-host/dist/team-approval-vote.js';
 import { handleTeamMemoryHttp } from '../apps/local-host/dist/team-memory-http.js';
 import { accountReplicaHome, accountSpace, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked } from '../apps/local-host/dist/team-spaces.js';
 import { observed } from './fixtures/observation-block.js';
@@ -280,8 +281,11 @@ test('only an invocation sent under the same account can be cancelled after its 
 test('team Memory refreshes a write once and hides malformed gateway responses', async t => {
   useCloud(t);
   const {authority, rejected} = authorityFixture();
+  const home = await realpath(await mkdtemp(join(tmpdir(),'team-memory-test-')));
+  ensureStorageSpace(home, accountSpace(authority.lease,authority.teamId));
+  t.after(async()=>{releaseHeldHomeSqlite(home);await rm(home,{recursive:true,force:true});});
   const server = createServer((req,res) => {
-    void handleTeamMemoryHttp(req,res,new URL(req.url ?? '/','http://localhost'),authority);
+    void handleTeamMemoryHttp(req,res,new URL(req.url ?? '/','http://localhost'),{...authority,home});
   }).listen(0,'127.0.0.1');
   t.after(() => server.close());
   await once(server,'listening');
@@ -296,14 +300,14 @@ test('team Memory refreshes a write once and hides malformed gateway responses',
     assert.equal(new URL(url).pathname,'/v1/team-memory/publish');
     assert.deepEqual(JSON.parse(String(init.body)),body);
     return new Headers(init.headers).get('authorization') === 'Bearer initial'
-      ? new Response(null,{status:401}) : Response.json({id:'publication'});
+      ? new Response(null,{status:401}) : Response.json({id:'a'.repeat(64)});
   });
   const post = () => fetch('http://127.0.0.1:' + address.port + '/api/team-memory/publish',{
     method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),
   });
   const published = await post();
   assert.equal(published.status,200);
-  assert.deepEqual(await published.json(),{id:'publication'});
+  assert.deepEqual(await published.json(),{id:'a'.repeat(64)});
   assert.deepEqual(rejected,[undefined,'initial']);
   fail = true;
   const unavailable = await post();
@@ -322,4 +326,115 @@ test('team status handles non-JSON refusals and preserves explicit revocation', 
   await assert.rejects(readTeamStatus(authority.lease,authority.teamId), {message:'SYNC_TEAM_UNAVAILABLE'});
   revoke = true;
   await assert.rejects(readTeamStatus(authority.lease,authority.teamId), TeamAccessRevoked);
+});
+
+test('human votes retry the exact ballot once on 401, never on refusal or after switching accounts', async t=>{
+  useCloud(t);
+  const {authority:{lease,teamId,assertCurrent},rejected,account}=authorityFixture();
+  const ballot={projectId:'p',reviewId:'r',version:'v1',choice:'yes'};
+  const vote=()=>castTeamApproval(lease,teamId,ballot,assertCurrent);
+  let status=401;
+  const send=t.mock.method(globalThis,'fetch',async (url:URL,init:RequestInit)=>{
+    assert.equal(url.pathname,'/v1/team/approvals/vote');
+    assert.equal(new Headers(init.headers).get(TEAM_ID_HEADER),teamId);
+    assert.deepEqual(JSON.parse(String(init.body)),ballot);
+    if(status===401 && new Headers(init.headers).get('Authorization')==='Bearer refreshed')
+      return Response.json({userId:'alice',votes:2});
+    if(status===502) return new Response('<html>private</html>',{status});
+    if(status===200) return Response.json({userId:'someone-else',votes:3});
+    return Response.json({}, {status});
+  });
+  assert.equal(await vote(),2);
+  assert.deepEqual(rejected,[undefined,'initial']);
+  for(const [code,reason] of [[403,'actions.forbidden'],[409,'actions.conflict'],[502,'actions.unavailable'],[200,'actions.unavailable']] as const){
+    status=code;
+    const before=send.mock.callCount();
+    await assert.rejects(vote(),{code:reason});
+    assert.equal(send.mock.callCount(),before+1);
+  }
+  send.mock.mockImplementationOnce(async()=>{account.abort();return new Response(null,{status:401});});
+  const before=send.mock.callCount();
+  await assert.rejects(vote(),{name:'AbortError'});
+  assert.equal(send.mock.callCount(),before+1);
+});
+
+test('only the original account can resume an uncertain team publication after Host restart', async t=>{
+  useCloud(t);
+  const {authority}=authorityFixture();
+  const home=await realpath(await mkdtemp(join(tmpdir(),'team-memory-reopen-')));
+  ensureStorageSpace(home,accountSpace(authority.lease,authority.teamId));
+  let userId='alice';
+  const listen=async()=>{
+    const server=createServer((req,res)=>{
+      void handleTeamMemoryHttp(req,res,new URL(req.url ?? '/','http://localhost'),{
+        ...authority,home,lease:{...authority.lease,userId},
+      });
+    }).listen(0,'127.0.0.1');
+    await once(server,'listening');
+    const address=server.address();assert.ok(address&&typeof address!=='string');
+    return {base:'http://127.0.0.1:'+address.port+'/api/team-memory',async close(){
+      await new Promise<void>(resolve=>server.close(()=>resolve()));
+      releaseHeldHomeSqlite(home);
+    }};
+  };
+  let host=await listen();
+  t.after(async()=>{await host.close();await rm(home,{recursive:true,force:true});});
+  const request=(action:string,body?:object)=>fetch(host.base+action,body ? {
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({teamId:'team',...body}),
+  }:{});
+  const pending=async()=>(await (await request('?teamId=team')).json()).pending;
+  const realFetch=globalThis.fetch;
+  const remote=new Map<string,string|null>();
+  let failure:'before'|'after'|'denied'|'invalid'|undefined='after', sends=0;
+  t.mock.method(globalThis,'fetch',async (url:URL|string,init:RequestInit)=>{
+    if(new URL(url).origin!=='https://sync.invalid')return realFetch(url,init);
+    if(!init.body)return Response.json({teamId:'team',viewerUserId:userId,entries:[],removed:[],cursor:0,hasMore:false});
+    assert.equal(new URL(url).pathname,'/v1/team-memory/publish');
+    const {clientId,text,confirmed}=JSON.parse(String(init.body));
+    assert.equal(confirmed,true); sends++;
+    if(failure==='denied')return Response.json({error:'TEAM_POLICY_DENIED'},{status:403});
+    if(failure==='invalid')return Response.json({id:'wrong'});
+    if(failure==='before')throw new Error('request lost');
+    if(!remote.has(clientId))remote.set(clientId,text);
+    if(failure==='after')throw new Error('reply lost');
+    if(remote.get(clientId)!==text)return Response.json({error:'TEAM_PUBLICATION_CHANGED'},{status:409});
+    return Response.json({id:'a'.repeat(64)});
+  });
+  const publication={clientId:'first',confirmed:true,text:'确认过的内容'};
+  assert.equal((await request('/publish',publication)).status,503);
+  await host.close(); host=await listen();
+  assert.deepEqual(await pending(),[{clientId:'first',text:publication.text}]);
+  failure=undefined;
+  userId='bob';
+  assert.deepEqual(await pending(),[]);
+  assert.equal((await request('/retry',{clientId:'first'})).status,409);
+  assert.equal(sends,1);
+  userId='alice';
+  for(const reason of ['denied','invalid'] as const){
+    failure=reason;
+    assert.equal((await request('/retry',{clientId:'first'})).status,reason==='denied'?403:503);
+    assert.deepEqual(await pending(),[{clientId:'first',text:publication.text}]);
+  }
+  failure=undefined;
+  assert.equal((await request('/publish',{...publication,text:'changed locally'})).status,409);
+  assert.equal((await request('/retry',{clientId:'first'})).status,200);
+  assert.deepEqual(await pending(),[]);
+  assert.equal(remote.size,1);
+  for(const changed of ['admin edit',null]){
+    failure='after';
+    const clientId=changed ? 'edited' : 'withdrawn';
+    assert.equal((await request('/publish',{...publication,clientId})).status,503);
+    failure=undefined;
+    remote.set(clientId,changed);
+    assert.equal((await request('/retry',{clientId})).status,409);
+    assert.equal(remote.get(clientId),changed);
+    assert.deepEqual(await pending(),[]);
+  }
+  failure='before';
+  assert.equal((await request('/publish',{...publication,clientId:'again'})).status,503);
+  assert.equal(remote.has('again'),false);
+  failure=undefined;
+  assert.equal((await request('/retry',{clientId:'again'})).status,200);
+  assert.equal(remote.get('again'),publication.text);
+  assert.equal(remote.size,4);
 });

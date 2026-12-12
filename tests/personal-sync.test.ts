@@ -601,7 +601,7 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     const plan=db.prepare('EXPLAIN QUERY PLAN '+headsSql).all('alice') as Array<{detail:string}>;
     assert.ok(plan.some(row=>/USING COVERING INDEX sync_heads_revision/i.test(row.detail)),`expected covering index sync_heads_revision in EXPLAIN QUERY PLAN, got ${JSON.stringify(plan)}`);
     const page=db.prepare(readFileSync('server/src/sync/change_page.sql','utf8'));
-    const read=(account:string,after:number)=>page.all(account,ns,after,21,20,2*1024*1024);
+    const read=(account:string,after:number)=>page.all(account,ns,after,21,20,2*1024*1024,0);
     assert.deepEqual(read('bob',0),[]);
     const guarded=db.prepare(readFileSync('server/src/sync/insert_event.sql','utf8'));
     for(let i=0;i<20;i++){
@@ -614,7 +614,7 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     assert.equal(first[20]?.value,null);
     assert.deepEqual(read('alice',20).map(row=>row.revision),[21]);
     assert.equal(read('alice',21)[0]?.revision,null);
-    const small=page.all('alice',ns,0,21,20,1);
+    const small=page.all('alice',ns,0,21,20,1,0);
     assert.equal(small[0]?.value,'{}');
     assert.equal(small[1]?.value,null);
     db.exec("DELETE FROM sync_events WHERE revision>1");

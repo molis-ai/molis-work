@@ -1,35 +1,56 @@
 import { diff } from "node:util";
 
-/** Keep authored additions without copying unchanged shared words between two separate edits. */
+const words = new Intl.Segmenter(undefined, { granularity: "word" });
+const tokens = (text: string) => Array.from(words.segment(text), part => part.segment);
+
+/** Keep unchanged words between edits as anchors. A character diff across the whole sentence
+ * can match "work" to "workshop" on the other side of an unchanged shared word. */
+function additions(next: string, previous: string): Uint8Array {
+  const added = new Uint8Array(next.length);
+  const at = next.indexOf(previous);
+  if (at >= 0 && at === next.lastIndexOf(previous)) {
+    return added.fill(1, 0, at).fill(1, at + previous.length);
+  }
+
+  let start = 0, end = 0, removed = "";
+  function markRun() {
+    if (!removed) added.fill(1, start, end);
+    else if (end > start) {
+      // Punctuation may simply split a shared word. Only mark genuinely added code points.
+      let offset = start;
+      for (const [operation, point] of diff(Array.from(next.slice(start, end)), Array.from(removed))) {
+        if (operation === -1) continue;
+        if (operation === 1) added.fill(1, offset, offset + point.length);
+        offset += point.length;
+      }
+    }
+    removed = "";
+  }
+  for (const [operation, token] of diff(tokens(next), tokens(previous))) {
+    if (operation === -1) removed += token;
+    else if (operation === 1) end += token.length;
+    else {
+      markRun();
+      end += token.length;
+      start = end;
+    }
+  }
+  markRun();
+  return added;
+}
+
+/** Use complete word boundaries even for one inserted letter. Separators keep only the new characters. */
 export function insertedText(next: string, previous: string): string {
   if (!previous) return next;
   if (previous.includes(next)) return "";
-  // Character-level diff can match letters from a new word on either side of an
-  // intact shared phrase. Prefer that contiguous match when its position is clear.
-  const at = next.indexOf(previous);
-  if (at >= 0 && at === next.lastIndexOf(previous)) return next.slice(0, at) + next.slice(at + previous.length);
-  const current = Array.from(next), original = Array.from(previous);
-  let first = 0, end = current.length, oldEnd = original.length;
-  while (first < end && first < oldEnd && current[first] === original[first]) first++;
-  while (end > first && oldEnd > first && current[end - 1] === original[oldEnd - 1]) { end--; oldEnd--; }
-  const middle = current.slice(first, end);
-  if (oldEnd === first) return middle.join("");
-  // Which characters of the changed span this member added: the rest is the team's and stays behind.
-  const added = new Array<boolean>(middle.length).fill(false);
-  let index = 0;
-  for (const [operation] of diff(middle, original.slice(first, oldEnd))) {
-    if (operation === -1) continue;
-    if (operation === 1) added[index] = true;
-    index++;
-  }
-  // A word they typed comes back whole (decision 91): a character diff can match a few of its letters to the word it replaced
-  // ("Tuesday" against "Monday" left "Tues"). A word with nothing of theirs in it is still left out.
-  let kept = "", position = 0;
-  for (const { segment, isWordLike } of new Intl.Segmenter(undefined, { granularity: "word" }).segment(middle.join(""))) {
-    const length = Array.from(segment).length, mine = added.slice(position, position + length);
-    if (isWordLike && mine.some(Boolean)) kept += segment;
-    else kept += Array.from(segment).filter((_, index) => mine[index]).join("");
-    position += length;
+  const added = additions(next, previous);
+  let kept = "";
+  for (const { segment, index, isWordLike } of words.segment(next)) {
+    if (isWordLike) {
+      if (added.subarray(index, index + segment.length).includes(1)) kept += segment;
+    } else {
+      for (let i = 0; i < segment.length; i++) if (added[index + i]) kept += segment[i];
+    }
   }
   return kept;
 }

@@ -8,7 +8,7 @@ const MIGRATIONS_DIR=new URL('../../server/migrations/',import.meta.url);
 /** Run one sync migration file as separate statements, in file order (D1's local binding takes one statement per prepare). */
 export async function applySql(db,file){
   const sql=readFileSync(new URL('../../server/migrations/'+file,import.meta.url),'utf8');
-  for(const [statement] of sql.matchAll(/CREATE TRIGGER[\s\S]*?\nEND;|CREATE (?:TABLE|INDEX|UNIQUE INDEX)[\s\S]*?;|DROP TRIGGER \w+;|INSERT INTO sync_schema[\s\S]*?;/g))await db.prepare(statement).run();
+  for(const [statement] of sql.matchAll(/CREATE TRIGGER[\s\S]*?\nEND;|CREATE (?:TABLE|VIEW|INDEX|UNIQUE INDEX)[\s\S]*?;|DROP TRIGGER \w+;|INSERT INTO sync_schema[\s\S]*?;/g))await db.prepare(statement).run();
 }
 
 /** Run every server D1 migration in filename order (`0001_sync.sql`, `0002_...`, ...). */
@@ -39,8 +39,8 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
   if(teamAuth){
     options.modulesRoot=fileURLToPath(new URL('../../',import.meta.url));
     options.modules.unshift(...[
-      './dist/index.js','./src/realtime-worker.mjs','../../server/src/realtime/protocol.mjs','../../server/src/realtime/room.mjs',
-      '../../server/src/team-ai/gateway.mjs','../../server/src/team-ai/bindings.mjs','../../server/src/team-ai/invocation.mjs',
+      './dist/index.js','./src/realtime-worker.mjs','../../server/src/team-content.mjs','../../server/src/realtime/operations.mjs','../../server/src/realtime/protocol.mjs','../../server/src/realtime/room.mjs',
+      '../../server/src/team-ai/results.mjs','../../server/src/team-ai/gateway.mjs','../../server/src/team-ai/bindings.mjs','../../server/src/team-ai/invocation.mjs',
     ].map(path=>({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})));
     options.durableObjects={REALTIME_ROOMS:{className:'RealtimeRoom',useSQLite:true},TEAM_AI_INVOCATIONS:{className:'TeamAIInvocation',useSQLite:true}};
     options.bindings.AUTH_INTERNAL_SECRET='fixture-secret';

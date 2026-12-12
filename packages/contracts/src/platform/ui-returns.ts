@@ -10,6 +10,8 @@
 export interface UiPageDrafts {
   /** A team replica recovers only edits relative to the values initially shown. */
   readonly teamRecovery?: true;
+  /** Only on authorized team room pages. Read outstanding operations, or atomically append/ack one. */
+  room?(key: string, change?: import("./realtime.js").RealtimeDraftChange): Promise<import("./realtime.js").RealtimeDraft[]>;
   read(key: string): Promise<string | null>;
   write(key: string, value: string | null): Promise<void>;
   /** Atomically replace only the exact previous value, across this installation’s pages. False leaves the current value untouched. */

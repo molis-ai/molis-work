@@ -1,9 +1,9 @@
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pagesDisplayTitle } from "./presentation.js";
-import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { callerProject, bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
-import { type KeptVersionReader, ActionError, DOCUMENT_GENERATION_PROTOCOL, bindActionHandler, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type KeptVersionReader, DOCUMENT_GENERATION_PROTOCOL, bindActionHandler, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA, IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createPagesCommentHandlers, pagesCommentActions } from "./comment-actions.js";
 import { createPagesLandingHandlers, definePagesLandingActions } from "./landing-actions.js";
@@ -235,15 +235,11 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     await caller.beforeEffect(); caller.signal?.throwIfAborted();
     return prepared;
   };
-  const project = (caller: ActionCallContext) => {
-    if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
-    return caller.project_id;
-  };
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]) =>
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller, { capability_id: definition.capability_id, provider_id: PAGES_PLUGIN_ID }, caller.beforeEffect)),
       availability ? { availability } : undefined);
   const promote = (id: string, caller: ActionExecutionContext, goalId?: string) => {
-    project(caller);
+    callerProject(caller);
     if (!ports.promote) throw pagesErrors.unavailable("当前环境不能发出成果");
     return ports.promote(id, goalId, caller);
   };
@@ -299,14 +295,14 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       return fileContentOf({ subject: input.subject, revision: String(document.version), title, media_type: "text/markdown", text: `# ${title}\n\n${nodesToMarkdown(nodes).trim()}\n` });
     })),
     bind(pagesActions.placementExport, (input, caller) => {
-      project(caller);
+      callerProject(caller);
       return ports.read(store => store.exportRecord(input.subject.id));
     }),
     bind(pagesActions.placementPut, (input, caller) => {
       if (input.kind !== PAGES_SUBJECT_KIND) throw pagesErrors.invalid("这里只能放文档");
       return ports.write(caller, store => {
         const document = store.putRecord(input.record, input.request_id, input.target_id);
-        return { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, project_id: project(caller), revision: String(document.version) };
+        return { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, project_id: callerProject(caller), revision: String(document.version) };
       });
     }),
     bind(pagesActions.placementRemove, (input, caller) => ports.write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
@@ -380,7 +376,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.generate, (input, caller) => {
       // The new document keeps every material whole under the model's text, so materials one document cannot hold are refused before the paid call.
       if (input.inputs.reduce((sum, item) => sum + item.body.length, 0) > MAX_BODY_CHARS) throw pagesErrors.body_too_large("所选材料合起来超过一篇文档能存的大小，生成的文稿放不下全部原文，请减少所选条目");
-      const record: PagesGenerationRecord = { ...input, project_id: project(caller), status: "running", document_id: null, error: null, updated_at: new Date().toISOString() };
+      const record: PagesGenerationRecord = { ...input, project_id: callerProject(caller), status: "running", document_id: null, error: null, updated_at: new Date().toISOString() };
       return generatePagesFromMaterials(ports, caller, record, ports.complete ? prompt => ports.complete!(prompt, { signal: caller.signal, beforeDispatch: caller.beforeEffect }) : undefined);
     }, () => ports.modelAvailability()),
     bind(pagesActions.ai, async (input, caller) => {

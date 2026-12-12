@@ -2,14 +2,13 @@ import type { PptCreate, PptUpdate } from "./action-schema.js";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, pageWindow } from "./pagination.js";
-import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sameCarriedRecord, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { PPT_SUBJECT_KIND, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
 import { pptErrors } from "./error.js";
 import { PPT_DATABASE } from "./database.js";
 export { PPT_DATABASE };
 
-type ReadonlyFields<T> = { readonly [K in keyof T]: ReadonlyFields<T[K]> };
 
 type PptRow = {
   id: string;
@@ -101,7 +100,7 @@ export class PptStore {
     return record;
   }
 
-  update(id: string, patch: ReadonlyFields<Omit<PptUpdate, "id">>): PptRecord {
+  update(id: string, patch: DeepReadonly<Omit<PptUpdate, "id">>): PptRecord {
     const current = this.get(id);
     const version = current.version + 1;
     const next: PptRecord = {

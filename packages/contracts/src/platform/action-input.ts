@@ -3,8 +3,7 @@ import type { JsonSchema } from "./json.js";
 
 /**
  * Connect a definition and its handler. The Kernel has checked the input against the definition's schema before `handle` runs, so the
- * input is taken as its declared type here and a new handler writes no `input as X` of its own. Handlers written earlier keep theirs until
- * the N22 slices migrate them (specs/action-input-contracts §4.3, §8.2).
+ * input is taken as its declared type here and no handler writes an `input as X` of its own.
  */
 export function bindActionHandler<I, O>(definition: ActionDefinition<I, O>, run: (input: I, caller: ActionExecutionContext) => O | Promise<O>,
   extra?: Pick<ActionHandlerBinding, "execution" | "availability" | "owner_only">): ActionHandlerBinding {
@@ -83,3 +82,6 @@ type IsRequired<U, K extends PropertyKey> = [U] extends [U extends unknown ? (K 
  */
 export type FlatUnion<U> = Expand<{ [K in AllKeys<U> as IsRequired<U, K> extends true ? K : never]: ValueOf<U, K> }
   & { [K in AllKeys<U> as IsRequired<U, K> extends true ? never : K]?: Exclude<ValueOf<U, K>, undefined> }>;
+
+/** The same fields with every array read-only too: what a store takes from callers that hold the value read-only. */
+export type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };

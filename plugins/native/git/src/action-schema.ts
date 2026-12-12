@@ -1,6 +1,5 @@
 import { objectSchema as object, nullableSchema as nullable, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 
-type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
 
 const id = { type: "string", minLength: 1 } as const;
 /** The caller's own name for one reviewed operation, which makes asking twice the same review. */
@@ -19,7 +18,7 @@ export const operationsInput = object({ ...paging, operation_id: id }, []);
 export type GitOperationsInput = InferActionInput<typeof operationsInput>;
 export const selectDiffInput = object({ workspace_id: id, path, side: { enum: ["index", "worktree"] } });
 export const indexInput = object({ workspace_id: id, path, action: { enum: ["stage", "unstage"] }, revision: id, operation_id: id });
-export type GitIndexInput = DeepReadonly<InferActionInput<typeof indexInput>>;
+export type GitIndexInput = InferActionInput<typeof indexInput>;
 export const conflictInput = object({ path: limited(1000), workspace_id: id }, ["path"]);
 export const saveResultInput = object({ workspace_id: id, review_id: id });
 
@@ -66,7 +65,7 @@ export const integrationPrepareInput = { ...strict, properties: { ...sourcePrope
   required: ["session_id", "run_id", "operation_id", "files"] } as const;
 export const integrationResultsInput = { ...strict, properties: { workspace_id: id }, required: [] } as const;
 
-type Query = DeepReadonly<InferActionInput<typeof gitQueryInput>>;
+type Query = InferActionInput<typeof gitQueryInput>;
 export type WorkspaceGitQuery = { [K in Query["kind"]]: Query & { kind: K } }[Query["kind"]];
 export type WriterPrepareInput = InferActionInput<typeof writersPrepareInput>;
 export type WriterRemoveInput = InferActionInput<typeof writersRemoveInput>;
@@ -76,4 +75,4 @@ export type WriterRemoveInput = InferActionInput<typeof writersRemoveInput>;
  * caller never names a directory, and Coding never names a worktree.
  */
 export type WriterIntegrationSource = InferActionInput<typeof integrationReadInput>;
-export type IntegrationPrepareInput = DeepReadonly<InferActionInput<typeof integrationPrepareInput>>;
+export type IntegrationPrepareInput = InferActionInput<typeof integrationPrepareInput>;

@@ -2,11 +2,11 @@ import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/module
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields } from "./pagination.js";
 import { randomUUID } from "node:crypto";
-import { workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DATASET_NAME_COLUMN } from "./prompts.js";
-import { bindActionHandler, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PROJECT_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, datasetContent, type DatasetColumn, type DatasetRow } from "./contract.js";
 import { columnFields, createInput, id, rowFields, stampFields, text, updateInput, version } from "./action-schema.js";
 import type { promoteDataset } from "./promote.js";
@@ -85,10 +85,9 @@ export interface DatasetActionPorts extends DatasetStores {
   promote?(id: string, caller: ActionExecutionContext): ReturnType<typeof promoteDataset>;
 }
 export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHandlerBinding[] {
-  const project = (caller: ActionCallContext) => { if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目"); return caller.project_id; };
   const { read, write } = ports;
   const promote = (id: string, caller: ActionExecutionContext) => {
-    project(caller);
+    callerProject(caller);
     if (!ports.promote) throw datasetErrors.unavailable("当前环境不能发出成果");
     return ports.promote(id, caller);
   };

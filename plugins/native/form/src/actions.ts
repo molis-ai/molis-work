@@ -2,7 +2,7 @@ import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/module
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageResult, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
-import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { createFormDrafting, formDraftOutputSchema, type FormDraftResult, type FormModelCall } from "./drafting.js";
 import { bindActionHandler, ActionError, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PROJECT_PLUGIN_ID, formContent, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource, type FormQuestion } from "./contract.js";
@@ -91,10 +91,9 @@ function submissionSource(caller: ActionCallContext, claimed: FormSubmit["source
   return caller.audience === "user" ? claimed : caller.audience;
 }
 export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerBinding[] {
-  const project = (caller: ActionCallContext) => { if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目"); return caller.project_id; };
   const { read, write } = ports;
   const promote = (id: string, caller: ActionExecutionContext) => {
-    project(caller);
+    callerProject(caller);
     if (!ports.promote) throw formErrors.unavailable("当前环境不能发出成果");
     return ports.promote(id, caller);
   };

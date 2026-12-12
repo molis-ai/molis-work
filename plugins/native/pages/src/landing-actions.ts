@@ -1,5 +1,5 @@
-import { objectSchema as object, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { callerProject, objectSchema as object, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type ItemAttachPosition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesRecord } from "./contract.js";
 import { id, landingInput, quoteInput, type PagesLanding } from "./action-schema.js";
 import { documentEnd, landPagesText } from "./landing.js";
@@ -29,7 +29,7 @@ export const definePagesLandingActions = (document: ActionSchema) => ({
 
 export function createPagesLandingHandlers(actions: ReturnType<typeof definePagesLandingActions>, stores: PagesStores): ActionHandlerBinding[] {
   const land = async (input: PagesLanding, caller: ActionExecutionContext) => {
-    if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
+    callerProject(caller);
     // Cancelled or no longer allowed: nothing is written. The read, the check and the write are one step.
     return stores.write(caller, store => {
       const before = store.get(input.id);

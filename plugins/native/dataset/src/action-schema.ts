@@ -1,4 +1,4 @@
-import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { DeepReadonly, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectSchema as object, arraySchema as array } from "@molis-ai/molis-work-plugin-sdk";
 
 export const text = { type: "string" } as const, id = { ...text, minLength: 1, pattern: "\\S" } as const, version = { type: "integer", minimum: 1 } as const;
@@ -24,5 +24,4 @@ export const updateInput = object({
   columns: array(object({ ...columnFields, ...stampFields }, [])),
   rows: array(object({ ...rowFields, ...stampFields }, [])),
 }, ["id"]);
-type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
 export type DatasetUpdate = DeepReadonly<InferActionInput<typeof updateInput>>;

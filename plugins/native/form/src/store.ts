@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, pageWindow, type ResultAnalysis } from "./pagination.js";
-import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, sameCarriedRecord, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   questionContent,
   type FormOption,
@@ -22,7 +22,6 @@ import { FORM_ANSWER_FORMAT } from "./fillpage.js";
 import { FORM_DATABASE } from "./database.js";
 export { FORM_DATABASE };
 
-type ReadonlyFields<T> = { readonly [K in keyof T]: ReadonlyFields<T[K]> };
 
 type FormRow = {
   id: string;
@@ -134,7 +133,7 @@ export class FormStore {
     return record;
   }
 
-  update(id: string, patch: ReadonlyFields<Omit<FormUpdate, "id">>): FormRecord {
+  update(id: string, patch: DeepReadonly<Omit<FormUpdate, "id">>): FormRecord {
     const current = this.get(id);
     const version = current.version + 1;
     const next: FormRecord = {

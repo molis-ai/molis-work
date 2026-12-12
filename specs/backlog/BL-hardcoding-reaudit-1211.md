@@ -4,7 +4,7 @@
 
 | 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| BL-hardcoding-reaudit-1211 | 写死整改收尾时，按[附录 B](../hardcoding-remediation/spec.md#附录-b写死逻辑审查-prompt) 对 main 复查。查出的中、低影响项逐条见下表 | 2026-12-11 复查 main `41cbbc1d8f`（#3013 合入后） | 整改 | 高影响的 4 项已在收尾 PR 里修好。下表都不会让安全检查失守或丢数据，按影响排在后续批次 | 无 | P2 | 待排批次 |
+| BL-hardcoding-reaudit-1211 | 写死整改收尾时，按[附录 B](../hardcoding-remediation/spec.md#附录-b写死逻辑审查-prompt) 对 main 复查。查出的中、低影响项逐条见下表 | 2026-12-11 复查 main `41cbbc1d8f`（#3013 合入后） | 整改 | 高影响的 4 项已在收尾 PR 里修好，12-12 复查补修了 C-05 的繁体与日文句式。下表都不会让安全检查失守或丢数据，按影响排在后续批次 | 无 | P2 | 待排批次 |
 
 复查分三路：R1/R5、R2/R3、R4/R6/R7。每条都打开前后文核实过；已在[盘点清单](../hardcoding-remediation/inventory.md)、第 127 批和其他 backlog 登记的条目不重复列出。
 
@@ -36,6 +36,11 @@
 | M15 | `apps/local-host/src/system-materials-actions.ts:270-276` | 另抄一份扩展名对应 MIME 的表，.docx 被标成 `text/plain` | 用 `materialFormatOf()` |
 | M16 | `apps/local-host/src/plugin-notification-delivery.ts:46-50` | 手写「自带加外装」合并，自带接收方永远排在前面 | 用 `effectivePluginManifests` |
 
+| M17 | `modules/shelf/src/surface/search.ts:55-64` | Shelf 里的 docx、xlsx 等文件给 AI 读时正文为空；PDF 只给 2 万字预览，不一定标截断（2026-12-12 复查） | 经材料提取登记取全文并分页；读不出时说明原因 |
+| M18 | `apps/local-host/src/judgment-rules-host.ts:82-83` | 首页规则名与说明写死中文并存进数据，en/ja 看到中文（G#25 只覆盖给模型的部分） | 存词条键，显示时 `t()`；说明进提示词登记 |
+| M19 | `apps/local-host/src/automation-recommender/scan.ts:19` | 只读 `AGENTS.md`、`CLAUDE.md`，用 GEMINI.md、Cursor 规则等的项目判断不到已有配置 | 从外部工具登记表推出说明文件名 |
+| M20 | `apps/local-host/src/extension-host/network-forwarder.ts:50` | 插件网络转发口直连，不走系统代理（129-4 接通后生效） | 复用宿主的代理选择 |
+
 ## 低影响
 
 | # | 位置 | 问题 |
@@ -64,5 +69,18 @@
 | L22 | `context-onboarding-documents.ts:18`、`context_directory_files.rs:86-97` | 三份密钥文件名清单彼此不一致（只会更严），缺 R8 注释 |
 | L23 | `host_port.rs:18-19`、`host-endpoint.ts:18-19` | 端口段 TS 和 Rust 各写一份；Rust 里有三种回环判断规则 |
 | L24 | `assistant-context-words.ts:12` 等 3 处 | 支持的语言清单另写一份 |
+
+| L25 | `plugins/native/form/src/content-actions.ts:51-52` | 工作流交给 Form 时 `json_invalid` 直接报错，草稿路径却保留全文 |
+| L26 | `apps/local-host/src/character-import-scan.ts:77-78,87,171` | 扫描提示与原因写死中文 |
+| L27 | `apps/local-host/src/drafting/draft-data.ts:46-47` | 新增给模型的读材料说明是中文（127 同类） |
+| L28 | `plugins/native/cognia/src/browser/wire.ts:8` | 上传上限另抄一份 |
+| L29 | `apps/workbench/src/browser/knowledge/import.ts:9` | 6 MiB 门槛没有从服务端常量推出 |
+| L30 | `prologue-mcp.ts:53` 等 3 处 | C-02 凭证参数正则写了三份 |
+| L31 | `network-forwarder-process.ts:20-31` | 系统 DNS 回落另写一份 |
+| L32 | `plugins/native/feed/src/contract/feed.ts:47` | 来源枚举缺 R8 注释（仅显示分组） |
+| L33 | `prologue-node-port.ts:96` | SDK 字节上限没在 §4 登记 |
+| L34 | `agent-host-start.ts:143`、`shelf/src/clipboard.ts:4` | 已登记的上限缺 R8 注释 |
+| L35 | `plugins/native/git/locales/*.json` | `integration-*-too-large` 死词条，还写着 256 KiB |
+| L36 | `prologue-action-gateway.ts:204,713` | 给模型的纠错提示截断 schema 不标省略 |
 
 做完一条就把这一行改成「已合 #N」；全部做完后删除本条目。

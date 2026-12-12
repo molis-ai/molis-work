@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { promisify } from "node:util";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -19,12 +21,14 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   extensionHostStderrLines, isRoutedControl, joinPluginTransaction, linuxIsolatedLaunch, PLUGIN_INSTALL_PERMISSIONS, pluginDatabaseClient,
-  pluginInstallActions, projectRouteControl, protectedLocalRoots, servicesUntilStopped,
+  pluginInstallActions, projectRouteControl, protectedLocalRoots, seatbeltProfile, servicesUntilStopped,
   type ExtensionHostLaunch,
 } from "@molis-ai/molis-work-app-local-host";
 import { extensionHostFileFixture } from "./fixtures/extension-host-files.js";
-import { extensionHostRevocationFixture, readFromContribution } from "./fixtures/extension-host-revocation.js";
+import { extensionHostRevocationFixture, networkRevocationFixture, probeWorkerEnv, readFromContribution } from "./fixtures/extension-host-revocation.js";
 import { linuxProtectedPaths } from "../apps/local-host/dist/extension-host/launch.js";
+import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
+import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/home-extension-host.js";
 import { catalogWorkspaceRoots } from "../apps/local-host/dist/permission-host.js";
 import { installationDataRoot } from "../apps/local-host/dist/product-home.js";
 import { ref } from "./fixtures/home-sandbox.js";
@@ -60,11 +64,11 @@ type PluginFn = (...args: unknown[]) => unknown;
 
 /** Install a plugin's `index.mjs` under the Home's plugin packages, and load it. */
 
-async function load(source: string, plugin = `00000000-0000-4000-8000-${String(++plugins).padStart(12, "0")}`, into = host): Promise<{ plugin: string; definition: Record<string, PluginFn> }> {
+async function load(source: string, plugin = `00000000-0000-4000-8000-${String(++plugins).padStart(12, "0")}`, into = host, proxy?: string): Promise<{ plugin: string; definition: Record<string, PluginFn> }> {
   const directory = join(home, "plugin-packages", plugin);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "index.mjs"), source);
-  const definition: Record<string, PluginFn> = Object.fromEntries(Object.entries(await into.load(plugin, join(directory, "index.mjs"), { plugin_uuid: plugin, name: `Plugin ${plugin.slice(-4)}` })));
+  const definition: Record<string, PluginFn> = Object.fromEntries(Object.entries(await into.load(plugin, join(directory, "index.mjs"), { plugin_uuid: plugin, name: `Plugin ${plugin.slice(-4)}` }, { proxy })));
   return { plugin, definition };
 }
 
@@ -246,8 +250,232 @@ test("SEC: C-10 two plugins, and one plugin's instances in two partitions, have 
   } finally { host.unload(`${a.plugin}:second-partition`); }
 });
 
-/** What only the Seatbelt around the process refuses: off macOS the ExtensionHost does not start in production (`extensionHostLaunch`). */
+/** The real Seatbelt cases run on macOS. */
 const mac = { skip: process.platform !== "darwin" && "Seatbelt is macOS only" };
+
+test("S-plugin-network-forwarder only network tiers enable Node's proxy and Seatbelt requires one specific outbound port", () => {
+  const paths = { node: process.execPath, libraries: [], roots: [EXTENSION_HOST_DIRECTORY] };
+  for (const files of [false, true]) {
+    const networkRules = (network: boolean, forwarderPort?: number) => seatbeltProfile({ ...paths, localAccess: { network, files }, forwarderPort })
+      .split("\n").filter(rule => rule.startsWith("(allow network") || rule.startsWith("(deny network"));
+    for (const port of [undefined, 0, -1, 65_536, 1.5, NaN]) {
+      assert.throws(() => networkRules(true, port), { code: "extension_host.runtime_unavailable" });
+    }
+    for (const port of [12345, 54321]) {
+      assert.deepEqual(networkRules(true, port), ["(deny network*)", `(allow network-outbound (remote ip "localhost:${port}"))`, "(deny network-inbound)"]);
+      assert.deepEqual(networkRules(false, port), ["(deny network*)"]);
+    }
+    for (const network of [true, false]) {
+      assert.equal(confinedNodeArgs(paths.roots, EXTENSION_HOST_DIRECTORY, { files, network }).includes("--use-env-proxy"), network);
+    }
+  }
+});
+
+test("S-plugin-network-forwarder each installed worker has its own credential and permission withdrawal waits for revocation before reloading", async t => {
+  const revoking = Promise.withResolvers<void>(), acknowledge = Promise.withResolvers<void>();
+  const revoked: string[] = [];
+  let issued = 0;
+  const port = 23456;
+  const f = await networkRevocationFixture(t, {
+    port, issue: async () => String(++issued),
+    revoke: async token => {
+      revoked.push(token);
+      if (token === "1") { revoking.resolve(); await acknowledge.promise; }
+    },
+  });
+  const files = await f.grant(capability.localFiles), network = await f.grant(capability.localNetwork);
+  const first = f.context("one"), second = f.context("two");
+  const a = await f.definition.start(first), b = await f.definition.start(second);
+  assert.equal(await probeWorkerEnv(a, forwarderProxyUrl("1", port)), true);
+  assert.equal(await probeWorkerEnv(b, forwarderProxyUrl("2", port)), true);
+  await f.definition.stop!(second);
+  assert.deepEqual(revoked, ["2"]);
+
+  let confirmed = false;
+  const withdrawal = f.withdraw(files.grantId).then(() => { confirmed = true; });
+  try {
+    await revoking.promise;
+    const key = f.loads.mock.calls[0]!.arguments[0];
+    assert.equal(f.network.running(key), false);
+    await f.network.unload(key); // the worker has exited, but the forwarder has not acknowledged
+    await nextTurn();
+    assert.equal(confirmed, false);
+  } finally { acknowledge.resolve(); }
+  await withdrawal;
+  assert.equal(await probeWorkerEnv(a, forwarderProxyUrl("3", port)), true);
+  await f.withdraw(network.grantId);
+  assert.equal(await probeWorkerEnv(a, null), true);
+  await f.definition.stop!(first);
+  assert.deepEqual(revoked, ["2", "1", "3"]);
+  assert.equal(issued, 3);
+});
+
+test("S-plugin-network-forwarder a failed load and a crashed worker each revoke their credential exactly once", async t => {
+  const crashed = Promise.withResolvers<void>();
+  const revoked: string[] = [];
+  let issued = 0;
+  const f = await networkRevocationFixture(t, {
+    port: 23456, issue: async () => String(++issued),
+    revoke: async token => { revoked.push(token); if (token === "2") crashed.resolve(); },
+  });
+  await f.grant(capability.localNetwork);
+  const ctx = f.context("project");
+  await assert.rejects(async () => f.broken.start(ctx), { code: "ERR_MODULE_NOT_FOUND" });
+  assert.deepEqual(revoked, ["1"]);
+  const contribution = await f.definition.start(ctx);
+  await assert.rejects(probeWorkerEnv(contribution, "exit"), { code: "extension_host.plugin_stopped" });
+  await crashed.promise;
+  await f.definition.stop!(ctx);
+  assert.deepEqual(revoked, ["1", "2"]);
+  assert.equal(issued, 2);
+});
+
+test("S-plugin-network-forwarder withdrawal during issue takes the credential back without starting a worker", async t => {
+  const issuing = Promise.withResolvers<void>(), token = Promise.withResolvers<string>();
+  const revoked: string[] = [];
+  const f = await networkRevocationFixture(t, {
+    port: 23456, issue: () => { issuing.resolve(); return token.promise; }, revoke: async value => { revoked.push(value); },
+  });
+  const grant = await f.grant(capability.localNetwork);
+  const start = assert.rejects(async () => f.definition.start(f.context("project")), { code: "extension_host.plugin_stopped" });
+  await issuing.promise;
+  let confirmed = false;
+  const withdrawal = f.withdraw(grant.grantId).then(() => { confirmed = true; });
+  try {
+    await nextTurn();
+    assert.equal(confirmed, false);
+  } finally { token.resolve("pending"); }
+  await Promise.all([start, withdrawal]);
+  assert.deepEqual(revoked, ["pending"]);
+  assert.equal(f.loads.mock.callCount(), 0);
+});
+
+test("S-plugin-network-forwarder macOS network tiers share one forwarder per Home and closing a Home retires only its forwarder", mac, async t => {
+  const other = await realpath(await mkdtemp(join(tmpdir(), "other-network-home-")));
+  t.after(async () => {
+    await Promise.all([closeHomeExtensionHost(home), closeHomeExtensionHost(other), closeStandaloneExtensionHost(other)]);
+    await rm(other, { recursive: true, force: true });
+  });
+  const [network, both, confined, files, standalone, neighbour] = await Promise.all([
+    homeExtensionHost(home, { network: true }), homeExtensionHost(home, { network: true, files: true }),
+    homeExtensionHost(home), homeExtensionHost(home, { files: true }), standaloneExtensionHost(other), homeExtensionHost(other, { network: true }),
+  ]);
+  assert.ok(network.forwarder && neighbour.forwarder);
+  assert.equal(both.forwarder, network.forwarder);
+  assert.notEqual(network.forwarder.port, neighbour.forwarder.port);
+  for (const host of [confined, files, standalone]) assert.equal(host.forwarder, undefined);
+  const port = network.forwarder.port;
+  const { plugin } = await load("export default {};", undefined, network, forwarderProxyUrl(await network.forwarder.issue(), port));
+  const stop = network.stop.bind(network);
+  let boundWhileRunning = false;
+  t.mock.method(network, "stop", async () => {
+    const socket = connect(port, "127.0.0.1");
+    try { await once(socket, "connect"); boundWhileRunning = network.running(plugin); }
+    finally { socket.destroy(); await stop(); }
+  });
+  const refused = assert.rejects(network.forwarder.issue(), { code: "FORWARDER_UNAVAILABLE" });
+  const closed = closeHomeExtensionHost(home);
+  await Promise.all([refused, closed]);
+  assert.equal(boundWhileRunning, true);
+  assert.equal(network.running(plugin), false);
+  await assert.rejects(network.forwarder.issue(), { code: "FORWARDER_UNAVAILABLE" });
+  const socket = connect(port, "127.0.0.1");
+  try { await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" }); }
+  finally { socket.destroy(); }
+  await neighbour.forwarder.revoke(await neighbour.forwarder.issue());
+});
+
+async function networkWorker(t: TestContext, sitePort: number, source: string) {
+  const forwarder = await startNetworkForwarder({ testRoutes: { "public.example": sitePort } });
+  t.after(() => forwarder.close());
+  const launch = await extensionHostLaunch(extensionHostCodeRoots(home), EXTENSION_HOST_DIRECTORY, {
+    home, localAccess: { network: true }, forwarderPort: forwarder.port,
+  });
+  assert.equal(launch.command, "/usr/bin/sandbox-exec");
+  const networkHost = new ExtensionHost({ launch });
+  t.after(() => networkHost.stop());
+  const token = await forwarder.issue();
+  const { definition } = await load(source, undefined, networkHost, forwarderProxyUrl(token, forwarder.port));
+  return { definition, revoke: () => forwarder.revoke(token) };
+}
+
+test("S-plugin-network-forwarder macOS workers reach the site with fetch and http.get, while protected targets and direct sockets are refused", mac, async t => {
+  const paths: string[] = [];
+  let connections = 0;
+  const site = createServer((request, response) => {
+    paths.push(request.url!);
+    response.end("site" + request.url);
+  });
+  site.on("connection", () => { connections++; });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  const port = (site.address() as AddressInfo).port;
+  const { definition } = await networkWorker(t, port, `import http from "node:http";
+    import net from "node:net";
+    export default {
+      env() { return Object.keys(process.env).sort(); },
+      async fetchSite() { return (await fetch("http://public.example/fetch")).text(); },
+      async get(url) { return new Promise((resolve, reject) => http.get(url, res => {
+        let text = ""; res.setEncoding("utf8").on("data", chunk => text += chunk);
+        res.on("end", () => resolve([res.statusCode, res.headers["molis-refusal"] ?? null, text]));
+      }).on("error", reject)); },
+      async protected(url) {
+        try { return (await fetch(url, { signal: AbortSignal.timeout(3000) })).status; }
+        catch (error) { if (error.name === "TypeError") return "connection refused"; throw error; }
+      },
+      async direct(host, port) { return new Promise(resolve => {
+        const socket = net.connect({ host, port });
+        socket.once("connect", () => { socket.destroy(); resolve("connected"); });
+        socket.once("error", error => resolve(error.code));
+        socket.setTimeout(3000, () => { socket.destroy(); resolve("timeout"); });
+      }); },
+    };`);
+  assert.deepEqual(await definition.env(), ["HTTPS_PROXY", "HTTP_PROXY"]);
+  assert.equal(await definition.fetchSite(), "site/fetch");
+  assert.deepEqual(await definition.get("http://public.example/get"), [200, null, "site/get"]);
+  const allowedConnections = connections;
+  for (const url of ["http://169.254.169.254/", "http://metadata.google.internal/", "http://10.0.0.1/", `http://127.0.0.1:${port}/`]) {
+    assert.ok([403, 407, "connection refused"].includes(await definition.protected(url) as number | string), url);
+    assert.deepEqual(await definition.get(url), [403, "private_address", ""], url);
+  }
+  assert.equal(await definition.direct("127.0.0.1", port), "EPERM");
+  assert.equal(await definition.direct("93.184.216.34", 80), "EPERM");
+  assert.equal(connections, allowedConnections);
+  assert.deepEqual(paths, ["/fetch", "/get"]);
+});
+
+test("S-plugin-network-forwarder macOS revocation closes the worker's open tunnel and its next request gets 407", { ...mac, timeout: 20_000 }, async t => {
+  const closed = Promise.withResolvers<void>();
+  let connections = 0;
+  const site = createServer((_request, response) => {
+    response.once("close", closed.resolve);
+    response.write("open");
+  });
+  site.on("connection", () => { connections++; });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  const { definition, revoke } = await networkWorker(t, (site.address() as AddressInfo).port, `import http from "node:http";
+    let ended;
+    export default {
+      async open() {
+        const response = await fetch("http://public.example/stream");
+        const reader = response.body.getReader();
+        const first = await reader.read();
+        ended = reader.read().then(next => next.done, () => true);
+        return new TextDecoder().decode(first.value);
+      },
+      async ended() { return ended; },
+      async next() { return new Promise((resolve, reject) => http.get("http://public.example/after", res => {
+        res.resume(); resolve(res.statusCode);
+      }).on("error", reject)); },
+    };`);
+  assert.equal(await definition.open(), "open");
+  await revoke();
+  await closed.promise;
+  assert.equal(await definition.ended(), true);
+  assert.equal(await definition.next(), 407);
+  assert.equal(connections, 1);
+});
 
 /** A local server the plugin code could reach if anything let it: only a refusal of the connection itself counts. */
 async function reachable<T>(body: (port: number) => Promise<T>): Promise<{ result: T; reached: number }> {
@@ -1360,7 +1588,9 @@ test("SEC: C-03/C-04 macOS Seatbelt sandbox-exec runs local_access.network clean
   await writeFile(extFile, "before");
 
   // 1. local_access: { network: true } must compile and execute under real macOS /usr/bin/sandbox-exec without SBPL syntax error.
-  const netLaunch = await extensionHostLaunch([pkgDir], EXTENSION_HOST_DIRECTORY, { localAccess: { network: true }, home: testHome });
+  const forwarder = await startNetworkForwarder();
+  t.after(() => forwarder.close());
+  const netLaunch = await extensionHostLaunch([pkgDir], EXTENSION_HOST_DIRECTORY, { localAccess: { network: true }, home: testHome, forwarderPort: forwarder.port });
   assert.equal(netLaunch.command, "/usr/bin/sandbox-exec");
   const netProfile = netLaunch.args[1]!;
   const netNode = netLaunch.args[2]!;

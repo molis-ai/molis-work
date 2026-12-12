@@ -1,8 +1,8 @@
 /**
  * The Host's handle on its network forwarder (batch 129-4, decision 94; policy in `network-forwarder-core.ts`). The forwarder runs in a
- * process of its own (`network-forwarder-process.ts` says why), listening on numeric loopback; the Host issues one credential per plugin worker granted `local:network` and takes it
- * back when the grant is revoked or the worker ends. `revoke` resolves once every connection under the credential has been ended, so the
- * Host can confirm a revocation only after the plugin has lost the network (C-09).
+ * process of its own (`network-forwarder-process.ts` says why), listening on numeric loopback; the Host issues one credential per plugin
+ * worker granted `local:network` and takes it back when the grant is revoked or the worker ends. `revoke` resolves once every connection
+ * under the credential has been ended, so the Host can confirm a revocation only after the plugin has lost the network (C-09).
  */
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -25,10 +25,20 @@ export interface NetworkForwarder {
   readonly port: number;
   /** A new credential for one plugin worker. */
   issue(): Promise<string>;
+  /** Refuse new and pending issues while the Home stops its workers; the port stays bound (Seatbelt names it) until `close`. */
+  stopIssuing(): void;
   /** Takes a credential back; resolves once every connection opened under it has ended (at once when the forwarder is gone). */
   revoke(token: string): Promise<void>;
   /** Ends every connection and the forwarder's process. */
   close(): Promise<void>;
+}
+
+export interface NetworkForwarderOptions {
+  /**
+   * Host-only test endpoints: a name answered with a fixed public address whose connections land on a loopback port. The Home pool
+   * never passes it, and nothing a plugin reaches can: it is an argument of the forwarder's own process, set when the Host starts it.
+   */
+  readonly testRoutes?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -44,13 +54,16 @@ export function forwarderProxyUrl(token: string, port: number): string {
 
 const forwarderUnavailable = (reason: string) => Object.assign(new Error(`The network forwarder could not start: ${reason}`), { code: "FORWARDER_UNAVAILABLE" });
 
-export async function startNetworkForwarder(): Promise<NetworkForwarder> {
+export async function startNetworkForwarder(options: NetworkForwarderOptions = {}): Promise<NetworkForwarder> {
   // The Host's own code, started bare: none of the Host's flags (a child process takes none) and no environment, so no secret.
   const entry = fileURLToPath(new URL("./network-forwarder-process.js", import.meta.url));
-  const child = spawn(process.execPath, [entry], { stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced", env: {} });
+  const args = options.testRoutes ? [entry, JSON.stringify({ testRoutes: options.testRoutes })] : [entry];
+  const child = spawn(process.execPath, args, { stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced", env: {} });
   const waiting = new Map<number, (reply: ForwarderReply) => void>();
   let nextId = 0;
   let ended: Error | undefined;
+  let accepting = true;
+  let closing: Promise<void> | undefined;
 
   const port = await new Promise<number>((resolve, reject) => {
     const early = (reply: ForwarderReply) => {
@@ -61,6 +74,7 @@ export async function startNetworkForwarder(): Promise<NetworkForwarder> {
     child.once("error", error => reject(forwarderUnavailable(error.message)));
     child.once("exit", code => reject(forwarderUnavailable(`its process ended with code ${code}`)));
   }).catch(error => {
+    // A forwarder that could not listen is ended before the Home tries again.
     child.kill("SIGKILL");
     throw error;
   });
@@ -91,20 +105,31 @@ export async function startNetworkForwarder(): Promise<NetworkForwarder> {
     child.send(request);
   });
 
+  // A forwarder that is gone, or is closing, takes every connection with it: nothing is left to revoke.
+  const revoke = async (token: string): Promise<void> => {
+    if (closing) return closing;
+    if (ended) return;
+    try { await ask({ t: "revoke", id: nextId++, token }, "revoked"); } catch (error) { if (!ended) throw error; }
+  };
+
   return {
     port,
-    issue: async () => (await ask({ t: "issue", id: nextId++ }, "issued")).token,
-    // A forwarder that is gone took every connection with it: nothing is left to revoke.
-    revoke: async token => {
-      if (ended) return;
-      try { await ask({ t: "revoke", id: nextId++, token }, "revoked"); } catch (error) { if (!ended) throw error; }
+    stopIssuing: () => { accepting = false; },
+    issue: async () => {
+      if (!accepting) throw forwarderUnavailable("its Home is closing");
+      const { token } = await ask({ t: "issue", id: nextId++ }, "issued");
+      if (accepting) return token;
+      await revoke(token);
+      throw forwarderUnavailable("its Home is closing");
     },
-    close: async () => {
+    revoke,
+    close: () => closing ??= (async () => {
+      accepting = false;
       if (ended) return;
-      const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise<void>(done => child.once("exit", () => done()));
+      const exited = new Promise<void>(done => child.once("exit", () => done()));
       await ask({ t: "close", id: nextId++ }, "closed").catch(() => undefined);
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
       await exited;
-    },
+    })(),
   };
 }

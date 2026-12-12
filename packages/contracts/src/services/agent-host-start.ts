@@ -572,6 +572,8 @@ export interface AgentActionClient {
    * subagent's client keeps it; the child is budgeted from the window of the model it runs on when it is bound.
    */
   budgetSkills?(autoChars: number): void;
+  /** Host-verified selections delivered by a supplement, only in the round that actually took it. */
+  includeSkills?(named: readonly SkillSelection[], categories: readonly string[]): void;
 }
 
 export interface AgentFrozenRole {

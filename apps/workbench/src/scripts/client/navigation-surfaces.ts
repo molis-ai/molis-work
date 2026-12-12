@@ -37,7 +37,8 @@ export const CLIENT_NAVIGATION_SURFACES_SCRIPT = `
       });
       if (surfaceChanged) setWorkspaceMode("focus", false, true);
       immersiveNavigation?.sync();
-      requestAnimationFrame(() => {
+      // The surface already shown, drawn again after a change elsewhere, stays where the person scrolled it.
+      if (surfaceChanged || restoreScroll) requestAnimationFrame(() => {
         nextSurface.scrollTop = restoreScroll ? Number(desktopSurfaceScroll[surface] || 0) : 0;
       });
       pluginWorkbench?.open(surface);

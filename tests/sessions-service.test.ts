@@ -840,7 +840,7 @@ test("a source buffer that stops inside a person message cannot supply a partial
   const stream = new Blob([records.join("\n")]).stream();
   const { lines, stopped } = await readJsonlLines(stream, new AbortController().signal, records[0]!.length + 2);
   const parsed = parseMessageJsonlLines(lines, stopped);
-  assert.throws(() => paginateAndSearchTranscript(parsed, { opening: true, limit: 2 }), { code: "sessions.material_too_large" });
+  assert.throws(() => paginateAndSearchTranscript(parsed, { opening: true, limit: 2 }), { code: "sessions.file_too_large" });
   assert.deepEqual(paginateAndSearchTranscript(parsed, { opening: true, limit: 1 }).entries.map(entry => entry.text), ["Start here"]);
 });
 

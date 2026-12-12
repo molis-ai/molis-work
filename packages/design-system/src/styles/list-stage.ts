@@ -7,39 +7,31 @@
 /** The one-line bar at the head of an open item: the way back, the title, at most one primary and one secondary action, and "more". */
 export const STAGE_DETAIL_BAR_STYLES = `
   .plugin-stage-back {
-    display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none;
-    margin-left: -8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
+    display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none; margin-left: -8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
     &:hover { background: var(--nav-hover); color: var(--ink); }
     svg { width: 16px; height: 16px; transform: rotate(180deg); }
   }
   .plugin-stage-detail-bar {
-    display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: nowrap;
-    min-height: 48px; padding: 8px 16px 8px 24px;
-    > .mw-detail-kicker { margin: 0; flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    > span { flex: none; color: var(--muted); font-size: 12px; }
+    &, > .mw-detail-kicker, > .plugin-stage-about { display: flex; align-items: center; gap: 8px; }
+    flex: none; min-height: 48px; padding: 8px 16px 8px 24px;
+    > .mw-detail-kicker { margin: 0; flex: 1; min-width: 0; flex-wrap: wrap; }
     /* What is open and how it stands (title, status, place). It takes the same share of the bar whatever is in it, so a status word
        changing or the place arriving late never moves or wraps the buttons after it. */
-    > .plugin-stage-about { container: stage-about / inline-size; flex: 1 1 14rem; min-width: 0; min-height: 26px; display: flex; align-items: center; gap: 8px; }
-    > .plugin-stage-about > span { color: var(--muted); font-size: 12px; }
-    > .mw-stage-tabs { margin-left: auto; }
-    > .mw-btn:not(.plugin-stage-back) { flex: none; }
-    > :is(h1, span, .plugin-stage-about) + .mw-btn { margin-left: auto; }
-    > .mw-stage-tabs + .mw-btn { margin-left: 0; }
+    > .plugin-stage-about { container: stage-about / inline-size; flex: 1 1 14rem; min-height: 26px; }
+    h1 { margin: 0; flex: 1; font-size: 13px; font-weight: var(--weight-title, 600); line-height: 1.3; }
+    > .plugin-stage-about > h1 { min-width: 5em; }
+    > span { flex: none; }
+    > span, > .plugin-stage-about > span { color: var(--muted); font-size: 12px; }
+    > .mw-stage-tabs, > :is(h1, span, .plugin-stage-about) + .mw-btn { margin-left: auto; }
+    > .mw-btn { flex: none; }
     [data-stage-danger] {
       color: var(--red);
       &:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 8%, transparent); color: var(--red); }
     }
+    &[data-stage-back-only] { position: absolute; inset: 0 0 auto; z-index: 4; min-height: 32px; height: 32px; pointer-events: none; background: transparent; .plugin-stage-back { pointer-events: auto; } }
   }
-  @container plugin-stage (max-width: 560px) {
-    .plugin-stage-detail-bar { padding: 8px 12px 8px 16px; gap: 6px; }
-  }
-  .plugin-stage-detail-bar > h1, .plugin-stage-about > h1 { margin: 0; flex: 1; min-width: 0; font-size: 13px; font-weight: var(--weight-title, 600); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .plugin-stage-about > h1 { min-width: 5em; }
-  .plugin-stage-detail-bar[data-stage-back-only] {
-    position: absolute; top: 0; left: 0; right: 0; z-index: 4;
-    min-height: 32px; height: 32px; pointer-events: none; background: transparent;
-    .plugin-stage-back { pointer-events: auto; }
-  }
+  .plugin-stage-detail-bar h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @container plugin-stage (max-width: 560px) { .plugin-stage-detail-bar { padding: 8px 12px 8px 16px; gap: 6px; } }
 `;
 
 export const LIST_STAGE_STYLES = `

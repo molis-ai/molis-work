@@ -22,7 +22,7 @@ import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   extensionHostStderrLines, isRoutedControl, joinPluginTransaction, linuxIsolatedLaunch, PLUGIN_INSTALL_PERMISSIONS, pluginDatabaseClient,
   pluginInstallActions, projectRouteControl, protectedLocalRoots, seatbeltProfile, servicesUntilStopped,
-  type ExtensionHostLaunch,
+  type ExtensionHostLaunch, type LinuxNetworkSandbox,
 } from "@molis-ai/molis-work-app-local-host";
 import { extensionHostFileFixture } from "./fixtures/extension-host-files.js";
 import { extensionHostRevocationFixture, networkRevocationFixture, probeWorkerEnv, readFromContribution } from "./fixtures/extension-host-revocation.js";
@@ -1119,7 +1119,7 @@ function findBwrapTuple(args: readonly string[], ...tuple: readonly string[]): n
 const runtimeUnavailable = (error: unknown): error is ActionError =>
   error instanceof ActionError && error.code === "extension_host.runtime_unavailable" && error.kind === "unavailable";
 
-test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap/unshare, refuses unshare with local:files, and pairs bwrap masks for secret dirs and real .env", async t => {
+test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tier, refuses unshare, and pairs bwrap masks for secret dirs and real .env", async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-linux-sandbox-")));
   t.after(() => rm(base, { recursive: true, force: true }));
 
@@ -1165,13 +1165,14 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap/unshare, ref
   const nodeArgs = ["--permission", `--allow-fs-read=${allowed}`, "--allow-worker", "--no-addons", "extension-host.js"];
   const filesNodeArgs = ["--permission", "--allow-fs-read=*", "--allow-fs-write=*", "--allow-worker", "--no-addons", "extension-host.js"];
   const bwrap = { tool: "bwrap" as const, command: "/usr/bin/bwrap" };
-  const unshare = { tool: "unshare" as const, command: "/usr/bin/unshare" };
+  // Not a sandbox any tier may run in (user decision 2026-12-12): `unshare -rn` cannot hide a path.
+  const unshare = { tool: "unshare", command: "/usr/bin/unshare" } as unknown as LinuxNetworkSandbox;
   const forwarderSocketRoot = join(testHome, "forwarder-sockets");
   const forwarderDir = join(forwarderSocketRoot, "fwd-1");
   await mkdir(forwarderDir, { recursive: true });
   const forwarderSocket = join(forwarderDir, "forwarder.sock");
   const networkOptions = { roots: [allowed], protectedPaths, forwarderSocket, forwarderSocketRoot };
-  const networkNeedsBwrap = (error: unknown) => runtimeUnavailable(error) && error.message.includes("requires bubblewrap");
+  const networkNeedsBwrap = (error: unknown) => runtimeUnavailable(error) && error.message.includes("bubblewrap");
 
   // 2. Every tier fails closed without a sandbox. Network tiers require bwrap even if the forwarder is available.
   assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", null), runtimeUnavailable);
@@ -1179,10 +1180,8 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap/unshare, ref
   assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", null, { files: true, network: true }, networkOptions), networkNeedsBwrap);
   assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", null, { network: true }, networkOptions), networkNeedsBwrap);
 
-  // 3. unshare isolates the default tier. Files need C-03 masks and network needs loopback and the socket mount.
-  const defaultUnshare = linuxIsolatedLaunch(node, nodeArgs, "/app", unshare);
-  assert.equal(defaultUnshare.command, "/usr/bin/unshare");
-  assert.deepEqual(defaultUnshare.args, ["-rn", "--", node, ...nodeArgs]);
+  // 3. unshare is refused in every tier, the default one included: it cannot hide the machine's Unix sockets or C-03 paths.
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", unshare), networkNeedsBwrap);
   assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
   assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true, network: true }, networkOptions), networkNeedsBwrap);
   assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true }), runtimeUnavailable);
@@ -1538,9 +1537,8 @@ test("SEC: C-03 assertCodeRoots rejects sibling ..cache paths and linuxIsolatedL
   assert.ok(withBwrap.args.includes("--unshare-net"));
   assert.ok(hasArgTuple(withBwrap.args, ["--", "/usr/bin/node"]));
 
-  const withUnshare = linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "unshare", command: "/usr/bin/unshare" });
-  assert.equal(withUnshare.command, "/usr/bin/unshare");
-  assert.deepEqual(withUnshare.args.slice(0, 3), ["-rn", "--", "/usr/bin/node"]);
+  // unshare alone is not enough for any tier (user decision 2026-12-12).
+  assert.throws(() => linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "unshare", command: "/usr/bin/unshare" } as unknown as LinuxNetworkSandbox), runtimeUnavailable);
 
   assert.throws(() => linuxIsolatedLaunch("/usr/bin/node", nodeArgs, "/app", { tool: "bwrap", command: "/usr/bin/bwrap" }, { network: true }), runtimeUnavailable);
 

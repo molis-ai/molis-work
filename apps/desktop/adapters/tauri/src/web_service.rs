@@ -20,8 +20,9 @@ pub(crate) struct WebServiceState {
     pub(crate) shutting_down: AtomicBool,
 }
 
-/// How long a started service has to answer ready.
-const START_WAIT: Duration = Duration::from_secs(8);
+/// Match the resident Host's first-ready budget (mcp-web-startup.ts). Cold starts
+/// of the installed runtime can take over 14s even when the Host is healthy.
+const START_WAIT: Duration = Duration::from_secs(20);
 const PROBE_INTERVAL: Duration = Duration::from_millis(120);
 /// Matches the local web launcher's 12s graceful shutdown budget (`apps/desktop/launchers/web/server.ts`)
 /// plus a small scheduling margin so WAL checkpoints and Home locks close cleanly before SIGKILL fallback (`native-06` / D8).
@@ -32,16 +33,18 @@ const SHUTDOWN_POLL_INTERVAL: Duration = Duration::from_millis(25);
 enum Wait {
     Ready,
     TimedOut,
+    Exited,
     Stopped,
 }
 
-/// Waits for the service on 4173. A ready answer proved by this Home ends it; anything else, a 503
-/// while the Host is still starting among them, uses up the 8 seconds.
+/// Only a ready answer proved by this Home succeeds. A live Host may still be
+/// preparing (503). A dead child cannot make progress by waiting out the deadline.
 fn wait_for_web(
     mut answer: impl FnMut() -> Option<Health>,
     mut now: impl FnMut() -> Instant,
     mut pause: impl FnMut(),
     stopping: impl Fn() -> bool,
+    alive: impl Fn() -> bool,
 ) -> Wait {
     let deadline = now() + START_WAIT;
     loop {
@@ -53,6 +56,9 @@ fn wait_for_web(
         }
         if answer().is_some() {
             return Wait::Ready;
+        }
+        if !alive() {
+            return Wait::Exited;
         }
         pause();
     }
@@ -90,12 +96,18 @@ fn wait_for_owned_web(service_state: &WebServiceState, expected_port: u16) -> Re
         Instant::now,
         || thread::sleep(PROBE_INTERVAL),
         || service_state.shutting_down.load(Ordering::Acquire),
+        || owned_web_service_alive(service_state),
     );
     match waited {
         Wait::Ready => Ok(()),
         Wait::Stopped => {
             stop_owned_web_service(service_state);
             Err(text(words::SERVICE_MOLIS_WORK_QUITTING_STOPPED_WAITING).into())
+        }
+        Wait::Exited => {
+            stop_owned_web_service(service_state);
+            eprintln!("Molis Work local service exited before it was ready");
+            Err(text(words::SERVICE_MOLIS_WORK_COULDNT_START_LOCAL).into())
         }
         Wait::TimedOut => {
             stop_owned_web_service(service_state);
@@ -1178,7 +1190,7 @@ mod embedded_runtime_version_tests {
 
 #[cfg(test)]
 mod start_wait_tests {
-    use super::{wait_for_web, Wait, START_WAIT};
+    use super::{wait_for_web, Wait};
     use crate::web_identity::Health;
     use std::cell::Cell;
     use std::time::{Duration, Instant};
@@ -1196,6 +1208,7 @@ mod start_wait_tests {
             || clock.get(),
             || clock.set(clock.get() + STEP),
             || false,
+            || true,
         );
         (wait, clock.get() - start)
     }
@@ -1205,14 +1218,35 @@ mod start_wait_tests {
     }
 
     #[test]
-    fn a_started_service_has_eight_seconds_to_answer_ready() {
+    fn a_slow_live_host_can_finish_before_the_resident_start_deadline() {
         assert_eq!(waited(|_| ready()), (Wait::Ready, Duration::ZERO));
-        let at = Duration::from_secs(5);
+        let at = Duration::from_secs(15);
         assert_eq!(
             waited(|elapsed| if elapsed >= at { ready() } else { None }),
             (Wait::Ready, at)
         );
-        assert_eq!(waited(|_| None), (Wait::TimedOut, START_WAIT));
+        let limit = Duration::from_secs(20);
+        assert_eq!(waited(|_| None), (Wait::TimedOut, limit));
+        assert_eq!(
+            waited(|elapsed| if elapsed >= limit { ready() } else { None }),
+            (Wait::TimedOut, limit)
+        );
+    }
+
+    #[test]
+    fn child_exit_is_not_a_timeout_and_shutdown_takes_precedence() {
+        for (stopping, expected) in [(false, Wait::Exited), (true, Wait::Stopped)] {
+            assert_eq!(
+                wait_for_web(
+                    || None,
+                    Instant::now,
+                    || panic!("no more polling after exit"),
+                    || stopping,
+                    || false,
+                ),
+                expected
+            );
+        }
     }
 }
 

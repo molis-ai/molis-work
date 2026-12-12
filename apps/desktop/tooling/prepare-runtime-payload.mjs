@@ -24,7 +24,7 @@ try {
   const profile = process.env.MOLIS_WORK_RELEASE_PROFILE ?? "dev";
   const bundledPackages = execFileSync(process.execPath, [packBundled, sourceDirectory, path.join(temporary, "bundled-plugins")], { encoding: "utf8" }).trim() || undefined;
   const name = releaseProfile(profile).accountEnvironment;
-  const settings = name ? JSON.parse(execFileSync(process.execPath, [accountEnvironments, name, sourceDirectory], { encoding: "utf8" })) : undefined;
+  const settings = JSON.parse(execFileSync(process.execPath, [accountEnvironments, name, sourceDirectory], { encoding: "utf8" }));
   await createMolisWorkRuntimePayload({ sourceDirectory, destinationDirectory: staged, nodeExecutablePath,
     desktopDistribution: { profile, bundledPackages, ...settings } });
   const node = path.join(staged, "runtime", "node");

@@ -406,6 +406,11 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
       ...expectedStatus,configReason:'missing_env',
       configHint:'当前环境还没有完成账号服务配置，请稍后再试或联系管理员检查配置。',
     });
+    const login=()=>fetch(origin+'/api/personal/login',{method:'POST',headers:{Origin:origin,'content-type':'application/json',
+      'x-molis-work-control-token':'synthetic-control-token-0123456789abcdef','x-molis-work-idempotency-key':crypto.randomUUID()},body:'{}'});
+    const missing=await login();
+    assert.equal(missing.status,503);
+    assert.deepEqual(await missing.json(),{error:'当前环境还没有完成账号服务配置，请稍后再试或联系管理员检查配置。'});
     for(const malformed of ['{bad-json-test-private-value','[]','{}','null','{"foo":"bar"}']){
       process.env.MOLIS_WORK_ACCOUNT_CONFIG=malformed;
       const invalid=await fetch(`${origin}/api/personal/status`);
@@ -416,6 +421,9 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
         configHint:'当前环境的账号服务配置格式无效，请联系管理员检查配置。',
       });
       assert.equal(Object.values(invalidStatus).includes(malformed),false);
+      const invalidLogin=await login();
+      assert.equal(invalidLogin.status,503);
+      assert.deepEqual(await invalidLogin.json(),{error:invalidStatus.configHint});
     }
     delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;
     const rejected=await fetch(`${origin}/api/personal/login`,{method:'POST',headers:{Origin:'https://attacker.example','content-type':'application/json'},body:'{}'});
@@ -444,6 +452,11 @@ test('ASR-02 first launch shows the login entry and refuses an anonymous busines
     const html=await(await fetch(origin+'/')).text();assert.match(html,/data-account-entry/);assert.match(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);assert.doesNotMatch(html,/欢迎使用 molis-work/);
     const bad=await fetch(origin+'/api/personal/local',{method:'POST',headers:{Origin:'https://attacker.example'},body:'{}'});
     assert.equal(bad.status,403);
+    const login=await fetch(origin+'/api/personal/login',{method:'POST',headers:{Origin:origin,'content-type':'application/json',
+      'x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'test-port-mismatch-001'},body:'{}'});
+    assert.equal(login.status,503);
+    assert.equal(login.headers.get('set-cookie'),null);
+    assert.deepEqual(await login.json(),{error:'登录需要使用本机端口 4173。请确认该端口未被其他服务占用，再重新打开 Molis Work。'});
     const choice=await fetch(origin+'/api/personal/local?desktop=1',{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'test-local-choice-001'},body:'{}'});
     assert.equal(choice.status,404);assert.equal(choice.headers.get('set-cookie'),null);
     const headers={};

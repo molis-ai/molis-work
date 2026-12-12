@@ -58,7 +58,7 @@ export const ASSISTANT_CONVERSATION_PART = String.raw`${ASSISTANT_SUBTASK_ENTRY_
     const client = drawn(card, question.html, {
       onAction: () => reaskQuestion(work, round, question),
       // A half-written answer is kept with the work, so a reload or another tab finds it.
-      onChange: () => { clearTimeout(saving); saving = setTimeout(() => api(path + "/question-draft", "POST", held()).catch(() => undefined), 600); },
+      onChange: () => { clearTimeout(saving); saving = setTimeout(() => api(path + "/question-draft", "POST", held()).catch(error => { if (curId === work.work_id && card.isConnected) showError(error); }), 600); },
       onSubmit: async () => {
         const button = card.querySelector("[type=submit]"); if (!button || button.dataset.loading !== undefined) return;
         clearTimeout(saving); button.disabled = true; button.dataset.loading = ""; button.prepend(Object.assign(el("span", "mw-spinner"), { ariaHidden: "true" }));

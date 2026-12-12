@@ -290,7 +290,12 @@ const ROUTES: RouteMaker[] = [
       busy.add(record.session_id);
       try {
         const body = bodyOf(request);
-        if (await a.waits.openWaitOf(record)) throw codingError(codingSessionErrors.waiting, "coding.server.waiting");
+        // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
+        const wait = await a.waits.openWaitOf(record).catch(error => {
+          if (record.state !== "queued" && error?.code === "actions.dependency_missing") return undefined;
+          throw error;
+        });
+        if (wait) throw codingError(codingSessionErrors.waiting, "coding.server.waiting");
         // "等它完成后再开始": the round is held as an item waiting on the other work, and starts on its own when it is done.
         if (typeof body.wait_for === "string") {
           if (["running", "paused", "waiting-answer", "waiting-approval"].includes(record.state)) throw codingError(codingSessionErrors.wait_round_open, "coding.server.wait-round-open");
@@ -364,7 +369,7 @@ const ROUTES: RouteMaker[] = [
     const { projectId, busy, route } = a;
     return route("coding.queued-round", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution), wait = await a.waits.openWaitOf(record), action = bodyOf(request).action;
-      if (!wait) throw codingError(codingSessionErrors.not_waiting, "coding.server.not-waiting");
+      if (!wait || wait.wait.wait_id !== bodyOf(request).wait_id) throw codingError(codingSessionErrors.not_waiting, "coding.server.not-waiting");
       if (action === "cancel") {
         // Giving up a wait for an answer withdraws the request; for the person's own queue, its cell goes.
         await a.waits.cancel(record, wait, beforeWrite);

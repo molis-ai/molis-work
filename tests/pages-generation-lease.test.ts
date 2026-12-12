@@ -18,6 +18,11 @@ test("a running generation from another process keeps its lease; an ended attemp
     const mine = store.beginGeneration(record);
     // Still in progress here: a second call is told it is still generating.
     assert.throws(() => store.beginGeneration(record), /仍在生成/);
+    const future = Date.parse(mine.updated_at) + 181_000;
+    assert.equal(store.recoverExpiredGenerations(future), 0);
+    const clock = t.mock.method(Date, "now", () => future);
+    try { assert.throws(() => store.beginGeneration(record), /仍在生成/); }
+    finally { clock.mock.restore(); }
     // This call ended without writing (cancelled or refused): the next call takes the request over.
     store.releaseGenerationAttempt(mine);
     const next = store.beginGeneration(record);

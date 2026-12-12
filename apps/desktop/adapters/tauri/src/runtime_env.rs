@@ -223,8 +223,19 @@ fn read_login_shell_env(shell: &Path, timeout: Duration) -> Vec<u8> {
             }
         }
     };
+    // A login script can finish while a background child still owns its stdout.
+    // Never wait past the shell deadline for that child to close the pipe.
     let stdout = reader
-        .and_then(|handle| handle.join().ok())
+        .and_then(|handle| {
+            while !handle.is_finished() {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return None;
+                }
+                thread::sleep(remaining.min(LOGIN_SHELL_POLL_INTERVAL));
+            }
+            handle.join().ok()
+        })
         .unwrap_or_default();
     if status.is_some_and(|exit| exit.success()) {
         stdout

@@ -91,7 +91,7 @@ export function skillWriting(page: WritingPage) {
         && !skillScenes("home").some(row => row.scene === fields.applies_to)) {
         fields.applies_to = "assistant";
       }
-      if (view.asking === asking) edit.opened({ scope: asking.scope, kind: "new", fields, name: "" });
+      if (view.asking === asking) edit.opened({ scope: asking.scope, kind: "new", fields, truncated: fields.truncated, name: "" });
     }
     catch (cause) { asking.busy = false; asking.failure = messageOf(cause); if (view.asking === asking) draw("au-failure"); }
   }

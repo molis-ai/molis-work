@@ -177,15 +177,17 @@ export class LingguangStore {
    */
   exportRecord(id: string): PlacementExport {
     const current = this.get(id);
-    const talks = this.db.all("SELECT id, spark_ids_json, created_at, updated_at FROM conversations", [])
+    const talks = this.db.all("SELECT id, spark_ids_json, created_at, updated_at FROM conversations ORDER BY id", [])
       .map(row => ({ id: String(row.id), spark_ids_json: String(row.spark_ids_json), created_at: String(row.created_at), updated_at: String(row.updated_at) }))
       .filter(row => (JSON.parse(row.spark_ids_json) as string[]).includes(id));
     const shared = talks.some(row => (JSON.parse(row.spark_ids_json) as string[]).length > 1);
     const conversations = talks.map(row => JSON.stringify({ id: row.id, created_at: row.created_at, updated_at: row.updated_at,
       messages: this.listMessages(row.id).map(({ id: message, role, body, created_at }) => ({ id: message, role, body, created_at })) }));
     const { title, body, status, created_at, updated_at } = current;
-    return { subject: { kind: "lingguang_spark", id }, revision: `${updated_at}:${status}`,
-      record: { title, body, status, created_at, updated_at, shared, conversations } };
+    // A move must include child writes which do not advance the parent's edit version.
+    const record = { title, body, status, created_at, updated_at, shared, conversations };
+    const revision = createHash("sha256").update(JSON.stringify(record)).digest("hex");
+    return { subject: { kind: "lingguang_spark", id }, revision, record };
   }
 
   /**
@@ -229,7 +231,7 @@ export class LingguangStore {
     return this.transaction(() => {
       const row = this.db.get("SELECT updated_at, status FROM sparks WHERE id = ?", [id]);
       if (!row) return false;
-      if (`${String(row.updated_at)}:${String(row.status)}` !== revision) throw lingguangErrors.conflict("这条灵光刚被修改，请重新打开后再移动");
+      if (this.exportRecord(id).revision !== revision) throw lingguangErrors.conflict("这条灵光刚被修改，请重新打开后再移动");
       const talks = (this.db.all("SELECT id, spark_ids_json FROM conversations", []) as { id: string; spark_ids_json: string }[])
         .filter(talk => (JSON.parse(talk.spark_ids_json) as string[]).includes(id));
       if (talks.some(talk => (JSON.parse(talk.spark_ids_json) as string[]).length > 1)) throw lingguangErrors.invalid("这条灵光和其他灵光在同一场头脑风暴里，移走会让那场对话缺了它；可以复制到别处");

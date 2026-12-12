@@ -170,6 +170,8 @@ private func extractPDF(_ url: URL, languages: [String]?, preferred: String?) th
                     text = result.0
                     confidence = result.1
                     method = "vision-ocr"
+                } catch MaterialError.failure("unsupported_language", let message) {
+                    throw MaterialError.failure("unsupported_language", message)
                 } catch {
                     issueCodes.append(MaterialIssue("pdf_page_ocr_failed", page: index + 1))
                 }

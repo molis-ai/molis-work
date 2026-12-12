@@ -77,7 +77,7 @@ export class ShelfCopies {
     });
   }
 
-  async writeCopy(itemId: string, text: string, _expectedContentHash?: string): Promise<ShelfItemRecord> {
+  async writeCopy(itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> {
     return this.files.write((writer) => {
       const catalog = this.access.from(writer);
       const item = requireItem(catalog, itemId);
@@ -89,6 +89,7 @@ export class ShelfCopies {
       // Single-user local edit applies directly (LWW; previous immutable bytes remain on disk under `versions/<hash>`).
       // Storage/sync multi-device concurrency (`S-139` / `C-12`) stays guarded by atomic `compareAndSet` in `saveCatalog`.
       const digest=sha256(bytes),relative=`files/${item.item_id}/versions/${digest}/${diskName(item.name)}`;
+      if (expectedContentHash && digest === expectedContentHash) return publicItem(item);
       if(writer.stat(relative)){if(sha256(readShelfCopy(writer,relative))!==digest)throw shelfErrors.invalid_file('已有副本字节不符');}
       else {writer.mkdir(path.posix.dirname(relative));writer.writeFile(relative,bytes,'create');}
       item.relative_path=relative;item.copy_hash=digest;

@@ -152,7 +152,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       if (input.kind !== "dataset") throw datasetErrors.invalid("这里只能放数据表");
       return write(caller, store => {
         const dataset = store.putRecord(input.record, input.request_id, input.target_id);
-        return { subject: { kind: "dataset", id: dataset.id }, project_id: dataset.project_id, revision: String(dataset.version) };
+        return { subject: { kind: "dataset", id: dataset.id }, project_id: dataset.project_id, revision: store.exportRecord(dataset.id).revision };
       });
     }),
     bind(datasetActions.placementRemove, (input, caller) => write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),

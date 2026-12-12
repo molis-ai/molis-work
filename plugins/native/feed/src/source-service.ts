@@ -30,9 +30,18 @@ export class FeedSourceService {
   register(input: RegisterFeedSourceInput): { source: FeedSourceRecord; registered: boolean } {
     const normalized = normalizeRegistration(input, this.ports.providers);
     const syncKind = "public_source";
-    const sourceId = stableId("feed-source", `${this.projectId}\u0000${normalized.kind}\u0000${normalized.configFingerprint}`);
-    const stored = this.storedSource(sourceId);
-    if (stored && sourceDeletedAt(stored)) return this.revive(stored);
+    const identity = [this.projectId, normalized.kind, normalized.configFingerprint].join("\u0000");
+    let sourceId = stableId("feed-source", identity);
+    // Editing the address preserves the subscription's id. A new subscription must never replace that row.
+    for (let suffix = 1; ; suffix++) {
+      const stored = this.storedSource(sourceId);
+      if (!stored) break;
+      if (stored.config.config_fingerprint === normalized.configFingerprint) {
+        if (sourceDeletedAt(stored)) return this.revive(stored);
+        return { source: stored, registered: false };
+      }
+      sourceId = stableId("feed-source", identity + "\u0000" + suffix);
+    }
     const existing = this.feed.sources.find(
       this.projectId,
       syncKind,

@@ -180,7 +180,7 @@ const ROUTES: RouteMaker[] = [
       const selection = typeof body.provider_id === "string" && typeof body.model_id === "string" ? { provider_id: body.provider_id, model_id: body.model_id } : undefined;
       const draft = await codingDraft(a.context, { purpose: "Draft a git commit message", prompt: CODING_COMMIT_DRAFT.prompt_id, output: COMMIT_DRAFT_OUTPUT,
         material: commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds }), ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
-      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), usage: draft.usage, rounds: rounds.map(round => round.number) };
+      return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), truncated: draft.truncated, usage: draft.usage, rounds: rounds.map(round => round.number) };
     });
   },
   (a) => [reportRoute(a, false), reportRoute(a, true), reportOutput(a, false), reportOutput(a, true)],

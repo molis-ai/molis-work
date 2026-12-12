@@ -211,6 +211,46 @@ test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and neve
   } finally { await b.evaluate("finishCompanionReads.splice(0).forEach(finish => finish())"); }
 });
 
+test("language save holds editors until reload, recovers on failure and stays blocked during account changes", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
+  // Delay the first write below the request gate so the real session, settings and retry paths all run.
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const send = window.fetch.bind(window);
+    window.localeCalls = [];
+    window.fetch = (url, options) => {
+      if (new URL(url, location.href).pathname === '/api/ui/locale') {
+        localeCalls.push(options.method);
+        if (options.method === 'POST' && !window.refuseLocale)
+          return new Promise(resolve => { window.refuseLocale = () => resolve(Response.json({}, {status: 503})); });
+      }
+      return send(url, options);
+    };
+  }` }, b.sessionId);
+  const path = "/projects/" + b.projectId + "/?settings=appearance";
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(path) }, b.sessionId));
+  const control = "[data-ui-language-options] a[data-ui-language=en]";
+  await b.waitFor(`document.querySelector('${control}')?.checkVisibility()`);
+  await b.click(control);
+  await b.waitFor("typeof window.refuseLocale === 'function'");
+  const locked = `!!document.querySelector('${control}').closest('[inert]')`;
+  assert.equal(await b.evaluate(locked), true);
+  await b.evaluate("refuseLocale()");
+  await b.waitFor("document.querySelector('[data-ui-language-status] button')");
+  assert.equal(await b.evaluate(locked), false);
+  assert.deepEqual(await b.evaluate("localeCalls"), ["POST", "GET"]);
+  for (const purpose of ["switch", "logout"]) {
+    assert.equal(await b.evaluate(`(async () => {
+      await molisWorkAccountTransition.prepare('${purpose}');
+      try { await molisWorkRequest('/api/ui/locale', { body: { preference: 'en' } }); return false; }
+      catch { return true; }
+      finally { molisWorkAccountTransition.resume(); }
+    })()`), true);
+  }
+  assert.deepEqual(await b.evaluate("localeCalls"), ["POST", "GET"]);
+  await b.navigate(() => b.click("[data-ui-language-status] button"));
+  assert.equal(await b.evaluate("document.documentElement.lang"), "en");
+});
+
 test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the chosen language", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const problemsBefore = new Set(hostTextProblems());
@@ -388,9 +428,13 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').textContent, document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').nextElementSibling.textContent,
     JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}]]`),
   ["Todo", "Write down what needs doing, what’s for today, and who you’re waiting on.", "Reading notes"]);
+  const deletionLabel = () => b.evaluate<string>(`molisWorkRequest(${JSON.stringify("/api/settings/projects/" + b.projectId + "/delete-scope")}, {control:true})
+    .then(scope => scope.owners.find(owner => owner.owner_id === ${JSON.stringify(plugin)})?.label)`);
+  assert.ok((await deletionLabel()).includes("Reading notes"), "the project's deletion list uses the installed release's words");
   // ja: this package declares only zh and en, so it uses its default (zh) while the shell is in ja.
   await selectLanguage("ja");
   await b.waitFor(`document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2')?.textContent === 'ToDo'`, 25000);
+  assert.ok((await deletionLabel()).includes("读书摘记"), "the deletion list uses the same fallback as the plugin");
   await child.waitFor("document.querySelector('h1')?.textContent === '读书摘记' && !!document.querySelector('[data-record-id]')", 25000);
   assert.deepEqual(await child.evaluate("[document.querySelector('[type=submit]').textContent, document.querySelector('[data-record-id]').innerText.includes('保存摘记')]"), ["保存摘记", true]);
   await selectLanguage("en");

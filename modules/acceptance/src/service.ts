@@ -104,6 +104,8 @@ export class AcceptanceService {
       assertCurrent?.();
       this.scoped(caller);
       const subjectNo = this.store.subjectNo(subject, { at })!, rows = this.store.rows(subjectNo);
+      // The initial set commits as a unit. Any history (including withdrawals) means it already happened.
+      if (request.initialize_only && rows.requirements.length) return;
       if (rows.deliveries.length && !caller.person) throw acceptanceErrors.requirements_fixed("已经交付过，之后只有用户本人能改要求");
       const latest = new Map(rows.requirements.map(row => [row.requirement_id, row]));
       listed.forEach((item, position) => {
@@ -176,6 +178,7 @@ export class AcceptanceService {
     const before = this.store.rows(this.known(caller, subject));
     if (!before.deliveries.length) throw acceptanceErrors.version_unknown("还没有记过交付，没有可核对的版本");
     // `undefined`: not this object, or not a version that was ever delivered — recorded as `wrong_object`.
+    const assessed = currentRequirements(before.requirements);
     const citedGaps: Array<AcceptanceGap | null | undefined> = [];
     // Several requirements citing the same version or the same commands of the same round ask once (EVD-16): a report is one reading.
     const once = <T,>(cache: Map<string, Promise<T>>, key: string, read: () => Promise<T>) => {
@@ -198,9 +201,9 @@ export class AcceptanceService {
     this.store.write(() => {
       if (ports.stopped()) throw new ActionError("actions.cancelled", "请求已取消");
       ports.assertCurrent?.();
-      const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo), current = currentRequirements(rows.requirements);
+      const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo);
       reports.forEach((report, index) => {
-        const requirement = current.find(row => row.requirement_id === report.requirement_id.trim());
+        const requirement = assessed.find(row => row.requirement_id === report.requirement_id.trim());
         if (!requirement) throw acceptanceErrors.requirement_unknown("报告的要求不在清单里", { requirement_id: report.requirement_id });
         const stands = standsOn(rows.deliveries, requirement.requirement_id)!, checked = report.checked.version.trim(), cited = citedGaps[index];
         // Evidence of a delivered version the requirement does not stand on is marked stale rather than applied to the current delivery.

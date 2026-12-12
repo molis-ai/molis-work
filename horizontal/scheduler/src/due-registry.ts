@@ -201,6 +201,12 @@ export class DueRegistry {
     });
   }
 
+  /** A previous wake in the same page may have allowed the owner to reschedule or cancel this entry. */
+  stillDue(entry: DueEntryRecord): boolean {
+    return !!this.db.prepare("SELECT 1 FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ? AND due_at = ? AND plugin_id = ?")
+      .get(entry.install_id, entry.partition_id, entry.source, entry.entry_key, entry.due_at, entry.plugin_id);
+  }
+
   /**
    * Takes one entry off once its wake succeeded, noted as woken. Only the entry as it was handed out: one the plugin registered again under
    * the same key for another time is a new entry and stays (the alternating one-shot of #2257). False when it was no longer there.
@@ -318,6 +324,7 @@ export class DueTimer {
             if (this.closed) break;
             const key = dueKey(entry), off = this.putOff.get(key);
             missing.delete(key);
+            if (!this.registry.stillDue(entry)) { this.putOff.delete(key); continue; }
             if (off && off.until > now.getTime()) continue;
             let woken = false;
             try {

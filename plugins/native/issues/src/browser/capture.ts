@@ -122,7 +122,15 @@ export function installCapture(page: IssuesPage): void {
   page.submit = async () => {
     if (state.importing || state.restoring || (!el.desc.value.trim() && !state.images.length)) return;
     const item: Pending = { id: crypto.randomUUID(), text: el.desc.value, images: state.images, page: where(host) };
-    const cleared = page.pictures(() => []);
+    // The shared draft may have acquired more images in another window since this view read it.
+    const cleared = page.pictures(items => {
+      const left = items.slice();
+      for (const sent of item.images) {
+        const index = left.findIndex(image => image.name === sent.name && image.data_url === sent.data_url);
+        if (index >= 0) left.splice(index, 1);
+      }
+      return left;
+    });
     state.pending.unshift(item);
     el.desc.value = "";
     state.images = [];

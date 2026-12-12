@@ -13,7 +13,7 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
-const titleDraft = (title: string): AgentDraftTextResult => ({ value: { title }, text: "unused original text", usage: null });
+const titleDraft = (title: string): AgentDraftTextResult => ({ value: { title }, text: "unused original text", truncated: false, usage: null });
 const FIRST = "## 修复 `login` 重试\nnpm test 现在是失败的。请找出原因并修复，细节在下面……";
 
 /**
@@ -86,9 +86,9 @@ test("decision 91: once a round starts, Coding itself names an untitled session 
   } finally { await h.close(); }
 });
 
-test("a title with prose around JSON leaves the session unnamed and keeps the whole reply in the round", { timeout: 30_000 }, async () => {
-  const text = '模型的建议：\n{"title":"修复登录重试"}\n仅供参考。';
-  const h = await harness(DEFAULT_SESSION_TITLE, { text, json_invalid: true, usage: null });
+for (const truncated of [false, true]) test(`an invalid title keeps the reply in the round with truncated=${truncated} and leaves the session unnamed`, { timeout: 30_000 }, async () => {
+  const text = truncated ? '{"title":"修复登录' : '模型的建议：\n{"title":"修复登录重试"}\n仅供参考。';
+  const h = await harness(DEFAULT_SESSION_TITLE, { text, truncated, json_invalid: true, usage: null });
   try {
     assert.equal((await h.send(FIRST)).status, 200);
     await h.asked;
@@ -101,6 +101,7 @@ test("a title with prose around JSON leaves the session unnamed and keeps the wh
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     assert.equal(round?.title_draft_reply, text);
+    assert.equal(round.title_draft_truncated, truncated);
     assert.equal(round.request, FIRST);
     assert.equal(h.sessions.get(DEMO_PROJECT_ID, "app").title, DEFAULT_SESSION_TITLE);
   } finally { await h.close(); }

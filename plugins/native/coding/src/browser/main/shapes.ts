@@ -231,6 +231,7 @@ export interface Checkpoint {
 
 /** A round that waits for another session before it starts. */
 export interface QueuedRound {
+  readonly wait_id: string;
   readonly note?: string;
   readonly waiting_for?: "reply" | "command" | "run";
   readonly after_title: string;
@@ -379,7 +380,7 @@ export interface ContinuationRead {
 
 export interface StartedRound {
   readonly cleared_input_revision?: number;
-  readonly digest?: { readonly source: string; readonly usage?: { readonly input: number; readonly output: number }; readonly problem?: string };
+  readonly digest?: { readonly source: string; readonly truncated: boolean; readonly usage?: { readonly input: number; readonly output: number }; readonly problem?: string };
 }
 
 /** The Goal's fields as the progress record shows them. */

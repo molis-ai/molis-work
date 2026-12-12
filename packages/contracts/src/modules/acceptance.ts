@@ -141,7 +141,7 @@ export interface AcceptanceView {
   review_reference?: ReviewReference<ReviewOwner>;
 }
 
-export interface AcceptanceSetRequest { subject: AcceptanceSubject; requirements: AcceptanceRequirementInput[] }
+export interface AcceptanceSetRequest { /** Retry of a producer attaching the initial list. */ initialize_only?: boolean; subject: AcceptanceSubject; requirements: AcceptanceRequirementInput[] }
 export interface AcceptanceDeliverRequest {
   subject: AcceptanceSubject;
   version: string;
@@ -205,7 +205,7 @@ export const acceptanceActions = {
   set: { capability_id: "acceptance.requirements.set", operation: "command", action: { ...metadata,
     title: "写下交付要满足的各项要求", description: "把一件工作要满足的要求逐项挂到它的对象上：每项一句话说明、可选的预期与所指的部分、是否要用户本人认可。同一个 id 的说明变了算这条要求的新版本，之前的核验和认可不再算数；没再列出的要求撤下。第一次交付之后只有用户本人能改要求。",
     kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
-    input_schema: inputSchemaFor<AcceptanceSetRequest>()({ type: "object", properties: { subject: SUBJECT, requirements: { type: "array", minItems: 1, items: REQUIREMENT } },
+    input_schema: inputSchemaFor<AcceptanceSetRequest>()({ type: "object", properties: { initialize_only: { type: "boolean" }, subject: SUBJECT, requirements: { type: "array", minItems: 1, items: REQUIREMENT } },
       required: ["subject", "requirements"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceSetRequest, AcceptanceView>,
   deliver: { capability_id: "acceptance.deliveries.record", operation: "command", action: { ...metadata,
     title: "记下交付了哪个版本", description: "记下这件工作交付的确切版本（不写「最新」）。返工后再交付时写明这一版动了哪几项要求、改了什么：没动到的要求沿用上一版的核验与认可，动到的重新核。交付本身不算任何一项通过。",

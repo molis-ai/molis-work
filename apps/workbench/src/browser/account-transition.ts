@@ -22,6 +22,7 @@ async function byDeadline<T>(work: Promise<T>): Promise<T | 'late'> {
 export type TransitionPurpose = 'switch' | 'logout' | 'reload';
 export interface AccountTransition {
   readonly preparing: boolean;
+  readonly reloading: boolean;
   page(root: HTMLElement, flush: (purpose: TransitionPurpose) => Promise<boolean | void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
   changed(listener: () => void): () => void;
   /**
@@ -57,10 +58,10 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
   const scope = options && 'scope' in options ? options.scope ?? null
     : pageSessionScope(document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content);
   const accountCache = accountCacheOwner(scope, installAccountCache);
-  let preparing = false, invalidated = false, disposal = Promise.resolve();
+  let activePurpose: TransitionPurpose | null = null, invalidated = false, disposal = Promise.resolve();
   // A reload in the same account (a language change) only locks the page: the "switching accounts" notice and its cancel are not shown.
   const lock = (purpose: TransitionPurpose = 'switch') => {
-    preparing = true;
+    activePurpose = purpose;
     if (document.body.hasAttribute('data-account-entry')) return;
     if (purpose !== 'reload') for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = false;
     owned(owners.takeRecords());
@@ -70,7 +71,8 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     owners.takeRecords();
   };
   return globalThis.molisWorkAccountTransition = {
-    get preparing() { return preparing; },
+    get preparing() { return activePurpose !== null; },
+    get reloading() { return activePurpose === 'reload'; },
     hasDrafts: () => accountCache.hasDrafts(),
     page(root, flush, dispose, resume) { pages.set(root, {flush, dispose, resume}); changed(); return () => { if (pages.delete(root)) changed(); }; },
     changed(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -87,7 +89,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       return await byDeadline(saved);
     },
     resume() {
-      if (invalidated) return; preparing = false; for (const page of pages.values()) page.resume();
+      if (invalidated) return; activePurpose = null; for (const page of pages.values()) page.resume();
       owned(owners.takeRecords()); owners.disconnect(); for (const [node, value] of inert) node.inert = value; inert.clear(); for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = true; },
     invalidate(clearCache = true) {
       if (!scope) {

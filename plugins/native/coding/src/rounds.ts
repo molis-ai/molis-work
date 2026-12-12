@@ -14,9 +14,10 @@ export interface CodingRound {
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
   readonly continues?: { readonly line: string };
   /** The account of earlier rounds the round carried ahead of its request, who wrote it, and how many rounds it covers. */
-  readonly digest?: { readonly account: string; readonly by: "model" | "records"; readonly rounds: number };
+  readonly digest?: { readonly account: string; readonly truncated: boolean; readonly by: "model" | "records"; readonly rounds: number };
   /** Original reply when the Host could not validate the title drafted during this round. */
   readonly title_draft_reply?: string;
+  readonly title_draft_truncated?: boolean;
   /** Files and folders named with @ travelled after the request, as they were when sent. */
   readonly mentions?: { readonly files: number; readonly folders: number };
   /** A parallel-writers round: the split the person confirmed, one row per granted directory, in grant order. */

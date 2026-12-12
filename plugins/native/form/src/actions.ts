@@ -151,7 +151,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       if (input.kind !== "form") throw formErrors.invalid("这里只能放问卷");
       return changedWrite(caller, store => {
         const form = store.putRecord(input.record, input.request_id, input.target_id);
-        return { subject: { kind: "form", id: form.id }, project_id: form.project_id, revision: String(form.version) };
+        return { subject: { kind: "form", id: form.id }, project_id: form.project_id, revision: store.exportRecord(form.id).revision };
       });
     }),
     bind(formActions.placementRemove, (input, caller) => changedWrite(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),

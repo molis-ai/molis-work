@@ -94,12 +94,14 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     if (act === "openDlg") { S.dlgOpen = true; S.preview = null; renderCleanupDialog(dlg, S, projects); void refreshPreview(); return; }
     if (act === "closeDlg") { e.preventDefault(); S.dlgOpen = false; renderCleanupDialog(dlg, S, projects); return; }
     if (act === "applyDlg") {
+      if (!S.dlgOpen || !S.preview || !S.previewScope || JSON.stringify(S.previewScope) !== JSON.stringify(cleanupScopePayload(S))) return;
+      const confirmed = S.previewScope;
       e.preventDefault();
       if (S.busy) return;
       S.busy = true; renderCleanupDialog(dlg, S, projects);
       void (async () => {
         try {
-          S.cleanupDone = await postObservation<ObservationCleanupResult>("cleanup/apply", cleanupScopePayload(S), "workbench.settings-work-records.save-failed");
+          S.cleanupDone = await postObservation<ObservationCleanupResult>("cleanup/apply", confirmed, "workbench.settings-work-records.save-failed");
           S.dlgOpen = false;
           await loadAll();
         } catch (err) {
@@ -227,15 +229,15 @@ export function mountWorkRecords(root: HTMLElement): () => void {
 
   const refreshPreview = async () => {
     if (!S.dlgOpen) return;
-    if (!selectedCleanupKinds(S).length) {
-      S.preview = null;
-      renderCleanupDialog(dlg, S, projects);
-      return;
-    }
     const seq = ++S.previewSeq;
+    S.preview = null;
+    S.previewScope = undefined;
+    renderCleanupDialog(dlg, S, projects);
+    if (!selectedCleanupKinds(S).length) return;
+    const scope = cleanupScopePayload(S);
     try {
-      const res = await postObservation<ObservationCleanupPreview>("cleanup/preview", cleanupScopePayload(S));
-      if (seq === S.previewSeq && root.isConnected) { S.preview = res; renderCleanupDialog(dlg, S, projects); }
+      const res = await postObservation<ObservationCleanupPreview>("cleanup/preview", scope);
+      if (seq === S.previewSeq && root.isConnected) { S.previewScope = scope; S.preview = res; renderCleanupDialog(dlg, S, projects); }
     } catch (err) {
       if (seq === S.previewSeq && root.isConnected) showError(err);
     }

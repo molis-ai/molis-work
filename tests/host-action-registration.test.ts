@@ -21,7 +21,7 @@ import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 
 const draft = agentHostCapabilities.draftText;
 const INPUT: AgentDraftTextRequest = { purpose: "起草提交说明", prompt: "fixture.commit-draft", material: "把归档补上" };
-const ANSWER: AgentDraftTextResult = { text: "补上归档", usage: { input: 10, output: 2 } };
+const ANSWER: AgentDraftTextResult = { text: "补上归档", truncated: false, usage: { input: 10, output: 2 } };
 
 /**
  * A bare Host with the draft registered on its action seam and three plugins, and the Home-less Host's own permission service (113 P 0a):

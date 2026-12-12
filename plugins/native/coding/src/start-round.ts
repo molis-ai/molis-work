@@ -386,7 +386,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     const line = body.continuation_line === undefined || continued_from === undefined ? undefined : text(body.continuation_line, "coding.field.task", 500);
     const folders = attached.filter(path => path.endsWith("/")).length;
     saveRound(context.services!.storage!, run.ref, { request, origin_task: originTask, ...(line ? { continues: { line } } : {}),
-      ...(history === "digest" && digest ? { digest: { account: digest.account, by: digest.source, rounds: digest.rounds } } : {}),
+      ...(history === "digest" && digest ? { digest: { account: digest.account, truncated: digest.truncated, by: digest.source, rounds: digest.rounds } } : {}),
       ...(attached.length ? { mentions: { files: attached.length - folders, folders } } : {}), ...(writers ? { writers } : {}) });
     context.services!.storage!.set(`last-start:${record.session_id}`, JSON.stringify({ intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
       ...(effort ? { reasoning_effort: effort } : {}),
@@ -398,7 +398,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       origin_task: originTask }));
     receipted = true;
     return { run, history, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}), ...(historyReason ? { history_reason: historyReason } : {}),
-      ...(digest ? { digest: { source: digest.source, ...(digest.usage ? { usage: digest.usage } : {}), ...(digest.problem ? { problem: digest.problem } : {}) } } : {}) };
+      ...(digest ? { digest: { source: digest.source, truncated: digest.truncated, ...(digest.usage ? { usage: digest.usage } : {}), ...(digest.problem ? { problem: digest.problem } : {}) } } : {}) };
   } finally {
     // R-CODING-RECEIPT-01/02: accepted work keeps its follower even when the caller cannot finish its receipt.
     follower.begin(run.ref, receipted);

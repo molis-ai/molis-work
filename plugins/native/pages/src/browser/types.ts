@@ -44,6 +44,7 @@ export interface Draft {
   readonly body: unknown;
   readonly version: number;
   readonly server_version: number;
+  readonly baseTitle: string;
   readonly base: unknown;
 }
 

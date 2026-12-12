@@ -412,3 +412,23 @@ test("D-35 work-acceptance-parts renders reporter, method, and observed outcome 
     assert.doesNotMatch(addingHtml, /maxlength=/, `${locale}: no maxlength truncation on add textarea`);
   }
 });
+
+test("an initial attachment cannot undo withdrawals and evidence in flight belongs to the original requirement", async t => {
+  const { service } = rig(t), caller = agent(), ports = platform({}).ports(caller);
+  const first = { subject: SUBJECT, requirements: SIX.slice(0, 2), initialize_only: true };
+  service.set(caller, first);
+  service.set(me(), { subject: SUBJECT, requirements: [SIX[0]!] });
+  assert.deepEqual(service.set(caller, first).requirements.map(row => row.id), ["r1"]);
+  await service.deliver(caller, { subject: SUBJECT, version: "v1" }, ports);
+  const start = Promise.withResolvers<void>(), done = Promise.withResolvers<boolean>();
+  const pending = service.report(caller, { subject: SUBJECT, reports: [report("r1", "v1", {
+    evidence: [{ kind: "artifact_version", version_uuid: shot }] })] },
+    { ...ports, artifactReadable: async () => { start.resolve(); return done.promise; } });
+  await start.promise;
+  service.set(me(), { subject: SUBJECT, requirements: [{ ...SIX[0]!, statement: "只允许蓝色" }] });
+  done.resolve(true);
+  const changed = item(await pending, "r1");
+  assert.equal(changed.statement, "只允许蓝色");
+  assert.equal(changed.verified, false);
+  assert.equal(changed.satisfied, false);
+});

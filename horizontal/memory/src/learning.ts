@@ -91,9 +91,9 @@ export class MemoryLearning {
           && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, where), caller, where.scope, entry.meta, "task")) snapshot.pending.push({ note, entry });
       }
     }
-    snapshot.existing = snapshot.existing.filter(row => !this.ports.isForgotten(row.scope, row.owner, "memory", row.entry.memory_id) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row), caller, row.scope, row.entry.meta, "task")).slice(-30);
+    snapshot.existing = snapshot.existing.filter(row => !this.ports.isForgotten(row.scope, row.owner, "memory", row.entry.memory_id) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row), caller, row.scope, row.entry.meta, "task"));
     snapshot.pending = snapshot.pending.filter(row => !this.ports.isForgotten(row.note.scope, row.note.owner, "memory-candidate", row.entry.candidate_id) && formationPending(caller, row.entry) && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "formation")
-      && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "task")).slice(-20);
+      && callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "task"));
     return snapshot;
   }
 

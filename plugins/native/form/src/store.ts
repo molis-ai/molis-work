@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, pageWindow, type ResultAnalysis } from "./pagination.js";
@@ -185,6 +186,35 @@ export class FormStore {
     return prior ? this.get(prior.target_id) : null;
   }
 
+  /** A paid answer still awaiting questions stays editable, separate from completed workflow deliveries. */
+  handoffDraft(requestId: string): FormRecord | null {
+    const row = this.db.get("SELECT target_id FROM form_copies WHERE request_id = ?", ["draft:" + requestId]);
+    return row ? this.get(String(row.target_id)) : null;
+  }
+
+  /** Once the person supplies questions, later edits must not turn a delivered request back into a failed one. */
+  confirmHandoff(requestId: string): FormRecord {
+    return this.atomically(() => {
+      const prior = this.received(requestId);
+      if (prior) return prior;
+      const draft = this.handoffDraft(requestId);
+      if (!draft?.questions.length) throw formErrors.conflict("问卷已改变，请检查题目后再次交接");
+      this.db.run("UPDATE form_copies SET request_id = ? WHERE request_id = ?", ["receive:" + requestId, "draft:" + requestId]);
+      return draft;
+    });
+  }
+
+  keepHandoffDraft(requestId: string, title: string, sourceText: string, reply: string): FormRecord {
+    return this.atomically(() => {
+      const prior = this.handoffDraft(requestId);
+      if (prior) return prior;
+      const created = this.create({ title, source_text: sourceText });
+      const draft = this.update(created.id, { description: reply });
+      this.db.run("INSERT INTO form_copies (request_id, source_id, target_id, created_at) VALUES (?, ?, ?, ?)", ["draft:" + requestId, "", draft.id, draft.updated_at]);
+      return draft;
+    });
+  }
+
   /** One delivery makes one form, holding its source separately from the questions. */
   receive(requestId: string, title: string, questions: readonly FormQuestionInput[], description = "", sourceText?: string): FormRecord {
     return this.atomically(() => {
@@ -258,8 +288,10 @@ export class FormStore {
     const submissions = this.db.all("SELECT id, answers_json, submitted_at, form_version, questions_json, request_id, source FROM submissions WHERE form_id = ? ORDER BY rowid", [id])
       .map(row => JSON.stringify(row));
     const { title, description, source_text, status, share_id, questions, created_at, updated_at, version } = current;
-    return { subject: { kind: "form", id }, revision: String(version),
-      record: { title, description, source_text: source_text ?? null, status, share_id, questions_json: JSON.stringify(questions), created_at, updated_at, version, submissions } };
+    // A move must include child writes which do not advance the parent's edit version.
+    const record = { title, description, source_text: source_text ?? null, status, share_id, questions_json: JSON.stringify(questions), created_at, updated_at, version, submissions };
+    const revision = createHash("sha256").update(JSON.stringify(record)).digest("hex");
+    return { subject: { kind: "form", id }, revision, record };
   }
 
   /**
@@ -304,7 +336,7 @@ export class FormStore {
       const row = this.db.get("SELECT version, publication_pending_json FROM forms WHERE id = ?", [id]);
       if (!row) return false;
       if (row.publication_pending_json) throw formErrors.publication_pending("上次固定版本还没存完，请先在原位置恢复，再移动");
-      if (String(row.version) !== revision) throw formErrors.conflict("问卷刚被修改，请重新读取后再移动");
+      if (this.exportRecord(id).revision !== revision) throw formErrors.conflict("问卷刚被修改，请重新读取后再移动");
       this.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
       const removed = this.db.run("DELETE FROM forms WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
       if (removed) this.changed?.(id);

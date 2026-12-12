@@ -35,7 +35,7 @@ export async function readFullText(page: ShelfPage, item: Item, beginEdit = fals
   if (beginEdit) {
     const hash = (response.headers.get("etag") ?? "").replace(/^"|"$/g, "");
     if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error(fallback);
-    page.editBase = { id: item.item_id, hash };
+    page.editBase = { id: item.item_id, hash, text };
   }
   page.textCache.set(item.item_id, text);
   return text;

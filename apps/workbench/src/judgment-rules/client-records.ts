@@ -176,13 +176,15 @@ export const FUNCTIONS_CLIENT_RECORDS_PART = `  /** The form as it was last fill
     const rec = sel, revision = editRevision;
     if (!rec) return rec;
     const form = draftBody();
-    const changed = (field) => JSON.stringify(form[field]) !== JSON.stringify(savedBody?.[field]);
-    // The scene is one choice: its id, version and plugin go together, or a move to a scene of the same version would lose the version.
-    const sceneChanged = SCENE_FIELDS.some(changed);
-    const body = Object.fromEntries(Object.entries(form).filter(([field]) => changed(field) || (sceneChanged && SCENE_FIELDS.includes(field))));
+    const base = savedBody;
     const prev = savingById.get(rec.id) || null;
     const operation = (async () => {
-      if (prev) await prev.catch(() => null);
+      const prior = prev && await prev.catch(() => null);
+      const baseline = sel?.id === rec.id ? savedBody : prior || base;
+      const changed = (field) => JSON.stringify(form[field]) !== JSON.stringify(baseline?.[field]);
+      // The scene is one choice: its id, version and plugin go together, or a move to a scene of the same version would lose the version.
+      const sceneChanged = SCENE_FIELDS.some(changed);
+      const body = Object.fromEntries(Object.entries(form).filter(([field]) => changed(field) || (sceneChanged && SCENE_FIELDS.includes(field))));
       return persistDraft(rec.id, body, revision);
     })();
     savingById.set(rec.id, operation);

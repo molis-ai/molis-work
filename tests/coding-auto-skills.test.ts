@@ -1,3 +1,4 @@
+import { agentPrompt, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -274,7 +275,7 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
         prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: DIRECTORY, realpath_verified: true } } };
     },
   };
-  const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY], prompts: [] };
+  const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY], prompts: [instructionPrompt(AUTO_SKILLS, "shipped"), agentPrompt("role-text", "a role's own prompt")] };
   const bigCatalog = JSON.stringify(Array.from({ length: 40 }, (_, i) => ({ name: `skill-${i}`, description: "D".repeat(420) })));
   const baseRequest: AgentStartRequest = {
     session: { session_id: "s1", runtime_id: "fake" },
@@ -296,7 +297,7 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
   let override = "", useRecorded = 0;
   const hostWithPrompts = new AgentHost({
     permissions: testPermissionService(), prompts: {
-      inForce: (owner, id, declared) => ({ body: declared?.body ?? override, use: { key: `${owner}/${id}`, hash: "h", user_revision: declared ? null : 1 } }),
+      inForce: (owner, id) => ({ body: override, use: { key: `${owner}/${id}`, hash: "h", user_revision: id === AUTO_SKILLS ? 1 : null } }),
       recordUse: use => { if (use.user_revision !== null) useRecorded++; },
     },
   });
@@ -325,4 +326,11 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
   }
   assert.equal(new Set(parts.map(part => part.material_id)).size, parts.length, "every part is its own material");
   assert.equal(useRecorded, 2, "one prompt use per accepted run");
+
+  // A material names an instruction its own installation declares: not one it does not, nor a role's prompt.
+  for (const instruction_prompt_id of ["coding.not-declared", "role-text"]) {
+    await assert.rejects(hostWithPrompts.start("fake", { ...baseRequest, text_materials: [{ ...baseRequest.text_materials![0]!, instruction_prompt_id }] }, authority),
+      { code: "prompts.not_found" });
+  }
+  assert.equal(useRecorded, 2, "a refused round records no use");
 });

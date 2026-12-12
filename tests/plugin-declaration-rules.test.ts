@@ -462,6 +462,12 @@ for (const { rule, agent, ports, expected } of AGENT_RULES) {
 
 // ---- (c) several violations at once, across the whole Manifest ---------------------------------------------------------
 
+test("Agent declarations: without an Agent block, an instruction for a role is refused and a plain one is not", () => {
+  const instruction = (extra: Part) => declarationManifest({ prompts: [promptOf("other", { kind: "instruction", purpose: { literal: "x" }, ...extra })] });
+  assert.equal(manifestProblems(instruction({ role_id: "ghost" })), "Prompt other: role ghost is not declared");
+  assert.equal(manifestProblems(instruction({})), "");
+});
+
 test("Agent declarations: a block that breaks every segment reports them in the order of the checks", () => {
   const agent = {
     prompts: [readerPrompt, promptOf("Bad"), promptOf("chat", { layer: "task" }), readerPrompt, promptOf("old", { layer: "system" })],

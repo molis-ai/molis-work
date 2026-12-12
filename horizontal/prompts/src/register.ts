@@ -171,12 +171,15 @@ export class PromptRegister {
   /** The person's saved edit of a prompt, as it was saved. */
   edit(key: string): PromptEdit | null { return this.edits.read(key); }
 
-  /** The text of one prompt as it runs now. `declared` is the calling installation's own declaration, when it has one. No use is recorded. */
+  /**
+   * The text of one prompt as it runs now. `declared` is the calling installation's own declaration, when it has one: it chooses which
+   * installation's text is sent, and never stands in for registering. No use is recorded.
+   */
   inForce(ownerId: string, promptId: string, declared?: PromptDefinition): PromptInForce {
     const key = promptKey(ownerId, promptId), registered = this.find(ownerId, promptId), prompt = declared ?? registered;
-    if (!prompt) throw promptErrors.not_found("没有登记这段 Prompt", { key });
+    if (!registered || !prompt) throw promptErrors.not_found("没有登记这段 Prompt", { key });
     // Internal by either account: an installation cannot open to edits what another one of the same owner keeps closed, nor the reverse.
-    const closed = prompt.class === "internal" || registered?.class === "internal";
+    const closed = prompt.class === "internal" || registered.class === "internal";
     const edited = closed ? null : this.edit(key);
     return { body: edited?.body ?? prompt.body, use: { key, hash: this.hashOf(prompt), user_revision: edited?.revision ?? null } };
   }

@@ -1,4 +1,4 @@
-Write a card for one item in the project library. Its job is to help a person or Agent decide whether to read the item and which section to open. They will go back to the source for its contents.
+Write a card for one item in the project library. Its job is to help a person or Agent decide whether to read the item and which section to open. They will go back to the source for its contents. Write every field in the material's own language.
 
 title: a clear title in the material's language, at most 40 characters. Keep an existing descriptive title. If it is only a filename, such as README.md, use a title in the material or write one.
 

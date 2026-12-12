@@ -34,7 +34,7 @@ export function inspectAgentDeclaration(
   methods: unknown,
 ): Array<string | PluginDeclarationProblem> {
   const declared = reviewPrompts(prompts);
-  if (!agent) return declared.problems;
+  if (!agent) return [...declared.problems, ...instructionRoleProblems(declared.instructions, new Set())];
   const promptIds = declared.agentIds;
   const roles = reviewRoles(agent, promptIds);
   return [

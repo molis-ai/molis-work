@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -362,7 +363,7 @@ test("S-acceptance-person-decides concurrent same-request_key decide commits one
 
 test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact evidence truthfully without tiers; mid-flight revoke and abort write nothing", { timeout: 60_000 }, async t => {
   const { home, a, host, call, read } = await rig(t);
-  const composition = host.ensureAgentService(home, () => composeAgentHost({ localHost: host, homeDirectory: home, workspaceFor: () => null }));
+  const composition = host.ensureAgentService(home, () => composeAgentHost({ prompts: declaredPrompts, localHost: host, homeDirectory: home, workspaceFor: () => null }));
   let onCheckRun: (() => Promise<void> | void) | undefined;
   const unused = async (): Promise<never> => { throw new Error("Not used by this fixture"); };
   composition.agentHost.register({

@@ -1,4 +1,4 @@
-import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
+import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -60,7 +60,7 @@ async function lettersSetup(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-actions-"));
   const localHost = new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: PROJECT });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   const seen: Array<[string, unknown[]]> = [];
   const owner: { current?: Record<string, string>; of: Record<string, Record<string, string>> } = { of: {} };
   const runtime = lettersRuntime(seen, session_id => owner.of[session_id] ?? owner.current);
@@ -194,7 +194,7 @@ async function projectWorkSetup(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-project-work-"));
   const localHost = new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: PROJECT });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   // Every session is `owner.current`'s, but for those `owner.of` names another owner for.
   const seen: Array<[string, unknown[]]> = [], owner: { current?: Record<string, string>; of: Record<string, Record<string, string>> } = { of: {} };
   const ownerOf = (session_id: string) => owner.of[session_id] ?? owner.current;
@@ -319,7 +319,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
 
   const localHost = new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(root, "project.db"), projectId: PROJECT });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   const queue = composition.agentHost.reviews;
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "17d4c274-699c-4667-8aac-41941d49a6af", appVersion: "1.0.0" },
@@ -486,8 +486,8 @@ async function roundsSetup(t: TestContext, home = false, optionalPermissions: re
   const localHost = home ? new MolisWorkLocalHost({ homeDirectory: directory, completeText: null }) : new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: PROJECT });
   // A Host with a Home owns its Agent service; the fixture's Runtime is registered on it either way.
-  const composition = home ? localHost.ensureAgentService(directory, () => composeAgentHost({ localHost, homeDirectory: directory, workspaceFor: () => null }))
-    : composeAgentHost({ localHost, workspaceFor: () => null });
+  const composition = home ? localHost.ensureAgentService(directory, () => composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: directory, workspaceFor: () => null }))
+    : composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   const seen: Array<[string, unknown[]]> = [], owner: { current?: Record<string, string> } = {}, observers = new Set<(view: never) => void>();
   const unused = async (): Promise<never> => { throw new Error("Not used by this fixture"); };
   const answer = <T>(name: string, value: (args: unknown[]) => T) => async (...args: unknown[]) => { seen.push([name, args]); return value(args); };
@@ -783,8 +783,8 @@ async function librarySetup(t: TestContext, home = false) {
   // The Host reads the project's workspaces for every call's authority: a test holds `gate` to stop a call between its start and its write.
   const gate: { current?: Promise<void> } = {};
   const workspaceFor = async () => { await gate.current; return null; };
-  const composition = home ? localHost.ensureAgentService(directory, () => composeAgentHost({ localHost, homeDirectory: directory, workspaceFor }))
-    : composeAgentHost({ localHost, workspaceFor });
+  const composition = home ? localHost.ensureAgentService(directory, () => composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: directory, workspaceFor }))
+    : composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor });
   // What the Runtime was asked, with the owner it was asked for; whose each session is.
   const seen: Array<[string, unknown]> = [], controlled: string[] = [], sessions = new Map<string, Record<string, string>>();
   const listing: { current?: Promise<void> } = {}, tooling: { current?: Promise<void> } = {}, toolVersion = { current: 1 }, observers = new Set<unknown>();

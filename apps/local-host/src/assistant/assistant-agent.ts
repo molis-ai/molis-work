@@ -21,8 +21,9 @@ export const ASSISTANT_PROMPTS: readonly PromptDefinition[] = [
   prompt("assistant-base", { layer: "base" }),
   prompt("assistant-work"),
   prompt("assistant-delegated"),
-  prompt("assistant-compaction", { purpose: { key: "workbench.agent-assistant-prompt.assistant-compaction.purpose" } }),
-  prompt("assistant-ending-review", { purpose: { key: "workbench.agent-assistant-prompt.assistant-ending-review.purpose" } }),
+  // These two answer the program (places in the conversation, words quoted from it), never the person.
+  prompt("assistant-compaction", { reply_language: "none", purpose: { key: "workbench.agent-assistant-prompt.assistant-compaction.purpose" } }),
+  prompt("assistant-ending-review", { reply_language: "none", purpose: { key: "workbench.agent-assistant-prompt.assistant-ending-review.purpose" } }),
 ];
 
 /**

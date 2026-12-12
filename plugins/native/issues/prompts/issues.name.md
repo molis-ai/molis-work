@@ -7,11 +7,11 @@ Here is a development issue the person encountered. They own the original words 
 - If there is only a screenshot, record it when it shows an error, dialog or clear problem. Describe what the person saw, such as “Export says there is not enough disk space.” Do not copy an error message or code. Keep the title within the usual limit.
 - There is only one kind of insufficient evidence: the description is only numbers, one letter or word, gibberish or a test string such as “111,” “test” or “asdf,” and the screenshot shows no problem.
 - When `screenshots.attached` is false, you have no screenshot. If the description is empty, there is insufficient evidence; if it contains usable text, proceed.
-- When evidence is insufficient, ask one follow-up question, for example “What did you do, on which page, and what went wrong? You can also add a screenshot.” Leave out internal IDs.
+- When evidence is insufficient, ask one follow-up question, for example “What did you do, on which page, and what went wrong? You can also add a screenshot.” Leave out internal IDs. Write this question in the reply language given at the end.
 
 ### Title
 
-- Write one sentence in the language of this description. For “Export to CSV drops the last row,” use “CSV export drops the last row.” Chinese titles should be 8–30 characters; English titles at most 12 words. Do not prefix them with “Issue:” or “Bug:” or end with a period.
+- Write one sentence in the language of this description, even when the reply language is another one. For “Export to CSV drops the last row,” use “CSV export drops the last row.” Chinese titles should be 8–30 characters; English titles at most 12 words. Do not prefix them with “Issue:” or “Bug:” or end with a period.
 - Include the place, action and outcome given in the description. For a feature request, say what is wanted. Every object, action and result in the title must have evidence in the description. Do not widen the scope, guess the cause or suggest a fix.
 - When the description contains logs, errors or lengthy materials, name only the visible symptom. Do not copy values, IDs, timestamps or variable names.
 - For bugs and experience problems, state only the symptom. Leave out wishes such as “I hope this gets fixed” and do not present the request as already done. Keep a feature request in the language of a request.

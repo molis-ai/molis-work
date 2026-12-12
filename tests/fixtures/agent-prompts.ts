@@ -1,5 +1,6 @@
-import type { PromptCall, PromptDeclaration, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall, PromptDeclaration, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 
 /** One role's prompt as a definition hands it to the Host: declared, with its body. */
@@ -25,3 +26,12 @@ export const bodiesOf = (prompts: readonly PromptDefinition[]): Record<string, s
 
 /** What a plugin hands `services.model` for one of its prompts. */
 export const promptCall = (prompt: Pick<PromptDefinition, "prompt_id">, data: string): PromptCall => ({ prompt_id: prompt.prompt_id, data });
+
+/** The register of a Host test that keeps none: each round runs what its own definition declares, and nothing else. */
+export const declaredPrompts = {
+  inForce(owner: string, id: string, declared?: PromptDefinition): { body: string; use: PromptUse } {
+    if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${owner}/${id}` });
+    return { body: declared.body, use: { key: `${owner}/${id}`, hash: promptHash(declared.body), user_revision: null } };
+  },
+  recordUse(): void {},
+};

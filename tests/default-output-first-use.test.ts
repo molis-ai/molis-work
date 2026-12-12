@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { existsSync } from "node:fs";
@@ -58,7 +59,7 @@ async function newProject(t: TestContext) {
 async function openAgentHost(t: TestContext) {
   const f = await newProject(t);
   const host = new MolisWorkLocalHost({ completeText: null, ...f.ports });
-  const composition = composeAgentHost({ localHost: host, ...f.ports });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost: host, ...f.ports });
   const store = new LocalProjectDatabase(join(f.root, "plugins.sqlite"));
   t.after(async () => { await composition.dispose(); await host.close(); store.close(); });
   const sessions: Array<{ there: boolean }> = [], starts: Array<{ there: boolean }> = [];

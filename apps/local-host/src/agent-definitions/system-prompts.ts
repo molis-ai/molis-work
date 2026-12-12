@@ -108,7 +108,7 @@ export const CONTEXTUAL_DRAFT = definePlatformPrompt({
   body: promptBody("contextual.draft"),
 });
 
-/** Project knowledge writes a card and section notes for each piece, for finding it later (specs/project-knowledge §5). */
+/** Project knowledge writes a card and section notes for each piece, for finding it later (specs/project-knowledge §5), in the piece's own language. */
 const KNOWLEDGE_OWNER = "system:knowledge";
 export const KNOWLEDGE_ORGANIZE = definePlatformPrompt({
   owner_id: KNOWLEDGE_OWNER, prompt_id: "knowledge.organize", kind: "instruction", class: "editable", reply_language: "none",
@@ -133,7 +133,7 @@ export const SESSIONS_SUGGEST = definePlatformPrompt({
   body: promptBody("sessions.attribution.suggest"),
 });
 
-/** Project automation suggestions ask whether each available skill or role fits what the project's folders show (specs/automation-recommender §7). English only. */
+/** Project automation suggestions ask whether each available skill or role fits what the project's folders show (specs/automation-recommender §7). */
 export const AUTOMATION_FIT = definePlatformPrompt({
   owner_id: "system:automation", prompt_id: "automation.fit", kind: "instruction", class: "editable", reply_language: "follow",
   title: { key: "workbench.agent-automation-prompt.automation-fit.title" }, purpose: { key: "workbench.agent-automation-prompt.automation-fit.purpose" },

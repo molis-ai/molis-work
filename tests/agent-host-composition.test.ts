@@ -1,5 +1,5 @@
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
-import { agentPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declarationsOf, bodiesOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
@@ -66,7 +66,7 @@ async function fixture(workspace: ProjectWorkspaceRef | null) {
     databasePath: join(directory, "project.db"),
     projectId: "project-a",
   });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => workspace });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => workspace });
   composition.agentHost.register(readOnlyRuntime(READ_ONLY));
   return { directory, localHost, reference, composition, client: localHost.client(reference), store: new LocalProjectDatabase(join(directory, "starters.db")) };
 }
@@ -244,7 +244,7 @@ test("装配不带任何默认 Runtime：命令行 Runtime 已删除，没给 Pr
   const directory = await mkdtemp(join(tmpdir(), "agent-composition-empty-"));
   const localHost = new MolisWorkLocalHost();
   const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: "project-a" });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => null }), store = new LocalProjectDatabase(join(directory, "starters.db"));
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null }), store = new LocalProjectDatabase(join(directory, "starters.db"));
   try {
     assert.deepEqual(composition.agentHost.descriptors(), [], "a Host registers only what its owner supplied");
     assert.deepEqual(await (await directoryReader({ localHost, reference, store }, "empty")).invoke(agentHostCapabilities.listRuntimes, []), []);
@@ -386,7 +386,7 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
 test("装配缺服务时按主人给出带码的错误，调用方分得出缺的是哪一块（BL-221）", async () => {
   const directory = await mkdtemp(join(tmpdir(), "agent-composition-refusals-"));
   const localHost = new MolisWorkLocalHost();
-  const composition = composeAgentHost({ localHost, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
   try {
     await assert.rejects(composition.refreshExternalMcp({ project_id: "project-a" } as never),
       (error: Error & { code?: string; kind?: string }) => error.code === "host.project_connection_unavailable" && error.kind === "unavailable");
@@ -400,7 +400,7 @@ test("装配缺服务时按主人给出带码的错误，调用方分得出缺�
 test("BL-221 BL221-REFUSAL-01 BL221-REFUSAL-02 missing Runtime and inference reject through public composition", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bl221-missing-services-"));
   const localHost = new MolisWorkLocalHost({ completeText: null });
-  const composition = composeAgentHost({ localHost, homeDirectory: directory, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: directory, workspaceFor: () => null });
   const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: "project-a" });
   let resolved = 0;
   try {
@@ -806,7 +806,7 @@ test("P1-05 ai-01: composeAgentHost and assistantRoundActions fail closed when U
   const { host: localHost, home } = await openTestHome(t);
   const project_ref = await testProjectReference(localHost, home)(PERSONAL_SPACE_PROJECT_ID);
   const hostWithoutPermissions = Object.create(localHost, { permissions: { value: undefined } }) as MolisWorkLocalHost;
-  assert.throws(() => composeAgentHost({ localHost: hostWithoutPermissions, workspaceFor: () => null }), { code: "actions.unavailable" });
+  assert.throws(() => composeAgentHost({ prompts: declaredPrompts, localHost: hostWithoutPermissions, workspaceFor: () => null }), { code: "actions.unavailable" });
   const actions = await assistantRoundActions(
     hostWithoutPermissions,
     { work_id: "work-no-ups", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never,

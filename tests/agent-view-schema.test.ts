@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -105,7 +106,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   const localHost = new MolisWorkLocalHost({ completeText: null });
   const directory = { canonical_path: root, realpath_verified: true };
   const reference = molisWorkHostProjectReference({ databasePath: join(root, "project.db"), projectId: "project-one" });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => ({ ...directory, workspace_id: "work", display_name: "work" }) });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => ({ ...directory, workspace_id: "work", display_name: "work" }) });
   const store = new LocalProjectDatabase(join(root, "plugins.sqlite"));
   t.after(async () => { composition.dispose(); await localHost.close(); store.close(); await rm(root, { recursive: true, force: true }); });
   const consumer = withReaderRole(callerPlugin("material-schema", {}));

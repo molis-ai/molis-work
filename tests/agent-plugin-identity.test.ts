@@ -1,4 +1,4 @@
-import { agentPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declarationsOf, bodiesOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -45,7 +45,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   const local = new LocalHost({ runtimeFactory: { open: () => ({ project_id: project.project_id, store, artifacts }), close: () => {} }, pluginPermits: permits.pluginPermits });
   let modelCalls = 0;
   const modelEndpoint = await loopbackModel(t, async () => { modelCalls++; return cogniaModelResponse("Original owner result"); });
-  const composition = composeAgentHost({ localHost: withTestPermissions({ registerAction: local.registerAction.bind(local), client: local.client.bind(local) }) as any,
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost: withTestPermissions({ registerAction: local.registerAction.bind(local), client: local.client.bind(local) }) as any,
     workspaceFor: () => ({ workspace_id: "workspace", canonical_path: home, realpath_verified: true, display_name: "workspace" }),
     prologue: { boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" } });
   const contexts: PluginStartContext[] = [], definitions: PluginDefinition[] = [];

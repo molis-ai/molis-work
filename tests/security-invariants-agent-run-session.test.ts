@@ -1,4 +1,4 @@
-import { agentPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declarationsOf, bodiesOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // SECURITY-INVARIANTS S-17, S-37, S-project-instructions-trust (the start-request half): the session an Agent round's tool calls carry is the one the Host checked against the Runtime's own record
 // when it started the round, for every plugin; it is never read from the start request or from a tool's input, and it grants nothing.
@@ -74,7 +74,7 @@ async function world(t: TestContext) {
       finally { await rm(home, { recursive: true, force: true }); }
     }
   });
-  const composition = localHost.ensureAgentService(home, () => composeAgentHost({ localHost, homeDirectory: home,
+  const composition = localHost.ensureAgentService(home, () => composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: home,
     workspaceFor: () => ({ workspace_id: "w", canonical_path: home, realpath_verified: true, display_name: "workspace" }),
     directoriesFor: projectId => withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(projectId)) }));
   served = await serveTestHost(null, { home, host: localHost });

@@ -303,6 +303,8 @@ export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
  * remembered declaration as not running until the installation starts again.
  */
 export function agentDefinitionsFor(homeDirectory: string, registrations: () => readonly AgentDefinitionRegistration[]): AgentDefinitions {
+  // An empty path resolves to the working directory, and a Home would be made there.
+  if (!homeDirectory) throw promptErrors.not_found("没有 Home，没有登记 Prompt 的地方");
   const home = resolveHomeDirectory(homeDirectory);
   let registry = registries.get(home);
   if (!registry) {

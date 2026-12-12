@@ -65,8 +65,8 @@ import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-hos
  */
 
 export interface AgentHostCompositionOptions {
-  /** The person's edits of registered prompts; runs use them from their next start. */
-  prompts?: AgentPromptResolver;
+  /** The Home's prompt register. A round's prompts are read from it, so none runs that its owner did not register. */
+  prompts: AgentPromptResolver;
   localHost: MolisWorkLocalHost;
   homeDirectory?: string;
   projectReference?(projectId: string): Promise<LocalHostProjectReference>;
@@ -138,7 +138,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   const permissions = options.localHost.permissions?.service;
   if (!permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动 Agent Host");
   const agentHost = new AgentHost({
-    ...(options.prompts ? { prompts: options.prompts } : {}),
+    prompts: options.prompts,
     permissions,
   });
 

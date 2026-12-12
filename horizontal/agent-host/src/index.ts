@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
@@ -305,7 +306,7 @@ function wholeCharacterParts(text: string, size: number): string[] {
 
 /** The Home's prompt register, as a round reads it: the text each prompt runs with now, the person's version when they edited it. */
 export interface AgentPromptResolver {
-  /** `declared` is the calling installation's own declaration. A material's `instruction_prompt_id` has none: it names one the owner registered. */
+  /** `declared` is the calling installation's own declaration. A prompt its owner never registered is refused, declared or not. */
   inForce(ownerId: string, promptId: string, declared?: PromptDefinition): { readonly body: string; readonly use: PromptUse };
   recordUse(use: PromptUse, caller: string): void;
 }
@@ -332,7 +333,7 @@ export class AgentHost implements AgentHostApi {
   readonly #adapters = new Map<string, AgentRuntimeAdapter & { readonly delegations?: import("./delegations.js").WorkDelegationStore }>();
   readonly reviews: AgentReviewQueue;
 
-  /** The person's edits of registered prompts, looked up when a run starts. Absent means every prompt runs as shipped. */
+  /** The Home's prompt register, read when a run starts. The product's composition always has one; an Agent Host made without (a test's) runs the prompts its caller declares. */
   readonly #prompts: AgentPromptResolver | undefined;
 
   constructor(options:
@@ -459,7 +460,10 @@ export class AgentHost implements AgentHostApi {
       if (!resolve) {
         throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务，无法解析材料指令");
       }
-      const resolved = resolve.inForce(request.plugin_id, instruction_prompt_id);
+      // The calling installation's own instruction: not a role's prompt, nor what another installation of the same plugin ships.
+      const declared = authority.prompts?.find(prompt => prompt.prompt_id === instruction_prompt_id && prompt.kind === "instruction");
+      if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${request.plugin_id}/${instruction_prompt_id}` });
+      const resolved = resolve.inForce(request.plugin_id, instruction_prompt_id, declared);
       recordMaterialInstructionUses.push(() => resolve.recordUse(resolved.use, promptCaller));
       if (rest.read_by_range) return [{ ...rest, text: resolved.body + "\n\n" + rest.text }];
       return instructionMaterials(rest, resolved.body);

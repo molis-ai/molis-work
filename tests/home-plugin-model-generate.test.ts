@@ -26,7 +26,7 @@ async function modelHome(t: TestContext) {
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { model: string; messages: Array<{ role: string; content: string }> };
-    // The registered instruction is sent with the call's data as the request text (`composeInstructedPrompt`), not as a system message.
+    // The registered instruction is the system message and the call's data the user message; both are kept here.
     systems.push(body.messages.map(message => message.content).join("\n"));
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.write(`data: ${JSON.stringify({ model: body.model, choices: [{ index: 0, delta: { content: "GENERATED" }, finish_reason: null }] })}\n\n`);

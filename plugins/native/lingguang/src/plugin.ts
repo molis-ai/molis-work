@@ -46,7 +46,7 @@ export function createLingguangPlugin(): PluginDefinition {
 /** Only transport mapping; project identity belongs to the Host's current instance. */
 function lingguangRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "请求项目与当前项目不一致")) as never, routeId);
+    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "请求项目与当前项目不一致")), routeId);
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   return [

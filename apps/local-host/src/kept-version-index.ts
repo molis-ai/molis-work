@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactsCommandApi, KeptVersionsAnswer } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
@@ -73,6 +74,21 @@ export function keptVersionHeld(home: string, partitionId: string, owner: Pick<P
   if (reach === null || reach && !partitionReachesPlugin(owner.plugin_uuid, owner, reach.reachable, reach.disabled)) return false;
   const answer = fromLibrary(home, partitionId, owner.plugin_uuid, rows => rows.get(versionUuid) !== null);
   return answer === "unreadable" || answer === true;
+}
+
+/** One version as its owner's library in this partition records it; null when that library does not have it. Throws when it cannot be read now. */
+export function keptVersionIn(home: string, partitionId: string, pluginId: string, versionUuid: string): PluginFixedVersion | null {
+  const answer = fromLibrary(home, partitionId, pluginId, rows => ({ version: rows.get(versionUuid) }));
+  if (answer === "unreadable") throw new ActionError("actions.unavailable", "这一版所在的插件库现在读不到");
+  return answer === null || answer === "empty" ? null : answer.version;
+}
+
+/** Marks the owner's own record withdrawn, once. A version its library no longer has needs nothing. */
+export function withdrawKeptVersion(home: string, partitionId: string, pluginId: string, versionUuid: string, at: string): void {
+  if (!keptVersionIn(home, partitionId, pluginId, versionUuid)) return;
+  const scope = partitionPluginScope(home, partitionId, pluginId, pluginId);
+  const db = openHomeSqliteFile(assertOwnPartitionFile(home, partitionId, scope.assertOwnPath(scope.libraryPath())), { waitForLock: true });
+  try { db.prepare(`UPDATE ${FIXED_VERSIONS_TABLE} SET withdrawn_at = ? WHERE version_uuid = ? AND withdrawn_at IS NULL`).run(at, versionUuid); } finally { db.close(); }
 }
 
 /** The owners' libraries in this partition as their files are now, and which plugins have one at all; null when there is no such partition here. */

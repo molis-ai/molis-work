@@ -173,14 +173,14 @@ Every result includes the session and run references. `completed` includes the a
 const SUMMARIZE = defineInstructionPrompt({ owner_id: "io.example.notes", prompt_id: "summarize", version: 1, title: "Summary",
   purpose: "Condense a note into one sentence", used_by: [{ key: "notes.prompt.summarize.place", fallback: "Note summary" }],
   body: "Condense the note below into one sentence." });
-// definition.instructions: [SUMMARIZE]; action: permissions: ["model:invoke"], scheduling: "concurrent"
-handle: async (caller, input) => {
+// definition.instructions: [SUMMARIZE]; summarizeNote: permissions: ["model:invoke"], scheduling: "concurrent"
+bindActionHandler(summarizeNote, async (input, caller) => {
   const note = readNote(input.id);                                    // read a snapshot
   const result = await services.model!.complete(instructed(SUMMARIZE, note.body));
   await caller.beforeEffect();                                        // ask again before writing
   result.validateResult();                                            // synchronous check of the call and model binding
   return saveSummary(input.id, result.text, note);                    // merge against snapshot baseline or keep both (no single-user CAS refusal)
-},
+}),
 ```
 
 ### Running the full examples in the repo

@@ -11,10 +11,12 @@ import { TodoStoreWrites } from "./store-writes.js";
 import { changeFromRow, changeRows, fromRow, invalid, restore, type ItemRow } from "./store-support.js";
 import { writeTodoOverview } from "./overview.js";
 import { carriedTodo, todoRecord } from "./carry.js";
-import type { TodoAccess, TodoBatchChange, TodoFields } from "./store-types.js";
+import type { TodoAccess } from "./store-types.js";
+import type { TodoBatchChange, TodoFields, TodoRevertInput } from "./action-schema.js";
 
 export { todoRequestKey } from "./store-types.js";
-export type { TodoAccess, TodoBatchChange, TodoCreateInput, TodoFields, TodoLinkInput, TodoSql, TodoSqlValue } from "./store-types.js";
+export type { TodoAccess, TodoSql, TodoSqlValue } from "./store-types.js";
+export type { TodoBatchChange, TodoCreateInput, TodoFields, TodoLinkInput } from "./action-schema.js";
 
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority and is one transaction. */
@@ -66,7 +68,6 @@ export class TodoStore extends TodoStoreWrites {
   /** One change applied to several todos, all or nothing; undone together through its batch id. */
   batch(ids: readonly string[], change: TodoBatchChange, access: TodoAccess): { items: TodoItem[]; changed_count: number; batch_id: string | null } {
     const unique = [...new Set(ids)];
-    if (!unique.length) throw invalid("先选中要处理的待办");
     const batchId = crypto.randomUUID();
     const items: TodoItem[] = [];
     let changed = 0;
@@ -79,7 +80,6 @@ export class TodoStore extends TodoStoreWrites {
         if ("status" in change) collect(this.applyStatus(id, change.status, access, batchId));
         else if ("archive" in change) collect(this.applyArchive(id, change.archive, access, batchId));
         else if ("shift_days" in change) {
-          if (!Number.isInteger(change.shift_days) || Math.abs(change.shift_days) > 366) throw invalid("推后的天数无效");
           const current = this.get(id, access);
           const from = current.planned_date ?? current.due_date;
           if (!from) { items.push(current); continue; }
@@ -95,7 +95,7 @@ export class TodoStore extends TodoStoreWrites {
    * Undo one change, or every change of a batch. Refused when the todo changed afterwards, so an undo
    * never throws away a later edit. Undoing a create removes the todo it created.
    */
-  revert(target: { change_id?: string; batch_id?: string }, access: TodoAccess): { items: TodoItem[]; removed_ids: string[] } {
+  revert(target: TodoRevertInput, access: TodoAccess): { items: TodoItem[]; removed_ids: string[] } {
     const rows = target.batch_id
       ? changeRows(this.db.all("SELECT * FROM todo_changes WHERE batch_id = ? ORDER BY revision_after, rowid", [target.batch_id]))
       : changeRows(this.db.all("SELECT * FROM todo_changes WHERE change_id = ?", [target.change_id ?? ""]));

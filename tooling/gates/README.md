@@ -160,6 +160,7 @@ The reminder rule set of the root `biome.jsonc` (it also lists the three blockin
 | --- | --- |
 | plugin `no-empty-catch` (`lint/no-empty-catch.grit`) | A `catch` clause with neither a statement nor a comment. Write why the error is dropped, or handle it |
 | plugin `no-double-cast` (`lint/no-double-cast.grit`) | `x as unknown as T` and its bracket and angle-bracket variants |
+| plugin `no-handwritten-action-input` (`lint/no-handwritten-action-input.grit`) | An action handler that asserts its input parameter, an input type written by hand at `createActionDefinition`, a definition asserted or annotated as `ActionDefinition<X, …>`; read the type from the schema with `InferActionInput`. Public contracts (`packages/contracts`) and tests are out of scope. Batch 56-3 clears the existing hits, then moves it to the blocking set |
 | `nursery/noFloatingPromises` | A promise neither awaited, returned, handled nor marked `void`. Cross-package calls imported by package name require built `.d.ts` / `node_modules` type resolution (in-place `pnpm lint` after `pnpm build`; closing this cross-package blind spot is tracked in the post-113 backlog) |
 | `suspicious/noExplicitAny` | A written `any`; use `unknown` and narrow |
 | `suspicious/noConsole` | Leftover `console.*`; switched off for `scripts/**`, `apps/cli/**`, `apps/desktop/launchers/**`, `tooling/plugin-cli/**` |
@@ -168,7 +169,8 @@ The reminder rule set of the root `biome.jsonc` (it also lists the three blockin
 `files.includes` covers the TypeScript and ES modules under `apps`, `horizontal`, `modules`, `packages`, `plugins`, `server`,
 `tooling`, `tests`, `scripts` and `examples`. `"!!.claude"` keeps Biome out of other sessions' worktrees (each carries its own
 root `biome.jsonc`); it is anchored on purpose, because `!!**/.claude` would also match the `.claude` in the path of a
-worktree checkout and lint nothing there. A rule is switched off for a directory only in `overrides`, with the reason beside it.
+worktree checkout and lint nothing there. `"!!tooling/gates/lint/ci"` keeps it out of the blocking set's own root
+configuration. A rule is switched off for a directory only in `overrides`, with the reason beside it.
 
 ## Rust, Swift, shell and Python
 
@@ -200,7 +202,9 @@ authors and reviewers:
 - A change to a public API (contracts subpaths, the plugin SDK, a package's `./contract`) says in the PR what it means for
   callers; there are no API snapshots to refresh.
 - The kernel core does not import contextual ranking, and contextual ranking stays pure (`packages/kernel/README.md`).
-- Action handler inputs are inferred with `InferActionInput<typeof schema>`, not cast (`AGENTS.md`).
+- What an action takes is written once, in its schema; handlers and stores read their types from it
+  (`docs/system/DEVELOPMENT-REQUIREMENTS.md`). The `no-handwritten-action-input` lint rule reports the handler and the definition; an
+  input type a store writes for itself stays with review.
 - Review screenshots go to the ignored `.impeccable/qa/review/`; only existing committed images are refreshed
   (`docs/system/REPOSITORY-HYGIENE.md`).
 - `docs/` holds no raw data captures and no developer-machine paths (`docs/system/REPOSITORY-HYGIENE.md`).

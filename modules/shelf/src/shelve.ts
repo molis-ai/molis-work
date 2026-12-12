@@ -16,6 +16,8 @@ export function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile,
   const itemId = newId("item");
   const sensitive = input.sensitive === true || isCredentialPath(filename);
   const referenceOnly = input.reference_only === true;
+  const source = input.artifact_source;
+  const provenance = source ? { artifact_source: { ...source, reference: { version_uuid: source.reference.version_uuid } } } : {};
   if (referenceOnly) {
     const sizeBytes = input.size_bytes;
     if (typeof sizeBytes !== "number" || !Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) {
@@ -23,7 +25,7 @@ export function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile,
     }
     const item: StoredItem = {
       item_id: itemId,
-      ...(input.artifact_source ? { artifact_source: structuredClone(input.artifact_source) } : {}),
+      ...provenance,
       group: "material",
       kind,
       name: filename,
@@ -54,7 +56,7 @@ export function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile,
   writer.writeFile(relative, bytes, "create");
   const item: StoredItem = {
     item_id: itemId,
-    ...(input.artifact_source ? { artifact_source: structuredClone(input.artifact_source) } : {}),
+    ...provenance,
     group: "material",
     kind,
     name: filename,

@@ -1,13 +1,14 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { PluginWiringError, portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ArtifactPluginInput } from "@molis-ai/molis-work-module-artifacts";
+import { isOwnerKeptVersion, type ArtifactPluginInput } from "@molis-ai/molis-work-module-artifacts";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 
 /** The enabled plugins' input ports that take this version's type, and what each reads now (artifact-positioning, 2026-10-04). */
 export function artifactPluginInputs(platforms: readonly PluginPlatform[], artifact: ArtifactVersionRecord): ArtifactPluginInput[] {
-  if (platforms.length === 0) return [];
+  // A version its owner keeps has no content a port could hand over yet (`consumptionIssue` refuses it the same way).
+  if (platforms.length === 0 || isOwnerKeptVersion(artifact)) return [];
   const wanted = portTypeKey(artifact.artifact_type_id, artifact.schema_version);
   const views = platforms.map(platform => ({ platform, view: platform.wiring.view() }));
   const title = (pluginId: string) => {
@@ -20,7 +21,7 @@ export function artifactPluginInputs(platforms: readonly PluginPlatform[], artif
   return views.flatMap(({ view }) => view.plugins.flatMap(plugin =>
     plugin.ports.filter(port => portTypeKey(port.artifact_type_id, port.schema_version) === wanted).map(port => ({
       plugin_id: plugin.plugin_id, plugin_title: plugin.title, port: port.port,
-      source: port.artifact ? (port.artifact.artifact_id === artifact.artifact_id && port.artifact.version === artifact.version ? "this" as const : "another-version" as const)
+      source: port.artifact ? (port.artifact.version_uuid === artifact.version_uuid ? "this" as const : "another-version" as const)
         : port.source ? "plugin" as const : "none" as const,
       source_title: port.source ? title(port.source.source_plugin_id) : null,
     }))));
@@ -44,12 +45,12 @@ export function bindArtifactPluginInput(platforms: readonly PluginPlatform[], ar
     if (input.restore) {
       // Only an input that still reads this very version is put back: a page that is out of date must not undo a later choice.
       const reading = platform.wiring.view().plugins.find(plugin => plugin.plugin_id === input.plugin_id)?.ports.find(port => port.port === input.port)?.artifact;
-      if (reading?.artifact_id === artifact.artifact_id && reading.version === artifact.version) {
+      if (reading?.version_uuid === artifact.version_uuid) {
         platform.wiring.unbind(input.plugin_id, input.port);
         bindDeclaredDefaults(platform, projectId, actorId);
       }
     } else {
-      platform.wiring.bindArtifact({ target_plugin_id: input.plugin_id, target_port: input.port, artifact_id: artifact.artifact_id, version: artifact.version, actor_id: actorId });
+      platform.wiring.bindArtifact({ target_plugin_id: input.plugin_id, target_port: input.port, version_uuid: artifact.version_uuid, actor_id: actorId });
       platform.wiring.evaluate(input.plugin_id);
     }
   } catch (error) {

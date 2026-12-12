@@ -3,6 +3,7 @@ import { actionResultSubject, type ActionCallContext } from "@molis-ai/molis-wor
 import { contributionPolicies, type PluginContribution, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { CallDescription, CallObservation } from "@molis-ai/molis-work-kernel";
+import { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
 import { commandFromPluginPage } from "./plugin-actions-client.js";
 import type { PluginPageAuthority } from "./plugin-page-authority.js";
 
@@ -28,6 +29,14 @@ export function settledPluginRefresh(pages: PluginPageAuthority, caller: ActionC
       topics: definition.action.invalidates ?? ["self"], ...(subject ? { subjects: [subject] } : {}),
     }, origin);
   }
+}
+
+/**
+ * Versions a plugin keeps itself came to a partition, or left it, outside a pin there (another device's, or with an object that moved): what
+ * search holds of its 成果库 is read again. The library itself reads them on its next list.
+ */
+export function keptVersionsChanged(pages: PluginPageAuthority, partitionId: string): void {
+  pages.events.invalidate({ plugin_uuid: ARTIFACTS_PLUGIN_ID, provider_id: ARTIFACTS_PROVIDER_ID, partition_id: partitionId, current: () => true }, { topics: ["search"] });
 }
 
 /** The existing delivery path already matched the subscriber, source, generation and grants. Never broadcast a publisher's subjects. */

@@ -43,7 +43,7 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
     const scope = { kind: "personal" as const, id: "project" };
     first.ledger.commands.put({ actor_id: "user", scope }, { key: "output", type: "goal.output", cause: "confirmed",
       source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "goal", version: null, scope },
-      target: { module: "artifacts", id: "report", version: 1, scope } });
+      target: { module: "artifacts", id: artifact.version_uuid, version: null, scope } });
     const attention = first.attention.query.list("project");
     const events = first.feed.events.list("project");
     // Only the new isolated fixture loses its relationship records, never user data.
@@ -52,7 +52,7 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
     store = new LocalProjectDatabase(databasePath);
     const reopened = compose();
     assert.deepEqual(reopened.coordinator.goalQueries.readGoalContract("project", "goal").goal, goal);
-    assert.deepEqual(reopened.library.artifacts.query.getArtifactVersion("project", { artifact_id: "report", version: 1 }), artifact);
+    assert.deepEqual(reopened.library.artifacts.query.getArtifactVersion("project", { version_uuid: artifact.version_uuid }), artifact);
     assert.deepEqual(reopened.feed.query.get("project", item.item_id), { ...linked, linked_goal_id: null });
     assert.deepEqual(reopened.attention.query.list("project"), attention);
     assert.deepEqual(reopened.feed.events.list("project"), events);

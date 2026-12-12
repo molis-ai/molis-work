@@ -45,8 +45,7 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
       const [kind,id]=decode(key);
       caller.project(projectId); caller.authorize();
       const table=kind==='folder'?'folders':'pages';
-      if(db.prepare("SELECT 1 FROM pages WHERE id=? AND publication_pending_json IS NOT NULL").get(id)
-        ||hasActiveRunningGeneration(db))throw syncError('busy','pages.error.sync_generation_or_publication_busy');
+      if(hasActiveRunningGeneration(db))throw syncError('busy','pages.error.sync_generation_busy');
       if(value===null){
         if(kind==='folder'&&db.prepare('SELECT 1 FROM pages WHERE folder_id=? LIMIT 1').get(id))throw syncError('dependencies','pages.error.sync_folder_documents_pending');
         if(kind==='document')db.prepare('DELETE FROM page_creations WHERE page_id=?').run(id);
@@ -64,15 +63,14 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
       }else{
         const row=parsed.documents[0]!;
         if(row.goal_id&&!caller.hasReference?.(projectId,{owner:'1bb0edb2-133e-4ec8-a8aa-f6461b1ba891',collectionId:'project_goals',assetId:row.goal_id}))throw syncError('dependencies','pages.error.sync_goal_pending');
-        if(row.artifact_id&&!caller.hasReference?.(projectId,{owner:'artifacts',assetId:row.artifact_id,version:row.artifact_version}))throw syncError('dependencies','pages.error.sync_artifact_pending');
         const high=Number(db.prepare('SELECT version FROM pages_editor_versions WHERE id=?').get(id)?.version??0);
         // The version is worked out here, not in the upsert, so the blocks that arrived are stamped with it (roadmap item 75).
         const here=db.prepare('SELECT version,body_json,block_stamps_json FROM pages WHERE id=?').get(id);
         const version=here?Math.max(Number(here.version)+1,high+1):high+1;
         const written=stampBody(here?{body:parsePagesBody(JSON.parse(String(here.body_json))),stamps:parseBlockStamps(here.block_stamps_json)}:null,row.body,version);
-        db.prepare(`INSERT INTO pages(id,title,body_json,block_stamps_json,folder_id,starred,goal_id,artifact_id,artifact_version,created_at,updated_at,version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-          ON CONFLICT(id) DO UPDATE SET title=excluded.title,body_json=excluded.body_json,block_stamps_json=excluded.block_stamps_json,folder_id=excluded.folder_id,starred=excluded.starred,goal_id=excluded.goal_id,artifact_id=excluded.artifact_id,artifact_version=excluded.artifact_version,created_at=excluded.created_at,updated_at=excluded.updated_at,version=excluded.version`)
-          .run(id,row.title,JSON.stringify(written.body),JSON.stringify(written.stamps),row.folder_id,row.starred?1:0,row.goal_id,row.artifact_id,row.artifact_version,row.created_at,row.updated_at,version);
+        db.prepare(`INSERT INTO pages(id,title,body_json,block_stamps_json,folder_id,starred,goal_id,created_at,updated_at,version) VALUES (?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(id) DO UPDATE SET title=excluded.title,body_json=excluded.body_json,block_stamps_json=excluded.block_stamps_json,folder_id=excluded.folder_id,starred=excluded.starred,goal_id=excluded.goal_id,created_at=excluded.created_at,updated_at=excluded.updated_at,version=excluded.version`)
+          .run(id,row.title,JSON.stringify(written.body),JSON.stringify(written.stamps),row.folder_id,row.starred?1:0,row.goal_id,row.created_at,row.updated_at,version);
       }
       caller.authorize();
     },
@@ -104,9 +102,8 @@ function readRecord(db:PluginSyncBusinessDatabase,projectId:string,kind:'folder'
   const folder=db.prepare('SELECT id,title,created_at,updated_at FROM folders WHERE id=?').get(id);
   return folder?parsePayload({folders:[folder],documents:[]},projectId).folders[0]:null;
  }
- const row=db.prepare('SELECT id,title,body_json,folder_id,starred,goal_id,artifact_id,artifact_version,created_at,updated_at,publication_pending_json FROM pages WHERE id=?').get(id);
+ const row=db.prepare('SELECT id,title,body_json,folder_id,starred,goal_id,created_at,updated_at FROM pages WHERE id=?').get(id);
  if(!row)return null;
- if(row.publication_pending_json)throw syncError('busy','pages.error.sync_publication_busy');
- const {body_json,starred,publication_pending_json:_pending,...record}=row;
+ const {body_json,starred,...record}=row;
  return parsePayload({folders:dependencyFolder(db,row.folder_id),documents:[{...record,body:JSON.parse(String(body_json)),starred:!!starred}]},projectId).documents[0];
 }

@@ -47,13 +47,15 @@ test("Ledger retains exact reference revisions, idempotent replay, removal and s
   try {
     createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: (request) => request.actor_id === "alice" });
+    // A version of a 成果 is named by its UUID alone.
+    const second = "6f0c6b5e-3f43-4a53-8f1c-0f7f5d1c2a02", third = "6f0c6b5e-3f43-4a53-8f1c-0f7f5d1c2a03";
     const input = { key: "output", type: "goal.output", source: pluginObject("goals", "goal", "goal-1"),
-      target: reference("artifacts", "artifact-1", 2), cause: "published" };
+      target: reference("artifacts", second), cause: "published" };
     const first = ledger.commands.put(access, input);
     assert.equal(first.revision, 1);
     assert.deepEqual(ledger.commands.put(access, input), first);
-    assert.equal(ledger.commands.put(access, { ...input, target: reference("artifacts", "artifact-1", 3) }).revision, 2);
-    assert.deepEqual(ledger.query.history(access, "output").map((item) => item.target.version), [2, 3]);
+    assert.equal(ledger.commands.put(access, { ...input, target: reference("artifacts", third) }).revision, 2);
+    assert.deepEqual(ledger.query.history(access, "output").map((item) => item.target.id), [second, third]);
     assert.deepEqual(ledger.query.list({ ...access, scope: { kind: "personal", id: "project-b" } }), []);
     // R4A2-01: foreign actors cannot access the owner partition; no relation is committed.
     assert.throws(() => ledger.query.list({ ...access, actor_id: "bob" }), (error: unknown) => {
@@ -70,7 +72,9 @@ test("Ledger retains exact reference revisions, idempotent replay, removal and s
     assert.throws(() => ledger.commands.remove({ ...access, actor_id: "bob" }, "output", "denied"), { code: "context_ledger.access_denied" });
     assert.equal(ledger.query.history(access, "output").length, 2);
     assert.throws(() => ledger.commands.put(access, { ...input, target: { ...input.target, scope: { kind: "team_project", id: "project-a" } } }), { code: "context_ledger.scope_mismatch" });
-    assert.throws(() => ledger.commands.put(access, { ...input, target: reference("artifacts", "artifact-1") }), { code: "context_ledger.invalid_reference" });
+    for (const target of [reference("artifacts", "artifact-1"), reference("artifacts", second, 2)]) {
+      assert.throws(() => ledger.commands.put(access, { ...input, target }), { code: "context_ledger.invalid_reference" });
+    }
     assert.throws(() => ledger.commands.put(access, { ...input, source: pluginObject("goals", "goal", "other") }), { code: "context_ledger.key_conflict" });
     assert.equal(ledger.commands.remove(access, "output", "removed")?.revision, 3);
     assert.equal(ledger.commands.remove(access, "output", "retry")?.revision, 3);

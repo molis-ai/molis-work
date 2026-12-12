@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { HostTextGeneration } from "./host-complete-text.js";
 import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
 import { liveObservation } from "./observation-live.js";
 import { requestTeamJson } from "./team-cloud-request.js";
+import { accountReplicaHome, accountSpace } from "./team-spaces.js";
 
 export function recordTeamInference(home: string, user: string, label: string, requestId: string, track: "byok" | "managed") {
   liveObservation(home)?.sink("agent").bind({kind:"background", entry:"agent", actor_id:user, project_id:null, call_id:requestId})
@@ -55,15 +58,38 @@ export function readTeamAiAccess(authority: TeamAiAuthority, signal: AbortSignal
   return teamAiRequest(authority, teamAiEndpoint("access"), {}, AbortSignal.any([authority.lease.signal, signal]));
 }
 
+// Auth selects the account's model directory. No application request names a Home or credential.
+export function memberModelHome(installation: string, authority: TeamAiAuthority) {
+  authority.assertCurrent();
+  const personal = accountSpace(authority.lease);
+  const directory = accountReplicaHome(realpathSync(installation), authority.lease, personal);
+  if (realpathSync(directory) !== directory || readStorageSpace(directory)?.spaceId !== personal.spaceId) {
+    throw new ActionError("actions.forbidden", "无法验证发起人的本机模型目录");
+  }
+  return directory;
+}
+
 // The selected account owns the binding. A retained team directory alone cannot start a call.
-const owners = new Map<string, TeamAiAuthority>();
-export function bindTeamAi(home: string, authority: TeamAiAuthority) {
-  owners.set(home, authority);
-  return () => { if (owners.get(home) === authority) owners.delete(home); };
+const owners = new Map<string, { installation: string; authority: TeamAiAuthority }>();
+export function bindTeamAi(home: string, installation: string, authority: TeamAiAuthority) {
+  const owner = { installation, authority };
+  owners.set(home, owner);
+  return () => { if (owners.get(home) === owner) owners.delete(home); };
+}
+
+/** Plugin Runtime supplies the page/action authority separately through `beforeDispatch` and its signal. */
+export function teamPluginModelHome(home: string) {
+  const space = readStorageSpace(home);
+  if (space?.kind !== "team") return undefined;
+  const binding = owners.get(home);
+  if (!binding || binding.authority.teamId !== space.teamId) throw new ActionError("actions.forbidden", "无法验证团队模型权限");
+  const { lease, teamId } = binding.authority;
+  const authority = { lease, teamId, assertCurrent: () => lease.assertCurrent() };
+  return { directory: memberModelHome(binding.installation, authority), authority };
 }
 
 export function managedTeamText(home: string): HostTextGeneration | undefined {
-  const authority = owners.get(home);
+  const authority = owners.get(home)?.authority;
   if (!authority) return undefined;
   return async (prompt, options = {}) => {
     if (options.images?.length || options.structured) throw new ActionError("actions.unavailable", "托管网关当前只接受文字请求");

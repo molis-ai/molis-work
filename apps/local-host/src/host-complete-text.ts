@@ -253,7 +253,7 @@ function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; 
   // R8 (provider catalog): the named MiniMax key uses the same preset as the settings form.
   const preset = generic ? null : modelProviderTemplate("minimax");
   const base_url = env.MOLIS_WORK_TEXT_BASE_URL?.trim() || preset?.base_url;
-  const model_id = env.MOLIS_WORK_TEXT_MODEL?.trim() || preset?.model_ids[0];
+  const model_id = env.MOLIS_WORK_TEXT_MODEL?.trim() || preset?.models[0]?.model_id;
   if (!base_url || !model_id) return undefined;
   // R8 (development preset): generic text connections default to the Anthropic messages protocol.
   const api_format = (env.MOLIS_WORK_TEXT_API_FORMAT?.trim() || preset?.api_format || "anthropic-messages") as ModelApiFormat;

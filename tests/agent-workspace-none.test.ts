@@ -36,7 +36,7 @@ test("an explicitly declared inference role runs and restores its original sessi
   const f = fixture();
   const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Find the change",
-    text_materials: [{ material_id: "material", title: "Evidence", text: "A verified update", source_artifact_id: "original", source_version: 1 }] };
+    text_materials: [{ material_id: "material", title: "Evidence", text: "A verified update", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" }] };
   const run = await f.host.start("prologue", request, authority);
   assert.equal(run.frozen.workspace, "none"); assert.equal(run.frozen.directory, undefined);
   assert.equal(f.starts[0]!.root_path, undefined); assert.deepEqual(f.starts[0]!.character.tools, []);

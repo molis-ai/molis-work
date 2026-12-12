@@ -16,7 +16,7 @@ export const ARTIFACT_ATTACH_TARGET_CLIENT_SCRIPT = String.raw`
     const form = box.querySelector("[data-artifact-attach-target-form]"), select = box.querySelector("select"), status = box.querySelector("[data-artifact-attach-target-status]");
     const projectId = document.body.dataset.projectId || "";
     const ref = JSON.parse(form.dataset.artifactReference);
-    const object = { kind: "artifact", id: JSON.stringify([ref.artifact_id, ref.version]), project_id: projectId };
+    const object = { kind: "artifact", id: ref.version_uuid, project_id: projectId };
     const pending = [];
     box.querySelector("[data-attach-more]")?.remove();
     const more = document.createElement("button");
@@ -56,7 +56,7 @@ export const ARTIFACT_ATTACH_TARGET_CLIENT_SCRIPT = String.raw`
       const projectId = document.body.dataset.projectId || "";
       const ref = JSON.parse(form.dataset.artifactReference);
       const target = JSON.parse(chosen);
-      const object = { kind: "artifact", id: JSON.stringify([ref.artifact_id, ref.version]), project_id: projectId };
+      const object = { kind: "artifact", id: ref.version_uuid, project_id: projectId };
       await molisWorkRequest(route("/api/placement/attach"), { body: { project_id: projectId, object, target, mode: "fixed" }, fallback: globalThis.t.text("workbench.attach-target-client.input-was-not-recorded") });
       // The detail reloads so 「被谁引用」 shows the target.
       void loadArtifacts(artifactPath || route("/artifacts"), true);

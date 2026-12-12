@@ -12,7 +12,7 @@ import { closeReport, showReport } from "./report.js";
 import { api, sessionPath, status } from "./request.js";
 import { errorMessage } from "../dom.js";
 import { DEFAULT_SESSION_TITLE } from "../../session-title.js";
-import type { SessionData, SessionRecord } from "./shapes.js";
+import type { ArtifactRow, SessionData, SessionRecord } from "./shapes.js";
 
 /** Forgets what the last session on show was holding, so the next one is read from nothing. */
 export function leaveSession(page: Page, flush = true) {
@@ -87,8 +87,8 @@ export async function openCodingItem(page: Page, itemId: string) {
   const { s } = page, { changeReview } = page.refs, ticket = ++s.itemTicket;
   s.reportItem = "";
   s.changeItem = "";
-  const prefix = itemId.startsWith("coding-changeset:") ? "coding-changeset:" : itemId.startsWith("coding-report:") ? "coding-report:" : "";
-  if (!prefix) {
+  const prefix = "/artifacts/versions/";
+  if (!itemId.startsWith(prefix)) {
     await select(page, itemId);
     if (ticket === s.itemTicket) {
       closeReport(page);
@@ -97,16 +97,19 @@ export async function openCodingItem(page: Page, itemId: string) {
     }
     return;
   }
-  const parts = itemId.slice(prefix.length).split(":");
-  if (parts.length !== 2) throw new Error(uiText.text("coding.error.artifact-reference"));
-  const id = decodeURIComponent(parts[0]!), runId = decodeURIComponent(parts[1]!);
+  const uuid = itemId.slice(prefix.length);
+  const item = s.artifactRows.find(row => row.reference.version_uuid === uuid)
+    ?? (await api<{ artifacts: ArtifactRow[] }>(page, "/artifacts?version_uuid=" + encodeURIComponent(uuid))).artifacts.find(row => row.reference.version_uuid === uuid);
+  if (ticket !== s.itemTicket) return;
+  if (!item) throw new Error(uiText.text("coding.error.artifact-reference"));
+  const { session_id: id, run_id: runId } = item;
   await select(page, id);
   if (ticket !== s.itemTicket || s.current !== id) return;
-  if (prefix === "coding-changeset:") {
-    s.changeItem = itemId;
-    await changeReview.openFixed(runId);
+  if (item.kind === "changeset") {
+    s.changeItem = uuid;
+    await changeReview.openFixed(runId, uuid);
   } else {
-    s.reportItem = itemId;
+    s.reportItem = uuid;
     await showReport(page, runId);
   }
   if (ticket === s.itemTicket) renderArtifacts(page);

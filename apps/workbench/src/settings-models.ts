@@ -9,7 +9,7 @@ import type {
   ModelRecord,
   ModelThinkingMode,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ASSUMED_MODEL_WINDOW_TOKENS, COMPACT_AT_PERCENT, DEFAULT_PROMPT_CACHE_MODE, promptCacheIsClientControlled } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderCollapsible, renderCombobox } from "@molis-ai/molis-work-design-system";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { renderConnectionProgress } from "./service-connection-parts.js";
@@ -424,6 +424,7 @@ function renderModelList(provider: ModelProviderRecord, p: ModelSettingsPrimitiv
       <button type="button" class="mw-btn" data-model-add="${p.escape(provider.provider_id)}">${p.icon("plus")}${uiText("workbench.settings-models.add-model")}</button>
     </header>
     ${renderModelPicker(provider.provider_id, p)}
+    <p class="model-field-note">${uiText("workbench.settings-models.window-note", { tokens: formatContext(ASSUMED_MODEL_WINDOW_TOKENS) })}</p>
     <div data-model-rows>${rows}</div>
     <template data-model-row-template>${renderModelRow(provider.provider_id, { model_id: "", enabled: true }, p)}</template>
   </section>`;
@@ -443,15 +444,14 @@ function renderModelPicker(providerId: string, p: ModelSettingsPrimitives): stri
 }
 
 function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettingsPrimitives): string {
-  // Badges show saved model metadata; an unknown context window has no badge.
-  const badges = [
-    model.context_tokens === undefined ? "" : `<span class="model-badge">${p.escape(formatContext(model.context_tokens))}</span>`,
-    model.vision === true ? `<span class="model-badge">${uiText("workbench.settings-models.vision")}</span>` : "",
-  ].join("");
+  const badges = model.vision === true ? `<span class="model-badge">${uiText("workbench.settings-models.vision")}</span>` : "";
   return `<div class="model-row" data-model-row="${p.escape(model.model_id)}" data-model-record="${p.escape(JSON.stringify(model))}">
     <input class="mw-input model-row-id" data-model-id value="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.model-id")}" placeholder="MiniMax-M3">
     ${badges}
     <span class="model-row-spacer"></span>
+    <label class="model-row-flag">${uiText("workbench.settings-models.max-window")}<input class="mw-input model-row-number" data-model-window value="${model.context_tokens === undefined ? "" : p.escape(formatContext(model.context_tokens))}" placeholder="${formatContext(ASSUMED_MODEL_WINDOW_TOKENS)}" autocomplete="off" spellcheck="false"></label>
+    <label class="model-row-flag">${uiText("workbench.settings-models.compaction-rate")}<input class="mw-input model-row-number" type="number" min="${COMPACT_AT_PERCENT.minimum}" max="${COMPACT_AT_PERCENT.maximum}" step="1" data-model-compact value="${model.compact_at_percent ?? ""}" placeholder="${uiText("workbench.settings-models.compaction-rate-automatic")}">%</label>
+    <span class="model-row-break"></span>
     <label class="model-row-flag">${uiText("workbench.settings-models.image-input")}<select class="mw-select" data-model-vision>
       <option value="">${uiText("workbench.settings-models.vision-unsure")}</option>
       <option value="true"${model.vision === true ? " selected" : ""}>${uiText("workbench.settings-models.can-read-images")}</option>
@@ -464,8 +464,9 @@ function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettings
   </div>`;
 }
 
+/** A window as the person reads and types it: 1M, 256K, or the plain number when the short form would not say it exactly. */
 export function formatContext(tokens: number): string {
-  if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M`.replace(".0M", "M");
-  if (tokens >= 1_000) return `${Math.round(tokens / 100) / 10}K`.replace(".0K", "K");
+  if (tokens % 10_000 === 0 && tokens >= 1_000_000) return `${tokens / 1_000_000}M`;
+  if (tokens % 100 === 0 && tokens >= 1_000) return `${tokens / 1_000}K`;
   return String(tokens);
 }

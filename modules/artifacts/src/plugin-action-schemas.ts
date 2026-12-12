@@ -1,13 +1,15 @@
 // Shared by the artifact module actions and the plugin-facing artifact client.
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema as array, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 
 export const text = { type: "string" } as const;
 export const id = { type: "string", minLength: 1, pattern: "\\S" } as const;
 export const version = { type: "integer", minimum: 1 } as const;
-export const reference = object({ artifact_id: id, version });
+export const uuid = ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid;
+export const reference = ARTIFACT_REFERENCE_SCHEMA;
 export const consumerTypes = array(object({ artifact_type_id: id, schema_version: version }));
 // Payload and metadata retain the producer's JSON contract, including unknown Artifact types.
-const fixedFields = { artifact_id: id, version, project_id: id, artifact_type_id: id, schema_version: version,
+const fixedFields = { version_uuid: uuid, artifact_id: id, version, project_id: id, artifact_type_id: id, schema_version: version,
   producer_plugin_id: id, producer_binding_signature: id, owner_actor_id: id,
   content_kind: { enum: ["inline", "reference"] }, payload: {}, content_ref: nullable(text), content_digest: text,
   size_bytes: { type: "integer", minimum: 0 }, metadata: { type: "object" }, scope: { enum: ["personal", "team_project"] },

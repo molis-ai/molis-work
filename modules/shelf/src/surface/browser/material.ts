@@ -6,7 +6,7 @@ import type { ShelfPage } from "./types.js";
 const uiText = globalThis.t;
 
 interface MaterialAnswer { fingerprint: string; project_title: string; payload: { title: string; text: string } }
-interface SavedMaterial { reference: { version: number } }
+interface SavedMaterial { version: number }
 
 /** Saving a copy's text into the project's knowledge: reads it back in full, shows where it goes, and saves what was shown. */
 export function installMaterial(page: ShelfPage): void {
@@ -54,7 +54,7 @@ export function installMaterial(page: ShelfPage): void {
     status.textContent = uiText.text("shelf.material.saving");
     try {
       const result = await post<SavedMaterial>(page, "/items/" + encodeURIComponent(current.id) + "/project-material", { expected_fingerprint: current.fingerprint });
-      if (ticket === page.materialTicket) status.textContent = uiText.text("shelf.material.saved-to-project-knowledge") + " · v" + result.reference.version + uiText.text("shelf.material.agents-in-the-project-can");
+      if (ticket === page.materialTicket) status.textContent = uiText.text("shelf.material.saved-to-project-knowledge") + " · v" + result.version + uiText.text("shelf.material.agents-in-the-project-can");
     } catch (error) {
       if (!page.lifetime.alive || ticket !== page.materialTicket) return;
       status.textContent = messageOf(error);

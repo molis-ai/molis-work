@@ -33,8 +33,8 @@ const generationProperties = { request_id: text, project_id: text, request_hash:
 const generationSchema = { type: "object", properties: generationProperties, required: Object.keys(generationProperties) };
 const documentProperties = { id: text, project_id: text, title: text,
   body: { type: "object", properties: { type: { const: "doc" }, content: { type: "array" } }, required: ["type"] },
-  folder_id: text, starred: { type: "boolean" }, goal_id: text, artifact_id: text,
-  artifact_version: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: revision };
+  folder_id: text, starred: { type: "boolean" }, goal_id: text,
+  fixed_ordinal: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: revision };
 const documentSchema = { type: "object", properties: documentProperties, required: Object.keys(documentProperties) };
 const judgmentProperties = { judgment_id: text, function_key: text, function_config_hash: nullableText,
   subject: { type: "object", properties: { kind: { enum: ["feed_item", "inbox_entry", "home_event", "source", "session", "mcp_invoke"] }, id: text, project_id: text }, required: ["kind", "id"] },

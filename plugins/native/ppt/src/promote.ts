@@ -6,7 +6,7 @@ import { pptManifest } from "./manifest.js";
 import { pptErrors } from "./error.js";
 
 export async function promotePpt(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string, caller: ActionExecutionContext):
-  Promise<{ presentation: PptRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }> {
+  Promise<{ presentation: PptRecord; artifact: { artifact_id: string; version: number; version_uuid: string }; recovered: boolean }> {
   return database.transaction(() => caller.beforeEffect(), tx => {
     const source = tx.get("SELECT * FROM presentations WHERE id = ?", [id]);
     if (!source) throw pptErrors.not_found("找不到这份演示稿");
@@ -29,7 +29,7 @@ export async function promotePpt(database: PluginDatabase, artifacts: PluginArti
       content: { kind: "inline", payload: JSON.parse(JSON.stringify({ title, description, color_primary, color_background, color_text, slides: slides.map(slideContent) })) },
       metadata: { presentation_id: id, title }, origin: { kind: "pinned", subject: { kind: PPT_SUBJECT_KIND, id }, revision: String(current.version) },
       title, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
-    const artifact = { artifact_id: pinned.artifact_id, version: pinned.version };
+    const artifact = { artifact_id: pinned.artifact_id, version: pinned.version, version_uuid: pinned.version_uuid };
     return { presentation: { ...current, ...changes, artifact_id: artifact.artifact_id, artifact_version: artifact.version, version: current.version + 1 },
       artifact, recovered: false };
   });

@@ -1,6 +1,5 @@
 import { docText } from "./dom.js";
 import { fillGoalSelect } from "./menus.js";
-import { showNote } from "./notes.js";
 import type { PagesPage } from "./page.js";
 import type { SurfaceDetail } from "./types.js";
 
@@ -129,7 +128,7 @@ export function syncEditorChrome(page: PagesPage) {
   publishContext(page);
   reportFocus(page);
   const compareVersions = page.el("[data-pages-compare-versions]");
-  if (compareVersions) compareVersions.hidden = (sel?.artifact_version ?? 0) < 2;
+  if (compareVersions) compareVersions.hidden = (sel?.fixed_ordinal ?? 0) < 2;
   const diffDialog = page.el<HTMLDialogElement>("[data-pages-version-diff][open]");
   if (diffDialog && diffDialog.dataset.pageId !== sel?.id) diffDialog.close();
   if (!sel) return;
@@ -140,8 +139,7 @@ export function syncEditorChrome(page: PagesPage) {
   }
   fillGoalSelect(page);
   const artifactBar = page.el("[data-pages-artifact-bar]");
-  if (artifactBar) artifactBar.textContent = sel.publication_pending ? uiText.text("pages.version.continue") : sel.artifact_version > 0 ? uiText.text("pages.version.again") : uiText.text("pages.version.save");
-  if (sel.publication_pending) showNote(page, "", false);
+  if (artifactBar) artifactBar.textContent = sel.fixed_ordinal > 0 ? uiText.text("pages.version.again") : uiText.text("pages.version.save");
 }
 
 export function markSelected(page: PagesPage, id: string) {

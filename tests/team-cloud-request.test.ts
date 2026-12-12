@@ -1,11 +1,26 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
-import { invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
+import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
+import { withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { createPagesPlugin, runPagesAi } from '@molis-ai/molis-work-plugin-pages';
+import { readRecords } from '@molis-ai/molis-work-service-observation';
+import { ensureStorageSpace, resetSecretStoreCache } from '@molis-ai/molis-work-storage';
+import { pluginHomeFor } from '../apps/local-host/dist/home-side.js';
+import { createHostObservation } from '../apps/local-host/dist/observation-host.js';
+import { homeAgentDefinitions } from '../apps/local-host/dist/plugin-instructions.js';
+import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-service.js';
+import { bindPrologueInference } from '../apps/local-host/dist/prologue-inference-host.js';
+import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
+import { runTeamAi } from '../apps/local-host/dist/team-ai-http.js';
 import { handleTeamMemoryHttp } from '../apps/local-host/dist/team-memory-http.js';
-import { readTeamStatus, TeamAccessRevoked } from '../apps/local-host/dist/team-spaces.js';
+import { accountReplicaHome, accountSpace, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked } from '../apps/local-host/dist/team-spaces.js';
+import { observed } from './fixtures/observation-block.js';
 
 function useCloud(t: TestContext) {
   const previous = process.env.MOLIS_WORK_SYNC_ORIGIN;
@@ -32,6 +47,160 @@ function authorityFixture() {
   const authority = {lease, teamId:'team', assertCurrent() { page.signal.throwIfAborted(); }};
   return {authority, account, page, rejected};
 }
+
+test('T5 BYOK uses only the initiating account’s configured key and records only a current successful result', { timeout: 20_000 }, async t => {
+  useCloud(t);
+  const installation = await realpath(await mkdtemp(join(tmpdir(), 'team-ai-test-')));
+  const backend = process.env.MOLIS_WORK_SECRET_BACKEND;
+  const model = Promise.withResolvers<void>();
+  const pagesModel = Promise.withResolvers<void>();
+  let closeObservation: (() => void) | undefined;
+  let unbind: (() => void) | undefined;
+  let unbindTeam: (() => void) | undefined;
+  t.after(async () => {
+    model.resolve();
+    pagesModel.resolve();
+    unbind?.();
+    unbindTeam?.();
+    closeObservation?.();
+    if (backend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND;
+    else process.env.MOLIS_WORK_SECRET_BACKEND = backend;
+    resetSecretStoreCache();
+    await rm(installation, { recursive: true, force: true });
+  });
+  process.env.MOLIS_WORK_SECRET_BACKEND = 'file';
+  resetSecretStoreCache();
+
+  const { authority } = authorityFixture();
+  const replica = (lease: typeof authority.lease, teamId?: string) => {
+    const space = accountSpace(lease, teamId);
+    const home = accountReplicaHome(installation, lease, space);
+    prepareAccountReplicaHome(installation, home);
+    ensureStorageSpace(home, space);
+    return home;
+  };
+  const actorHome = replica(authority.lease);
+  const peerHome = replica({ ...authority.lease, userId: 'bob' });
+  const teamHome = replica(authority.lease, authority.teamId);
+  unbindTeam = bindTeamAi(teamHome, installation, authority);
+  const configure = (home: string, name: string) => withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => {
+    const origin = `https://${name}.model.invalid`;
+    const ref = withConnectorConnections(home, store => {
+      const connection = store.createToken({ serviceId: 'model-api', displayName: name, token: `${name}-test-key` });
+      store.assertTarget(connection.connection_id, 'model-api', origin);
+      assert.ok(connection.credential_ref);
+      return connection.credential_ref;
+    });
+    catalog.models.upsert({ provider_id: name, display_name: name, credential_ref: ref, base_url: `${origin}/v1`,
+      api_format: 'openai-chat-completions', models: [{ model_id: `${name}-model`, enabled: true }] });
+    return ref;
+  });
+  const actorRef = await configure(actorHome, 'alice');
+  const peerRef = await configure(peerHome, 'bob');
+  await configure(teamHome, 'team');
+  const observation = createHostObservation(teamHome);
+  closeObservation = () => observation.close();
+
+  let access: 'ok' | 'denied' | 'wrong-user' = 'denied';
+  let accessChecks = 0;
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(url.href, 'https://sync.invalid/v1/team/ai/access');
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get('authorization'), 'Bearer initial');
+    assert.equal(headers.get(TEAM_ID_HEADER), 'team');
+    assert.deepEqual(JSON.parse(String(init.body)), {});
+    accessChecks++;
+    if (access === 'denied') return Response.json({ error: 'TEAM_AI_DENIED' }, { status: 403 });
+    return Response.json({ userId: access === 'wrong-user' ? 'bob' : 'alice', teamId: 'team', displayName: 'Alice' });
+  });
+  let calls = 0;
+  const waiting = Promise.withResolvers<AbortSignal>();
+  const pagesWaiting = Promise.withResolvers<AbortSignal>();
+  const unexpectedInference = async () => { throw new Error('unexpected inference path'); };
+  unbind = bindPrologueInference(teamHome, {
+    completeText: unexpectedInference, generateImages: unexpectedInference, evaluateTypeSafe: unexpectedInference, probeModel: unexpectedInference,
+    async completeTextResult(input) {
+      await input.beforeDispatch?.();
+      calls++;
+      assert.equal(input.endpoint, 'https://alice.model.invalid/v1/chat/completions');
+      assert.equal(input.model, 'alice-model');
+      assert.equal(input.credential_ref, actorRef);
+      assert.equal(await input.resolveCredential(input.credential_ref), 'alice-test-key');
+      assert.equal(await input.resolveCredential(peerRef), null);
+      assert.match(input.prompt, /fixture question/);
+      if (calls === 2) {
+        assert.ok(input.signal);
+        waiting.resolve(input.signal);
+        await model.promise;
+      }
+      if (calls === 4) {
+        assert.ok(input.signal);
+        pagesWaiting.resolve(input.signal);
+        await pagesModel.promise;
+      }
+      const receipt = { value: 'fixture answer', configuredModel: input.model, state: 'completed',
+        run_ref: { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 }, reportedModels: [], usage: [{
+          input: { source: 'reported', tokens: 4 }, output: { source: 'reported', tokens: 2 },
+          cacheRead: { source: 'unknown', tokens: undefined }, cacheWrite: { source: 'unknown', tokens: undefined },
+          cost: { source: 'unknown', amount: undefined, currency: undefined },
+        }] } as const;
+      input.onReceipt?.(receipt);
+      return receipt;
+    },
+  });
+  const ask = (requestId: string, signal = new AbortController().signal) =>
+    runTeamAi({ track: 'byok', requestId, prompt: 'fixture question' }, authority, installation, teamHome, signal);
+  await assert.rejects(ask('denied'), { code: 'actions.forbidden' });
+  access = 'wrong-user';
+  await assert.rejects(ask('wrong-actor'), { code: 'actions.forbidden' });
+  assert.equal(calls, 0);
+  access = 'ok';
+  const result = await ask('completed');
+  assert.deepEqual(result, { requestId: 'completed', text: 'fixture answer', actorUserId: 'alice', teamId: 'team', label: 'AI（Alice发起）' });
+  assert.ok(accessChecks >= 5, 'permission checked at entry, dispatch and after the result');
+
+  const abort = new AbortController();
+  const pending = ask('cancelled', abort.signal);
+  const refusal = assert.rejects(pending, { name: 'AbortError' });
+  const modelSignal = await Promise.race([waiting.promise, pending.then(() => assert.fail('the model never started'))]);
+  abort.abort();
+  assert.equal(modelSignal.aborted, true);
+  model.resolve(); // The provider returns a late result even though its signal was cancelled.
+  await refusal;
+
+  observation.layer.flush();
+  const records = observed(observation.layer, db => readRecords(db, { fact: 'agent.inference' }))?.value;
+  assert.equal(records?.length, 1);
+  assert.equal(records[0]?.work.run_id, 'completed');
+  assert.equal(records[0]?.actor.actor_id, 'alice');
+  assert.deepEqual(records[0]?.detail, { initiator: 'alice', label: result.label, track: 'byok' });
+
+  // Pages' declared prompt uses the same Host model port the Runtime supplies to enabled plugins.
+  const pages = createPagesPlugin();
+  const port = createPluginModelPort(pluginHomeFor(teamHome), () => pages.instructions ?? []);
+  const pagesRequest = (signal = new AbortController().signal) => runPagesAi({ command: 'summarize', text: 'fixture question' },
+    async prompt => (await port.complete(pages.manifest.plugin_uuid, prompt, {
+      origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
+      signal, beforeDispatch: async () => signal.throwIfAborted(),
+    })).text);
+  assert.deepEqual(port.choices().map(model => model.model_id), ['alice-model']);
+  assert.equal(port.availability().runtime_label, 'alice · alice-model');
+  assert.deepEqual(await pagesRequest(), { text: 'fixture answer', command: 'summarize', style: undefined });
+
+  const running = pagesRequest();
+  const accessRevoked = assert.rejects(running, { code: 'actions.forbidden' });
+  await Promise.race([pagesWaiting.promise, running.then(() => assert.fail('the Pages model never started'))]);
+  access = 'denied';
+  pagesModel.resolve();
+  await accessRevoked;
+  assert.equal(calls, 4);
+  await assert.rejects(pagesRequest(), { code: 'actions.forbidden' });
+  assert.equal(calls, 4, 'a lost seat cannot start another Pages request');
+  observation.layer.flush();
+  const usage = observed(observation.layer, db => readRecords(db, { fact: 'agent.usage', project_id: 'fixture-project' }))?.value;
+  assert.deepEqual(usage?.map(row => [row.actor.actor_id, row.work.run_id]), [['alice', 'fake-provider-run-3']]);
+  assert.equal(homeAgentDefinitions(teamHome).uses.list(`${pages.manifest.plugin_uuid}/pages.writing-assistant`).length, 1);
+});
 
 test('team AI refreshes once with the same request body and localizes non-JSON upstream errors', async t => {
   useCloud(t);

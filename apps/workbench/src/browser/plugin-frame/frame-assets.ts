@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
 import { readInputPageDocument, readOwnPageDocument } from "./view.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
@@ -280,9 +281,9 @@ export function pageFrameAssetsConsumer(
             { as: "text", headers: { "x-molis-plugin-page": pageId }, scope, signal },
           );
         } else if (target.kind === "artifact") {
-          if (!FRAME_READING_ID.test(target.artifactId) || !FRAME_READING_ID.test(target.version)) throw new Error("Invalid block target");
+          if (!isUuid(target.version_uuid)) throw new Error("Invalid block target");
           html = await molisWorkRequest<string>(
-            routePrefix("/artifacts/" + encodeURIComponent(target.artifactId) + "/versions/" + encodeURIComponent(target.version)),
+            routePrefix("/artifacts/versions/" + target.version_uuid),
             { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block", "x-molis-plugin-page": pageId }, scope, signal },
           );
         } else {

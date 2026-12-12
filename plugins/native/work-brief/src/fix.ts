@@ -43,6 +43,8 @@ export const briefArtifactPreviewHandler = bindArtifactPreview(briefArtifactPrev
   return { media_type: "text/markdown", text: markdownOf({ ...payload, sources: payload.sources ?? [], attention: payload.attention ?? [], next: payload.next ?? [] }) };
 });
 
+const publishedVersion = (mark: BriefFixed) => ({ version_uuid: mark.version_uuid, artifact_id: mark.artifact_id, version: mark.artifact_version });
+
 /**
  * Fixes a version: the artifact version is published through `services.artifacts` from inside the transaction that writes the brief's
  * row. Versions are append-only, so the version read before the transaction is the one fixed in it.
@@ -54,7 +56,7 @@ export function createFixHandlers(ports: BriefPorts, database: PluginDatabase, a
       const { brief, shown } = ports.read(store => { const brief = store.get(brief_id); return { brief, shown: store.version(brief, version ?? brief.current_version) }; });
       if (!shown) throw workBriefErrors.not_found("这一版已不存在", { brief_id, version });
       const done = brief.fixed[String(shown.version)];
-      if (done) return { brief, version: shown, artifact: { artifact_id: done.artifact_id, version: done.artifact_version } };
+      if (done) return { brief, version: shown, artifact: publishedVersion(done) };
       if (!artifacts) throw workBriefErrors.unavailable("当前环境不能发出成果");
       const artifactId = "work-brief-" + brief_id, at = ports.now();
       const { fixed, created } = await database.transaction(() => caller.beforeEffect(), tx => {
@@ -72,10 +74,10 @@ export function createFixHandlers(ports: BriefPorts, database: PluginDatabase, a
           || previous.origin.subject.kind !== BRIEF_KIND || previous.origin.subject.id !== brief_id)) throw workBriefErrors.conflict("成果来源或类型不一致，原记录已保留");
         const next = nextPinnedVersion({ recorded: Number(current.artifact_version), pending: null, head });
         const title = String(current.title ?? "") || "Work Brief";
-        const mark: BriefFixed = { artifact_id: artifactId, artifact_version: next, at };
+        // Reserve the number before publishing. The library supplies the UUID for the mark in this same transaction.
         const updated = tx.run(
-          "UPDATE briefs SET artifact_id = ?, artifact_version = ?, updated_at = ?, fixed_json = ?, version = version + 1 WHERE id = ? AND version = ? AND publication_pending_json IS NULL",
-          [artifactId, next, at, JSON.stringify({ ...fixedNow, [String(shown.version)]: mark }), brief_id, revision],
+          "UPDATE briefs SET artifact_id = ?, artifact_version = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ? AND publication_pending_json IS NULL",
+          [artifactId, next, at, brief_id, revision],
         );
         if (Number(updated.changes) !== 1) throw workBriefErrors.conflict("固定时简报已变化，请重新读取", { brief_id });
         const { artifact } = artifacts.publish({ artifact_id: artifactId, version: next, artifact_type_id: BRIEF_ARTIFACT_TYPE_ID, schema_version: BRIEF_ARTIFACT_SCHEMA_VERSION,
@@ -83,11 +85,15 @@ export function createFixHandlers(ports: BriefPorts, database: PluginDatabase, a
           // The pin names the row revision it was made at (the platform ties the two); which version of the brief it holds is in the metadata.
           origin: { kind: "pinned", subject: { kind: BRIEF_KIND, id: brief_id }, revision: String(revision) }, title, media_type: "application/json",
           supersedes_version: next > 1 ? next - 1 : null });
-        return { fixed: { artifact_id: artifact.artifact_id, artifact_version: artifact.version, at }, created: true };
+        const mark: BriefFixed = { version_uuid: artifact.version_uuid, artifact_id: artifact.artifact_id, artifact_version: artifact.version, at };
+        const marked = tx.run("UPDATE briefs SET fixed_json = ? WHERE id = ? AND version = ?",
+          [JSON.stringify({ ...fixedNow, [String(shown.version)]: mark }), brief_id, revision + 1]);
+        if (Number(marked.changes) !== 1) throw workBriefErrors.conflict("固定时简报已变化，请重新读取", { brief_id });
+        return { fixed: mark, created: true };
       });
       const after = ports.read(store => store.get(brief_id));
       if (created) ports.invalidate(after, "pin");
-      return { brief: after, version: { ...shown, fixed }, artifact: { artifact_id: fixed.artifact_id, version: fixed.artifact_version } };
+      return { brief: after, version: { ...shown, fixed }, artifact: publishedVersion(fixed) };
     }),
   ];
 }

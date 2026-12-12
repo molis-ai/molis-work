@@ -39,7 +39,7 @@ test("BCD-18 Coding's onboarding take is the person's alone, takes only the proj
   const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
   const take = codingManifest.actions!.find(row => row.capability_id === "coding.onboarding.take")!;
   assert.deepEqual(take.action.audiences, ["user"]);
-  const material = { ref: { subject: { kind: "artifact", id: artifactSubjectId({ artifact_id: "material-1", version: 1 }) }, pin: { mode: "fixed" as const, version: { artifact_id: "material-1", version: 1 } } }, title: "Material" };
+  const material = { ref: { subject: { kind: "artifact", id: artifactSubjectId({ version_uuid: "e17db8ec-3437-54e9-b1e3-a6cf27dfcca6" }) }, pin: { mode: "fixed" as const, version: { version_uuid: "e17db8ec-3437-54e9-b1e3-a6cf27dfcca6" } } }, title: "Material" };
   const input = { request_id: "onboarding:j1:take", code_root: { workspace_id: output.workspace_id }, materials: [material] };
 
   // Not the person: an Agent or an MCP client cannot hand Coding a folder.

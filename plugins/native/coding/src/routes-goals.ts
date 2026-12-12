@@ -21,14 +21,14 @@ const reportProgress = (a: CodingActivation, write: boolean) => a.route(write ? 
   const { report, reference } = saved;
   if (!report.goal || report.goal_source_error) throw codingFailure("coding.server.goal-original-missing");
   const goalId = report.goal.goal_id;
-  const idempotencyKey = `coding-report-progress:${reference.artifact_id}@${reference.version}`;
+  const idempotencyKey = `coding-report-progress:${reference.version_uuid}`;
   const actorId = request.actor_id;
   if (!actorId) throw codingFailure("coding.server.no-actor");
   if (!write) {
     const receipt = await a.context.services!.actions!.invoke(GOALS_ACTIONS.receipt, { goal_id: goalId, idempotency_key: idempotencyKey }, codingActionControl(beforeWrite));
-    if (receipt) return { report_goal: report.goal, reference, title: report.title, recorded: receipt, current: null };
+    if (receipt) return { report_goal: report.goal, reference, version: saved.version, title: report.title, recorded: receipt, current: null };
     const current = await readCurrentGoalSnapshot(a.context, goalId, codingActionControl(beforeWrite));
-    return { report_goal: report.goal, reference, title: report.title, recorded: null, current };
+    return { report_goal: report.goal, reference, version: saved.version, title: report.title, recorded: null, current };
   }
   const body = bodyOf(request);
   const cursor = body.expected_goal_cursor;
@@ -40,7 +40,7 @@ const reportProgress = (a: CodingActivation, write: boolean) => a.route(write ? 
     based_on_cursor: cursor, expected_goal_cursor: cursor,
     summary: filled(body.summary, "coding.field.progress"),
     ...(body.next_step ? { next_step: filled(body.next_step, "coding.field.next") } : {}),
-    source: { ...reference, title: report.title, origin: { plugin_id: CODING_PLUGIN_ID, item_id: reference.artifact_id } },
+    source: { ...reference, title: report.title, origin: { plugin_id: CODING_PLUGIN_ID, item_id: `/artifacts/versions/${reference.version_uuid}` } },
   }, codingActionControl(beforeWrite));
 });
 
@@ -76,7 +76,7 @@ const ROUTES: RouteMaker[] = [
       const goalId = body.goal_id === null ? null : text(body.goal_id, "coding.field.goal");
       if (goalId) {
         const value = await currentGoalContext(context, goalId, codingActionControl(beforeWrite));
-        if (value.reference.artifact_id !== body.expected_artifact_id) throw codingFailure("coding.server.goal-changed");
+        if (value.digest !== body.expected_digest) throw codingFailure("coding.server.goal-changed");
         await beforeWrite(); beforeWrite.assert_current();
         notSubmitting();
         saveGoalContext(context, record.session_id, value);

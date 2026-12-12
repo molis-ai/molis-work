@@ -19,7 +19,7 @@ import { codingRunSummary } from "@molis-ai/molis-work-plugin-coding";
 // subject, and each is read through `knowledge.read` as the round starts. Coding has no reader of its own by type any more.
 
 type Piece = { title: string; text: string; revision: string; refuse?: string };
-const REPORT = artifactSubjectId({ artifact_id: "report:1", version: 2 });
+const REPORT = artifactSubjectId({ version_uuid: "422cdc12-098e-5d53-b96f-e0261eb1f1cd" });
 
 test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revisions without fake artifact sources", async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-materials-http-")), dbPath = join(root, "board.db");
@@ -84,8 +84,7 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
   // A pick is an exact reference (materials-ui-contract §2): a 成果 at its fixed version, any other piece as it was indexed.
   const pinOf = (kind: string, id: string) => {
     if (kind !== "artifact") return { mode: "current", read_revision: "picked" };
-    const [artifact_id, version] = JSON.parse(id) as [string, number];
-    return { mode: "fixed", version: { artifact_id, version } };
+    return { mode: "fixed", version: { version_uuid: id } };
   };
   const pick = (kind: string, id: string, title = "") => ({ ref: { subject: { kind, id }, pin: pinOf(kind, id) }, title });
   try {
@@ -112,15 +111,14 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     assert.equal(started.status, 200, JSON.stringify(started.body));
     assert.deepEqual(reads.map(read => { const s = read.subject as ActionSubject; return `${s.kind}:${s.id}`; }), ["page:p1", `artifact:${REPORT}`, "page:long"]);
     const materials = starts[0]!.text_materials ?? [];
-    assert.deepEqual(materials.map(item => [item.material_id, item.title, item.source_artifact_id, item.source_version]), [
-      ["page:p1@4", "试用说明", undefined, undefined],
-      [`artifact:${REPORT}@2`, "执行报告", "report:1", 2],
-      ["page:long@1", "长文", undefined, undefined],
+    assert.deepEqual(materials.map(item => [item.material_id, item.title, item.source_version_uuid]), [
+      ["page:p1@4", "试用说明", undefined],
+      [`artifact:${REPORT}@2`, "执行报告", REPORT],
+      ["page:long@1", "长文", undefined],
     ], "a fixed version keeps its identity; a live object is named by its subject and revision");
     assert.match(materials[0]!.text, /已向它的主人读取（版本 4）[\s\S]*试用期两周。/u);
     for (const item of [materials[0]!, materials[2]!]) {
-      assert.equal(Object.hasOwn(item, "source_artifact_id"), false);
-      assert.equal(Object.hasOwn(item, "source_version"), false);
+      assert.equal(Object.hasOwn(item, "source_version_uuid"), false);
     }
     assert.match(materials[2]!.text, /后面还有没放进来的部分；需要时用 knowledge\.read/u, "a long piece goes as its opening part, said as such");
     const summary = codingRunSummary(latest!);

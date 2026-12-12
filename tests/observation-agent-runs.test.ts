@@ -56,7 +56,7 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
   const skill = { source: { kind: "plugin" as const, plugin_id: plugin }, skill_id: "release-notes",
     install_id: owner.install_id };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Summarise the release notes", skills: [skill],
-    text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_artifact_id: "artifact-7", source_version: 3 }],
+    text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" }],
     role: { role_id: "reader", workspace: "business", execution: "read-only", host_tools: ["context-remaining"],
       prompts: [{ prompt_id: "reader.base", version: 4, body: "Read carefully; answer in one line." }],
       skills: [{ ref: skill, origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
@@ -104,7 +104,7 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   assert.equal(text("body", find("agent.skill")), "Group the notes by area.");
   assert.deepEqual(find("agent.skill").subjects[1], { kind: "skill", id: `${plugin}/release-notes` });
   assert.equal(text("material:m1", find("agent.materials")), "v2: faster sync; fixed login", "the text the model could read, as it was");
-  assert.deepEqual(find("agent.materials").subjects[1], { kind: "artifact", id: "artifact-7", version: 3 });
+  assert.deepEqual(find("agent.materials").subjects[1], { kind: "artifact", id: "e560a65c-956d-4321-b7e7-3b31fb123a47" });
   assert.equal(text("reply", find("agent.reply")), "Ready to help.", "one reply per model call, its deltas joined");
   // The request the model received, byte for byte as the runtime sent it, one per model call and joined to that call's usage.
   const requests = records.filter(record => record.fact === "agent.model_request"), usage = find("agent.usage");

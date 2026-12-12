@@ -5,6 +5,9 @@ import type {
   RecordFixedVersionInput,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
+import { createHash } from "node:crypto";
+import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { artifactContentDigest, artifactContentSize, canonicalArtifactJson, normalizeArtifactPayload } from "./content.js";
 import { artifactErrors } from "./errors.js";
 import { libraryFields, nonNegativeInteger, normalizedDigest, normalizedMetadata, positiveInteger, requiredText } from "./validation.js";
@@ -82,7 +85,16 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
     }
   }
 
+  // A version its owner keeps is the owner's version: the 成果库 indexes it under the owner's UUID and never makes up another. Content that
+  // was not there when it was registered (a restored bundle's `unavailable://` placeholder) points at no one's version.
+  if (input.content.kind === "reference" && input.content.available !== false && input.version_uuid !== undefined && input.version_uuid !== contentRef) {
+    throw artifactErrors["artifacts.artifact.content_invalid"]("主人自存的版本要用主人的版本编号");
+  }
+  // A version the 成果库 stores itself is named by what it is: the same line, version and content give the same UUID on every device, so
+  // two devices that registered it apart agree without a second step. Different content under the same version is refused anyway.
+  const versionUuid = input.version_uuid === undefined ? derivedVersionUuid(library, artifactId, version, digest) : assetUuidOf(input.version_uuid);
   const base: Omit<FixedVersionRecord, "created_at"> = {
+    version_uuid: versionUuid,
     project_id: projectId,
     artifact_id: artifactId,
     version,
@@ -124,4 +136,14 @@ function ownerOf(input: Pick<RecordFixedVersionInput, "owner_actor_id">, scope: 
     throw artifactErrors["artifacts.artifact.owner_invalid"]("这个 Home 里的个人成果属于本机的人", { owner_actor_id: named, home_owner: owner });
   }
   return owner;
+}
+
+function assetUuidOf(value: unknown): string {
+  if (!isAssetUuid(value)) throw artifactErrors["artifacts.artifact.content_invalid"]("版本编号无效");
+  return value;
+}
+
+function derivedVersionUuid(library: boolean, artifactId: string, version: number, digest: string): string {
+  const hex = createHash("sha256").update(`molis.stored-version\0${library ? "library" : "internal"}\0${artifactId}\0${version}\0${digest}`).digest("hex");
+  return uuidFromDigest(hex);
 }

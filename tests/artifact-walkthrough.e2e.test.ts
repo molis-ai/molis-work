@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 
 // What the artifact-positioning walkthrough in an isolated Home turned up (desktop and 390), each kept fixed here.
 for (const width of [1440, 390]) {
@@ -11,18 +12,18 @@ for (const width of [1440, 390]) {
     const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
     const { command, sessionId, evaluate, waitFor, click, navigate, store, projectId } = b;
     await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
-    const library = openProjectVersionStores(store);
-    library.artifacts.commands.registerVersion({ project_id: projectId!, actor_id: "web-user", artifact_id: "pages-brief", version: 1,
-      artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
-      content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "范围与验收" }] }] } } },
-      ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, "1") });
-    const scope = { kind: "personal" as const, id: projectId! };
+    assert.ok(b.localHost && projectId);
+    const project = molisWorkHostProjectReference({ projectId, databasePath: b.databasePath });
+    const caller = await b.localHost.localPersonContext(project);
+    const actions = bindActionClient(b.localHost.actionClient(project), () => caller);
+    const { document } = await actions.invoke(pagesActions.create, { title: "需求说明", markdown: "范围与验收" });
+    const { artifact } = await actions.invoke(pagesActions.promote, { id: document.id });
+    const scope = { kind: "personal" as const, id: projectId };
     createContextLedger(store.db, { authorize: () => true }).commands.put({ actor_id: "web-user", scope }, { key: "goal.output:V1:fixture", type: "goal.output", cause: "goals.deliverable",
-      source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope }, target: { module: "artifacts", id: "pages-brief", version: 1, scope } });
+      source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope }, target: { module: "artifacts", id: artifact.version_uuid, version: null, scope } });
 
     // A direct link opens the workbench on the version, and the tab is named after it, not its address.
-    await navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/artifacts/pages-brief/versions/1` }, sessionId));
+    await navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/artifacts/versions/${artifact.version_uuid}` }, sessionId));
     await waitFor("document.body.dataset.desktopSurface === 'artifacts' && Boolean(document.querySelector('[data-artifact-links]'))", 15_000);
     assert.match(await evaluate<string>("document.title"), /^需求说明 · /);
     // 「被谁引用」 keeps the Goal's name and its role apart.

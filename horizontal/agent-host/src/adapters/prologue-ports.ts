@@ -41,6 +41,8 @@ export interface PrologueModelConfiguration {
   credential_ref: string;
   /** The model's configured context window. Absent means unknown; the runtime default then applies. */
   context_tokens?: number;
+  /** The person's compaction rate for this model, a percentage of its window. Absent: the Agent's own line applies. */
+  compact_at_percent?: number;
   /**
    * Prompt cache mode for this Run. Absent is `off`, and `off` must behave
    * exactly as if caching did not exist — no field is sent at all.

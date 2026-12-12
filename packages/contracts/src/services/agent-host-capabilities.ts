@@ -1,3 +1,4 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { AGENT_USAGE_UNAVAILABLE_CODES } from "./agent-host-run-view.js";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "./agent-interaction.js";
@@ -127,13 +128,12 @@ const materialOverflowItem = { type: "object", required: ["title", "delivery"], 
   material_id: { type: "string", minLength: 1 }, subject: materialSubject,
   title: { type: "string" }, material_ref: MATERIAL_REF_SCHEMA, read_revision: { type: "string", minLength: 1 },
   delivery: materialDelivery, total_chars: materialChars, delivered_chars: materialChars,
-  source_artifact_id: { type: "string", minLength: 1, maxLength: 200 }, source_version: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } } } as const;
+  source_version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid } } as const;
 const materialFields = { material_id: { type: "string", minLength: 1 }, subject: materialSubject, title: { type: "string" },
   material_ref: MATERIAL_REF_SCHEMA, read_revision: { type: "string", minLength: 1 },
   delivery: materialDelivery, total_chars: materialChars, delivered_chars: materialChars,
   overflow_materials: { type: "array", items: materialOverflowItem } } as const;
-const materialSource = { source_artifact_id: { type: "string", minLength: 1, maxLength: 200 },
-  source_version: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } } as const;
+const materialSource = { source_version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid } as const;
 const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skills", "mcp_tools", "host_tools", "text_materials", "budget"], {
   role_id: string, execution: { enum: ["read-only", "text-edit", "workspace-write", "operate"] }, model_id: string, budget: { type: ["object", "null"] },
   workspace: { enum: ["required", "none", "business"] }, directory: object, call_id: string,
@@ -148,10 +148,10 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
     execution: { anyOf: [shape(["kind", "workspace_id"], { kind: { const: "folder" }, workspace_id: string }), shape(["kind", "worktree_id"], { kind: { const: "worktree" }, worktree_id: string })] } }),
   text_materials: list({ anyOf: [
     { type: "object", required: ["material_id"], properties: materialFields },
-    { type: "object", required: ["material_id", "source_artifact_id", "source_version"], properties: { ...materialFields, ...materialSource } },
+    { type: "object", required: ["material_id", "source_version_uuid"], properties: { ...materialFields, ...materialSource } },
   ] }),
   compaction: shape(["prompt_id", "version", "above_tokens"], { prompt_id: string, version: number, above_tokens: number }),
-  model_context: shape(["window_tokens", "prompt_includes_cache"], { window_tokens: number, prompt_includes_cache: { type: "boolean" }, stated_window_tokens: number, window_unknown: { const: true } }),
+  model_context: shape(["window_tokens", "prompt_includes_cache"], { window_tokens: number, prompt_includes_cache: { type: "boolean" }, stated_window_tokens: number, window_unknown: { const: true }, compact_at_percent: number }),
   history: { const: "digest" }, thinking: { anyOf: [{ const: "adaptive" }, shape(["type", "budget_tokens"], { type: { const: "enabled" }, budget_tokens: number })] }, reasoning_effort: { enum: ["low", "medium", "high"] } });
 const offerOutput = shape(["offer_id", "title", "summary", "reference", "offered_at"], { offer_id: string, title: string, summary: string, offered_at: string, input: {}, editable: strings,
   reference: shape(["capability_id", "provider_id"], { capability_id: string, provider_id: string }),
@@ -206,7 +206,7 @@ const mcpServerOutput = { type: "object", required: ["id", "version", "label", "
   directory: object, executable: { type: "string" }, argv: strings, endpoint: { type: "string" }, credential: { enum: ["none", "present"] }, auth_connection_id: { type: "string" },
   health: { enum: ["connected", "disconnected", "unavailable", "not-reattached"] }, busy: { type: "string" }, error: { type: "string" }, tools: objects, resources: strings } } as const;
 const directoryInput = { type: "object", required: ["canonical_path", "realpath_verified"], properties: { canonical_path: { type: "string", minLength: 1, maxLength: 4096 }, realpath_verified: { type: "boolean" } } } as const;
-const artifactInput = { type: "object", required: ["artifact_id", "version"], properties: { artifact_id: entryId, version: count } } as const;
+const artifactInput = ARTIFACT_REFERENCE_SCHEMA;
 const workspaceKind = { enum: ["required", "none", "business"] } as const;
 /** What a plugin creates a session with: no owner, the Host takes it from the call (§9.3②). */
 const createSessionInput = { type: "object", required: ["title"], properties: { title: string, workspace: workspaceKind, directory: directoryInput, role_id: entryId } } as const;
@@ -232,7 +232,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
   reasoning_effort: { enum: ["low", "medium", "high"] },
   text_materials: { type: "array", items: { anyOf: [
     { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, read_by_range: { const: true }, instruction_prompt_id: entryId } },
-    { type: "object", required: ["material_id", "title", "text", "source_artifact_id", "source_version"],
+    { type: "object", required: ["material_id", "title", "text", "source_version_uuid"],
       properties: { ...materialFields, text: string, read_by_range: { const: true }, instruction_prompt_id: entryId, ...materialSource } },
   ] } },
   image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: string,

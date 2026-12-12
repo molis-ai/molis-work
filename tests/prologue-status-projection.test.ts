@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyUnknownCommandOutcomes, PrologueAgentAdapter, type PrologueRuntimePort, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
@@ -43,7 +44,7 @@ test("warm status reads the current phase after an asynchronous step board looku
   let enter!: () => void, release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; });
   const held = new Promise<void>(resolve => { release = resolve; });
-  const plan = { source: { artifact_id: "warm-plan", version: 1 }, title: "Plan", steps: [{ id: "step-1", title: "Read", acceptance: "Read the result" }] };
+  const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [{ id: "step-1", title: "Read", acceptance: "Read the result" }] };
   const adapter = new PrologueAgentAdapter({
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid/messages", model: "fixture", credential_ref: "fixture" }),
     runtime: {
@@ -61,7 +62,7 @@ test("warm status reads the current phase after an asynchronous step board looku
     const session = await adapter.createSession({ ...owner, title: "Warm status", directory });
     await adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: ["board-read", "board-open", "board-report"], prompts: [] },
-      execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_artifact_id: plan.source.artifact_id, source_version: 1, text: JSON.stringify(plan) }],
+      execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }],
     });
     const pending = adapter.readSessionStatus(session);
     await entered;

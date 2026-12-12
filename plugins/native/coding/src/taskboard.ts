@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRunView, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { executionSteps } from "./plan-content.js";
@@ -21,14 +22,13 @@ export const stepVerdictKey = (session: string, run: string, step: string) => `s
 
 /** Resolve only this session's original frozen references, never its newer draft. */
 export function codingTaskBoardPlans(context: PluginStartContext, sessionId: string, runs: readonly AgentRunView[]): CodingTaskBoardPlan[] {
-  const prefix = `coding-plan:${sessionId}:`;
-  return runs.flatMap(run => run.frozen.text_materials.filter((material): material is Extract<typeof material, { source_artifact_id: string }> => material.source_artifact_id?.startsWith(prefix) === true).map(material => {
-    const revision = Number(material.source_artifact_id.slice(prefix.length));
+  return runs.flatMap(run => run.frozen.text_materials.filter(material => material.subject?.kind === "coding_plan" && material.subject.id === sessionId).map(material => {
+    const revision = Number(material.read_revision);
     try {
-      if (!Number.isSafeInteger(revision) || revision < 1 || material.source_version !== 1) throw new Error("原计划引用无效");
-      const plan = confirmedPlan(context, sessionId, revision);
+      if (!Number.isSafeInteger(revision) || revision < 1 || !isUuid(material.source_version_uuid)) throw new Error("原计划引用无效");
+      const plan = confirmedPlan(context, sessionId, revision, { version_uuid: material.source_version_uuid });
       const frozen = run.frozen.execution_plan;
-      const original = frozen && frozen.source.artifact_id === material.source_artifact_id && frozen.source.version === material.source_version
+      const original = frozen && frozen.source.version_uuid === material.source_version_uuid
         && JSON.stringify(frozen.steps) === JSON.stringify(executionSteps(plan.content));
       const verdicts: Record<string, CodingStepVerdict> = {};
       if (original && run.step_board) for (const node of run.step_board.nodes) {

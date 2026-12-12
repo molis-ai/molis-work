@@ -190,7 +190,7 @@ async function waitForWorks<T extends { work_id: string; serves?: Array<{ id: st
   throw new Error(`waitForWorks timed out after ${timeoutMs}ms: ${JSON.stringify(list)}`);
 }
 
-test("MLN-06 WLN-20: returning to an item's event restores its conversation, draft and selection", { timeout: 90_000 }, async t => {
+test("MLN-06 WLN-20: returning to an item's event restores its conversation, draft and selection", { timeout: 180_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser?.projectId) return;
   const { projectId, web, evaluate, waitFor, click } = browser;

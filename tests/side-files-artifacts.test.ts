@@ -36,7 +36,7 @@ test("the side panel previews a pinned document through its owner, as the 成果
     };
     const get = async (path: string) => await (await fetch(origin + path)).json() as Record<string, any>;
     const document = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "周报", markdown: "## 本周\n\n- 完成侧栏预览" })).document as { id: string; version: number };
-    const pinned = (await post(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${document.id}/promote`, { expected_version: document.version })).artifact as { artifact_id: string; version: number };
+    const pinned = (await post(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${document.id}/promote`, { expected_version: document.version })).artifact as { version_uuid: string };
 
     const sources = (await get("/api/side/files/sources")).sources as Array<{ id: string; kinds: Array<{ kind: string }> }>;
     const library = sources.find(source => source.kinds.some(kind => kind.kind === "artifact"));

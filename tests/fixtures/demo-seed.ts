@@ -32,17 +32,18 @@ import { DEMO_ACTOR, finishGoalsDemoSeed, seedGoalsDemo, type GoalsDemoAct, type
 export const DEMO_CORE_ARTIFACT_ID = "demo/core-lifecycle-record";
 export const FIXTURE_UNSEEDED_PLUGINS: readonly string[] = [FEED_PLUGIN_ID];
 
-function registerSampleDeliverable(databasePath: string, projectId: string): void {
+function registerSampleDeliverable(databasePath: string, projectId: string): string {
   const store = new LocalProjectDatabase(databasePath);
   try {
     const { artifacts } = openProjectVersionStores(store);
     const producer = ARTIFACT_PRODUCER;
+    const versions = artifacts.query.listArtifactVersions(projectId, DEMO_CORE_ARTIFACT_ID);
     for (const [version, title, content] of [
       [1, "生命周期记录已接通", "从约定、报告到收尾形成完整记录"],
       [2, "可用的生命周期记录", "约定要求已有支持事实，演示收尾"],
     ] as const) {
-      if (artifacts.query.getArtifactVersion(projectId, { artifact_id: DEMO_CORE_ARTIFACT_ID, version })) continue;
-      artifacts.commands.registerVersion({
+      if (versions.some(row => row.version === version)) continue;
+      versions.push(artifacts.commands.registerVersion({
         project_id: projectId,
         actor_id: DEMO_ACTOR,
         artifact_id: DEMO_CORE_ARTIFACT_ID,
@@ -56,9 +57,10 @@ function registerSampleDeliverable(databasePath: string, projectId: string): voi
         title,
         media_type: "text/markdown",
         ...(version > 1 ? { supersedes_version: version - 1 } : {}),
-      });
+      }).artifact);
     }
     store.checkpoint();
+    return versions.find(row => row.version === 2)!.version_uuid;
   } finally {
     store.close();
   }
@@ -96,7 +98,7 @@ async function acceptSampleRequirements(
  */
 export async function seedDemoGoals(databasePath: string, projectId = DEMO_PROJECT_ID): Promise<void> {
   seedDemoBoard(databasePath, projectId);
-  registerSampleDeliverable(databasePath, projectId);
+  const deliverableUuid = registerSampleDeliverable(databasePath, projectId);
   const home = await fs.promises.mkdtemp(path.join(os.tmpdir(), "molis-work-fixture-seed-"));
   const resolvedDb = path.resolve(databasePath);
   const targetPartition = partitionOfDatabasePath(resolvedDb);
@@ -126,7 +128,7 @@ export async function seedDemoGoals(databasePath: string, projectId = DEMO_PROJE
       });
       if (result.accept_demo_requirements?.length) {
         await acceptSampleRequirements(host, project, result.accept_demo_requirements);
-        await finishGoalsDemoSeed(act);
+        await finishGoalsDemoSeed(act, deliverableUuid);
       }
     }
     succeeded = true;

@@ -1,15 +1,12 @@
-import { realpathSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { configuredModelChoices } from "./configured-models.js";
 import { hostTextGeneration, textModelRequired } from "./host-complete-text.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { accountSpace, accountReplicaHome } from "./team-spaces.js";
-import { invokeManaged, readTeamAiAccess, recordTeamInference, type TeamAiAuthority } from "./team-ai.js";
+import { invokeManaged, memberModelHome, readTeamAiAccess, recordTeamInference, type TeamAiAuthority } from "./team-ai.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson } from "./web-http.js";
 
 export function teamAiInput(body: Record<string, unknown>) {
@@ -19,17 +16,6 @@ export function teamAiInput(body: Record<string, unknown>) {
     throw new ActionError("actions.input_invalid", "团队 AI 请求无效");
   }
   return {track: body.track, requestId: body.requestId, prompt: body.prompt} as const;
-}
-
-// Resolve from the installation's live Auth lease. No input may name an account, Home, credential or tool.
-export function memberModelHome(installation: string, authority: TeamAiAuthority) {
-  authority.assertCurrent();
-  const personal = accountSpace(authority.lease);
-  const directory = accountReplicaHome(realpathSync(installation), authority.lease, personal);
-  if (realpathSync(directory) !== directory || readStorageSpace(directory)?.spaceId !== personal.spaceId) {
-    throw new ActionError("actions.forbidden", "无法验证发起人的本机模型目录");
-  }
-  return directory;
 }
 
 export async function handleTeamAiHttp(req: IncomingMessage, res: ServerResponse, authority: TeamAiAuthority,
@@ -64,10 +50,11 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   let recordUse: (() => void) | undefined;
   const request = resolveModelPrompt(teamHome, instructed(TEAM_AI_REPLY, prompt), TEAM_AI_REPLY.prompt_id,
     { onDispatch: record => { recordUse = record; } });
-  const answer = await generate(request, { signal, beforeDispatch: async () => { await check(); recordUse?.(); }, timeoutMs: "until-cancelled" });
+  const answer = await generate(request, { signal, beforeDispatch: async () => { await check(); }, timeoutMs: "until-cancelled" });
   await check();
   answer.validateResult();
   const label = `AI（${identity.displayName ?? authority.lease.userId}发起）`;
+  recordUse?.();
   recordTeamInference(teamHome, authority.lease.userId, label, requestId, track);
   return {requestId, text:answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label};
 }

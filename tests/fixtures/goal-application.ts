@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { listProjectRoots, partitionOfDatabasePath, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { GovernanceApplicationApi } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -174,7 +175,7 @@ export class GoalProjectApplication {
   private readonly hanging: Array<{ project_id: string; goal_id: string; requirements: GoalHungRequirement[] }> = [];
 
   /** Each Goal's confirmed deliverables, as the plugin reads them from the Context Ledger; a test sets what the person confirmed. */
-  readonly confirmedDeliverables = new Map<string, Array<{ artifact_id: string; version: number }>>();
+  readonly confirmedDeliverables = new Map<string, ArtifactReference[]>();
 
   constructor(
     readonly store: LocalProjectDatabase,

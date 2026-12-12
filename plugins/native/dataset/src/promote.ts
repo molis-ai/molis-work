@@ -6,7 +6,7 @@ import { datasetManifest } from "./manifest.js";
 import { datasetErrors } from "./error.js";
 
 export async function promoteDataset(database: PluginDatabase, artifacts: PluginArtifactClient, partition: string, id: string, caller: ActionExecutionContext):
-  Promise<{ dataset: DatasetRecord; artifact: { artifact_id: string; version: number }; recovered: boolean }> {
+  Promise<{ dataset: DatasetRecord; artifact: { artifact_id: string; version: number; version_uuid: string }; recovered: boolean }> {
   return database.transaction(() => caller.beforeEffect(), tx => {
     const source = tx.get("SELECT * FROM datasets WHERE id = ?", [id]);
     if (!source) throw datasetErrors.not_found("找不到这张表");
@@ -30,7 +30,7 @@ export async function promoteDataset(database: PluginDatabase, artifacts: Plugin
       metadata: { dataset_id: id, title }, origin: { kind: "pinned", subject: { kind: "dataset", id }, revision: String(current.version) },
       // The library requires a title. Use the artifact ID for its registration and keep the empty title in the snapshot.
       title: title || artifactId, media_type: "application/json", supersedes_version: version > 1 ? version - 1 : null });
-    const artifact = { artifact_id: pinned.artifact_id, version: pinned.version };
+    const artifact = { artifact_id: pinned.artifact_id, version: pinned.version, version_uuid: pinned.version_uuid };
     return { dataset: { ...current, ...changes, artifact_id: artifact.artifact_id, artifact_version: artifact.version, version: current.version + 1 },
       artifact, recovered: false };
   });

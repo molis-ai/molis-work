@@ -117,7 +117,7 @@ test("W5-01-CODING-22: 写入等 beforeEffect 的时候会话开始了一轮，�
   const writes = [
     () => store.archive(startsRound, BOARD, "s1", "2026-09-19T16:00:00Z", guard),
     () => store.savePlan(startsRound, BOARD, "s1", 1, { revision: 2, content: { ...content, title: "下一版" }, source, confirmed: null }, guard),
-    () => store.confirmPlan(startsRound, BOARD, "s1", { revision: 1, content, source, confirmed: { artifact_id: "coding-plan:s1:1", version: 1 } }, guard),
+    () => store.confirmPlan(startsRound, BOARD, "s1", { revision: 1, content, source, confirmed: { version_uuid: "6f2c06fd-20f3-570f-b93d-d5c1e00fbc42" } }, guard),
     () => store.setGoal(startsRound, BOARD, "s1", "g2", "2026-09-19T16:00:00Z", guard),
   ];
   for (const write of writes) {

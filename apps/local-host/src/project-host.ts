@@ -306,7 +306,7 @@ export class MolisWorkLocalHost {
           options.onRuntimeOpen?.(reference); await this.observation?.projectOpened(reference.project_id);
           const store = new LocalProjectDatabase(reference.storage_key, { homeStorage });
           const clock = options.clock ?? (() => new Date());
-          const versions = openProjectVersionStores(store, clock, projectId => this.search?.changed(ARTIFACTS_PROVIDER_ID, projectId));
+          const versions = openProjectVersionStores(store, clock, projectId => this.search?.changed(ARTIFACTS_PROVIDER_ID, projectId), options.homeDirectory);
           const runtime: MolisWorkProjectRuntime = { store, ...versions, project_id: reference.project_id };
           try {
             // The per-partition plugins' installation records are the Home install table's, for every reader of this partition (batch 107).

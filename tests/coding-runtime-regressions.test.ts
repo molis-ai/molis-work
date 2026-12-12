@@ -147,7 +147,7 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   fixture.answerModel(planningResponse({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: [] }));
   const planning = await start(fixture, "A", "Plan this task.", "plan");
   body(await fixture.call("/sessions/A/plan", { run_id: planning.run_id, expected_revision: 0 }));
-  const confirmed = body<{ plan: { revision: number } }>(await fixture.call("/sessions/A/plan/confirm", { expected_revision: 1 }));
+  const confirmed = body<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(await fixture.call("/sessions/A/plan/confirm", { expected_revision: 1 }));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let turn = 0, execution: AgentRunRef;
   t.after(() => release.resolve());
   fixture.answerModel(async (_url: unknown, init: RequestInit) => {
@@ -173,18 +173,42 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
     }
     return cogniaModelResponse("Both steps are reported.");
   });
-  execution = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Execute the confirmed plan.", intent: "execute", plan_revision: confirmed.plan.revision })).run.ref;
+  execution = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Execute the confirmed plan.", intent: "execute", plan_revision: confirmed.plan.revision, plan_version_uuid: confirmed.plan.confirmed.version_uuid })).run.ref;
   const finished = settle(fixture, execution);
   await Promise.race([entered.promise, finished.then(() => { throw new Error("SDK execution ended before the insertion barrier"); })]);
-  const initial = (await fixture.adapter.read(execution)).step_board!;
+  const executing = await fixture.adapter.read(execution);
+  const material = executing.frozen.text_materials.find(item => item.source_version_uuid === confirmed.plan.confirmed.version_uuid);
+  assert.deepEqual(material?.subject, { kind: "coding_plan", id: "A" });
+  assert.equal(material?.read_revision, String(confirmed.plan.revision));
+  const initial = executing.step_board!;
   const acceptance = "New evidence: 完成条件：x < 10；由用户处理\n完成条件：x > 10";
   await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance }, initial.version, "user");
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
+  const persisted = body<{ taskboard_plans: { board: typeof board }[] }>(await fixture.call("/sessions/A/taskboard"));
+  assert.deepEqual(persisted.taskboard_plans.map(item => item.board), [board]);
   const evaluation = `/sessions/A/runs/${execution.run_id}/steps/user-1`;
   body(await fixture.call(evaluation, { action: "accepted", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
   const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board; verdicts: Record<string, { status: string }> } }; reference: ArtifactReference }>(await fixture.call(path, {}));
+  const readVersion = (route: string, reference: ArtifactReference) => fixture.platform.router().dispatch({
+    method: "GET", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8" + route, actor_id: "web-user", query: { version_uuid: reference.version_uuid },
+  });
+  const plan = body<{ fixed: boolean; plan: { confirmed: ArtifactReference } }>(await readVersion("/sessions/A/plan", confirmed.plan.confirmed));
+  assert.equal(plan.fixed, true);
+  assert.deepEqual(plan.plan.confirmed, confirmed.plan.confirmed);
+  assert.equal((await readVersion("/sessions/A/plan", saved.reference))?.status, 400);
+  assert.deepEqual(body(await readVersion(path, saved.reference)), saved);
+  assert.equal((await readVersion(path, confirmed.plan.confirmed))?.status, 400);
+  const changePath = `/sessions/A/runs/${execution.run_id}/changeset`;
+  const change = body<{ reference: ArtifactReference }>(await fixture.call(changePath, {}));
+  assert.deepEqual(body(await readVersion(changePath, change.reference)), change);
+  assert.equal((await readVersion(changePath, saved.reference))?.status, 400);
+  assert.equal((await readVersion(changePath, { version_uuid: crypto.randomUUID() }))?.status, 400, "an unknown UUID must not fall back to the latest change");
+  const found = body<{ artifacts: { reference: ArtifactReference }[] }>(await readVersion("/artifacts", saved.reference));
+  assert.deepEqual(found.artifacts.map(entry => entry.reference), [saved.reference]);
+  assert.ok(material?.title && saved.report.body_markdown.includes(material.title));
+  assert.ok(!saved.report.body_markdown.includes(confirmed.plan.confirmed.version_uuid), "the report must show a title instead of a raw version UUID");
   assert.deepEqual(saved.report.steps.board, board); const criterionLines = saved.report.body_markdown.split("Inserted test\n")[1]!.split("\n");
   assert.ok(criterionLines[0]!.endsWith(acceptance.split("\n")[0]!));
   assert.equal(criterionLines[1], acceptance.split("\n")[1]);
@@ -196,9 +220,9 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
 });
 
 // Materials are exact references (materials-ui-contract §2); a fixed report is named by its subject and pinned to its version.
-type Piece = { ref: { subject: { kind: string; id: string }; pin: { mode: string; version?: { artifact_id: string; version: number } } }; title: string };
+type Piece = { ref: { subject: { kind: string; id: string }; pin: { mode: string; version?: { version_uuid: string } } }; title: string };
 const pick = (reference: ArtifactReference, title: string): Piece => ({
-  ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { artifact_id: reference.artifact_id, version: reference.version } } }, title });
+  ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { version_uuid: reference.version_uuid } } }, title });
 
 // W2-18-CODING-DELIVERY-01: actual SDK letters, fixed reports and the next SDK Run's frozen material version (capacity 200 per C14).
 test("200 materials refuse a new delivery without committing receipts; removing one permits acceptance and actual consumption", { timeout: 120_000 }, async t => {
@@ -226,7 +250,7 @@ test("200 materials refuse a new delivery without committing receipts; removing 
       origin: template.origin,
       content: { kind: "inline", payload: template.payload },
     }).artifact;
-    references.push(pick({ artifact_id: seeded.artifact_id, version: seeded.version }, `Fixed report ${index}`));
+    references.push(pick({ version_uuid: seeded.version_uuid }, `Fixed report ${index}`));
   }
   body(await fixture.call("/sessions/A", { materials: references }, "PATCH"));
   const deliveredRun = await start(fixture, target, "The new delivered report."), result = body<{ delegation: { deliveries: Array<{ delivery_id: string; artifact: ArtifactReference }> } }>(
@@ -241,8 +265,8 @@ test("200 materials refuse a new delivery without committing receipts; removing 
   assert.equal(material.length, 200); assert.deepEqual([material.at(-1)!.ref.subject.kind, material.at(-1)!.ref.subject.id], ["artifact", artifactSubjectId(delivery.artifact)]);
   const consumed = await start(fixture, "A", "Read all accepted materials.");
   const frozen = (await fixture.adapter.read(consumed)).frozen.text_materials;
-  assert.ok(frozen.some(item => (item.source_artifact_id === delivery.artifact.artifact_id && item.source_version === delivery.artifact.version)
-    || item.overflow_materials?.some(entry => entry.source_artifact_id === delivery.artifact.artifact_id && entry.source_version === delivery.artifact.version)));
+  assert.ok(frozen.some(item => (item.source_version_uuid === delivery.artifact.version_uuid)
+    || item.overflow_materials?.some(entry => entry.source_version_uuid === delivery.artifact.version_uuid)));
   // Already present at capacity: taking this exact version records acceptance and never adds a duplicate.
   const next = body<Delegated>(await fixture.call("/sessions/A/delegations", { title: "Existing", task: "Produce one report." }));
   const existingRun = await start(fixture, next.session.session_id, "Existing fixed report."), existing = pick(body<{ reference: ArtifactReference }>(await fixture.call(`/sessions/${next.session.session_id}/runs/${existingRun.run_id}/report`, {})).reference, "Existing fixed report");

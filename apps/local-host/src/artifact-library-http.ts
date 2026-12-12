@@ -247,8 +247,8 @@ export function createLocalArtifactHttp() {
       }
       if (pathname === "/api/artifacts/continue" && request.method === "POST") {
         // 「从这一版继续」 (A4b): the chosen plugin starts a new object from this version, with its own permissions.
-        const body = await readArtifactImportBody(request) as { reference?: { artifact_id?: unknown; version?: unknown }; plugin_id?: unknown };
-        const reference = { artifact_id: String(body.reference?.artifact_id ?? ""), version: Number(body.reference?.version) };
+        const body = await readArtifactImportBody(request) as { reference?: { version_uuid?: unknown }; plugin_id?: unknown };
+        const reference = { version_uuid: String(body.reference?.version_uuid ?? "") };
         const view = await context.actions.invoke(artifactsActions.read, { reference });
         assertSupportedImportVersion(view.selected);
         const continuer = continuersFor(view.selected, context.projectId, context.homeDirectory).find(item => item.plugin_id === body.plugin_id);
@@ -259,8 +259,8 @@ export function createLocalArtifactHttp() {
       }
       if (pathname === "/api/artifacts/plugin-inputs" && request.method === "POST") {
         // 「交给插件作为输入」 (artifact-positioning, 2026-10-04): the person gives a plugin input port this version, or puts back its source.
-        const body = await readArtifactImportBody(request) as { reference?: { artifact_id?: unknown; version?: unknown }; plugin_id?: unknown; port?: unknown; restore?: unknown };
-        const result = await context.actions.invoke(artifactsActions.bindPluginInput, { reference: { artifact_id: String(body.reference?.artifact_id ?? ""), version: Number(body.reference?.version) },
+        const body = await readArtifactImportBody(request) as { reference?: { version_uuid?: unknown }; plugin_id?: unknown; port?: unknown; restore?: unknown };
+        const result = await context.actions.invoke(artifactsActions.bindPluginInput, { reference: { version_uuid: String(body.reference?.version_uuid ?? "") },
           plugin_id: String(body.plugin_id ?? ""), port: String(body.port ?? ""), restore: body.restore === true });
         sendLocalWebJson(response, 200, result);
         return true;
@@ -279,7 +279,7 @@ export function createLocalArtifactHttp() {
         }
         const versions = [...latest.values()], words = await context.readArtifactDisplay(versions);
         page?.assertCurrent();
-        sendLocalWebJson(response, 200, { versions: versions.map(version => ({ reference: { artifact_id: version.artifact_id, version: version.version },
+        sendLocalWebJson(response, 200, { versions: versions.map(version => ({ reference: { version_uuid: version.version_uuid }, version: version.version,
           title: version.title, type_title: words(version)?.title ?? version.artifact_type_id, created_at: version.created_at })) });
         return true;
       }
@@ -309,7 +309,7 @@ export function createLocalArtifactHttp() {
         response.writeHead(200, {
           "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
           "x-content-type-options": "nosniff",
-          "content-disposition": `attachment; filename="artifact-v${route.reference.version}.json"`,
+          "content-disposition": `attachment; filename="${exported.filename}"`,
         });
         response.end(exported.content);
         return true;
@@ -329,7 +329,7 @@ export function createLocalArtifactHttp() {
       }
       const selected = view.selected;
       const fragment = requestHeader(request, "x-molis-work-fragment"), compact = fragment === "frame-block";
-      const reference = selected && route.kind === "detail" ? { artifact_id: selected.artifact_id, version: selected.version } : null;
+      const reference = selected && route.kind === "detail" ? { version_uuid: selected.version_uuid } : null;
       if (fragment === "artifact-reference-source") {
         const source = requestHeader(request, "x-molis-work-reference-source");
         if (!source || !reference) {

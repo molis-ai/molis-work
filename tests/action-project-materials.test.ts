@@ -32,8 +32,10 @@ const invalid = code("actions.input_invalid");
 const noDirectories = { project_id: "p", directories: [], source_links: [], revision: "r2", instructions: { off: false, trusted: false } };
 
 const currentFile: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: "ws1:docs/plan.md" }, pin: { mode: "current", read_revision: "a".repeat(64) } };
-const fixedArtifact: MaterialRef = { subject: { kind: "artifact", id: "a1" }, pin: { mode: "fixed", version: { artifact_id: "a1", version: 3 } } };
-const selection: MaterialRef = { subject: { kind: "pages.page", id: "page-1" }, pin: { mode: "snapshot", version: { artifact_id: "p9", version: 1 } }, range: { anchor: "intro", line: 4, length: 2, page: 1 } };
+const fixedId = "f1182828-0b02-4e7e-b48d-8609a402bdff";
+const snapshotId = "812cde82-bf92-404d-96cf-422751b78265";
+const fixedArtifact: MaterialRef = { subject: { kind: "artifact", id: fixedId }, pin: { mode: "fixed", version: { version_uuid: fixedId } } };
+const selection: MaterialRef = { subject: { kind: "pages.page", id: "page-1" }, pin: { mode: "snapshot", version: { version_uuid: snapshotId } }, range: { anchor: "intro", line: 4, length: 2, page: 1 } };
 
 /** Malformed in JSON shape: the schema and the SDK refuse each of these. */
 const malformed: ReadonlyArray<readonly [string, unknown]> = [
@@ -44,10 +46,10 @@ const malformed: ReadonlyArray<readonly [string, unknown]> = [
   ["an empty subject id", { ...currentFile, subject: { kind: "artifact", id: "" } }],
   ["an unknown pin mode", { ...currentFile, pin: { mode: "latest", read_revision: "sha:1" } }],
   ["a current pin without a revision", { ...currentFile, pin: { mode: "current" } }],
-  ["a current pin carrying a version", { ...currentFile, pin: { mode: "current", read_revision: "sha:1", version: { artifact_id: "a", version: 1 } } }],
+  ["a current pin carrying a version", { ...currentFile, pin: { ...currentFile.pin, version: { version_uuid: fixedId } } }],
   ["a fixed pin carrying a revision", { ...fixedArtifact, pin: { ...fixedArtifact.pin, read_revision: "sha:1" } }],
   ["a fixed pin without a version", { ...fixedArtifact, pin: { mode: "fixed" } }],
-  ["a snapshot pin with version zero", { ...selection, pin: { mode: "snapshot", version: { artifact_id: "p9", version: 0 } } }],
+  ["a snapshot pin with a nil UUID", { ...selection, pin: { mode: "snapshot", version: { version_uuid: "00000000-0000-0000-0000-000000000000" } } }],
   ["an empty range", { ...selection, range: {} }],
   ["a range with an unknown key", { ...selection, range: { offset: 1 } }],
   ["a line that is not 1-based", { ...selection, range: { line: 0 } }],
@@ -59,12 +61,14 @@ const undeclared: ReadonlyArray<readonly [string, unknown, MaterialRef]> = [
   ["a claimed owner", { ...currentFile, owner: { kind: "plugin", id: "someone-else" } }, currentFile],
   ["a claimed project", { ...currentFile, project_id: "other" }, currentFile],
   ["a claimed plugin inside the subject", { ...currentFile, subject: { ...currentFile.subject, plugin_id: "someone-else" } }, currentFile],
-  ["a version with an extra field", { ...selection, pin: { mode: "snapshot", version: { artifact_id: "p9", version: 1, title: "x" } } }, selection],
+  ["a version with an extra field", { ...selection, pin: { mode: "snapshot", version: { version_uuid: snapshotId, title: "x" } } }, selection],
 ];
 
 test("SSC-01: a local file, an imported file and a plugin object share one reference, and the three pins are told apart", async () => {
   for (const ref of [currentFile, fixedArtifact, selection]) assert.doesNotThrow(() => assertMaterialRef(ref));
   assert.deepEqual([currentFile, fixedArtifact, selection].map(ref => ref.pin.mode), ["current", "fixed", "snapshot"]);
+  assert.throws(() => assertMaterialRef({ ...fixedArtifact, subject: { kind: "artifact", id: snapshotId } }), invalid,
+    "a fixed pin cannot name one artifact and record another as its source");
   const { service, calls } = serving();
   await service.invoke(context("plugin"), reference(materialRecentActions.record), { refs: [currentFile, fixedArtifact, selection] });
   assert.deepEqual(calls, ["materials.recent.record"]);

@@ -321,7 +321,7 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
 
 test("成果库里的一版可以作为一次运行的起点，带着 owner 预览的正文；成果只能作为第一站", async t => {
   await withProject(t, async ({ call, db, projectId: PROJECT }) => {
-    openProjectVersionStores(db).artifacts.commands.registerVersion({ project_id: PROJECT, actor_id: "web-user", artifact_id: "pages-brief", version: 1,
+    const pinned = openProjectVersionStores(db).artifacts.commands.registerVersion({ project_id: PROJECT, actor_id: "web-user", artifact_id: "pages-brief", version: 1,
       artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
       producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
       content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "范围与验收" }] }] } } },
@@ -352,7 +352,7 @@ test("成果库里的一版可以作为一次运行的起点，带着 owner 预�
     const preview = (await call("POST", `/workflows/instances/${instance.instance_id}/preview`, { from: 0 })).body as { input: { title: string; body: string; url: string; source: string } };
     assert.equal(preview.input.title, "需求说明");
     assert.match(preview.input.body, /范围与验收/);
-    assert.equal(preview.input.url, "/artifacts/pages-brief/versions/1");
+    assert.equal(preview.input.url, `/artifacts/versions/${pinned.artifact.version_uuid}`);
     assert.equal(preview.input.source, "成果库");
     const handed = await call("POST", `/workflows/instances/${instance.instance_id}/continue`, { from: 0, updated_at: instance.updated_at, title: preview.input.title, body: preview.input.body });
     assert.equal(handed.status, 200, JSON.stringify(handed.body));

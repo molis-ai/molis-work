@@ -35,9 +35,9 @@ test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each
   const register = (artifactId: string) => artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: artifactId, version: 1,
     artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1, producer: { plugin_id: "io.example", binding_signature: "s" },
     content: { kind: "inline", payload: { title: artifactId } }, ...pinnedArtifact(artifactId) });
+  const versions = new Map(["input-proposed", "output-proposed", "input-confirmed", "output-confirmed"].map(id => [id, register(id).artifact.version_uuid]));
   const edge = (goal: string, type: string, artifactId: string) => ledger.commands.put(at, { key: `${type}:${goal}:${artifactId}@1`, type, cause: "an Agent's reason",
-    source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: goal, version: null, scope: at.scope }, target: { module: "artifacts", id: artifactId, version: 1, scope: at.scope } });
-  for (const id of ["input-proposed", "output-proposed", "input-confirmed", "output-confirmed"]) register(id);
+    source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: goal, version: null, scope: at.scope }, target: { module: "artifacts", id: versions.get(artifactId)!, version: null, scope: at.scope } });
   edge("G1", "goal.input.proposal", "input-proposed");
   edge("G2", "goal.output.proposal", "output-proposed");
   edge("G3", "goal.input", "input-confirmed");
@@ -51,7 +51,7 @@ test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each
       importDocument: async () => { throw new Error("n/a"); }, openProjectReference: async () => { throw new Error("n/a"); } }),
   });
   const reader = bindActionClient(actions, () => person);
-  const links = (artifactId: string) => reader.invoke(artifactsActions.links, { reference: { artifact_id: artifactId, version: 1 } });
+  const links = (artifactId: string) => reader.invoke(artifactsActions.links, { reference: { version_uuid: versions.get(artifactId)! } });
 
   const goals = (row: ReturnType<typeof goalRow>) => ({ plugins: [{ plugin_id: GOALS, plugin_title: "Goals", objects: [row] }], other: 0 });
   assert.deepEqual(await links("input-proposed"), goals(goalRow("G1", "input", true)));
@@ -60,7 +60,7 @@ test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each
   assert.deepEqual(await links("output-confirmed"), goals(goalRow("G4", "output", false)));
 
   // The detail page names it.
-  const selected = artifacts.query.getArtifactVersion(projectId, { artifact_id: "input-proposed", version: 1 })!;
+  const selected = artifacts.query.getArtifactVersion(projectId, { version_uuid: versions.get("input-proposed")! })!;
   const packs = chinesePagePacks();
   const proposedLinks = await links("input-proposed");
   const html = withPagePacks("zh", packs, () => artifactBrowserUiContribution.render({
@@ -72,6 +72,16 @@ test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each
   assert.doesNotMatch(String(html), /\/goals\//u, "RAC-2085: a row opens as a workbench item, never by a Goals address");
 });
 
+test("a missing embedded version keeps its exact link and gives the reader a translated label", () => {
+  const packs = chinesePagePacks(), version_uuid = crypto.randomUUID();
+  const html = withPagePacks("zh", packs, () => artifactBrowserUiContribution.render({
+    contribution_id: artifactBrowserUiContribution.descriptor.contribution_id, surface: "embed",
+    model: { view: { versions: [], selected: null, requested: { version_uuid }, compatibility: null }, routePrefix: "/projects/p1",
+      primitives: { escape: value => value, text: pageTextForPacks("zh", packs), formatDate: value => value } },
+  }));
+  assert.ok(String(html).includes(`href="/projects/p1/artifacts/versions/${version_uuid}">找不到这个成果版本</a>`));
+});
+
 test("RAC-420: with no Plugin declaring link kinds (Goals absent) the links and the Goal embeds are empty, not an error", async t => {
   const db = openTestSqlite(":memory:");
   t.after(() => db.close());
@@ -81,10 +91,10 @@ test("RAC-420: with no Plugin declaring link kinds (Goals absent) the links and 
   const artifacts = new ArtifactsModule({ db, appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
-  artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+  const { artifact } = artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
     producer: { plugin_id: "io.example", binding_signature: "s" }, content: { kind: "inline", payload: { title: "a" } }, ...pinnedArtifact("a") });
   ledger.commands.put(at, { key: "goal.input:G1:a@1", type: "goal.input", cause: "reason", source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "G1", version: null, scope: at.scope },
-    target: { module: "artifacts", id: "a", version: 1, scope: at.scope } });
+    target: { module: "artifacts", id: artifact.version_uuid, version: null, scope: at.scope } });
   const actions = new ActionService();
   actions.registerProvider({
     provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: projectId },
@@ -92,7 +102,7 @@ test("RAC-420: with no Plugin declaring link kinds (Goals absent) the links and 
     handlers: createArtifactActionHandlers({ projectId, artifacts, ledger: ledger.query, linkKinds: artifactLinkKinds([]), importSources: () => ({}),
       importDocument: async () => { throw new Error("n/a"); }, openProjectReference: async () => { throw new Error("n/a"); } }),
   });
-  assert.deepEqual(await actions.invoke(person, artifactsActions.links, { reference: { artifact_id: "a", version: 1 } }), { plugins: [], other: 1 });
+  assert.deepEqual(await actions.invoke(person, artifactsActions.links, { reference: { version_uuid: artifact.version_uuid } }), { plugins: [], other: 1 });
   assert.deepEqual(await actions.invoke(person, artifactsActions.subjectEmbeds, { subject_id: "G1" }), { embeds: [] });
 });
 
@@ -106,7 +116,7 @@ function linkedVersion(t: { after(fn: () => void): void }, sources: readonly Art
   const artifacts = new ArtifactsModule({ db, appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
-  artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+  const { artifact } = artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
     producer: { plugin_id: "io.example", binding_signature: "s" }, content: { kind: "inline", payload: { title: "a" } }, ...pinnedArtifact("a") });
   const actions = new ActionService();
   actions.registerProvider({
@@ -119,8 +129,8 @@ function linkedVersion(t: { after(fn: () => void): void }, sources: readonly Art
     // Batch 44 C6: an edge's object is named by the plugin it is in (Goals' `goal`, the Notes example's `note`).
     edge: (owner: "goals" | "notes", type: string, id: string) => ledger.commands.put(at, { key: `${type}:${id}:a@1`, type, cause: "reason",
       source: { module: "plugins", plugin_id: owner === "goals" ? "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" : "0420c694-8c8b-4234-8a69-735df17e0c58", object_type: owner === "goals" ? "goal" : "note", id, version: null, scope: at.scope },
-      target: { module: "artifacts", id: "a", version: 1, scope: at.scope } }),
-    links: (caller: ActionCallContext = person) => actions.invoke(caller, artifactsActions.links, { reference: { artifact_id: "a", version: 1 } }),
+      target: { module: "artifacts", id: artifact.version_uuid, version: null, scope: at.scope } }),
+    links: (caller: ActionCallContext = person) => actions.invoke(caller, artifactsActions.links, { reference: { version_uuid: artifact.version_uuid } }),
   };
 }
 const notesSource: ArtifactProducerSource = { plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58", name: "Notes", surface: "notes",

@@ -13,22 +13,30 @@ import type { PartitionPluginHost } from "./partition-plugin-host.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginDueFor } from "./plugin-partition-services.js";
 import { pluginOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
+import { fixedVersionsCollection, keepsFixedVersions } from "./plugin-sync-database.js";
+import { fixedVersionsBinding } from "./plugin-sync-fixed-versions.js";
+
+type PassiveOwner = NonNullable<ReturnType<PartitionPluginHost["syncOwner"]>>;
+type VersionOwner = Pick<PassiveOwner, "installId" | "record"> & { manifest: PassiveOwner["definition"]["manifest"] };
 
 /** The same collection handler as a live partition, opened only around one authorized operation. Discovery opens no business library. */
 export function passivePartitionSync(
   home: string,
   spaceId: string,
   projectId: string,
-  owner: NonNullable<ReturnType<PartitionPluginHost["syncOwner"]>>,
+  owner: PassiveOwner | VersionOwner,
   collection: PluginSyncCollection,
   authorize: () => void,
   isMember: () => boolean,
   switchedOff: (permission: string) => boolean,
 ): RuntimeSyncCollection | null {
-  const { definition, installId } = owner,
-    { manifest } = definition;
+  const { installId } = owner;
+  const manifest = "definition" in owner ? owner.definition.manifest : owner.manifest;
   const installed = owner.record();
-  if (!installed || !manifest.databases?.partition || !servesSyncCollection(collection, "passive")) return null;
+  if (!installed || !manifest.databases?.partition) return null;
+  if ("definition" in owner) {
+    if (!servesSyncCollection(collection, "passive")) return null;
+  } else if (collection !== fixedVersionsCollection || !keepsFixedVersions(manifest)) return null;
   const digest = pluginManifestDigest(manifest);
   const allowed = (permission: string) => {
     authorize();
@@ -60,21 +68,29 @@ export function passivePartitionSync(
   const instance = { install_id: installId, installation_generation: installed.installation_generation, requireGrant: allowed };
   const borrow = syncOwnerConnection<ReturnType<typeof import('./partition-plugin-assembly.js').openPartitionPluginLibrary>>();
   let observe: ReturnType<typeof passiveSyncRevisions.get>;
+  function bind(library: ReturnType<typeof openPartitionPluginDatabase>) {
+    if (!("definition" in owner)) {
+      if (!library.fixedVersions) throw new ActionError("actions.forbidden", "当前库不能同步固定版本");
+      return fixedVersionsBinding(home, scope, manifest, library.fixedVersions.writer, allowed);
+    }
+    const { definition } = owner;
+    const ownerFiles = pluginOwnerFilesFor(
+      { partitionScope: scope, home: { directory: home }, project_id: projectId },
+      definition,
+      instance,
+      check,
+    );
+    return declaredSyncBinding(manifest, collection, {
+      project_id: projectId, sync: { spaceId, assertActive: check },
+      services: { ownerFiles: ownerFiles?.client, database: library.client, due: pluginDueFor(home, scope, manifest, instance, check) },
+    }, library.sync, "passive", definition.syncProjection);
+  }
   function use<T>(run: (binding: PluginSyncBinding) => T): T {
     check();
     const library = openPartitionPluginDatabase(scope, home, manifest, allowed, instance, (path, open) => borrow(path, open, path));
     let pending = false;
     try {
-      const ownerFiles = pluginOwnerFilesFor(
-        { partitionScope: scope, home: { directory: home }, project_id: projectId },
-        definition,
-        instance,
-        check,
-      );
-      const binding = declaredSyncBinding(manifest, collection, {
-        project_id: projectId, sync: { spaceId, assertActive: check },
-        services: { ownerFiles: ownerFiles?.client, database: library.client, due: pluginDueFor(home, scope, manifest, instance, check) },
-      }, library.sync, "passive", definition.syncProjection);
+      const binding = bind(library);
       if (!binding) throw new ActionError("actions.plugin_unavailable", "分区插件没有提供这个同步集合");
       observe = passiveSyncRevisions.get(binding.replica) ?? passiveSyncLibraryRevision(library.sync, collection.id);
       const result = run(binding);
@@ -107,8 +123,8 @@ export function passivePartitionSync(
   });
   return {
     plugin_uuid: manifest.plugin_uuid,
-    collection,
-    dependencies: manifest.sync!.collections.filter((row) => collection.requires.includes(row.id)),
+    collection: collection === fixedVersionsCollection ? { ...collection, title: `${manifest.name} · ${collection.title}` } : collection,
+    dependencies: (manifest.sync?.collections ?? []).filter((row) => collection.requires.includes(row.id)),
     available,
     replica: {
       statusRevision,

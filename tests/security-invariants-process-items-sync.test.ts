@@ -43,8 +43,8 @@ function fixture(t: TestContext, projectId = 'project-shared') {
 
 test('S-140 PCSYNC-22 process items preserve complete fixed versions without entering the library or executing their producer', t => {
   const a = fixture(t), b = fixture(t);
-  a.publish(1, 'full-body:'.repeat(40000)); a.publish(2, 'Second fixed version');
-  a.owner.commands.archiveVersion({ project_id: a.context.projectId, artifact_id: 'coding-plan:session:1', version: 1, actor_id: 'plugin:coding' });
+  const first = a.publish(1, 'full-body:'.repeat(40000)); a.publish(2, 'Second fixed version');
+  a.owner.commands.archiveVersion({ project_id: a.context.projectId, version_uuid: first.artifact.version_uuid, actor_id: 'plugin:coding' });
   const original = a.replication.read('coding-plan:session:1')!;
   assert.deepEqual(original.versions[0]!.payload, { text: 'full-body:'.repeat(40000) });
   assert.ok(original.versions.every(version => !Object.hasOwn(version, 'origin') && !Object.hasOwn(version, 'title') && !Object.hasOwn(version, 'trace')));
@@ -56,14 +56,14 @@ test('S-140 PCSYNC-22 process items preserve complete fixed versions without ent
 });
 
 test('process identity remains independent from a library identity with the same id', t => {
-  const a = fixture(t), b = fixture(t); a.publish();
+  const a = fixture(t), b = fixture(t); const plan = a.publish();
   const library = new ArtifactsModule({ db: b.borrowed, ...b.options });
-  library.commands.registerVersion({ project_id: b.context.projectId, artifact_id: 'coding-plan:session:1', version: 1,
+  const report = library.commands.registerVersion({ project_id: b.context.projectId, artifact_id: 'coding-plan:session:1', version: 1,
     actor_id: 'alice', artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1, origin: { kind: 'imported', file_name: 'report.json' }, title: 'Unrelated report', media_type: 'application/json',
     producer: { plugin_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', binding_signature: 'report-signature' }, content: { kind: 'inline', payload: { report: true } } });
   b.replication.apply(a.replication.read('coding-plan:session:1'));
-  assert.deepEqual(library.query.getArtifactVersion(b.context.projectId, { artifact_id: 'coding-plan:session:1', version: 1 })!.payload, { report: true });
-  assert.deepEqual(b.owner.query.getArtifactVersion(b.context.projectId, { artifact_id: 'coding-plan:session:1', version: 1 })!.payload, { text: 'Fixed plan' });
+  assert.deepEqual(library.query.getArtifactVersion(b.context.projectId, { version_uuid: report.artifact.version_uuid })!.payload, { report: true });
+  assert.deepEqual(b.owner.query.getArtifactVersion(b.context.projectId, { version_uuid: plan.artifact.version_uuid })!.payload, { text: 'Fixed plan' });
 });
 
 test('S-140 PCSYNC-01 tampered, foreign, library-shaped and incomplete process bundles leave original versions unchanged', t => {
@@ -125,14 +125,14 @@ test('process journal freezes a per-item prefix and cascading deletion has no nu
 test('S-140 PCSYNC-01 a process id owned by another project cannot be rebound', t => {
   const a = fixture(t), b = fixture(t); a.publish();
   b.db.prepare('INSERT INTO project_root VALUES (?)').run('another-project');
-  b.owner.commands.registerVersion({ project_id: 'another-project', artifact_id: 'coding-plan:session:1', version: 1,
+  const foreign = b.owner.commands.registerVersion({ project_id: 'another-project', artifact_id: 'coding-plan:session:1', version: 1,
     artifact_type_id: 'coding.plan.v1', schema_version: 1, actor_id: 'plugin:coding',
     producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', binding_signature: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
     content: { kind: 'inline', payload: { text: 'belongs to another project' } } });
-  const before = b.owner.query.getArtifactVersion('another-project', { artifact_id: 'coding-plan:session:1', version: 1 });
+  const before = b.owner.query.getArtifactVersion('another-project', { version_uuid: foreign.artifact.version_uuid });
   assert.throws(() => b.replication.apply(a.replication.read('coding-plan:session:1')), /身份冲突/);
   assert.equal(b.replication.read('coding-plan:session:1'), null);
-  assert.deepEqual(b.owner.query.getArtifactVersion('another-project', { artifact_id: 'coding-plan:session:1', version: 1 }), before);
+  assert.deepEqual(b.owner.query.getArtifactVersion('another-project', { version_uuid: foreign.artifact.version_uuid }), before);
 });
 
 test('S-140 PCSYNC-14 pure validation rejects incomplete bodies before any target project can be created', t => {

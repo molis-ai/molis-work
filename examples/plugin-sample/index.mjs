@@ -31,16 +31,17 @@ export default definePlugin({
       if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid saved counter");
       return count;
     }
-    function resultAt(version) {
-      const result = services.artifacts.read({ artifact_id: artifactId, version });
+    // A version is named by its UUID; the line (`artifactId`) and the number are the sample's own way to find its latest one.
+    function resultAt(version_uuid) {
+      const result = services.artifacts.read({ version_uuid });
       if (!result) throw new Error("Published result could not be read");
-      return { artifact_id: artifactId, version, payload: result.payload };
+      return { version_uuid, version: result.version, payload: result.payload };
     }
     function publishResult() {
       const count = savedCount();
       resultMachine.assert(count === 0 ? "empty" : "saved", "save");
       const version = count + 1;
-      services.artifacts.publish({
+      const { artifact } = services.artifacts.publish({
         artifact_id: artifactId, version, artifact_type_id: "com.example.note", schema_version: 1,
         content: { kind: "inline", payload: { title: "Local sample result", sequence: version } },
         // A 成果 says what it pins, what it is called and what its content is.
@@ -49,7 +50,7 @@ export default definePlugin({
       });
       // Publish first: if interrupted before this write, the same version/content can replay safely.
       storage.set("saved-count", String(version));
-      return resultAt(version);
+      return resultAt(artifact.version_uuid);
     }
     services.ui.register({
       descriptor: {
@@ -74,7 +75,7 @@ export default definePlugin({
       state_machines: [resultMachine.describe()],
       actions: [
         defineAction(healthAction, () => health()).handler,
-        bindOwnerPluginAction(context, readAction, () => { const count = savedCount(); return { count, latest: count ? resultAt(count) : null }; }),
+        bindOwnerPluginAction(context, readAction, () => { const count = savedCount(), head = count ? services.artifacts.head(artifactId) : null; return { count, latest: head ? resultAt(head.version_uuid) : null }; }),
         bindOwnerPluginAction(context, publishAction, () => publishResult()),
         // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
         bindArtifactPreview(previewAction, "com.example.note", artifact => ({

@@ -85,9 +85,9 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     assert.deepEqual((await (await fetch(origin+'/continuity/api/session',{headers:{cookie:memberCookie}})).json()).projects,[]);
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
     const bundle={format:'molis-work-assets',version:1,source_project_id:'headless-source',title:'Headless import',sections:[],notes:[],dependencies:[],artifacts:[{
-      artifact_id:'headless-artifact',version:1,artifact_type_id:'io.test.document',schema_version:1,owner_actor_id:'source-owner',
+      version_uuid:randomUUID(),artifact_id:'headless-artifact',version:1,artifact_type_id:'io.test.document',schema_version:1,owner_actor_id:'source-owner',
       producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'inline',payload:{content:'CLI restored body'}},metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
-      origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',supersedes_version:null,source_supersedes_version:null,
+      origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',supersedes_version:null,
     }]};
     const bundleFile=join(directory,'bundle.json');await writeFile(bundleFile,JSON.stringify(bundle));
     // D0002-05: the compiled CLI must not turn a bundle's team scope into sharing authority either.
@@ -101,7 +101,7 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const destination=join(directory,'new-home');
     const restored=await command(['restore','--bundle',bundleFile,'--destination',destination]);assert.equal(restored.restored,1);assert.match(restored.project_id,/^project-onboarding-/);assert.ok(restored.warnings.some((warning:string)=>warning.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529')));
     const read=await command(['read-assets','--destination',destination,'--project','headless-source']);
-    assert.equal(read.artifacts[0].project_id,restored.project_id);assert.equal(read.artifacts[0].payload.content,'CLI restored body');
+    assert.equal(read.artifacts[0].version_uuid,bundle.artifacts[0]!.version_uuid);assert.equal(read.artifacts[0].project_id,restored.project_id);assert.equal(read.artifacts[0].payload.content,'CLI restored body');
   } finally {
     if(server){server.child.kill('SIGKILL');await server.exited;}
     await rm(directory,{recursive:true,force:true});
@@ -127,6 +127,7 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
     const bundle = await get("/assets");
     assert.equal(bundle.artifacts.length, 1);
     const [document] = bundle.artifacts;
+    assert.equal(document.version_uuid,before.artifacts[0].version_uuid);
     const declaration = pagesManifest.artifacts.produces.find(type => type.artifact_type_id === PAGES_ARTIFACT_TYPE_ID);
     assert.ok(declaration);
     assert.equal(document.artifact_type_id, declaration.artifact_type_id);

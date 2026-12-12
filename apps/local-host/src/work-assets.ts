@@ -8,11 +8,11 @@ import { LocalProjectDatabase } from "./project-database.js";
 import { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDataSectionSnapshot } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { isPrefixedUuid, isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ImError } from "@molis-ai/molis-work-module-local-collab";
 
 type Asset = Omit<RegisterArtifactVersionInput,"project_id"|"actor_id"|"team_share_authorized"> & {
-  owner_actor_id:string;availability:"available"|"unavailable";lifecycle_state:"active"|"archived";source_supersedes_version:number|null;
+  owner_actor_id:string;availability:"available"|"unavailable";lifecycle_state:"active"|"archived";
 };
 interface AssetBundle {
   format:"molis-work-assets";version:1;source_project_id:string;title:string;
@@ -34,7 +34,7 @@ function bundleInput(value: unknown): AssetBundle {
   const b=value as AssetBundle;
   if (b.format !== "molis-work-assets" || b.version !== 1 || typeof b.source_project_id !== "string" || !b.source_project_id || b.source_project_id.length > 200 || typeof b.title !== "string" || !Array.isArray(b.artifacts) || b.artifacts.length > 100 || !Array.isArray(b.sections) || b.sections.length > 100 || !b.sections.every(validSection) || !Array.isArray(b.dependencies)) throw new ImError("assets.invalid","工作资产包格式无效");
   for (const a of b.artifacts) {
-    if (!a || typeof a.owner_actor_id !== "string" || !a.owner_actor_id || !a.producer || !a.content || !["inline","reference"].includes(a.content.kind)) throw new ImError("assets.invalid","成果内容无效");
+    if (!a || typeof a.owner_actor_id !== "string" || !a.owner_actor_id || !a.producer || !a.content || !["inline","reference"].includes(a.content.kind) || !isUuid(a.version_uuid)) throw new ImError("assets.invalid","成果内容无效");
     if (!a.origin || typeof a.title !== "string" || !a.title.trim() || typeof a.media_type !== "string") throw new ImError("assets.invalid","成果缺少来源、标题或媒体类型");
     // External locations never become filesystem paths or network requests during restore.
     if (a.content.kind === "reference" && (a.content.available !== false || !a.content.content_ref.startsWith("unavailable://"))) throw new ImError("assets.external_reference","外部内容必须保留为未连接引用");

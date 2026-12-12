@@ -6,7 +6,6 @@ import { parsePagesBody } from "./document.js";
 interface Folder { id: string; title: string; created_at: string; updated_at: string }
 interface Document extends Folder {
   body: PagesBody; folder_id: string; starred: boolean; goal_id: string;
-  artifact_id: string; artifact_version: number;
 }
 interface Payload { folders: Folder[]; documents: Document[] }
 const PORTABLE_URL = /^(https?:\/\/|mailto:|#|data:image\/(png|jpeg|gif|webp);base64,)/i;
@@ -24,17 +23,15 @@ export function parsePayload(input: unknown, projectId?: string): Payload {
   unique(folders);
   const folderIds = new Set(folders.map(row => row.id));
   const documents = object.documents.map((value): Document => {
-    const row = record(value, ["id", "title", "created_at", "updated_at", "body", "folder_id", "starred", "goal_id", "artifact_id", "artifact_version"]);
+    const row = record(value, ["id", "title", "created_at", "updated_at", "body", "folder_id", "starred", "goal_id"]);
     const folder_id = text(row.folder_id, 80, true);
     if (folder_id && !folderIds.has(folder_id)) missing("pages.error.sync_snapshot_folder_missing");
-    const artifact_id = text(row.artifact_id, 80, true);
-    if (typeof row.starred !== "boolean" || !Number.isSafeInteger(row.artifact_version)
-      || Number(row.artifact_version) < 0 || (artifact_id ? Number(row.artifact_version) < 1 : row.artifact_version !== 0)) invalid("pages.error.sync_metadata_invalid");
+    if (typeof row.starred !== "boolean") invalid("pages.error.sync_metadata_invalid");
     if (!row.body) invalid("pages.error.sync_body_missing");
     portable(row.body, 0, projectId);
     let body: PagesBody;
     try { body = parsePagesBody(row.body); } catch { invalid("pages.error.sync_body_invalid"); }
-    return { ...base(row), body, folder_id, starred: row.starred, goal_id: text(row.goal_id, 80, true), artifact_id, artifact_version: Number(row.artifact_version) };
+    return { ...base(row), body, folder_id, starred: row.starred, goal_id: text(row.goal_id, 80, true) };
   });
   unique(documents);
   const sort = (a: Folder, b: Folder) => compareCodeUnits(a.id, b.id);

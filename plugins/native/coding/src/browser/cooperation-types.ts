@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PagePorts } from "./types.js";
 
 /** The other end of a delegation or message: a session. */
@@ -13,7 +14,7 @@ export interface Delivery {
   readonly reason?: string;
   readonly sent_at: number;
   readonly decided_at?: number;
-  readonly artifact?: { readonly artifact_id: string };
+  readonly artifact?: ArtifactReference;
 }
 
 export interface Receipt { readonly event: string; readonly at: number; readonly note?: string; readonly recorded_only?: boolean }
@@ -76,7 +77,7 @@ export interface CooperationPorts extends Pick<PagePorts, "lifetime" | "translat
   readonly task: () => string;
   /** A taken delivery was attached to the session's materials: the page's selection follows. */
   readonly materialsChanged: () => Promise<void>;
-  readonly openArtifact?: (reference: { readonly artifact_id: string }, title: string) => void;
+  readonly openArtifact?: (reference: ArtifactReference, title: string) => void;
 }
 
 export interface CooperationClient {

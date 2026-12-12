@@ -22,12 +22,13 @@ function fixture(t:TestContext,board='project-shared'){
 }
 
 test('portable Artifact round-trip preserves identities, all fixed versions, timestamps and archive state',t=>{
-  const a=fixture(t,'project-shared'),b=fixture(t,'project-shared');a.publish();a.publish(2,{title:'Second',text:'Retained version'});
-  a.owner.commands.archiveVersion({project_id:'project-shared',artifact_id:'artifact',version:1,actor_id:'user-alice'});
+  const a=fixture(t,'project-shared'),b=fixture(t,'project-shared');
+  const {version_uuid}=a.publish().artifact;a.publish(2,{title:'Second',text:'Retained version'});
+  a.owner.commands.archiveVersion({project_id:'project-shared',version_uuid,actor_id:'user-alice'});
   const payload=a.replication.read('artifact')!;b.replication.apply(JSON.parse(JSON.stringify(payload)));
   assert.deepEqual(b.replication.read('artifact'),payload);
   b.replication.apply(payload);assert.equal(b.owner.query.listArtifactVersions('project-shared','artifact').length,2);
-  assert.equal(b.owner.query.getArtifactVersion('project-shared',{artifact_id:'artifact',version:1})?.lifecycle_state,'archived');
+  assert.equal(b.owner.query.getArtifactVersion('project-shared',{version_uuid})?.lifecycle_state,'archived');
 });
 test('same fixed version cannot be overwritten, and incomplete remote bundles cannot discard local versions',t=>{
   const a=fixture(t),b=fixture(t);a.publish();b.publish(1,{different:true});
@@ -57,10 +58,11 @@ test('revocation at final commit rolls back both versions and owner journal',t=>
 });
 
 test('state imports use owner journal once and reject forged archive owners or divergent history',t=>{
-  const a=fixture(t),b=fixture(t);a.publish();b.replication.apply(a.replication.read('artifact'));
+  const a=fixture(t),b=fixture(t);
+  const {version_uuid}=a.publish().artifact;b.replication.apply(a.replication.read('artifact'));
   const before=Number((b.db.prepare('SELECT COUNT(*) AS n FROM events').get() as {n:number}).n);
-  a.owner.commands.markUnavailable({project_id:'project-shared',artifact_id:'artifact',version:1,actor_id:'user-alice',reason:'Original content unavailable'});
-  a.owner.commands.archiveVersion({project_id:'project-shared',artifact_id:'artifact',version:1,actor_id:'user-alice'});
+  a.owner.commands.markUnavailable({project_id:'project-shared',version_uuid,actor_id:'user-alice',reason:'Original content unavailable'});
+  a.owner.commands.archiveVersion({project_id:'project-shared',version_uuid,actor_id:'user-alice'});
   const value=a.replication.read('artifact')!;b.replication.apply(value);b.replication.apply(value);
   assert.equal((b.db.prepare('SELECT COUNT(*) AS n FROM events').get() as {n:number}).n,before+2);
   const forged=structuredClone(value);forged.versions[0].archived_by='another-user';assert.throws(()=>b.replication.apply(forged),/owner/);
@@ -72,16 +74,16 @@ test('F-modules-server-04 artifact archived by homeOwner or local person round-t
   const homeOwner='local-person';
   const aOwner=new ArtifactsModule({db:a.db as ArtifactsSqliteDatabase,...a.options,homeOwner});
   const bRepl=createArtifactReplication(b.db as ArtifactsSqliteDatabase,{...b.context,homeOwner},b.options);
-  aOwner.commands.registerVersion({
+  const {artifact:{version_uuid}}=aOwner.commands.registerVersion({
     project_id:'project-shared',artifact_id:'artifact',version:1,actor_id:'plugin-writer',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,
     origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
     producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',binding_signature:'publisher-binding'},
     content:{kind:'inline',payload:{title:'Report',text:'Body'}},
   });
-  aOwner.commands.archiveVersion({project_id:'project-shared',artifact_id:'artifact',version:1,actor_id:homeOwner});
+  aOwner.commands.archiveVersion({project_id:'project-shared',version_uuid,actor_id:homeOwner});
   const payload=createArtifactReplication(a.db as ArtifactsSqliteDatabase,{...a.context,homeOwner},a.options).read('artifact')!;
   bRepl.apply(JSON.parse(JSON.stringify(payload)));
-  const restored=b.owner.query.getArtifactVersion('project-shared',{artifact_id:'artifact',version:1});
+  const restored=b.owner.query.getArtifactVersion('project-shared',{version_uuid});
   assert.equal(restored?.lifecycle_state,'archived');
   assert.equal(restored?.archived_by,homeOwner);
 });

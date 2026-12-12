@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants, existsSync, mkdirSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { open, readdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -56,11 +56,20 @@ export interface AssetBlobStore {
   record(assetUuid: AssetUuid): AssetBlobRecord | null;
   /** The bytes in order; fails at the end when they are not the ones that were kept. */
   stream(assetUuid: AssetUuid, signal?: AbortSignal): AsyncIterable<Uint8Array>;
+  /** For synchronous content codecs. Ordinary uploads use the asynchronous stream. */
+  bytesSync(assetUuid: AssetUuid): Uint8Array;
   /**
    * Lets go of the owner's own assets, bytes and rows; another owner's are left and not counted. Only for assets the owner no longer records:
    * a release that fails may already have removed some bytes, and is finished by asking again.
    */
   release(owner: AssetOwner, assetUuids: readonly AssetUuid[]): number;
+  /** Lets go of everything the owner keeps, in every partition: it was taken off this Home with its data. Finished by asking again, as above. */
+  releaseOwner(owner: AssetOwner): number;
+  /**
+   * The owner's object moved to another partition and its assets with it (batch 111): they count as that partition's from now on, for who may
+   * read them and for that partition's deletion. Another owner's are left. Asking again changes nothing.
+   */
+  relocate(owner: AssetOwner, assetUuids: readonly AssetUuid[], partitionId: string): number;
 }
 
 export const ASSET_BLOBS_HOME_TABLES: HomeTables = {
@@ -160,6 +169,23 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
   const recordOf = (row: Row): AssetBlobRecord => ({ ...row, local: existsSync(blobPath(home, row.asset_uuid)) });
   const rowOf = (assetUuid: AssetUuid): Row | undefined => withHomeDatabase(home, ASSET_BLOBS_HOME_TABLES,
     ({ reader }) => reader.prepare("SELECT * FROM asset_blobs WHERE asset_uuid = ?").get(assetUuid) as Row | undefined);
+  const source = (assetUuid: AssetUuid, signal?: AbortSignal) => {
+    const file = blobPath(home, assetUuid), row = rowOf(assetUuid);
+    if (!row) throw assetBlobErrors.not_found("找不到这份资产");
+    signal?.throwIfAborted();
+    const directory = join(realpathSync(home), ASSET_BLOBS_DIRECTORY, assetUuid.slice(0, 2));
+    if (!existsSync(dirname(file))) throw assetBlobErrors.not_local("这份内容还没有下载到这台电脑");
+    if (realpathSync(dirname(file)) !== directory) throw assetBlobErrors.foreign("资产存放目录被链接到了别处");
+    return { file, flags: constants.O_RDONLY | constants.O_NOFOLLOW, verify(hash: string) {
+      if (hash !== row.sha256) throw assetBlobErrors.damaged("这份内容已损坏，和固定时的不一致");
+    } };
+  };
+  const openFailed = (error: unknown): never => {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") throw assetBlobErrors.not_local("这份内容还没有下载到这台电脑");
+    if (code === "ELOOP") throw assetBlobErrors.foreign("资产文件被换成了链接");
+    throw error;
+  };
   return {
     async put(input, write = {}) {
       const target = blobPath(home, input.asset_uuid);
@@ -197,18 +223,19 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
       const row = rowOf(assetUuid);
       return row ? recordOf(row) : null;
     },
+    bytesSync(assetUuid) {
+      const { file, flags, verify } = source(assetUuid);
+      let fd: number;
+      try { fd = openSync(file, flags); } catch (error) { return openFailed(error); }
+      try {
+        const bytes = readFileSync(fd);
+        verify(createHash("sha256").update(bytes).digest("hex"));
+        return bytes;
+      } finally { closeSync(fd); }
+    },
     async *stream(assetUuid, signal) {
-      const file = blobPath(home, assetUuid), row = rowOf(assetUuid);
-      if (!row) throw assetBlobErrors.not_found("找不到这份资产");
-      signal?.throwIfAborted();
-      const directory = join(realpathSync(home), ASSET_BLOBS_DIRECTORY, assetUuid.slice(0, 2));
-      if (!existsSync(dirname(file))) throw assetBlobErrors.not_local("这份内容还没有下载到这台电脑");
-      if (realpathSync(dirname(file)) !== directory) throw assetBlobErrors.foreign("资产存放目录被链接到了别处");
-      const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") throw assetBlobErrors.not_local("这份内容还没有下载到这台电脑");
-        if (error.code === "ELOOP") throw assetBlobErrors.foreign("资产文件被换成了链接");
-        throw error;
-      });
+      const { file, flags, verify } = source(assetUuid, signal);
+      const handle = await open(file, flags).catch(openFailed);
       const hash = createHash("sha256");
       try {
         for (;;) {
@@ -221,7 +248,11 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
           yield chunk;
         }
       } finally { await handle.close(); }
-      if (hash.digest("hex") !== row.sha256) throw assetBlobErrors.damaged("这份内容已损坏，和固定时的不一致");
+      verify(hash.digest("hex"));
+    },
+    releaseOwner(owner) {
+      const kept = withHomeDatabase(home, ASSET_BLOBS_HOME_TABLES, ({ reader }) => reader.prepare("SELECT asset_uuid FROM asset_blobs WHERE owner = ?").all(owner) as Array<{ asset_uuid: string }>);
+      return this.release(owner, kept.map(row => row.asset_uuid));
     },
     release(owner, assetUuids) {
       const asked = [...new Set(assetUuids)].filter(isAssetUuid);
@@ -235,6 +266,15 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
           released += 1;
         }
         return released;
+      });
+    },
+    relocate(owner, assetUuids, partitionId) {
+      const asked = [...new Set(assetUuids)].filter(isAssetUuid);
+      if (!asked.length) return 0;
+      if (!partitionId) throw assetBlobErrors.invalid("要说明资产移到哪个分区");
+      return withHomeTransaction(home, ASSET_BLOBS_HOME_TABLES, db => {
+        const move = db.prepare("UPDATE asset_blobs SET partition_id = ? WHERE asset_uuid = ? AND owner = ? AND partition_id <> ?");
+        return asked.reduce((moved, assetUuid) => moved + Number(move.run(partitionId, assetUuid, owner, partitionId).changes), 0);
       });
     },
   };

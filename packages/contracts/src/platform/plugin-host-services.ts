@@ -147,6 +147,11 @@ export interface PluginHostServices {
   readonly artifacts?: PluginArtifactClient;
   /** Present when the Manifest declares `process_items.produces`. */
   readonly processItems?: PluginProcessItemClient;
+  /**
+   * Present for a partition instance whose Manifest declares `artifacts.produces` (batch 111): fixing one of its objects as a version it
+   * keeps itself, its record in a platform table of its own library and its bytes in the Home's store, never written back onto the object.
+   */
+  readonly fixedVersions?: import("./plugin-fixed-versions.js").PluginFixedVersionsClient;
   readonly ui: PluginUiClient;
   /**
    * The platform's question card, action card and next-step row as html, in the call's language (PG-062): what a plugin that runs

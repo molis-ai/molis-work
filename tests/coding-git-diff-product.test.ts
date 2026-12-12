@@ -57,7 +57,7 @@ test("S6 Coding writes the actual workspace through the installed SDK, Git stage
   assert.equal(file.path.split("/").at(-1), "note");
   assert.ok(file.review);
   assert.deepEqual([file.review.before_text, file.review.after_text, file.review.execution], [before, after, "applied"]);
-  const fixedPath = (ref: ArtifactReference) => diff + "?artifact_id=" + encodeURIComponent(ref.artifact_id) + "&version=" + ref.version;
+  const fixedPath = (ref: ArtifactReference) => diff + "?version_uuid=" + encodeURIComponent(ref.version_uuid);
   const codingView = await f.call<{ html: string }>(project, fixedPath(fixedCoding.body.reference)); assert.equal(codingView.status, 200); assert.match(codingView.body.html, /SDK authored line/); assert.match(codingView.body.html, /Keep this exact final line/);
   const selected = await f.call<{ result: { before: string; after: string; revision: string }; selected: { reference: ArtifactReference } }>(project, gitApi + "/diff", { workspace_id: f.workspaceId, path: ["note"], side: "worktree" });
   assert.equal(selected.status, 200, JSON.stringify(selected.body)); assert.deepEqual([selected.body.result.before, selected.body.result.after], [before, after]);

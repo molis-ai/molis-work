@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError, isArtifactDocumentAction, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -20,16 +21,15 @@ export function artifactDocumentAuthority(stores: (projectId: string) => Project
       ...(caller.artifact_read_callers ?? []).map(installation => installation.plugin_id), caller.delegated_by, setOffByPluginPage(caller), ...(caller.enclosing_plugins ?? [])])].filter(isPluginUuid);
     if (!consumers.length) return;
     const value = input && typeof input === "object" ? (input as { reference?: Partial<ArtifactReference> }).reference : undefined;
-    if (!value || typeof value.artifact_id !== "string" || !value.artifact_id.length || !Number.isSafeInteger(value.version) || value.version! < 1) {
-      throw new ActionError("actions.input_invalid", "正文读取需要确切的成果版本");
-    }
-    const ref: ArtifactReference = { artifact_id: value.artifact_id, version: value.version! };
+    if (!value || !isUuid(value.version_uuid)) throw new ActionError("actions.input_invalid", "正文读取需要确切的成果版本");
+    const ref: ArtifactReference = { version_uuid: value.version_uuid };
     // The provider receives input and can edit it. The final check stays bound to the originally requested fixed version.
     const projectId = caller.project_id;
     return () => {
       const open = projectId ? stores(projectId) : undefined;
-      const artifact = projectId && open?.artifacts.query.getArtifactVersion(projectId, ref);
-      const record = artifact || projectId && open?.processItems.query.getArtifactVersion(projectId, ref);
+      const item = projectId && open?.processItems.query.getArtifactVersion(projectId, ref);
+      const artifact = !item && projectId && open?.artifacts.query.getArtifactVersion(projectId, ref);
+      const record = item || artifact;
       if (!record || record.project_id !== projectId || record.producer_plugin_id !== provider.plugin_id
         || record.lifecycle_state !== "active" || record.availability !== "available") {
         throw pluginArtifactErrors.plugin_denied("原成果在当前项目不可读取，或提供方不属于这份成果");

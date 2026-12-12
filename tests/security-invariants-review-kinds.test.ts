@@ -561,7 +561,7 @@ test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed an
   const route = `${sessionApi}/worktrees/${tree.worktree_id}/integration`;
   const { files } = await web.get<WriterIntegrationView>(route);
   const file = files.find(({ path }) => path.join("/") === "README.md");
-  assert.ok(file?.conflict && file.revision);
+  assert.ok(file?.conflict && file.revision, JSON.stringify(file ?? files));
 
   // The content exceeds the old per-file cap and fits the registered 32 MiB JSON reassembly buffer.
   const resolution = "  保留原文🟢\t\r\n".repeat(30_000) + "末尾";

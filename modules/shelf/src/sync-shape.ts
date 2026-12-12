@@ -1,3 +1,4 @@
+import { isUuid } from '@molis-ai/molis-work-contracts/platform/uuid';
 import type { ShelfArtifactSource, ShelfItemRecord, ShelfJobRecord } from './contract.js';
 import type { SyncBlobReference } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { shelfErrors } from './errors.js';
@@ -65,9 +66,9 @@ export function validateShelfPortableRecord(input: unknown): ShelfPortableRecord
   if (row.kind === 'folder' && (!row.children.length || total !== row.size_bytes)) return invalid();
   if (row.kind !== 'folder' && Number(row.size_bytes) > 32*1024*1024) return invalid();
   if (row.artifact_source !== undefined) {
-    const source = shelfSyncObject(row.artifact_source,['project_id','reference','producer_plugin_id','content_hash']), reference = shelfSyncObject(source.reference,['artifact_id','version']);
+    const source = shelfSyncObject(row.artifact_source,['project_id','reference','producer_plugin_id','content_hash']), reference = shelfSyncObject(source.reference,['version_uuid']);
     if (!id(source.project_id) || !text(source.producer_plugin_id,500) || !source.producer_plugin_id || !shelfSyncDigest(source.content_hash)
-      || !text(reference.artifact_id,500) || !reference.artifact_id || !Number.isSafeInteger(reference.version) || Number(reference.version) < 1) return invalid();
+      || !isUuid(reference.version_uuid)) return invalid();
   }
   return row as ShelfPortableRecord;
 }

@@ -4,6 +4,7 @@ import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import { SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "./search-sources.js";
 import { ARTIFACT_SUBJECT_KIND, artifactSubjectId, type ArtifactVersionRecord } from "../modules/artifacts.js";
+import { artifactContentOf, type KeptVersionReader } from "./artifact-pins.js";
 
 /**
  * How a plugin shows its files in the side panel (specs/archive/side-panel §3.3, D11). The plugin keeps its own store; the
@@ -137,13 +138,20 @@ export function isArtifactPreviewAction(action: { input_type?: string; output_ty
 
 /** The owner's half of a preview: its own payload into Markdown, CSV, text or bytes, checked to be its own type. */
 export function bindArtifactPreview(definition: ActionDefinition<ArtifactPreviewInput, FileContent>, artifactTypeId: string,
-  convert: (artifact: ArtifactVersionRecord) => { media_type: string; text?: string; bytes?: Uint8Array; title?: string }): ActionHandlerBinding {
+  convert: (artifact: ArtifactVersionRecord, content: unknown) => { media_type: string; text?: string; bytes?: Uint8Array; title?: string },
+  kept?: KeptVersionReader): ActionHandlerBinding {
+  const answer = (artifact: ArtifactVersionRecord, content: { media_type: string; text?: string; bytes?: Uint8Array; title?: string }) => fileContentOf({
+    subject: { kind: ARTIFACT_SUBJECT_KIND, id: artifactSubjectId(artifact) }, revision: String(artifact.version), title: content.title ?? artifact.title, media_type: content.media_type,
+    ...(content.text !== undefined ? { text: content.text } : { bytes: content.bytes ?? new Uint8Array() }) });
+  // A version the owner keeps itself is read from the owner (`kept`), which takes a moment; any other has its content in the record.
+  if (kept) return bindActionHandler(definition, async input => {
+    const artifact = input.artifact;
+    if (artifact?.artifact_type_id !== artifactTypeId) throw new ActionError("actions.input_invalid", "这一版不是这个插件能预览的类型");
+    return answer(artifact, convert(artifact, await artifactContentOf(artifact, kept)));
+  });
   return bindActionHandler(definition, input => {
     const artifact = input.artifact;
     if (artifact?.artifact_type_id !== artifactTypeId) throw new ActionError("actions.input_invalid", "这一版不是这个插件能预览的类型");
-    const content = convert(artifact);
-    return fileContentOf({ subject: { kind: ARTIFACT_SUBJECT_KIND, id: artifactSubjectId(artifact) }, revision: String(artifact.version),
-      title: content.title ?? artifact.title, media_type: content.media_type,
-      ...(content.text !== undefined ? { text: content.text } : { bytes: content.bytes ?? new Uint8Array() }) });
+    return answer(artifact, convert(artifact, artifact.payload));
   }, { execution: "sync" });
 }

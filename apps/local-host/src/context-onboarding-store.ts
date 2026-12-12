@@ -91,7 +91,7 @@ export interface ContextScopeDelta {
 export interface ContextJourney {
   id: string; phase: "selecting" | "reading" | "review" | "failed" | "adopting" | "complete";
   sources: ContextSource[]; model: string | null; error: string | null;
-  summary: { title: string; body: string; references: ContextReference[] } | null;
+  summary: { title: string; body: string; truncated: boolean; references: ContextReference[] } | null;
   project_id: string; updated_at: string;
   /** Where the work summary opens once adoption kept it (the `documents` taker's answer); none before. */
   summary_open?: ContextDocumentPart["open"] | null;
@@ -108,7 +108,7 @@ export interface ContextJourney {
   /** Incremental work summary when scope or model changes ("这次只做这些", ONB-40, ONB-42). */
   scope_delta?: ContextScopeDelta | null;
   /** Previous summary kept dimmed as non-adoptable reference while re-organizing after a scope/model change (ONB-40, ONB-42). */
-  stale_summary?: { title: string; body: string; at: string; model: string | null } | null;
+  stale_summary?: { title: string; body: string; truncated: boolean; at: string; model: string | null } | null;
   /** Recorded when an outdated pass's model response arrived late and was discarded (ONB-45, C11). */
   late_ignored?: { at: string; model: string | null } | null;
   /**

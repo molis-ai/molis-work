@@ -41,7 +41,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     handlers: [{ ...agent.draftText, handle: (_caller, input) => {
       drafts.push(structuredClone(input as AgentDraftTextRequest));
       if (draftFails) throw new ActionError("actions.timeout", "模型两分钟内没有写完，已停止");
-      return { text: summary, usage: { input: 5000, output: 400 } };
+      return { text: summary, truncated: drafts.length === 1, usage: { input: 5000, output: 400 } };
     } }] });
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: actions as unknown as ReturnType<typeof pluginActions>, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
@@ -71,7 +71,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     const first = await send("把 unarchiveHabit 也补上");
     assert.equal(first.status, 200, JSON.stringify(first.body));
     assert.equal(first.body.history, "digest");
-    assert.deepEqual(first.body.digest, { source: "model", usage: { input: 5000, output: 400 } });
+    assert.deepEqual(first.body.digest, { source: "model", truncated: true, usage: { input: 5000, output: 400 } });
     assert.equal(drafts.length, 1);
     assert.equal(drafts[0]!.prompt, "coding.history-summary");
     assert.equal((drafts[0]! as { instructions?: unknown }).instructions, undefined, "fixed instructions are resolved by the Host's register");
@@ -89,6 +89,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     earlier.push(run(3, task, { frozen: { role_id: "builder", model_id: "m", text_materials: [], history: "digest", model_context: { window_tokens: 100_000, prompt_includes_cache: false } } }));
     const second = await send("再跑一遍测试");
     assert.equal(second.status, 200, JSON.stringify(second.body));
+    assert.equal(second.body.digest.truncated, false);
     assert.match(drafts[1]!.material, /^此前的摘要（概括第 1–2 轮）：\n本会话前 2 轮的摘要由模型根据执行记录整理/);
     assert.match(drafts[1]!.material, /第 3 轮（已完成）\n- 要求：把 unarchiveHabit 也补上/);
     assert.ok(!/第 1 轮（已完成）/.test(drafts[1]!.material), "rounds the earlier summary covers are not reread");
@@ -97,12 +98,13 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     draftFails = true;
     const third = await send("收尾");
     assert.equal(third.status, 200, JSON.stringify(third.body));
-    assert.deepEqual(third.body.digest, { source: "records", problem: "模型两分钟内没有写完，已停止" });
+    assert.deepEqual(third.body.digest, { source: "records", truncated: false, problem: "模型两分钟内没有写完，已停止" });
     assert.ok(starts[2]!.task.startsWith(HISTORY_DIGEST_MARKER + "本会话前 3 轮的记录由宿主根据执行记录整理"));
 
     // What the summaries cost is the session's: two calls, counted in its usage beside the rounds.
     const read = await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long?window=20`)).json();
     // AC-24: both model-written digests contribute to this session, independently of its round count.
+    assert.equal(read.runs.find((item: AgentRunView) => item.ref.run_id === "r3").round.digest.truncated, true);
     assert.deepEqual(read.usage_total.digests, { calls: 2, tokens: { input: 10_000, output: 800 } });
     assert.deepEqual(read.usage_total.tokens, { input: 3 * 1000 + 10_000, output: 3 * 100 + 800 }, "the budget counts the summaries too");
     assert.equal(read.usage_total.rounds, 3, "a summary is not a round");
@@ -130,7 +132,7 @@ test("a round whose digest the model is still writing runs beside the project's 
   localHost.registerAction(agent.draftText, async () => {
     asked.resolve(); await gate.promise;
     if (modelFails) throw new ActionError("actions.timeout", "模型两分钟内没有写完，已停止");
-    return { text: "1. 目标与要求：给习惯加归档。", usage: { input: 5000, output: 400 } };
+    return { text: "1. 目标与要求：给习惯加归档。", truncated: false, usage: { input: 5000, output: 400 } };
   });
   // The page's own request can be cancelled: the signal reaches the action's call context.
   let cancel = new AbortController();
@@ -281,6 +283,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
     assert.equal(drafts.length, 2);
     assert.equal(hostReply?.json_invalid, true);
     assert.equal(again.body.message, modelText);
+    assert.equal(again.body.truncated, false);
     modelText = JSON.stringify({ title: "草稿", bullets: "要点" });
     assert.equal((await commitDraft()).body.message, modelText, "a wrong field type also keeps the paid reply");
     modelText = JSON.stringify({ title: "只有标题", bullets: [] });

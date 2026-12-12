@@ -500,7 +500,7 @@ export const agentHostCapabilities = {
   draftText: {
     capability_id: "agent.draft-text", operation: "command",
     action: { title: "起草一段文字",
-      description: "Draft from the material with the calling plugin's registered instruction. The metered draft can read its own long inputs on demand and creates no conversation or round. The Host checks model:invoke. Returns text and reported usage by default. Pass output: { schema, name? } for a decoded value matching the schema. Extra prose or a schema mismatch returns the answer in text with json_invalid: true.",
+      description: "Draft from the material with the calling plugin's registered instruction. The metered draft can read its own long inputs on demand and creates no conversation or round. The Host checks model:invoke. Returns text, truncated and reported usage. Pass output: { schema, name? } for a decoded value matching the schema. Extra prose or a schema mismatch returns the answer in text with json_invalid: true.",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
       execution: { cost: "metered" }, audiences: ["plugin"], permissions: ["model:invoke"], subject_kinds: [],
       input_schema: inputSchemaFor<AgentDraftTextRequest>()({ type: "object", required: ["purpose", "prompt", "material"], properties: {
@@ -513,7 +513,7 @@ export const agentHostCapabilities = {
           { type: "object", required: ["schema"], properties: { schema: { type: "object", additionalProperties: true }, name: { type: "string", pattern: "\\S" } } },
         ] },
       } }),
-      output_schema: { type: "object", required: ["text", "usage"], properties: { text: { type: "string" },
+      output_schema: { type: "object", required: ["text", "truncated", "usage"], properties: { text: { type: "string" }, truncated: { type: "boolean" },
         value: {}, json_invalid: { const: true },
         usage: { anyOf: [{ type: "null" }, { type: "object", required: ["input", "output"], properties: { input: { type: "integer", minimum: 0 }, output: { type: "integer", minimum: 0 } } }] } } } },
   } as ActionDefinition<AgentDraftTextRequest, AgentDraftTextResult>,

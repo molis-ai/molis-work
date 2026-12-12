@@ -319,6 +319,8 @@ export interface SkillDraftRequest {
  * or longer than saving allows; the form says so and saving checks it.
  */
 export interface SkillFieldsProposal extends SkillAuthoredFields {
+  /** The answer reached its output limit, independent of the form's field checks. */
+  truncated: boolean;
   /**
    * The answer was not the form's fields as JSON, and nothing is guessed from it. A draft keeps its whole text as the body of an
    * otherwise empty form; a revision leaves the form's fields as they were and keeps the text in `answer`.
@@ -372,6 +374,7 @@ export interface SkillTrialCell {
   /** `live`: the Skill in effect now (or the Skill a copy comes from); `editing`: the form as it is being written. */
   side: "live" | "editing";
   output: string;
+  truncated: boolean;
   verdict: SkillTrialVerdict;
   /** In plain words, each place the result differs from the known answer; empty when it matches or was not judged. */
   differences: string[];
@@ -388,6 +391,9 @@ export interface SkillTrialCell {
  */
 export interface SkillTrial {
   cells: SkillTrialCell[];
+  /** At least one cell or the judge reached its output limit. */
+  truncated: boolean;
+  judge_truncated: boolean;
   /** The judge's original answer when it could not supply verdicts. */
   judge_answer?: string;
   /** The form's: `differs` when any of its cells differs, else `unknown` when any is not judged, else `match`. */
@@ -559,7 +565,7 @@ const authoredFields = { name: { type: "string", minLength: 1 }, description: { 
 const authoredRequired = ["name", "description", "applies_to", "body"] as const;
 /** A model's proposal of the form's fields, whole (`SkillFieldsProposal`). */
 const proposalSchema = object({ name: text, description: text, when_not_to_use: text, argument_hint: text, applies_to: appliesTo, body: text,
-  json_invalid: { const: true }, answer: text }, [...authoredRequired]);
+  truncated: { type: "boolean" }, json_invalid: { const: true }, answer: text }, [...authoredRequired, "truncated"]);
 const skillIdText = { type: "string", minLength: 1, maxLength: SKILL_LIMITS.skillIdChars, pattern: "^[a-z0-9][a-z0-9-]*$" } as const;
 const replacements = { type: "object", maxProperties: 50, propertyNames: { type: "string", maxLength: 80 }, additionalProperties: { type: "string", maxLength: 200 } } as const;
 
@@ -595,9 +601,10 @@ const caseRequired = ["title", "task", "expected"] as const;
 const caseId = { type: "string", minLength: 1, maxLength: 80 } as const;
 const caseSchema = object({ ...caseFields, case_id: caseId }, [...caseRequired, "case_id"]);
 const verdict = { enum: [...SKILL_TRIAL_VERDICTS] };
-const trialSchema = object({ verdict, judge_answer: text, cells: { type: "array", maxItems: 16, items: object({ consumer: SKILL_ENTRY_SCHEMA, side: { enum: ["live", "editing"] },
-  output: text, verdict, differences: { type: "array", items: text }, failed: { const: true }, error_code: text },
-  ["consumer", "side", "output", "verdict", "differences"]) } }, ["verdict", "cells"]);
+const trialSchema = object({ verdict, truncated: { type: "boolean" }, judge_truncated: { type: "boolean" }, judge_answer: text,
+  cells: { type: "array", maxItems: 16, items: object({ consumer: SKILL_ENTRY_SCHEMA, side: { enum: ["live", "editing"] },
+    output: text, truncated: { type: "boolean" }, verdict, differences: { type: "array", items: text }, failed: { const: true }, error_code: text },
+  ["consumer", "side", "output", "truncated", "verdict", "differences"]) } }, ["verdict", "truncated", "judge_truncated", "cells"]);
 /** The form while it is written: a field may still be empty or longer than saving allows (a kept model proposal); saving checks them. */
 const editingFields = object({ name: text, description: text, when_not_to_use: text, argument_hint: text, applies_to: appliesTo, body: text }, [...authoredRequired]);
 /** Trying, comparing, the known answers and 「告诉助理怎么改」: the person's alone, never an Agent's, a plugin's, a workflow's or an MCP tool's. */

@@ -46,6 +46,18 @@ for n in nodes.values():
 
 resolve_nodes(batch, nodes, review, set(MOVED), cross_changed)
 
+# These consumers can start independently. The original output/acceptance
+# columns name an integration that must still be exercised before closing.
+for consumer, provider in [('117.6','116.3'), ('117.7','116.4'), ('117.9','116.4'),
+                           ('120.3','62.4a'), ('123.6','123.4')]:
+    if consumer not in nodes:
+        continue
+    n = nodes[consumer]
+    if provider not in nodes:
+        note(n, '验收所需的交付项已移除，需核对 '+provider)
+    elif not any(edge.lstrip('~?^').rstrip('*') == provider for edge in n['deps']):
+        n['deps'].append('?'+provider)
+
 # Milestone aggregates and out-of-table scheduling decisions are maintained by the roadmap.
 # A deleted target never turns a dangling hard edge into a positive readiness result.
 if M1 in nodes and nodes[M1]['reviewedSource']:

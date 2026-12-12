@@ -49,6 +49,7 @@ export interface WorkRecordsState {
   dlgProject: string;
   dlgKinds: Record<ObservationRecordKind, boolean>;
   preview: ObservationCleanupPreview | null;
+  previewScope?: import("@molis-ai/molis-work-contracts/services/observation").ObservationCleanupScopeInput;
   previewSeq: number;
 }
 

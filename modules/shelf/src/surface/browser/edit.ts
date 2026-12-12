@@ -21,13 +21,15 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
   if (!id) return;
   const base = page.editBase;
   const next = page.editWrites.catch(() => undefined).then(async () => {
+    if (base?.id === id && base.text === text) return;
     const payload = await post<SnapshotAnswer & { content_hash: string }>(page, "/items/" + encodeURIComponent(id) + "/edit", editBody(text, base?.id === id ? base.hash : ""));
-    if (base) base.hash = payload.content_hash;
+    if (base?.id === id) { base.hash = payload.content_hash; base.text = text; }
     return payload;
   });
   page.editWrites = next;
   try {
     const payload = await next;
+    if (!payload) return;
     page.snapshot = payload.snapshot;
     page.loadVersion++;
     page.textVersion++;

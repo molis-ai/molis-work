@@ -4,6 +4,8 @@
 
 <a id="rel-3"></a>
 
+**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+
 ## 给人讲清楚
 
 软件装到别人电脑上以后，万一遇到报错或闪退，要能在**纯本机、零联网外发**的前提下看清发生了什么、并顺畅拉起恢复（可选联网上报留在服务端批 [`SRV-8`](srv-8.md)）。为避免在临发 M1 前夕因 `BL-812` 大面积翻动全仓 20 多个核心包，本批拆成 **2 个边界清晰的独立 PR（`REL-3-A` → `REL-3-B`）**：
@@ -50,6 +52,8 @@
 
 本 PR 交付：
 1. `REL-3-A` 本机脱敏日志轮转、崩溃恢复、温和闪退本地反馈条与诊断包导出（#rel-3-item-1）：复用 70-1 本机脱敏底座、Prologue 脱敏出口并统一承接 113-6 BLIND-01 已落盘轮转的 ~/.molis-work/logs/desktop-host.log（已替代旧 Stdio::null()，决定 84 已显式标为前置），实现结构化日志落盘与大小／天数轮转（必须带密钥、令牌、隐私裸路径与用户内容原文零出现拒绝测试）；补齐 Node 与 Rust（过 native-checks.mjs rust）崩溃捕获与重启衔接、按决定 70（D-58 ⑤）落地意外闪退重启后的温和一键脱敏本地反馈条（查看脱敏摘要／导出本地反馈／忽略，零强制遥测、纯本机零外发，为 SRV-8-C 留可选上报接缝）、arm64 发布符号（含 molis-material、120-2 Swift 语音 helper、Computer Helper.app，不含已删 jelly-whisper 与 x64）及覆盖 system.shelf／plugin-studio／listPartitions() 的纯本机诊断包导出（保存前展示包含文件与脱敏字段预览，zh/en/ja 三语，全程零联网外送）。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 ### `REL-3-B`（Boy Scout / post-`76` 安静窗口按子系统小 PR：消费 `W0-A` `DiagnosticLogger` 窄口补记关键静默 `catch`）
@@ -61,6 +65,8 @@
 
 本项交付：
 1. `REL-3-B` BL-812 收口（#rel-3-item-2）：直接消费已在 W0-A 冻结的 packages/contracts/src/platform/diagnostic-logger.ts 可选默认 no-op DiagnosticLogger 窄口（若尚未合入则先合极薄契约小 PR，只收错误码、模块名与脱敏结构化元数据，严禁传入用户正文或密钥），由宿主注入 REL-3-A 脱敏日志器；按子系统小 PR 仅针对真正影响线上排障的高价值静默 catch／Promise.catch 补记诊断，严禁无差别机械扫改全仓或改变业务返回与取消语义。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 [ASC]: ../../../assistant-service-connections/spec.md

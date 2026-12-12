@@ -24,7 +24,7 @@ interface ProjectSettingsFoldsPrimitives {
   readText(text: string, values?: Record<string, string | number>): string;
   escapeHtml(value: unknown): string;
   icon(name: Extract<PluginIconName, "settings" | "book" | "shield" | "workflow" | "chevron-right" | "chevron-down" | "tree" | "plus">, className?: string): string;
-  projectDeletionLabels?(): readonly string[];
+  projectDeletionLabels?(projectId: string): readonly string[];
 }
 
 function renderMissingPlugins(project: ProjectSettingsFoldProject): string {
@@ -56,7 +56,7 @@ function renderDeleteOutputQuestion(project: ProjectSettingsFoldProject, { escap
 /** The delete dialog of a project's settings: its question, the busy refusal's way out, and where kept files stay. */
 function renderProjectDeleteDialog(project: ProjectSettingsFoldProject, primitives: ProjectSettingsFoldsPrimitives): string {
   const { escapeHtml } = primitives;
-  const labels = primitives.projectDeletionLabels?.().join(uiText.text("workbench.project-deletion.separator")) ?? "";
+  const labels = primitives.projectDeletionLabels?.(project.project_id).join(uiText.text("workbench.project-deletion.separator")) ?? "";
   return `<dialog class="runtime-plan-dialog project-delete-dialog" data-project-delete-dialog aria-labelledby="project-delete-dialog-title-${escapeHtml(project.project_id)}" aria-describedby="project-delete-description-${escapeHtml(project.project_id)}">
     <form class="runtime-plan-shell" data-project-delete="${escapeHtml(project.project_id)}" data-project-directory-href="/">
       <header><div><h2 id="project-delete-dialog-title-${escapeHtml(project.project_id)}">${uiText("workbench.project-settings-folds.delete-project")}</h2><p translate="no">${escapeHtml(project.display_name)}</p></div></header>

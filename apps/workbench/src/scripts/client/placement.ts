@@ -433,16 +433,46 @@ export const PLACEMENT_FACTORY_SCRIPT = `(host) => {
   // 「加输入…」 on an attach target: anything this project lists among its files, chosen here and taken one of the two ways.
   const addTargetInput = async (targetId, targetKind) => {
     const read=path=>molisWorkRequest(route(path),{fallback:readText("workbench.placement.couldn-t-read-project-s-items")});
-    const entries = [];
+    const rows = [];
+    let selected = false;
     try {
-      // The same one request as the side panel (N52): every source with its first page.
       const { sources, pages } = await readSideFileSources(read);
-      // Every source gets its share of the 80 rows, so one long source does not hide the others.
-      const share = Math.ceil(80 / Math.max(1, sources.length));
-      for (const source of sources) entries.push(...pages.get(source.id).items.filter((entry) => entry.subject).slice(0, share).map((entry) => ({ ...entry, group: source.title })));
+      for (const source of sources) {
+        const held = pages.get(source.id);
+        const group = node("section");
+        const append = entries => {
+          for (const entry of entries) {
+            if (!entry.subject) continue;
+            group.append(choice("object", JSON.stringify(entry.subject), entry.title, source.title, !selected));
+            selected = true;
+          }
+        };
+        append(held.items);
+        const more = () => {
+          if (!held.next && held.error === null) return;
+          const reason = node("p", held.error || "");
+          const button = node("button", source.title + " · " + readText(held.error === null ? "workbench.side-panel-files.load-more" : "common.control.retry"), "mw-btn mw-btn--secondary");
+          button.type = "button";
+          button.onclick = async () => {
+            if (button.disabled) return;
+            button.disabled = true;
+            try {
+              const { page } = await read("/api/side/files/entries?source=" + encodeURIComponent(source.id) + (held.next ? "&cursor=" + encodeURIComponent(held.next) : ""));
+              if (!group.isConnected) return;
+              append(page.entries);
+              held.next = page.next_cursor;
+              held.error = null;
+            } catch (error) { held.error = error.message || readText("workbench.placement.couldn-t-read-project-s-items"); }
+            reason.remove(); button.remove(); more();
+          };
+          if (held.error) group.append(reason);
+          group.append(button);
+        };
+        more();
+        if (group.childElementCount) rows.push(group);
+      }
     } catch (error) { card(readText("workbench.placement.couldn-t-read-project-s-items"), error, [], "error"); return; }
-    if (!entries.length) { card(readText("workbench.placement.nothing-here-can-be-used-input-yet"), readText("workbench.placement.create-one-first-import-into-results"), [], "error"); return; }
-    const rows = entries.slice(0, 80).map((entry, index) => choice("object", JSON.stringify(entry.subject), entry.title, entry.group, index === 0));
+    if (!rows.length) { card(readText("workbench.placement.nothing-here-can-be-used-input-yet"), readText("workbench.placement.create-one-first-import-into-results"), [], "error"); return; }
     dialog(readText("workbench.placement.add-input-target"), readText("workbench.placement.versions-results-already-fixed-anything-else-can-follow"), [...rows, inputMode()], readText("workbench.placement.add"), async (data) => {
       const subject = JSON.parse(String(data.get("object") || "null"));
       if (!subject) throw new Error(readText("workbench.placement.choose-one-first"));

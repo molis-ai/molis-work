@@ -56,13 +56,13 @@ def own_pr_keys(pr):
     return {match[1].lower() for text, pattern in patterns if (match := re.match(pattern, text, re.I))}
 
 
-def load_records(roadmap_dir, anchors):
+def load_records(roadmap_dir, items):
     path = Path(roadmap_dir) / STATUS_FILE
     records = json.loads(path.read_text()) if path.exists() else {}
     problems = []
     for anchor, record in records.items():
         state = record.get('s')
-        if anchor not in anchors:
+        if anchor not in items:
             problems.append(f'{anchor}: 路线书没有这个交付锚点')
         if state not in RECORDED:
             problems.append(f'{anchor}: 状态 {state!r} 不在 {sorted(RECORDED)}')
@@ -70,9 +70,14 @@ def load_records(roadmap_dir, anchors):
             problems.append(f'{anchor}: {state} 需要列出合入 main 的 PR')
         if state in NEEDS_NOTE and not record.get('note'):
             problems.append(f'{anchor}: {state} 需要写明说明')
-        if not all(isinstance(n, int) and n > 0 for n in record.get('prs', [])):
+        if not all(type(n) is int and n > 0 for n in record.get('prs', [])):
             problems.append(f'{anchor}: prs 只能是 PR 编号')
-        extra = set(record) - {'s', 'prs', 'note'}
+        parts = record.get('parts', [])
+        display = items.get(anchor, {}).get('display', {})
+        aliases = set(display.get('aliases', [])) - {display.get('code')}
+        if not isinstance(parts, list) or any(not isinstance(code, str) or code not in aliases for code in parts):
+            problems.append(f'{anchor}: parts 只能列出本行已完成的分片编号')
+        extra = set(record) - {'s', 'prs', 'note', 'parts'}
         if extra:
             problems.append(f'{anchor}: 不认识的字段 {sorted(extra)}')
     if problems:
@@ -87,7 +92,7 @@ def progress_for(roadmap_dir, batches, open_prs, merged_prs):
     source is relative to roadmap_dir and points to the delivery itself.
     """
     merged = {int(n) for n in merged_prs}
-    anchors = {item['anchor'] for batch in batches for item in batch['items']}
+    anchors = {item['anchor']: item for batch in batches for item in batch['items']}
     records = load_records(roadmap_dir, anchors)
     # Only explicitly named slices can stand in for their parent. A newly
     # separated delivery always owns its exact id in preference to an alias.
@@ -132,6 +137,8 @@ def progress_for(roadmap_dir, batches, open_prs, merged_prs):
                 status = evidence('无需处理', '交付已移交，去向见批次正文。', source)
             else:
                 status = evidence('待认领', '', source)
+            # A new open PR changes the headline, not the already verified handoff.
+            partial = status['s'] == '部分合入'
             active = sorted(open_by_anchor[anchor], key=lambda pr: pr['number'])
             if active and status['s'] in ('部分合入', '待认领'):
                 nums = [str(pr['number']) for pr in active]
@@ -146,5 +153,14 @@ def progress_for(roadmap_dir, batches, open_prs, merged_prs):
                               prs=status['prs'] + nums)
             if active:
                 status['openPrs'] = [str(pr['number']) for pr in active]
+                # The live PR is the only reminder. No separate claim or progress log.
+                recorded = record.get('prs', []) if record else []
+                missing = [str(pr['number']) for pr in active if pr['number'] not in recorded]
+                if missing and status['s'] in ('实施中', '待评审'):
+                    status['unrecordedPrs'] = missing
+            if partial:
+                status['partialNote'] = record['note']
+                if record.get('parts'):
+                    status['parts'] = [key for key in record['parts'] if not owners.get(key.lower())]
             result[anchor] = status
     return result

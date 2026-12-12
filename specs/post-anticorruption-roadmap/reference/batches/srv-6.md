@@ -4,6 +4,8 @@
 
 <a id="srv-6"></a>
 
+**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+
 ## 给人讲清楚
 
 这一批承接原第 `79`～`81` 三大批，按[决定 86](../decisions.md#decision-86) 解耦并发与按单插件拆小 PR：先合 **`SRV-6-A`**（只要 `SRV-3-A` ACL 内核合入即可与 **`SRV-5-A`** 并行开干，合入后即与 `SRV-4-2` 共同解锁 **`SRV-7-A/B`**），再将 **`SRV-6-B` 拆成 20 个插件各自独立的小 PR 并行经 Merge Queue 快合**（严禁 20 插件巨型 PR），最后由 **`SRV-6-C`** 收口撤权本地清理与双真成员验收：
@@ -53,6 +55,8 @@
 
 本 PR 交付：
 1. `SRV-6-A` 团队身份、项目共享与讨论 IM（#srv-6-item-1）：确认共享、邀请、三档权限与讨论界面定样（zh/en/ja 三语；按决定 70 D-45 共享项目默认仅启用项目技能，不再弹吓人的 V13 个人技能警告窗）；实现项目邀请／退出／移除、查看／编辑／管理三档全入口统一访问拦截（收归 113-3 UnifiedPermissionService，含 Skill 与 Character 无版本最新版下的「谁能修改」权限控制［默认所有者/管理员或显式授权成员可改］，附未共享项目、personal 分区、personSettings、私人凭据、外部会话与个人空间未发布原件零泄露安全拒绝测试［决定 72 ① 发布 + 引用，项目引用不露原件明文标题/id］，并承接 111-1 ③ 落地跨成员发布资产按 UUID 权限校验与撤回/撤权缓存清理，R9/R17）及项目讨论 IM。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 ### `SRV-6-B`（按单插件拆 ~20 张独立小 PR 并行，严禁跨 20 插件大 PR）
@@ -64,6 +68,8 @@
 
 本组单插件小 PR 交付：
 1. `SRV-6-B` 单插件内容协同与工作接续（#srv-6-item-2）：按 SRV-1-2／SRV-4-1 将分层协同接入目标插件（Pages 富文稿实时增量共编带在线光标选区 ＋ 其余 19 个含 112-2 瘦身后 4 表 Jelly 的关系表插件按行／字段版本化因果同步与冲突保留），打通人与 AI 交错修改（守发起人自有模型／授权与所见版本防覆盖）与任务接续，跑 113-2 精简真护栏＋新增界面按需懒加载＋91B-4 轻量静态样式与 zh/en/ja 三语。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 ### `SRV-6-C`（PR 3：在途撤权、本地副本清理［保本人离线草稿］与双真实成员完整项目验收）
@@ -75,6 +81,8 @@
 
 本 PR 交付：
 1. `SRV-6-C` 撤权清理恢复与双真成员验收（#srv-6-item-3）：落实在途撤权即时阻断、离线重连收敛、退出或被移出后客户端联网自动清退该共享项目本机分区库与索引（若有本人断网期间刚敲的未发增量，单独另存至个人 system.shelf 防丢字，zh/en/ja 三语提示），并由两名真实成员在正式环境合作跑完一个真实项目全程留证。
+
+交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
 ```
 
 [IDENT]: ../../../../docs/modules/identity-team-access.md

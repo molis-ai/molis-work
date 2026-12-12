@@ -6,11 +6,34 @@
  * (`runtime_settings_get`; login at start is the system's own answer), and a change goes back the same way (`runtime_settings_set`); a
  * refusal puts the switch back and says why. Without them the section stays hidden.
  */
+import { confirmUnsavedLeave } from "./unsaved-leave.js";
+
 interface RunningSettings { launch_at_login: boolean; keep_running: boolean }
 interface TauriBridge { core: { invoke(command: string, args?: Record<string, unknown>): Promise<unknown> } }
 const page = globalThis as typeof globalThis & { __TAURI__?: TauriBridge; molisWorkBindUpdateSettings?: (container?: ParentNode) => void };
 
 function bindRunning(root: HTMLElement, bridge: TauriBridge): void {
+  // An embedded settings panel has the workbench's URL. Only the main update document may invoke these commands.
+  if (window !== window.top) return;
+  if (location.pathname !== "/settings/update") {
+    const open = root.querySelector<HTMLElement>("[data-running-open]");
+    if (!open) return;
+    open.hidden = false;
+    open.querySelector("button")?.addEventListener("click", async () => {
+      const transition = globalThis.molisWorkAccountTransition;
+      if (transition?.preparing) return;
+      const target = new URL("/settings/update?desktop=running", location.origin);
+      const project = document.body.dataset.projectId;
+      if (project) target.searchParams.set("project", project);
+      try {
+        const go = await confirmUnsavedLeave({ transition, purpose: "reload",
+          prompt: () => ({ title: globalThis.t.text("workbench.settings-running.leave") }) });
+        if (go) return location.assign(target);
+      } catch { /* Keep the current document usable when preparation or navigation fails. */ }
+      transition?.resume();
+    });
+    return;
+  }
   root.querySelector<HTMLElement>("[data-running-switches]")?.removeAttribute("hidden");
   const error = root.querySelector<HTMLElement>("[data-running-error]");
   const switches = [...root.querySelectorAll<HTMLInputElement>("[data-running-setting]")];
@@ -30,13 +53,13 @@ function bindRunning(root: HTMLElement, bridge: TauriBridge): void {
   for (const control of switches) {
     control.addEventListener("change", async () => {
       const wanted = control.checked;
-      control.disabled = true;
+      for (const item of switches) item.disabled = true;
       if (error) error.hidden = true;
       try {
         apply(await bridge.core.invoke("runtime_settings_set", { key: control.dataset.runningSetting, value: wanted }) as RunningSettings);
       } catch (failure) {
         control.checked = !wanted;
-        control.disabled = false;
+        for (const item of switches) item.disabled = false;
         show(failure);
       }
     });

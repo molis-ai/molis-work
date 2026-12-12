@@ -16,7 +16,7 @@ export const ARTIFACT_HANDOFF_CLIENT_SCRIPT = String.raw`
     const row = button?.closest("[data-artifact-handoff]");
     if (!row) return;
     const title = row.dataset.artifactTitle || "", version = Number(row.dataset.artifactVersion);
-    const shown = detail.querySelector("[data-artifact-business-preview], .artifact-document-preview");
+    const shown = row.closest("[data-artifact-detail]")?.querySelector("[data-artifact-business-preview], .artifact-document-preview");
     // The preview as shown; the Assistant keeps the beginning of a longer one and its title says so (one cut for every page message).
     const text = ((shown && shown.innerText) || title).trim();
     const executor = button.dataset.artifactExecutor || "";

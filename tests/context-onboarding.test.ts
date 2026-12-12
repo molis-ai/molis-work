@@ -5,7 +5,7 @@ import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import { modelPromptText, type ModelPromptInput } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MolisWorkLocalHost, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, installHostUiText, homeAgentDefinitions, watchPluginManifests, molisWorkHostProjectReference, onboardingTakers } from "@molis-ai/molis-work-app-local-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -125,6 +125,7 @@ test('adoption resumes after the summary action fails without replacing imported
 // round does not get shorter only the notes no shorter than their own batch are let go; the shorter ones stay staged and are not asked
 // for again.
 test('large materials keep their ending and resume completed model batches after failure; long batch notes are kept and a round that does not shrink lets go only the notes that did not shrink their batch (113-6 §5.4)', async t => {
+  installHostUiText();
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   const original='# Long material\n\n'+('Ordinary work context.\n'.repeat(9000))+'FINAL FACT: launch is postponed to October 10.\n';
   selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'long.md',original)]}]});
@@ -170,7 +171,8 @@ test('large materials keep their ending and resume completed model batches after
 
 // The page shows the summary's calls as a bar and times the rest by the calls done (user 2026-10-22). The count of every call, later
 // rounds included, is known from the first batch on and is the same on a restart, which counts staged notes as done without a call.
-test('ONB-LIM-10 the summary counts all its calls from the start, times each one, and a restart neither counts a batch twice nor times a cached one', async t => {
+test('OUTT-03 ONB-LIM-10 the summary counts all its calls from the start, times each one, and a restart neither counts a batch twice nor times a cached one', async t => {
+  installHostUiText();
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   const original='# Long material\n\n'+('Ordinary work context.\n'.repeat(9000))+'FINAL FACT.\n';
   selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'long.md',original)]}]});
@@ -179,6 +181,7 @@ test('ONB-LIM-10 the summary counts all its calls from the start, times each one
     const s=withContextJourneys(dir,store=>store.get(id)).synthesis!;seen.push({...s.batches,calls:s.timing.calls});
     if(++calls===3)throw Error('Temporary batch failure');
     await new Promise(resolve=>setTimeout(resolve,15));
+    if (calls === 1) return { ...onboardingText("Partial note [S1]"), kept: "truncated" as const };
     return typeof input!=='string'&&input.instruction.prompt_id==='onboarding.notes'?onboardingText("Work facts retained [S1]"):onboardingProposal("Work", "Final fact", ["S1"]);
   }})};
   startContextJourney(dir,id,ports);let j=await waitContextJourney(dir,id);assert.equal(j.phase,'failed');
@@ -186,8 +189,24 @@ test('ONB-LIM-10 the summary counts all its calls from the start, times each one
   assert.equal(j.synthesis!.timing.calls,2,'a failed call is not timed');assert.ok(j.synthesis!.timing.ms>=25);
   seen.length=0;startContextJourney(dir,id,ports);j=await waitContextJourney(dir,id);assert.equal(j.phase,'review',j.error??'');
   assert.deepEqual(seen,[{done:2,all:4,calls:2},{done:3,all:4,calls:3}],'the two staged notes count as done, untimed');
+  assert.deepEqual([j.summary?.body, j.summary?.truncated], ["Final fact", true], "the first cached note was cut even though the final proposal was complete");
   assert.deepEqual(j.synthesis!.batches,{done:4,all:4});assert.equal(j.synthesis!.timing.calls,4);
   assert.deepEqual(j.reading_bytes,{done:Buffer.byteLength(original),total:Buffer.byteLength(original)});
+});
+
+test("OUTT-03 a cut proposal keeps its raw answer and warning, including when it becomes the previous summary", async t => {
+  const dir = await home(t), id = randomUUID();
+  withContextJourneys(dir, store => store.create(id));
+  selectContextSources(dir, id, { sources: [{ kind: "browser", selected: true, text: "Project facts" }] });
+  const value = '{"title":"Work","body":"First fact';
+  startContextJourney(dir, id, { ...pagesPorts(dir), model: async () => ({
+    completeText: async () => ({ ...onboardingText(value), kept: "truncated" as const }),
+  }) });
+  const ready = await waitContextJourney(dir, id);
+  assert.deepEqual([ready.phase, ready.summary?.body, ready.summary?.truncated], ["review", value, true]);
+  reopenContextJourney(dir, id);
+  const changed = selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: [await staged(dir, id, "other.md", "Other facts")] }] });
+  assert.deepEqual([changed.stale_summary?.body, changed.stale_summary?.truncated], [value, true]);
 });
 
 // Before B1 onboarding borrowed Cognia's port: its calls ran under Cognia's role and were recorded as Cognia's use of the onboarding
@@ -589,7 +608,12 @@ test("QEA-132 a model change during real onboarding note staging prevents public
   assert.deepEqual(ready.sources[0]?.references?.map(ref => ref.text), failed.sources[0]?.references?.map(ref => ref.text));
   const published = await fs.readdir(notesDirectory);
   assert.ok(published.length >= 2);
-  for (const name of published) assert.match(await fs.readFile(join(notesDirectory, name), "utf8"), /^# 新笔记/u);
+  for (const name of published) {
+    const note = JSON.parse(await fs.readFile(join(notesDirectory, name), "utf8"));
+    assert.match(note.body, /^# 新笔记/u);
+    assert.equal(note.truncated, false);
+  }
+  assert.equal(ready.summary?.truncated, false);
 });
 
 test('HTTP control gate, persisted selection, Google PKCE start, cancellation and callback resume correct journey',async t=>{
@@ -709,7 +733,7 @@ test('interrupted blank adoption resumes persisted acceptance without requiring 
 test('blank start after a prior summary never adopts old sources, including a failed-save retry',async t=>{
   const dir=await home(t),id=randomUUID();
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
-  withContextJourneys(dir,s=>{const j=s.create(id);j.phase='review';j.summary={title:'Old summary',body:'Old facts [S1]',references:refs};s.save(j);});
+  withContextJourneys(dir,s=>{const j=s.create(id);j.phase='review';j.summary={title:'Old summary',body:'Old facts [S1]',truncated: false, references:refs};s.save(j);});
   reopenContextJourney(dir,id);
   const failAfterCreate:typeof withCatalog=async(options,operation)=>{await withCatalog(options,operation);throw Error('Response lost');};
   const failed=await adoptContextJourney(dir,id,{title:'Blank after summary',blank:true},{...pagesPorts(dir),withCatalog:failAfterCreate});assert.equal(failed.phase,'failed');
@@ -867,7 +891,7 @@ test('ONB-LIM-09 a round whose staging was removed refuses a start and keeps its
 
 test('ONB-LIM-09 a round whose staging was removed refuses an adoption and keeps its record', async t => {
   const dir = await home(t), id = randomUUID();
-  withContextJourneys(dir, s => { const j = s.create(id); j.staging_removed = true; j.phase = 'review'; j.summary = { title: 'Kept', body: 'Fact.', references: [] }; s.save(j); });
+  withContextJourneys(dir, s => { const j = s.create(id); j.staging_removed = true; j.phase = 'review'; j.summary = { title: 'Kept', body: 'Fact.', truncated: false, references: [] }; s.save(j); });
   const kept = withContextJourneys(dir, s => s.get(id));
   await assert.rejects(adoptContextJourney(dir, id, { title: 'Unsafe adoption' }, pagesPorts(dir)), /重新选择/);
   assert.deepEqual(withContextJourneys(dir, s => s.get(id)), kept, 'the refused adoption changed nothing');
@@ -925,7 +949,7 @@ test('RAC-2250 RAC-2252 a long project name is adopted whole by the start and by
 test('RAC-2253 a long project name is saved whole in the summary artifact title',async t=>{
   const dir=await home(t),id=randomUUID();
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
-  withContextJourneys(dir,store=>{const journey=store.create(id);journey.phase='review';journey.summary={title:'草稿',body:'正文',references:[]};store.save(journey);});
+  withContextJourneys(dir,store=>{const journey=store.create(id);journey.phase='review';journey.summary={title:'草稿',body:'正文',truncated: false, references:[]};store.save(journey);});
   const wide='🟢'.repeat(120);
   const adopted=await adoptContextJourney(dir,id,{title:wide,body:'正文'},{...pagesPorts(dir)});
   assert.equal(adopted.phase,'complete',adopted.error??'');
@@ -941,7 +965,7 @@ test('RAC-2253 a long project name is saved whole in the summary artifact title'
 
 test('RAC-2250 the draft keeps a long title and checks its type',async t=>{
   const dir=await home(t),id=randomUUID();
-  withContextJourneys(dir,store=>{const journey=store.create(id);journey.phase='review';journey.summary={title:'草稿',body:'正文',references:[]};store.save(journey);});
+  withContextJourneys(dir,store=>{const journey=store.create(id);journey.phase='review';journey.summary={title:'草稿',body:'正文',truncated: false, references:[]};store.save(journey);});
   const wide='🟢'.repeat(120);
   assert.equal(updateContextDraft(dir,id,{title:wide,body:'正文'}).summary?.title,wide);
   const longer = '🟢'.repeat(500);

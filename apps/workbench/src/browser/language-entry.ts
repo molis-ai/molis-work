@@ -131,11 +131,12 @@ function documentLanguage(initial: LanguageAsset) {
     location.reload();
   }
 
-  /**
-   * Saves drafts and settles typed text before the page goes, then unlocks it again: the preference is saved through the page's
-   * usual requests, and a save that fails leaves the page as it was. Text typed in the moment between this and the reload is not
-   * drafted. False when the person kept the page as it is.
-   */
+  function resumeReload() {
+    const transition = globalThis.molisWorkAccountTransition;
+    if (transition?.reloading) transition.resume();
+  }
+
+  /** Keep input locked until navigation. A refused leave or failed save gives the page back. */
   async function leave(ask: boolean): Promise<boolean> {
     const transition = globalThis.molisWorkAccountTransition;
     if (transition?.preparing) return false;
@@ -147,7 +148,7 @@ function documentLanguage(initial: LanguageAsset) {
       ask,
       prompt: () => ({ title: t.text("workbench.language.reload-unsaved") }),
     });
-    transition?.resume();
+    if (!go) resumeReload();
     // Draft preparation made the original control inert while the dialog was open.
     if (!go && ask && transition && focus instanceof HTMLElement && focus.isConnected) focus.focus({ preventScroll: true });
     return go;
@@ -166,14 +167,18 @@ function documentLanguage(initial: LanguageAsset) {
           if (!saved(reply)) throw new Error(t.text("workbench.language.save-failed"));
         } catch {
           const found = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true }).catch(() => null);
-          if (!found || !saved(found)) { retry("workbench.language.save-failed", again, anchor); return; }
+          if (!found || !saved(found)) {
+            if (choice.tag !== tag) resumeReload();
+            retry("workbench.language.save-failed", again, anchor);
+            return;
+          }
         }
         broadcast?.postMessage({ tag: choice.tag });
       }
       if (choice.tag === tag) { paintLanguageControls(choice.preference); return; }
       if (local) location.replace(languagePath(choice.tag)); else reloadInPlace();
     } catch {
-      globalThis.molisWorkAccountTransition?.resume();
+      resumeReload();
       retry("workbench.language.load-failed", again, anchor);
     } finally { busy = false; }
   }
@@ -191,7 +196,7 @@ function documentLanguage(initial: LanguageAsset) {
       const hidden = document.visibilityState === "hidden";
       if (await leave(!hidden)) { reloadInPlace(); return; }
       later = hidden;
-    } catch { globalThis.molisWorkAccountTransition?.resume(); }
+    } catch { resumeReload(); }
     finally { busy = false; }
     if (later) addEventListener("visibilitychange", () => void follow(), { once: true });
   }

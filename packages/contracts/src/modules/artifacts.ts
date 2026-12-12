@@ -1,6 +1,9 @@
 import type { ArtifactReference } from "./artifact-reference.js";
 import type { TextRef } from "../platform/ui-text.js";
 
+/** Above this size a document names its original in the per-project store. */
+export const ARTIFACT_ORIGINAL_INLINE_MAX_BYTES = 6_000_000;
+
 export type ArtifactJsonValue =
   | null
   | boolean

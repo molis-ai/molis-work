@@ -1,3 +1,4 @@
+import {builtinPluginUuid} from '../../tests/fixtures/builtin-plugin-uuids.ts';
 import {createStaticPersonalSync as createPersonalSync} from '../../tests/fixtures/static-personal-sync.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +19,7 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths; plug
   const previous={origin:process.env.MOLIS_WORK_SYNC_ORIGIN,local:process.env.MOLIS_WORK_SYNC_LOCAL};process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';delete process.env.MOLIS_WORK_SYNC_LOCAL;
   t.after(()=>{rmSync(root,{recursive:true,force:true});for(const [key,v] of [['MOLIS_WORK_SYNC_ORIGIN',previous.origin],['MOLIS_WORK_SYNC_LOCAL',previous.local]])if(v===undefined)delete process.env[key];else process.env[key]=v;});
   const apiRequests=[];t.mock.method(globalThis,'fetch',(url,options)=>{apiRequests.push(new URL(String(url)).pathname);return cloud.transport(url,options);});
-  const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const p=await c.createProject({display_name:'云端项目资料',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});return p;});
+  const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},async c=>{const p=await c.createProject({display_name:'云端项目资料',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:builtinPluginUuid('feed'),actor_id:'alice'});return p;});
   const check=()=>{},lease={userId:'alice',applicationId:'work',authOrigin:'https://auth.example.test',signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'alice'};
   const clients=await Promise.all(homes.map(home=>createPersonalSync(home,space,lease,withMolisWorkProjectCatalog,check)));t.after(()=>clients.forEach(c=>c.close()));
   const [a,b]=clients,selection=a.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects').selection,namespace=syncNamespace(selection),enablement=a.status().collections.find(c=>c.selection.collection_id==='partition-enablement').selection;
@@ -30,13 +31,13 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths; plug
     assert.equal(p.display_name,'云端项目资料');
     assert.notEqual(p.database_path,project.database_path);
     assert.ok(p.database_path.startsWith(realpathSync(homes[1])));
-    assert.deepEqual(c.listProjectPlugins(p.project_id),['schedule'],'the project record alone never turns a plugin on');
+    assert.deepEqual(c.listProjectPlugins(p.project_id),[builtinPluginUuid('schedule')],'the project record alone never turns a plugin on');
     return p;
   });
   await a.save({...a.policy(),selections:[selection,enablement]});await a.run();await b.run();for(const c of clients)assert.equal(c.status().error,null);
   await clients[1].withCatalog({homeDirectory:homes[1]},c=>{
-    assert.ok(c.listProjectPlugins(project.project_id).includes('feed'),'the person\'s own enablement record turns the plugin on here');
-    assert.ok(c.projectPluginRequirements(project.project_id).some(p=>p.plugin_id==='feed'&&p.installed&&p.active));
+    assert.ok(c.listProjectPlugins(project.project_id).includes(builtinPluginUuid('feed')),'the person\'s own enablement record turns the plugin on here');
+    assert.ok(c.projectPluginRequirements(project.project_id).some(p=>p.plugin_id===builtinPluginUuid('feed')&&p.installed&&p.active));
   });
   assert.equal(b.status().collections.find(c=>syncNamespace(c.selection)===namespace).pending,0);
   await clients[1].withCatalog({homeDirectory:homes[1]},c=>c.renameProject(target.project_id,'目标新名称','alice','云端项目资料'));await b.run();await a.run();
@@ -47,7 +48,7 @@ test('PCSYNC-20/15 Projects use actual Host/Rust/D1 with independent paths; plug
   await b.resolve(namespace,project.project_id,'remote',conflict.revision,conflict.state);
   await clients[1].withCatalog({homeDirectory:homes[1]},c=>{
     assert.equal(c.getProject(project.project_id).display_name,'源并发编辑');
-    assert.ok(!c.listProjectPlugins(project.project_id).includes('pages'),'resolving a project conflict never changes plugins');
+    assert.ok(!c.listProjectPlugins(project.project_id).includes(builtinPluginUuid('pages')),'resolving a project conflict never changes plugins');
   });
   const history=await b.history.keys(namespace);assert.ok(history.items.some(i=>i.key===project.project_id),'losing project facts use the same protected retained cloud history');
   const events=await cloud.db.prepare('SELECT value FROM sync_events').all();assert.doesNotMatch(JSON.stringify(events),/database_path|canonical_path|project-catalog-cloud-/);

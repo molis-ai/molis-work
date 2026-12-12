@@ -123,7 +123,7 @@ export function functionsActionProvider(ports: FunctionsActionPorts): ActionProv
         actions: [{ action: ruleFunctionReference(record), input: {} }] })) };
     } },
     { ...functionsActions.list, handle: () => ports.read(service => ({ functions: service.summaries() })) },
-    { ...functionsActions.describe, handle: (_caller, input) => ports.read(service => ({ function: service.describe((input as { function_key: string }).function_key) })) },
+    { ...functionsActions.describe, handle: (caller, input) => ports.read(service => ({ function: service.describe((input as { function_key: string }).function_key, caller.project_id ?? undefined) })) },
     { ...functionsActions.invoke, availability: () => credentialAvailability(ports), handle: (caller, input) => {
       const args = input as { function_key: string; input: string };
       return ports.run(service => service.invoke(args.function_key, args.input, { project_id: caller.project_id ?? undefined,

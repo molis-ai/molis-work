@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sameProjectBoards } from "./board-permission.js";
@@ -42,7 +43,7 @@ type Body = { tools?: Array<{ name: string; description: string; input_schema: {
 /** What the model does next, given the request it was sent; `undefined` closes the round with text. */
 export type Turn = (body: Body) => Response | undefined;
 
-export async function suggestRound(t: TestContext) {
+export async function suggestRound(t: TestContext, budgets: Partial<typeof DEFAULT_ASSISTANT_BUDGETS> = {}) {
   const home = await mkdtemp(join(tmpdir(), "molis-agent-suggest-"));
   const turns: Turn[] = [], requests: Body[] = [];
   const counts = { invoked: 0, checked: 0 };
@@ -53,7 +54,7 @@ export async function suggestRound(t: TestContext) {
     return turns.shift()?.(body) ?? reply();
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
-  const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "497bc819-6ee3-4b9b-aaf4-246fb8b36d15", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, ...budgets }, permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "497bc819-6ee3-4b9b-aaf4-246fb8b36d15", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
   const owner = { project_id: "project", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };

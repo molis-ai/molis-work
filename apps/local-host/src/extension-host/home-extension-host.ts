@@ -38,14 +38,16 @@ export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAcce
     const roots = extensionHostCodeRoots(home);
     const workspaceRoots = process.platform === "linux" && effective?.files ? catalogWorkspaceRoots(home)() : undefined;
     let forwarder: NetworkForwarder | undefined;
-    if (process.platform === "darwin" && effective?.network) {
-      pool.forwarder ??= startNetworkForwarder().catch(() => {
+    if (effective?.network && (process.platform === "darwin" || process.platform === "linux")) {
+      pool.forwarder ??= startNetworkForwarder({ unixSocket: process.platform === "linux" }).catch(() => {
         pool.forwarder = undefined;
         throw new ActionError("extension_host.runtime_unavailable", "The Home's network forwarder could not start", { kind: "unavailable" });
       });
       forwarder = await pool.forwarder;
     }
-    const launch = await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, { home, localAccess: effective, workspaceRoots, forwarderPort: forwarder?.port });
+    const launch = await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, {
+      home, localAccess: effective, workspaceRoots, forwarderPort: forwarder?.port, forwarderSocket: forwarder?.socketPath,
+    });
     return new ExtensionHost({ launch, forwarder });
   })();
   tiers.set(tier, started);
@@ -79,7 +81,7 @@ export async function closeHomeExtensionHost(homeDirectory: string): Promise<voi
   const home = resolve(homeDirectory), pool = hosts.get(home);
   if (!pool) return;
   hosts.delete(home);
-  // A pending issue cannot start a worker after stop(). Keep the allowed port bound until every tier has exited.
+  // A pending issue cannot start a worker after stop(). Keep the forwarder listening until every tier has exited.
   const forwarder = await pool.forwarder?.catch(() => undefined);
   forwarder?.stopIssuing();
   await Promise.allSettled([...pool.tiers.values()].map(async started => {

@@ -97,7 +97,7 @@ export function readFromContribution(contribution: PluginContribution) {
 }
 
 // Real worker, loader and UPS. Only issue/revoke are replaced, so the test can hold back a specific acknowledgement.
-export async function networkRevocationFixture(t: TestContext, forwarder: NonNullable<ExtensionHostOptions["forwarder"]>) {
+export async function networkRevocationFixture(t: TestContext, forwarder: ExtensionHostOptions["forwarder"]) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "network-worker-")));
   const networkManifest = { ...manifest, local_access: { network: true, files: true, reason_text: { literal: "Test worker revocation" } } };
   const directory = join(home, "plugin-packages", pluginId);

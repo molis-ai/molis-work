@@ -44,7 +44,9 @@ export const codingAgentManifest: AgentManifest = {
     { role_id: "coding-builder", name: "独立实现", parent_role_ids: ["writers"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
   ] },
   mcp: true,
-  compaction: { prompt_id: "coding-compaction", above_tokens: 12_000, window_ratio: 0.4 },
+  // above_tokens applies only while the model's window is unknown: 40% of the runtime's 120,000 default, as for the Assistant.
+  // A builder round's prompts and tools alone take about 11,000, so a lower line compacts the work away after a few steps.
+  compaction: { prompt_id: "coding-compaction", above_tokens: 48_000, window_ratio: 0.4 },
   // A writable round that called no tool has its last words checked against the round's facts (D1②): the person's
   // 2026-09-28 decision to continue an ending that only announces covers Coding too.
   ending_review: { prompt_id: "coding-ending-review" },

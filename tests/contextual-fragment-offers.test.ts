@@ -33,7 +33,7 @@ test("a fragment offers progress and a split without inference; only the chosen 
     } });
   const served = await serveTestHost(t, { home, host });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
-  const project = await served.createProject("Offers", ["goals"]);
+  const project = await served.createProject("Offers", [GOALS_PLUGIN_ID]);
   const ref = project.reference;
   const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, locale: "ja", audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write", "attention:write", "model:invoke"] };

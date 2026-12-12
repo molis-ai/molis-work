@@ -93,6 +93,8 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.equal(await page.evaluate(`document.querySelector('${act("au-applies", "both")}').getAttribute('aria-pressed')`), "true");
   await page.click(act("au-applies", "assistant"));
   await shot("form-new-1440");
+  // The form rises into place (250 ms); where the bar sits is read once nothing is moving.
+  await page.wait("[...document.querySelectorAll('.sk-work, .sk-work *')].every(node => node.getAnimations().every(animation => animation.playState !== 'running'))", { describe: state });
   const gap = await page.evaluate<number>("document.querySelector('.settings-content').getBoundingClientRect().bottom - document.querySelector('[data-sk-bar]').getBoundingClientRect().bottom");
   assert.ok(Math.abs(gap) <= 1, `the save bar sits on the edge, nothing shows under it (gap ${gap}px)`);
 
@@ -191,10 +193,15 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   // The later save wins: a save made elsewhere while the form is open is followed by the form's, not refused.
   await page.click(act("skill-edit"));
   await page.wait("!!document.querySelector('[data-sk-work]')");
+  await page.fill("#au-body", "# 页面里保存");
+  await page.evaluate("document.addEventListener('molis-work:plugins-changed', () => { window.__followed = true; }, { once: true })");
   const elsewhere = await f.request(`/projects/${project.project_id}/api/plugin-trust/skills/authored/save`, { method: "POST",
     body: { scope: "project", skill_id: skill!.ref.skill_id, fields: { name: "每周周报", description: "要把一周的进展整理成周报时用。", applies_to: "assistant", body: "# 别处保存的做法" } } });
   assert.equal(elsewhere.status, 200);
-  await page.fill("#au-body", "# 页面里保存的做法");
+  // The shell follows that change while the person is typing: the field keeps the focus and the caret, and the typing goes on.
+  await page.wait("window.__followed === true", { describe: state });
+  assert.equal(await page.evaluate("document.activeElement?.id"), "au-body", "the refresh does not take the focus from the field being typed in");
+  await page.command("Input.insertText", { text: "的做法" });
   await page.click(save);
   await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
   [skill] = await mine();

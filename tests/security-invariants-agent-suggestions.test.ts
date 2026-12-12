@@ -78,10 +78,10 @@ test("S-28 (D25) only the round's own suggest tool carries the unreviewed molis-
   } finally { await round.close(); }
 });
 
-// With more than 32 tools the Node adapter defers their shapes (`deferToolSchemasBeyond`; 20 until 2026-10-19): the model then finds the
+// Past the person's `eagerToolSchemas` budget (set to 32 here; 128 by default) the Node adapter defers the tools' shapes: the model then finds the
 // suggest tool with `find-tools`, which the role grants as Coding's roles do. Found that way, it names only this round's actions and its input is checked.
 test("S-28 (D25) in a round of more than 32 action tools the suggest tool still names only the round's own actions and checks the input", { timeout: 90_000 }, async t => {
-  const round = await suggestRound(t);
+  const round = await suggestRound(t, { eagerToolSchemas: 32 });
   try {
     const extras = Array.from({ length: 33 }, (_, index) => ({ ...NOTES_WRITE, capability_id: `fixture.notes.extra${index}`,
       action: { ...NOTES_WRITE.action, title: `Extra note action ${index}`, description: `Store extra note ${index}` } }));

@@ -1,4 +1,8 @@
 export const ACTION_TEXT = {
+  "workflows.definition.pin": ["workflows.definition.artifact.pin.title", "workflows.definition.artifact.pin.description"],
+  "workflows.definition.preview": ["workflows.definition.artifact.preview.title", "workflows.definition.artifact.preview.description"],
+  "workflows.definition.compare": ["workflows.definition.artifact.compare.title", "workflows.definition.artifact.compare.description"],
+  "workflows.definition.continue": ["workflows.definition.artifact.continue.title", "workflows.definition.artifact.continue.description"],
   "workflows.list": ["workflows.actions.list.title", "workflows.actions.list.description"],
   "workflows.get": ["workflows.actions.get.title", "workflows.actions.get.description"],
   "workflows.instances.list": ["workflows.actions.instances-list.title", "workflows.actions.instances-list.description"],

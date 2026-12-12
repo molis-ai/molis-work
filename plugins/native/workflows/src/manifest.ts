@@ -1,3 +1,4 @@
+import { workflowPublication } from "./publication.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_PLUGIN_ID } from "./model.js";
 import { WORKFLOWS_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -21,6 +22,7 @@ export const workflowsManifest: PluginManifest = {
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
+    { permission: "artifact:write", reason: "将所选内容固定为可发布的版本", reason_text: { key: "workflows.permission.artifact-write.reason" } },
     { permission: "storage:private", reason: "在本机保存工作流程和每次运行的进度", reason_text: { key: "workflows.permission.storage-private.reason" } },
     { permission: "workflows:read", reason: "读取工作流程和每次运行的进度", reason_text: { key: "workflows.permission.workflows-read.reason" } },
     { permission: "workflows:write", reason: "编辑流程、开始运行并把内容交接到下一站", reason_text: { key: "workflows.permission.workflows-write.reason" } },
@@ -32,7 +34,7 @@ export const workflowsManifest: PluginManifest = {
   ],
   // Each handoff is reported to the work records as this installation (specs/observation-collection/design.md §4「工作流」).
   capabilities: { provides: [] },
-  actions: localizeManifestActions(WORKFLOWS_ACTIONS, ACTION_TEXT),
+  actions: localizeManifestActions([...WORKFLOWS_ACTIONS, ...workflowPublication.actions], ACTION_TEXT),
   databases: { partition: WORKFLOWS_DATABASE },
   routes: [
     { route_id: "workflows.list", method: "GET", path: "/workflows" },
@@ -52,7 +54,8 @@ export const workflowsManifest: PluginManifest = {
     { route_id: "workflows.delete", method: "POST", path: "/workflows/:id/delete", max_body_bytes: WORKFLOWS_BODY_BYTES },
     { route_id: "workflows.instance_start", method: "POST", path: "/workflows/:id/instances", max_body_bytes: WORKFLOWS_BODY_BYTES },
   ],
-  artifacts: { produces: [], consumes: [] },
+  artifacts: { produces: [workflowPublication.produces], consumes: [] },
+  push: { kinds: [workflowPublication.push] },
   observation: {
     coverage: [
       { fact: `${WORKFLOWS_PLUGIN_ID}.step`, entries: ["plugin"], state: "complete", record_kind: "flow" },

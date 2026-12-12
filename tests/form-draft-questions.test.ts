@@ -221,9 +221,7 @@ test("RAC-1667 B-F1 a drafting request goes to the model whole, at 500 Unicode c
   assert.equal(done.form.questions.length, 3);
   assert.equal(f.heard.length, 1);
   const heardData = String(JSON.parse(f.heard[0]!).data);
-  const fenced = heardData.match(/BEGIN_FORM_[0-9a-f]+\n(.+)\nEND_FORM_[0-9a-f]+$/u);
-  assert.ok(fenced, "form drafting wraps user request and answers in fencedMaterials");
-  assert.equal(JSON.parse(fenced[1]!).request, wide(500), "the request goes to the model whole");
+  assert.deepEqual(JSON.parse(heardData.split("\n")[2]!), { source: "form-request", request: wide(500) }, "the request goes to the model whole");
   const longer = await f.call({ prompt: wide(501) });
   assert.equal(longer.status, "done", "B-F1: a request has no length bound, so 501 characters is drafted too");
   assert.equal(f.heard.length, 2);

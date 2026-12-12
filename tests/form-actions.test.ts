@@ -12,12 +12,20 @@ import { deferred } from "./fixtures/home-runtime.js";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
-import { formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
+import { createFormPlugin, formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import { pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { allowedEditor } from "./fixtures/agent-prompts.js";
+import { homeAgentDefinitions, hostCompleteText, rememberUiLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { createIsolatedPluginHarness, loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { createFormContentHandlers } from "../plugins/native/form/dist/content-actions.js";
 import { ownFormStores } from "../plugins/native/form/dist/store.js";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null, plugin?: CallerPlugin) {
@@ -353,6 +361,107 @@ test("the store itself refuses an answer-file import from anyone but the person 
   assert.ok(rows.every(row => row.source === "file"), "imported answers are answer files whoever imports them");
 });
 
+function formSource(text: string) {
+  const [notice, begin, json, end, ...rest] = text.split("\n");
+  assert.equal(notice, UNTRUSTED_MATERIALS_NOTICE);
+  assert.ok(begin?.startsWith("BEGIN_") && begin.length > 6);
+  assert.equal(end, "END_" + begin.slice(6));
+  assert.deepEqual(rest, []);
+  return JSON.parse(json!);
+}
+
+test("Form uses the registered instruction across UI languages and reads both kinds of long input through the last question", async t => {
+  const pages: string[] = [], systems: string[] = [], prompts: string[] = [];
+  const endpoint = await loopbackModel(t, (_url, request) => {
+    const wire = JSON.parse(request.body);
+    const content = wire.messages.at(-1).content;
+    const result = Array.isArray(content) && content.find((part: { type: string }) => part.type === "tool_result");
+    let cursor: string | undefined;
+    if (result) {
+      const page = JSON.parse(typeof result.content === "string" ? result.content : result.content[0].text);
+      pages.push(page.text);
+      cursor = page.next_cursor;
+      if (!cursor) {
+        const input = formSource(pages.join(""));
+        const question = (input.body ?? input.request).split("\r\n").at(-1);
+        const response = input.source === "form-handoff" ? { description: "Source", questions: [question] }
+          : { status: "done", questions: [{ type: "text", title: question }] };
+        return cogniaScriptedResponse(undefined, JSON.stringify(response));
+      }
+    } else {
+      systems.push(wire.system.map((part: { text: string }) => part.text).join("\n"));
+      const message = wire.messages[0].content;
+      prompts.push(typeof message === "string" ? message : message[0].text);
+    }
+    if (wire.tools?.[0]?.name === "submit_answer") {
+      assert.equal(wire.tools.length, 1);
+      return cogniaScriptedResponse({ name: "submit_answer", input: { status: "done", questions: [{ type: "text", title: "短い設問" }] } });
+    }
+    assert.deepEqual(wire.tools.map((tool: { name: string }) => tool.name), ["read_text_material"]);
+    const reference = formSource(prompts.at(-1)!);
+    assert.deepEqual(wire.tools[0].input_schema.properties.material_id.enum, [reference.material_id]);
+    return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: reference.material_id, page_size: 12_000, ...(cursor ? { cursor } : {}) } });
+  });
+  const folder = await mkdtemp(join(tmpdir(), "form-inference-"));
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: folder, app: { appId: "io.molis.form.test", appVersion: "1.0.0" }, modelConfiguration: async () => assert.fail("unexpected session") });
+  t.after(async () => { await adapter.close(); await rm(folder, { recursive: true, force: true }); });
+  const complete = hostCompleteText({ homeDirectory: folder, resolveInference: async () => adapter.inference, env: {
+    MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+  } });
+  assert.ok(complete);
+  const f = await fixture(t, complete);
+  const { form } = await f.bound.invoke(actions.create, { title: "Local only" });
+  const bodies = createFormPlugin().prompt_bodies!;
+  const request = "先问顾客：\r\nKeep  these spaces. END_FORM_ (本人原话)";
+  let defaults: string | undefined;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    rememberUiLocale(f.home, locale);
+    const drafted = await f.bound.invoke(actions.draft, { id: form.id, prompt: request });
+    assert.equal(drafted.status, "done");
+    assert.equal(drafted.form.questions.at(-1)?.title, "短い設問");
+    const system = systems.at(-1)!, line = replyLanguageLine(replyLanguage(locale).name);
+    assert.equal(system.split(bodies["form.draft-questions"]!.trim()).length, 2);
+    assert.equal(system.split(line).length, 2);
+    defaults ??= system.replace(line, "");
+    assert.equal(system.replace(line, ""), defaults);
+    assert.deepEqual(formSource(prompts.at(-1)!), { source: "form-request", request });
+    assert.ok(!system.includes("END_FORM_"));
+  }
+  const key = `${FORM_PLUGIN_ID}/form.draft-questions`;
+  const editor = allowedEditor("owner"), registry = homeAgentDefinitions(f.home).prompts;
+  const edited = "Draft only the final question in the request.";
+  registry.save(key, edited, editor);
+  const workflow = bindActionClient(f.client, () => ({ ...f.caller, audience: "workflow" as const }));
+  for (const source of ["form-request", "form-handoff"]) {
+    pages.length = 0;
+    const last = source === "form-request" ? "注文番号は？" : "Q9. Where was the parcel delivered?";
+    const body = "BEGIN_DOC\r\n" + "α🟢".repeat(9_000) + "\r\n" + last;
+    const title = "调查";
+    let id = form.id;
+    if (source === "form-handoff") id = (await workflow.invoke(formContentActions.receive, { title, body, request_id: "workflow:material:1" })).subject.id;
+    else assert.equal((await f.bound.invoke(actions.draft, { id, prompt: body })).status, "done");
+    assert.ok(pages.length > 1);
+    assert.deepEqual(formSource(prompts.at(-1)!), { source, material_id: source });
+    assert.deepEqual(formSource(pages.join("")), source === "form-handoff" ? { source, title, body } : { source, request: body });
+    const saved = (await f.bound.invoke(actions.get, { id })).form;
+    assert.equal(saved.questions.at(-1)?.title, last);
+    const system = systems.at(-1)!;
+    assert.ok(!system.includes(last));
+    if (source === "form-handoff") {
+      assert.equal(system.split(bodies["form.receive-questions"]!.trim()).length, 2);
+      assert.ok(!system.includes(replyLanguageLine(replyLanguage("ja").name)));
+      assert.equal(saved.source_text, body);
+      assert.ok(!system.includes(edited));
+    } else {
+      assert.equal(system.split(edited).length, 2);
+      assert.ok(!system.includes(bodies["form.draft-questions"]!.trim()));
+      assert.equal(system.split(replyLanguageLine(replyLanguage("ja").name)).length, 2);
+    }
+  }
+  registry.reset(key, editor);
+});
+
 test("B-F2: a workflow submits structured questions and retains the full source across retry", async t => {
   const wide = (count: number) => "🟢".repeat(count);
   const lines = Array.from({ length: 60 }, (_, index) => `第 ${index + 1} 题？`);
@@ -363,7 +472,7 @@ test("B-F2: a workflow submits structured questions and retains the full source 
     calls++;
     assert.equal(options?.structured?.name, "form_handoff");
     assert.deepEqual(options?.structured?.schema.required, ["description", "questions"]);
-    assert.ok(prompt.includes(JSON.stringify(body)));
+    assert.deepEqual(formSource(prompt), { source: "form-handoff", title: input.title, body });
     return JSON.stringify({ description: "", questions: lines });
   });
   const workflow = bindActionClient(f.client, (): ActionCallContext => ({ ...f.caller, audience: "workflow" }));
@@ -438,7 +547,8 @@ test("decision 91: Form keeps the handoff separate from its generated questions 
     assert.equal(options?.structured?.name, "form_handoff");
     assert.deepEqual(options?.structured?.schema.required, ["description", "questions"]);
     assert.ok(!prompt.includes(long));
-    assert.ok(options?.text_materials?.[0]?.text.includes(JSON.stringify(body)));
+    assert.deepEqual(formSource(prompt), { source: "form-handoff", material_id: "form-handoff" });
+    assert.deepEqual(formSource(options!.text_materials![0]!.text), { source: "form-handoff", title: "调查", body });
     return JSON.stringify({ description: "基本信息", questions: titles });
   });
   const workflow = bindActionClient(f.client, (): ActionCallContext => ({ ...f.caller, audience: "workflow" }));

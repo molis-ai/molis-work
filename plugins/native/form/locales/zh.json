@@ -192,7 +192,7 @@
     "form.cap.publish.title": "开始收集答卷",
     "form.cap.questions-add.description": "按你输入的文字直接追加一道填空题；全程在本地完成，不调用 AI 模型。",
     "form.cap.questions-add.title": "手动添加题目",
-    "form.cap.questions-draft.description": "按你的要求由 AI 拟出几道题并追加到问卷；信息不够时会先提出几个选择题请你确认，补充后再继续生成。会调用已配置的文字模型，调用失败或问卷已变动时不会写入。",
+    "form.cap.questions-draft.description": "由已配置的文字模型拟题，信息不够时先请你回答几个选择题。生成期间编辑过问卷，题目也会追加到最新版本。调用失败时不写入。",
     "form.cap.questions-draft.title": "AI 生成题目",
     "form.cap.results-csv.description": "把全部答卷按题目整理为 CSV 表格文件（包含提交时间与来源），可直接用 Excel 或 Numbers 打开；不修改内容。",
     "form.cap.results-csv.title": "导出答卷表格",

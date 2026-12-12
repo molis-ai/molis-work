@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import type { FormDraftRequest } from "./action-schema.js";
-import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { questionSource } from "./question-source.js";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { FormQuestionInput, FormQuestionType, FormRecord } from "./contract.js";
 import type { AgentQuestion, AgentQuestionProblem, InteractionRequest } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer, questionProblems, questionSetFlaw } from "@molis-ai/molis-work-plugin-sdk";
-import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginModelRequest, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formErrors } from "./error.js";
 
 /**
@@ -91,7 +92,7 @@ function heard(questions: readonly AgentQuestion[], answers: ReadonlyArray<{ que
 }
 
 /** One call to the Host's text model for an answer in `output`'s structure: `value` when it fits, the text with `json_invalid` when not. */
-export type FormModelCall = (prompt: PromptCall, request: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch?: () => Promise<void> })
+export type FormModelCall = (prompt: PromptCall, request: Pick<PluginModelRequest, "signal" | "text_materials"> & { output: PluginModelSchemaOutput; beforeDispatch?: () => Promise<void> })
   => Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
 interface FormDraftPorts {
   complete: FormModelCall;
@@ -136,9 +137,9 @@ export function createFormDrafting(ports: FormDraftPorts) {
         if (prior) prior.row.pending = { actor: call.actor_id, answers, result };
         return result;
       };
-      const data = { request, ...(answers.length ? { answers } : {}) };
-      const answer = await ports.complete({ prompt_id: "form.draft-questions", data: fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", "")) },
-        { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, beforeDispatch: call.beforeEffect });
+      const { data, text_materials } = questionSource("form-request", { request, ...(answers.length ? { answers } : {}) });
+      const answer = await ports.complete({ prompt_id: "form.draft-questions", data },
+        { output: { schema: FORM_DRAFT_REPLY_SCHEMA, name: "form_draft" }, signal: call.signal, text_materials, beforeDispatch: call.beforeEffect });
       call.signal?.throwIfAborted();
       if (answer.json_invalid) {
         const preserved = answer.text.trim();

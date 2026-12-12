@@ -18,6 +18,7 @@ import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-serv
 import { bindPrologueInference } from '../apps/local-host/dist/prologue-inference-host.js';
 import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
 import { runTeamAi } from '../apps/local-host/dist/team-ai-http.js';
+import { castTeamApproval } from '../apps/local-host/dist/team-approval-vote.js';
 import { handleTeamMemoryHttp } from '../apps/local-host/dist/team-memory-http.js';
 import { accountReplicaHome, accountSpace, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked } from '../apps/local-host/dist/team-spaces.js';
 import { observed } from './fixtures/observation-block.js';
@@ -322,4 +323,34 @@ test('team status handles non-JSON refusals and preserves explicit revocation', 
   await assert.rejects(readTeamStatus(authority.lease,authority.teamId), {message:'SYNC_TEAM_UNAVAILABLE'});
   revoke = true;
   await assert.rejects(readTeamStatus(authority.lease,authority.teamId), TeamAccessRevoked);
+});
+
+test('human votes retry the exact ballot once on 401, never on refusal or after switching accounts', async t=>{
+  useCloud(t);
+  const {authority:{lease,teamId,assertCurrent},rejected,account}=authorityFixture();
+  const ballot={projectId:'p',reviewId:'r',version:'v1',choice:'yes'};
+  const vote=()=>castTeamApproval(lease,teamId,ballot,assertCurrent);
+  let status=401;
+  const send=t.mock.method(globalThis,'fetch',async (url:URL,init:RequestInit)=>{
+    assert.equal(url.pathname,'/v1/team/approvals/vote');
+    assert.equal(new Headers(init.headers).get(TEAM_ID_HEADER),teamId);
+    assert.deepEqual(JSON.parse(String(init.body)),ballot);
+    if(status===401 && new Headers(init.headers).get('Authorization')==='Bearer refreshed')
+      return Response.json({userId:'alice',votes:2});
+    if(status===502) return new Response('<html>private</html>',{status});
+    if(status===200) return Response.json({userId:'someone-else',votes:3});
+    return Response.json({}, {status});
+  });
+  assert.equal(await vote(),2);
+  assert.deepEqual(rejected,[undefined,'initial']);
+  for(const [code,reason] of [[403,'actions.forbidden'],[409,'actions.conflict'],[502,'actions.unavailable'],[200,'actions.unavailable']] as const){
+    status=code;
+    const before=send.mock.callCount();
+    await assert.rejects(vote(),{code:reason});
+    assert.equal(send.mock.callCount(),before+1);
+  }
+  send.mock.mockImplementationOnce(async()=>{account.abort();return new Response(null,{status:401});});
+  const before=send.mock.callCount();
+  await assert.rejects(vote(),{name:'AbortError'});
+  assert.equal(send.mock.callCount(),before+1);
 });

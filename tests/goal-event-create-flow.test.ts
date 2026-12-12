@@ -573,7 +573,6 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
     { title: "真实交付稿", markdown: "保留这个固定版本" },
   );
   const subject = { kind: "pages_document", id: created.document.id };
-  const artifactId = "pages-" + created.document.id;
   app.goalInputs.register({
     binding_id: "pin-retry-binding", project_id: project.project_id, goal_id: goal.goal_id,
     input_name: "交付稿", source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(subject),
@@ -626,8 +625,9 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
     </article>`;
   };
 
-  const versions = () => openProjectVersionStores(store).artifacts.query.listArtifactVersions(project.project_id, artifactId).map(row => row.version);
-  const pinnedIds = () => openProjectVersionStores(store).artifacts.query.listArtifactVersions(project.project_id, artifactId).map(row => row.version_uuid).sort();
+  const pinnedRows = () => openProjectVersionStores(store).artifacts.query.listArtifacts(project.project_id).filter(row => row.origin.kind === "pinned" && row.origin.subject.kind === subject.kind && row.origin.subject.id === subject.id);
+  const versions = () => pinnedRows().map(row => row.version).sort((a, b) => a - b);
+  const pinnedIds = () => pinnedRows().map(row => row.version_uuid).sort();
   const linked = async () => (await home.web.get<{ items: Array<{ reference: { version_uuid: string } }> }>(prefix + deliverablesSuffix)).items.map(row => row.reference.version_uuid);
 
   // 1. Open closure, pin deliverable, simulate lost receipt after commit.

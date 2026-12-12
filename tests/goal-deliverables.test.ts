@@ -98,7 +98,8 @@ test("a Goal pins a bound document on the spot through Pages and hands in the ne
   const pinned = await fetchProject(deliverables, { method: "POST", headers: headers(), body: JSON.stringify({ subject, delivered: true }) });
   assert.equal(pinned.status, 200, await pinned.clone().text());
   const deliverable = (await pinned.json() as { deliverable: { reference: { version_uuid: string }; title: string } }).deliverable;
-  assert.deepEqual(deliverable.reference, { version_uuid: library.artifacts.query.getLineVersion(DEMO_PROJECT_ID, `pages-${document.id}`, 1)!.version_uuid });
+  const pinnedRows = () => library.artifacts.query.listArtifacts(DEMO_PROJECT_ID).filter(row => row.origin.kind === "pinned" && row.origin.subject.kind === subject.kind && row.origin.subject.id === subject.id);
+  assert.deepEqual(pinnedRows().map(row => ({ version_uuid: row.version_uuid })), [deliverable.reference]);
   assert.equal(deliverable.title, "交付方案");
   const version = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, deliverable.reference)!;
   assert.deepEqual(version.origin, { kind: "pinned", subject, revision: String(document.version) }, "the version records the document and the revision it pins");
@@ -111,5 +112,5 @@ test("a Goal pins a bound document on the spot through Pages and hands in the ne
   const unknown = await fetchProject(deliverables, { method: "POST", headers: headers(), body: JSON.stringify({ subject: { kind: "note", id: "n-1" }, delivered: true }) });
   // No owner declares a pin for this kind: the platform code, whose kind (not_found) gives the status (W3-02).
   assert.deepEqual([unknown.status, (await unknown.json() as { code: string }).code], [404, "actions.subject_unavailable"]);
-  assert.equal(library.artifacts.query.listArtifacts(DEMO_PROJECT_ID).filter(item => item.artifact_id === `pages-${document.id}`).length, 1);
+  assert.equal(pinnedRows().length, 1);
 });

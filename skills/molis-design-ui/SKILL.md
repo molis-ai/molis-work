@@ -22,6 +22,6 @@ Use a working high-fidelity slice for a substantial change. Explore beyond the c
 
 If `design-taste-frontend` is requested, borrow relevant typography and spacing ideas while keeping the product stack and controls. Use `visualize` for an in-conversation comparison when that is the deliverable, following its display protocol. For a page or catalog change work in its source. Neither tool sets product typography, layout quotas or an extra approval step.
 
-Words on a design belong to their owner: a platform sentence that names a plugin takes the name from that plugin, so a mock-up never bakes a plugin name into shared copy ([code-quality §9](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-96)).
+Words on a design belong to their owner: a platform sentence that names a plugin takes the name from that plugin, so a mock-up never bakes a plugin name into shared copy ([code-quality §9](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)).
 
 Run the affected path in isolation. Say what was exercised and what remains simulated. In a review, describe the step and consequence. Separate preferences, planned work and regressions. Maintain shared design choices only in `docs/design/DESIGN.md`.

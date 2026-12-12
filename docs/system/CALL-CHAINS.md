@@ -479,9 +479,9 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 
 **守住它的用例**：`tests/skill-workshop.test.ts`、`tests/skill-save-lifecycle.test.ts`、`tests/security-invariants-skill-authoring.test.ts`、`tests/security-invariants-skill-authoring-ownership.test.ts`、`tests/security-invariants-plugin-pages.test.ts`、`tests/skill-authoring.e2e.test.ts`、`tests/capability-pack-board.test.ts`；观测来源见 `tests/skill-workshop.test.ts` 的「the try's own action call is recorded as a trial」。
 
-## 14. 界面文字取词与报错链（2026-12-12 补，决定 96）
+## 14. 界面文字取词与报错链（2026-12-12 补，决定 97）
 
-界面上给人看的每句话都从它主人的词典取；写法规则见[代码质量规范第 9 节](CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-96)。
+界面上给人看的每句话都从它主人的词典取；写法规则见[代码质量规范第 9 节](CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)。
 
 ### 14.1 链 A：取词与格式化
 

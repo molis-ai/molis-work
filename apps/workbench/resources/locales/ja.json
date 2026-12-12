@@ -3541,6 +3541,7 @@
     "workbench.kit.builtin-introduction": "AI用のスキル・ロール・拡張ツールを用途別に一括管理。スキルの切替、新キットの導入、他AIツールからのスキル取込ができます。",
     "workbench.kit.builtin-tools": "内蔵AIツールはすべてここにあります。各プラグインのキットには、そのロールが使うツールのみが表示されます。",
     "workbench.kit.callable": "呼び出し可能",
+    "workbench.kit.choose-one-edit": "「{n}」の編集を 1 つ選択",
     "workbench.kit.colon": "：",
     "workbench.kit.contains": "内容：{x}",
     "workbench.kit.content-package": "コンテンツパッケージ",

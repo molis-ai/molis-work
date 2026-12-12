@@ -9,7 +9,8 @@ import type { AgentDefinitions } from "./agent-definitions.js";
 
 type Status = "applicable" | "base_mismatch" | "prompt_missing" | "same";
 interface PreviewRow { row_id: string; owner_id: string; prompt_id: string; title: string; base_version: number; default_version: number | null; status: Status; diff: DiffView }
-interface Held { actor_id: string; project_id: string | null; rows: Map<string, { key: string; body: string; base_version: number; status: Status }> }
+interface HeldRow { key: string; body: string; base_version: number; status: Status }
+interface Held { actor_id: string; project_id: string | null; rows: Map<string, HeldRow> }
 const FORMAT_VERSION = 1;
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const file = { type: "object", required: ["format", "format_version", "exported_at", "overrides"], properties: {
@@ -88,20 +89,27 @@ export function promptOverrideHandlers(definitions: () => AgentDefinitions, now 
       const preview = held.get(input.preview_id);
       if (!preview || preview.actor_id !== caller.actor_id || preview.project_id !== (caller.project_id ?? null))
         throw agentDefinitionErrors.overrides_preview_unknown("这次导回预览不存在、用过了、已换成你更新的一次预览，或不是你在这个项目里做的，请重新预览");
-      const picked = input.row_ids.map(row_id => ({ row_id, row: preview.rows.get(row_id) }));
-      const refused = picked.find(({ row }) => row?.status !== "applicable");
-      if (refused) throw agentDefinitionErrors.overrides_row_not_applicable("只有能套用的行可以确认", { row_id: refused.row_id, status: refused.row?.status ?? "unknown" });
+      const picked = new Map<string, { row_id: string; row: HeldRow }>();
+      for (const row_id of input.row_ids) {
+        const row = preview.rows.get(row_id);
+        if (row?.status !== "applicable")
+          throw agentDefinitionErrors.overrides_row_not_applicable("只有能套用的行可以确认", { row_id, status: row?.status ?? "unknown" });
+        const prior = picked.get(row.key)?.row;
+        if (prior && (prior.body !== row.body || prior.base_version !== row.base_version))
+          throw new ActionError("actions.input_invalid", "Choose only one edit per prompt.");
+        picked.set(row.key, { row_id, row });
+      }
       const register = definitions();
       const assertNoProtected = () => {
-        for (const { row } of picked) {
+        for (const { row } of picked.values()) {
           let current: ReturnType<AgentDefinitions["prompt"]> | undefined;
           try {
-            current = register.prompt(row!.key);
+            current = register.prompt(row.key);
           } catch {
             current = undefined;
           }
           if (current?.override_policy === "protected") {
-            throw agentDefinitionErrors.prompt_override_protected("受保护的 Prompt 不能通过导入改写", { key: row!.key });
+            throw agentDefinitionErrors.prompt_override_protected("受保护的 Prompt 不能通过导入改写", { key: row.key });
           }
         }
       };
@@ -112,18 +120,18 @@ export function promptOverrideHandlers(definitions: () => AgentDefinitions, now 
       assertNoProtected();
       const applied: Array<{ key: string; revision: number }> = [];
       const skipped: Array<{ row_id: string; reason: string }> = [];
-      for (const { row_id, row } of picked) {
+      for (const { row_id, row } of picked.values()) {
         // The default may have moved since the preview: that row is not applied. An edit made since is replaced, as a save on the 「提示词」 page would.
         try {
-          const current = register.prompt(row!.key);
+          const current = register.prompt(row.key);
           if (current.override_policy === "protected") {
-            throw agentDefinitionErrors.prompt_override_protected("受保护的 Prompt 不能通过导入改写", { key: row!.key });
+            throw agentDefinitionErrors.prompt_override_protected("受保护的 Prompt 不能通过导入改写", { key: row.key });
           }
-          if (current.default_version !== row!.base_version) {
+          if (current.default_version !== row.base_version) {
             skipped.push({ row_id, reason: "base_mismatch" });
             continue;
           }
-          applied.push({ key: row!.key, revision: register.save(row!.key, row!.body, caller.actor_id).user!.revision });
+          applied.push({ key: row.key, revision: register.save(row.key, row.body, caller.actor_id).user!.revision });
         } catch (error) {
           if (error instanceof ActionError && error.code === "agent_definitions.prompt_override_protected") throw error;
           skipped.push({ row_id, reason: error instanceof ActionError ? error.code : "failed" });

@@ -171,7 +171,7 @@ function listenForImports(root: HTMLElement, project: string, view: View, active
   root.addEventListener("change", event => {
     const target = event.target as HTMLInputElement;
     if (target.dataset.kitPick !== undefined && view.importing) {
-      if (target.checked) view.importing.picked.add(target.dataset.kitPick); else view.importing.picked.delete(target.dataset.kitPick);
+      if (target.checked) view.importing.picked.set(target.dataset.kitPick, target.value); else view.importing.picked.delete(target.dataset.kitPick);
       return draw();
     }
     if (target.matches("[data-kit-file]") && target.files?.[0]) {

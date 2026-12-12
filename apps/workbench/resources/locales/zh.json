@@ -3591,6 +3591,7 @@
     "workbench.kit.builtin-introduction": "把给 AI 用的技能、角色和扩展工具按用途集中管理。你可以直接开关技能、安装新能力包，或从电脑上的其他 AI 工具导入技能。",
     "workbench.kit.builtin-tools": "系统自带的全部 AI 工具都在这里；每个插件包里展示的是它自己的角色会用到的那几项。",
     "workbench.kit.callable": "能调用",
+    "workbench.kit.choose-one-edit": "为「{n}」选择一份改写",
     "workbench.kit.colon": "：",
     "workbench.kit.contains": "包含：{x}",
     "workbench.kit.content-package": "内容包",

@@ -3889,6 +3889,7 @@
     "workbench.kit.builtin-introduction": "Manage AI Skills, roles and tools grouped by purpose. Toggle Skills directly, install a kit, or import Skills from AI tools on this computer.",
     "workbench.kit.builtin-tools": "All built-in AI tools live here; each plugin’s kit shows the ones its roles use.",
     "workbench.kit.callable": "Callable",
+    "workbench.kit.choose-one-edit": "Choose one edit for {n}",
     "workbench.kit.colon": ": ",
     "workbench.kit.contains": "Has: {x}",
     "workbench.kit.content-package": "Content package",

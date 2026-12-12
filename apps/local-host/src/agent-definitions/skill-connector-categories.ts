@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import type { SkillAvailability } from "@molis-ai/molis-work-contracts/services/skills";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { homeConnectorDirectory } from "../connectors/directory.js";
 import { listConnectorConnectionViews } from "../connectors/access.js";
@@ -94,8 +94,7 @@ export function resolveCategoryPlaceholders(body: string, declared: readonly str
       text = text.replace(placeholder(category), () => name(selected));
       lines.push(readWorkbenchText("workbench.skill-connections.single", locale, textArgs({ category, account: name(selected), id: selected.connection_id })));
     } else {
-      const copy = { sep: readWorkbenchText("common.list.separator", locale) };
-      const choices = found.map(name).join(copy.sep);
+      const choices = listArg(found.map(name));
       text = text.replace(placeholder(category), () => readWorkbenchText("workbench.skill-connections.candidates", locale, textArgs({ category, choices })));
       lines.push(readWorkbenchText("workbench.skill-connections.multiple", locale, textArgs({ category, choices })));
       if (work) {

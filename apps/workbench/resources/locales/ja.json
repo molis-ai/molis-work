@@ -4936,7 +4936,7 @@
     "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me": "サービス連携の対応が必要なときは引き続き通知する",
     "workbench.settings-assistant.switched-off": "オフ",
     "workbench.settings-assistant.turned-off-assistant-s-use-personal-memories": "アシスタントによる個人メモリの利用がオフになっています",
-    "workbench.settings-assistant.until": "{rule}（{until}まで）",
+    "workbench.settings-assistant.until": "{until}まで：{rule}",
     "workbench.settings-assistant.until-end-today": "今日の終わりまで",
     "workbench.settings-assistant.token-breakdown": "入力 {input}、出力 {output}",
     "workbench.settings-assistant.cached-count": "キャッシュ読み取り {count}",

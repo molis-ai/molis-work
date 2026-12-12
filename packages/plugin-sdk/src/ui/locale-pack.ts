@@ -83,7 +83,7 @@ export function parseLocalePack(source: string, options: LocalePackOptions): UiF
   const read = readStrictJson(source, options.file ?? "locale.json", undefined);
   if (!read.ok) return read;
   const { sink, value } = read;
-  const pack = readObject(sink, value, "$", ["owner", "locale", "messages"], ["direction", "revision"]);
+  const pack = readObject(sink, value, "$", ["owner", "locale", "messages"], ["format_version", "direction", "revision"]);
   if (pack === null) return finishFile(sink, value);
   packFieldProblems(sink, pack, options.owner);
   if (pack.messages !== undefined && !isRecord(pack.messages)) sink.add("$.messages", "ui.file_wrong_type", "messages 必须是对象", "写成 { \"<键>\": \"<文字>\" }");

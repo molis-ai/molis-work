@@ -280,9 +280,6 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
 
 export const workLineSpecimenTitle = () => say("work-line");
 
-/** The section's entry in the board's index. */
-export const renderWorkLineIndexLink = () => `<a href="#work-line" title="${escapeHtml(say("work-line"))}">${escapeHtml(say("work-line"))}</a>`;
-
 /** The board's section: the frame above, in the board's language, at a fixed height that scrolls inside. */
 export function renderWorkLineSection(lang: WebLocale): string {
   return `<section class="mw-catalog__section" id="work-line" data-primitive="work-line"><h2>${escapeHtml(say("work-line"))}</h2>`

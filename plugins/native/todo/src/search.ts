@@ -1,5 +1,5 @@
 import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerPickInput, type ComposerPickItem, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
 import { TODO_PROJECT_PLUGIN_ID, TODO_SUBJECT_KIND, type TodoEditableField, type TodoItem } from "./contract.js";
 import type { TodoAccess, TodoStore } from "./store.js";
@@ -8,7 +8,7 @@ import { todoErrors } from "./error.js";
 const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_SUBJECT_KIND, "待办", ["todo:read"]);
 // The unified input's ＋ (unified-input-voice K5): a todo picked there goes with the words as a reference, read again by
 // `todo.item.subject.read` when the target takes it. Only reads, and only what the caller's search would find.
-const composerPick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = {
+const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT_SCHEMA>, ComposerPickOutput> = {
   capability_id: "todo.composer.pick", operation: "query",
   action: { title: "选待办", description: "按标题找还没做完的待办，交给输入框作为资料", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["todo:read"],
     subject_kinds: [TODO_SUBJECT_KIND], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,

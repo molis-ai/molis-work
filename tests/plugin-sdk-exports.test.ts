@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  definePublishedKind,
   assertJsonMatches,
   collectPagesSync,
   finishCursorPage,
@@ -220,4 +221,51 @@ test("SLIM-01 non-interference and Opt-In Manifest decoupling: Postel schema, re
   assert.equal(finishCursorPage([1, 2, 3], 2, x => String(x)).items.length, 2);
   assert.equal(finishCursorPage([1, 2], 2, x => String(x)).next_cursor, null);
   assert.throws(() => collectPagesSync(cursor => ({ items: [1], next_cursor: cursor ?? "same" })), /cursor|loop|repeat|循环/i);
+});
+
+test("an author's published kind compares kept content and only continues from that version", async () => {
+  const { createIsolatedPluginHarness } = await import("@molis-ai/molis-work-test-kit");
+  const note = definePublishedKind<{ title: string; body: string }>({ kind: "note", title: "Note", title_text: { key: "notes.name" },
+    artifact_type_id: "notes.note", read: ["notes:read"], write: ["notes:write"] });
+  const uuid = "4147ed23-bb9f-409a-bf50-c42a2f99809f";
+  const artifact = { version_uuid: uuid, artifact_type_id: "notes.note", content_kind: "reference", content_ref: uuid,
+    availability: "available", version: 1, title: "Original", origin: { kind: "pinned", subject: { kind: "note", id: "a" } } };
+  let body = "first", kept: unknown;
+  const copies: string[] = [];
+  const handlers = note.bind({
+    async fix(input) {
+      assert.equal(input.object_id, "a");
+      assert.equal(input.object_kind, "note");
+      assert.ok("json" in input.content);
+      kept = structuredClone(input.content.json);
+      return { ref: { asset_uuid: uuid, owner: "system.notes", snapshot: { at: "2026-01-01T00:00:00Z", type: input.artifact_type_id, title: input.title } },
+        version: { ...input, version_uuid: uuid, ordinal: 1, source_revision: null, fixed_by: "owner", withdrawn_at: null,
+          media_type: "application/json", sha256: "a".repeat(64), size: 1, fixed_at: "2026-01-01T00:00:00Z" }, created: true };
+    },
+    async readJson(id) { assert.equal(id, uuid); return kept; },
+  }, {
+    snapshot: () => ({ title: "Original", body }),
+    preview: note => ({ text: note.body, media_type: "text/plain" }),
+    async save(note, _caller, id) {
+      copies.push(note.body);
+      return { surface: "notes", title: note.title, id };
+    },
+  });
+  const id = "8e43f990-97be-478e-ad91-6fb430fba3e1";
+  const { boundActions } = createIsolatedPluginHarness({ plugins: [{ id,
+    actions: note.actions.map(action => ({ ...action, provider_id: id, provider: { provider_id: id, kind: "plugin", title: "Notes" }, availability: { available: true } })),
+    invoke: (ref, input, caller) => handlers.find(h => h.capability_id === ref.capability_id)!.handle({ ...caller, async beforeEffect() {} }, input),
+  }] });
+  const call = (capability_id: string, input: unknown) => boundActions.invoke({ capability_id }, input);
+  assert.deepEqual(await call(note.push.pin_action, { subject_id: "a" }), { artifact: { version_uuid: uuid }, recovered: false });
+  assert.deepEqual(await call(note.produces.compare.capability_id, { artifact }), { state: "same" });
+  body = "second";
+  assert.deepEqual(await call(note.produces.compare.capability_id, { artifact }), { state: "changed" });
+  assert.partialDeepStrictEqual(await call(note.push.preview_action, { artifact }), { data: "first" });
+  await assert.rejects(call(note.push.continue_action, { artifact: { ...artifact, content_kind: "inline", payload: { body: "forged" } } }), { code: "actions.input_invalid" });
+  const save = (request_id: string) => call(note.push.continue_action, { artifact, request_id });
+  const first = await save("copy");
+  assert.deepEqual(await save("copy"), first);
+  assert.notDeepEqual(await save("a different copy"), first);
+  assert.deepEqual(copies, ["first", "first", "first"]);
 });

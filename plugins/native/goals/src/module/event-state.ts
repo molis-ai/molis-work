@@ -200,9 +200,6 @@ export class GoalEventState implements GoalEventStateApi {
     });
     return mutateGoalEventState(this.writes, input, "record_goal_progress", hash, (goal, actorKind) => {
       const summary = requiredText(input.summary, "goals.event_progress.summary_required", "进展摘要需要原文");
-      if (!Number.isInteger(input.based_on_cursor) || input.based_on_cursor < 0) {
-        throw goalErrors["goals.event_progress.invalid_cursor"]("摘要必须依据当前 Goal 已存在的事件游标");
-      }
       const maxCursor = this.facts.workEvents.maxGoalCursor(goal.goal_id);
       if (input.source && !parseGoalProgressSource(input.source)) {
         throw goalErrors["goals.event_progress.invalid_source"]("成果必须引用一个明确的固定版本及其阅读入口");

@@ -1,6 +1,8 @@
+import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { configureInput, eventsInput, GoalCreateActionInput, GoalListActionInput, latestEventsInput, reportInput } from "../action-schema.js";
 import type { AcceptanceSubject } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalAcceptanceCriterion } from "./goals.js";
-import type { GoalAcceptanceReading } from "./goal-event-state.js";
+import type { GoalAcceptanceReading, GoalEventActor } from "./goal-event-state.js";
 import type {
   ApplyGoalConcernInput,
   CiteGoalDecisionInput,
@@ -90,15 +92,7 @@ export type GoalEventRequirementSource =
       policy_binding_ids: string[];
     };
 
-export interface GoalEventTypeDefinitionInput {
-  type_id: string;
-  version: number;
-  name: string;
-  purpose: string;
-  semantic_family?: GoalEventSemanticFamily;
-  source?: GoalEventTypeSource;
-  fields: GoalEventFieldDefinition[];
-}
+export type GoalEventTypeDefinitionInput = NonNullable<ConfigureGoalEventsInput["types"]>[number];
 
 /**
  * Where a requirement Goals hung on the platform came from (`goal_requirement_links`): its origin, and the event types bound to it.
@@ -112,17 +106,10 @@ export interface GoalRequirementLink {
   created_at: string;
 }
 
-export interface ConfigureGoalEventsInput {
-  project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  types?: GoalEventTypeDefinitionInput[];
-  requirement_bindings?: GoalEventRequirementBinding[];
+export type ConfigureGoalEventsInput = GoalEventActor & InferActionInput<typeof configureInput> & {
   /** The Goal's requirements as the platform has them, read by Goals itself before the call (never the caller's). */
   acceptance?: GoalAcceptanceReading;
-}
+};
 
 export interface GoalEventConfigView {
   project_id: string;
@@ -141,28 +128,11 @@ export interface ConfigureGoalEventsResult {
   replayed: boolean;
 }
 
-export interface ReportGoalWorkEventInput {
-  type_id: string;
-  type_version: number;
-  title: string;
-  fields: Record<string, string>;
-}
+export type ReportGoalWorkEventInput = ReportGoalEventsInput["events"][number];
 
-export interface GoalEventReportProgressInput {
-  summary: string;
-  next_step?: string;
-  next_actor?: string;
-}
+export type GoalEventReportProgressInput = NonNullable<ReportGoalEventsInput["progress"]>;
 
-export interface ReportGoalEventsInput {
-  project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  events: ReportGoalWorkEventInput[];
-  progress?: GoalEventReportProgressInput;
-}
+export type ReportGoalEventsInput = GoalEventActor & InferActionInput<typeof reportInput>;
 
 export interface GoalEventConfigurationPayload {
   config_version: number;
@@ -222,46 +192,17 @@ export interface ReportGoalEventsResult extends ReportGoalEventsRecordedResult {
   can_record: boolean;
 }
 
-export interface ConfigureGoalEventsApplicationInput {
-  project_id: string;
-  goal_id: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  types?: GoalEventTypeDefinitionInput[];
-  requirement_bindings?: GoalEventRequirementBinding[];
-  /** Set by Goals' own handler from its reading of the platform, never by a caller. */
-  acceptance?: GoalAcceptanceReading;
-}
+export type ConfigureGoalEventsApplicationInput = ConfigureGoalEventsInput;
 
 export const goalIntentSourceKinds = ["web", "onboarding", "feed", "runtime", "tree"] as const;
 export type GoalIntentSourceKind = (typeof goalIntentSourceKinds)[number];
 
-export interface CreateGoalIntentRequirementInput {
-  requirement_id?: string;
-  statement: string;
-  human_decision_required?: boolean;
-}
+export type CreateGoalIntentRequirementInput = NonNullable<GoalCreateActionInput["requirements"]>[number];
 
 /** A requirement a new Goal hangs on the platform's acceptance: its id (given, or derived from the Goal and its place), words, and need of the person. */
 export interface GoalHungRequirement { requirement_id: string; statement: string; human_decision_required: boolean }
 
-export interface CreateGoalIntentInput {
-  project_id: string;
-  title: string;
-  outcome?: string;
-  why?: string;
-  business_logic?: string;
-  priority?: number;
-  goal_id?: string;
-  actor_id: string;
-  actor_kind?: "user" | "runtime";
-  idempotency_key: string;
-  parent_goal_id?: string;
-  dependency_goal_ids?: string[];
-  requirements?: CreateGoalIntentRequirementInput[];
-  source_kind?: GoalIntentSourceKind;
-}
+export type CreateGoalIntentInput = GoalEventActor & GoalCreateActionInput;
 
 export interface CreateGoalIntentResult {
   goal: {
@@ -330,13 +271,7 @@ export interface GoalEventDirectoryItem {
   updated_at: string;
 }
 
-export interface GoalEventDirectoryQuery {
-  project_id: string;
-  work_status?: GoalEventWorkStateView["work_status"];
-  limit?: number;
-  /** List pagination cursor `updated_at|goal_id`, not a journal/event cursor. */
-  after_cursor?: string;
-}
+export type GoalEventDirectoryQuery = { project_id: string } & GoalListActionInput;
 
 export interface GoalEventDirectoryPage {
   goals: GoalEventDirectoryItem[];
@@ -344,10 +279,7 @@ export interface GoalEventDirectoryPage {
   observed_event_cursor: number;
 }
 
-export interface GoalEventListQuery {
-  after_cursor?: number;
-  limit?: number;
-}
+export type GoalEventListQuery = Omit<InferActionInput<typeof eventsInput>, "goal_id">;
 
 export interface GoalEventListPage {
   events: GoalWorkEventRecord[];
@@ -355,10 +287,7 @@ export interface GoalEventListPage {
   observed_event_cursor: number;
 }
 
-export interface GoalEventHistoryQuery {
-  before_cursor?: number;
-  limit?: number;
-}
+export type GoalEventHistoryQuery = Omit<InferActionInput<typeof latestEventsInput>, "goal_id">;
 
 export interface GoalEventHistoryPage {
   events: GoalWorkEventRecord[];

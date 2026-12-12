@@ -6,13 +6,12 @@ import { goalAgreementMissingParts, goalEventAcknowledgementCategories, goalEven
   goalEventTrustedAuthoritySources, goalEventTypeSourceKinds, goalEventWorkStatuses,
   goalIntentSourceKinds, goalDecisionMethods, goalDecompositionReviewStatuses } from "./goals.js";
 
-export const text = { type: "string" };
-export const identifier = { type: "string", minLength: 1 };
-export const count = { type: "integer", minimum: 0 };
-export const boolean = { type: "boolean" };
-/** Goals' own object schema: the SDK builder widened to `ActionSchema`, so the schemas below pair with Goals' handwritten types, not literal ones. */
-export const object: (properties: Record<string, unknown>, required?: string[]) => ActionSchema = objectSchema;
-export const enumeration = (values: readonly unknown[]): ActionSchema => ({ enum: [...values] });
+export const text = { type: "string" } as const;
+export const identifier = { type: "string", minLength: 1 } as const;
+export const count = { type: "integer", minimum: 0 } as const;
+export const boolean = { type: "boolean" } as const;
+export const object = objectSchema;
+export const enumeration = <const T extends readonly unknown[]>(values: T) => ({ enum: [...values] } as const);
 /** A criterion's decision method and a decomposition review's status: written and read as one of their values. */
 export const recordedDecisionMethod: ActionSchema = enumeration(goalDecisionMethods);
 export const recordedReviewStatus: ActionSchema = enumeration(goalDecompositionReviewStatuses);
@@ -27,15 +26,15 @@ export const eventType = object({ type_id: text, version: count, name: text, pur
   source: typeSource, fields: array(field) }, ["type_id", "version", "name", "purpose", "source", "fields"]);
 export const binding = object({ type_id: text, requirement_id: text });
 const configFields = { types: array(eventType), requirement_bindings: array(binding) };
-export const goalConfigSchema = object({ project_id: text, goal_id: text, version: count, ...configFields, updated_at: maybeText, updated_by: maybeText });
+export const goalConfigSchema: ActionSchema = object({ project_id: text, goal_id: text, version: count, ...configFields, updated_at: maybeText, updated_by: maybeText });
 export const scope = object({ requirement_ids: strings, event_ids: strings, concern_ids: strings, action: maybeText });
 export const artifactSource = object({ ...ARTIFACT_REFERENCE_SCHEMA.properties, title: text, origin: object({ plugin_id: text, item_id: text }) });
 const progressFields = { summary: text, based_on_cursor: count, next_step: maybeText, next_actor: maybeText };
-export const progress = object({ ...progressFields, summary_id: text, event_id: text, recorded_at: text, actor_id: text, stale: boolean, stale_because_cursor: maybeCount,
+export const progress: ActionSchema = object({ ...progressFields, summary_id: text, event_id: text, recorded_at: text, actor_id: text, stale: boolean, stale_because_cursor: maybeCount,
   source: artifactSource }, [...Object.keys(progressFields), "summary_id", "event_id", "recorded_at", "actor_id", "stale", "stale_because_cursor"]);
 /** An object a concern cites (`GoalCitedSubject`); at most `GOAL_CONCERN_CITED_SUBJECT_LIMIT`. */
-export const citedSubjects = { ...array(object({ kind: text, id: text })), maxItems: GOAL_CONCERN_CITED_SUBJECT_LIMIT };
-export const concern = object({ concern_id: text, event_id: text, title: text, statement: text, scope, blocks_closure: boolean, status: concernStatus,
+export const citedSubjects = { ...array(object({ kind: text, id: text })), maxItems: GOAL_CONCERN_CITED_SUBJECT_LIMIT } as const;
+export const concern: ActionSchema = object({ concern_id: text, event_id: text, title: text, statement: text, scope, blocks_closure: boolean, status: concernStatus,
   resolution_reason: maybeText, resolution_event_id: maybeText, cited_decision_id: maybeText, cited_subjects: citedSubjects, previous_status: nullable(concernStatus), created_at: text, updated_at: text });
 export const option = object({ option_id: text, label: text, impact: text });
 /** An effect a decision may name: accepting or returning a requirement is the platform's (`acceptance.decide@1`). */
@@ -44,17 +43,17 @@ export const effect = object({ kind: enumeration(goalEventDecisionEffectKinds), 
 export const change = object({ outcome: text }, []);
 const commitment = object({ outcome: text, requirements: array(object({ requirement_id: text, statement: text, human_decision_required: boolean, bound_type_ids: strings })) });
 const requestFields = { request_id: text, question: text, options: array(option), scope, purpose: enumeration(goalEventDecisionPurposes), proposed_change: nullable(change) };
-export const decisionRequest = object({ ...requestFields, event_id: text, commitment: nullable(commitment), status: enumeration(goalEventDecisionRequestStatuses), created_at: text });
+export const decisionRequest: ActionSchema = object({ ...requestFields, event_id: text, commitment: nullable(commitment), status: enumeration(goalEventDecisionRequestStatuses), created_at: text });
 const decisionFields = { decision_id: text, governance_decision_id: text, request_id: maybeText, selected_option_id: maybeText, conclusion: text,
   accepts_requirements: boolean, effects: array(effect), scope, authorized_change: nullable(change) };
-export const decision = object({ ...decisionFields, commitment, config_version: maybeCount, agreement_version: maybeCount, actor_id: text,
+export const decision: ActionSchema = object({ ...decisionFields, commitment, config_version: maybeCount, agreement_version: maybeCount, actor_id: text,
   authority_source: enumeration(goalEventTrustedAuthoritySources), recorded_at: text });
 // Why a completion did not take effect: a code, the author words it quotes and what the agreement lacks; worded when shown (plugins-10).
-export const reason = object({ code: text, words: text, missing: array(enumeration(goalAgreementMissingParts)), requirement_id: text, concern_id: text,
+export const reason: ActionSchema = object({ code: text, words: text, missing: array(enumeration(goalAgreementMissingParts)), requirement_id: text, concern_id: text,
   goal_id: text, request_id: text }, ["code"]);
 const closureFields = { kind: enumeration(goalEventClosureKinds), result: maybeText, reason: text, completion_applied: boolean,
   expected_config_version: count, expected_agreement_version: count, unmet_reasons: array(reason) };
-export const closure = object({ ...closureFields, closure_id: text, event_id: text, recorded: { const: true }, config_version: maybeCount, agreement_version: maybeCount,
+export const closure: ActionSchema = object({ ...closureFields, closure_id: text, event_id: text, recorded: { const: true }, config_version: maybeCount, agreement_version: maybeCount,
   superseded: boolean, superseded_reason: maybeText, recorded_at: text, acceptance_round: maybeCount });
 /** A requirement Goals hung on the Goal's platform acceptance: where it came from and its bound types; its words and state are the platform's. */
 const requirement = object({ requirement_id: text,
@@ -63,9 +62,9 @@ const requirement = object({ requirement_id: text,
   bound_type_ids: strings, created_in_config_version: count, created_at: text });
 const acceptanceSubject = object({ provider_id: text, subject: object({ kind: text, id: text }) });
 
-export const agreement = object({ version: count, outcome: text, has_minimum_result_agreement: boolean, missing: array(enumeration(goalAgreementMissingParts)), updated_at: maybeText, updated_by: maybeText });
+export const agreement: ActionSchema = object({ version: count, outcome: text, has_minimum_result_agreement: boolean, missing: array(enumeration(goalAgreementMissingParts)), updated_at: maybeText, updated_by: maybeText });
 
-export const goalStateSchema = object({ project_id: text, goal_id: text,
+export const goalStateSchema: ActionSchema = object({ project_id: text, goal_id: text,
   intent: object({ title: text, why: text, business_logic: text, source_kind: enumeration([...goalIntentSourceKinds, null]) }),
   config: goalConfigSchema, requirements: array(requirement), acceptance_subject: acceptanceSubject, latest_reports: array(object({ event_id: text, title: text, type_id: maybeText,
     type_version: maybeCount, received_at: text, journal_seq: count })),
@@ -104,22 +103,22 @@ const systemPayload: ActionSchema = { anyOf: [
 const heading = nullable(object({ code: enumeration(goalEventHeadingCodes), words: text }, ["code"]));
 const eventBase = { event_id: text, project_id: text, goal_id: text, title: text, heading, actor_id: text, actor_kind: actorKind, received_at: text,
   journal_seq: count, config_version: maybeCount };
-export const goalReportEventSchema = object({ ...eventBase, kind: { const: "report" }, type: nullable(eventType), payload: { type: "object", additionalProperties: text } });
+export const goalReportEventSchema: ActionSchema = object({ ...eventBase, kind: { const: "report" }, type: nullable(eventType), payload: { type: "object", additionalProperties: text } });
 // Always one event object, so tools return it as is rather than under `result`.
 export const goalEventSchema: ActionSchema = { type: "object", anyOf: [
   object({ ...eventBase, kind: { const: "configuration" }, type: { type: "null" }, payload: object({ config_version: count, ...configFields }) }),
   goalReportEventSchema,
   object({ ...eventBase, kind: { const: "system" }, type: { type: "null" }, payload: systemPayload }),
 ] };
-export const goalEventPageSchema = object({ events: array(goalEventSchema), next_cursor: maybeCount, observed_event_cursor: count });
+export const goalEventPageSchema: ActionSchema = object({ events: array(goalEventSchema), next_cursor: maybeCount, observed_event_cursor: count });
 const timelineFields = { event_id: text, journal_seq: count, received_at: text, title: text, kind: enumeration(["configuration", "report", "system"]),
   type_id: maybeText, type_name: maybeText, semantic_family: nullable(enumeration(goalEventSemanticFamilies)), actor_id: text, actor_kind: actorKind };
-export const goalTimelineSchema = object({ items: array(object({ ...timelineFields, heading, system_operation: maybeText, lane: enumeration(["result", "decision", "problem", "other"]) },
+export const goalTimelineSchema: ActionSchema = object({ items: array(object({ ...timelineFields, heading, system_operation: maybeText, lane: enumeration(["result", "decision", "problem", "other"]) },
   Object.keys(timelineFields))), next_cursor: maybeCount, observed_event_cursor: count });
-export const goalDirectoryItemSchema = object({ goal_id: text, title: text, work_status: workStatus, completion_effect: boolean, can_record: boolean, next_hint: text,
+export const goalDirectoryItemSchema: ActionSchema = object({ goal_id: text, title: text, work_status: workStatus, completion_effect: boolean, can_record: boolean, next_hint: text,
   pending_decision_count: count, blocking_concern_count: count, updated_at: text });
 const historyFields = { item_id: text, source: enumeration(["event_work", "journal"]),
   original_id: text, event_id: maybeText, journal_seq: count, received_at: text, title: text, type_label: text,
   lane: enumeration(["result", "decision", "problem", "other"]), actor_id: text, actor_kind: actorKind, status_label: maybeText };
-export const goalHistoryItemSchema = object({ ...historyFields, type_key: text, status_key: maybeText, relation: object({ type: text, label: text, from_id: text, from_title: text, to_id: text, to_title: text, removed: boolean }) }, Object.keys(historyFields));
-export const goalHistoryPageSchema = object({ items: array(goalHistoryItemSchema), next_cursor: maybeText, observed_event_cursor: count });
+export const goalHistoryItemSchema: ActionSchema = object({ ...historyFields, type_key: text, status_key: maybeText, relation: object({ type: text, label: text, from_id: text, from_title: text, to_id: text, to_title: text, removed: boolean }) }, Object.keys(historyFields));
+export const goalHistoryPageSchema: ActionSchema = object({ items: array(goalHistoryItemSchema), next_cursor: maybeText, observed_event_cursor: count });

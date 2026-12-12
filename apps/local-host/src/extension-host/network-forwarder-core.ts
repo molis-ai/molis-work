@@ -206,7 +206,8 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
   const refuseRaw = (client: Duplex, reason: ForwarderRefusal) => {
     const [status, text] = STATUS[reason];
     const challenge = reason === "credential" ? 'Proxy-Authenticate: Basic realm="molis"\r\n' : "";
-    if (client.writable) client.end(`HTTP/1.1 ${status} ${text}\r\n${challenge}Molis-Refusal: ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    // Ended from this side once the refusal is written: a client that reads it and never closes holds nothing open here.
+    if (client.writable) client.end(`HTTP/1.1 ${status} ${text}\r\n${challenge}Molis-Refusal: ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => client.destroy());
     else client.destroy();
   };
 
@@ -224,6 +225,12 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
   };
 
   const server = createServer();
+  // Every connection, whoever made it and whatever state it is in (idle, half a request, refused, tunnelled), ends when the forwarder
+  // closes: closing never waits on a client.
+  server.on("connection", (socket: Socket) => {
+    open.add(socket);
+    socket.once("close", () => open.delete(socket));
+  });
 
   server.on("connect", (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
     client.on("error", () => client.destroy());

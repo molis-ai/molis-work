@@ -1,7 +1,7 @@
 import { INTEGRATION_OWNER } from "./runtime-integration-contract.js";
 import type { RuntimeAdapter, SupportedRuntimeId, RuntimeSnapshot, IntegrationReceipt, PreparedPlan, RuntimeIntegrationPlan, RuntimeIntegrationChange, RuntimeIntegrationAction } from "./runtime-integration-contract.js";
 import { digest } from "./runtime-config-text.js";
-import { mcpClientCredentialPath } from "../mcp-client-credentials.js";
+import { mcpClientCredentialStorePath } from "../mcp-client-credentials.js";
 
 interface RuntimeIntegrationPlanPaths {
   homeDirectory: string;
@@ -52,8 +52,8 @@ export class RuntimeIntegrationPlanner {
         after: "记录 Molis Work 写入的字段指纹，不保存用户配置内容",
       });
     }
-    if (!snapshot.credentialPresent) changes.push({ kind: "client_credential", target_path: mcpClientCredentialPath(this.paths.homeDirectory, `runtime:${adapter.id}`),
-      operation: "add", before: "无", after: "创建仅属于此客户端的连接凭据，不显示密钥；旧 Session 需重新连接" });
+    if (!snapshot.credentialPresent) changes.push({ kind: "client_credential", target_path: mcpClientCredentialStorePath(this.paths.homeDirectory),
+      operation: "add", before: "无", after: "在本机密钥库里创建仅属于此客户端的连接凭据，不显示密钥；旧 Session 需重新连接" });
 
     const publicPlan = this.publicPlan(common, alreadyConnected && receipt ? "no_change" : "ready", changes, backupPath,
       alreadyConnected && receipt ? `${adapter.displayName} 已经接入，无需重复写入。` : `准备接入 ${adapter.displayName}。`);
@@ -91,7 +91,7 @@ export class RuntimeIntegrationPlanner {
       ? this.paths.backupPath(adapter.id, common.planId)
       : null;
     const changes: RuntimeIntegrationChange[] = [
-      { kind: "client_credential", target_path: mcpClientCredentialPath(this.paths.homeDirectory, `runtime:${adapter.id}`), operation: "remove", before: "此客户端的连接凭据", after: "撤销此客户端连接凭据，包含在途调用" },
+      { kind: "client_credential", target_path: mcpClientCredentialStorePath(this.paths.homeDirectory), operation: "remove", before: "本机密钥库里此客户端的连接凭据", after: "撤销此客户端连接凭据，包含在途调用" },
       {
         kind: "runtime_config",
         target_path: adapter.configPath(this.paths.userHomeDirectory),

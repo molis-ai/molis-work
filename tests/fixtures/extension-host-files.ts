@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { changeMcpClientCredential, closeHomeExtensionHost, homeExtensionHost, mcpClientCredentialPath } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, closeHomeExtensionHost, homeExtensionHost } from "@molis-ai/molis-work-app-local-host";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 
 export async function extensionHostFileFixture(t: TestContext) {
@@ -34,7 +34,8 @@ export async function extensionHostFileFixture(t: TestContext) {
     own: join(account, "own-data.txt"),
     siblingCode: join(sibling, "plugin-packages", "unused.mjs"),
   };
-  const credential = mcpClientCredentialPath(root, "runtime:probe");
+  // The root Home's secret store, where the MCP client credential above is sealed (129-3).
+  const credential = join(root, "security", "secrets.json");
   const denied = {
     pem: join(project, ".env.example", "tls", "private.PEM"),
     key: join(project, "tls", "signing.key"),

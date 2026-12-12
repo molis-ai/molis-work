@@ -108,7 +108,7 @@ Complete the main path by keyboard. Keep `:focus-visible` and the shared `--focu
 
 **Touch windows.** Coarse-pointer and touch viewports use a 44px target floor ([tests/touch-targets.e2e.test.ts](../../tests/touch-targets.e2e.test.ts)).
 
-Keep the Assistant’s composer reachable on narrow touch screens. Secondary controls can move into 更多 when space runs out.
+In a touch window the Assistant's composer stays reachable and holds on the line from 320px. Secondary controls fold behind 更多 when the composer is narrower than 480px.
 
 **Exception: the desktop window's chrome.** In a fine-pointer window the titlebar, tabs and compact chrome keep desktop dimensions because touch sizing goes by the input, not by the width.
 

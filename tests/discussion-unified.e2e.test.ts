@@ -128,3 +128,59 @@ test("Project discussion locates the original beyond two pages and keeps the sel
   await page.wait("document.querySelector('[data-discussion-dock-status]').textContent === t.text('workbench.discussion.message-unavailable')");
   assert.equal(await page.evaluate(`${stream}.querySelectorAll('[data-message]').length`), 50);
 });
+
+test("Discussion search in the right rail and bottom selects a hit, pages, retries, and ignores a superseded query", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await page.evaluate(`(async () => {
+    for (let i=0; i<=50; i++) {
+      const body = i <= 12 ? 'needle ' + i : 'filler ' + i;
+      const {message} = await imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body}});
+      if (!i) globalThis.oldest = message.id;
+    }
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      if (path.includes('/search?')) {
+        const query = new URL(path, location.href).searchParams;
+        if (query.get('q') === 'filler') await new Promise(resolve => { globalThis.resumeSearch = resolve; });
+        if (query.has('cursor') && !globalThis.failedOnce) {
+          globalThis.failedOnce = true;
+          throw Error('temporary outage');
+        }
+        const response = await imRequest(path, options);
+        if (query.get('q') === 'filler') globalThis.staleReturned = true;
+        return response;
+      }
+      return imRequest(path, options);
+    }, imRequest);
+  })()`);
+  const input = "[data-discussion-dock-search]", results = "[data-discussion-dock-search-results]";
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill(input, "filler");
+  await page.wait("!!globalThis.resumeSearch");
+  await page.fill(input, "needle");
+  await page.wait(`document.querySelectorAll('${results} button').length === 13`);
+  await page.evaluate("resumeSearch()");
+  await page.wait("globalThis.staleReturned");
+  assert.equal(await page.evaluate(`document.querySelector('${results}').textContent.includes('filler')`), false);
+  await page.click(results + " button:last-child");
+  await page.wait(`document.querySelector('${results} [role=alert] button')`);
+  await page.click(results + " [role=alert] button");
+  await page.wait(`document.querySelector('${results}').lastElementChild.textContent.endsWith('needle 0')`);
+  assert.equal(await page.evaluate(`document.querySelectorAll('${results} button').length`), 13);
+  await page.click(results + " button:last-child");
+  await page.wait("document.querySelector('[data-discussion-dock-messages] [data-highlight=true]')?.dataset.message === oldest");
+  assert.ok(await page.evaluate("document.querySelector('[data-discussion-dock-drawer]').hidden"));
+
+  await page.click("[data-discussion-return-bottom]");
+  await page.wait("!document.querySelector('[data-discussion-side]').hidden");
+  if (!await page.evaluate("document.querySelector('[data-discussion-search]').checkVisibility()")) {
+    await page.click("[data-assistant-side-toggle]");
+  }
+  await page.fill("[data-discussion-search]", "needle 0");
+  await page.wait("document.querySelector('[data-discussion-search-results] button')");
+  await page.click("[data-discussion-search-results] button");
+  await page.wait("document.querySelector('[data-discussion-messages] [data-highlight=true]')?.dataset.message === oldest");
+  await page.fill("[data-discussion-search]", "nonexistent");
+  await page.wait("document.querySelector('[data-discussion-search-results] .mw-disc-empty')");
+  await page.fill("[data-discussion-search]", "");
+  await page.wait("document.querySelector('[data-discussion-search-results]').hidden");
+});

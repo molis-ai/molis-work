@@ -109,6 +109,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
     </header>
     <div class="mw-disc-dock-drawer" data-discussion-dock-drawer hidden>
       <input class="mw-input" type="search" data-discussion-dock-search placeholder="${uiText("workbench.discussion.search-placeholder")}" aria-label="${uiText("workbench.discussion.search-placeholder")}">
+      <div class="mw-disc-search-results" data-discussion-dock-search-results hidden></div>
       <div class="mw-disc-topic-list" data-discussion-dock-topics role="list"></div>
     </div>
     <div class="mw-disc-name-gate" data-discussion-dock-name-gate hidden>
@@ -163,7 +164,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-dock-titles>strong{font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-dock-titles>span{font-size:var(--type-note-size,12px);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-dock-acts{display:inline-flex;align-items:center;gap:4px;flex:none}
-.mw-disc-dock-drawer{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
+.mw-disc-dock-drawer{display:flex;max-height:50%;overflow:auto;flex-direction:column;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .mw-disc-dock-drawer[hidden]{display:none}
 .mw-disc-name-gate{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .mw-disc-name-gate[hidden]{display:none}
@@ -210,6 +211,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-side-search{display:flex;flex-direction:column;gap:6px}
 .mw-disc-search-results{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto}
 .mw-disc-search-results[hidden]{display:none}
+.mw-disc-search-results .mw-disc-topic-item{overflow-wrap:anywhere;flex-shrink:0}
 .mw-disc-side-group{display:flex;flex-direction:column;gap:6px}
 .mw-disc-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mw-disc-side-head>strong{font-size:var(--type-note-size,12px);font-weight:600;color:var(--muted)}
@@ -772,6 +774,10 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       state.error = "";
       state.retryRefresh = false;
       submissions.clear();
+      for (const input of document.querySelectorAll("[data-discussion-search], [data-discussion-dock-search]")) {
+        input.value = "";
+        input.dispatchEvent(new Event("input"));
+      }
     }
     state.projectId = pid;
     if (state.booted && state.room) return true;
@@ -908,6 +914,65 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     });
   };
 
+  const bindSearch = (input, results) => {
+    if (!input || !results || input.dataset.bound) return;
+    input.dataset.bound = "1";
+    let timer = 0, revision = 0;
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      const mine = ++revision;
+      results.hidden = true;
+      results.replaceChildren();
+      const q = input.value.trim(), room = state.room?.id, project = projectId();
+      if (!q || !room) return;
+      const current = () => mine === revision && room === state.room?.id && project === projectId();
+      const button = (label, run) => {
+        const node = el("button", "mw-disc-topic-item", label);
+        node.type = "button";
+        node.addEventListener("click", () => { if (current()) run(node); });
+        return node;
+      };
+      const choose = (message) => {
+        ++revision;
+        results.hidden = true;
+        const drawer = results.closest("[data-discussion-dock-drawer]");
+        if (drawer) {
+          drawer.hidden = true;
+          document.querySelector("[data-discussion-dock-topics-toggle]")?.setAttribute("aria-expanded", "false");
+        }
+        void selectTarget(message.thread_id || "", message.id);
+      };
+      const searchPage = async (cursor, control) => {
+        if (!current()) return;
+        if (control?.tagName === "BUTTON") control.disabled = true;
+        try {
+          const res = await imApi("/rooms/" + encodeURIComponent(room) + "/search?q=" + encodeURIComponent(q) + "&page_size=12"
+            + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+          if (!current()) return;
+          control?.remove();
+          for (const message of res.items) {
+            const label = (message.author?.display_name || "") + ": " + (message.body || "");
+            results.append(button(label, () => choose(message)));
+          }
+          if (res.next_cursor) results.append(button(say("search-more"), more => searchPage(res.next_cursor, more)));
+          if (!results.childElementCount) results.append(el("p", "mw-disc-empty", say("search-empty")));
+        } catch {
+          if (!current()) return;
+          control?.remove();
+          const row = el("div", "mw-disc-search-error", say("search-failed"));
+          row.setAttribute("role", "alert");
+          row.append(button(globalThis.t.text("common.control.retry"), retry => {
+            retry.disabled = true;
+            return searchPage(cursor, row);
+          }));
+          results.append(row);
+        }
+        results.hidden = false;
+      };
+      timer = setTimeout(() => { void searchPage(null); }, 220);
+    });
+  };
+
   const bindDom = () => {
     bindScroll(document.querySelector("[data-discussion-messages]"), document.querySelector("[data-discussion-latest]"));
     bindScroll(document.querySelector("[data-discussion-dock-messages]"), document.querySelector("[data-discussion-dock-latest]"));
@@ -958,50 +1023,9 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
         } catch (error) { setError(errorText(error)); }
       });
     }
-    const searchInput = document.querySelector("[data-discussion-search]");
-    const searchResults = document.querySelector("[data-discussion-search-results]");
-    if (searchInput && searchResults && !searchInput.dataset.bound) {
-      searchInput.dataset.bound = "1";
-      let timer = 0;
-      searchInput.addEventListener("input", () => {
-        clearTimeout(timer);
-        const q = searchInput.value.trim();
-        if (!q || !state.room) { searchResults.hidden = true; searchResults.replaceChildren(); return; }
-        const showError = (error) => {
-          const errRow = el("div", "mw-disc-search-error", errorText(error));
-          errRow.setAttribute("role", "alert");
-          searchResults.replaceChildren(errRow);
-          searchResults.hidden = false;
-        };
-        // Twelve hits at a time; a further page is one click away rather than silently left out.
-        const searchPage = async (cursor) => {
-          const res = await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/search?q=" + encodeURIComponent(q) + "&page_size=12"
-            + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
-          const rows = (res?.items || []).map((m) => {
-            const b = el("button", "mw-disc-topic-item", (m.author?.display_name || "") + ": " + (m.body || ""));
-            b.type = "button";
-            b.addEventListener("click", () => { void selectTarget(m.thread_id || "", m.id); searchResults.hidden = true; });
-            return b;
-          });
-          if (res?.next_cursor) {
-            const more = el("button", "mw-disc-topic-item", say("search-more"));
-            more.type = "button";
-            more.addEventListener("click", () => {
-              more.disabled = true;
-              searchPage(res.next_cursor).then((next) => more.replaceWith(...next), showError);
-            });
-            rows.push(more);
-          }
-          return rows;
-        };
-        timer = setTimeout(async () => {
-          try {
-            const rows = await searchPage(null);
-            searchResults.replaceChildren(...(rows.length ? rows : [el("p", "mw-disc-empty", say("search-empty"))]));
-            searchResults.hidden = false;
-          } catch (error) { showError(error); }
-        }, 220);
-      });
+    for (const prefix of ["", "dock-"]) {
+      const selector = "[data-discussion-" + prefix + "search";
+      bindSearch(document.querySelector(selector + "]"), document.querySelector(selector + "-results]"));
     }
     const inviteBtn = document.querySelector("[data-discussion-invite]");
     const inviteNote = document.querySelector("[data-discussion-invite-note]");

@@ -309,6 +309,10 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   assert.ok(addedWrites.includes("已添加到 " + here), "the one existing sentence was written: " + JSON.stringify(addedWrites));
   assert.deepEqual(addedWrites.filter(line => /同时添加了|同时移除了|依赖它的插件不会一并添加/.test(line)), [],
     "the line never repeats what the toast says: " + JSON.stringify(addedWrites));
+  // The list read again in the background does not wipe that receipt, which would move the cards twice.
+  await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-open]') && !document.querySelector('[data-market-project]').disabled`, 10_000);
+  assert.deepEqual((await evaluate<string[]>("window.__marketStatusWrites")).filter(line => !line || /正在读取/.test(line)), [], "a background read leaves the line alone");
+  assert.equal(await evaluate("document.querySelector('[data-market-status]').textContent"), "已添加到 " + here);
   // Removing Inbox takes Feed with it: same rule, the other way.
   await click(`[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership === 'available'`, 10_000);

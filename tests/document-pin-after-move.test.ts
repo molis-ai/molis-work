@@ -2,13 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, nextPinnedVersion, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-ppt/contract";
-import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
-import { formActions, FORM_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-form";
-import { datasetActions, DATASET_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-dataset";
-import { pptActions, PPT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-ppt";
+import { pagesActions, PAGES_PLUGIN_ID, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
+import { formActions, FORM_PLUGIN_ID, FORM_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-form";
+import { datasetActions, DATASET_PLUGIN_ID, DATASET_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-dataset";
+import { pptActions, PPT_PLUGIN_ID, PPT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-ppt";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -20,7 +19,7 @@ import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementActions
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 interface Kind {
   name: string;
-  slug: string;
+  pluginId: string;
   subject: string;
   prefix: string;
   permissions: readonly string[];
@@ -31,25 +30,25 @@ interface Kind {
   edit: (title: string) => object;
 }
 /** Pages keeps its versions itself (batch 111), so they move with the document; the others still count on the 成果库 of each project. */
-const pages: Kind = { name: "Pages", slug: "pages", subject: PAGES_SUBJECT_KIND, prefix: "pages-", permissions: PAGES_ACTION_PERMISSIONS, record: "document", seed: title => ({ title, body: body("first") }),
+const pages: Kind = { name: "Pages", pluginId: PAGES_PLUGIN_ID, subject: PAGES_SUBJECT_KIND, prefix: "pages-", permissions: PAGES_ACTION_PERMISSIONS, record: "document", seed: title => ({ title, body: body("first") }),
     edit: title => ({ title, body: body(title) }), create: pagesActions.create, update: pagesActions.update, get: pagesActions.get, promote: pagesActions.promote };
 const kinds: Kind[] = [
-  { name: "Form", slug: "form", subject: "form", prefix: "form-", permissions: FORM_ACTION_PERMISSIONS, record: "form", seed: title => ({ title }),
+  { name: "Form", pluginId: FORM_PLUGIN_ID, subject: "form", prefix: "form-", permissions: FORM_ACTION_PERMISSIONS, record: "form", seed: title => ({ title }),
     edit: title => ({ title }), create: formActions.create, update: formActions.update, get: formActions.get, promote: formActions.promote },
-  { name: "Dataset", slug: "dataset", subject: "dataset", prefix: "dataset-", permissions: DATASET_ACTION_PERMISSIONS, record: "dataset", seed: title => ({ title }),
+  { name: "Dataset", pluginId: DATASET_PLUGIN_ID, subject: "dataset", prefix: "dataset-", permissions: DATASET_ACTION_PERMISSIONS, record: "dataset", seed: title => ({ title }),
     edit: title => ({ title }), create: datasetActions.create, update: datasetActions.update, get: datasetActions.get, promote: datasetActions.promote },
-  { name: "PPT", slug: "ppt", subject: PPT_SUBJECT_KIND, prefix: "ppt-", permissions: PPT_ACTION_PERMISSIONS, record: "presentation", seed: title => ({ title }),
+  { name: "PPT", pluginId: PPT_PLUGIN_ID, subject: PPT_SUBJECT_KIND, prefix: "ppt-", permissions: PPT_ACTION_PERMISSIONS, record: "presentation", seed: title => ({ title }),
     edit: title => ({ title }), create: pptActions.create, update: pptActions.update, get: pptActions.get, promote: pptActions.promote },
 ];
 
 async function fixture(t: test.TestContext, kind: Kind) {
   const { home, host, createProject } = await openTestHome(t);
-  const aProject = await createProject("Project A", [builtinPluginUuid(kind.slug)]);
-  const bProject = await createProject("Project B", [builtinPluginUuid(kind.slug)]);
+  const aProject = await createProject("Project A", [kind.pluginId]);
+  const bProject = await createProject("Project B", [kind.pluginId]);
   const personalProject = await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, async catalog => {
     // A new Home's personal space starts with Schedule only (batch 108): the plugin is added there as in each project.
     const personal = await catalog.ensurePersonalSpace();
-    catalog.addProjectPlugin({ project_id: personal.project_id, plugin_id: builtinPluginUuid(kind.slug), actor_id: LOCAL_PERSON_ACTOR_ID });
+    catalog.addProjectPlugin({ project_id: personal.project_id, plugin_id: kind.pluginId, actor_id: LOCAL_PERSON_ACTOR_ID });
     return personal;
   });
   const personalRef = molisWorkHostProjectReference({ databasePath: personalProject.database_path, projectId: personalProject.project_id });

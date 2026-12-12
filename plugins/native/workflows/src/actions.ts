@@ -1,3 +1,4 @@
+import { workflowPublication } from "./publication.js";
 import { TOKEN_LABELS } from "./template-fields.js";
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -168,7 +169,7 @@ export const workflowsActions = {
   searchEntries: workflowsSearchActions.entries,
   subject: workflowsSearchActions.subject,
 };
-export const WORKFLOWS_ACTIONS: readonly ActionDefinition[] = Object.values(workflowsActions);
+export const WORKFLOWS_ACTIONS: readonly ActionDefinition[] = [...Object.values(workflowsActions), ...workflowPublication.actions];
 export const WORKFLOWS_ACTION_PERMISSIONS = [...new Set(WORKFLOWS_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 export function createWorkflowsActionHandlers(projectId: string, ports: WorkflowsActionPorts): ActionHandlerBinding[] {

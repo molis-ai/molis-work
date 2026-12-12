@@ -33,7 +33,7 @@ export const workflowsManifest: PluginManifest = {
   ],
   // Each handoff is reported to the work records as this installation (specs/observation-collection/design.md §4「工作流」).
   capabilities: { provides: [] },
-  actions: localizeManifestActions([...WORKFLOWS_ACTIONS, ...workflowPublication.actions], ACTION_TEXT),
+  actions: localizeManifestActions(WORKFLOWS_ACTIONS, ACTION_TEXT),
   databases: { partition: WORKFLOWS_DATABASE },
   routes: [
     { route_id: "workflows.list", method: "GET", path: "/workflows" },

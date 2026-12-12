@@ -23,6 +23,7 @@ export interface PrologueStructuredRequest {
 }
 export type PrologueRunRef = ExactRef<"run">;
 export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
+  | { type: "material-read" }
   | Extract<ModelEvent, { type: "text-delta" | "model-reported" | "usage-recorded" }>;
 
 /** Host-owned bounded inference. No Runtime, workspace or tool authority crosses this port. */
@@ -38,7 +39,9 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   protocol: string; endpoint: string; model: string; prompt: string;
   system?: string;
   /** Frozen registered instructions. Untrusted data uses the separate material reader. */
-  instruction_pages?: { readonly originals: ReadonlyMap<string, string>; readonly window_tokens?: number };
+  instruction_pages?: ReadonlyMap<string, string>;
+  /** Selected model window shared by this session's instruction and data readers. */
+  window_tokens?: number;
   structured?: PrologueStructuredRequest;
   text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Original images selected by the trusted Host; never roots supplied by a model or serialized action. */

@@ -1,3 +1,4 @@
+import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { SESSION_HANDOFF, PLAN_UPDATE } from "../coordination-prompts.js";
 import { createHash } from "node:crypto";
 import type { Runtime } from "@prologue/sdk";
@@ -163,8 +164,8 @@ async function readPlanUnknownStepIds(
 }
 
 /** The inference client (closed with the runtime). */
-export function createNodeInference(runtime: Runtime, credentials: PrologueCredentialBridge, dispatchGuards: DispatchGuards, trackTextRun: TrackTextRun, readerTurns?: number) {
+export function createNodeInference(runtime: Runtime, credentials: PrologueCredentialBridge, dispatchGuards: DispatchGuards, trackTextRun: TrackTextRun, budgets?: AssistantBudgets) {
   const inference = createPrologueInference(runtime, prepareInferenceCredential(credentials), (guard, operation) => withDispatchControl(dispatchGuards, guard, operation),
-    trackTextRun, readerTurns);
+    trackTextRun, budgets);
   return { inference, close: () => inference.close() };
 }

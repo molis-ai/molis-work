@@ -35,7 +35,7 @@ export function createPrologueInference(runtime: Runtime,
   credential: (input: PrologueCredentialInput, signal: AbortSignal) => Promise<{ ref: ExactRef<"credential"> | undefined; assertCurrent(): Promise<void> }>,
   withDispatchGuard: <T>(guard: DispatchControl, operation: () => Promise<T>) => Promise<T>,
   trackTextRun?: TrackTextRun,
-  readerTurns: number = DEFAULT_ASSISTANT_BUDGETS.childTurns,
+  budgets = DEFAULT_ASSISTANT_BUDGETS,
 ): PrologueInferenceClient & { close(): Promise<void> } {
   const active = new Map<AbortController, Promise<unknown>>();
   // One disabled catalog entry per probed target: a probe needs an exact model, and a disabled one is never chosen by purpose.
@@ -110,13 +110,13 @@ export function createPrologueInference(runtime: Runtime,
       try {
         wait.signal.throwIfAborted();
         const readers = [];
+        const checkReader = async () => {
+          await check();
+          input.assertDispatchCurrent?.();
+          wait.signal.throwIfAborted();
+        };
         if (input.instruction_pages) {
-          const { originals, window_tokens } = input.instruction_pages;
-          readers.push(rolePromptReader(originals, session.ref.id, async () => {
-            await check();
-            input.assertDispatchCurrent?.();
-            wait.signal.throwIfAborted();
-          }, window_tokens));
+          readers.push(rolePromptReader(input.instruction_pages, session.ref.id, checkReader, input.window_tokens, budgets));
         }
         const readPage = input.readText;
         if (readPage) {
@@ -128,7 +128,7 @@ export function createPrologueInference(runtime: Runtime,
             return page;
           }));
         }
-        if (input.text_materials?.length) readers.push(inferenceMaterialReader(input.text_materials, check, MAX_TIMER_MS));
+        if (input.text_materials?.length) readers.push(inferenceMaterialReader(input.text_materials, checkReader, MAX_TIMER_MS, budgets, input.window_tokens));
         const toolNames = readers.map(tool => tool.registration.name);
         // A run that reads materials already gives the model its reader tools, so its answer is asked for natively or checked locally (Q7).
         const route = input.structured && structuredRoute(input.protocol, input.structured, { tool: !readers.length });
@@ -144,6 +144,7 @@ export function createPrologueInference(runtime: Runtime,
         // Neither path has a workspace root. The only executors here are the supplied read-only material readers.
         const starting = readers.length ? runtime.startAgentRun({
           session, start, tools: readers, grants: { toolNames, paths: [] },
+          ...(input.window_tokens ? { context: { windowTokens: input.window_tokens } } : {}),
           agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], memory: { skip: true, recall: false, write: false } },
         }).then(started => started.run) : session.startRun(start);
         forget = trackTextRun?.(session.ref.id, starting.then(run => run.ref.id, () => undefined));
@@ -151,7 +152,7 @@ export function createPrologueInference(runtime: Runtime,
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
         // Prologue limits output per turn. collectRun counts all turns, including commentary before each material read.
-        const turns = readers.length ? readerTurns : 1;
+        const turns = readers.length ? budgets.childTurns : 1;
         const maxTextChars = Math.min(bufferLimits.MAX_STRING_LENGTH, turns * input.max_output_tokens * TEXT_UNITS_PER_TOKEN);
         let streamedText = "", textBeforeLastRead = 0;
         const streamedModels = new Set<string>(), streamedUsage: UsageReceipt[] = [];
@@ -163,6 +164,7 @@ export function createPrologueInference(runtime: Runtime,
               if (event.text) wait.answered();
             } else if (readers.length && event.type === "tool-result") {
               // Text before a tool request is commentary. The card comes from the answer after the last read.
+              input.onProgress?.({ type: "material-read" });
               textBeforeLastRead += streamedText.length;
               streamedText = "";
             } else if (event.type === "model-reported") {

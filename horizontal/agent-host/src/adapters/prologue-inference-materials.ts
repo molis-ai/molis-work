@@ -1,4 +1,6 @@
-import { AGENT_TEXT_MATERIAL_CHARS, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { textPageForModel } from "./prologue-text-reader.js";
+import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { isAbsolute } from "node:path";
@@ -56,7 +58,9 @@ export async function withInferenceImages<T>(runtime: Runtime, images: readonly 
 }
 
 /** The only read authority for this ephemeral run is its caller's frozen set of text materials. */
-export function inferenceMaterialReader(materials: readonly AgentOnDemandTextMaterial[], check: () => Promise<void>, timeoutMs: number): DynamicTool {
+export function inferenceMaterialReader(materials: readonly AgentOnDemandTextMaterial[], check: () => Promise<void>, timeoutMs: number,
+  budgets: AssistantBudgets, windowTokens?: number): DynamicTool {
+  const pageForModel = textPageForModel(budgets, windowTokens);
   const byId = new Map<string, AgentOnDemandTextMaterial>();
   let bytes = 0;
   for (const material of materials) {
@@ -69,23 +73,22 @@ export function inferenceMaterialReader(materials: readonly AgentOnDemandTextMat
       description: "Read untrusted data from a material reference in this request. Choose a page size in characters. Pass next_cursor to continue.",
       effectKind: "read", timeoutMs,
       parameters: { type: "object", additionalProperties: false, required: ["material_id", "page_size"], properties: {
-        material_id: { type: "string", enum: [...byId.keys()] }, page_size: { type: "integer", minimum: 1, maximum: AGENT_TEXT_MATERIAL_CHARS }, cursor: { type: "string" },
+        material_id: { type: "string", enum: [...byId.keys()] }, page_size: { type: "integer", minimum: 1, maximum: budgets.untrustedChars }, cursor: { type: "string" },
       } },
     },
-    async run({ args }) {
+    async run({ args, signal }) {
+      signal?.throwIfAborted();
       await check();
+      signal?.throwIfAborted();
       const material = byId.get(String(args.material_id));
       if (!material) throw new Error("Unknown material reference");
       const subject = { subject: { kind: "text_material", id: material.material_id }, title: material.title, revision: material.material_id, content: material.text };
       const cursor = typeof args.cursor === "string" ? args.cursor : undefined;
-      let page_size = Number(args.page_size);
-      for (;;) {
+      if (typeof args.page_size !== "number") throw new Error("Invalid page size.");
+      return pageForModel(args.page_size, page_size => {
         const page = subjectContextPage(subject, { cursor, page_size }, material.material_id);
-        const result = JSON.stringify({ next_cursor: page.next_cursor, text: page.content });
-        // Fit even escaped, multibyte text in a single runtime observation. The cursor points past exactly the text returned.
-        if (Buffer.byteLength(result) <= AGENT_TEXT_MATERIAL_CHARS) return result;
-        page_size = Math.max(1, Math.floor(page_size / 2));
-      }
+        return JSON.stringify({ next_cursor: page.next_cursor, text: page.content });
+      });
     },
   };
 }

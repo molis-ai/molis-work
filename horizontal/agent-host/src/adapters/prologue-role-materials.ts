@@ -1,3 +1,4 @@
+import { textPageForModel } from "./prologue-text-reader.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool } from "@prologue/sdk";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -45,8 +46,7 @@ export function rolePromptDelivery(parts: readonly InstructionPart[], windowToke
 
 /** Only this session's frozen originals are addressable. Offset is the UTF-16 cursor returned by the preceding read. */
 export function rolePromptReader(originals: ReadonlyMap<string, string>, session: string, assertCurrent: () => void | Promise<void>, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, budgets = DEFAULT_ASSISTANT_BUDGETS): DynamicTool {
-  const counter = createConservativeCounter();
-  const inputTokens = Math.max(1, windowTokens - windowOutputCeiling(windowTokens));
+  const pageForModel = textPageForModel(budgets, windowTokens);
   return {
     registration: {
       name: READ_ROLE_PROMPT, description: "Read the next part of a registered instruction for this run. Follow next_offset until null.",
@@ -64,19 +64,15 @@ export function rolePromptReader(originals: ReadonlyMap<string, string>, session
       const body = origin?.session === session && typeof args.prompt === "string" ? originals.get(args.prompt) : undefined;
       if (body === undefined) throw new Error("The requested role instruction is unavailable in this session.");
       const { offset, characters: count } = args;
-      if (typeof offset !== "number" || typeof count !== "number" || !Number.isSafeInteger(offset) || offset < 0 || offset > body.length || !Number.isSafeInteger(count) || count < 1 || count > budgets.untrustedChars)
+      if (typeof offset !== "number" || typeof count !== "number" || !Number.isSafeInteger(offset) || offset < 0 || offset > body.length)
         throw new Error("Invalid role instruction page.");
       // Not a cut: the offset is refused when it falls inside one character (the unit before it starts a surrogate pair).
       if (offset > 0 && body.codePointAt(offset - 1)! > 0xFFFF) throw new Error("The offset splits a character.");
-      // Page the actual encoded observation. Escaping, Unicode and the model window affect how much fits on a page.
-      let characters = count;
-      for (;;) {
+      return pageForModel(count, characters => {
         const text = cutCharacters(body.slice(offset, offset + 2 * characters), characters);
         const next = offset + text.length;
-        const page = JSON.stringify({ text, next_offset: next < body.length ? next : null });
-        if (characters === 1 || (page.length <= budgets.untrustedChars && Buffer.byteLength(page) <= budgets.observationBytes && counter.count(page).tokens <= inputTokens)) return page;
-        characters = Math.max(1, Math.floor(characters / 2));
-      }
+        return JSON.stringify({ text, next_offset: next < body.length ? next : null });
+      });
     },
   };
 }

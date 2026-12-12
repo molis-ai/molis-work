@@ -287,7 +287,7 @@ function deliverInstructions(request: HostTextRequestOptions, input: TextInput, 
   const { instructions, originals } = rolePromptDelivery(request.prepared.instructionParts(), windowTokens, context, defer, undefined, outputTokens);
   if (!originals.size) return { system: instructions };
   request.prepared.selectInternal(ROLE_POINTER);
-  return { system: instructions, instruction_pages: { originals, ...(windowTokens ? { window_tokens: windowTokens } : {}) } };
+  return { system: instructions, instruction_pages: originals };
 }
 
 /** The original user channel remains data when it cannot fit. No part becomes an instruction. */
@@ -317,7 +317,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMER_MS || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new Error("模型调用限制无效");
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.
-  let dispatched = false, answered = false;
+  let dispatched = false, answered = false, readStarted = false;
   // An explicit caller clock ends only the wait before the model starts answering (first text-delta or completion). Once answering,
   // cancellation and authority checks still apply (C-09); the clock never drops paid output (decision 70 / D8).
   const deadline = unbounded ? undefined : AbortSignal.timeout(timeoutMs);
@@ -349,11 +349,13 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
         prompt, ...(signal ? { signal } : {}), max_output_tokens: maxOutputTokens, timeout_ms: timeoutMs,
         ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
         ...deliverInstructions(request, { prompt, text_materials }, config.context_tokens, maxOutputTokens, defer),
+        ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),
         ...(text_materials?.length ? { text_materials } : {}),
         ...(request.images === undefined ? {} : { images: request.images }),
         ...(request.structured === undefined ? {} : { structured: request.structured }),
         onProgress: event => {
           if (event.type === "text-delta") answered = true;
+          if (event.type === "material-read") readStarted = true;
           request.onProgress?.(event);
         },
         ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
@@ -368,22 +370,25 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       let completed: PrologueTextResult;
       try { completed = await infer(initial); }
       catch (error) {
-        if (answered || !modelContextOverflow(error)) throw error;
+        if (answered || readStarted || !modelContextOverflow(error)) throw error;
         // A provider may have a smaller window than it advertised. Retry once only if delivery changes.
         await checkAuthority();
-        if (overflow && initial === inline) completed = await infer(overflow());
-        else {
+        // The provider only reports that the assembled request is too large.
+        // On the one retry, preserve existing references and move both long data and long instructions out of line.
+        let retry = initial;
+        if (initial === inline && overflow) retry = overflow();
+        else if (initial === inline && request.prepared) {
+          const compact = referencedInput(prompt, request.text_materials);
+          const addedNotice = request.text_materials?.length ? 0 : READ_MATERIALS.body.length;
+          if (compact.prompt.length + addedNotice < prompt.length) retry = compact;
+        }
+        if (retry === initial) {
           if (!request.prepared) throw error;
           const current = deliverInstructions(request, initial, config.context_tokens, maxOutputTokens, false);
           const deferred = deliverInstructions(request, initial, config.context_tokens, maxOutputTokens, true);
-          if (current.system !== deferred.system) completed = await infer(initial, true);
-          else {
-            if (initial !== inline || initial.text_materials?.length) throw error;
-            const compact = referencedInput(prompt, request.text_materials);
-            if (compact.prompt.length + READ_MATERIALS.body.length >= prompt.length) throw error;
-            completed = await infer(compact);
-          }
+          if (current.system === deferred.system) throw error;
         }
+        completed = await infer(retry, true);
       }
       answered = true;
       const keepCancelled = Boolean(request.keepPartialOnCancel && completed.kept === "cancelled");

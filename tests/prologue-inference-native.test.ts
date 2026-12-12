@@ -1,3 +1,6 @@
+import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { inferenceMaterialReader } from "../horizontal/agent-host/dist/adapters/prologue-inference-materials.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { preparePrompt, homePrompts, promptRequest } from "../apps/local-host/src/agent-definitions/instructions.js";
@@ -690,5 +693,125 @@ test("BL-1002 one structured request keeps a long saved instruction separate fro
       assert.deepEqual(records.map(entry => entry.call_id), [call[0]!.call_id]);
       assert.ok(!JSON.stringify(records).includes(document));
     }
+  } finally { await adapter.close(); }
+});
+
+test("BL-1002 a multibyte document reaches the last sentence by the model's own cursors within the existing turn budget", async t => {
+  const home = await mkdtemp(join(tmpdir(), "reader-cjk-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const material = { material_id: "review", title: "原始资料", delivery: "on-demand" as const,
+    text: "持续核对原文".repeat(30_001) + "\r\n最後の一行🌱" };
+  const budgets = { ...DEFAULT_ASSISTANT_BUDGETS, untrustedChars: 18_500, observationBytes: 50 * 1024 };
+  const pages: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const reader = body.tools.find((tool: { name: string }) => tool.name === "read_text_material");
+    assert.ok(reader);
+    assert.equal(reader.input_schema.properties.page_size.maximum, budgets.untrustedChars);
+    const result = body.messages.at(-1)?.content;
+    const block = Array.isArray(result) && result.find(part => part.type === "tool_result");
+    let cursor: string | undefined;
+    if (block) {
+      const raw = typeof block.content === "string" ? block.content : block.content[0].text;
+      assert.ok(Buffer.byteLength(raw) <= budgets.observationBytes && raw.length <= budgets.untrustedChars);
+      const page = JSON.parse(raw);
+      pages.push(page.text);
+      if (page.next_cursor === null) return cogniaScriptedResponse(undefined, JSON.stringify({ last: page.text.split("\n").at(-1) }));
+      cursor = page.next_cursor;
+    } else assert.equal(pages.length, 0, "a requested page must arrive as a tool result");
+    return cogniaScriptedResponse({ name: reader.name, input: { material_id: material.material_id, page_size: reader.input_schema.properties.page_size.maximum, ...(cursor && { cursor }) } });
+  });
+  // Select a model whose stated window can hold this transcript. The SDK's default window cannot.
+  await seedConfiguredModels(home, [{ provider_id: "test", model_id: "fixture", context_tokens: 1_000_000 }], new URL(endpoint).origin);
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, budgets,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.cjk-pages", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference })!;
+    const request = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data: JSON.stringify({ material_id: material.material_id }) });
+    const reply = await generate(request.user, promptRequest(request, { text_materials: [material], structured: { schema: { type: "object" } } }));
+    assert.deepEqual(reply.structured, { last: "最後の一行🌱" });
+    assert.ok(pages.length > 1 && pages.length < budgets.childTurns);
+    assert.equal(pages.join(""), material.text);
+  } finally { await adapter.close(); }
+});
+
+test("material paging respects live authority, cancellation and the encoded budget even with escapes or a budget too small for one page", async () => {
+  const material = { material_id: "one", delivery: "on-demand" as const, title: "private title", text: '🌱\n\\\t"'.repeat(500) };
+  const budgets = { ...DEFAULT_ASSISTANT_BUDGETS, observationBytes: 500 };
+  let allowed = true;
+  const make = (bytes: number) => inferenceMaterialReader([material], async () => { if (!allowed) throw new Error("revoked"); }, 1000, { ...budgets, observationBytes: bytes });
+  const reader = make(budgets.observationBytes);
+  const read = (tool: typeof reader, cursor?: string, signal?: AbortSignal) => Promise.resolve(tool.run({
+    args: { material_id: material.material_id, page_size: 10_000, cursor }, signal,
+  } as Parameters<typeof reader.run>[0])) as Promise<string>;
+  const raw = await read(reader);
+  assert.ok(Buffer.byteLength(raw) <= budgets.observationBytes);
+  const { text, next_cursor } = JSON.parse(raw);
+  assert.ok(next_cursor && text && material.text.startsWith(text));
+  await assert.rejects(read(make(2)), /budget/);
+  await assert.rejects(read(reader, next_cursor, AbortSignal.abort()), { name: "AbortError" });
+  allowed = false;
+  await assert.rejects(read(reader, next_cursor), /revoked/);
+});
+
+test("a smaller provider window gets one retry with separate readers for the long instruction and input, retaining existing attachments", async t => {
+  const home = await mkdtemp(join(tmpdir(), "inference-smaller-window-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const register = homePrompts(home), key = `${ASSISTANT_WORK_TITLE.owner_id}/${ASSISTANT_WORK_TITLE.prompt_id}`;
+  const rule = "Write a title using only the supplied material. ".repeat(8) + "RULE_END";
+  register.save(key, rule, allowedEditor("web-user"));
+  const data = "入力と原文のまま。".repeat(1_000) + "DATA_END";
+  const prepared = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data, locale: "en" });
+  const calls: string[] = [];
+  let originalId: string | undefined;
+  let overflowAfterRead = false;
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    calls.push(request.body);
+    if (overflowAfterRead && calls.length === 1) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: "existing", page_size: 200 } });
+    if (overflowAfterRead || calls.length === 1) return Response.json({ error: { message: "The request exceeds the maximum context length." } }, { status: 400 });
+    if (calls.length === 2) {
+      const body = JSON.parse(request.body);
+      const content = body.messages.at(-1).content;
+      originalId = JSON.parse(typeof content === "string" ? content : content[0].text).material_id;
+      return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: originalId, page_size: 18_000 } });
+    }
+    if (calls.length === 3) return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: key, offset: 0, characters: 1_000 } });
+    if (calls.length === 4) return cogniaScriptedResponse({ name: "read_text_material", input: { material_id: "existing", page_size: 200 } });
+    return cogniaScriptedResponse(undefined, "Read both documents");
+  });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    storageRoot: join(home, "runtime"), app: { appId: "io.molis.small-window", appVersion: "1.0.0" },
+    modelConfiguration: async () => { throw new Error("unused"); } });
+  try {
+    const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
+      MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
+    } })!;
+    const result = await generate(prepared.user, promptRequest(prepared, {
+      text_materials: [{ material_id: "existing", title: "Earlier attachment", text: "ATTACHMENT_END", delivery: "on-demand" }],
+    }));
+    assert.equal(result.value, "Read both documents");
+    assert.equal(calls.length, 5);
+    assert.ok(originalId && originalId !== "existing");
+    assert.ok(calls[0]!.includes("DATA_END") && calls[0]!.includes("RULE_END"));
+    assert.ok(!calls[1]!.includes("DATA_END") && !calls[1]!.includes("RULE_END"));
+    assert.ok(calls[2]!.includes(data) && calls[3]!.includes(rule) && calls[4]!.includes("ATTACHMENT_END"));
+    const [first] = register.uses(key);
+    assert.equal(register.uses(key).length, 1);
+    for (const part of [READ_MATERIALS, ROLE_POINTER]) {
+      assert.deepEqual(register.uses(`${part.owner_id}/${part.prompt_id}`).map(use => use.call_id), [first!.call_id]);
+    }
+
+    // The first turn has already consumed a material. Shrinking the original request cannot
+    // fix later window exhaustion without replaying a paid tool round.
+    calls.length = 0;
+    overflowAfterRead = true;
+    const next = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data, locale: "en" });
+    await assert.rejects(generate(next.user, promptRequest(next, {
+      text_materials: [{ material_id: "existing", title: "Earlier attachment", text: "ATTACHMENT_END", delivery: "on-demand" }],
+    })), { code: "MODEL_CONTEXT_OVERFLOW" });
+    assert.ok(calls[1]!.includes("ATTACHMENT_END"));
+    assert.equal(calls.length, 2);
+    assert.equal(register.uses(key).length, 2);
   } finally { await adapter.close(); }
 });

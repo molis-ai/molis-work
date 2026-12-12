@@ -1,3 +1,4 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -5,7 +6,9 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commitDraftMaterial, createCodingPlugin, CODING_COMMIT_DRAFT, CODING_HISTORY_SUMMARY, CODING_INSTRUCTIONS } from "@molis-ai/molis-work-plugin-coding";
+import { commitDraftMaterial, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
 import { draftText, homeAgentDefinitions, rememberUiLocale } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
@@ -13,6 +16,10 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+
+const instructions = codingPrompts.filter(prompt => prompt.kind === "instruction");
+const shipped = (id: string) => codingPrompts.find(prompt => prompt.prompt_id === id)!;
+const CODING_COMMIT_DRAFT = shipped("coding.commit-draft"), CODING_HISTORY_SUMMARY = shipped("coding.history-summary");
 
 const run = (task: string, answer: string) => ({ turns: [{ turn_id: "u", kind: "user", text: task, at: null }, { turn_id: "a", kind: "assistant", text: answer, at: null }] }) as unknown as AgentRunView;
 const change = (path: string, before: string | null, after: string, execution = "applied", kind?: "added" | "modified" | "deleted") => ({ files: [{ path, kind: kind ?? (before === null ? "added" : "modified"), added_lines: kind === "deleted" ? 0 : 1, removed_lines: before === null ? 0 : 1,
@@ -53,15 +60,17 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
   const options = { homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "test-only", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}`,
     MOLIS_WORK_TEXT_API_FORMAT: "anthropic-messages", MOLIS_WORK_TEXT_MODEL: "fixture" }, resolveInference: async () => adapter.inference };
   // A draft's instruction is always one its plugin registered, while it runs (PG-051): here Form's, so Coding's own prompts stay unused below.
-  const running = (directory: string) => { for (const definition of [createFormPlugin(), createCodingPlugin()]) registerPluginAgentDefinitions(testPluginPlatformHome(directory, () => undefined), definition, `${definition.manifest.plugin_uuid}-install`); };
+  const form = createFormPlugin(), coding = createCodingPlugin();
+  const running = (directory: string) => { for (const definition of [form, coding]) registerPluginAgentDefinitions(testPluginPlatformHome(directory, () => undefined), definition, `${definition.manifest.plugin_uuid}-install`); };
   running(home);
   const fixturePlugin = "320281a5-951e-4d88-8059-982a0578e75e", fixturePrompt = "form.draft-questions";
-  const rules = homeAgentDefinitions(home).prompt(`${fixturePlugin}/${fixturePrompt}`).default_body.split("\n")[0]!.slice(0, 20);
+  const formCaller = { plugin_id: fixturePlugin, declaration: form };
+  const rules = homeAgentDefinitions(home).prompts.view(`${fixturePlugin}/${fixturePrompt}`).default_body.split("\n")[0]!.slice(0, 20);
   const before = await readdir(home), refs: string[] = [];
   try {
     for (let index = 0; index < 2; index++) {
       const result = await draftText(options, { purpose: "起草 git 提交说明".repeat(16), prompt: fixturePrompt, material: "本人写的资料\nMATERIAL_BODY" },
-        { pluginId: fixturePlugin, onProgress: event => { if (event.type === "started") refs.push(event.run_ref.id); } });
+        { plugin: formCaller, onProgress: event => { if (event.type === "started") refs.push(event.run_ref.id); } });
       assert.equal(result.text, reply, "the complete paid reply includes its extra explanation");
       assert.deepEqual(result.usage, { input: 120, output: 30 });
     }
@@ -72,19 +81,20 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
       assert.match(JSON.stringify(body.messages), /MATERIAL_BODY/);
     }
     assert.deepEqual(await readdir(home), before, "no per-draft runtime or directory is created");
-    await assert.rejects(draftText(options, { purpose: "p", prompt: fixturePrompt, material: "" }, { pluginId: fixturePlugin }), { code: "actions.input_invalid" });
+    await assert.rejects(draftText(options, { purpose: "p", prompt: fixturePrompt, material: "" }, { plugin: formCaller }), { code: "actions.input_invalid" });
     assert.equal(bodies.length, 2);
 
     const definitions = homeAgentDefinitions(home), pluginId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+    const plugin = { plugin_id: pluginId, declaration: coding };
     const named = { purpose: "整理材料", prompt: "coding.commit-draft", material: "UNTRUSTED_MATERIAL" };
     const key = `${pluginId}/${named.prompt}`;
-    assert.equal(definitions.uses.list(key).length, 0);
+    assert.equal(definitions.prompts.uses(key).length, 0);
     await assert.rejects(draftText(options, named), { code: "actions.host_context_missing" });
-    await assert.rejects(draftText(options, { ...named, prompt: "missing" }, { pluginId }), { code: "agent_definitions.not_found" });
-    await assert.rejects(draftText(options, named, { pluginId: "180d8725-84a4-4575-b313-1b2bc156db5b" }), { code: "agent_definitions.not_found" });
+    await assert.rejects(draftText(options, { ...named, prompt: "missing" }, { plugin }), { code: "prompts.not_found" });
+    await assert.rejects(draftText(options, named, { plugin: { ...plugin, plugin_id: "180d8725-84a4-4575-b313-1b2bc156db5b" } }), { code: "prompts.not_found" });
     for (const stop of ["cancel", "revoke"] as const) {
       const controller = new AbortController(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-      const pending = draftText(options, named, { pluginId, signal: controller.signal, beforeDispatch: async () => {
+      const pending = draftText(options, named, { plugin, signal: controller.signal, beforeDispatch: async () => {
         entered.resolve(); await release.promise; if (stop === "revoke") throw new Error("revoked");
       } });
       const rejected = assert.rejects(pending, stop === "cancel" ? { name: "AbortError" } : /revoked/);
@@ -92,51 +102,51 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
       if (stop === "cancel") controller.abort();
       release.resolve(); await rejected;
     }
-    assert.equal(definitions.uses.list(key).length, 0, "rejected calls do not record prompt use");
+    assert.equal(definitions.prompts.uses(key).length, 0, "rejected calls do not record prompt use");
     assert.equal(bodies.length, 2, "rejected calls do not dispatch a model");
 
-    for (const prompt of CODING_INSTRUCTIONS) {
+    for (const prompt of instructions) {
       const promptKey = `${pluginId}/${prompt.prompt_id}`;
-      assert.equal(definitions.prompt(promptKey).default_body, prompt.body);
+      assert.equal(definitions.prompts.view(promptKey).default_body, prompt.body);
       const edited = `User instructions for ${prompt.prompt_id}: ` + "Preserve evidence. ".repeat(240);
-      definitions.save(promptKey, edited, "owner");
-      await draftText(options, { ...named, prompt: prompt.prompt_id }, { pluginId });
+      definitions.prompts.save(promptKey, edited, allowedEditor("owner"));
+      await draftText(options, { ...named, prompt: prompt.prompt_id }, { plugin });
       assert.match(JSON.stringify(bodies.at(-1).system), new RegExp(prompt.prompt_id));
-      assert.ok(JSON.stringify(bodies.at(-1).system).includes(edited));
+      assert.ok(JSON.stringify(bodies.at(-1).system).includes(edited.trim()), "the whole text, up to its closing blank");
       assert.doesNotMatch(JSON.stringify(bodies.at(-1).system), /UNTRUSTED_MATERIAL/);
       assert.match(JSON.stringify(bodies.at(-1).messages), /UNTRUSTED_MATERIAL/);
-      assert.deepEqual(definitions.uses.list(promptKey).map(use => [use.version, use.user_revision, use.caller]), [[prompt.version, 1, pluginId]]);
+      assert.deepEqual(definitions.prompts.uses(promptKey).map(use => [use.hash, use.user_revision, use.caller]), [[promptHash(prompt.body), 1, pluginId]]);
     }
     const otherHome = join(home, "another-home");
     running(otherHome);
-    await draftText({ ...options, homeDirectory: otherHome }, named, { pluginId });
+    await draftText({ ...options, homeDirectory: otherHome }, named, { plugin });
     assert.ok(JSON.stringify(bodies.at(-1).system).includes(CODING_COMMIT_DRAFT.body.split("\n")[0]!));
     assert.doesNotMatch(JSON.stringify(bodies.at(-1).system), /User instructions/);
-    assert.equal(bodies.length, 3 + CODING_INSTRUCTIONS.length);
+    assert.equal(bodies.length, 3 + instructions.length);
 
     // FSS-74: freeze the prompt and the same Home's language before the real authorization wait.
     const held = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), fresh = homeAgentDefinitions(otherHome);
     rememberUiLocale(otherHome, "en");
-    const draft = draftText({ ...options, homeDirectory: otherHome }, named, { pluginId, beforeDispatch: () => { entered.resolve(); return held.promise; } });
+    const draft = draftText({ ...options, homeDirectory: otherHome }, named, { plugin, beforeDispatch: () => { entered.resolve(); return held.promise; } });
     await entered.promise;
-    assert.equal(fresh.uses.list(key).length, 1, "preparation records no use while authorization is pending");
+    assert.equal(fresh.prompts.uses(key).length, 1, "preparation records no use while authorization is pending");
     rememberUiLocale(otherHome, "zh");
-    fresh.save(key, "A later prompt edit", "owner");
+    fresh.prompts.save(key, "A later prompt edit", allowedEditor("owner"));
     held.resolve(); await draft;
     const frozen = JSON.stringify(bodies.at(-1).system);
     assert.match(frozen, /Write a Git commit message/);
-    assert.match(frozen, /Reply language for this round: English/);
-    assert.doesNotMatch(frozen, /A later prompt edit|本轮回复语言：简体中文/);
+    assert.match(frozen, /Reply language: English/);
+    assert.doesNotMatch(frozen, /A later prompt edit|Reply language: 简体中文/);
     const frozenMessages = JSON.stringify(bodies.at(-1).messages);
     assert.match(frozenMessages, /Return only the result itself/);
     assert.match(frozenMessages, /BEGIN_DRAFT_[0-9a-f]+/);
-    assert.deepEqual(fresh.uses.list(key).map(use => [use.version, use.user_revision]), [[CODING_COMMIT_DRAFT.version, null], [CODING_COMMIT_DRAFT.version, null]]);
+    assert.deepEqual(fresh.prompts.uses(key).map(use => [use.hash, use.user_revision]), [[promptHash(CODING_COMMIT_DRAFT.body), null], [promptHash(CODING_COMMIT_DRAFT.body), null]]);
 
-    await draftText({ ...options, homeDirectory: otherHome }, { ...named, prompt: "coding.history-summary" }, { pluginId });
+    await draftText({ ...options, homeDirectory: otherHome }, { ...named, prompt: "coding.history-summary" }, { plugin });
     const digest = JSON.stringify(bodies.at(-1).system);
     assert.ok(digest.includes(CODING_HISTORY_SUMMARY.body.split("\n")[0]!));
-    assert.match(digest, /本轮回复语言：简体中文。给用户的回复/);
-    assert.equal(fresh.uses.list(`${pluginId}/coding.history-summary`)[0]!.version, CODING_HISTORY_SUMMARY.version);
+    assert.doesNotMatch(digest, /Reply language/, "a digest keeps the language of the conversation it sums up");
+    assert.equal(fresh.prompts.uses(`${pluginId}/coding.history-summary`)[0]!.hash, promptHash(CODING_HISTORY_SUMMARY.body));
 
     // Decision 70: the clock ends only the wait for an answer. A draft that has come back is kept even when every 120 s clock runs
     // out while its last authority check is still pending; the caller's cancellation at that same point still drops it (C-09).
@@ -152,11 +162,11 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
     // The last authority check of a draft is the Host's own once the reply is in hand (`answered`); earlier ones, Prologue's included,
     // still count as waiting. A plain draft says how many checks there are, so the clock fires at exactly that last one.
     let checks = 0;
-    await draftText(options, named, { pluginId, beforeDispatch: () => { checks++; } });
+    await draftText(options, named, { plugin, beforeDispatch: () => { checks++; } });
     for (const stop of ["clock", "cancel"] as const) {
-      const sent: number = bodies.length, usesBefore = definitions.uses.list(key).length, controller = new AbortController();
+      const sent: number = bodies.length, usesBefore = definitions.prompts.uses(key).length, controller = new AbortController();
       let check = 0;
-      const pending = draftText(options, named, { pluginId, signal: controller.signal, beforeDispatch: async () => {
+      const pending = draftText(options, named, { plugin, signal: controller.signal, beforeDispatch: async () => {
         if (++check < checks) return;
         assert.equal(bodies.length, sent + 1, "the last check comes after the model answered");
         if (stop === "clock") for (const fire of clocks.splice(0)) fire(); else controller.abort();
@@ -164,10 +174,10 @@ test("packed SDK: short drafts share their owning Runtime, have no tools and lea
       } });
       if (stop === "clock") {
         assert.equal((await pending).text, reply, "an arrived draft outlives the clock");
-        assert.equal(definitions.uses.list(key).length, usesBefore + 1);
+        assert.equal(definitions.prompts.uses(key).length, usesBefore + 1);
       } else {
         await assert.rejects(pending, { name: "AbortError" });
-        assert.equal(definitions.uses.list(key).length, usesBefore, "a draft cancelled after its answer records nothing");
+        assert.equal(definitions.prompts.uses(key).length, usesBefore + 1, "a cancellation after the answer cannot unsend the draft");
       }
       assert.equal(bodies.length, sent + 1);
     }

@@ -13,7 +13,8 @@ import { readRecords } from '@molis-ai/molis-work-service-observation';
 import { ensureStorageSpace, resetSecretStoreCache } from '@molis-ai/molis-work-storage';
 import { pluginHomeFor } from '../apps/local-host/dist/home-side.js';
 import { createHostObservation } from '../apps/local-host/dist/observation-host.js';
-import { homeAgentDefinitions } from '../apps/local-host/dist/plugin-instructions.js';
+import { homePrompts } from '../apps/local-host/dist/agent-definitions/instructions.js';
+import { pluginPrompts, registerPluginAgentDefinitions } from '../apps/local-host/dist/plugin-instructions.js';
 import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-service.js';
 import { bindPrologueInference } from '../apps/local-host/dist/prologue-inference-host.js';
 import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
@@ -177,7 +178,9 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
 
   // Pages' declared prompt uses the same Host model port the Runtime supplies to enabled plugins.
   const pages = createPagesPlugin();
-  const port = createPluginModelPort(pluginHomeFor(teamHome), () => pages.instructions ?? []);
+  // As the Host does when it starts the plugin: only a registered prompt can be sent.
+  registerPluginAgentDefinitions(pluginHomeFor(teamHome), pages, 'pages-fixture-install');
+  const port = createPluginModelPort(pluginHomeFor(teamHome), () => pluginPrompts(pages));
   const pagesRequest = (signal = new AbortController().signal) => runPagesAi({ command: 'summarize', text: 'fixture question' },
     async prompt => (await port.complete(pages.manifest.plugin_uuid, prompt, {
       origin: { actor_id: 'workbench-local', audience: 'user', principal: { kind: 'human', entry: 'workbench' }, project_id: 'fixture-project', permissions: ['model:invoke'] },
@@ -199,7 +202,7 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   observation.layer.flush();
   const usage = observed(observation.layer, db => readRecords(db, { fact: 'agent.usage', project_id: 'fixture-project' }))?.value;
   assert.deepEqual(usage?.map(row => [row.actor.actor_id, row.work.run_id]), [['alice', 'fake-provider-run-3']]);
-  assert.equal(homeAgentDefinitions(teamHome).uses.list(`${pages.manifest.plugin_uuid}/pages.writing-assistant`).length, 1);
+  assert.equal(homePrompts(teamHome).uses(`${pages.manifest.plugin_uuid}/pages.writing-assistant`).length, 1);
 });
 
 test('team AI refreshes once with the same request body and localizes non-JSON upstream errors', async t => {

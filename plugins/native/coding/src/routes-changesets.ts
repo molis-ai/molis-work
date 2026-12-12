@@ -7,7 +7,6 @@ import { COMMIT_DRAFT_ROUNDS, COMMIT_DRAFT_OUTPUT, commitDraftMaterial, composeC
 import { codingDraft } from "./drafts.js";
 import { runGoalContext } from "./goal-context.js";
 import { artifactReferenceOf } from "./materials.js";
-import { CODING_COMMIT_DRAFT } from "./prompts.js";
 import { codingReportSteps } from "./report-steps.js";
 import { codingReportPreview, codingReportPublication, codingReportLine, createCodingExecutionReport, readCodingExecutionReport } from "./report.js";
 import { type CodingActivation, selected } from "./route-activation.js";
@@ -187,7 +186,7 @@ const ROUTES: RouteMaker[] = [
       const plan = execution.sessions.plan(projectId, record.session_id);
       const selection = typeof body.provider_id === "string" && typeof body.model_id === "string" ? { provider_id: body.provider_id, model_id: body.model_id } : undefined;
       const input = commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds });
-      const draft = await codingDraft(a.context, { purpose: "Draft a git commit message", prompt: CODING_COMMIT_DRAFT.prompt_id, output: COMMIT_DRAFT_OUTPUT,
+      const draft = await codingDraft(a.context, { purpose: "Draft a git commit message", prompt: "coding.commit-draft", output: COMMIT_DRAFT_OUTPUT,
         material: input.material, ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
       return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), truncated: draft.truncated, usage: draft.usage, rounds: input.rounds };
     });

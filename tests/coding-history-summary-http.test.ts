@@ -237,7 +237,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
       const request = input as AgentDraftTextRequest;
       drafts.push(structuredClone(request));
       // The probe owns its instruction and provider. Coding supplies the output schema to the real Host draft action.
-      hostReply = await draftText({ homeDirectory: runtime.home }, { ...request, prompt: runtime.probe.instruction.prompt_id, model_selection: runtime.selection }, { pluginId: runtime.probe.id });
+      hostReply = await draftText({ homeDirectory: runtime.home }, { ...request, prompt: runtime.probe.instruction.prompt_id, model_selection: runtime.selection }, { plugin: { plugin_id: runtime.probe.id, declaration: runtime.probe.definition } });
       return hostReply;
     } }] });
   // Each round wrote one file and the write was applied: what a commit message is drafted from.

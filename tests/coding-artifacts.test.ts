@@ -110,7 +110,7 @@ test("变更集默认没有落盘：批准与写入是两件事", () => {
 });
 
 test("只读角色拿不到改写者的 Prompt——角色各自声明自己的", async () => {
-  const { codingAgentManifest, codingPrompts } = await import("@molis-ai/molis-work-plugin-coding");
+  const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding"), { codingPrompts } = await import("./fixtures/shipped-prompts.js");
   const { AgentHost } = await import("@molis-ai/molis-work-service-agent-host");
   const { emptyCapabilityMatrix } = await import("@molis-ai/molis-work-service-agent-host");
 

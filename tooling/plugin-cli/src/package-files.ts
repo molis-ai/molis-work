@@ -4,7 +4,7 @@ import { constants } from "node:fs";
 import { lstat, open, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertPluginLocales, assertPluginPackagePath, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
-import { agentPromptPath, manifestAdvisories, manifestSvgIconPaths, parsePluginPackageManifest, skillTranslationPath, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { manifestAdvisories, manifestSvgIconPaths, parsePluginPackageManifest, promptBodyPath, skillTranslationPath, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bundlePluginEntry } from "./bundle-entry.js";
 
@@ -125,12 +125,8 @@ export async function bundlePluginProject(directory: string, report?: (notes: re
     packedPaths.add(path);
     files.push({ path, content_base64: bytes.toString("base64") });
   };
-  // Package declared agent prompts (`prompts/<prompt_id>.md` + optional per-locale translations) using the shared `agentPromptPath`.
-  const locales = manifest.ui?.locales?.available ?? [];
-  for (const prompt of manifest.agent?.prompts ?? []) {
-    await addTextFile(agentPromptPath(prompt.prompt_id), true);
-    for (const locale of locales) await addTextFile(agentPromptPath(prompt.prompt_id, locale), false);
-  }
+  // Every declared prompt has its one body at `prompts/<prompt_id>.md`.
+  for (const prompt of manifest.prompts ?? []) await addTextFile(promptBodyPath(prompt.prompt_id), true);
   // Package declared skill methods (`manifest.methods` & `manifest.agent.skills`: `skills/<skill_id>/SKILL.md`, translations, and resources).
   for (const skill of [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])]) {
     for (const path of [...(skill.body ? [skill.body] : []), ...(skill.locales ?? []).map(locale => skillTranslationPath(skill.skill_id, locale)),

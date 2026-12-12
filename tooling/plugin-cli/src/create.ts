@@ -31,32 +31,38 @@ const SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string | { p
   en: {
     "main.saved": "Saved results: {count}",
     "main.saved-count": { plural_arg: "count", forms: { one: "{count} result saved", other: "{count} results saved" } },
-    "main.source": "Source: {name}",
+    "main.source": "Sources: {names}",
+    "error.result-missing": "This sample result is no longer available. Save a new one and try again.",
     "main.title": "Local Plugin Sample",
     "permission.artifact-read.reason": "Read previously saved versions of sample results",
     "permission.artifact-write.reason": "Save sample results into the artifact library",
     "permission.storage-private.reason": "Save private counter data for this sample plugin",
     "permission.ui-register.reason": "Show the sample plugin page in the workbench",
+    "agent-prompt.helper.title": "Helper",
   },
   zh: {
     "main.saved": "已保存的结果：{count}",
     "main.saved-count": "已保存 {count} 个结果",
-    "main.source": "来源：{name}",
+    "main.source": "来源：{names}",
+    "error.result-missing": "这条示例结果已经不在了，请重新保存后再试。",
     "main.title": "本地插件样例",
     "permission.artifact-read.reason": "读取先前保存的示例结果版本",
     "permission.artifact-write.reason": "将示例结果保存到成果库",
     "permission.storage-private.reason": "在本地保存这个示例插件的计数数据",
     "permission.ui-register.reason": "在工作台中显示示例插件页面",
+    "agent-prompt.helper.title": "小助手",
   },
   ja: {
     "main.saved": "保存済みの結果：{count}",
     "main.saved-count": { plural_arg: "count", forms: { other: "{count} 件の結果を保存しました" } },
-    "main.source": "出典：{name}",
+    "main.source": "出典：{names}",
+    "error.result-missing": "このサンプル結果は見つかりません。もう一度保存してからお試しください。",
     "main.title": "ローカルプラグインサンプル",
     "permission.artifact-read.reason": "保存済みのサンプル結果バージョンを読み取ります。",
     "permission.artifact-write.reason": "サンプルの結果を成果ライブラリに保存します。",
     "permission.storage-private.reason": "このサンプルプラグイン専用のカウントデータをローカルに保存します。",
     "permission.ui-register.reason": "ワークベンチにサンプルプラグインのページを表示します。",
+    "agent-prompt.helper.title": "ヘルパー",
   },
 };
 
@@ -94,8 +100,8 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
         write_permission: "storage:private",
       },
     },
+    prompts: [{ prompt_id: "helper", kind: "agent", class: "editable", reply_language: "follow", title: { key: owner + ".agent-prompt.helper.title" } }],
     agent: {
-      prompts: [{ prompt_id: "helper", version: 1 }],
       roles: [{ role_id: "helper", name: "Helper", prompts: ["helper"], execution: "read-only" }],
     },
     methods: [{
@@ -119,7 +125,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
     owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([key, text]) => [`${owner}.${key}`, key === "main.title" && safeLocaleName ? safeLocaleName : text])) }, null, 2) + "\n"]));
   const files: Record<string, string> = {
     "manifest.json": JSON.stringify(manifest, null, 2) + "\n",
-    "index.mjs": samplePluginSource.replaceAll('t("notes.', `t("${owner}.`),
+    "index.mjs": samplePluginSource.replaceAll('"notes.', `"${owner}.`),
     "prompts/helper.md": "# Helper Role\n\nAssist the user with status checks and scheduled reminders managed by this plugin.\n",
     "skills/guide/SKILL.md": "---\nname: guide\ndescription: Guide for using this sample plugin.\napplies_to: both\n---\n\nUse the status query to inspect delivered reminders, or schedule a reminder through the plugin action.\n",
     ...localeFiles,

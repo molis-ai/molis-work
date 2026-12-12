@@ -1,10 +1,12 @@
+import { agentPrompt, instructionPrompt, allowedEditor } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { AgentHost, emptyCapabilityMatrix, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import { CODING_AUTO_SKILL_CATALOG, CODING_INSTRUCTIONS, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { } from "@molis-ai/molis-work-plugin-coding";
 import { homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, SkillCatalog, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionSkillRound, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -21,6 +23,8 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 // SKP-10 (specs/skill-packs/spec.md §7, specs/capability-pack/contract-design.md §2.3/§3.1): a Coding round lists the Skills set to 「自动」 that
 // apply to Coding, the model reads one through that round's own `skills.body.read@1` tool — where the Host writes `skill_round` — and an
 // unnamed `manual` Skill stays `not_named`. SKP-03: a plugin that is no round lists only directory metadata, never a body.
+
+const AUTO_SKILLS = "coding.auto-skill-catalog";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const action = (value: { capability_id: string }) => ({ capability_id: value.capability_id });
@@ -66,7 +70,7 @@ test("SKP-03 SKP-10: a plugin that is no round lists the class it asks for; bodi
 });
 
 const DIRECTORY = "/Users/tester/code/project";
-const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }], prompts: [] };
+const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }] };
 const skillRef = (id: string): SkillSelection => ({ source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" },
   install_id: "notes-install", skill_id: id });
 const view = (_ref: SkillSelection): ActionView => ({ capability_id: "skills.body.read", operation: "query",
@@ -161,10 +165,10 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
   assert.equal(firstRequests.length, 1);
   const firstTools = roundTools(firstRequests[0]!), firstPack = JSON.stringify(firstRequests[0]!.messages);
   assert.ok(firstTools.some(tool => tool.description.startsWith(READ_LABEL)), "the model is offered the round's Skill read tool");
-  assert.ok(firstPack.includes("可自动使用的技能") && firstPack.includes("自动纪要") && firstPack.includes("通用纪要"), "the material names the automatic coding Skills");
+  assert.ok(firstPack.includes("Skills available automatically") && firstPack.includes("自动纪要") && firstPack.includes("通用纪要"), "the material names the automatic coding Skills");
   assert.ok(!firstPack.includes("手动纪要") && !firstPack.includes("助理纪要") && !firstPack.includes("关着的纪要"), "manual, assistant-only and off Skills are not offered");
   assert.ok(firstPack.includes(codingAuto.install_id), "each entry carries the complete exact reference");
-  assert.match(firstPack, /技能 · 读取 · 读取技能正文/, "and says which round tool reads a body");
+  assert.match(firstPack, /\[system\.skills \/ skills\.body\.read\]/, "and says which round tool reads a body, by the tag its description carries");
 
   from = mark();
   await startRound("Summarize the meeting", "en");
@@ -181,25 +185,22 @@ test("SKP-10: Coding's round lists the automatic Skills for Coding and offers th
     "action tool description carries the stable action reference tag");
   assert.deepEqual(actionToolsOf(englishTools), actionToolsOf(firstTools),
     "Decision 67 #5: Coding action tool names and descriptions stay identical across zh and en rounds so toolsFingerprint and KV-Cache hold");
-  assert.ok(CODING_INSTRUCTIONS.some(prompt => prompt.prompt_id === CODING_AUTO_SKILL_CATALOG.prompt_id), "coding.auto-skill-catalog is formally registered");
-  for (const id of ["coding-compaction", "coding-ending-review"]) {
-    assert.ok(codingPrompts.find(prompt => prompt.prompt_id === id)?.body_by_locale?.en, `${id} ships an English translation`);
-  }
+  assert.ok(codingPrompts.some(prompt => prompt.prompt_id === AUTO_SKILLS), "coding.auto-skill-catalog is formally registered");
 
   // P1 #3: coding.auto-skill-catalog is resolved via AgentDefinitions (recording prompt_uses and honoring Settings overrides).
   const definitions = homeAgentDefinitions(f.home);
-  const autoKey = `${CODING}/${CODING_AUTO_SKILL_CATALOG.prompt_id}`;
-  const afterDefault = definitions.prompt(autoKey);
+  const autoKey = `${CODING}/${AUTO_SKILLS}`;
+  const afterDefault = definitions.prompts.view(autoKey);
   assert.ok(afterDefault.last_used, "default Coding round recorded a prompt_uses row for coding.auto-skill-catalog");
   assert.equal(afterDefault.last_used?.user_revision, null);
-  definitions.save(autoKey, "自定义自动技能目录\n\n仅在必要时选用与当前任务直接相关的自动技能。", "web-user");
+  definitions.prompts.save(autoKey, "自定义自动技能目录\n\n仅在必要时选用与当前任务直接相关的自动技能。", allowedEditor("web-user"));
   from = mark();
   await startRound("按自定义技能提示整理这次会议纪要");
   const overriddenPack = JSON.stringify(roundRequests(from)[0]?.messages);
   assert.match(overriddenPack, /自定义自动技能目录/u, "Settings override title reaches the next Coding round");
   assert.match(overriddenPack, /仅在必要时选用与当前任务直接相关的自动技能/u, "Settings override body reaches the next Coding round");
-  assert.equal(definitions.prompt(autoKey).last_used?.user_revision, 1, "prompt_uses records the overridden user_revision");
-  definitions.reset(autoKey, "web-user");
+  assert.equal(definitions.prompts.view(autoKey).last_used?.user_revision, 1, "prompt_uses records the overridden user_revision");
+  definitions.prompts.reset(autoKey, allowedEditor("web-user"));
 
   // d. With nothing set to 「自动」 there is no material and no Skill tool on the round.
   const revised = (await client.invoke(person, action(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] };
@@ -268,13 +269,15 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
     control: () => { throw new Error("unused"); },
     readCommandOutput: () => { throw new Error("unused"); },
     async readSession(session) { return { session, owner: { project_id: "project", plugin_id: CODING, install_id: "install-1", actor_id: "tester" }, title: "读", runs: [], latest_run: null }; },
-    async start(request: AgentStartRequest): Promise<AgentRunHandle> {
+    async start(request, execution): Promise<AgentRunHandle> {
+      const fence = await execution!.beforeDispatch!();
+      fence?.();
       receivedMaterials.push(structuredClone(request.text_materials ?? []));
       return { ref: { run_id: "run-1", session_id: request.session.session_id }, frozen: { role_id: "reader", execution: "read-only", model_id: "m",
         prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: DIRECTORY, realpath_verified: true } } };
     },
   };
-  const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY], prompts: [] };
+  const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY], prompts: [instructionPrompt(AUTO_SKILLS, "shipped"), agentPrompt("role-text", "a role's own prompt")] };
   const bigCatalog = JSON.stringify(Array.from({ length: 40 }, (_, i) => ({ name: `skill-${i}`, description: "D".repeat(420) })));
   const baseRequest: AgentStartRequest = {
     session: { session_id: "s1", runtime_id: "fake" },
@@ -285,7 +288,7 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
     role_id: "reader",
     directory: { canonical_path: DIRECTORY, realpath_verified: true },
     task: "hello",
-    text_materials: [{ material_id: "coding-auto-skills", title: "Auto skills", text: bigCatalog, instruction_prompt_id: CODING_AUTO_SKILL_CATALOG.prompt_id }],
+    text_materials: [{ material_id: "coding-auto-skills", title: "Auto skills", text: bigCatalog, instruction_prompt_id: AUTO_SKILLS }],
   };
 
   // Without prompts.instruction resolver, instruction_prompt_id must fail closed rather than dropping safety instructions.
@@ -296,11 +299,8 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
   let override = "", useRecorded = 0;
   const hostWithPrompts = new AgentHost({
     permissions: testPermissionService(), prompts: {
-      effective: (_owner, prompt) => prompt,
-      instruction: (_owner, _id, _caller, _locale, deferUse) => {
-        deferUse?.(() => { useRecorded++; });
-        return { body: override, version: 3, user_revision: 1 };
-      },
+      inForce: (owner, id) => ({ body: override, use: { key: `${owner}/${id}`, hash: "h", user_revision: id === AUTO_SKILLS ? 1 : null } }),
+      recordUse: use => { if (use.user_revision !== null) useRecorded++; },
     },
   });
   hostWithPrompts.register(fakeAdapter);
@@ -328,4 +328,11 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
   }
   assert.equal(new Set(parts.map(part => part.material_id)).size, parts.length, "every part is its own material");
   assert.equal(useRecorded, 2, "one prompt use per accepted run");
+
+  // A material names an instruction its own installation declares: not one it does not, nor a role's prompt.
+  for (const instruction_prompt_id of ["coding.not-declared", "role-text"]) {
+    await assert.rejects(hostWithPrompts.start("fake", { ...baseRequest, text_materials: [{ ...baseRequest.text_materials![0]!, instruction_prompt_id }] }, authority),
+      { code: "prompts.not_found" });
+  }
+  assert.equal(useRecorded, 2, "a refused round records no use");
 });

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { modelPromptText, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
@@ -25,11 +25,11 @@ const TODAY = "2026-09-28";
 const MAIL = { title: "张总：新版方案", subject: { kind: "feed_item", id: "mail-1" }, received_at: "2026-09-28T09:00:00+08:00",
   text: "小王你好，请周五前发新版方案，预算等小李确认。另外，下周的团建改到周四，大家知悉。" };
 
-type Model = (prompt: InstructedPrompt) => string;
+type Model = (prompt: PromptCall) => string;
 /** Todo in each partition it is used in (batch 108): its own library and instance; the personal space unless a caller names a project. */
 function fixture(t: { after(fn: () => void): void }, model: Model | null, invalidate?: (target?: InvalidateTarget) => void) {
   const home = mkdtempSync(join(tmpdir(), "todo-organize-"));
-  const prompts: InstructedPrompt[] = [];
+  const prompts: PromptCall[] = [];
   const deliveries: Array<PluginModelRequest["text_materials"]> = [];
   const partitions = new Map<string, { store: ReturnType<typeof openTodoStore>; service: ActionService }>();
   const open = (project_id: string) => {
@@ -158,8 +158,8 @@ test("organizing the spec example: BP todo unverified candidates listed and unse
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.agent.invoke(organize.extract, { materials: [MAIL], request: "帮我整理这些材料里需要我做的事" });
   assert.equal(f.prompts.length, 1);
-  assert.match(modelPromptText(f.prompts[0]!), /请周五前发新版方案/u, "材料作为数据交给登记的整理方法");
-  assert.equal(f.prompts[0]!.instruction.prompt_id, "todo.organize.basic");
+  assert.match(f.prompts[0]!.data, /请周五前发新版方案/u, "材料作为数据交给登记的整理方法");
+  assert.equal(f.prompts[0]!.prompt_id, "todo.organize.basic");
   assert.equal(batch.origin, "assistant");
   assert.deepEqual(batch.candidates.map(candidate => [candidate.kind, candidate.title, candidate.selected, candidate.unverified ?? false]), [
     ["request", "发送新版方案", true, false], ["waiting", "等待小李确认预算", true, false], ["suggestion", "今天催小李确认预算", false, false],
@@ -523,7 +523,7 @@ test("RAC-1678: adopting a candidate keeps its whole why as the source's reason,
 // character but two UTF-16 units; a family of three people joined by zero-width joiners is five characters (code points) and eight units.
 /** What the model was given in one call, read back from the one JSON line between BEGIN_ and END_ in the prompt's data (RAC-1698 and T-222 read the
  * same line; `other` is that text without its 🟢, which RAC-1698 alone checks). */
-const givenMaterials = (prompt: InstructedPrompt) => {
+const givenMaterials = (prompt: PromptCall) => {
   const lines = prompt.data.split("\n");
   const { materials } = JSON.parse(lines[lines.findIndex(line => line.startsWith("BEGIN_MATERIALS_")) + 1]!) as { materials: { material: number; text: string; piece?: string }[] };
   return materials.map(entry => ({ material: entry.material, characters: [...entry.text].length, units: entry.text.length,

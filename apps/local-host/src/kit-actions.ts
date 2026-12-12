@@ -25,7 +25,7 @@ import { actionProviderReaders, resolveActionProviderTitle, workbenchDisplayRead
 /** The kit's query and the Host's own reporters, registered once with the Host's platform providers (the connectors' rides on its own provider). */
 export function kitProviders(ports: { clientFor: (caller: ActionCallContext) => KitClient; library: () => Promise<AgentMcpLibrary | undefined>; plugins: ProjectPluginHost; home?: string; permissions?: () => UnifiedPermissionService | undefined }): ActionProviderRegistration[] {
   return [kitProvider(ports.clientFor, ports.plugins), agentToolsKitProvider(), agentMcpKitProvider(ports.library, ports.plugins),
-    ...(ports.home ? [agentDefinitionsActionProvider(ports.home, ports.plugins), mcpAccessKitProvider(ports.permissions ?? (() => undefined))] : [])];
+    ...(ports.home ? [agentDefinitionsActionProvider(ports.home, ports.plugins, ports.permissions ?? (() => undefined)), mcpAccessKitProvider(ports.permissions ?? (() => undefined))] : [])];
 }
 
 /** `kit.catalog.list@1`, registered once at Home as `system.kit`: the person's own, gathered on every call through their own client. */

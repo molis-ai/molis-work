@@ -1,3 +1,4 @@
+import { promptCall } from "./agent-prompts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -7,7 +8,7 @@ import type { TestContext } from "node:test";
 import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelClient, PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { PrologueInferenceError, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 import { homeProbe, partitionInstallation, person, serveHomeRuntime } from "./home-runtime.js";
@@ -21,7 +22,7 @@ type Run = (model: PluginModelClient, caller: ActionExecutionContext) => Promise
 /** A real partition Runtime and SDK with a controllable HTTP provider, never a fabricated model receipt. */
 export async function modelRuntimeFixture(t: TestContext, format: "openai-chat-completions" | "anthropic-messages" = "openai-chat-completions") {
   const probe = homeProbe("model-materials");
-  let run: Run = async model => (await model.complete(instructed(probe.instruction, "材料"))).text;
+  let run: Run = async model => (await model.complete(promptCall(probe.instruction, "材料"))).text;
   // It runs in a partition (batch 109-3): its stop hook expects the partition executor's refusal.
   partitionStop(probe, probe.behavior.stop);
   const start = probe.definition.start!;
@@ -85,7 +86,7 @@ export async function modelRuntimeFixture(t: TestContext, format: "openai-chat-c
       return result;
     } catch (error) { if (error instanceof PrologueInferenceError && error.execution) receipts.push(error.execution); throw error; }
   });
-  const complete = (model: PluginModelClient, request: PluginModelRequest = {}) => model.complete(instructed(probe.instruction, "材料"), { selection, ...request });
+  const complete = (model: PluginModelClient, request: PluginModelRequest = {}) => model.complete(promptCall(probe.instruction, "材料"), { selection, ...request });
   const invoke = (next: Run, context: Partial<ActionCallContext> = {}) => { run = next; return f.host.actionClient(project.reference).invoke({ ...person(probe.permissions, project.project_id), ...context }, probe.ask, {}); };
   return { ...f, project, probe, platform, install, selection, connectionId: connection.connection_id, requests, receipts, sources, save, complete, invoke,
     base: `http://127.0.0.1:${address.port}`,

@@ -220,7 +220,7 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
     // ADH-12: the data says what happened; what follows from it (not redoing, not re-sending) is the role's, said once.
     const round = roundParts(f.requests.at(-1)!);
     assert.doesNotMatch(round.data, /除非用户再次要求|不要重新做|不要再次提交/);
-    assert.ok(round.role.includes("用户撤销过的修改，除非用户再次要求，不再做") && round.role.includes("不要再次提交同一修改"), "the role says it");
+    assert.ok(round.role.includes("Do not redo a change the person undid unless requested again") && round.role.includes("never resubmit it"), "the role says it");
     assert.deepEqual(untold(), { undos: 0, unsettled: 0 }, "told once the round has started");
     await f.service.send({ text: "再继续", request_id: "undo-told-4", work_id: workId }, {});
     await until(async () => { const v = await f.service.read(workId); return v.rounds.length === 3 && v.work.state === "completed"; }, "third round");

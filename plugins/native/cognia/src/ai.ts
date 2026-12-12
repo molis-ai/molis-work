@@ -1,7 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginHostServices, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { COGNIA_ANSWER, COGNIA_PICK } from "./prompts.js";
 import { randomUUID } from "node:crypto";
 import { cogniaErrors, requireCognia, type Draft, type Material, type Reference } from "./types.js";
 import type { DraftInput } from "./action-schema.js";
@@ -20,7 +19,7 @@ export interface CogniaAiPorts {
   retrieval?: PluginHostServices["retrieval"];
   runtimeLabel?: string;
   unavailableReason?: string;
-  complete?(prompt: InstructedPrompt, request: { output: PluginModelSchemaOutput; signal?: AbortSignal }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
+  complete?(prompt: PromptCall, request: { output: PluginModelSchemaOutput; signal?: AbortSignal }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
   signal?: AbortSignal;
   beforeEffect?: () => Promise<void>;
 }
@@ -43,7 +42,7 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
   requireCognia(materials.every(m => m.role !== "attachment"), "附件未做文字提取，请选择 Markdown 或文本材料");
   const sources: Reference[] = materials.map((m, i) => ({ label: "S" + (i + 1), material_id: m.id, revision: m.revision, title: m.title, path: m.path, body: m.body }));
   const task = question || "整理共同主题、差异、结论与证据不足的部分";
-  const prompt = instructed(COGNIA_ANSWER, `用户任务：${JSON.stringify(task)}\n${fencedMaterials(sources, "MATERIALS_" + randomUUID())}`);
+  const prompt = { prompt_id: "cognia.answer", data: `用户任务：${JSON.stringify(task)}\n${fencedMaterials(sources, "MATERIALS_" + randomUUID())}` };
   const reply = await ports.complete(prompt, { output: ANSWER_OUTPUT, signal: ports.signal });
   requireCognia(!ports.signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
   // Keep an invalid paid answer verbatim in the review draft. Only the checked source labels can create references.
@@ -73,7 +72,7 @@ async function pickForQuestion(stores: CogniaStores, question: string, domain: s
   const candidates = Array.from(ordered, index => materials[index]!);
   requireCognia(candidates.length, "没有找到相关资料。请换个说法重新提问，或先导入材料。");
   const catalog = candidates.map((m, i) => ({ label: "M" + (i + 1), title: m.title, path: m.path, tags: m.tags, aliases: m.aliases }));
-  const reply = await complete(instructed(COGNIA_PICK, `用户问题：${JSON.stringify(question)}\n${fencedMaterials(catalog, "CATALOG_" + randomUUID())}`), { output: PICK_OUTPUT, signal });
+  const reply = await complete({ prompt_id: "cognia.pick", data: `用户问题：${JSON.stringify(question)}\n${fencedMaterials(catalog, "CATALOG_" + randomUUID())}` }, { output: PICK_OUTPUT, signal });
   requireCognia(!signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
   if (reply.json_invalid) throw cogniaErrors.model_invalid(`模型未能选出资料。\n${reply.text}`);
   const { labels } = reply.value as { labels: string[] };

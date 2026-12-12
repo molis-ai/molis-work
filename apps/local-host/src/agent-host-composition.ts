@@ -1,3 +1,5 @@
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { pluginPrompts } from "./plugin-instructions.js";
 import { attentionChanged } from "./attention-changes.js";
 import { PROLOGUE_APP_ID, PRODUCT_VERSION } from "./product-version.js";
 import { codeIntelligenceConfig } from "./language-server-settings.js";
@@ -63,8 +65,8 @@ import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-hos
  */
 
 export interface AgentHostCompositionOptions {
-  /** The person's edits of registered prompts; runs use them from their next start. */
-  prompts?: AgentPromptResolver;
+  /** The Home's prompt register. A round's prompts are read from it, so none runs that its owner did not register. */
+  prompts: AgentPromptResolver;
   localHost: MolisWorkLocalHost;
   homeDirectory?: string;
   projectReference?(projectId: string): Promise<LocalHostProjectReference>;
@@ -136,7 +138,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   const permissions = options.localHost.permissions?.service;
   if (!permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动 Agent Host");
   const agentHost = new AgentHost({
-    ...(options.prompts ? { prompts: options.prompts } : {}),
+    prompts: options.prompts,
     permissions,
   });
 
@@ -207,7 +209,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     if (!options.prologue) throw new ActionError("actions.connection_required", "模型执行方尚未接通，不能起草");
     return draftText({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: async () => {
       await initialize(); if (!prologue) throw new ActionError("actions.connection_required", "模型执行方尚未接通，不能起草"); return prologue.inference;
-    } }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), pluginId: invocation.plugin?.plugin_id });
+    } }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), plugin: invocation.plugin });
   });
   const inference = inferenceClient(initialize, () => prologue);
   const afterStart = async <T>(read: () => T): Promise<T> => {
@@ -426,7 +428,7 @@ async function startAuthority(
   const roundPrincipal: CallPrincipal = caller ? { kind: "plugin", plugin_uuid: caller.plugin_id } : { kind: "system" };
   // A plugin's Agent declarations come only from its running activation (PG-051 RAC-195). A call without one (the Characters host
   // listing actions) gets none: it lists what it may call, and a run of a plugin role finds no role and is refused.
-  const declared = caller ? { manifest: caller.declaration.manifest.agent, prompts: caller.declaration.agent_prompts, skills: caller.declaration.agent_skills } : undefined;
+  const declared = caller ? { manifest: caller.declaration.manifest.agent, prompts: pluginPrompts(caller.declaration), skills: caller.declaration.agent_skills } : undefined;
   const manifest = caller?.declaration.manifest ?? shippedOwnerManifest(pluginId);
   // A plugin whose Agent block takes a role (Manifest `agent.characters`) gets the Host's role resolver; the role is the person's own.
   const takesRoles = !!manifest?.agent?.characters;
@@ -453,7 +455,7 @@ async function startAuthority(
     ...(caller && record ? { sessionInstallation: { generation: record.installation_generation } } : {}),
     // The pictures a round of this installation brings are its own attachments, read by the platform (audit §6).
     ...(attachmentOwner ? { attachmentImage: async ref => (await readConversationAttachment(homeDirectory ?? resolveConfiguredHome(), attachmentOwner, ref, { as: "image" })).image! } : {}),
-    manifest: declared?.manifest ?? { roles: [], prompts: [] },
+    manifest: declared?.manifest ?? { roles: [] },
     // A round works in a read-write folder or one of the Host's worktrees of the default directory, never in a read-only folder (SSC-15).
     authorizedDirectories: places.writable.map(folder => folder.canonical_path),
     ...(places.directories ? { directories: places.directories } : {}),
@@ -582,9 +584,9 @@ async function projectPrompts(runtime: MolisWorkProjectRuntime, localHost: Molis
   if (view.entries.length === 0) return [];
   return [{
     prompt_id: "project-guidance",
-    // The version moves with the content, so a frozen Run records which
+    // The hash moves with the content, so a frozen Run records which
     // guidance it actually ran with rather than just that some existed.
-    version: view.revisions.length,
+    hash: promptHash(view.runtime_prompt_prefix),
     layer: "project",
     body: view.runtime_prompt_prefix,
   }];

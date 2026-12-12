@@ -4,7 +4,6 @@ import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledge
 import { SERVER_DATABASE_BASELINE } from "@molis-ai/molis-work-module-local-collab";
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 import { idempotentSqliteSchema, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
-import { promptConfigJournal } from "./agent-definitions/prompt-overrides-replica.js";
 import { SKILL_WORK_TABLES_SQL } from "./agent-definitions/skill-cases.js";
 import { SKILL_TABLES_SQL } from "./agent-definitions/skill-settings.js";
 
@@ -36,20 +35,9 @@ export const HOME_PLUGIN_RUNTIME_HOME_TABLES: HomeTables = {
   schema: HOME_PLUGIN_RUNTIME_SCHEMA,
 };
 
-const AGENT_DEFINITIONS_SCHEMA = idempotentSqliteSchema(`
-CREATE TABLE IF NOT EXISTS prompt_overrides (
-  key TEXT PRIMARY KEY, revision INTEGER NOT NULL, base_version INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, actor_id TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS prompt_history (
-  key TEXT NOT NULL, revision INTEGER NOT NULL, action TEXT NOT NULL, body TEXT, base_version INTEGER NOT NULL, at TEXT NOT NULL, actor_id TEXT NOT NULL,
-  PRIMARY KEY (key, revision)
-);
-CREATE TABLE IF NOT EXISTS prompt_uses (
-  key TEXT NOT NULL, at TEXT NOT NULL, version INTEGER NOT NULL, user_revision INTEGER, caller TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS prompt_uses_by_key ON prompt_uses(key, at);${SKILL_TABLES_SQL}${SKILL_WORK_TABLES_SQL}` + promptConfigJournal.schema);
+const AGENT_DEFINITIONS_SCHEMA = idempotentSqliteSchema(`${SKILL_TABLES_SQL}${SKILL_WORK_TABLES_SQL}`);
 
-/** The current schema covers prompt definitions, Skill settings and activity, and the prompt override sync journal in `home/home.db` (`SLIM-05`). */
+/** Skill settings and activity in `home/home.db` (`SLIM-05`). Prompts have their own tables (`PROMPT_HOME_TABLES`, horizontal/prompts). */
 export const AGENT_DEFINITIONS_BASELINE: SqliteBaseline = { version: 1, schema: AGENT_DEFINITIONS_SCHEMA };
 export const AGENT_DEFINITIONS_HOME_TABLES: HomeTables = {
   block: "home",

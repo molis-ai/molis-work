@@ -1,24 +1,17 @@
-import { KNOWLEDGE_ORGANIZE } from "../../apps/local-host/dist/agent-definitions/system-prompts.js";
-import { composeInstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { extractFencedMaterials } from "./fenced-materials.js";
-import { onlyAnswerTool } from "./structured-answer-request.js";
+import { directCallOf, platformPromptBody } from "./prompt-body.js";
 
-// Match the entire shipped request in any locale. A foreground task can quote an instruction or its materials.
-const bodies = [KNOWLEDGE_ORGANIZE.body, ...Object.values(KNOWLEDGE_ORGANIZE.body_by_locale ?? {})];
+// Project knowledge runs on the Home's configured model (specs/project-knowledge §5), apart from a fixture's foreground turn.
+// The current Host sends its complete registered instruction as the system prompt and one piece's JSON as the user message. This is protocol
+// shape matching, not caller authentication: an identical complete payload is indistinguishable. A quoted phrase is not enough.
+const INSTRUCTION = platformPromptBody("knowledge.organize");
 
 export function isKnowledgeOrganize(raw: string): boolean {
   try {
-    const body = JSON.parse(raw);
-    if (!body || body.system !== undefined || body.instructions !== undefined || !onlyAnswerTool(body.tools)
-      || !Array.isArray(body.messages) || body.messages.length !== 1) return false;
-    const message = body.messages[0];
-    if (message?.role !== "user") return false;
-    // Anthropic prompt caching represents the same text as a single text block with cache_control.
-    const content = typeof message.content === "string" ? message.content
-      : Array.isArray(message.content) && message.content.length === 1 && message.content[0]?.type === "text" ? message.content[0].text : undefined;
-    if (typeof content !== "string") return false;
-    const fenced = extractFencedMaterials(content);
-    if (!fenced || !bodies.some(body => composeInstructedPrompt(body, fenced.block) === content)) return false;
+    const call = directCallOf(raw);
+    if (!call?.system.startsWith(INSTRUCTION)) return false;
+    const fenced = extractFencedMaterials(call.user);
+    if (!fenced || call.user !== fenced.block) return false;
     const data = fenced.data as Record<string, unknown>;
     return !!data && typeof data === "object" && Object.keys(data).length === 4
       && typeof data.title === "string" && typeof data.summary === "string" && typeof data.text === "string"
@@ -34,8 +27,8 @@ const strings = (value: unknown): string[] => typeof value === "string" ? [value
 
 /**
  * The card for the piece an organize request (`raw`, its JSON body) asks about, keeping the piece's own title as the instruction
- * asks of a clear one: a catalog a test reads after organizing still names each piece by it. The organizer's input follows the
- * instruction as `{"title":…}`.
+ * asks of a clear one: a catalog a test reads after organizing still names each piece by it. The organizer's input is the
+ * call's data, `{"title":…}`.
  */
 export function organizedCardFor(raw: string): string {
   for (const text of strings(JSON.parse(raw))) {

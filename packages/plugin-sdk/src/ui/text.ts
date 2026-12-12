@@ -1,7 +1,7 @@
 import type { OwnedTextRef, TextArgs, TextDateOptions, TextDateStyle, TextNumberStyle, UiFormatTool, UiLocalePack, UiProjectedLocalePack, UiSayOptions, UiSayTool, UiTextProvider, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { keyBelongsTo, PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./text-keys.js";
 import { escapeHtml } from "./html.js";
-import { formatDate, formatMessage, formatNumber } from "./message-format.js";
+import { formatDate, formatList, formatMessage, formatNumber } from "./message-format.js";
 import { uiTextErrors } from "./text-errors.js";
 import { findMessage, guarded, languageFor, localeChain, packsProvider, report, sayText, UI_TEXT_UNAVAILABLE, wordText } from "./text-lookup.js";
 import { platformTextOwner, projectedTextOwner, textOwnerIndex, type TextOwner } from "./text-owner.js";
@@ -114,24 +114,29 @@ export const t: UiTextTool = /* @__PURE__ */ Object.assign((key: string, args?: 
  */
 export const say: UiSayTool = /* @__PURE__ */ Object.assign((ref: OwnedTextRef, options?: UiSayOptions) => escapeHtml(sayPlain(ref, options)), { text: sayPlain });
 
-function formatted(what: string, last: string, write: (locale: string | undefined, problem: (code: string) => void) => string): string {
+function formattedText(what: string, last: string, write: (locale: string | undefined, problem: (code: string) => void) => string): string {
   const provider = requireProvider(what);
-  // `format` has no `.text` and goes into HTML, and a bad date shows as it was written, so it escapes the way `t` does.
-  return escapeHtml(guarded(provider, () => {
+  return guarded(provider, () => {
     const locale = languageFor(provider, null, what);
     return write(locale === null ? undefined : provider.intlLocale?.(locale) ?? locale, (code) => report(provider, { code, key: what }));
-  }, last));
+  }, last);
 }
+
+/** `format` goes into HTML, and a bad date shows as it was written, so it escapes the way `t` does; only `format.list.text` does not. */
+const formatted = (what: string, last: string, write: (locale: string | undefined, problem: (code: string) => void) => string): string =>
+  escapeHtml(formattedText(what, last, write));
 
 /** Explicit display locale, falling back to the named owner's default in the same text environment. */
 export function ownerFormatLocale(owner: string, locale: string | null): string | null {
   return locale ?? requireProvider("renderPresentationForm").defaultLocale(owner);
 }
 
-/** Dates and numbers in the current language. The result goes into HTML like `t`'s. */
+/** Dates, numbers and lists in the current language. The result goes into HTML like `t`'s; `format.list.text` is the plain list. */
 export const format: UiFormatTool = {
   date: (at: string, style: TextDateStyle, options?: TextDateOptions) => formatted(`format.date("${at.slice(0, 40)}")`, at, (locale, problem) => formatDate(at, style, locale, { ...options, problem })),
   number: (value: number, style?: TextNumberStyle) => formatted("format.number", String(value), (locale) => formatNumber(value, locale, style)),
+  list: Object.assign((items: readonly string[]) => formatted("format.list", items.join(" "), (locale) => formatList(items, locale)),
+    { text: (items: readonly string[]) => formattedText("format.list", items.join(" "), (locale) => formatList(items, locale)) }),
 };
 
 /**

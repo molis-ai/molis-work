@@ -1,7 +1,7 @@
 import type { BoundedInferenceReceipt } from "../services/agent-host.js";
 import type { AgentOnDemandTextMaterial } from "../services/agent-host-start.js";
 import type { ActionAvailability, ActionError } from "./actions.js";
-import type { InstructedPrompt, InstructionPrompt } from "./model-prompts.js";
+import type { PromptCall } from "./model-prompts.js";
 
 /** A model already configured by the person in this Home; never an endpoint or a credential. */
 export interface PluginModelSelection {
@@ -39,8 +39,8 @@ export interface PluginModelRequest {
   readonly signal?: AbortSignal;
   /** Text as it is generated, in provider order. Refused after cancellation, loss of authority, or completion of this request. */
   readonly onText?: (delta: string) => void;
-  /** One more of the plugin's own registered instructions, sent as the system prompt in the person's version. */
-  readonly system?: InstructionPrompt;
+  /** The id of one more of the plugin's own `instruction` prompts, sent before the call's own in the system prompt, in the person's version. */
+  readonly system?: string;
   /**
    * `{ schema }`: the model is asked for an answer in that structure (a standard JSON Schema object) by the most reliable path its protocol
    * declares: native structured output, else one tool it must call whose arguments are the answer, else its text checked against the schema.
@@ -111,8 +111,8 @@ export interface PluginModelClient {
   /** Whether this selection (or the Host default) is available now, while the plugin is running with `model:read` or `model:invoke`. */
   availability(selection?: PluginModelSelection): PluginModelAvailability;
   /**
-   * `prompt` is the plugin's own registered instruction and this call's data (`instructed(instruction, data)`); a plain string is
-   * refused. The person's version of the instruction is what is sent.
+   * `prompt` names one of the plugin's own `instruction` prompts (the Manifest's `prompts`) and gives this call's data; an id the plugin
+   * does not declare is refused, and so is a plain string. The person's version of it is sent as the system prompt, the data as the user message.
    */
-  complete(prompt: InstructedPrompt, request?: PluginModelRequest): Promise<PluginModelResult>;
+  complete(prompt: PromptCall, request?: PluginModelRequest): Promise<PluginModelResult>;
 }

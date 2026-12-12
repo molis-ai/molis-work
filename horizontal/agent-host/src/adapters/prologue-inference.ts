@@ -5,7 +5,8 @@ import { collectRun, type ExactRef, type ModelProtocol, type Runtime, type Usage
 import { roundTextReader } from "./prologue-text-reader.js";
 import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
-import type { ReviewDecisionControl } from "../review-decisions.js";
+import type { DispatchControl } from "./prologue-node-kit.js";
+import { dispatchParts } from "../model-dispatch.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
 
@@ -31,7 +32,7 @@ export type TrackTextRun = (sessionId: string, runId: Promise<string | undefined
 /** Borrows the owning Runtime; never constructs a Host or a second model execution path. */
 export function createPrologueInference(runtime: Runtime,
   credential: (input: PrologueCredentialInput, signal: AbortSignal) => Promise<{ ref: ExactRef<"credential"> | undefined; assertCurrent(): Promise<void> }>,
-  withDispatchGuard: <T>(guard: ReviewDecisionControl, operation: () => Promise<T>) => Promise<T>,
+  withDispatchGuard: <T>(guard: DispatchControl, operation: () => Promise<T>) => Promise<T>,
   trackTextRun?: TrackTextRun,
   readerTurns: number = DEFAULT_ASSISTANT_BUDGETS.childTurns,
 ): PrologueInferenceClient & { close(): Promise<void> } {
@@ -66,25 +67,26 @@ export function createPrologueInference(runtime: Runtime,
   };
   const execute = <T>(input: PrologueCredentialInput & { keep_partial_on_cancel?: boolean }, wait: InferenceWait,
     operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>, checkAuthorityOnly: () => Promise<void>) => Promise<T>): Promise<T> => (async () => {
-    const prepared = await waitForInference(credential(input, wait.signal), wait.signal);
+    const { check, sent } = dispatchParts(input.beforeDispatch);
+    const prepared = await waitForInference(credential({ ...input, beforeDispatch: check }, wait.signal), wait.signal);
     let refused: Error | undefined;
     const checkAuthorityOnly = async () => {
       wait.closeSignal.throwIfAborted();
       try {
         await waitForInference(prepared.assertCurrent(), wait.closeSignal);
         wait.closeSignal.throwIfAborted();
-        await waitForInference(Promise.resolve(input.beforeDispatch?.()), wait.closeSignal);
+        await waitForInference(Promise.resolve(check?.()), wait.closeSignal);
         wait.closeSignal.throwIfAborted();
       } catch (error) { if (!wait.closeSignal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
     };
     const guard = async () => {
       const signal = wait.signal;
-      try { signal.throwIfAborted(); await waitForInference(prepared.assertCurrent(), signal); signal.throwIfAborted(); await waitForInference(Promise.resolve(input.beforeDispatch?.()), signal); signal.throwIfAborted(); }
+      try { signal.throwIfAborted(); await waitForInference(prepared.assertCurrent(), signal); signal.throwIfAborted(); await waitForInference(Promise.resolve(check?.()), signal); signal.throwIfAborted(); }
       catch (error) { if (!signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
     };
     try {
       await guard();
-      return await withDispatchGuard({ beforeEffect: guard, assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
+      return await withDispatchGuard({ beforeEffect: guard, onModelDispatch: sent, assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
         async () => {
           const value = await operation(prepared.ref, guard, checkAuthorityOnly);
           wait.answered();

@@ -11,8 +11,7 @@ import type { RawEventAdapter } from "./plugin-source-pull.js";
 import type { UiContribution } from "./ui.js";
 import type { PluginEventRecord, PluginEventDeliveryContext, PluginEventType } from "./plugin-events.js";
 import type { PluginInputDeliveryContext, PluginUpstreamReadyInputs, PluginUpstreamUnavailableReason } from "./plugin-wiring.js";
-import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
-import type { InstructionPrompt } from "./model-prompts.js";
+import type { AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialDocumentsRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "./plugin-materials.js";
 export type { ArtifactLineReference, PluginArtifactClient, PluginArtifactPublishInput, PluginArtifactWriter, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-artifacts.js";
 export type { PluginPackageFile, PluginAgentBody, PluginPackagePayload, PluginPackageBundle, ContentPackageDraft } from "./plugin-package.js";
@@ -173,19 +172,10 @@ export interface PluginDefinition {
   readonly package_digest?: string;
   /** Validators for the event types this Plugin publishes. */
   event_types?: readonly PluginEventType[];
-  /** Prompt bodies for the Agent block. */
-  agent_prompts?: readonly AgentPromptText[];
-  /** Display metadata for declared prompts; never execution authority. */
-  agent_prompt_names?: Readonly<Record<string, { title: string; purpose: string }>>;
+  /** The body of each of the Manifest's `prompts`, by prompt id: the package's `prompts/<prompt_id>.md`. */
+  prompt_bodies?: Readonly<Record<string, string>>;
   /** Skill bodies for the Agent block. */
   agent_skills?: readonly AgentSkillDefinition[];
-  /**
-   * The instructions this plugin sends the model through `services.model`, registered while it runs so the person sees and edits
-   * them in “Prompt 与 Character”. Each is the plugin's own (`owner_id` is its plugin id). For a plugin the catalog registers nothing
-   * for: one with a catalog entry declares its instructions on that entry, and a definition that carries them for an owner the catalog
-   * registers anything for (instructions, Agent prompts, roles or methods) does not start, because an owner's definitions are in one place.
-   */
-  instructions?: readonly InstructionPrompt[];
   /**
    * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. An installed
    * package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,

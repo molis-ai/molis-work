@@ -91,7 +91,7 @@ async function walk() {
   const actions = async () => (await client.discover(await owner())).filter(view => view.provider.plugin_id === id)
     .sort((a, b) => a.capability_id.localeCompare(b.capability_id));
   const methods = () => homeAgentDefinitions(home).methods().filter(method => method.owner_id === id).map(method => method.skill_id);
-  const prompts = () => homeAgentDefinitions(home).prompts().filter(view => view.owner_id === id).map(view => [view.prompt_id, view.source.state]);
+  const prompts = () => homeAgentDefinitions(home).prompts.views().filter(view => view.owner_id === id).map(view => [view.prompt_id, view.source.state]);
   const platform = () => host.withProject(ref, runtime => runningPluginPlatform(runtime.store, projectId, id));
   const records = () => host.withProject(ref, runtime => pluginInstallRecords(installDatabaseOf(runtime.store.db)).list().filter(row => row.plugin_id === id));
   const overview = async () => (await request(trust + "/overview")).body.plugins.filter(row => row.plugin_id === id);

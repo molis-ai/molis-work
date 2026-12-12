@@ -1,10 +1,12 @@
+import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { compactionSelection, createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-compaction.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createRequire } from "node:module";
@@ -75,8 +77,8 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
     const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
     const handle = await adapter.start({ project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", session, directory, role_id: "reader", task: "Read sample.txt six times, preserve all observations, then finish.",
       role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"],
-        compaction: { above_tokens: 1000, prompt: { prompt_id: "compact", version: 1, layer: "base", body: "SELECT_ONLY: select original excerpts." } },
-        prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Preserve this role instruction. ".repeat(500) }] } });
+        compaction: { above_tokens: 1000, prompt: resolvedPrompt("compact", "SELECT_ONLY: select original excerpts.", { layer: "base" }) },
+        prompts: [resolvedPrompt("base", "Preserve this role instruction. ".repeat(500), { layer: "base" })] } });
     const deadline = Date.now() + 20_000;
     let view = await adapter.read(handle.ref);
     while (!["completed", "failed", "stopped", "cancelled"].includes(view.phase)) {
@@ -326,10 +328,12 @@ test("a round whose early compaction fails goes on while its history still fits 
   for (const name of files) {
     await writeFile(join(root, name), Array.from({ length: 200 }, (_, i) => `${name} line ${i}: a habit check-in note that makes the context large enough.`).join("\n") + "\n");
   }
+  const uses: string[] = [], atSend: number[] = [];
   let compactions = 0;
   let calls = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init);
+    atSend.push(uses.filter(key => key === `${owner.plugin_id}/${codingAgentManifest.compaction!.prompt_id}`).length);
     if (!body.tools?.length) {
       compactions++;
       // A selection record whose picks name nothing real: there is nothing in it to keep, so the compaction fails.
@@ -350,7 +354,7 @@ test("a round whose early compaction fails goes on while its history still fits 
       context_tokens: 64_000, compact_at_percent: 40 }),
     resolveCredential: () => "test-only",
   });
-  const host = new AgentHost({ reviews: queue });
+  const host = new AgentHost({ reviews: queue, prompts: { ...declaredPrompts, recordUse: use => uses.push(use.key) } });
   host.register(adapter);
   try {
     const session = await adapter.createSession({ ...owner, directory, title: "整理失败" });
@@ -363,6 +367,8 @@ test("a round whose early compaction fails goes on while its history still fits 
     }
     assert.equal(view.frozen.compaction?.above_tokens, 25_600, "the round keeps the line the person's rate gives");
     assert.ok(compactions >= 1, "the compaction was tried");
+    assert.equal(atSend[0], 0, "the role alone has not sent the compaction prompt");
+    assert.equal(atSend.at(-1), 1, "the failed selection and its repair use the round's compaction prompt once");
     assert.equal(view.phase, "completed", view.stop_reason);
     assert.equal(calls, files.length + 1, "the round went on to its answer with the history it had");
   } finally {

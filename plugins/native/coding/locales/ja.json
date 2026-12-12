@@ -872,6 +872,7 @@
     "coding.intent.parallel": "並列書き込み",
     "coding.intent.plan": "計画",
     "coding.intent.review": "レビュー",
+    "coding.auto-skills.title": "自動で使えるスキル",
     "coding.list.joiner": "、",
     "coding.list.semicolon": "、",
     "coding.live.awaiting-input": "上の質問への回答待ち",
@@ -1945,7 +1946,6 @@
     "coding.round-settings.title": "このターンの設定",
     "coding.rules.project": "プロジェクト指示",
     "coding.rules.project-prompt": "スペース設定で確定されたプロジェクト指示",
-    "coding.rules.version": "第 {version} 版",
     "coding.rules.project-none": "このプロジェクトにはプロジェクト指示が設定されていません。",
     "coding.rules.no-round": "このセッションはまだ 1 ターンも実行されていません。",
     "coding.rules.files": "リポジトリ説明ファイル",
@@ -2486,6 +2486,8 @@
     "coding.action.writers-remove.description": "削除の承認を求めます。承認後、未コミットの内容は失われ、コミット済みブランチは残ります。",
     "coding.worktrees.remove": "削除",
     "coding.worktrees.review-removal": "下のカードで削除を確認してください。承認するまでディレクトリは残ります。",
-    "coding.worktrees.removed": "ワークツリーを削除しました"
+    "coding.worktrees.removed": "ワークツリーを削除しました",
+    "coding.agent-prompt.coding-session-title.title": "会話のタイトル",
+    "coding.agent-prompt.coding-session-title.purpose": "最初の依頼からコーディング会話に変更可能なタイトルを付けます。元の文はそのまま残ります"
   }
 }

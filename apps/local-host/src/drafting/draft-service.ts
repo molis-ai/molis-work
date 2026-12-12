@@ -25,7 +25,7 @@ export interface DraftPorts {
   /** Absent when no text model is configured. */
   readonly generate?: DraftModel;
   /** The drafting instruction as the person left it (设置 › 提示词), read when a model is actually asked. */
-  instruction(): string;
+  instruction(signal: AbortSignal): { system: string; beforeDispatch?: HostTextRequestOptions["beforeDispatch"] };
   readonly screen: DraftScreen;
   /** The person's date, `YYYY-MM-DD`: “下周三前” means something only against it. */
   today(): string;
@@ -102,7 +102,7 @@ async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPort
   try {
     // No drafting clock and no drafting number on the reply (SUP-06): the wait ends when the model answers or the person moves on
     // (the signal), and the reply may be as long as the selected model's window allows.
-    const result = await ports.generate(data, { system: ports.instruction(), timeoutMs: "until-cancelled", maxOutputTokens: "model-window",
+    const result = await ports.generate(data, { ...ports.instruction(signal), timeoutMs: "until-cancelled", maxOutputTokens: "model-window",
       structured: { name: "intake_draft", schema: fields.request as never }, onContextOverflow, signal });
     returned = result; model = result.configuredModel;
   } catch (error) {

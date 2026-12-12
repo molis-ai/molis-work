@@ -39,6 +39,7 @@
     "ppt.dialog.cancel": "取消",
     "ppt.dialog.delete-confirm": "删除这份演示稿？",
     "ppt.dialog.reload-confirm": "重新读取会丢弃还没保存的修改，要继续吗？",
+    "ppt.directory.name": "PPT",
     "ppt.directory.summary": "写大纲，放映或导出 PowerPoint。",
     "ppt.editor.back": "返回演示稿列表",
     "ppt.empty.hint": "先建一份，再加幻灯片。写好后可以直接放映，也能导出 PowerPoint 文件。",

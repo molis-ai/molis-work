@@ -4,13 +4,13 @@
 
 ## `UnifiedPermissionService` 合同与裁决顺序
 
-合同定义在 `@molis-ai/molis-work-contracts/platform/permissions`，宿主通过 `apps/local-host/src/permission-host.ts` 构造唯一实例（仅宿主内部使用，不交给插件；无 Home 的隔离入口使用本包 `memoryPermissionDatabase()`）。
+合同定义在 `@molis-ai/molis-work-contracts/platform/permissions`，宿主通过 `apps/local-host/src/permission-host.ts` 按运行环境构造实例（仅宿主内部使用，不交给插件；无 Home 的隔离入口使用本包 `memoryPermissionDatabase()`）。
 
-### 唯一裁决顺序（`check(request)`，纯同步、不碰盘）
+### 唯一裁决顺序（`check(request)`，同步，首次调用和索引失效后可读库）
 
 0. **硬安全底线（`C-02..C-07`、`C-11` 跨账号或未勾选跨空间）** → 拒绝。
 1. **本人手动撤销 / 显式拒绝、插件已停用（`C-09`）、或向只读目录写入** → 拒绝；通过后，本人直接操作（`isDirectHuman`）放行（未确认的 `C-08` 不可逆操作除外）。
-2. **已存长期授权（`lasting`）或行为即授权（`action_as_grant`）** → 放行。
+2. **已存长期授权（`permanent`）或行为即授权（`action_as_grant`）** → 放行。
 3. **同作用域跨能力默认放行（`scope_default`）**：同一已启用分区内，插件、工具、技能与已连接 MCP 之间的 `read` / `local_write` 默认放行。
    - **A2 例外（`U-01`）**：同分区其他插件读取外部私密账号的 Feed 条目时，**不适用 `scope_default`**，必须显式声明 Feed 读取权限。
 4. **目录两层轻模型与项目信任档位**：文件写入仅看项目文件夹是否已由本人设为可读写（`dir:write:<dir_id>`），只读目录一律拒写（`C-03`）；目录内命令按项目信任档位（`trust:workspace-auto` 放行，`cautious` 询问）。
@@ -32,32 +32,25 @@
 
 定时任务、后台任务、工作流、同步、MCP 池等任何跨时间或延迟执行服务，统一经 `check / recordGrant / onRevoked`（或 `revocationSignal`）三口接入 `UnifiedPermissionService`，**严禁**私建平行的 `*-authority.ts`、`*-policy.ts`、`*-grants.ts`、权限快照或人工 TTL 倒计时。
 
-**Good（唯一推荐写法：同步查、行为落账、订阅撤权即时止写）**：
+**接入示例**
+
+调用方从宿主取得已核实的 `caller`、`subject`、作用域、动作与效果。在派发前以及异步等待后写入前都调用 `check`。仅 `allow` 可继续，`prompt` 交给现有审批口，`deny` 停止。长期操作使用撤权信号，操作结束时中止 `done` 释放订阅。
 
 ```ts
-// 1. 派发与写盘前同步判定（零磁盘 I/O，始终读最新授权）
-const decision = permissions.check({
-  caller,
-  scope: { kind: "partition", partitionId },
-  capability: capabilities.action(capabilityId),
-  effect,
-});
-if (!decision.allowed) throw actionsErrors.forbidden(decision.reason);
+import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 
-// 2. 本人明确批准或自然意图操作时落账（默认 lasting）
-await permissions.recordGrant(caller, {
-  scope: { kind: "partition", partitionId },
-  subject,
-  capability: capabilities.action(capabilityId),
-  lifespan: "lasting", // 仅本人选「仅本次」才传 "once"
-});
+const scope = { kind: "partition", partitionId } as const;
+const action = capability.action(capabilityId);
+const subjectKey = subjectKeyOf(subject);
+const check = () => permissions.check({ caller, scope, subject, capability: action, effect });
+const stopped = permissions.revocationSignal({ scopeKey: permissionScopeKey(scope), subjectKey }, done.signal);
+const decision = check();
+```
 
-// 3. 长任务 / 挂起连接订阅撤权信号，撤权瞬间中止（C-09）
-const stop = permissions.revocationSignal(
-  { scope: { kind: "partition", partitionId }, subjectKey },
-  requestSignal,
-);
-// 或 permissions.onRevoked((event) => { if (matches(event)) abortInFlight(); });
+只有本人在审批口明确批准长期授权，才由审批口用本人的受保护上下文写入。仅本次授权传 `lifespan: "once"` 和该次 `call_id`。
+
+```ts
+await permissions.recordGrant(humanCaller, { scope, subjectKey, capability: action, origin: "explicit_grant" });
 ```
 
 **Bad（严禁出现的反模式）**：

@@ -26,6 +26,7 @@ test("a round that ends waiting on an answer or a background command waits as th
   // The task graph's waits, as the Host serves them. B's model waits in each round it runs: on a request, or a command.
   type Held = { session_id: string; wait: AgentCollaborationWait; continuation: AgentContinuationView };
   const waits: Held[] = [], parks: Array<{ wait_id: string; condition: Omit<AgentCollaborationCondition, "last">; reason: string; until?: "settled"; on_failure?: "continue" }> = [];
+  let statusUnavailable = false;
   const starts: Array<{ task: string }> = [], cancels: string[] = [], continued: string[] = [], cancelledWaits: string[] = [];
   const now = () => new Date().toISOString();
   const wait = (park: typeof parks[number], run: string): Held => ({ session_id: "sdk-b",
@@ -79,7 +80,10 @@ test("a round that ends waiting on an answer or a background command waits as th
     if (id === agent.waitRun.capability_id) return { version: "v1", view: { ref: input[1], phase: "completed", frozen: { role_id: "builder", text_materials: [] }, turns: [], activity: [], awaiting_input: [] } } as Output;
     if (id === agent.listRuntimes.capability_id) return [{ runtime_id: "prologue", capabilities: { mcp: "unsupported" } }] as Output;
     if (id === projectSettingsCapabilities.runtime.capability_id) return null as Output;
-    if (id === agent.readSessionStatuses.capability_id) return input[1].map((session_id: string) => ({ session_id, latest_phase: "completed", recovery: false, checkpoint_busy: false })) as Output;
+    if (id === agent.readSessionStatuses.capability_id) {
+      if (statusUnavailable) throw new Error("runtime unavailable");
+      return input[1].map((session_id: string) => ({ session_id, latest_phase: "completed", recovery: false, checkpoint_busy: false })) as Output;
+    }
     throw new Error(`Unexpected capability ${id}`);
   } };
   const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
@@ -192,5 +196,14 @@ test("a round that ends waiting on an answer or a background command waits as th
     fire("w7", "failed", "收信的会话那一轮失败了，没有答复");
     await until("B goes on when the other round failed", () => starts.length === 10);
     assert.match(starts[9].task, /会话「改接口」的答复失败了（收信的会话那一轮失败了，没有答复）/);
+    await until("the last answer round ends", () => sessions.get(DEMO_PROJECT_ID, "b").state === "done");
+    parks.push({ wait_id: "w8", condition: { kind: "command", ref: "bg-3", label: "后台检查" }, reason: "等检查" });
+    assert.equal((await call("/sessions/b/runs", send("第六件事"))).status, 200);
+    await until("B waits before the runtime becomes unreadable", () => sessions.get(DEMO_PROJECT_ID, "b").state === "queued");
+    statusUnavailable = true;
+    const stopped = await call("/sessions/b/queued", { action: "cancel", wait_id: "w8" });
+    assert.equal(stopped.status, 200);
+    assert.equal(cancelledWaits.at(-1), "w8");
+    assert.equal(sessions.get(DEMO_PROJECT_ID, "b").state, "reconcile-required");
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

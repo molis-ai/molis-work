@@ -56,7 +56,7 @@ export { CODING_PLUGIN_ID };
 export const codingManifest: PluginManifest = {
   prompts: codingPrompts,
   plugin_uuid: CODING_PLUGIN_ID,
-  name: "Coding",
+  name: "Coding", name_text: { key: "coding.directory.name" },
   sync: codingSync,
   summary: "与 Agent 协作编写代码，完整记录每一轮。", summary_text: { key: "coding.directory.summary" },
   memory_scene: "coding",

@@ -213,14 +213,14 @@ export function renderLinks(page: TodoPage, item: TodoItem): void {
 function describeChange(page: TodoPage, change: TodoChange): string {
   const after = change.after as { status?: string; link_added?: { title: string } };
   const actor = change.actor === "user" ? uiText.text("todo.actor.you") : change.actor === "assistant" ? uiText.text("todo.source.assistant") : uiText.text("todo.history.other");
-  if (change.kind === "create") return actor + uiText.text("todo.history.created");
-  if (change.kind === "status") return actor + uiText.text("todo.history.set-to") + page.statusName(after.status ?? "");
-  if (change.kind === "archive") return actor + uiText.text("todo.action.archive");
-  if (change.kind === "unarchive") return actor + uiText.text("todo.action.restore");
-  if (change.kind === "link") return actor + (after.link_added ? uiText.text("todo.history.linked", { title: after.link_added.title }) : uiText.text("todo.history.unlinked"));
-  if (change.kind === "revert") return actor + uiText.text("todo.history.reverted");
+  if (change.kind === "create") return uiText.text("todo.history.created", { actor });
+  if (change.kind === "status") return uiText.text("todo.history.set-to", { actor, status: page.statusName(after.status ?? "") });
+  if (change.kind === "archive") return uiText.text("todo.history.archived", { actor });
+  if (change.kind === "unarchive") return uiText.text("todo.history.restored", { actor });
+  if (change.kind === "link") return after.link_added ? uiText.text("todo.history.linked", { actor, title: after.link_added.title }) : uiText.text("todo.history.unlinked", { actor });
+  if (change.kind === "revert") return uiText.text("todo.history.reverted", { actor });
   const names = Object.keys(change.after).map((key) => (FIELD_KEYS[key] ? uiText.text(FIELD_KEYS[key]) : "")).filter(Boolean);
-  return `${actor}${uiText.text("todo.history.changed")} ${[...new Set(names)].join(uiText.text("common.list.separator"))}`;
+  return uiText.text("todo.history.changed", { actor, fields: [...new Set(names)].join(uiText.text("common.list.separator")) });
 }
 
 /** The change history, folded to one line saying the latest; opened, every change, with undo on the latest while it is still the todo's current version. */
@@ -234,7 +234,8 @@ export function renderHistory(page: TodoPage): void {
   page.$("[data-todo-history-summary]").textContent = newest ? uiText.text("todo.history.summary", { count: state.history.total ?? state.history.items.length, text: describeChange(page, newest), when: page.timeLabel(newest.at) }) : "";
   for (const change of state.history.items) {
     const entry = make("li", change.reverted_by ? "is-reverted" : "");
-    entry.append(make("time", "", page.timeLabel(change.at)), make("span", "", describeChange(page, change) + (change.reverted_by ? uiText.text("todo.history.undone") : "")));
+    const text = describeChange(page, change);
+    entry.append(make("time", "", page.timeLabel(change.at)), make("span", "", change.reverted_by ? uiText.text("todo.history.undone", { text }) : text));
     if (change === latest && !change.reverted_by && state.selected && change.revision_after === state.selected.revision) {
       const button = make("button", "mw-btn mw-btn--link", change.kind === "create" ? uiText.text("todo.history.undo-create") : uiText.text("todo.action.undo"));
       button.type = "button";

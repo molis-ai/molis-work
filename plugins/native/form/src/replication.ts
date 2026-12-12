@@ -1,6 +1,5 @@
 import { FORM_PLUGIN_ID } from "./contract.js";
 import { syncAggregateDeclaration } from "@molis-ai/molis-work-plugin-sdk";
-import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { syncError } from './sync-errors.js';
 import type { SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -49,7 +48,7 @@ function questions(value:unknown):string[]{
     // The merge stamps (packages/plugin-sdk item-merge) and the mark on a copy kept from a save both sides changed.
     for(const k of ['added_at_version','changed_at_version'])check(q[k]===undefined||(Number.isSafeInteger(q[k])&&q[k]>=0));
     check(q.copy_of===undefined||(typeof q.copy_of==='string'&&q.copy_of.length>0));
-    check(typeof q.id==='string'&&q.id.length>0&&!exceedsCharacters(q.id,80)&&!ids.has(q.id));ids.add(q.id);
+    check(typeof q.id==='string'&&q.id.length>0&&!ids.has(q.id));ids.add(q.id);
     check(['text','singleChoice','multiChoice','dropdown','rating','date'].includes(q.type)&&typeof q.title==='string'&&q.title.trim().length>0&&typeof q.required==='boolean'&&q.order===i+1);
     if(['singleChoice','multiChoice','dropdown'].includes(q.type)){
       check(Array.isArray(q.options));const options=new Set<string>();

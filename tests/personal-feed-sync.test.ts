@@ -140,6 +140,11 @@ test('P0-08 personal sync round-trips Feed and Gmail Attention references withou
   await a.sync.run();
   assert.equal(a.sync.status().error, null);
   assert.ok(f.events.length > 0);
+  type Envelope = { value: { entry: Record<string, unknown> } };
+  const sent = f.events.find(event => (event.value as Envelope).value.entry.entry_id === 'att-manual')!;
+  const incoming = (sent.value as Envelope).value;
+  Object.assign(incoming, { new_field: { value: 7 } });
+  incoming.entry.new_column = 'kept';
 
   await b.sync.run();
   assert.equal(b.sync.status().error, null);
@@ -156,9 +161,15 @@ test('P0-08 personal sync round-trips Feed and Gmail Attention references withou
       assert.ok(synced, `expected synced entry ${row.entry_id}`);
       assert.deepEqual(synced.detail, row.detail);
     }
+    ownedFeedPartitionAttention(targetFeedDb).commands.setStatus(project.project_id, 'att-manual', 'done');
   } finally {
     reader.close();
   }
+  await b.sync.run();
+  assert.equal(b.sync.status().error, null);
+  const reply = f.events.findLast(event => event.key === sent.key)!;
+  assert.equal(reply.base, sent.revision);
+  assert.partialDeepStrictEqual((reply.value as Envelope).value, { new_field: { value: 7 }, entry: { status: 'done', new_column: 'kept' } });
 });
 
 test('P0-09 synced Feed evidence registers Home ledger holds so another project deleting a source keeps shared evidence readable', async (t) => {

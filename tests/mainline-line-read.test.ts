@@ -165,6 +165,23 @@ test("WLN-39 attention.waiting.read counts what waits on the person once per obj
   assert.deepEqual(line.events.filter(row => row.waiting).map(row => row.id).sort(), waiting.items.flatMap(item => item.event_id ? [item.event_id] : []).sort());
   const covered = new Set(waiting.items.flatMap(item => [item.subject.id, ...(item.task ? [item.task.id] : [])]));
   for (const row of table.tasks.filter(task => task.waiting)) assert.ok(covered.has(row.subject.id) || row.serves.some(served => covered.has(served.id)), row.subject.id);
+  const longId = "x".repeat(201);
+  plugin.state.answer = () => ({ source: SOURCE, tasks: [
+    task(longId, [], { waiting: true, state: "answer", updated_at: "2026-11-14T01:30:00-08:00" }),
+    task("earlier", [], { waiting: true, state: "answer", updated_at: at(8) }),
+  ] });
+  plugin.state.events = () => ({ source: SOURCE, events: [
+    event("first", "active", 4, { needs_attention: true }),
+    event("other", "active", 7, { needs_attention: true }),
+    event("last", "active", 1, { subject: { kind: "homebg_item", id: "first" }, needs_attention: true, occurred_at: "2026-11-14T01:00:00-08:00" }),
+  ] });
+  const updatedLine = await client.invoke(me, mainlineActions.line, WINDOW);
+  assert.deepEqual(updatedLine.events.map(row => row.title), ["事件 last", "事件 other", "事件 first"]);
+  assert.deepEqual(updatedLine.table.tasks.map(row => row.subject.id), [longId, "earlier"]);
+  const updated = await client.invoke(me, mainlineActions.waiting, WINDOW);
+  assert.deepEqual(updated.items.map(item => item.subject.id), [longId, "first", "earlier", "other"]);
+  assert.equal(updated.items[1]!.event_id, updatedLine.events[0]!.id);
+  assert.equal(updated.counts.total, 4);
   // Nothing waits: an empty answer, not an error.
   plugin.state.answer = () => ({ source: SOURCE, tasks: [] }); plugin.state.events = () => ({ source: SOURCE, events: [event("e-quiet", "active", 2)] });
   assert.deepEqual(await client.invoke(me, mainlineActions.waiting, WINDOW), { items: [], counts: { total: 0 }, issues: [] });

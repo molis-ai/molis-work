@@ -460,6 +460,10 @@ test("TSA-01 inventory includes every root runner input and distinguishes packag
   assert.ok(character?.[4].split(",").includes("modules/characters"));
   assert.equal(routes.get("tests/live-product-integration.e2e.test.ts"), "Live (opt-in)");
   assert.equal(routes.get("apps/sync-worker/test.mjs"), "Worker WASM + D1/R2");
+  const server = rows.filter(([, , suite]) => suite === "pnpm test:server");
+  assert.deepEqual(server.map(([file]) => file), readdirSync(path.join(repo, "server/tests"))
+    .filter(file => file.endsWith(".test.mjs")).sort().map(file => "server/tests/" + file));
+  assert.ok(server.every(([, entry]) => entry === "Server (manual)"));
   assert.equal(routes.get("tests/npm-distribution-smoke.mjs"), "npm install");
   assert.equal(routes.get("packages/test-kit/tests/boundaries.test.mjs"), "boundary:test");
 });

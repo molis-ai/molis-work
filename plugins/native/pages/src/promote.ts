@@ -37,9 +37,10 @@ export async function promotePagesDocument(stores: PagesStores, fixed: PluginFix
 }
 
 /** A version Pages fixed, read back whole; null when it is not one of this document's or is no Pages content. */
-export async function readPagesFixedVersion(fixed: PluginFixedVersionsClient, id: string, ordinal: number): Promise<PagesFixedContent | null> {
-  const version = fixed.list(PAGES_SUBJECT_KIND, id).find(item => item.ordinal === ordinal && item.withdrawn_at === null);
-  return version ? pagesFixedContent(fixed, version) : null;
+export async function readPagesFixedVersion(fixed: PluginFixedVersionsClient, id: string, versionUuid: string): Promise<PagesFixedContent | null> {
+  const version = fixed.get(versionUuid);
+  if (!version || version.object_kind !== PAGES_SUBJECT_KIND || version.object_id !== id || version.withdrawn_at !== null) return null;
+  return pagesFixedContent(fixed, version);
 }
 
 export async function pagesFixedContent(fixed: PluginFixedVersionsClient, version: PluginFixedVersion): Promise<PagesFixedContent | null> {

@@ -207,6 +207,9 @@ test("D0195: exact-key ledger batches are bounded, isolated and preserve removal
     createContextLedgerSchema(db);
     const ledger = createContextLedger(db, { authorize: request => request.actor_id === "alice" });
     for (let n = 0; n < 205; n++) ledger.commands.put(access, { key: `edge-${n}`, type: "feed.goal", source: pluginObject(FEED_PLUGIN_ID, "feed_item", `item-${n}`), target: pluginObject(GOALS_PLUGIN_ID, "goal", `goal-${n}`), cause: "test" });
+    const scopedKey = feedLedgerKey("x".repeat(480));
+    ledger.commands.put(access, { key: scopedKey, type: "feed.goal", source: pluginObject(FEED_PLUGIN_ID, "feed_item", "long"), target: pluginObject(GOALS_PLUGIN_ID, "goal", "long"), cause: "test" });
+    assert.deepEqual(ledger.query.list(access, { keys: [scopedKey] }).map(row => row.key), [scopedKey]);
     const keys = Array.from({ length: 200 }, (_, n) => `edge-${n}`);
     assert.equal(ledger.query.list(access, { keys }).length, 200);
     assert.deepEqual(ledger.query.list(access, { keys: [] }), []);
@@ -328,4 +331,18 @@ test("F-modules-server-11 remove rejects blank key/cause and relationEdges repli
       { ...validRow, revision: 2, source_json: JSON.stringify(pluginObject(GOALS_PLUGIN_ID, "goal", "goal-2")) },
     ] }, "project-a"), { code: "context_ledger.replica_invalid" });
   } finally { db.close(); }
+});
+
+test("only committed relation changes notify consumers", t => {
+  const db = openTestSqlite(":memory:");
+  t.after(() => db.close());
+  createContextLedgerSchema(db);
+  const changes: number[] = [];
+  const ledger = createContextLedger(db, { authorize: () => true, changed: edge => changes.push(edge.revision) });
+  const edge = { key: "same", type: "feed.goal", source: pluginObject(FEED_PLUGIN_ID, "feed_item", "item"), target: pluginObject(GOALS_PLUGIN_ID, "goal", "one"), cause: "test" };
+  ledger.commands.put(access, edge);
+  ledger.commands.put(access, edge);
+  ledger.commands.remove(access, edge.key, "removed");
+  ledger.commands.remove(access, edge.key, "removed");
+  assert.deepEqual(changes, [1, 2]);
 });

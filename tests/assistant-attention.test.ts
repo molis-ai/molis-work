@@ -168,7 +168,7 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
     assert.equal(added.body.code, "assistant.invalid");
     assert.equal(added.body.error, "定时要在一项助理工作里添加");
     // RAC-1603: one work's round cannot cancel another work's timed round; both records stay.
-    const followUp = (followupId: string, workId: string): AssistantFollowUp => ({ followup_id: followupId, work_id: workId, label: "定时", text: "做点事", repeat: "none",
+    const followUp = (followupId: string, workId: string): AssistantFollowUp => ({ followup_id: followupId, work_id: workId, label: "定时", text: "做点事", repeat: "none", first_at: "2026-10-29T00:00:00.000Z",
       time_zone: "Asia/Tokyo", enabled: true, created_at: "2026-10-28T00:00:00.000Z" });
     store.followUps.save("web-user", followUp("fu-a", "work-a"));
     store.followUps.save("web-user", followUp("fu-b", "work-b"));

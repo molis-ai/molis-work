@@ -5,6 +5,7 @@ import {
   type ScheduleJobRecord,
   type ScheduleRecurrence,
   type ScheduleRegisterInput,
+  type ScheduleWakeupReply,
 } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { scheduleWakeupActions } from "./background-actions.js";
 import { scheduleErrors } from "./error.js";
@@ -26,6 +27,7 @@ interface JobRow {
   title: string;
   recurrence_kind: "once" | "interval";
   interval_ms: number | null;
+  last_wakeup_json: string | null;
   next_due_at: string;
   enabled: number;
   created_at: string;
@@ -88,7 +90,7 @@ function toRecord(row: JobRow): OwnScheduleJobRecord {
       : { kind: "once" },
     next_due_at: row.next_due_at,
     enabled: Boolean(row.enabled),
-    last_wakeup: null,
+    last_wakeup: row.last_wakeup_json ? JSON.parse(row.last_wakeup_json) : null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -112,7 +114,7 @@ export interface OwnScheduleJobs extends ScheduleJobPort {
   cancel(jobId: string): { cancelled: boolean };
   register(input: ScheduleRegisterInput): OwnScheduleJobRecord;
   /** Advances a repeating job past `at` or disables a one-shot job when its due time matches `expectedDueAt`. */
-  advanceAfterWake(jobId: string, expectedDueAt: string, at: Date): OwnScheduleJobRecord | null;
+  advanceAfterWake(jobId: string, expectedDueAt: string, at: Date, wake?: ScheduleWakeupReply & { started_at: string }): OwnScheduleJobRecord | null;
   /** Marks a job as actively running in memory so concurrent ticks or forged callers cannot interfere. */
   beginExecution(jobId: string, parentSignal?: AbortSignal): { readonly signal: AbortSignal; finish(): void } | null;
   /** Aborts every in-flight wakeup execution in this instance. */
@@ -222,19 +224,23 @@ export function createOwnScheduleJobs(
       options.onDueChange?.({ kind: "cancel", jobId: row.job_id });
       return { cancelled: true };
     },
-    advanceAfterWake(jobId, expectedDueAt, at) {
+    advanceAfterWake(jobId, expectedDueAt, at, wake) {
       const row = readRow(jobId);
       if (!row || !row.enabled) return null;
       if (Date.parse(row.next_due_at) !== Date.parse(expectedDueAt)) return null;
       const clock = at.toISOString();
+      const receipt = wake ? JSON.stringify({
+        wakeup_id: randomUUID(), job_id: jobId, due_at: expectedDueAt, started_at: wake.started_at,
+        finished_at: clock, status: wake.status ?? "ok", detail: wake.detail ?? null,
+      } satisfies NonNullable<ScheduleJobRecord["last_wakeup"]>) : row.last_wakeup_json;
       if (row.recurrence_kind === "interval" && row.interval_ms && row.interval_ms > 0) {
         const nextDue = nextDueAfter(row, at);
-        db.prepare("UPDATE schedule_jobs SET next_due_at = ?, updated_at = ? WHERE job_id = ?")
-          .run(nextDue, clock, row.job_id);
+        db.prepare("UPDATE schedule_jobs SET next_due_at = ?, last_wakeup_json = ?, updated_at = ? WHERE job_id = ?")
+          .run(nextDue, receipt, clock, row.job_id);
         options.onDueChange?.({ kind: "register", jobId: row.job_id, dueAt: nextDue });
       } else {
-        db.prepare("UPDATE schedule_jobs SET enabled = 0, updated_at = ? WHERE job_id = ?")
-          .run(clock, row.job_id);
+        db.prepare("UPDATE schedule_jobs SET enabled = 0, last_wakeup_json = ?, updated_at = ? WHERE job_id = ?")
+          .run(receipt, clock, row.job_id);
         options.onDueChange?.({ kind: "cancel", jobId: row.job_id });
       }
       return toRecord(mustRow(row.job_id));

@@ -3,14 +3,14 @@ import type {TestContext} from "node:test";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import {ArtifactsModule,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent,mergeFixedVersionExtras,splitFixedVersionBundle,type ArtifactsSqliteDatabase} from '@molis-ai/molis-work-module-artifacts';
+import {ArtifactsModule,importArtifactDocument,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent,mergeFixedVersionExtras,splitFixedVersionBundle,type ArtifactsSqliteDatabase} from '@molis-ai/molis-work-module-artifacts';
 
-function fixture(t:TestContext,board='project-shared'){
+function fixture(t:TestContext,board='project-shared',now=()=> '2026-09-30T00:00:00.000Z'){
   const db=openTestSqlite(':memory:');t.after(()=>db.close());db.pragma('foreign_keys=ON');
   db.exec('CREATE TABLE project_root(project_id TEXT PRIMARY KEY); CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT);');
   db.prepare('INSERT INTO project_root VALUES (?)').run(board);createArtifactsSchema(db as ArtifactsSqliteDatabase);
   let active=true;
-  const options={eventCursor:(projectId:string)=>Number((db.prepare('SELECT COALESCE(MAX(seq),0) AS cursor FROM events WHERE project_id=?').get(projectId) as {cursor:number}).cursor),appendEvent:()=>Number(db.prepare('INSERT INTO events(project_id) VALUES (?)').run(board).lastInsertRowid),now:()=> '2026-09-30T00:00:00.000Z'};
+  const options={eventCursor:(projectId:string)=>Number((db.prepare('SELECT COALESCE(MAX(seq),0) AS cursor FROM events WHERE project_id=?').get(projectId) as {cursor:number}).cursor),appendEvent:()=>Number(db.prepare('INSERT INTO events(project_id) VALUES (?)').run(board).lastInsertRowid),now};
   const owner=new ArtifactsModule({db:db as ArtifactsSqliteDatabase,...options});
   const context={spaceId:'space-alice',projectId:board,authorize:()=>{if(!active)throw new Error('REVOKED');}};
   const replication=createArtifactReplication(db as ArtifactsSqliteDatabase,context,options);
@@ -86,6 +86,33 @@ test('F-modules-server-04 artifact archived by homeOwner or local person round-t
   const restored=b.owner.query.getArtifactVersion('project-shared',{version_uuid});
   assert.equal(restored?.lifecycle_state,'archived');
   assert.equal(restored?.archived_by,homeOwner);
+});
+
+test('the same file imported on different dates converges without masking a different snapshot', async t => {
+  const projectId = 'project-shared', actorId = 'user-alice';
+  const now = () => new Date().toISOString();
+  const a = fixture(t, projectId, now), b = fixture(t, projectId, now), c = fixture(t, projectId, now);
+  const save = (artifacts: ArtifactsModule, content: string) => importArtifactDocument(
+    { source: 'file', filename: 'report.txt', source_id: 'report', content },
+    { projectId, actorId, ownerActorId: actorId, artifacts, routePrefix: '/projects/current',
+      readExternal: async () => assert.fail('unexpected external read'), readHtml: () => assert.fail('unexpected HTML') },
+  );
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-09-30T00:00:00.000Z') });
+  const first = await save(a.owner, 'Original');
+  const snapshot = a.replication.read(first.artifact_id)!;
+  t.mock.timers.tick(86_400_000);
+  const second = await save(b.owner, 'Original');
+  assert.equal(second.artifact_id, first.artifact_id);
+  assert.equal(b.owner.query.latestArtifactVersion(projectId, second.artifact_id)?.created_at, '2026-10-01T00:00:00.000Z');
+  b.replication.apply(snapshot);
+  b.replication.apply(snapshot);
+  assert.deepEqual(b.replication.read(first.artifact_id), snapshot);
+
+  const other = await save(c.owner, 'Changed');
+  assert.equal(other.artifact_id, first.artifact_id);
+  const before = c.replication.read(other.artifact_id);
+  assert.throws(() => c.replication.apply(snapshot), { code: 'artifacts.artifact.version_conflict' });
+  assert.deepEqual(c.replication.read(other.artifact_id), before);
 });
 
 test('P1-09 data-11 & data-12: fixed-version artifacts accept extra unknown fields, converge across differing import timestamps, and support explicit remote replace', async t => {

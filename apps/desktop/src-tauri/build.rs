@@ -46,6 +46,8 @@ fn tray_words() {
         "workbench.native-folders.",
         "workbench.native-language.",
         "workbench.native-links.",
+        // Words only the other platforms' fallbacks show: compiled off macOS only, so on macOS every word is one the shell reads.
+        "workbench.native-other-platform.",
         "workbench.native-service.",
         "workbench.native-session.",
         "workbench.native-shelf.",
@@ -60,6 +62,31 @@ fn tray_words() {
         .cloned()
         .collect::<Vec<_>>();
     word_keys.sort();
+    // Every `workbench.native-*` key is read: a family member above becomes a constant the compiler checks, the fixed fields
+    // below are read by name. A key that is neither is a word nothing shows, so the build stops on it (decision 97).
+    let boot_fields = ["boot-loading", "boot-failed"];
+    let fixed: [(&str, &[&str]); 4] = [
+        ("workbench.native-tray.", &fields),
+        ("workbench.native-tray.", &boot_fields),
+        ("workbench.native-wheel.", &wheel_fields),
+        ("workbench.native-dialog.", &dialog_fields),
+    ];
+    for key in default_pack["messages"]
+        .as_object()
+        .expect("default locale messages")
+        .keys()
+        .filter(|key| key.starts_with("workbench.native-"))
+    {
+        let read = word_families.iter().any(|family| key.starts_with(family))
+            || fixed.iter().any(|(prefix, names)| {
+                key.strip_prefix(prefix)
+                    .is_some_and(|field| names.contains(&field))
+            });
+        assert!(
+            read,
+            "{key}: a desktop word the shell never reads; read it or delete it in every language"
+        );
+    }
     let mut word_rows = Vec::new();
     let mut tray = Vec::new();
     let mut views = Vec::new();
@@ -135,7 +162,7 @@ fn tray_words() {
             "dialogs": dialogs,
         }));
         views.push(serde_json::json!({ "tag": tag, "html_lang": descriptor["html_lang"], "direction": descriptor["direction"],
-            "intl": descriptor["intl"], "loading": read_key("workbench.native-tray", "boot-loading"), "failed": read_key("workbench.native-tray", "boot-failed") }));
+            "intl": descriptor["intl"], "loading": read_key("workbench.native-tray", boot_fields[0]), "failed": read_key("workbench.native-tray", boot_fields[1]) }));
     }
     let boot_tray =
         serde_json::json!({ "default": catalog["default"], "locales": tray }).to_string();
@@ -147,13 +174,18 @@ fn tray_words() {
         "const NATIVE_WORDS: &[&[&str]] = &[{}];\n",
         word_rows.join(", ")
     ));
-    code.push_str("/// The shell's words, one per `workbench.native-*` key; macOS-only and test-only words are unused elsewhere.\n#[allow(dead_code)]\npub(crate) mod words {\n    use super::Word;\n");
+    code.push_str("/// The shell's words, one per `workbench.native-*` key. On macOS every word must be read by the shell, so one nothing reads fails\n/// the build (decision 97); other platforms build without the macOS-only parts.\n#[cfg_attr(not(target_os = \"macos\"), allow(dead_code))]\npub(crate) mod words {\n    use super::Word;\n");
     for (index, key) in word_keys.iter().enumerate() {
         let name = key["workbench.native-".len()..]
             .replace(['.', '-'], "_")
             .to_uppercase();
+        let platform = if key.starts_with("workbench.native-other-platform.") {
+            "    #[cfg(not(target_os = \"macos\"))]\n"
+        } else {
+            ""
+        };
         code.push_str(&format!(
-            "    /// `{key}`\n    pub(crate) const {name}: Word = Word({index});\n"
+            "    /// `{key}`\n{platform}    pub(crate) const {name}: Word = Word({index});\n"
         ));
     }
     code.push_str("}\n");

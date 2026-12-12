@@ -998,3 +998,22 @@ for (const reason of ["manual_cleanup", "disk_cap"] as const) {
     assert.equal(readStoredSettings(db).last_cleanup?.deleted_records, result.deleted_records);
   });
 }
+
+test("clearing the latest project does not hide later writes from an issued records cursor", async t => {
+  const f = createFixture(t);
+  const at = Date.parse("2026-11-14T10:00:00Z");
+  const log = (project_id: string, call_id: string) => {
+    f.layer.observed(agent({ project_id, call_id }), writeAction, exitDone(at - 1, at, {}, {}));
+    f.layer.flush();
+  };
+  log("p2", "first");
+  log("p1", "removed");
+  const query = (after_seq?: number) => f.service.invoke(person(), observationActions.recordsQuery, { use: "lookback", after_seq });
+  const before = await query();
+  assert.deepEqual(before.records.map(r => r.work.call_id), ["removed"]);
+  f.layer.clearProject("p1");
+  log("p1", "later");
+  const after = await query(before.next_seq!);
+  assert.deepEqual(after.records.map(r => r.work.call_id), ["later"]);
+  assert.deepEqual((await query(after.next_seq!)).records, []);
+});

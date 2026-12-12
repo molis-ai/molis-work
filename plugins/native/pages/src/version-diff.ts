@@ -1,3 +1,4 @@
+import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { pagesSchema } from "./schema.js";
 import { nodesToMarkdown } from "./to-markdown.js";
 
@@ -18,10 +19,12 @@ export interface PagesParagraphDiffEntry {
   readonly after_text: string | null;
 }
 
+export type PagesVersionChoice = Pick<PluginFixedVersion, "version_uuid" | "ordinal">;
+
 export interface PagesVersionDiffResult {
   readonly page_id: string;
-  readonly before_version: number;
-  readonly after_version: number;
+  readonly before_version: string;
+  readonly after_version: string;
   readonly title_changed: boolean;
   readonly before_title: string;
   readonly after_title: string;
@@ -80,8 +83,8 @@ function* equalAnchors(before: ParagraphBlock[], after: ParagraphBlock[]): Itera
 
 export function comparePagesFixedVersions(input: {
   page_id: string;
-  before_version: number;
-  after_version: number;
+  before_version: string;
+  after_version: string;
   before: PagesFixedVersion;
   after: PagesFixedVersion;
 }): PagesVersionDiffResult {

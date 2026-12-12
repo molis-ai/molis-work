@@ -1,9 +1,11 @@
-import { PTY_MESSAGE_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PTY_MESSAGE_MAX_BYTES, type UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const encoder = new TextEncoder();
 
-export const terminalMessageTooLarge = () => uiText.text("workbench.connection.terminal-message-too-large", { max_bytes: PTY_MESSAGE_MAX_BYTES });
+// The page installs its language tools before the client runs. Look up the current language at use time.
+export const terminalText: UiTextTool["text"] = (key, args) => (globalThis as typeof globalThis & { t: UiTextTool }).t.text(key, args);
+
+export const terminalMessageTooLarge = () => terminalText("workbench.connection.terminal-message-too-large", { max_bytes: PTY_MESSAGE_MAX_BYTES });
 
 /** Queue a paste's messages together so a later keystroke on this socket follows the entire paste. */
 export function sendTerminalMessage(socket: Pick<WebSocket, "send">, message: Record<string, unknown>): void {

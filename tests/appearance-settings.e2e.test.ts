@@ -137,6 +137,10 @@ test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the 
   assert.equal(await b.evaluate("appearanceWrites"), 1, "one write, no retry");
   assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "folio");
 
+  await b.evaluate("molisWorkRestoreAppearance()");
+  await b.waitFor(`${pageSkin} === '${soft}' && document.querySelector('[data-appearance-notice]').hidden`);
+  assert.equal(await b.evaluate("appearanceWrites"), 2, "restore is also acknowledged by the reread");
+
   // A write that really failed says so and offers nothing it cannot do.
   await b.evaluate(`(() => {
     const original = window.fetch;
@@ -146,11 +150,11 @@ test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the 
       return original(input, options);
     };
   })()`);
-  await b.click('[data-look-card="soft-workbench"] .mw-look-card__pick');
+  await b.click(candidate);
   await b.waitFor("document.querySelector('[data-appearance-notice]').hidden === false");
   assert.equal(await b.evaluate("document.querySelector('[data-appearance-message]').textContent"), "外观未保存，可以再试一次。");
-  assert.equal(await b.evaluate(pageSkin), folio, "the page keeps what the Home holds");
-  assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "folio");
+  assert.equal(await b.evaluate(pageSkin), soft, "the page keeps what the Home holds");
+  assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "soft-workbench");
 });
 
 test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in place", { timeout: 90_000 }, async t => {

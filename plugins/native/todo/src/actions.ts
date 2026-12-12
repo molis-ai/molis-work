@@ -65,7 +65,7 @@ const undoChange = { capability_id: "todo.changes.revert", input: { change_id: "
  * 「记成待办」 for what the person has in hand (context-program §3.3, quick-create §7): a creation entry on `todo.items.create`.
  * The offers query below computes its whole input from the selection without a model; it shows nothing on the bar by itself.
  */
-const TODO_INTAKE = { intake_id: "todo", item_kind: TODO_SUBJECT_KIND, title: "待办", verb: "记成待办", material_field: "notes",
+const TODO_INTAKE = { intake_id: "todo", item_kind: TODO_SUBJECT_KIND, title: "待办", verb: "记成待办", verb_text: { key: "todo.intake.todo.verb" }, material_field: "notes",
   describe: "一件要推进的事：有人去做，可能有日期或在等谁；不是一个想法，也不是要留存的资料",
   examples: ["下周三前把方案发给 Lee", "跟进报销进度", "约设计评审"], prepare: { capability_id: "todo.fragment.offers" } } as const;
 

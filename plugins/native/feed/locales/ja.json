@@ -30,6 +30,7 @@
     "feed.agent-prompt.feed-information-plan.title": "情報処理プラン",
     "feed.agent-prompt.feed-information-plan.used-by-1": "Feed の情報処理プラン",
     "feed.artifacts.type-title": "収集したメッセージ",
+    "feed.directory.name": "Feed",
     "feed.directory.summary": "ソースを購読して新着を読み、大切な情報を残します。",
     "feed.factory.could-not-refresh-feed": "Feed一覧を更新できませんでした。既存の項目はそのまま残っています",
     "feed.factory.original-capture-rule-doesn-t-exist-may-have": "元の収集ルールが見つかりません。すでに削除された可能性があります。",

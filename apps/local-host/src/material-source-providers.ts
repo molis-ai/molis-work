@@ -22,15 +22,14 @@ export interface MaterialSourceOptions extends MaterialUploadOptions {
 }
 const sourceLocale = () => activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE;
 // R8: HTTP content negotiation for public documents and the active workbench locale.
-function acceptLanguageHeader(): string {
-  const tag = sourceLocale();
+function acceptLanguageHeader(tag: string): string {
   const intl = webLanguage(tag)?.intl ?? tag;
   const base = new Intl.Locale(intl).language;
   if (base === "en") return `${intl},en;q=0.9`;
   return `${intl},${base};q=0.9,en;q=0.5`;
 }
-function pageHeaders(): Record<string, string> {
-  return { "accept-language": acceptLanguageHeader(), accept: "text/html,application/xhtml+xml,text/markdown,text/plain,application/json,application/pdf,*/*;q=0.8" };
+function pageHeaders(locale: string): Record<string, string> {
+  return { "accept-language": acceptLanguageHeader(locale), accept: "text/html,application/xhtml+xml,text/markdown,text/plain,application/json,application/pdf,*/*;q=0.8" };
 }
 function publicHttps(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -67,10 +66,10 @@ export async function readMaterialSource(source: string, options: MaterialSource
   const url = validateMaterialPublicURL(source, options.pastedLink === source);
   const driver = (options.siteFor ?? materialSiteFor)(url);
   const fetch = fetcher(options);
-  const headers = { ...pageHeaders(), ...driver?.headers };
+  const locale = sourceLocale();
+  const headers = { ...pageHeaders(locale), ...driver?.headers };
   const response = await fetch(source, { maxBytes: DEFAULT_SOURCE_BYTES, headers, signal: options.signal, pastedLink: options.pastedLink });
   if (driver) {
-    const locale = sourceLocale();
     const material = await driver.read(source, response, {
       locale: webLanguage(locale)?.intl ?? locale,
       fetch: (target, request) => fetch(target, { maxBytes: request.maxBytes ?? DEFAULT_SOURCE_BYTES,
@@ -79,7 +78,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
         file_name: material.file_name, data_base64: Buffer.from(material.bytes).toString("base64"),
       }, options),
       publicHttps, decodeEntities: decodeMaterialHTMLEntities,
-      text: (key, args) => readWorkbenchText(key, undefined, args),
+      text: (key, args) => readWorkbenchText(key, locale, args),
       errorMessage: error => localizeWebErrorMessage(error, "common.error.internal"),
       checkAborted: () => checkAborted(options),
       rethrowControlFailure: error => rethrowSourceControlFailure(error, options),
@@ -98,7 +97,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
   }
   if (mime === "text/html" || mime === "application/xhtml+xml") {
     const article = materialHTMLArticle(response.data.toString("utf8"));
-    return { ...material, ...article, extractor: "public-html", coverage: coverage([readWorkbenchText("workbench.material.article-text")], Boolean(article.text)) };
+    return { ...material, ...article, extractor: "public-html", coverage: coverage([readWorkbenchText("workbench.material.article-text", locale)], Boolean(article.text)) };
   }
   if (["text/plain", "text/markdown"].includes(mime) || pasted && (["text/x-markdown", "application/json"].includes(mime) || mime.endsWith("+json") || /\.(?:md|markdown|json)$/u.test(file))) {
     const text = response.data.toString("utf8");

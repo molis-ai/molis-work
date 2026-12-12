@@ -396,7 +396,7 @@ function declaredText(snapshot, file, source, node) {
 
 const OFFICIAL_PLUGINS = "plugins/official-integrations/";
 const CATALOG_PLUGIN = OFFICIAL_PLUGINS + "catalog/";
-const WORKBENCH_SUBPACKS = ["scene", "catalog"];
+const WORKBENCH_SUBPACKS = ["catalog"];
 
 function addContentPackOwners(snapshot, owners, problems) {
   for (const file of snapshot.files.filter(file => /^plugins\/content\/[^/]+\/pack-content\.json$/u.test(file))) {
@@ -624,8 +624,10 @@ export function scanTree(snapshot, isSource = isProductSource) {
       problems.push(`${call.file}:${call.line}: ${call.key} belongs to another producer`);
   }
   const mentions = new Set(files.flatMap(file => [...file.mentions]));
+  // The desktop shell's words are read by its build script, which stops on one it does not read, and the Rust compiler fails one no
+  // shell code reads (decision 97, 127-4b): they are not looked for in TypeScript.
   return { files, calls, dynamicCalls, problems: [...new Set(problems)], keys: all.size, packs: packFiles.size,
-    dead: [...all.keys()].filter(key => !mentions.has(key)) };
+    dead: [...all.keys()].filter(key => !mentions.has(key) && !key.startsWith("workbench.native-")) };
 }
 
 export const summarise = scan => ({ keys: scan.keys, packs: scan.packs, calls: scan.calls.length, dynamicCalls: scan.dynamicCalls.length,

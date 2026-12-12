@@ -1,23 +1,22 @@
 import { PLUGIN_PACKAGE_FILES, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { constants } from "node:fs";
 import { lstat, open, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { assertPluginLocales, assertPluginPackagePath, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
-import { manifestAdvisories, manifestSvgIconPaths, parsePluginPackageManifest, promptBodyPath, skillTranslationPath, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { codePackageFiles, manifestAdvisories, parsePluginPackageManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bundlePluginEntry } from "./bundle-entry.js";
 
-const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
-
 export async function readPluginPackageFile(file: string): Promise<PluginPackageBundle> {
   const stat = await lstat(file);
-  if (!stat.isFile() || stat.size > MAX_BUNDLE_BYTES) throw pluginErrors.package_invalid("Plugin bundle 必须为不超过 64 MiB 的普通文件");
+  if (!stat.isFile() || stat.size > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Plugin bundle 必须为不超过 64 MiB 的普通文件");
   return parsePluginPackage(JSON.parse(await readFile(file, "utf8")) as unknown);
 }
 
 export async function writePluginPackageFile(file: string, bundle: PluginPackageBundle): Promise<void> {
   const encoded = JSON.stringify(bundle, null, 2) + "\n";
-  if (Buffer.byteLength(encoded) > MAX_BUNDLE_BYTES) throw pluginErrors.package_invalid("Plugin bundle 超过 64 MiB");
+  if (Buffer.byteLength(encoded) > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Plugin bundle 超过 64 MiB");
   await writeFile(file, encoded, { flag: "wx" });
 }
 
@@ -25,7 +24,7 @@ export async function writePluginPackageFile(file: string, bundle: PluginPackage
 export async function packageFileReader(directory: string): Promise<(name: string, limit?: number) => Promise<Buffer>> {
   const root = await realpath(directory);
   let bytesRead = 0;
-  return async (name: string, limit = MAX_BUNDLE_BYTES): Promise<Buffer> => {
+  return async (name: string, limit = SKILL_LIMITS.packageBytes): Promise<Buffer> => {
     assertPluginPackagePath(name);
     const parts = name.split("/");
     let location = root;
@@ -42,7 +41,7 @@ export async function packageFileReader(directory: string): Promise<(name: strin
     const handle = await open(location, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       const stat = await handle.stat();
-      if (!stat.isFile() || stat.size > limit || bytesRead + stat.size > MAX_BUNDLE_BYTES) throw pluginErrors.package_invalid("Plugin 文件或总量超过大小限制");
+      if (!stat.isFile() || stat.size > limit || bytesRead + stat.size > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Plugin 文件或总量超过大小限制");
       const buffer = Buffer.alloc(stat.size + 1), { bytesRead: length } = await handle.read(buffer, 0, buffer.length, 0);
       if (length !== stat.size) throw pluginErrors.package_invalid("Plugin 文件在读取时改变");
       bytesRead += length;
@@ -108,7 +107,7 @@ export async function bundlePluginProject(directory: string, report?: (notes: re
     const raw = direct ?? await read(sourcePath);
     authoredSources.set(packagedPath, raw.toString("utf8"));
     const bundled = await bundlePluginEntry(directory, sourcePath, target);
-    if (bundled.byteLength > MAX_BUNDLE_BYTES) throw pluginErrors.package_invalid("Plugin 打包后入口超过大小限制：" + packagedPath);
+    if (bundled.byteLength > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Plugin 打包后入口超过大小限制：" + packagedPath);
     return { path: packagedPath, content_base64: bundled.toString("base64") };
   };
   const files: PluginPackageBundle["payload"]["files"] = [manifestFile];
@@ -117,30 +116,22 @@ export async function bundlePluginProject(directory: string, report?: (notes: re
   const client = await resolveEntry(PLUGIN_PACKAGE_FILES.client, "src/client.ts", "browser", false);
   if (client) files.push(client);
   const packedPaths = new Set(files.map(item => item.path));
-  const addTextFile = async (path: string, required: boolean): Promise<void> => {
+  const { prompts, methods, icons } = codePackageFiles(manifest);
+  const addTextFile = async (path: string): Promise<void> => {
     if (packedPaths.has(path)) return;
-    const bytes = required ? await read(path) : await readFileOrNull(read, path);
-    if (bytes === null) return;
+    const bytes = await read(path);
     try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
     catch { throw pluginErrors.package_invalid(path + " 不是有效的 UTF-8"); }
     packedPaths.add(path);
     files.push({ path, content_base64: bytes.toString("base64") });
   };
-  // Every declared prompt has its one body at `prompts/<prompt_id>.md`.
-  for (const prompt of manifest.prompts ?? []) await addTextFile(promptBodyPath(prompt.prompt_id), true);
-  // Package declared skill methods (`manifest.methods` & `manifest.agent.skills`: `skills/<skill_id>/SKILL.md`, translations, and resources).
-  for (const skill of [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])]) {
-    for (const path of [...(skill.body ? [skill.body] : []), ...(skill.locales ?? []).map(locale => skillTranslationPath(skill.skill_id, locale)),
-      ...(skill.resources ?? []).map(resource => resource.path)]) {
-      if (packedPaths.has(path)) continue;
-      packedPaths.add(path);
-      files.push(await file(path));
-    }
+  for (const path of prompts) await addTextFile(path);
+  for (const path of methods) {
+    if (packedPaths.has(path)) continue;
+    packedPaths.add(path);
+    files.push(await file(path));
   }
-  // Package declared SVG icons (`ui.icon`, `ui.views[].icon`, `ui.views[].toolbar_actions[].icon`, Decision 87 A3).
-  for (const svgPath of manifestSvgIconPaths(manifest)) {
-    await addTextFile(svgPath, true);
-  }
+  for (const path of icons) await addTextFile(path);
   // The Manifest already says which language files ship; nothing has to repeat them.
   await packDeclaredLocales(manifest, files, read);
   const bundle = parsePluginPackage({ payload: { manifest, files } });

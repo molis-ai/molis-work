@@ -3,9 +3,13 @@ import {
   eventTypeKey,
   type PluginDefinition,
   type PluginEventType,
+  type PluginEventTypeDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-
+/** The bus supplies its verified project to Host adapters. A plugin validator still takes just the payload. */
+interface PublisherEventType extends PluginEventTypeDeclaration {
+  validate(payload: unknown, projectId: string): unknown;
+}
 
 export interface PluginEventSubscription {
   event_type_id: string;
@@ -16,7 +20,7 @@ export interface PluginEventSubscription {
 /** What a registered Plugin may publish and what it listens to, resolved once at registration. */
 export interface PluginEventContract {
   plugin_id: string;
-  publishes: ReadonlyMap<string, PluginEventType>;
+  publishes: ReadonlyMap<string, PublisherEventType>;
   subscribes: readonly PluginEventSubscription[];
 }
 

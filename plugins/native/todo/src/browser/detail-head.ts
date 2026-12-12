@@ -101,7 +101,7 @@ export function paintDraft(page: TodoPage): void {
   const chip = page.$('[data-todo-pop-open="status"]');
   chip.className = `mw-status mw-status--${STATUS_TONES[item.status] ?? "idle"} todo-state`;
   chip.dataset.mwState = STATUS_RINGS[item.status] ?? "idle";
-  chip.setAttribute("aria-label", `${uiText.text("todo.field.status")}${uiText.text("common.punctuation.label-separator")}${page.statusName(item.status)}`);
+  chip.setAttribute("aria-label", uiText.text("common.punctuation.label-value", { label: uiText.text("todo.field.status"), value: page.statusName(item.status) }));
   page.$("[data-todo-state-name]").textContent = page.statusName(item.status);
   page.el.workspace.querySelectorAll<HTMLElement>('[data-todo-pop="status"] [data-todo-status]').forEach((choice) => choice.setAttribute("aria-checked", String(choice.dataset.todoStatus === item.status)));
   page.field("title").toggleAttribute("data-closed", closed);

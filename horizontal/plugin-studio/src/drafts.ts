@@ -3,6 +3,7 @@ import { lstatSync } from "node:fs";
 import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codePackageFiles, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, type StudioBuildInput, type StudioBuildResult } from "./build.js";
@@ -155,9 +156,11 @@ export class StudioDrafts {
     try { written = JSON.parse((await read(PLUGIN_PACKAGE_FILES.manifest)).toString("utf8")); }
     catch (error) { if (error instanceof SyntaxError) throw unbuilt(); throw error; }
     if (!written || typeof written !== "object" || Array.isArray(written)) throw unbuilt();
-    const manifest = { ...written, plugin_uuid: draft.plugin_uuid } as PluginPackageBundle["payload"]["manifest"];
+    const manifest = parsePluginPackageManifest({ ...written, plugin_uuid: draft.plugin_uuid });
+    const { paths } = codePackageFiles(manifest);
     const files: PluginPackageFile[] = [];
     for (const path of report.outputs) {
+      if (!paths.has(path)) continue;
       const bytes = path === PLUGIN_PACKAGE_FILES.manifest ? Buffer.from(JSON.stringify(manifest, null, 2) + "\n") : await read(path);
       files.push({ path, content_base64: bytes.toString("base64") });
     }

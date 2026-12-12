@@ -4,6 +4,7 @@ import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import { readLocalizedMarkdown } from "@molis-ai/molis-work-plugin-sdk";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -263,4 +264,10 @@ test("身份面是只读的：渲染出来不含任何控件", () => {
       `身份面上不该有 ${control}：能改就等于绕过了冻结`);
   }
   assert.match(html, /data-editable="false"/);
+});
+
+test("a shipped prompt keeps the whole localised body", () => {
+  const text = "正文".repeat(10_001);
+  const prompt = readLocalizedMarkdown(new URL("./", import.meta.url), "sample", ["ja"], file => file.pathname.endsWith(".ja.md") ? text : "default");
+  assert.equal(prompt.body_by_locale?.ja, text);
 });

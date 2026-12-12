@@ -243,9 +243,9 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   & .work-card { gap: 22px; }
   & .work-card-part { box-shadow: none; background: transparent; padding: 0; border: 0; border-radius: 0; min-width: 0; }
   & .work-card-now { position: relative; }
-  & .work-card-now:has(.work-card-name strong) .work-card-part-head { position: absolute; top: -3px; right: 0; }
-  & .work-card-now:has(.work-card-name strong) .work-card-part-head h4 { display: none; }
-  & .work-card-name:has(strong) { display: flex; align-items: center; gap: 9px; padding-right: 34px; font-size: 16px; line-height: 1.5; color: var(--ink); }
+  & [data-nav-specimen=wl-event-card] .work-card-now .work-card-part-head { position: absolute; top: -3px; right: 0; }
+  & [data-nav-specimen=wl-event-card] .work-card-now .work-card-part-head h4 { display: none; }
+  & [data-nav-specimen=wl-event-card] .work-card-name { display: flex; align-items: center; gap: 9px; padding-right: 34px; font-size: 16px; line-height: 1.5; color: var(--ink); }
   & .work-card-name > strong, & .work-card-source > span { white-space: normal; overflow-wrap: anywhere; }
   & .work-card-facts { color: var(--wl-low); margin: 6px 0 12px; font-size: 12px; white-space: normal; }
   & .work-card-quote { padding: 0; border: 0; background: none; font-size: 14px; color: var(--ink); line-height: 1.8; }

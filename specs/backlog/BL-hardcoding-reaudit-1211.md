@@ -56,7 +56,7 @@
 | # | 位置 | 问题 |
 | --- | --- | --- |
 | L1 | `apps/local-host/src/assistant/assistant-executor.ts:123` | 执行插件承接的工作只显示最近 6 轮，没有更早轮次的游标 |
-| L2 | `horizontal/knowledge/src/organize.ts:143` | 知识整理只给前 60 个章节锚点，不给总数 |
+| L2 | `horizontal/knowledge/src/organize.ts` | 本分支对只预览前 60 个锚点的资料附上可见原文章节总数。仍可按需读原文，资料提供方的截断信号保留。 |
 | L3 | `horizontal/agent-host/src/adapters/ending-review.ts:40`、`announce-guard.ts:140` | 「声称做了但没做」复查只看回复末尾 3,000 字（另见 BL-docs-code-divergence-1211 A7） |
 | L4 | `apps/local-host/src/mainline-http.ts` 和 `computer/computer-http.ts` | 放入置物架时有额外字数限制。本分支去掉正文 20 万字和电脑记录标题 200 字的拒绝条件，保留原有 JSON 字节上限，超出时返回 413。 |
 | L5 | `packages/kernel/src/contextual.ts:121-139` | 情境推荐用手调权重，只交前 8 个去处给模型判断；缺 R8 注释和决定出处 |

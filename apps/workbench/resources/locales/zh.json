@@ -9285,6 +9285,7 @@
     "workbench.discussion.object-search-placeholder": "搜索本项目对象",
     "workbench.discussion.quoting": "引用 {author}：{text}",
     "workbench.discussion.reply-quote": "引用",
+    "workbench.discussion.sent-refresh-failed": "已发送，消息列表未刷新。",
     "workbench.discussion.request-failed": "发送失败，请重试。",
     "workbench.discussion.return-bottom": "移回底部对话",
     "workbench.discussion.search-empty": "没有找到匹配的消息",

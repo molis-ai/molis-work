@@ -10067,6 +10067,7 @@
     "workbench.discussion.object-search-placeholder": "Search project objects",
     "workbench.discussion.quoting": "Quoting {author}: {text}",
     "workbench.discussion.reply-quote": "Quote",
+    "workbench.discussion.sent-refresh-failed": "Sent. Could not refresh messages.",
     "workbench.discussion.request-failed": "Could not send right now. Please try again.",
     "workbench.discussion.return-bottom": "Return to bottom conversation",
     "workbench.discussion.search-empty": "No matching messages",

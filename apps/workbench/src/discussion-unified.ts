@@ -282,6 +282,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     refreshInFlight: false,
     refreshPending: false,
     error: "",
+    retryRefresh: false,
     seq: 0,
   };
 
@@ -304,20 +305,22 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
   const paintStatus = () => {
     const msg = state.error || "";
     const isErr = Boolean(msg);
-    const dockStatus = document.querySelector("[data-discussion-dock-status]");
-    if (dockStatus) {
-      dockStatus.textContent = msg;
-      dockStatus.classList.toggle("is-error", isErr);
-    }
-    const bottomStatus = document.querySelector("[data-discussion-status]");
-    if (bottomStatus) {
-      bottomStatus.textContent = msg;
-      bottomStatus.hidden = !isErr;
+    for (const status of document.querySelectorAll("[data-discussion-dock-status], [data-discussion-status]")) {
+      status.textContent = msg;
+      status.classList.toggle("is-error", isErr);
+      if (status.hasAttribute("data-discussion-status")) status.hidden = !isErr;
+      if (state.retryRefresh && isErr) {
+        const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
+        retry.type = "button";
+        retry.addEventListener("click", () => { retry.disabled = true; reloadAfterSend(); });
+        status.prepend(retry);
+      }
     }
   };
 
-  const setError = (message) => {
+  const setError = (message, retryRefresh = false) => {
     state.error = message || "";
+    state.retryRefresh = retryRefresh;
     paintStatus();
   };
 
@@ -640,6 +643,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     ]);
     if (mine !== state.seq) return;
     state.error = "";
+    state.retryRefresh = false;
     state.messages = page?.messages || [];
     if (readState?.unread) state.unread = readState.unread;
     state.sourceMessage = threadState?.context?.at(-1) || null;
@@ -731,6 +735,8 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       state.quote = null;
       state.subjects = [];
       state.error = "";
+      state.retryRefresh = false;
+      submissions.clear();
     }
     state.projectId = pid;
     if (state.booted && state.room) return true;
@@ -776,6 +782,18 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     }
   };
 
+  // Once the server acknowledges a write, recovery only reads the conversation.
+  const reloadAfterSend = () => {
+    const key = draftKey();
+    const loading = refreshMessages();
+    const request = state.seq;
+    void loading.catch(() => {
+      if (key === draftKey() && request === state.seq) setError(say("sent-refresh-failed"), true);
+    });
+  };
+
+  // Share an in-flight POST. Keep its id for a retry if the acknowledgement was lost.
+  const submissions = new Map();
   const sendMessage = async (rawText) => {
     const body = String(rawText || "").trim();
     const thread = state.target.threadId, room = state.room?.id, project = projectId();
@@ -785,27 +803,39 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     if (project !== projectId() || thread !== state.target.threadId || (room && room !== state.room.id)) return { state: "failed", message: say("request-failed") };
     const key = draftKey();
     const payload = {
-      client_id: crypto.randomUUID(),
       body,
       ...(quote ? { quote_id: quote.id } : {}),
       ...(subjects.length ? { subjects: subjects.map((s) => ({ kind: s.kind, id: s.id })) } : {}),
     };
-    try {
-      await imApi(roomPath() + "/messages", payload);
+    const signature = JSON.stringify(payload);
+    let entry = submissions.get(key);
+    if (entry?.signature !== signature) {
+      entry = { signature, id: crypto.randomUUID() };
+      submissions.set(key, entry);
+    }
+    if (entry.pending) return entry.pending;
+    entry.pending = (async () => {
+      try {
+        await imApi(roomPath() + "/messages", { ...payload, client_id: entry.id });
+      } catch (error) {
+        const message = errorText(error);
+        if (key === draftKey() && submissions.get(key) === entry) setError(message);
+        return { state: "failed", message };
+      }
+      if (submissions.get(key) === entry) submissions.delete(key);
       try {
         if (localStorage.getItem(key) === rawText) localStorage.removeItem(key);
-      } catch { /* An unavailable draft store must not turn a sent message into a retry. */ }
-      if (key !== draftKey()) return { state: "sent" };
-      state.error = "";
-      if (state.quote === quote) state.quote = null;
-      state.subjects = state.subjects.filter(subject => !subjects.includes(subject));
-      await refreshMessages();
+      } catch { /* Draft storage failure must not turn a sent message into a retry. */ }
+      if (key === draftKey()) {
+        if (state.quote === quote) state.quote = null;
+        state.subjects = state.subjects.filter(subject => !subjects.includes(subject));
+        setError("");
+        paintAll();
+        reloadAfterSend();
+      }
       return { state: "sent" };
-    } catch (error) {
-      const message = errorText(error);
-      setError(message);
-      return { state: "failed", message };
-    }
+    })().finally(() => { entry.pending = null; });
+    return entry.pending;
   };
 
   const jumpToSource = async () => {
@@ -987,7 +1017,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
         if (out.state === "sent" && draftKey() === key && dockInput.value === text) {
           dockInput.value = "";
           dockInput.toggleAttribute("data-draft-kept", true);
-        } else if (out.message) {
+        } else if (out.message && draftKey() === key) {
           setError(out.message);
         }
       });

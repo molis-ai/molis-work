@@ -295,7 +295,7 @@ test("runtime integration follows the registered Codex and OpenCode roots from d
       assert.equal(detection.config_path, config);
       assert.equal(detection.connection_state, "not_connected");
       const plan = await integration.prepare(id, "connect");
-      assert.equal(plan.changes[0]!.target_path, config);
+      assert.equal(plan.changes.find(change => change.kind === "runtime_config")?.target_path, config);
       assert.equal(await readFile(config, "utf8"), original);
       configEnvironment[id === "codex" ? "CODEX_HOME" : "XDG_CONFIG_HOME"] = fixture.userHome;
       const connected = await integration.confirm({ runtime_id: id, plan_id: plan.plan_id, decision: "confirmed" });
@@ -304,7 +304,7 @@ test("runtime integration follows the registered Codex and OpenCode roots from d
       assert.match(await readFile(config, "utf8"), /molis-work/);
       assert.equal(await readFile(fallback, "utf8"), original);
       const remove = await integration.prepare(id, "remove");
-      assert.equal(remove.changes[0]!.target_path, config);
+      assert.equal(remove.changes.find(change => change.kind === "runtime_config")?.target_path, config);
       assert.equal((await integration.confirm({ runtime_id: id, plan_id: remove.plan_id, decision: "confirmed" })).status, "removed");
       const remaining = await readFile(config, "utf8");
       assert.match(remaining, /keep/);

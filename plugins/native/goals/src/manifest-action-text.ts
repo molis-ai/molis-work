@@ -1,4 +1,8 @@
 export const ACTION_TEXT = {
+  "goals.goal.pin": ["goals.goal.artifact.pin.title", "goals.goal.artifact.pin.description"],
+  "goals.goal.preview": ["goals.goal.artifact.preview.title", "goals.goal.artifact.preview.description"],
+  "goals.goal.compare": ["goals.goal.artifact.compare.title", "goals.goal.artifact.compare.description"],
+  "goals.goal.continue": ["goals.goal.artifact.continue.title", "goals.goal.artifact.continue.description"],
   "goals.subject.read": ["goals.actions.subject-read.title", "goals.actions.subject-read.description"],
   "goals.search.entries": ["goals.actions.search-entries.title", "goals.actions.search-entries.description"],
   "goals.fragment.split": ["goals.actions.fragment-split.title", "goals.actions.fragment-split.description"],

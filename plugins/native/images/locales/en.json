@@ -159,7 +159,7 @@
     "images.cap.connections-delete.title": "Delete image service",
     "images.cap.connections-list.description": "View the image services saved on this computer and their connection status. Use a cursor to read one page at a time.",
     "images.cap.connections-list.title": "List image services",
-    "images.cap.connections-save.description": "Save an image service’s format, service address, model name, and linked connection. Manage API Keys in Settings › Service connections.",
+    "images.cap.connections-save.description": "Save the image service name, format, address and model. Only you can add a service or change its address. Link your account in Settings › Service connections.",
     "images.cap.connections-save.title": "Save image service",
     "images.cap.files-content.description": "Read a single generated image file for sidebar preview. Read-only.",
     "images.cap.files-content.title": "Read generated image file",

@@ -158,7 +158,7 @@
     "images.cap.connections-delete.title": "画像生成サービスを削除",
     "images.cap.connections-list.description": "このパソコンに保存した画像生成サービスの設定と現在の接続状態を確認できます。カーソルを使ってページ単位で取得できます。",
     "images.cap.connections-list.title": "画像生成サービス一覧",
-    "images.cap.connections-save.description": "画像生成サービスの形式・サービスアドレス・モデル名・既存のサービス連携先を保存します。API Key は「設定 › サービス連携」で管理します。",
+    "images.cap.connections-save.description": "画像生成サービスの名前、形式、アドレス、モデルを保存します。サービスの追加とアドレスの変更は本人のみ可能です。「設定 › サービス連携」でアカウントを接続してください。",
     "images.cap.connections-save.title": "画像生成サービスを保存",
     "images.cap.files-content.description": "生成済みの画像ファイル 1 件を読み取り、サイドバーでプレビュー表示します。データは変更しません。",
     "images.cap.files-content.title": "生成済み画像ファイルを読み取る",

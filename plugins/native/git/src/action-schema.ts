@@ -3,6 +3,7 @@ import { objectSchema as object, nullableSchema as nullable, type InferActionInp
 type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
 
 const id = { type: "string", minLength: 1 } as const;
+/** The caller's own name for one reviewed operation, which makes asking twice the same review. */
 const operationId = { type: "string", pattern: "^[a-zA-Z0-9-]{8,80}$" } as const;
 const path = { type: "array", minItems: 1, maxItems: 64, items: { type: "string", minLength: 1, maxLength: 255 } } as const;
 const text = { type: "string" } as const, boolean = { type: "boolean" } as const;
@@ -22,15 +23,18 @@ export type GitIndexInput = DeepReadonly<InferActionInput<typeof indexInput>>;
 export const conflictInput = object({ path: limited(1000), workspace_id: id }, ["path"]);
 export const saveResultInput = object({ workspace_id: id, review_id: id });
 
-/** One Git operation a person asks for (`GitOperation`). */
+/** One Git operation a person asks for; each goes through a person's review and runs only as reviewed. */
 const operation = { oneOf: [
   object({ action: { const: "commit" }, message: text }),
   object({ action: { const: "branch-create" }, name: limited(200), checkout: boolean }),
   object({ action: { const: "branch-switch" }, name: limited(200) }),
   object({ action: { const: "push" }, remote: limited(200), set_upstream: boolean }),
   object({ action: { const: "pr-create" }, base: limited(200), title: text, body: text, draft: boolean }),
+  // Merge a local branch into the current one; conflicts stop it for resolving, file by file.
   object({ action: { const: "merge" }, branch: limited(200) }),
+  // Fetch and merge the current branch's upstream (never rebase); conflicts stop it the same way.
   object({ action: { const: "pull" } }),
+  // Write one conflicted file as resolved (no markers left) and stage it.
   object({ action: { const: "resolve" }, path: limited(1000), content: text }),
   object({ action: { const: "merge-abort" } }),
 ] } as const;
@@ -39,7 +43,11 @@ export const operationInput = object({ workspace_id: id, revision: id, operation
 export type GitOperationInput = InferActionInput<typeof operationInput>;
 
 const strict = { type: "object" } as const;
-/** A repository read (`WorkspaceGitQuery`): a diff names a file and a side, a conflict one file. */
+/**
+ * A repository read, scoped by a folder of the project the call names, never by a path. `summary` is branch, upstream, remotes and what is
+ * staged; `pr-support` whether a pull request can be opened from here (GitHub CLI installed and signed in); `conflict` the current text of a
+ * file a merge or pull left conflicted, with its markers.
+ */
 export const gitQueryInput = { type: "object", oneOf: [
   { ...strict, properties: { workspace_id: id, kind: { enum: ["status", "summary", "pr-support"] } }, required: ["workspace_id", "kind"] },
   { ...strict, properties: { workspace_id: id, kind: { const: "diff" }, path, side: { enum: ["index", "worktree"] } }, required: ["workspace_id", "kind", "path", "side"] },

@@ -45,6 +45,7 @@ export type TodoBatchChange = InferActionInput<typeof batchChange>;
 export const createInput = object({ ...fieldInput, status: { ...status, title: "状态" }, sources: { ...array(sourceInput), maxItems: 20, title: "来源与形成原因" }, request_id: { ...id, title: "请求号" } }, ["title"]);
 type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
 export type TodoCreateInput = DeepReadonly<InferActionInput<typeof createInput>>;
+/** `read_*` is what the caller read before editing: title and notes written from an older reading merge with what changed since (roadmap item 75). */
 export const updateInput = object({ id, read_revision: revision, read_title: text, read_notes: text, ...fieldInput }, ["id"]);
 export type TodoFields = Omit<InferActionInput<typeof updateInput>, "id" | "read_revision" | "read_title" | "read_notes">;
 export const revertInput = { ...object({ change_id: id, batch_id: id }, []), oneOf: [{ required: ["change_id"] }, { required: ["batch_id"] }] } as const;
@@ -56,6 +57,7 @@ export type TodoLinkInput = InferActionInput<typeof linkInput>;
 export const materialInput = object({ title: { ...text, minLength: 1, title: "材料名称（邮件主题、文件名）" }, text: { ...text, minLength: 1, title: "材料正文" },
   subject: nullable(subject), open: nullable(open), received_at: nullable({ ...text, maxLength: 40, title: "材料的发出或收到时间" }),
   read: { enum: ["read", "truncated", "failed"], title: "读成了多少：全文、只读了一部分、没读成" }, note: { ...text, maxLength: 200, title: "没读全时说明缺了什么" } }, ["title", "text"]);
+/** What the person chose for one candidate in the review; `accept_protected` names the protected fields to take from the material anyway. */
 export const decision = object({ candidate_id: id, action: choices([["add", "加入待办"], ["merge", "合并到已有待办"], ["update", "更新已有待办"], ["complete", "把已有待办标为完成"], ["reopen", "重新打开已有待办"], ["ignore", "忽略"]], "怎么处理"),
   edits: object({ title: { ...text, minLength: 1 }, due_date: nullable(date), due_time: nullable(time), planned_date: nullable(date), notes: text }, []),
   accept_protected: array({ enum: ["title", "due_date", "due_time", "planned_date", "notes"] }), ignore_reason: text }, ["candidate_id", "action"]);

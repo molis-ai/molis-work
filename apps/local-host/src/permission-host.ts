@@ -14,6 +14,7 @@ import { syncIntegrationRegistry } from "./integration-registry.js";
 import { catalogWorkspaceRoots } from "./catalog-workspace-roots.js";
 import { bindHomeDirectoryAccess } from "./directory-access.js";
 import { createPersonalAccessRequests, type PersonalAccessRequests } from "./personal-access-requests.js";
+import { recordedPublishing } from "./publishing-record.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { activeIssuedPluginCallers, heldPermissions } from "./plugin-callers.js";
 import { HELD_SERVICES, hostServiceEffect, serviceEffectClass } from "./plugin-service-permissions.js";
@@ -94,6 +95,8 @@ export interface HostPermissionAnswersOptions {
   readonly workspaceRoots?: (partitionId: string, workspaceId?: string) => readonly string[];
   /** Synchronous lookup of whether an external MCP server is enabled in the Home/scope. */
   readonly mcpEnabled?: (serverId: string, scope: PermissionScope) => boolean;
+  /** What the personal space records it published to a project (batch 111-1); without it no asset read is given to one. */
+  readonly publishing?: PermissionHost["publishing"];
 }
 
 const DIR_READ_PREFIX = capability.dirRead("");
@@ -163,6 +166,7 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins, options?: Hos
     set !== undefined && (set.enabledPluginIds().includes(pluginUuid) || set.grantsOf(pluginUuid) !== undefined));
   const authorizedRoots = options?.workspaceRoots ?? (() => []);
   return {
+    ...(options?.publishing ? { publishing: options.publishing } : {}),
     enabled: (subject: PermissionSubject, scope: PermissionScope, asked?: string) => {
       switch (subject.kind) {
         // The same for every row of a directory pass, so read once in it; outside a pass (a call's gate, a check before an effect) every time.
@@ -342,6 +346,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     bundledAccountEnabled: home ? id => syncIntegrationRegistry(home)?.bundledAccountEnabled(id) === true : undefined,
     workspaceRoots: options?.workspaceRoots ?? (home ? catalogWorkspaceRoots(home) : undefined),
     mcpEnabled: options?.mcpEnabled ?? (home ? homeMcpEnabled(home) : undefined),
+    publishing: home ? (partitionId, assetUuid) => recordedPublishing(home, partitionId, assetUuid) : undefined,
   };
   const service = createPermissionService({
     database: memory ? memory.database : work => withHomeDatabase(home!, PERMISSIONS_HOME_TABLES, library => work(library.writer)),

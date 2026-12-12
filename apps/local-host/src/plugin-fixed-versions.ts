@@ -6,6 +6,7 @@ import type { PluginDatabase, PluginInstanceRecord, PluginManifest, PluginStartC
 import type { PluginFixedVersion, PluginFixedVersionsClient, PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { fixedVersionRows, openAssetBlobStore, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { openAssetBlob } from "./asset-reader.js";
 import { gateFor } from "./plugin-attention-service.js";
 import { joinPluginTransaction } from "./plugin-transaction.js";
@@ -43,9 +44,20 @@ export function canonicalJsonBytes(value: unknown): Uint8Array {
   return new TextEncoder().encode(canonicalArtifactJson(payload));
 }
 
+/** The content without the fields that only mean something where the object lives (`push.kinds[].local_refs`); what the plugin read is left as it is. */
+function withoutLocalRefs(content: unknown, paths: readonly string[]): unknown {
+  return paths.reduce((value, path) => without(value, path.slice(1).split("/")), content);
+}
+function without(value: unknown, [field, ...rest]: readonly string[]): unknown {
+  if (!isRecord(value) || !Object.hasOwn(value, field!)) return value;
+  const { [field!]: held, ...others } = value;
+  return rest.length ? { ...value, [field!]: without(held, rest) } : others;
+}
+
 export function assetRefOf(owner: string, version: PluginFixedVersion): AssetRef {
   return { owner: owner as AssetRef["owner"], asset_uuid: version.version_uuid,
     snapshot: { title: version.title, type: version.artifact_type_id, at: version.fixed_at, ordinal: version.ordinal, sha256: version.sha256,
+      schema_version: version.schema_version, media_type: version.media_type, size: version.size,
       ...(version.source_revision === null ? {} : { revision: version.source_revision }) } };
 }
 
@@ -69,15 +81,16 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
     if (!scope) throw new ActionError("actions.forbidden", "读取固定版本的正文需要当前项目中的插件调用");
     return scope;
   };
-  const own = (versionUuid: AssetUuid) => {
-    const version = reader.get(versionUuid);
-    if (!version) throw new ActionError("actions.not_found", "找不到这个固定版本");
-    return version;
-  };
+  const missing = () => new ActionError("actions.not_found", "找不到这个固定版本");
   const open = (versionUuid: AssetUuid): BlobHandle => {
-    const scope = readScope();
-    own(versionUuid);
-    return openAssetBlob({ homeDirectory: ports.homeDirectory, permissions: ports.permissions }, scope.caller, versionUuid);
+    const { caller } = readScope(), access = { homeDirectory: ports.homeDirectory, permissions: ports.permissions };
+    if (reader.get(versionUuid)) return openAssetBlob(access, caller, versionUuid);
+    // A version of this plugin's kept in another space is read only where it was published, and asked for as the plugin, never as whoever
+    // pressed: a reference that came with the project could otherwise have the person open, and save here, what they never published (C-11).
+    if (blobs.record(versionUuid)?.owner !== owner) throw missing();
+    try { return openAssetBlob(access, { ...caller, principal: { kind: "plugin", plugin_uuid: owner }, audience: "plugin" }, versionUuid); }
+    // Not published here: the same answer as for a version that does not exist, so a UUID tells nothing.
+    catch (error) { throw error instanceof ActionError && error.code === "actions.forbidden" ? missing() : error; }
   };
   return Object.freeze<PluginFixedVersionsClient>({
     async fix(input: PluginFixVersionInput) {
@@ -88,7 +101,9 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       const declared = produces.find(type => type.artifact_type_id === input.artifact_type_id && type.schema_version === input.schema_version);
       if (!declared) throw new ActionError("actions.forbidden", "这个类型不在插件申报的成果类型里");
       if (!input.object_kind || !input.object_id) throw new ActionError("actions.input_invalid", "要说明固定的是哪个对象");
-      const bytes = "json" in input.content ? canonicalJsonBytes(input.content.json) : input.content.bytes;
+      const local = ports.manifest.push?.kinds.find(item => item.kind === input.object_kind)?.local_refs ?? [];
+      if (local.length && !("json" in input.content)) throw new ActionError("actions.input_invalid", "声明了 local_refs 的对象要固定 JSON 内容");
+      const bytes = "json" in input.content ? canonicalJsonBytes(withoutLocalRefs(input.content.json, local.map(ref => ref.path))) : input.content.bytes;
       const mediaType = "json" in input.content ? JSON_MEDIA_TYPE : input.content.media_type;
       const sha256 = createHash("sha256").update(bytes).digest("hex");
       const draft = { object_kind: input.object_kind, object_id: input.object_id, source_revision: input.source_revision ?? null,
@@ -132,9 +147,9 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
     },
     open,
     async readJson(versionUuid) {
-      const version = own(versionUuid);
-      if (version.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "这个固定版本不是 JSON 内容");
-      return JSON.parse(new TextDecoder().decode(await open(versionUuid).bytes())) as unknown;
+      const handle = open(versionUuid);
+      if (handle.info.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "这个固定版本不是 JSON 内容");
+      return JSON.parse(new TextDecoder().decode(await handle.bytes())) as unknown;
     },
   });
 }

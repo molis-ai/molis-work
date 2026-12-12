@@ -23,6 +23,10 @@ export interface AssetSnapshot {
   readonly ordinal?: number;
   /** The digest of a pinned version's bytes: where an exact version matters (a person's decision, acceptance evidence) it is compared against this. */
   readonly sha256?: string;
+  /** Of a pinned version: which shape of its type the content is in, what media type, and how many bytes. */
+  readonly schema_version?: number;
+  readonly media_type?: string;
+  readonly size?: number;
 }
 
 /** The one shape kept anywhere other than the owner: owner, asset UUID and the snapshot. */

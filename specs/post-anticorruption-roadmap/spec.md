@@ -50,7 +50,7 @@
 
 2026-12-08 按第 `113` 批合入后全量只读审计的七项用户拍板（**[决定 87](reference/decisions.md#decision-87)** `A1`–`A5`），在 `batch/113.1-fixes` 完成 **Batch `113.1`** 审校整改收口（Wave 0–3 闭环，Wave 4 留归 `110`/`111`/`114`/`127`）：① 回退无原话放宽 `U-01`（私有外部账号 Feed 须显式声明读许可）与 `U-03`（禁非人类插件新建付费生图配置）；② 补齐实现 `file_handlers`、`ui.icon`（`C-05` 清洗包内 SVG）与 `ui.views[].toolbar_actions` 3 个 Manifest 块、确认其余 7 项由既有平权角色与合同块覆盖，将 `s22-manifest-protocol-design.md` 并入[总规范 §5.7.4](../slimming-and-unified-permissions/spec.md#574-全场景统一-opt-in-manifest--标准插件接口总表s01s2214-核心--8-源码发现场景)并删除；③ 正式追认 **14 分片 CI + 62 条核心 E2E** 与 **8 项 `pnpm health:check` 真护栏**，删除观测 `20,000`/天硬顶（`L5-15` 仅留 64 MiB 磁盘 / 90 天滚动清理，全仓 `L5` = 16 项），解除 `#125 Q4` 暂缓强制 Linux 安全分片 Chrome 硬前置 + `--fail-on-all-skipped`；④ 恢复 `114` 预留槽位 #5（7 个 `as-*` `@keyframes`）、清零客户端 `100_000_000` 硬顶、拆清 `assistant-authority.ts` 与 `prologue-taskboard.ts`、拆除 `modules/acceptance` 三档证据层级、完成 `personal-space/` → `projects/personal/` 改名、按 `#74` 放开个人空间外部代码包、删除 `SKILL_LIMITS` 业务计数顶，并将双仓 `AGENTS.md` 瘦身至 `≤ 14.5 KB`。
 
-2026-12-10 按第 `113` 批全仓评审后的用户弹窗裁定（[决定 93](reference/decisions.md#decision-93)，[依赖图 12-10](reference/dependencies.md#deps-2026-12-10-batch-129)）：新增 [129](reference/batches/129.md)，「只放这三件大迁移」，不是新范围，而是补完第 `113` 批没做完的[总规范](../slimming-and-unified-permissions/spec.md) A1（废 `D-67`）、A2（废 `D-66`）与 `C-02`——`129-1` 内置连接器驱动迁进扩展进程（`ExtensionHost`）并删除 `host-drivers.cjs`，`129-2` 内置插件页面改在浏览器隔离框里渲染、与已安装插件一致，`129-3` MCP 客户端凭据从 Home 明文文件移入密钥库（安装器回滚与快照恢复一起改）；三项都在 [`110`](reference/batches/110.md) 合入后实施，互不等待，建议先 `129-3`（约 3～5 天）、再 `129-1`（约 2～3 周），`129-2` 最大、每插件一 PR 可与 `129-1` 并行，各按[决定 86](reference/decisions.md#decision-86)拆独立小 PR；`129-1` 另等已装连接器插件自持 OAuth 与远程 MCP 及评审连接器整改，`129-2` 另等 [`91B-0`](reference/batches/91b.md#batch-91b-item-0)（隔离框管道的主人）及评审插件页面整改，`129-3` 另等评审沙箱整改；本批不挡其他批次，第 `90` 批对账范围扩至 `01～129`。
+2026-12-10 按第 `113` 批全仓评审后的用户弹窗裁定（[决定 93](reference/decisions.md#decision-93)，[依赖图 12-10](reference/dependencies.md#deps-2026-12-10-batch-129)）：新增 [129](reference/batches/129.md)，「只放这三件大迁移」，不是新范围，而是补完第 `113` 批没做完的[总规范](../slimming-and-unified-permissions/spec.md) A1（废 `D-67`）、A2（废 `D-66`）与 `C-02`——`129-1` 内置插件的外部服务驱动迁进扩展进程（`ExtensionHost`）并删除 `host-drivers.cjs`，`129-2` 内置插件页面改在浏览器隔离框里渲染、与已安装插件一致，`129-3` MCP 客户端凭据从 Home 明文文件移入密钥库（安装器回滚与快照恢复一起改）；三项都在 [`110`](reference/batches/110.md) 合入后实施，互不等待，建议先 `129-3`（约 3～5 天）、再 `129-1`（约 2～3 周），`129-2` 最大、每插件一 PR 可与 `129-1` 并行，各按[决定 86](reference/decisions.md#decision-86)拆独立小 PR；`129-1` 另等已装连接器插件自持 OAuth 与远程 MCP 及评审连接器整改，`129-2` 另等 [`91B-0`](reference/batches/91b.md#batch-91b-item-0)（隔离框管道的主人）及评审插件页面整改，`129-3` 另等评审沙箱整改；本批不挡其他批次，第 `90` 批对账范围扩至 `01～129`。
 
 2026-12-11 按用户弹窗裁定（[决定 94](reference/decisions.md#decision-94)，[依赖图 12-11](reference/dependencies.md#deps-2026-12-11-batch-129-4)）：[129](reference/batches/129.md) 加 `129-4`——授了 `local:network` 的插件不再直接联网，唯一出口是宿主转发口，宿主复用共享地址表按 `C-04` 拒掉云元数据、内网和回环，连到核过的确切地址；走代理的 HTTP/HTTPS 照常，裸 TCP、UDP、QUIC 暂不支持；安装时问一次的授权不变。来自第 `113` 批全仓评审 area-4 P0-1，只等 `110`，与另三项互不等待，不进 `113.3`，合入前登记为已知缺口。
 
@@ -229,11 +229,10 @@
 | [68](reference/batches/68.md) | [新插件交付后半与 14 个样例 → 并入 114](reference/batches/68.md)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
 | [69](reference/batches/69.md) | [`69-1` · 情境 W5 跨窗格／iframe 防卡死拖放底座与按落点轻重分级放入（串行 2 PR，PR 1：按需懒加载零首屏增长）](reference/batches/69.md#batch-69-item-1) （**→ [`119-4`](reference/batches/119.md#batch-119-item-4)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`69-2` · 情境 W6 纯平台 `modules/shelf` 暂存、讨论／Coding 输入框双落点与第 `61` 批 `G-03`（`BL-694`）沙箱导入收口（PR 2，衔接 `55-5`；按决定 76 清「材料篮」旧称并砍自定义触控板手势）](reference/batches/69.md#batch-69-item-2) （**→ [`119-5`](reference/batches/119.md#batch-119-item-5)**，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
-| [70](reference/batches/70.md) | [`70-1` · 本机规则脱敏平台共用底座（按主人拆 5 个互不等待独立 PR，PR A 安全单审）](reference/batches/70.md#batch-70-item-1) |
-|  | [`70-2/3` · Gmail 全文安全清洗与附件 + `rss` 驱动内 YouTube 纯文本字幕轨提取（零音视频下载，PR B）](reference/batches/70.md#batch-70-item-2) （**→ [`124-5`](reference/batches/124.md#batch-124-item-5)**，[决定 73](reference/decisions.md#decision-73)） |
+| [70](reference/batches/70.md) | [`70-2/3` · Gmail 全文安全清洗与附件 + `rss` 驱动内 YouTube 纯文本字幕轨提取（零音视频下载，PR B）](reference/batches/70.md#batch-70-item-2) （**→ [`124-5`](reference/batches/124.md#batch-124-item-5)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`70-4/5/6/9` · PPT 图片图表（接 `43-2`）、Pages 个人空间模板、固定版逐段差异与后端轻量导出 Word（PR C）](reference/batches/70.md#batch-70-item-4) （**→ [`123-3`](reference/batches/123.md#batch-123-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`70-7/8` · 生成内容可追溯出处与 Cognia 材料更新结论重看清单（PR D）](reference/batches/70.md#batch-70-item-7) （**→ [`123-5`](reference/batches/123.md#batch-123-item-5)、[`124-6`](reference/batches/124.md#batch-124-item-6)**，[决定 73](reference/decisions.md#decision-73)） |
-|  | [`70-10` · 规划方法系统技能扩充行业覆盖（写入 `plugins/content` 英文单份 `SKILL.md`＋三语界面元信息，等 `113-5`/`127-2`，PR E）](reference/batches/70.md#batch-70-item-10) |
+|  | [`70-10` · 规划方法系统技能扩充行业覆盖（写入 `plugins/content` 英文单份 `SKILL.md`＋三语界面元信息，等 `113-5`、`127-2a` 和 `127-2c`，PR E）](reference/batches/70.md#batch-70-item-10) |
 | [71](reference/batches/71.md) | [`71-1` · 外观自定义、纯数学可读性弱提示＋一键恢复默认（对齐决定 70 `D-33` 去暖色禁应用与无头 Chrome）、中日文 `0` 字距与助理制作 D 段（串行 2 PR，PR 1）](reference/batches/71.md#batch-71-item-1) （**→ [`126-2`](reference/batches/126.md#batch-126-item-2)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`71-2` · 隔离 Home 全入口中 / 英 / 日三语 × 全部内置与自定义外观无刷新交付 E 段（PR 2，保模型工具说明稳定单语；字体分发核对在 [REL-2](#release-batch)）](reference/batches/71.md#batch-71-item-2) （**→ [`126-3`](reference/batches/126.md#batch-126-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 | [72](reference/batches/72.md) | [复杂场景设计定稿 → 并入 77](reference/batches/72.md#batch-72-item-1)（2026-11-18） |
@@ -428,10 +427,12 @@
 | [128](reference/batches/128.md) | [`128-1` · 平台合同、`molisCraft.transfer` 动效内核与 `/__ui/catalog` 交互定样（定样关口）](reference/batches/128.md#batch-128-item-1)（2026-12-03 新增，等 `91B-1` 合入，与 `91B-2/3`、`62`、`104`、`105` 并行；3 项各一个 PR，[决定 80](reference/decisions.md#decision-80)、[需求](../spatial-transfer/spec.md)） |
 |  | [`128-2` · 外壳 `spatial-transfer` 锚点引擎、`srcdoc` 安全快照桥接与全平台既有枢纽自动接管（覆盖 A～E、G 类含 `openBehind` 后台开标签）](reference/batches/128.md#batch-128-item-2) |
 |  | [`128-3` · AI 跨插件协作与端口联动 SSE `transfer_hint`（克制触发＋叠堆节流）、文档/Skill 同步与全量验收](reference/batches/128.md#batch-128-item-3) |
-| [129](reference/batches/129.md) | [`129-1` · 内置连接器驱动迁进扩展进程（`ExtensionHost`），删除 `host-drivers.cjs`（凭据只以限定用途句柄交给驱动）](reference/batches/129.md#batch-129-item-1)（2026-12-10 新增，等 `110` 合入，三项互不等待，[决定 93](reference/decisions.md#decision-93)） |
+| [129](reference/batches/129.md) | [`129-1` · 删掉插件种类，内置插件的外部服务驱动迁进扩展进程（`ExtensionHost`），删除 `host-drivers.cjs`（凭据只以限定用途句柄交给驱动）](reference/batches/129.md#batch-129-item-1)（2026-12-10 新增，等 `110` 合入，三项互不等待，[决定 93](reference/decisions.md#decision-93)） |
 |  | [`129-2` · 内置插件页面改在浏览器隔离框里渲染，与已安装插件一致（先 Issues，再其余主视图、设置页与弹层，最后删 Local Host 侧静态渲染；另等 `91B-0`）](reference/batches/129.md#batch-129-item-2) |
 |  | [`129-3` · MCP 客户端凭据移入密钥库，安装器回滚与 Home 快照恢复一起改](reference/batches/129.md#batch-129-item-3) |
 |  | [`129-4` · 授了联网权限的插件改走宿主转发口，守住 `C-04`（macOS 与 Linux 各一条回归；2026-12-11 新增，只等 `110`，[决定 94](reference/decisions.md#decision-94)；**2026-12-12 已合入** #3059、#3063、#3066）](reference/batches/129.md#batch-129-item-4) |
+|  | [`129-5` · 插件只认 UUID，删掉内置插件的短名（2026-12-12 新增，只等 `110`，[决定 95](reference/decisions.md#decision-95)）](reference/batches/129.md#batch-129-item-5) |
+|  | [`129-6` · 内置插件也是标准插件包，删掉内置专用的登记与装配（2026-12-12 新增，等 `129-1`、`129-2`、`129-5`）](reference/batches/129.md#batch-129-item-6) |
 
 <a id="server-batch"></a>
 
@@ -460,7 +461,7 @@
 |  | [`SRV-7-B` · 成员可随时收回团队记忆发布（对齐决定 70 `D-45`）、懒加载三语管理页（安静零通知打扰）、三类交接 Zone 4 消费与接入「`设置 › 评测`」验收（PR 2）](reference/batches/srv-7.md#srv-7-item-2) |
 | [SRV-8](reference/batches/srv-8.md) | [`SRV-8-A` · `arm64` 自动更新、后台秒级库级副本彩排与不打断运行中 AI 任务的延后重启／回退（本批现留 `SRV-8-B` ∥ `SRV-8-C` 2 个独立并行 PR）](reference/batches/srv-8.md#srv-8-item-1) （**→ [`REL-4-D`](reference/batches/rel-4.md#rel-4-item-4)**，[决定 82](reference/decisions.md#decision-82)） |
 |  | [`SRV-8-B` · 本机端到端加密增量定时在线热备（对齐决定 70 `D-57` SQLite 热备不停写）与非空先拍快照恢复（PR 2：含记忆遗忘墓碑，排除密钥／路径／索引与大日志库）](reference/batches/srv-8.md#srv-8-item-2) |
-|  | [`SRV-8-C` · 默认关闭、开启前透明预览脱敏样例的可选崩溃上报（PR 3：接 `REL-3-A`／`70-1` 脱敏底座）](reference/batches/srv-8.md#srv-8-item-3) |
+|  | [`SRV-8-C` · 默认关闭、开启前透明预览脱敏样例的可选崩溃上报（PR 3：复用 `REL-3-A` 的脱敏摘要）](reference/batches/srv-8.md#srv-8-item-3) |
 
 <a id="release-batch"></a>
 
@@ -478,7 +479,7 @@
 | [REL-2](reference/batches/rel-2.md) | [`REL-2-1` · Apple Silicon（`arm64` 单架构）逐件重签、接通 `.p8` `api-key` 公证与 `119-6`（原 `75-B`）系统入口声明（决定 86 拆 `REL-2-PREP`［post-`113-8`+`112-1` 早启动］→ `REL-2-FINAL`［等 `120-2`+`119-6`+`REL-1-1`］；不含 `jelly-whisper`/`x64`）](reference/batches/rel-2.md#rel-2-item-1) |
 |  | [`REL-2-2` · 瘦身后原生组件（`molis-material` 等，零 626 MB 语音包）随包预置与首次自检恢复（归 `REL-2-FINAL`）](reference/batches/rel-2.md#rel-2-item-2) |
 |  | [`REL-2-3` · OFL／三语字体分发核对（归 `REL-2-PREP` 早启动；随决定 70 取消全套随包官方包发布者签名，签名留待未来插件市场独立服务）](reference/batches/rel-2.md#rel-2-item-3) |
-| [REL-3](reference/batches/rel-3.md) | [`REL-3-A` · 本机脱敏日志轮转（接 `70-1`）、Node／Rust 崩溃恢复与带导出前透明预览的纯本机诊断包（决定 86：早启动 post-`70-1`+`113-6`，全程零联网）](reference/batches/rel-3.md#rel-3-item-1) |
+| [REL-3](reference/batches/rel-3.md) | [`REL-3-A` · 本机脱敏日志轮转、Node／Rust 崩溃恢复与带导出前透明预览的纯本机诊断包（决定 86：`113-6` 后可提前启动，全程零联网）](reference/batches/rel-3.md#rel-3-item-1) |
 |  | [`REL-3-B` · 消费 `W0-A` `DiagnosticLogger` 窄口补记高价值静默 `catch`（决定 86：20L 契约前移 `W0-A`，补记延至 Boy Scout／post-`76` 安静窗口按子系统小 PR，结清 `BL-812`）](reference/batches/rel-3.md#rel-3-item-2) |
 | [REL-4](reference/batches/rel-4.md) | [`REL-4-A` · 基于 `90` Clean v1 `version: 1` 封板起点的合同过渡 `U5` 与门禁切换（决定 86：post-`90` 顺序小 PR，覆盖工作流／角色／`Blueprint`／保存操作面／MCP）](reference/batches/rel-4.md#rel-4-item-1) |
 |  | [`REL-4-B` · 按需＋APFS `clonefile` 零拷贝库级副本升级演练 `U6` 与退回上一版衔接（决定 86：沿 `home-backup.ts` 单链紧接 `73-B` 早启动、不等 `90`，对齐决定 70 `D-57`）](reference/batches/rel-4.md#rel-4-item-2) |

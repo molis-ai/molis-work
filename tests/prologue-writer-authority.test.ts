@@ -11,6 +11,7 @@ import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -29,6 +30,91 @@ function toolResponse(name?: string, input?: unknown, suffix = "") {
   return new Response(frames.map(frame => `event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`).join(""),
     { headers: { "content-type": "text/event-stream" } });
 }
+
+test("PG035-WRITER-03 directory checks allow a held text inference but still refuse a live writer", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-writer-inference-")), project = join(root, "project");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(project);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const endpoint = await loopbackModel(t, async () => {
+    entered.resolve();
+    await release.promise;
+    return toolResponse();
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const model = { protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" };
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
+    app: { appId: "molis.writer.inference", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => model, resolveCredential: () => "test-only" });
+  const background = adapter.inference.completeText({ ...model, resolveCredential: () => "test-only", prompt: "Review a catalog entry", max_output_tokens: 256 });
+  try {
+    assert.equal(await Promise.race([entered.promise, background]), undefined, "the model request must still be held");
+    await adapter.assertDirectoriesIdle([project]);
+    const host = new AgentHost({ reviews: queue }); host.register(adapter);
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+    const directory = { canonical_path: project, realpath_verified: true };
+    const session = await adapter.createSession({ ...owner, directory, title: "Held writer" });
+    const writer = await host.start("prologue", { ...owner, session, directory, role_id: "writer", task: "Update the README" },
+      { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [project] });
+    await assert.rejects(adapter.assertDirectoriesIdle([project]), /Held writer.*仍有涉及此目录/);
+    await adapter.control(writer.ref, { kind: "cancel" });
+  } finally {
+    release.resolve();
+    try { await background; } finally { await adapter.close(); }
+  }
+});
+
+test("PG035-WRITER-03 an unindexed SDK run needs proof even in an ephemeral session", t => withObservedSdk(t, import.meta.url, async sdk => {
+  const root = await mkdtemp(join(tmpdir(), "molis-writer-unknown-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "molis.writer.unknown", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => null });
+  const release = Promise.withResolvers<void>();
+  try {
+    const unknown = await sdk().sessions.create({ ephemeral: true });
+    const run = await unknown.startRun({ protocol: "anthropic-compatible", endpoint: "http://127.0.0.1/v1/messages", model: "fixture",
+      messages: [{ role: "user", text: "Hold" }] }, async () => { await release.promise; });
+    assert.ok((await sdk().listOpenWork()).items.some(item => item.kind === "run" && item.id === run.ref.id && item.origin.session === unknown.ref.id));
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/);
+  } finally { release.resolve(); await adapter.close(); }
+}));
+
+test("PG035-WRITER-03 an inference that starts and finishes inside the scan excuses only that exact run", t => withObservedSdk(t, import.meta.url, async sdk => {
+  const root = await mkdtemp(join(tmpdir(), "molis-writer-scan-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const endpoint = await loopbackModel(t, async () => { entered.resolve(); await release.promise; return toolResponse(); });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "molis.writer.scan", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => null });
+  try {
+    const runtime = sdk(), list = runtime.listOpenWork.bind(runtime);
+    // The SDK collects runs first. Return that real snapshot only after the reply has been collected and archived.
+    const snapshot = Promise.withResolvers<Awaited<ReturnType<typeof list>>>();
+    const scan = t.mock.method(runtime, "listOpenWork", list);
+    scan.mock.mockImplementationOnce(() => snapshot.promise);
+    const checking = adapter.assertDirectoriesIdle([root]);
+    const reply = adapter.inference.completeText({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture",
+      resolveCredential: () => "test-only", prompt: "Read the entry", max_output_tokens: 256,
+      text_materials: [{ material_id: "entry", title: "Entry", text: "Catalog material", delivery: "on-demand" }] });
+    await Promise.race([entered.promise, reply]);
+    const open = await list(), run = open.items.find(item => item.kind === "run");
+    assert.ok(run?.origin.session);
+    // Neither the same session nor the same id is enough. Waits and unknown outcomes are separate work.
+    for (const item of [{ ...run, id: "other" }, { ...run, origin: { ...run.origin, session: "other" } }, { ...run, origin: { ...run.origin, session: undefined } },
+      { ...run, kind: "pending" as const }, { ...run, kind: "effect" as const }]) {
+      scan.mock.mockImplementationOnce(async () => ({ ...open, items: [item] }));
+      await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/);
+    }
+    scan.mock.mockImplementationOnce(async () => ({ ...open, unavailable: [{ kind: "effect" as const, why: "unreadable" }] }));
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未能查清未结束执行/);
+    release.resolve(); await reply;
+    assert.deepEqual((await list()).items, []);
+    snapshot.resolve(open);
+    await checking;
+    scan.mock.mockImplementationOnce(async () => open);
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/, "a later scan has no stale exemption");
+  } finally { release.resolve(); await adapter.close(); }
+}));
 
 test("packed SDK read-only coordinator cannot invoke the write tools reserved for delegation", { timeout: 15_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-writer-authority-")), project = join(root, "parent");

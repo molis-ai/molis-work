@@ -49,6 +49,7 @@
 | Skill 目录 | 当前可见的全部 Skill，每项带精确引用 `SkillRef`、生效状态（关、自动、仅手动）和能不能用。个人空间和普通项目优先使用本分区设置，缺行时沿用本人的设置；归宿主的 Agent 定义登记，由 `system.skills` 的 `skills.catalog.list` 等动作读写（`packages/contracts/src/services/skills.ts`，`specs/skill-packs/contract-design.md` 第 8 节）。助理和 Coding 读同一份，不各存名单 | 设置里「技能」一节 | 共同目录（指它时；共同目录是动作目录的旧称，不指 Skill）、方法目录、平台方法目录 |
 | 规划方法 | 技能目录里随系统自带的技能包（`plugins/content/planning-methods`，37 个）；和 Goals 没有关系 | 规划方法、规划与拆解 | Goals 的方法库、方法包（method pack） |
 | 我的技能 | 本人在能力包页新建／修改的内容包（无运行期签名与版本号，项目与个人空间各一个，以固定 UUID 识别）；与从本机导入的同类 | 能力包页的「我的技能」 | 个人方法库、自建方法 |
+| 服务连接 | 平台管外部服务账号的那一套，全 Home 只有一套：授权登录、保管密钥、决定哪个插件能用哪个账号、替插件挂上密钥并发出请求、断开和撤权（用户 2026-12-12 定名） | 服务连接（设置 › 服务连接） | 连接器（指平台这一套时；指 GitHub、Gmail 这类时就写「插件」，不另设「集成插件」一类，用户 2026-12-12 定）；代码里的 `Connector*`、`connectors/` 主要指它 |
 | 连接方式 | 一个服务的授权途径（OAuth、命令行、令牌、MCP） | 连接方式 | method（代码里的 `ConnectorMethod*`） |
 | Agent | 多轮、带工具、按角色运行并受审查的 AI 工作者；外部的叫外部 Agent，是在外部 Runtime 里运行的工作者 | 日常界面写 AI 或助理；与外部工具对比时写内置 AI（见 U6、4.1） | 把 Claude Code、Codex 这类产品叫 Agent（它们是 Runtime） |
 | Runtime（AI Runtime） | 能运行 Agent 或与用户对话的 AI 环境，含外部 AI 工具这个产品（Claude Code、Codex 等） | 具体产品名、外部 AI 工具、电脑上的 AI 工具（见 U6、4.1） | 把外部产品叫 Agent；与 Plugin Runtime、项目运行对象混写（见 2.3） |
@@ -637,6 +638,7 @@ B　说工作者本身的（做事、用自己的权限、请求授权和提问�
 | 方法（指 Skill） | `docs/horizontal/agent-host.md`、`docs/platform/PLUGIN-DEVELOPMENT.md`、`plugins/native/coding/README.md`、`specs/coding-plugin/spec.md` |
 | 行为（指推荐选项） | `docs/platform/PLUGIN-DEVELOPMENT.md`、`packages/plugin-sdk/README.md`、`plugins/official-integrations/catalog/README.md`、`skills/molis-plugin-dev/{elements,host,integrations}.md`、`specs/action-architecture/spec.md` |
 | Board（指项目） | `docs/mcp.md`、`docs/mcp.en.md`、`plugins/native/goals/README.md` |
+| 连接器、集成插件（按所指改成服务连接或插件） | `docs/system/{CALL-CHAINS,HOME-DATA,ARCHITECTURE}.md`、`docs/installation.md`、`docs/SSOT-MATRIX.md`、`docs/platform/{PLUGIN-DEVELOPMENT,NETWORK,LOCAL-HOST}.md`、`plugins/official-integrations/catalog/README.md`、`packages/plugin-sdk/README.md`、`skills/molis-code-review/references/`；界面中文词条另有 4 处，改界面用词先经用户批准 |
 
 按日期的迁移记录和归档 spec（`specs/action-architecture/migration.md`、`specs/archive/`、`specs/molis-work-architecture-reorganization/`）保持当时的写法，不回改。
 

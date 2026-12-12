@@ -15,6 +15,7 @@ import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionN
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type ModelRequestObserved, type QueuedTask, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
+import type { TrackTextRun } from "./prologue-inference.js";
 import { type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MAX_SKILL_BODY_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
@@ -866,16 +867,29 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
 
 /** Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. */
 export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
-  return async (paths: readonly string[]) => {
-    const open = await runtime.listOpenWork();
+  // The SDK lists live runs before it finishes reading waits and effects. Keep the exact starts overlapping
+  // each scan, including a text call that both starts and ends during it. Never wait for the model's reply.
+  const live = new Map<string, Promise<string | undefined>>();
+  const tracking = new Set([live]);
+  const trackTextRun: TrackTextRun = (sessionId, runId) => {
+    for (const runs of tracking) runs.set(sessionId, runId);
+    return () => live.delete(sessionId);
+  };
+  const assertDirectoriesIdle = async (paths: readonly string[]) => {
+    const textRuns = new Map(live);
+    tracking.add(textRuns);
+    const open = await runtime.listOpenWork().finally(() => tracking.delete(textRuns));
     if (open.unavailable.length) throw new Error("未能查清未结束执行，暂不能整合工作区");
     for (const item of open.items) {
-      if (!item.origin.session) continue; // Manual Git operations are guarded by the existing review queue.
-      const saved = await index.read(item.origin.session);
+      const session = item.origin.session;
+      if (!session && item.kind !== "run" && !item.origin.run) continue; // Manual Git operations are guarded by the existing review queue.
+      if (item.kind === "run" && session && textRuns.has(session) && await textRuns.get(session) === item.id) continue;
+      const saved = session && await index.read(session);
       if (!saved) throw new Error("未结束执行缺少目录归属，暂不能整合");
       const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run);
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
         || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw new Error(`“${saved.title}”仍有涉及此目录的写入执行、待审或未知结果，请先核对原任务`);
     }
   };
+  return { assertDirectoriesIdle, trackTextRun };
 }

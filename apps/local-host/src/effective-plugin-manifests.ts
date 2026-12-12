@@ -1,5 +1,5 @@
 import type { ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readInstalledManifest, readPluginRuntimeRecords, resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
@@ -185,7 +185,7 @@ export function homeProjectPlugins(home: string): ProjectPluginRegistry {
   };
 }
 
-export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime: PluginRuntime, alive: () => boolean): PluginManifestView {
+export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime: PluginRuntime, records: PluginRuntimeRepository, alive: () => boolean): PluginManifestView {
   return {
     alive,
     providerId: pluginId => {
@@ -193,13 +193,10 @@ export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime:
       return install ? resolveActionProviderId(runtime.get(install.install_id)) : undefined;
     },
     effectiveManifests: () => {
-      const enabled = supervisor.enabledPluginIds();
-      if (!enabled.length) return [];
       // S-81: another partition can uninstall the shared record while this instance still holds a contribution.
-      const installed = new Map(runtime.list().filter(record => record.state === "running").map(record => [record.plugin_id, record]));
-      return enabled.flatMap(pluginId => {
-        const record = installed.get(pluginId);
-        if (!record || supervisor.state(pluginId)?.install_id !== record.install_id) return [];
+      return supervisor.enabledPluginIds().flatMap(pluginId => {
+        const record = records.get(pluginId);
+        if (record?.state !== "running" || record.plugin_id !== pluginId || supervisor.state(pluginId)?.install_id !== record.install_id) return [];
         let current: PluginManifest | undefined;
         runtime.contribution(record.install_id, source => {
           if (runningInstallationMatches(record, source)) current = source.manifest;

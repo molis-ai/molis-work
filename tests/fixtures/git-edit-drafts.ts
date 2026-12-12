@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -34,11 +35,11 @@ export async function gitEditor(t: TestContext, conflicts = false, chrome?: Shar
     assert.equal(git("diff", "--name-only", "--diff-filter=U").split("\n").length, 2);
   }
   const workspace = await setProjectDefaultFolder(browser.web, browser.projectId, root);
-  const frame = await pluginFrameBrowser(t, browser, "git");
+  const frame = await pluginFrameBrowser(t, browser, builtinPluginUuid("git"));
   const show = async () => {
     await frame.waitFor("document.querySelector('[data-git-sc]')?.checkVisibility() && !document.querySelector('[data-git-refresh]').disabled", 30_000);
   };
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=git` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("git")}` }, browser.sessionId));
   await show();
   return { browser, frame, root, show, git, workspace };
 }

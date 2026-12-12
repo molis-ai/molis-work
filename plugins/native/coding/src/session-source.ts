@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "./contract.js";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { roundRequest, withRound } from "./rounds.js";
 import { defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -17,7 +18,7 @@ export function codingSessionEntry(record: CodingSessionRecord, goalTitle?: stri
   const title = sessionTitleFor(record), summary = record.goal_id ? `关联目标：${goalTitle ?? record.goal_id}` : "";
   return { subject: { kind: "coding_session", id: record.session_id },
     revision: `${record.updated_at}:${record.state}`, title, summary, updated_at: record.updated_at,
-    content: "context", open: { surface: "coding", id: record.session_id } };
+    content: "context", open: { surface: CODING_PLUGIN_ID, id: record.session_id } };
 }
 
 /** The current bounded material, shared by references and Search; the caller's original Action control remains in force. */
@@ -50,5 +51,5 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
   current();
   const content = lines.filter((line, index) => line || index > 1).join("\n");
   const revision = `content-v1:${searchRevisionOf([entry.title, summary.slice(0, 4000), content])}`;
-  return subjectContextPage({ subject: { kind: "coding_session", id: record.session_id }, revision, title: entry.title, content, ...(record.goal_id ? { attached_to: [{ kind: "goal", id: record.goal_id }] } : {}), open: { surface: "coding", id: record.session_id } }, subjectRange(request), reader);
+  return subjectContextPage({ subject: { kind: "coding_session", id: record.session_id }, revision, title: entry.title, content, ...(record.goal_id ? { attached_to: [{ kind: "goal", id: record.goal_id }] } : {}), open: { surface: CODING_PLUGIN_ID, id: record.session_id } }, subjectRange(request), reader);
 }

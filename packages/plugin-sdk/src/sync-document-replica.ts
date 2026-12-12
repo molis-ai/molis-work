@@ -73,8 +73,13 @@ export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapte
       state.cursor = Math.max(state.cursor, event.revision);
     }),
     retryWaiting: () => transaction(state => {
-      // Bounded. A later cycle can retry the remaining records without dropping any.
-      for (const row of state.conflicts.filter(conflict => conflict.waiting).slice(0, 20)) if(documentKeyVisible(access,state,row.event.key,row.event.value))applyIncoming(access, state, row.event);
+      // Only attempts in this owner's scope count against the per-cycle budget.
+      let attempts = 0;
+      for (const { waiting, event } of state.conflicts) {
+        if (!waiting || !documentKeyVisible(access, state, event.key, event.value)) continue;
+        applyIncoming(access, state, event);
+        if (++attempts === 20) break;
+      }
     }),
   };
 }

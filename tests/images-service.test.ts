@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -63,7 +64,7 @@ test("W5-01-IMGPORT-02 RAC-329: stop writes no failure; restart interrupts once 
   const deadline = { source: "plugin" as const, entry_key: `job:${job.id}`, due_at: new Date().toISOString(), late: true };
   for (let delivery = 0; delivery < 2; delivery++) {
     assert.deepEqual(await f.platform.deliverDue(imagesManifest.plugin_uuid, deadline), {
-      reminder: { title: input.prompt, interrupted: true, open: { surface: "images", id: job.id } },
+      reminder: { title: input.prompt, interrupted: true, open: { surface: builtinPluginUuid("images"), id: job.id } },
     });
   }
   assert.equal((await client.invoke(actions.start, input)).job.id, job.id); assert.equal(f.calls.length, 2);

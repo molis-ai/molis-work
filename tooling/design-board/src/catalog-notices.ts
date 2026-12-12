@@ -8,8 +8,8 @@ import { section, specimen, type CatalogSay } from "./catalog-parts.js";
 
 
 export function notificationsSection(say: CatalogSay): string {
-  const bell = (key: string, count: number, level?: "strong" | "gentle") => `<span class="mw-notice-demo__bell">${renderNoticeBell({ label: say(`workbench.catalog-board.nt.${key}`, { n: count }), count, level })}<small>${escapeHtml(say(`workbench.catalog-board.nt.${key}-caption`))}</small></span>`;
-  const bells = `<div class="mw-catalog__row">${bell("bell-none", 0)}${bell("bell-gentle", 1, "gentle")}${bell("bell-strong", 3, "strong")}${bell("bell-many", 120, "strong")}</div>`;
+  const bell = (key: string, caption: string, count: number, level?: "strong" | "gentle") => `<span class="mw-notice-demo__bell">${renderNoticeBell({ label: say(key, { n: count }), count, level })}<small>${escapeHtml(say(caption))}</small></span>`;
+  const bells = `<div class="mw-catalog__row">${bell("workbench.catalog-board.nt.bell-none", "workbench.catalog-board.nt.bell-none-caption", 0)}${bell("workbench.catalog-board.nt.bell-gentle", "workbench.catalog-board.nt.bell-gentle-caption", 1, "gentle")}${bell("workbench.catalog-board.nt.bell-strong", "workbench.catalog-board.nt.bell-strong-caption", 3, "strong")}${bell("workbench.catalog-board.nt.bell-many", "workbench.catalog-board.nt.bell-many-caption", 120, "strong")}</div>`;
   const go = renderButton({ label: say("workbench.catalog-board.nt.go"), variant: "secondary", size: "sm" });
   const later = renderButton({ label: say("workbench.catalog-board.nt.later"), variant: "ghost", size: "sm", icon: "clock" });
   const tools = renderButton({ label: say("workbench.catalog-board.nt.read-all"), variant: "ghost", size: "sm" }) + renderButton({ label: say("workbench.catalog-board.nt.settings"), icon: "tune", iconOnly: true, variant: "ghost", size: "sm", attrs: { title: say("workbench.catalog-board.nt.settings") } });
@@ -19,9 +19,19 @@ export function notificationsSection(say: CatalogSay): string {
     + renderNotice({ title: say("workbench.catalog-board.nt.n4-title"), meta: say("workbench.catalog-board.nt.n4-meta"), icon: "cloud", dimmed: true });
   const list = renderNoticeList({ title: say("workbench.catalog-board.nt.list-title"), tools, items });
   const none = renderNoticeList({ title: say("workbench.catalog-board.nt.list-title"), items: "", empty: `<div class="mw-notice-demo__empty">${renderEmpty({ icon: "bell", title: say("workbench.catalog-board.nt.empty-title"), body: say("workbench.catalog-board.nt.empty-body") })}</div>` });
-  const snooze = renderMenu({ className: "mw-notice-demo__menu", items: (["hour", "tonight", "tomorrow", "monday"] as const).map(key => renderMenuItem({ label: say(`workbench.catalog-board.nt.later-${key}`), shortcut: say(`workbench.catalog-board.nt.later-${key}-at`) })).join("") });
-  const levels = renderMenu({ className: "mw-notice-demo__menu mw-notice-demo__menu--wide", items: (["strong", "gentle", "silent", "off"] as const).map((key, at) =>
-    renderMenuItem({ label: say(`workbench.catalog-board.nt.level-${key}`), description: say(`workbench.catalog-board.nt.level-${key}-body`), checked: at === 0, id: `board-notice-level-${key}` })).join("") });
+  const snooze = renderMenu({ className: "mw-notice-demo__menu", items: ([
+    [say("workbench.catalog-board.nt.later-hour"), say("workbench.catalog-board.nt.later-hour-at")],
+    [say("workbench.catalog-board.nt.later-tonight"), say("workbench.catalog-board.nt.later-tonight-at")],
+    [say("workbench.catalog-board.nt.later-tomorrow"), say("workbench.catalog-board.nt.later-tomorrow-at")],
+    [say("workbench.catalog-board.nt.later-monday"), say("workbench.catalog-board.nt.later-monday-at")],
+  ] as const).map(([label, shortcut]) => renderMenuItem({ label, shortcut })).join("") });
+  const levels = renderMenu({ className: "mw-notice-demo__menu mw-notice-demo__menu--wide", items: ([
+    ["strong", say("workbench.catalog-board.nt.level-strong"), say("workbench.catalog-board.nt.level-strong-body")],
+    ["gentle", say("workbench.catalog-board.nt.level-gentle"), say("workbench.catalog-board.nt.level-gentle-body")],
+    ["silent", say("workbench.catalog-board.nt.level-silent"), say("workbench.catalog-board.nt.level-silent-body")],
+    ["off", say("workbench.catalog-board.nt.level-off"), say("workbench.catalog-board.nt.level-off-body")],
+  ] as const).map(([key, label, description], at) =>
+    renderMenuItem({ label, description, checked: at === 0, id: `board-notice-level-${key}` })).join("") });
   const quiet = `<div class="mw-notice-demo__quiet">${renderSwitch({ label: say("workbench.catalog-board.nt.quiet-hours"), checked: true })}${renderNote({ text: say("workbench.catalog-board.nt.quiet-note") })}</div>`;
   return section("notifications", escapeHtml(say("workbench.catalog-board.nt.title")), `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.nt.bells-caption")), bells)}
@@ -38,11 +48,12 @@ export function notificationsSection(say: CatalogSay): string {
 }
 
 export function chartsSection(say: CatalogSay): string {
+  const days = ["workbench.catalog-board.ch.col-d1", "workbench.catalog-board.ch.col-d2", "workbench.catalog-board.ch.col-d3", "workbench.catalog-board.ch.col-d4", "workbench.catalog-board.ch.col-d5", "workbench.catalog-board.ch.col-d6", "workbench.catalog-board.ch.col-d7"];
   const week = [4, 6, 5, 9, 7, 3, 4], before = [3, 4, 6, 5, 6, 2, 3];
   const figure = renderFigure({ value: "38", unit: say("workbench.catalog-board.ch.fig-unit"), change: { direction: "up", good: true, label: say("workbench.catalog-board.ch.fig-change") } });
   const columns = renderColumnChart({
     caption: say("workbench.catalog-board.ch.col-caption"), series: say("workbench.catalog-board.ch.col-series"), compare: say("workbench.catalog-board.ch.col-compare"),
-    columns: week.map((value, at) => ({ label: say(`workbench.catalog-board.ch.col-d${at + 1}`), value, valueLabel: say("workbench.catalog-board.ch.col-value", { n: value }), compare: before[at]!, compareLabel: say("workbench.catalog-board.ch.col-compare-value", { n: before[at]! }), current: at === week.length - 1 })),
+    columns: week.map((value, at) => ({ label: say(days[at]!), value, valueLabel: say("workbench.catalog-board.ch.col-value", { n: value }), compare: before[at]!, compareLabel: say("workbench.catalog-board.ch.col-compare-value", { n: before[at]! }), current: at === week.length - 1 })),
   });
   const lead = `<div class="mw-chart-lead">${figure}${columns}</div>`;
   const two = renderTrendChart({
@@ -56,13 +67,13 @@ export function chartsSection(say: CatalogSay): string {
   });
   const share = renderShareBar({
     caption: say("workbench.catalog-board.ch.share-caption"), total: say("workbench.catalog-board.ch.share-total"),
-    parts: ([["weekly", 108, 0.45], ["daily", 72, 0.3], ["monthly", 36, 0.15], ["rarely", 24, 0.1]] as const).map(([key, count, part]) =>
-      ({ name: say(`workbench.catalog-board.ch.share-${key}`), value: say("workbench.catalog-board.ch.share-count", { n: count }), share: part, shareLabel: `${Math.round(part * 100)}%` })),
+    parts: ([[say("workbench.catalog-board.ch.share-weekly"), 108, 0.45], [say("workbench.catalog-board.ch.share-daily"), 72, 0.3], [say("workbench.catalog-board.ch.share-monthly"), 36, 0.15], [say("workbench.catalog-board.ch.share-rarely"), 24, 0.1]] as const).map(([key, count, part]) =>
+      ({ name: key, value: say("workbench.catalog-board.ch.share-count", { n: count }), share: part, shareLabel: `${Math.round(part * 100)}%` })),
   });
   const levels = [0, 1, 2, 1, 3, 2, 0, 1, 2, 4, 3, 1, 1, 3, 2, 4, 2, 0, 2, 3, 4, 2, 1, 0, 1, 2, 3, 3, 4, 2, 0, 0, 1, 0, 1, 2, 1, 0, 0, 1, 2, 1, 0, 1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 2, 1, 0] as const;
   const heat = renderHeatGrid({
     caption: say("workbench.catalog-board.ch.heat-caption"),
-    rows: [1, 2, 3, 4, 5].map((day, row) => ({ label: row % 2 === 0 ? say(`workbench.catalog-board.ch.heat-d${day}`) : "", cells: levels.slice(row * 12, row * 12 + 12).map((level, week) => ({ level, label: say("workbench.catalog-board.ch.heat-cell", { w: week + 1, d: say(`workbench.catalog-board.ch.heat-d${day}`), n: level * 3 }) })) })),
+    rows: [say("workbench.catalog-board.ch.heat-d1"), say("workbench.catalog-board.ch.heat-d2"), say("workbench.catalog-board.ch.heat-d3"), say("workbench.catalog-board.ch.heat-d4"), say("workbench.catalog-board.ch.heat-d5")].map((day, row) => ({ label: row % 2 === 0 ? day : "", cells: levels.slice(row * 12, row * 12 + 12).map((level, week) => ({ level, label: say("workbench.catalog-board.ch.heat-cell", { w: week + 1, d: day, n: level * 3 }) })) })),
   });
   const stat = (label: string, value: string, unit: string, change: string, spark = "") =>
     `<div class="mw-chart-stat"><p>${escapeHtml(label)}</p><div><strong>${value}<small>${escapeHtml(unit)}</small></strong>${spark}</div>${change}</div>`;
@@ -70,7 +81,7 @@ export function chartsSection(say: CatalogSay): string {
     renderSparkline({ values: [34, 30, 31, 27, 26, 24, 25, 21, 22, 18, 20, 14], label: say("workbench.catalog-board.ch.spark-aria") }));
   const sum = stat(say("workbench.catalog-board.ch.sum-label"), "2,480", say("workbench.catalog-board.ch.sum-unit"), `<span class="mw-figure__change">${escapeHtml(say("workbench.catalog-board.ch.sum-budget"))}</span>`);
   const none = `<figure class="mw-chart"><figcaption>${escapeHtml(say("workbench.catalog-board.ch.none-caption"))}</figcaption>${renderEmpty({ icon: "activity", title: say("workbench.catalog-board.ch.none-title"), body: say("workbench.catalog-board.ch.none-body") })}</figure>`;
-  const rules = `<ul class="mw-stage-rules">${["rule-question", "rule-same", "rule-no-pointing", "rule-total", "rule-flat"].map(key => `<li>${escapeHtml(say(`workbench.catalog-board.ch.${key}`))}</li>`).join("")}</ul>`;
+  const rules = `<ul class="mw-stage-rules">${[say("workbench.catalog-board.ch.rule-question"), say("workbench.catalog-board.ch.rule-same"), say("workbench.catalog-board.ch.rule-no-pointing"), say("workbench.catalog-board.ch.rule-total"), say("workbench.catalog-board.ch.rule-flat")].map(rule => `<li>${escapeHtml(rule)}</li>`).join("")}</ul>`;
   return section("charts", escapeHtml(say("workbench.catalog-board.ch.title")), `<div class="mw-catalog__specimens">
       ${specimen(escapeHtml(say("workbench.catalog-board.ch.col-spec")), lead)}
       <div class="mw-stage-pair">

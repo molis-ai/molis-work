@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -68,10 +69,10 @@ test(`QEA-77 QEA-78 git returns to a usable directory after switching away from 
   const { frame, browser } = ctx;
   await browser.setViewport(1440, 1000);
   const roundTrip = async () => {
-    await browser.click('[data-plugin-strip] [data-work-surface-open=goals]');
-    await browser.waitFor("document.body.dataset.desktopSurface === 'goals'");
-    await browser.click("[data-plugin-strip] [data-work-surface-open=git]");
-    await browser.waitFor("document.body.dataset.desktopSurface === 'git'");
+    await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
+    await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("goals")}'`);
+    await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("git")}"]`);
+    await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("git")}'`);
     await ctx.show();
     assert.equal(await frame.evaluate("document.querySelector('[data-git-results]').hidden"), true, "no abandoned heading or disabled result remains after re-entry");
     assert.equal(await frame.evaluate("document.querySelector('[data-git-browser]').checkVisibility()"), true);

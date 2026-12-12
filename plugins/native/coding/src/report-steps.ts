@@ -51,14 +51,14 @@ export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingRep
   for (const [index, step] of steps.entries()) {
     const node = board?.nodes.find(node => node.id === step.id);
     const verdict = evidence.verdicts[step.id];
-    const lines = [codingText("coding.report.doc.step-title", { index: index + 1 }) + step.title, codingText("coding.report.doc.step-acceptance") + (step.acceptance),
+    const lines = [codingText("coding.report.doc.step-title", { index: index + 1, title: step.title }), codingText("coding.report.doc.step-acceptance", { acceptance: step.acceptance }),
       codingText(node ? STEP_STATE[node.state] : "coding.report.doc.step-unknown")];
     if (node) {
       // A person's record and a handover are not the model's report; a subtask's report says which subtask.
       const label = (by?: AgentStepBoard["nodes"][number]["reports"][number]["by"]) => by?.kind === "person" ? codingText("coding.report.doc.step-by-person") : by?.kind === "handover" ? codingText("coding.report.doc.step-by-handover")
         : by && by.kind !== "session" ? codingText("coding.report.doc.step-by-subtask", { label: by.label }) : codingText("coding.report.doc.step-by-model");
-      if (node.owner && node.owner.kind !== "session") lines.push(codingText("coding.report.doc.step-owner") + (node.owner.kind === "person" ? codingText("coding.report.doc.step-owner-person") : node.owner.label));
-      lines.push(...node.reports.map(report => codingText("coding.report.doc.step-report", { by: label(report.by) }) + report.note));
+      if (node.owner && node.owner.kind !== "session") lines.push(codingText("coding.report.doc.step-owner", { owner: node.owner.kind === "person" ? codingText("coding.report.doc.step-owner-person") : node.owner.label }));
+      lines.push(...node.reports.map(report => codingText("coding.report.doc.step-report", { by: label(report.by), note: report.note })));
       if (!node.reports.length) lines.push(codingText("coding.report.doc.step-no-reports"));
     }
     if (verdict) {
@@ -66,7 +66,7 @@ export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingRep
       lines.push(current ? codingText(verdict.status === "accepted" ? "coding.report.doc.verdict-accepted" : "coding.report.doc.verdict-rework")
         : codingText(verdict.status === "accepted" ? "coding.report.doc.verdict-past-accepted" : "coding.report.doc.verdict-past-rework"),
         codingText("coding.report.doc.verdict-version", { revision: String(verdict.revision), report: `${verdict.taskboard_id} v${verdict.board_version}` }),
-        codingText("coding.report.doc.verdict-actor") + `${verdict.actor} · ${verdict.at}`, verdict.notes || codingText("coding.report.doc.verdict-no-notes"));
+        codingText("coding.report.doc.verdict-actor", { actor: verdict.actor, at: verdict.at }), verdict.notes || codingText("coding.report.doc.verdict-no-notes"));
     } else lines.push(codingText(evidence.unavailable_reason ? "coding.report.doc.verdict-unverifiable" : "coding.report.doc.verdict-none"));
     sections.push(literal(lines.join("\n")));
   }

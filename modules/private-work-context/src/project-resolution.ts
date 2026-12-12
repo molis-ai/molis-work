@@ -9,8 +9,8 @@ export class RuntimeProjectResolution {
     private readonly projects: Pick<ProjectsQueryApi, "getProject" | "listProjects" | "selections" | "workspaceIdAt" | "workspaceProjectSelections">,
     private readonly workContexts: Pick<RuntimeContextBindingRepository, "find" | "findWorkspaceDefault" | "rejectedProjectIds" | "hasUnboundEvent" | "confirmedProjectIdsForOtherSessions">,
   ) {}
-resolveRuntimeContext(normalized: NormalizedRuntimeWorkContext): MolisWorkRuntimeContextResolution {
-    const availableProjects = this.projectSelections();
+  resolveRuntimeContext(normalized: NormalizedRuntimeWorkContext, includeRejected = false): MolisWorkRuntimeContextResolution {
+    const availableProjects = this.projects.selections();
     if (!normalized.stable_work_context_id && !normalized.workspace) {
       return unboundResolution(normalized, "missing_stable_context", availableProjects);
     }
@@ -18,56 +18,38 @@ resolveRuntimeContext(normalized: NormalizedRuntimeWorkContext): MolisWorkRuntim
     if (binding) {
       return boundResolution(normalized, this.projects.getProject(binding.project_id));
     }
-    const workspaceDefault = this.findWorkspaceDefaultProject(normalized);
+    const unbound = this.hasRuntimeContextUnboundEvent(normalized);
+    const workspaceDefault = !unbound && this.findWorkspaceDefaultProject(normalized);
     if (workspaceDefault) {
       return boundResolution(normalized, workspaceDefault);
     }
     // A folder's row is found by its path (§3 「路径到行」); the folder and every folder above it count (user decision 2026-12-10).
     const linked = normalized.workspace ? projectsOfLinkedFolders(normalized.workspace.canonical_path, this.projects) : [];
     if (linked.length > 1) return chooseResolution(normalized, linked, availableProjects);
-    if (linked.length === 1) {
-      // One linked project connects, unless this Session was explicitly unbound ("stop using Molis Work here"): then it is only offered.
-      return this.hasRuntimeContextUnboundEvent(normalized)
-        ? suggestedResolution(normalized, linked, availableProjects)
-        : boundResolution(normalized, this.projects.getProject(linked[0]!.project_id));
+    if (linked.length === 1 && !unbound) return boundResolution(normalized, this.projects.getProject(linked[0]!.project_id));
+
+    // An unbound session can decline its linked project, but never gets a new suggestion from history.
+    const recent = !linked.length && !unbound ? this.latestConfirmedProjectForOtherSession(normalized) : null;
+    const suggestion: MolisWorkProjectSuggestion | undefined = recent
+      ? { project_id: recent.project_id, display_name: recent.display_name, reason_code: "confirmed_history" }
+      : linked[0];
+    if (suggestion && (includeRejected || !this.rejectedSuggestionProjectIds(normalized).has(suggestion.project_id))) {
+      return suggestedResolution(normalized, [suggestion], availableProjects);
     }
-    const suggestedProjects = this.runtimeContextSuggestions(normalized);
-    if (suggestedProjects.length > 0) {
-      return suggestedResolution(normalized, suggestedProjects, availableProjects);
-    }
-    // Nothing structural decides: the Runtime's own model gets every project and asks the person, or picks one through the bind tool.
     return unboundResolution(normalized, "unknown_context", availableProjects);
   }
 
-private projectSelections(): MolisWorkProjectSelection[] {
-    return this.projects.selections();
-  }
-
-  /** The project this Runtime's other Sessions were last confirmed to: an exact id from the binding history, never a name match. */
-runtimeContextSuggestions(
-    context: NormalizedRuntimeWorkContext,
-    includeRejected = false,
-  ): MolisWorkProjectSuggestion[] {
-    if (!context.stable_work_context_id) return [];
-    // An explicit unbind means “stop using Molis Work in this current Session”.
-    // Do not immediately turn a prior Session's history into another prompt.
-    if (this.hasRuntimeContextUnboundEvent(context)) return [];
-    const recent = this.latestConfirmedProjectForOtherSession(context);
-    if (!recent || (!includeRejected && this.rejectedSuggestionProjectIds(context).has(recent.project_id))) return [];
-    return [{ project_id: recent.project_id, display_name: recent.display_name, reason_code: "confirmed_history" }];
-  }
-
-private rejectedSuggestionProjectIds(context: NormalizedRuntimeWorkContext): Set<string> {
+  private rejectedSuggestionProjectIds(context: NormalizedRuntimeWorkContext): Set<string> {
     if (!context.stable_work_context_id) return new Set<string>();
     return this.workContexts.rejectedProjectIds(context.runtime_id, context.stable_work_context_id);
   }
 
-private hasRuntimeContextUnboundEvent(context: NormalizedRuntimeWorkContext): boolean {
+  private hasRuntimeContextUnboundEvent(context: NormalizedRuntimeWorkContext): boolean {
     if (!context.stable_work_context_id) return false;
     return this.workContexts.hasUnboundEvent(context.runtime_id, context.stable_work_context_id);
   }
 
-private latestConfirmedProjectForOtherSession(context: NormalizedRuntimeWorkContext): MolisWorkProjectRecord | null {
+  private latestConfirmedProjectForOtherSession(context: NormalizedRuntimeWorkContext): MolisWorkProjectRecord | null {
     if (!context.stable_work_context_id) return null;
     const projectIds = this.workContexts.confirmedProjectIdsForOtherSessions(
       context.runtime_id,
@@ -80,8 +62,6 @@ private latestConfirmedProjectForOtherSession(context: NormalizedRuntimeWorkCont
 
   private findWorkspaceDefaultProject(context: NormalizedRuntimeWorkContext): MolisWorkProjectRecord | null {
     if (!context.workspace) return null;
-    // An explicit session unbind ("stop using Molis Work in this current Session") stays unbound instead of falling back to the directory default.
-    if (this.hasRuntimeContextUnboundEvent(context)) return null;
     const saved = this.workContexts.findWorkspaceDefault(context.workspace.canonical_path);
     if (!saved) return null;
     return this.projects.listProjects().find((project) => project.project_id === saved.project_id) ?? null;

@@ -4,10 +4,10 @@ import test from "node:test";
 import { MemoryService, purgeProjectMemories, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { isMemoryDisabledReason, MEMORY_PERMISSIONS, memoryActions, type MemoryExportPackage, type MemoryImportResult, type MemoryManagementItem, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, SUBJECT_REFERENCE_TYPE, SUBJECT_CONTEXT_TYPE, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask } from "../apps/local-host/dist/memory/memory-upkeep.js";
+import { memoryObjectKey, objectTitles, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
@@ -1136,4 +1136,24 @@ test("MEM-PAGE-03 damaged package writes nothing and committed /api/memory/impor
     await served?.close();
     await reopened.close();
   }
+});
+
+test("memory page resolves every distinct object through its owner and only omits unreadable ones", async () => {
+  const objects = Array.from({ length: 41 }, (_, i) => ({ plugin_id: "owner", kind: "doc", id: String(i) }));
+  const title = "a".repeat(79) + "😀", reads: string[] = [];
+  const client = {
+    discover: () => [{ provider: { plugin_id: "owner", provider_id: "docs", title: "Documents" }, availability: { available: true },
+      action: { subject_kinds: ["doc"], input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE } }],
+    async invoke(_context: unknown, _reader: unknown, { subject_id }: { subject_id: string }) {
+      reads.push(subject_id);
+      if (subject_id === "1") throw new Error("unreadable");
+      return { title: subject_id === "0" ? title : "Document " + subject_id };
+    },
+  };
+  const host = { homeActionClient: () => client } as unknown as MolisWorkLocalHost;
+  const titles = await objectTitles(host, undefined, [...objects, objects[0]!], { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
+  assert.equal(titles[memoryObjectKey(objects[40]!)]?.title, "Document 40");
+  assert.equal(titles[memoryObjectKey(objects[0]!)]?.title, title);
+  assert.equal(titles[memoryObjectKey(objects[1]!)], undefined);
+  assert.deepEqual(reads, objects.map(object => object.id));
 });

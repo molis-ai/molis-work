@@ -363,7 +363,7 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
     const pluginId = entry.definition.manifest.plugin_uuid;
     const scope = standalonePartitionPluginScope(rootDirectory, ports.projectId, pluginId, installIdentity(entry.definition.manifest));
     try {
-      const instance = await startPartitionPluginInstance(ports, scope, [entry], installDb, peers);
+      const instance = await startPartitionPluginInstance(ports, scope, [entry], installDb, peers, { openingPartition: true });
       instances.set(pluginId, instance);
     } catch (error) {
       const code = error instanceof ActionError && typeof error.details?.code === "string" ? error.details.code : error instanceof ActionError ? error.code : null;
@@ -382,7 +382,7 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
  * test's bare instance) it works with no other instance.
  */
 export async function startPartitionPluginInstance(ports: ProjectPluginPorts, scope: PartitionPluginScope, entries: readonly PluginPlatformEntry[],
-  installDatabase: PluginRuntimeDatabase, peers?: PartitionPeers, options: { keepFailedInstallation?: boolean } = {}): Promise<PartitionPluginInstance> {
+  installDatabase: PluginRuntimeDatabase, peers?: PartitionPeers, options: { keepFailedInstallation?: boolean; openingPartition?: boolean } = {}): Promise<PartitionPluginInstance> {
   if (scope.partition_id !== ports.projectId) throw new Error("分区插件实例的分区与入口不一致");
   // An installed package is its own (package, partition) instance, started bare:
   // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
@@ -407,7 +407,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     if (!uninstalled && ports.recordBuildMemberPermissions && platform.runtime.owns(entry.definition)) {
       await ports.recordBuildMemberPermissions(scope.plugin_id);
     }
-    const report = await platform.start([{ ...entry, enabled: !uninstalled }]);
+    const report = await platform.start([{ ...entry, enabled: !uninstalled }], { openingPartition: options.openingPartition });
     // An uninstalled one is held back (`plugin.revoked`), which is not a failed start.
     const failed = uninstalled ? undefined : report.failed.find(item => item.plugin_id === scope.plugin_id) ?? report.blocked.find(item => item.plugin_id === scope.plugin_id);
     const lifecycle = failed && heldInstallation(platform, failed.install_id) ? platform.runtime.get(failed.install_id!) : null;

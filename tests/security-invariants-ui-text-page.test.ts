@@ -169,8 +169,8 @@ test("S-ui-text-page FSS-09 the Coding page receives only its own activation pac
     revision = (await membership.json() as { revision: string }).revision;
     assert.ok(revision);
   }
-  const headers = await pageSession(f.origin, prefix + "/?openPlugin=coding");
-  const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.project_plugin_id === "coding");
+  const headers = await pageSession(f.origin, prefix + `/?openPlugin=${builtinPluginUuid("coding")}`);
+  const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.manifest.plugin_uuid === builtinPluginUuid("coding"));
   assert.ok(entry);
   const codingPlatform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, entry.manifest.plugin_uuid));
   assert.ok(codingPlatform);

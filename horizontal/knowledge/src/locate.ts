@@ -91,9 +91,12 @@ export async function locateSections(input: { question: string; subjects: readon
   const draft = shown.pieces.length ? await locator({ question: input.question, pieces: shown.pieces }) : { sections: [] };
   const sections: KnowledgeLocatedSection[] = [];
   for (const chosen of Array.isArray(draft?.sections) ? draft.sections : []) {
-    const tree = trees[Number(chosen?.piece) - 1], section = tree?.sections.find(item => item.anchor === chosen.anchor);
-    // A section the model named that is not in that tree, or one already given, is left out: what comes back can be read.
-    if (!tree || !section || sections.some(item => sameSubject(item.subject, tree.subject) && item.anchor === section.anchor)) continue;
+    const piece = shown.pieces.find(item => item.piece === chosen?.piece);
+    const index = piece?.sections.findIndex(item => item.anchor === chosen.anchor) ?? -1;
+    if (!piece || index < 0) continue;
+    // shownPieces sends a prefix of each tree. Resolve the selected heading against that same prefix.
+    const tree = trees[piece.piece - 1]!, section = tree.sections[index]!;
+    if (sections.some(item => sameSubject(item.subject, tree.subject) && item.anchor === section.anchor)) continue;
     sections.push({ subject: tree.subject, ref: knowledgeRef(tree.subject, "allow"), revision: tree.revision, anchor: section.anchor, title: section.title, line: section.line, reason: String(chosen.reason ?? "") });
   }
   await beforeEffect?.();

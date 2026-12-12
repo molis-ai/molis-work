@@ -41,7 +41,7 @@ export function matchProjectAutomation(evidence: readonly AutomationEvidence[], 
     if (candidate.service !== undefined) matches = evidence.filter(entry => entry.hints?.some(hint => hint.service_id === candidate.service));
     else if (verdict?.fits && !verdict.already_configured) matches = verdict.evidence.flatMap(key => byKey.get(key) ?? []);
     else continue;
-    if (candidate.service !== undefined && !matches.length) continue;
+    if (!matches.length) continue;
     const id = createHash("sha256").update(JSON.stringify([candidate.category, candidate.key, ...candidate.service ? [["service", candidate.service]] : []])).digest("hex");
     const group = byCategory.get(candidate.category) ?? [];
     if (group.some(item => item.id === id)) continue;

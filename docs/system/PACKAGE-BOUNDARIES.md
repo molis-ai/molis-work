@@ -175,7 +175,7 @@ Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决�
   - 合法跳过：只在 PR 或 `merge_group` 上、选择器明确成功且对应 mode 为 `none` 时跳过该作业（`account-login`、`security-invariants`、`product-subset` 同理）。`Verify` 直接读取选择器结果和对应 mode，分别核每项的 `skipped`；`some`/`whole`、空或未知 mode、选择失败/取消都不能豁免。
   - 其他事件：直推 `main`、每晚和手动运行不挑，完整运行全部 3 片；合并队列已验过的 `push main` 和别的挡合并作业一样跳过（`queue-check`）。
   - `security-invariants` 作业按同一个办法挑 `test:security` 的文件（完整 5 片 Linux；macOS 两片在 PR 与 `merge_group` 均跳过，夜间/手动照跑）。
-  - `native-checks`（macOS 的 Rust 和 Swift 检查）读同一个选择的 `native_mode`：`none` 才跳过，PR 和合并队列条目都适用；按决定 85 Item #3，若仅修改 `.github/workflows/ci.yml` 中非原生的 Linux 作业（未触及顶层配置、`native-checks:` 作业块、尾随顶层键或原生源码且基线可读），`decideNative` 返回 `none` 避免饿死 `macos-latest`，其余一律 fail-closed 回落 `whole`（规则与触发路径见 `tooling/gates/README.md`「Rust、Swift、shell 与 Python」；`tests/ci-test-selection.test.ts` RAC-1766、`tests/ci-queue-verified.test.ts` RAC-1907）。
+  - `native-checks`（macOS 的 Rust 和 Swift 检查）读同一个选择的 `native_mode`：`none` 才跳过，PR 和合并队列条目都适用；按决定 85 Item #3，若仅修改 `.github/workflows/ci.yml` 中非原生的 Linux 作业（未触及顶层配置、`native-checks:` 作业块、尾随顶层键或原生源码且基线可读），`decideNative` 返回 `none` 避免饿死 `macos-latest`；工作台词典文件只在其中桌面词（`workbench.native-*`）与基线不同时才算（决定 97、127-4b），其余一律 fail-closed 回落 `whole`（规则与触发路径见 `tooling/gates/README.md`「Rust、Swift、shell 与 Python」；`tests/ci-test-selection.test.ts` RAC-1766、`tests/ci-queue-verified.test.ts` RAC-1907）。
   - 规则钉在 `tests/ci-test-selection.test.ts`（`checks` 作业里跑）。
 - **本机**：`node scripts/ci-product-subset.mjs --list` 只列会跑什么、哪些被隔离、哪些已到期，什么也不跑；`--only <正则>` 限定文件，可以在本机试一两个文件（本机的结果不是 Linux 结果，摘要里会写明）。
 - **并入 `Verify`**（决定 #14，本次窄合同）：`product-subset` 和 `security-invariants` 在 `verify` 作业的 `needs` 和它最后一步的检查里，没有 `continue-on-error`，作业名不再写「not required yet」；`tests/ci-product-subset.test.ts` 和 `tests/ci-queue-verified.test.ts`（RAC-1901 到 RAC-1903）钉住这个状态。必需检查仍然只有 `Verify`，名字与分支保护都不变。`test-selection` 和 `queue-check` 是辅助 needs，不算九项必须成功的测试结果；失败的选择器不妨碍整套实际成功的结果通过。
@@ -193,6 +193,7 @@ Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决�
 - Module 入口不新增 `…Repository`/`…Store` 导出（§3）。
 - 对外只走动作，不再新增 typed 能力定义或注册口（N-12）。
 - `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` 只删不加；名单里用不到的边仍由 `pnpm boundary:check` 的 `layer-exception-unused` 拒绝。
+- 插件包用 `manifest.plugin_uuid` 声明身份。宿主与工作台从声明读取页面和资源的键，不从包名、贡献名或源码目录推算。
 - 新的内置插件只经 Plugin Runtime 装配，包名不出现在它自己的包和生成的登记表之外（`tests/plugin-registry-generation.test.ts` 仍会核对）。
 - 内核核心不导入、不转出情境排序（情境排序走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序只读 `contracts/platform/actions`、`contracts/services/contextual` 与 `node:crypto`，不做 I/O、不持有模块级可变状态，不点名插件或能力 id。其中导入方向按[决定 89](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-89)又回到 `pnpm boundary:check`（`scripts/check-package-boundaries.mjs` 的 `checkKernelContextualBoundary`，测试 `tests/kernel-contextual-boundary.test.mjs`）。
 

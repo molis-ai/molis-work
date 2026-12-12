@@ -60,8 +60,8 @@ test("RAC-2500 Schedule's stage-opening view names its own task list, and the wo
   assert.equal(manifestProblems(scheduleManifest), "");
   assert.equal(stageDataAction(scheduleManifest), scheduleManifest.actions!.find(action => action.capability_id === scheduleActions.list.capability_id));
   assert.equal(stageDataAction(scheduleManifest)?.capability_id, "schedule.tasks.list");
-  const declaring = BUILTIN_PLUGIN_CATALOG.filter(entry => stageDataAction(entry.manifest)).map(entry => entry.project_plugin_id);
-  assert.deepEqual([...declaring].sort(), ["feed", "goals", "inbox", "schedule"], "each owner declares its own stage read");
+  const declaring = BUILTIN_PLUGIN_CATALOG.filter(entry => stageDataAction(entry.manifest)).map(entry => entry.manifest.plugin_uuid);
+  assert.deepEqual(declaring.sort(), ["feed", "goals", "inbox", "schedule"].map(builtinPluginUuid).sort(), "each owner declares its own stage read");
 });
 
 /** A binder that records the action each stage read is bound for, and answers through `answer`. */
@@ -106,7 +106,7 @@ test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage f
 
   // RAC-2502: the stage is drawn again in place, from a fresh read: a task made after the page shows up in the redraw.
   await actions.invoke(scheduleActions.createTask, { title: "Evening review", instructions: "Close the day", time: "20:00" });
-  const redraw = await fetch(`${base(scheduled.project_id)}/api/stage/schedule`);
+  const redraw = await fetch(`${base(scheduled.project_id)}/api/stage/${builtinPluginUuid("schedule")}`);
   assert.equal(redraw.status, 200);
   assert.equal(redraw.headers.get("cache-control"), "no-store");
   const html = await redraw.text();
@@ -115,11 +115,11 @@ test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage f
   assert.match(html, /Evening review/);
 
   // RAC-2503: a project that does not show Schedule is refused before anything is drawn or read.
-  const refused = await fetch(`${base(bare.project_id)}/api/stage/schedule`);
+  const refused = await fetch(`${base(bare.project_id)}/api/stage/${builtinPluginUuid("schedule")}`);
   assert.equal(refused.status, 403);
   assert.equal((await refused.json() as { code: string }).code, "actions.plugin_disabled");
   // A plugin whose stage declares no read, or a path below a plugin, is not this route's: the page has no such redraw.
-  for (const path of ["/api/stage/pages", "/api/stage/schedule/tasks", "/api/stage/no-such-plugin"]) {
+  for (const path of [`/api/stage/${builtinPluginUuid("pages")}`, `/api/stage/${builtinPluginUuid("schedule")}/tasks`, "/api/stage/no-such-plugin"]) {
     const response = await fetch(base(scheduled.project_id) + path);
     assert.notEqual(response.status, 200, path);
     assert.doesNotMatch(await response.text(), /data-schedule-workbench/, path);
@@ -140,7 +140,7 @@ test("RAC-2505 the page and redraw keep the person, owner references, read-only 
       return client.invoke(context, action, input);
     } };
   });
-  for (const path of ["/", "/api/stage/schedule"]) {
+  for (const path of ["/", `/api/stage/${builtinPluginUuid("schedule")}`]) {
     callers.length = 0;
     const response = await fetch(base(scheduled.project_id) + path);
     assert.equal(response.status, 200, path);

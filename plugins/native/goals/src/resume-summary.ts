@@ -1,3 +1,4 @@
+import { GOALS_PLUGIN_ID } from "./identity.js";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineResumeSummaryAction, type ResumeItem, type ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -23,7 +24,7 @@ const itemOf = (goal: GoalEventDirectoryItem, detail?: string | null): ResumeIte
   title: goal.title,
   next_hint: goal.next_hint,
   status_label: STATUS[goal.work_status],
-  open: { surface: "goals", id: goal.goal_id },
+  open: { surface: GOALS_PLUGIN_ID, id: goal.goal_id },
   ...(detail ? { detail } : {}),
 });
 

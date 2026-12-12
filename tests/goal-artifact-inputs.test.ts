@@ -54,7 +54,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   assert.equal((await (await post({ reference: { version_uuid: ids[1]! }, used: true })).json() as { replayed: boolean }).replayed, true);
   assert.match(await (await fetchProject(`${origin}/api/goals/V1/document`)).text(), /data-placement-input-fixed>[\s\S]*?<strong>[^<]+<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 2 版<\/span>/);
   // Listed under Goals and opened as a workbench item (BL-646, RAC-2085).
-  assert.match(await detail(2), /data-artifact-linked-plugin="1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"><li><a href="#" data-workbench-item-plugin="goals" data-workbench-item-id="V1" data-workbench-item-title="[^"]+" translate="no">[^<]+<\/a><span>输入<\/span>/u);
+  assert.match(await detail(2), new RegExp(`data-artifact-linked-plugin="${builtinPluginUuid("goals")}"><li><a href="#" data-workbench-item-plugin="${builtinPluginUuid("goals")}" data-workbench-item-id="V1" data-workbench-item-title="[^"]+" translate="no">[^<]+</a><span>输入</span>`, "u"));
 
   // An archived version is neither offered nor accepted; removing keeps the version itself.
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", version_uuid: ids[0]! });

@@ -92,7 +92,7 @@ export function pageRefresh(context: RefreshContext) {
     if (!scope.visible) return false;
     return nodes.some((node) => Boolean(node?.checkVisibility({ visibilityProperty: true })));
   };
-  const goalSurface = () => documentPane.querySelector('[data-work-surface="goals"]');
+  const goalSurface = () => documentPane.querySelector('[data-goal-surface]');
   const primaryDocumentVisible = () => goalRegionVisible([goalSurface()]);
   const goalStageVisible = () => goalRegionVisible([
     workspace.querySelector("[data-goal-canvas-shell]"),

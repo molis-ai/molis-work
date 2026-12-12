@@ -16,11 +16,11 @@ import { ReadBuffer, serializeMessage } from "@modelcontextprotocol/sdk/shared/s
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, type JSONRPCMessage, McpError, type RequestId, ResourceListChangedNotificationSchema, ToolListChangedNotificationSchema, isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse } from "@modelcontextprotocol/sdk/types.js";
 import { type ActionCallContext, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { LocalMcpLaunch as DriverLocalMcpLaunch, LocalMcpLaunchInput } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
+import { type StdioMcpLaunch, stdioMcpLaunch } from "../stdio-mcp-launch.js";
 import { hostChildEnvironment, inheritableEnvironment, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isLoopbackHttpOrigin, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { type CallPrincipal, capability, mcpActionReference, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { declaredMcpMethod, type PluginMcpMethodDeclaration, type PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
@@ -32,7 +32,7 @@ import { publicAddress, sendPublicHttpsResponse } from "../public-https.js";
 import { assertInstalledCredentialVault, MCP_CALLBACK as CALLBACK, mcpOAuthOrigins } from "./install-auth.js";
 import { type ConnectorSetupPlan, beginConnectorAuthorization, checkConnectorSetupSubmission, connectorAuthorizationPending, connectorProductAuth, finishConnectorAuthorization, saveConnectorAuthorizationPresentation, startConnectorSetupSubmission, submitConnectorActivation } from "./oauth.js";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, type ConnectorProtocolConfiguration, EXTERNAL_MCP_PERMISSION, connectorHomeKey, connectorProtocolSecrets, mcpInputFingerprint, onConnectorResourcesClose, subscribeConnectorChanges, withConnectorConnections, withConnectorProtocols, withConnectorRequest } from "./store.js";
-import { type ConnectorActivation, activateConnectorConnection, declaredMcpMethod, localMcpServer, mcpAuthentication, mcpEndpointFor, mcpServerFor, requiresMcpDeclaration } from "./oauth.js";
+import { type ConnectorActivation, activateConnectorConnection, mcpAuthentication, mcpEndpointFor, mcpServerFor } from "./oauth.js";
 
 // ---------------------------------------------------------------------------
 // connector-mcp-configuration.ts
@@ -42,6 +42,7 @@ export type StoredMcpConfiguration = McpConfiguration | LocalMcpConfiguration;
 
 /** Stable data kept with the connection; an installation's current generation is deliberately separate. */
 export interface McpSourcePin {
+  readonly stdio?: true;
   readonly plugin_id: string;
   readonly install_id: string;
   readonly declaration: string;
@@ -65,10 +66,11 @@ export interface McpOperationAuthority {
 /** The same current declaration supplies directory/setup data and the network operation's effective server. */
 export async function resolveMcpServer(home: string, serviceId: string, requested?: string, testServers?: Readonly<Record<string, McpServerConfiguration>>) {
   const registry = await homeIntegrationRegistry(home), owner = registry.mcpOwner(serviceId);
-  const server = testServers ? (Object.hasOwn(testServers, serviceId) ? testServers[serviceId] : undefined) : mcpServerFor(serviceId, owner?.method, requested);
+  const server = testServers ? (Object.hasOwn(testServers, serviceId) ? testServers[serviceId] : undefined) : mcpServerFor(owner?.method, requested);
   const endpoint = mcpEndpointFor(server ? { [serviceId]: server } : {}, serviceId, requested, Boolean(testServers));
-  const oauthOrigins = owner?.declarer ? mcpOAuthOrigins(owner.method) : undefined;
-  if (owner?.declarer && new URL(endpoint).origin !== new URL(owner.method.endpoint).origin) {
+  const remote = owner?.declarer && "auth" in owner.method && !server?.loopback ? owner.method : undefined;
+  const oauthOrigins = remote ? mcpOAuthOrigins(remote) : owner?.declarer ? [] : undefined;
+  if (remote && new URL(endpoint).origin !== new URL(remote.endpoint).origin) {
     throw connectorErrors["connector.mcp.configuration"]("MCP 服务器源站与安装时确认的源站不符");
   }
   return { registry, owner, endpoint, oauthOrigins, server: server ?? { endpoint, auth: "either" as const } };
@@ -107,7 +109,7 @@ function mcpOperationTarget(config: StoredMcpConfiguration) {
 export async function activeMcpOperation(home: string, id: string, testServers?: Readonly<Record<string, McpServerConfiguration>>):
 Promise<{ config: StoredMcpConfiguration; authority: McpOperationAuthority; identity: string }> {
   const captured = await captureMcpOperationSource(home, id), { config, registry, source, identity } = captured;
-  if (config.transport === "stdio") return { config, identity, authority: { server: { endpoint: "", stdio: true }, check: captured.check, commit: () => {} } };
+  if (config.transport === "stdio") return { config, identity, authority: { server: { endpoint: "" }, check: captured.check, commit: () => {} } };
   const resolved = await resolveMcpServer(home, config.serviceId, config.endpoint, testServers);
   const authority = { server: resolved.server, oauthOrigins: resolved.oauthOrigins, source, commit: mcpSourceCheck(registry), check: () => {
     captured.check();
@@ -118,22 +120,21 @@ Promise<{ config: StoredMcpConfiguration; authority: McpOperationAuthority; iden
 }
 
 export function mcpDeclarationFingerprint(method: PluginMcpMethodDeclaration): string {
-  return createHash("sha256").update(JSON.stringify([method.kind, method.endpoint, method.auth, method.registration ?? "dynamic",
-    method.endpoint_pattern?.source ?? null, method.endpoint_pattern?.flags ?? null, method.token_scheme ?? "Bearer", ...(method.oauth_origins ? [method.oauth_origins] : [])])).digest("hex");
+  return createHash("sha256").update(JSON.stringify(method)).digest("hex");
 }
 
 export function mcpSourcePin(owner: McpServiceOwner, endpoint: string, mode: McpConfiguration["mode"]): McpSourcePin {
   return { plugin_id: owner.plugin_id, install_id: owner.install_id,
-    declaration: mcpDeclarationFingerprint(owner.method), endpoint, mode };
+    declaration: mcpDeclarationFingerprint(owner.method), endpoint, mode, ...("stdio" in owner.method ? { stdio: true } : {}) };
 }
 
 function samePin(left: McpSourcePin | undefined, right: McpSourcePin): boolean {
-  return Boolean(left && left.plugin_id === right.plugin_id && left.install_id === right.install_id && left.declaration === right.declaration && left.endpoint === right.endpoint && left.mode === right.mode);
+  return Boolean(left && left.plugin_id === right.plugin_id && left.install_id === right.install_id && left.declaration === right.declaration && left.endpoint === right.endpoint && left.mode === right.mode && left.stdio === right.stdio);
 }
 
 /** Checks the same captured generation after every wait; a new running instance cannot revive an old operation. */
 export function assertMcpSource(registry: IntegrationRegistry, config: McpConfiguration, snapshot?: McpSourceSnapshot): void {
-  if (!requiresMcpDeclaration(config.serviceId, config.endpoint, config.transport)) return;
+  if (config.serviceId === CUSTOM_MCP_SERVICE) return;
   const owner = registry.mcpOwner(config.serviceId);
   if (!owner || !snapshot || owner.installation_generation !== snapshot.installation_generation) throw connectorErrors["connector.mcp.configuration"]("MCP 声明的原运行实例已变化，请重新连接");
   const pin = mcpSourcePin(owner, config.endpoint, config.mode);
@@ -142,7 +143,7 @@ export function assertMcpSource(registry: IntegrationRegistry, config: McpConfig
 
 /** A fresh operation may capture the current generation only after its persistent stable pin has matched. */
 export function captureMcpSource(registry: IntegrationRegistry, config: McpConfiguration, pending = false): McpSourceSnapshot | undefined {
-  if (!requiresMcpDeclaration(config.serviceId, config.endpoint, config.transport)) return undefined;
+  if (config.serviceId === CUSTOM_MCP_SERVICE) return undefined;
   const owner = registry.mcpOwner(config.serviceId);
   if (!owner || !config.source) throw connectorErrors["connector.mcp.configuration"]("MCP 连接的声明来源缺失或已停用，请重新连接");
   const snapshot = { ...config.source, installation_generation: pending ? config.sourceGeneration ?? "" : owner.installation_generation };
@@ -988,9 +989,8 @@ export interface McpServerConfiguration {
   registration?: "manual";
   tokenScheme?: "Sentry-Bearer";
   endpointPattern?: RegExp;
-  stdio?: boolean;
-  /** How a declared local stdio server is started (its driver's launch). */
-  launch?(input: LocalMcpLaunchInput): DriverLocalMcpLaunch;
+  stdio?: PluginMcpStdioDeclaration;
+  loopback?: true;
 }
 
 /**
@@ -1181,7 +1181,7 @@ function isEventStreamRequest(method: string, headers: Headers): boolean {
  * checked only against what the connection stands on (the connection still active, the pooled connection not retired), carries no
  * operation's signal or effect check, and is closed by the transport itself when the connection closes.
  */
-function guardConnectorMcpFetch(config: McpConfiguration, oauthOrigins: readonly string[] | undefined, checkActive: () => void, operation: () => McpRequestOptions, testEndpoints: boolean): typeof fetch {
+function guardConnectorMcpFetch(config: McpConfiguration, { server, oauthOrigins }: McpOperationAuthority, checkActive: () => void, operation: () => McpRequestOptions, testEndpoints: boolean): typeof fetch {
   return async (input, init) => {
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     const mergedHeaders = new Headers(input instanceof Request ? input.headers : undefined);
@@ -1200,7 +1200,7 @@ function guardConnectorMcpFetch(config: McpConfiguration, oauthOrigins: readonly
     const url = new URL(input instanceof Request ? input.url : String(input));
     const configured = new URL(config.endpoint);
     checkInstalledMcpOrigin(url, oauthOrigins, configured.origin);
-    const permittedLocal = url.origin === configured.origin && (testEndpoints || isLoopbackHttpUrl(configured) && (config.serviceId === CUSTOM_MCP_SERVICE || localMcpServer(config.serviceId)?.loopback === true));
+    const permittedLocal = url.origin === configured.origin && (testEndpoints || isLoopbackHttpUrl(configured) && (config.serviceId === CUSTOM_MCP_SERVICE || server.loopback && url.href === configured.href));
     if (!permittedLocal) publicMcpTarget(url);
     else if (url.username || url.password || (url.protocol !== "https:" && url.protocol !== "http:")) throw connectorErrors["connector.mcp.configuration"]("MCP 授权服务返回了不安全的地址");
     await beforeDispatch?.();
@@ -1240,11 +1240,11 @@ function guardConnectorMcpFetch(config: McpConfiguration, oauthOrigins: readonly
 }
 
 /**
- * Starts a declared local stdio MCP server as a child process of its own: its driver builds the launch (pinned package, only the
+ * Starts a declared local stdio MCP server as a child process of its own: the Host builds the launch (pinned package, only the
  * variables it needs, an empty working directory of its own). Closing the connection ends the child and removes that directory; the Home's
  * ledger records the child while it runs.
  */
-async function openStdioMcpChild(home: string, launch: DriverLocalMcpLaunch, stdioTransport: ConnectorMcpHostOptions["stdioTransport"], watch: () => McpDispatchWatch,
+async function openStdioMcpChild(home: string, launch: StdioMcpLaunch, stdioTransport: ConnectorMcpHostOptions["stdioTransport"], watch: () => McpDispatchWatch,
   use: McpRequestOptions & { checkActive?: () => void }): Promise<OpenedMcpConnection> {
   const client = new ConnectorMcpClient({ name: "molis-work", version: PRODUCT_VERSION }, { capabilities: {} });
   const close = async () => {
@@ -1274,7 +1274,7 @@ async function openStdioMcpChild(home: string, launch: DriverLocalMcpLaunch, std
 }
 
 /** One use of a declared local stdio server: the child is started for it and ended after it, however it ends. */
-async function runStdioMcpChild<T>(home: string, launch: DriverLocalMcpLaunch, use: Pick<ConnectorMcpHostOptions, "stdioTransport"> & McpRequestOptions & { checkActive?: () => void },
+async function runStdioMcpChild<T>(home: string, launch: StdioMcpLaunch, use: Pick<ConnectorMcpHostOptions, "stdioTransport"> & McpRequestOptions & { checkActive?: () => void },
   run: (client: Client) => Promise<T>): Promise<{ result: T }> {
   const opened = await openStdioMcpChild(home, launch, use.stdioTransport, () => ({ assertCurrent: use.checkActive, dispatch: use.dispatch }), use);
   const abort = () => { void opened.client.close().catch(() => {}); }; // Aborting closes the connection.
@@ -1430,7 +1430,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
         if (scope === "all" || scope === "discovery") { delete config.discovery; saveDiscovery(); }
       },
     };
-    return { oauth, secrets, checkActive, authorizationUrl: () => authorizationUrl, fetch: guardConnectorMcpFetch(config, authority.oauthOrigins, checkActive, operation, Boolean(options.testServers)) };
+    return { oauth, secrets, checkActive, authorizationUrl: () => authorizationUrl, fetch: guardConnectorMcpFetch(config, authority, checkActive, operation, Boolean(options.testServers)) };
   }
   /** An OAuth token about to expire is refreshed before use; when the person must authorize again, where to send them. */
   async function refreshRemote(config: McpConfiguration, session: ReturnType<typeof provider>, state?: string): Promise<string | undefined> {
@@ -1493,9 +1493,8 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     signal?.throwIfAborted(); session.checkActive();
     if (authority.server.stdio) {
       const info = session.oauth.clientInformation() as OAuthClientInformationMixed | undefined;
-      if (!authority.server.launch) throw connectorErrors["connector.mcp.configuration"]("这个本机 MCP 没有声明启动方式");
       if (!info?.client_id || !info.client_secret) throw connectorErrors["connector.mcp.configuration"]("这个本机 MCP 需要应用的 ID 与密钥");
-      return runStdioMcpChild(home, authority.server.launch({ client_id: info.client_id, client_secret: info.client_secret, origin: new URL(config.endpoint).origin, access_token: session.secrets.get("access") }),
+      return runStdioMcpChild(home, stdioMcpLaunch(authority.server.stdio, { client_id: info.client_id, client_secret: info.client_secret, origin: new URL(config.endpoint).origin, access_token: session.secrets.get("access") }),
         { ...control, stdioTransport: options.stdioTransport, checkActive: session.checkActive }, run);
     }
     const authorizationUrl = await refreshRemote(config, session, state);
@@ -1533,9 +1532,8 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     const reauthorize = () => connectorErrors["connector.mcp.authorization"]("MCP 需要重新授权");
     if (authority.server.stdio) {
       const info = session.oauth.clientInformation() as OAuthClientInformationMixed | undefined;
-      if (!authority.server.launch) throw connectorErrors["connector.mcp.configuration"]("这个本机 MCP 没有声明启动方式");
       if (!info?.client_id || !info.client_secret) throw connectorErrors["connector.mcp.configuration"]("这个本机 MCP 需要应用的 ID 与密钥");
-      const launch = authority.server.launch({ client_id: info.client_id, client_secret: info.client_secret, origin: new URL(config.endpoint).origin, access_token: session.secrets.get("access") });
+      const launch = stdioMcpLaunch(authority.server.stdio, { client_id: info.client_id, client_secret: info.client_secret, origin: new URL(config.endpoint).origin, access_token: session.secrets.get("access") });
       return openStdioMcpChild(home, launch, options.stdioTransport, () => ({ assertCurrent: session.checkActive, dispatch: binding.control.dispatch }), { ...binding.control, checkActive: session.checkActive });
     }
     if (await refreshRemote(config, session)) throw reauthorize();
@@ -1567,7 +1565,8 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     if (token && (token.length < 8 || token.length > 16_384 || /[\r\n]/u.test(token))) throw connectorErrors["connector.mcp.configuration"]("MCP 令牌格式无效");
     const mode = mcpAuthentication(input, server);
     const { origin, redirectUri } = mcpCallback(input, mode);
-    if (resolved.owner?.declarer) {
+    if (resolved.owner?.declarer && server.stdio) assertInstalledCredentialVault(home);
+    else if (resolved.owner?.declarer) {
       if (mode === "oauth" && redirectUri !== origin + CALLBACK) throw authorizationError("此连接器只能使用安装时确认的本机回调");
       if (mode !== "oauth" && (input.clientId?.trim() || input.clientSecret?.trim())) throw authorizationError("此接入方式不使用 OAuth 应用凭据");
       if (mode !== "none") assertInstalledCredentialVault(home);
@@ -1575,7 +1574,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     const connectionId = randomUUID();
     const config: McpConfiguration = { connectionId, serviceId: input.serviceId, protocol: "mcp", displayName, endpoint, redirectUri,
       sessionId: randomUUID(), mode, transport: input.transport ?? "http", ...(server.tokenScheme ? { tokenScheme: server.tokenScheme } : {}) };
-    if (resolved.owner && requiresMcpDeclaration(input.serviceId, endpoint)) {
+    if (resolved.owner) {
       if (resolved.owner.declarer) config.declarer = resolved.owner.declarer;
       config.source = mcpSourcePin(resolved.owner, endpoint, mode);
       config.sourceGeneration = resolved.owner.installation_generation;
@@ -1583,8 +1582,8 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     const authority = mcpOperationAuthority(config, resolved, true);
     authority.check(); control.signal?.throwIfAborted();
     // A product client belongs to the original build identity and its original default resource, before the setting is even read.
-    const originalDefault = resolved.owner ? mcpServerFor(input.serviceId, resolved.owner.method) : undefined;
-    if (server.auth !== "none" && !input.clientId?.trim() && !input.clientSecret?.trim() && !token &&
+    const originalDefault = resolved.owner ? mcpServerFor(resolved.owner.method) : undefined;
+    if (!server.stdio && server.auth !== "none" && !input.clientId?.trim() && !input.clientSecret?.trim() && !token &&
       endpoint === originalDefault?.endpoint && (!input.endpoint || input.endpoint === originalDefault.endpoint) && productMcpClientEligible(input.serviceId, resolved.owner)) {
       const product = connectorProductAuth(input.serviceId, "mcp");
       if (product) input = { ...input, clientId: product.clientId, clientSecret: product.clientSecret };

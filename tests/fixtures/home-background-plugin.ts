@@ -31,7 +31,7 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
     // The answers it was given to what its tasks ask (specs/work-line §4.4), as the plugin's own action received them.
     answers: [] as Array<{ project: string | null; job: string; verdict: string; note?: string; audience: string; principal: ActionExecutionContext["principal"] }>,
     // What it registers on the work line (specs/work-line §5): nothing until a test sets it.
-    events: ((): unknown => ({ source: { surface: "example", title: "示例", icon: "list" }, events: [] })) as (projectId: string) => unknown, eventCalls: [] as Array<{ project: string | null; query_only: boolean }>,
+    events: ((): unknown => ({ source: { surface: BACKGROUND_PLUGIN_ID, title: "示例", icon: "list" }, events: [] })) as (projectId: string) => unknown, eventCalls: [] as Array<{ project: string | null; query_only: boolean }>,
     // Which event each of its tasks is done for, kept by the plugin itself (the `serves` relation): only the tasks named here exist.
     serves: new Map<string, ActionSubject[]>(), servesCalls: [] as Array<{ role: string; task: string; event?: string; audience: string }>,
     servesAnswer: undefined as ((role: string) => unknown) | undefined };

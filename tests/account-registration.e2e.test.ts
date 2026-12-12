@@ -36,7 +36,7 @@ test('ASR-04 first installation page stays inert until registration, while its r
     // Cognia is a partition plugin (batch 108): the page opens it in the personal space it is added to.
     const web={get:async<T,>(path:string)=>await (await f.request(path)).json() as T,post:async<T,>(path:string,body:unknown)=>{const response=await f.request(path,'POST',{},body);assert.equal(response.status,200,path);return await response.json() as T;}};
     await addProjectPlugin(web as never,PERSONAL_SPACE_PROJECT_ID,builtinPluginUuid('cognia'));
-    const cogniaPage=`/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=cognia`;
+    const cogniaPage=`/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${builtinPluginUuid("cognia")}`;
     const html = await (await f.request(cogniaPage)).text();
     assert.match(html, /<body[^>]*\binert\b[^>]*data-account-registering/u, 'the interaction gate is present in SSR, before browser scripts run');
     await browser.command('Network.enable',{},browser.sessionId);
@@ -53,15 +53,15 @@ test('ASR-04 first installation page stays inert until registration, while its r
         return original(input,init);
       };
     }`},browser.sessionId) as {identifier:string};
-    const child = await pluginFrameBrowser(t,browser,'cognia');
+    const child = await pluginFrameBrowser(t,browser,builtinPluginUuid("cognia"));
     await browser.navigate(()=>browser.command('Page.navigate',{url:f.origin+cogniaPage},browser.sessionId));
     await browser.waitFor('window.registrationProbe?.held && document.body.inert');
     await child.waitFor("document.querySelector('[data-cognia-search]')");
-    await browser.waitFor("Boolean(document.querySelector('iframe[data-plugin-frame=cognia]')) && !document.querySelector('iframe[data-plugin-frame=cognia]').closest('[data-ui-client-state=loading]')");
+    await browser.waitFor(`Boolean(document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]')) && !document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]').closest('[data-ui-client-state=loading]')`);
     assert.equal(await browser.evaluate('molisWorkAccountTransition.preparing'),false,'initial input registration must not freeze the frame mounting lifecycle');
     const pressSearch = async (text:string) => {
       const inner = await child.evaluate<{x:number;y:number}>("(()=>{const r=document.querySelector('[data-cognia-search]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()");
-      const outer = await browser.evaluate<{x:number;y:number}>("(()=>{const r=document.querySelector('iframe[data-plugin-frame=cognia]').getBoundingClientRect();return{x:r.x,y:r.y}})()");
+      const outer = await browser.evaluate<{x:number;y:number}>(`(()=>{const r=document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]').getBoundingClientRect();return{x:r.x,y:r.y}})()`);
       const point={x:inner.x+outer.x,y:inner.y+outer.y};
       await browser.command('Input.dispatchMouseEvent',{type:'mouseMoved',...point},browser.sessionId);
       await browser.command('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point},browser.sessionId);
@@ -73,7 +73,7 @@ test('ASR-04 first installation page stays inert until registration, while its r
     await browser.evaluate('window.registrationProbe.release()');
     await browser.waitFor("!document.body.inert && !document.body.hasAttribute('data-account-registering')");
     const inputState = async () => ({
-      owner:await browser.evaluate("(()=>{const frame=document.querySelector('iframe[data-plugin-frame=cognia]');return{bodyInert:document.body.inert,registration:document.body.hasAttribute('data-account-registering'),preparing:molisWorkAccountTransition.preparing,active:document.activeElement?.outerHTML.slice(0,300),inertAncestor:frame.closest('[inert]')?.outerHTML.slice(0,300),mount:frame.closest('[data-ui-client-state]')?.dataset.uiClientState,rect:frame.getBoundingClientRect().toJSON()}})()"),
+      owner:await browser.evaluate(`(()=>{const frame=document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]');return{bodyInert:document.body.inert,registration:document.body.hasAttribute('data-account-registering'),preparing:molisWorkAccountTransition.preparing,active:document.activeElement?.outerHTML.slice(0,300),inertAncestor:frame.closest('[inert]')?.outerHTML.slice(0,300),mount:frame.closest('[data-ui-client-state]')?.dataset.uiClientState,rect:frame.getBoundingClientRect().toJSON()}})()`),
       child:await child.evaluate("({bodyInert:document.body.inert,active:document.activeElement?.outerHTML.slice(0,300),search:document.querySelector('[data-cognia-search]').getBoundingClientRect().toJSON()})"),
     });
     assert.equal(await child.evaluate('document.body.inert'),false,'initial registration must not leave the child frozen: '+JSON.stringify(await inputState()));

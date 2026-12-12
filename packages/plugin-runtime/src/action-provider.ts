@@ -1,4 +1,4 @@
-import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -39,9 +39,10 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   const nameText = bound && ("literal" in bound ? bound : { ...bound, fallback: bound.fallback ?? manifest.name });
   // What it refuses with may name only its own words and the shared refusal words (`pluginRefusalDoor`).
   const refusals = pluginRefusalDoor(words.prefix, instance);
-  const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability, ownerOnly?: true) => {
+  const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability, binding?: ActionHandlerBinding) => {
+    // The handler's owner restriction becomes known when the worker loads.
     const ownerMismatch = (context: ActionCallContext): ActionAvailability | null =>
-      ownerOnly && (!state.ownerActorId || context.actor_id !== state.ownerActorId) ? OWNER_MISMATCH : null;
+      binding?.owner_only === true && (!state.ownerActorId || context.actor_id !== state.ownerActorId) ? OWNER_MISMATCH : null;
     const sync = (context: ActionCallContext): ActionAvailability => {
       try { for (const permission of permissions) state.checkGrant(permission); }
       catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少能力所需授权" }; }
@@ -96,7 +97,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
         return hasNonBlockingCall(h.availability)
           ? attachNonBlockingCall(own, ([caller]) => pluginActionAvailabilityAsync(instance, definition, caller, h.availability!))
           : own;
-      })() : undefined, h.owner_only === true ? true : undefined) };
+      })() : undefined, h) };
     }),
     scenes: manifest.action_scenes ?? [], scene_handlers: (contribution.action_scenes ?? []).map(h => {
       const declaration = manifest.action_scenes!.find(d => d.scene_id === h.scene_id && d.version === h.version)!;

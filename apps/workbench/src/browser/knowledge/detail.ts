@@ -40,7 +40,7 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
     const failed = el("div", "knowledge-failed");
     const retry = button(uiText.text("common.control.retry"), "mw-btn--secondary");
     retry.addEventListener("click", () => void host.organize(card));
-    failed.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-failed") + (card.error || uiText.text("workbench.knowledge-detail.no-reason-given"))), retry);
+    failed.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-failed", { reason: card.error || uiText.text("workbench.knowledge-detail.no-reason-given") })), retry);
     box.append(failed);
   }
   if (card.state === "listed") box.append(el("p", "settings-muted", card.content_policy === "summary" ? uiText.text("workbench.knowledge-detail.piece-s-owner-lets-out-only-its-title")
@@ -65,10 +65,10 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
     const proposal = suggested(card, field);
     if (proposal !== null) {
       const line = el("div", "knowledge-suggestion");
-      const adopt = button(uiText.text("workbench.knowledge-detail.adopt"), "mw-btn--secondary", uiText.text("workbench.knowledge-detail.adopt-new-suggestion") + " · " + label);
+      const adopt = button(uiText.text("workbench.knowledge-detail.adopt"), "mw-btn--secondary", uiText.text("workbench.knowledge-detail.adopt-new-suggestion", { label }));
       adopt.dataset.knowledgeAdopt = field;
       adopt.addEventListener("click", () => void save({ adopt: [field] }, uiText.text("workbench.knowledge-detail.suggestion-adopted")));
-      line.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-suggests") + (proposal || uiText.text("workbench.knowledge-detail.empty"))), adopt);
+      line.append(el("span", "", uiText.text("workbench.knowledge-detail.organizing-suggests", { proposal: proposal || uiText.text("workbench.knowledge-detail.empty") })), adopt);
       row.append(line);
     }
     form.append(row);

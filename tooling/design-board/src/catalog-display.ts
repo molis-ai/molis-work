@@ -5,7 +5,6 @@ import { escapeHtml, icon, renderAlert, renderButton, renderEmpty, renderSkeleto
 import { compareChange, renderDiff, type DiffSides, type DiffViewLabels } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { section, specimen, type CatalogSay } from "./catalog-parts.js";
 
-const K = "workbench.catalog-board.dp.";
 
 /**
  * Empty, loading, failed and unknown. Each says the same three things in order (what is the case, what it means for the
@@ -13,34 +12,37 @@ const K = "workbench.catalog-board.dp.";
  * buttons let a person feel: the quick load never flashes a skeleton.
  */
 export function contentStatesSection(say: CatalogSay): string {
-  const t = (key: string, values?: Record<string, string | number>) => say(K + key, values);
   const empty = renderEmpty({
-    icon: "archive", title: t("empty-title"), body: t("empty-body"),
-    action: renderButton({ label: t("empty-action"), variant: "primary", size: "sm", icon: "plus" }),
+    icon: "archive", title: say("workbench.catalog-board.dp.empty-title"), body: say("workbench.catalog-board.dp.empty-body"),
+    action: renderButton({ label: say("workbench.catalog-board.dp.empty-action"), variant: "primary", size: "sm", icon: "plus" }),
   });
-  const rows = [t("load-row-1"), t("load-row-2"), t("load-row-3")];
+  const rows = [say("workbench.catalog-board.dp.load-row-1"), say("workbench.catalog-board.dp.load-row-2"), say("workbench.catalog-board.dp.load-row-3")];
   const loading = `<div class="mw-display-load" data-display-load>
-      <div class="mw-catalog__row">${renderButton({ label: t("load-quick"), variant: "secondary", size: "sm", attrs: { "data-display-load-run": "120" } })}${renderButton({ label: t("load-slow"), variant: "secondary", size: "sm", attrs: { "data-display-load-run": "1400" } })}<span class="mw-display-load__clock mw-num" data-display-load-clock aria-live="polite"></span></div>
+      <div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-board.dp.load-quick"), variant: "secondary", size: "sm", attrs: { "data-display-load-run": "120" } })}${renderButton({ label: say("workbench.catalog-board.dp.load-slow"), variant: "secondary", size: "sm", attrs: { "data-display-load-run": "1400" } })}<span class="mw-display-load__clock mw-num" data-display-load-clock aria-live="polite"></span></div>
       <ul class="mw-display-rows" data-display-load-list aria-busy="false">${rows.map(row => `<li><span>${escapeHtml(row)}</span></li>`).join("")}</ul>
       <template data-display-load-skeleton>${[72, 56, 64].map(width => `<li>${renderSkeleton({ className: "mw-display-load__bar" }).replace("<span ", `<span style="inline-size:${width}%" `)}</li>`).join("")}</template>
     </div>`;
   const failed = renderEmpty({
-    icon: "alert", className: "mw-empty--error", title: t("fail-title"), body: t("fail-body"),
-    action: `<div class="mw-catalog__row">${renderButton({ label: t("fail-retry"), variant: "secondary", size: "sm", icon: "refresh" })}${renderButton({ label: t("fail-copy-id"), variant: "ghost", size: "sm", icon: "copy", attrs: { "data-catalog-copy": "ok" } })}</div>`,
+    icon: "alert", className: "mw-empty--error", title: say("workbench.catalog-board.dp.fail-title"), body: say("workbench.catalog-board.dp.fail-body"),
+    action: `<div class="mw-catalog__row">${renderButton({ label: say("workbench.catalog-board.dp.fail-retry"), variant: "secondary", size: "sm", icon: "refresh" })}${renderButton({ label: say("workbench.catalog-board.dp.fail-copy-id"), variant: "ghost", size: "sm", icon: "copy", attrs: { "data-catalog-copy": "ok" } })}</div>`,
   });
   const unknown = renderAlert({
-    tone: "warning", title: t("unknown-title"), body: t("unknown-body"),
-    actions: [{ label: t("unknown-check"), variant: "secondary", size: "sm" }],
+    tone: "warning", title: say("workbench.catalog-board.dp.unknown-title"), body: say("workbench.catalog-board.dp.unknown-body"),
+    actions: [{ label: say("workbench.catalog-board.dp.unknown-check"), variant: "secondary", size: "sm" }],
   });
-  const order = `<ol class="mw-display-order">${["order-now", "order-effect", "order-way"].map((key, at) => `<li><span class="mw-num">${at + 1}</span><strong>${escapeHtml(t(key))}</strong><span>${escapeHtml(t(`${key}-body`))}</span></li>`).join("")}</ol>`;
-  return section("content-states", escapeHtml(t("states-title")), `<div class="mw-catalog__specimens">
-      ${specimen(escapeHtml(t("order-caption")), order)}
+  const order = `<ol class="mw-display-order">${([
+    [say("workbench.catalog-board.dp.order-now"), say("workbench.catalog-board.dp.order-now-body")],
+    [say("workbench.catalog-board.dp.order-effect"), say("workbench.catalog-board.dp.order-effect-body")],
+    [say("workbench.catalog-board.dp.order-way"), say("workbench.catalog-board.dp.order-way-body")],
+  ] as const).map(([title, body], at) => `<li><span class="mw-num">${at + 1}</span><strong>${escapeHtml(title)}</strong><span>${escapeHtml(body)}</span></li>`).join("")}</ol>`;
+  return section("content-states", escapeHtml(say("workbench.catalog-board.dp.states-title")), `<div class="mw-catalog__specimens">
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.order-caption")), order)}
       <div class="mw-display-pair">
-        ${specimen(escapeHtml(t("empty-caption")), `<div class="mw-display-stage">${empty}</div>`)}
-        ${specimen(escapeHtml(t("fail-caption")), `<div class="mw-display-stage">${failed}</div>`)}
+        ${specimen(escapeHtml(say("workbench.catalog-board.dp.empty-caption")), `<div class="mw-display-stage">${empty}</div>`)}
+        ${specimen(escapeHtml(say("workbench.catalog-board.dp.fail-caption")), `<div class="mw-display-stage">${failed}</div>`)}
       </div>
-      ${specimen(escapeHtml(t("load-caption")), loading)}
-      ${specimen(escapeHtml(t("unknown-caption")), `<div class="mw-display-narrow">${unknown}</div>`)}
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.load-caption")), loading)}
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.unknown-caption")), `<div class="mw-display-narrow">${unknown}</div>`)}
     </div>`);
 }
 
@@ -50,20 +52,19 @@ export function contentStatesSection(say: CatalogSay): string {
  * first five in sight (a failure is never tucked away).
  */
 export function overflowSection(say: CatalogSay): string {
-  const t = (key: string, values?: Record<string, string | number>) => say(K + key, values);
-  const long = t("of-long-title");
+  const long = say("workbench.catalog-board.dp.of-long-title");
   const line = `<div class="mw-display-fit"><div class="mw-display-fit__row" tabindex="0" title="${escapeHtml(long)}">${icon("file")}<span class="mw-display-fit__title">${escapeHtml(long)}</span><span class="mw-num">12:40</span></div>
-      <div class="mw-display-fit__row" tabindex="0">${icon("file")}<span class="mw-display-fit__title">${escapeHtml(t("of-short-title"))}</span><span class="mw-num">09:05</span></div></div>`;
-  const clamp = `<div class="mw-display-fit"><p class="mw-display-fit__two">${escapeHtml(t("of-two-lines"))}</p></div>`;
-  const chips = [1, 2, 3, 4, 5, 6, 7, 8].map(at => `<span class="mw-badge mw-badge--neutral">${escapeHtml(t("of-chip", { n: at }))}</span>`).join("");
+      <div class="mw-display-fit__row" tabindex="0">${icon("file")}<span class="mw-display-fit__title">${escapeHtml(say("workbench.catalog-board.dp.of-short-title"))}</span><span class="mw-num">09:05</span></div></div>`;
+  const clamp = `<div class="mw-display-fit"><p class="mw-display-fit__two">${escapeHtml(say("workbench.catalog-board.dp.of-two-lines"))}</p></div>`;
+  const chips = [1, 2, 3, 4, 5, 6, 7, 8].map(at => `<span class="mw-badge mw-badge--neutral">${escapeHtml(say("workbench.catalog-board.dp.of-chip", { n: at }))}</span>`).join("");
   const fade = `<div class="mw-display-fit"><div class="mw-display-chips" data-overflow-fade>${chips}</div></div>`;
-  const items = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(at => `<li${at === 7 ? ' data-failed' : ""}>${renderStateRing({ state: at === 7 ? "failed" : "done" })}<span>${escapeHtml(t(at === 7 ? "of-item-failed" : "of-item", { n: at }))}</span></li>`).join("");
-  const more = `<ul class="mw-display-rows" data-display-more data-display-more-label="${escapeHtml(t("of-more-label"))}">${items}</ul>`;
-  return section("overflow", escapeHtml(t("overflow-title")), `<div class="mw-catalog__specimens">
-      ${specimen(escapeHtml(t("of-line-caption")), line)}
-      ${specimen(escapeHtml(t("of-two-caption")), clamp)}
-      ${specimen(escapeHtml(t("of-fade-caption")), fade)}
-      ${specimen(escapeHtml(t("of-more-caption")), more)}
+  const items = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(at => `<li${at === 7 ? ' data-failed' : ""}>${renderStateRing({ state: at === 7 ? "failed" : "done" })}<span>${escapeHtml(say(at === 7 ? "workbench.catalog-board.dp.of-item-failed" : "workbench.catalog-board.dp.of-item", { n: at }))}</span></li>`).join("");
+  const more = `<ul class="mw-display-rows" data-display-more data-display-more-label="${escapeHtml(say("workbench.catalog-board.dp.of-more-label"))}">${items}</ul>`;
+  return section("overflow", escapeHtml(say("workbench.catalog-board.dp.overflow-title")), `<div class="mw-catalog__specimens">
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.of-line-caption")), line)}
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.of-two-caption")), clamp)}
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.of-fade-caption")), fade)}
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.of-more-caption")), more)}
     </div>`);
 }
 
@@ -73,20 +74,19 @@ export function overflowSection(say: CatalogSay): string {
  * the same lines at every width.
  */
 export function diffSection(say: CatalogSay): string {
-  const t = (key: string, values?: Record<string, string | number>) => say(K + key, values);
-  const side = (version: number): DiffSides["before"] => ({ workspace_id: "board", workspace_name: t("diff-workspace"), path: t("diff-path"), source_plugin_id: "board", content_version: version });
-  const view = compareChange<string>(null, { before: side(3), after: side(4) }, { before: t("diff-before"), after: t("diff-after") });
+  const side = (version: number): DiffSides["before"] => ({ workspace_id: "board", workspace_name: say("workbench.catalog-board.dp.diff-workspace"), path: say("workbench.catalog-board.dp.diff-path"), source_plugin_id: "board", content_version: version });
+  const view = compareChange<string>(null, { before: side(3), after: side(4) }, { before: say("workbench.catalog-board.dp.diff-before"), after: say("workbench.catalog-board.dp.diff-after") });
   const labels: DiffViewLabels = {
-    before: K + "diff-label-before", after: K + "diff-label-after", pinned: K + "diff-label-pinned",
-    mismatch: K + "diff-label-mismatch", partial: K + "diff-label-partial", coarse: K + "diff-label-coarse", created: K + "diff-label-created",
-    removed: K + "diff-label-removed", identical: K + "diff-label-identical", comment_before: K + "diff-label-comment", comment_after: K + "diff-label-comment",
-    insert: K + "diff-label-insert", delete: K + "diff-label-delete", same: K + "diff-label-same", reveal: K + "diff-label-reveal",
+    before: "workbench.catalog-board.dp.diff-label-before", after: "workbench.catalog-board.dp.diff-label-after", pinned: "workbench.catalog-board.dp.diff-label-pinned",
+    mismatch: "workbench.catalog-board.dp.diff-label-mismatch", partial: "workbench.catalog-board.dp.diff-label-partial", coarse: "workbench.catalog-board.dp.diff-label-coarse", created: "workbench.catalog-board.dp.diff-label-created",
+    removed: "workbench.catalog-board.dp.diff-label-removed", identical: "workbench.catalog-board.dp.diff-label-identical", comment_before: "workbench.catalog-board.dp.diff-label-comment", comment_after: "workbench.catalog-board.dp.diff-label-comment",
+    insert: "workbench.catalog-board.dp.diff-label-insert", delete: "workbench.catalog-board.dp.diff-label-delete", same: "workbench.catalog-board.dp.diff-label-same", reveal: "workbench.catalog-board.dp.diff-label-reveal",
   };
   const primitives = { escape: (value: unknown) => escapeHtml(String(value ?? "")), text: (key: string, values?: Record<string, string | number>) => say(key, values), icon: (name: string) => icon(name as Parameters<typeof icon>[0]) };
   const draw = (mode: "unified" | "split") => `<div class="mw-display-diff">${renderDiff({ view: { ...view, mode }, primitives, labels })}</div>`;
-  return section("before-after", escapeHtml(t("diff-title")), `<div class="mw-catalog__specimens">
-      ${specimen(escapeHtml(t("diff-unified-caption")), draw("unified"))}
-      ${specimen(escapeHtml(t("diff-split-caption")), draw("split"))}
+  return section("before-after", escapeHtml(say("workbench.catalog-board.dp.diff-title")), `<div class="mw-catalog__specimens">
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.diff-unified-caption")), draw("unified"))}
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.diff-split-caption")), draw("split"))}
     </div>`);
 }
 

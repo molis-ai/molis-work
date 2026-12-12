@@ -185,7 +185,7 @@ export function mountJelly(host: JellyHost): void {
       document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement
         ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
         : null;
-    view!.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice>${"key" in state.notice ? uiText(state.notice.key) : escapeText(state.notice.text)}</p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
+    view!.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice>${"gone" in state.notice ? uiText("jelly.sync.gone") : escapeText(state.notice.text)}</p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
     for (const [selector, value] of pendingInputs) {
       const input = selector && view!.querySelector<HTMLInputElement>(selector);
       if (input) input.value = value;
@@ -211,6 +211,8 @@ export function mountJelly(host: JellyHost): void {
   const focusKey = (element: HTMLElement): string | null => {
     for (const name of ["data-jelly-search", "data-jelly-note-search", "data-jelly-note-body", "data-jelly-quick"])
       if (element.hasAttribute(name)) return `[${name}]`;
+    if (element.dataset.jellyTab) return `[data-jelly-tab="${CSS.escape(element.dataset.jellyTab)}"]`;
+    if (element.dataset.jellyMode) return `[data-jelly-mode="${CSS.escape(element.dataset.jellyMode)}"]`;
     if (element.dataset.jellyCategoryName) return `[data-jelly-category-name="${CSS.escape(element.dataset.jellyCategoryName)}"]`;
     if (element.matches("[data-jelly-category-new] input")) return "[data-jelly-category-new] input";
     if (element.closest("[data-jelly-form]") && element.getAttribute("name"))
@@ -708,7 +710,7 @@ export function mountJelly(host: JellyHost): void {
       if (!entry) {
         root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
         if (!quiet || refused) {
-          state.notice = refused ? { text: refused } : { key: "jelly.sync.gone" };
+          state.notice = refused ? { text: refused } : { gone: true };
           paint();
         }
         return;

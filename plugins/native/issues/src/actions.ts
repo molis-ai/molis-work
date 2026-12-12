@@ -9,6 +9,8 @@ import { ISSUE_IMAGE_LIMIT, validateIssueImages } from "./images.js";
 import { nameIssue, type IssueNaming } from "./naming.js";
 import { issueError } from "./errors.js";
 
+export const ISSUES_PLUGIN_ID = "1af96624-4c5a-46a1-a53e-e5e5c6fdb973";
+
 const properties = { id, title, type, description, image_count: { type: "integer", minimum: 0, maximum: ISSUE_IMAGE_LIMIT }, submitter_id: text, entered_via: { enum: ["manual", "assistant", "mcp"] },
   created_at: text, updated_at: text, version,
   context: object({ recorded_at: text, page: { anyOf: [{ type: "null" }, object({ url: { type: ["string", "null"] }, title: { type: ["string", "null"] }, provenance: { enum: ["host_snapshot", "client_reported"] } })] },
@@ -69,7 +71,7 @@ export function issueActionHandlers(store: IssueStore, model?: PluginModelClient
       const [issue] = store.list({ id: input.subject_id }).items;
       if (!issue) throw issueError("actions.subject_unavailable", "issues.error.issue-missing");
       return subjectContextPage({ subject: { kind: "issue", id: issue.id }, revision: String(issue.version),
-        title: issue.title, content: issue.description, open: { surface: "issues", id: issue.id } }, input, caller);
+        title: issue.title, content: issue.description, open: { surface: ISSUES_PLUGIN_ID, id: issue.id } }, input, caller);
     }),
     bindActionHandler(issuesActions.read, input => store.read(input.id)),
     bindActionHandler(issuesActions.create, (input, caller) => store.create(input, caller)),

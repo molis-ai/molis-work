@@ -20,9 +20,9 @@ import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service
  */
 export type Doc = { id: string; title: string; body: string; version: number; refuse?: boolean; truncated?: boolean };
 const goalReader = defineSubjectContextAction("goals.subject.read", "goal", "Goal", ["goals:read"]);
-const goalEntries = defineSearchEntriesAction("goals.search.entries", [{ kind: "goal", title: "Goal", surface: "goals" }], "Goal", ["goals:read"]);
+const goalEntries = defineSearchEntriesAction("goals.search.entries", [{ kind: "goal", title: "Goal", surface: builtinPluginUuid("goals") }], "Goal", ["goals:read"]);
 const pageReader = defineSubjectContextAction("pages.subject.read", "page", "文档", ["pages:read"]);
-const pageEntries = defineSearchEntriesAction("pages.search.entries", [{ kind: "page", title: "文档", surface: "pages" }], "文档", ["pages:read"]);
+const pageEntries = defineSearchEntriesAction("pages.search.entries", [{ kind: "page", title: "文档", surface: builtinPluginUuid("pages") }], "文档", ["pages:read"]);
 
 /** `paged`: the reader reads past its first page using its continuation cursor, as a long-text owner does (project-knowledge §4.4). */
 function owner(rows: Map<string, Doc>, kind: string, reader: typeof goalReader, entries: typeof goalEntries, paged = false) {

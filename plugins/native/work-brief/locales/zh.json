@@ -50,6 +50,7 @@
     "work-brief.delta.none": "和上一版比没有变化，没有生成新版本。",
     "work-brief.delta.some": "有 {count} 处变化，已存成第 {version} 版；旧版本不变。",
     "work-brief.delta.title": "刷新完成",
+    "work-brief.directory.name": "Work Brief",
     "work-brief.directory.summary": "项目此刻怎么样、要你处理什么、下一步做什么，每句话都能核对来源。",
     "work-brief.empty.ask": "让助理写简报",
     "work-brief.empty.body": "「读一次各来源」只读各插件现在的状态，不调用模型；结论由助理按来源写下来。",

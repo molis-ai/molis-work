@@ -1,9 +1,14 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
 import { builtinPluginDirectory, clientPluginDirectory, pluginFrameDeclarations } from "@molis-ai/molis-work-app-workbench";
+
+const GOALS_PLUGIN_ID = builtinPluginUuid("goals");
+const LINGGUANG_PLUGIN_ID = builtinPluginUuid("lingguang");
+const PAGES_PLUGIN_ID = builtinPluginUuid("pages");
 
 // D24 (main regression after #765): the plugin tab groups' ⌘/Ctrl- and middle-click handler, bundled from its browser
 // source and run on a small DOM with the rows the catalog declares. A list that picks several (aria-multiselectable)
@@ -78,8 +83,8 @@ function listedRow(plugin: string, attrs: Record<string, string>, title: string,
   return { row, box, page };
 }
 const LISTED: ReadonlyArray<{ plugin: string; attrs: Record<string, string>; id: string; title: string; list: Record<string, string> }> = [
-  { plugin: "pages", attrs: { "data-page-id": "page-b" }, id: "page-b", title: "Page B", list: { role: "treegrid", "aria-multiselectable": "true" } },
-  { plugin: "lingguang", attrs: { "data-lingguang-id": "spark-b" }, id: "spark-b", title: "窗边的光", list: { role: "listbox", "aria-multiselectable": "true" } },
+  { plugin: PAGES_PLUGIN_ID, attrs: { "data-page-id": "page-b" }, id: "page-b", title: "Page B", list: { role: "treegrid", "aria-multiselectable": "true" } },
+  { plugin: LINGGUANG_PLUGIN_ID, attrs: { "data-lingguang-id": "spark-b" }, id: "spark-b", title: "窗边的光", list: { role: "listbox", "aria-multiselectable": "true" } },
 ];
 
 test("D24 a ⌘/Ctrl-click in a list that picks several (Pages, 灵光) is left to the list; the same row in a plain list opens behind", () => {
@@ -107,13 +112,13 @@ test("D24 a ⌘-click on a Goal in the tree still opens it behind: only lists th
   const { press } = tabGroups();
   const node = new Node("button", { class: "tree-node" }).add(new Node("strong", {}, "Core"));
   const item = new Node("li", { "data-tree-item": "", "data-goal-id": "CORE" }).add(node);
-  new Node("section", { "data-record-owner": "goals" }).add(new Node("ul", { role: "tree" }).add(item));
+  new Node("section", { "data-record-owner": GOALS_PLUGIN_ID }).add(new Node("ul", { role: "tree" }).add(item));
   assert.deepEqual(press(node, { type: "click", metaKey: true }), { prevented: true, stopped: true,
-    opened: [{ type: "workbench-pane-open", detail: { plugin: "goals", itemId: "CORE", title: "Core", background: true } }] });
+    opened: [{ type: "workbench-pane-open", detail: { plugin: GOALS_PLUGIN_ID, itemId: "CORE", title: "Core", background: true } }] });
 });
 
 test("D24 a list that picks several around the plugin's page, not inside it, does not keep the click", () => {
-  const { press } = tabGroups(), { row, page } = listedRow("pages", { "data-page-id": "page-b" }, "Page B", {});
+  const { press } = tabGroups(), { row, page } = listedRow(PAGES_PLUGIN_ID, { "data-page-id": "page-b" }, "Page B", {});
   new Node("div", { role: "treegrid", "aria-multiselectable": "true" }).add(page);
-  assert.deepEqual(press(row, { type: "click", ctrlKey: true }).opened, [{ type: "workbench-pane-open", detail: { plugin: "pages", itemId: "page-b", title: "Page B", background: true } }]);
+  assert.deepEqual(press(row, { type: "click", ctrlKey: true }).opened, [{ type: "workbench-pane-open", detail: { plugin: PAGES_PLUGIN_ID, itemId: "page-b", title: "Page B", background: true } }]);
 });

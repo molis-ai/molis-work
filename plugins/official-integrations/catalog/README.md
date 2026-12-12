@@ -39,8 +39,8 @@ HTTP 200 的业务失败只映射封闭错误类型与固定恢复说明；远�
 | [src/catalog.ts](src/catalog.ts) | 各家官方 API 目录 |
 | [src/provider.ts](src/provider.ts) | health / poll |
 | [src/http.ts](src/http.ts) | 请求与失败分类 |
-| [src/drivers.ts](src/drivers.ts) | 交给宿主的唯一一份驱动：集成（按列出顺序）、账号、文档、网页搜索、官方客户端、本机 MCP、图标 |
-| [src/marks.ts](src/marks.ts) | 各服务的品牌图标（来源见 [assets/marks](assets/marks/README.md)） |
+| [src/drivers.ts](src/drivers.ts) | 交给宿主的唯一一份驱动：集成（按列出顺序）、账号、文档、网页搜索、官方客户端 |
+| [assets/marks](assets/marks/README.md) | 服务通过 `mark.svg_path` 引用的包内品牌图标 |
 | [src/document-import.ts](src/document-import.ts) | 单文档 URL 校验、官方正文 API、大小与完整性检查 |
 
 ## 本地开发
@@ -52,7 +52,7 @@ pnpm --filter @molis-ai/molis-work-integration-catalog build
 
 ## 开发要求
 
-- 负责：RSS、GitHub、Gmail 三个服务的 Provider、授权方式声明、账户展示与 RSS 读取适配；其余官方账号连接的只读协议：令牌解析、身份与列表 API、whoami；37 个服务的 OAuth 方法声明（[src/oauth-methods.ts](src/oauth-methods.ts) 的 `CATALOG_OAUTH_METHODS`，写进 Manifest 的 `auth.methods`，由 Host 的解释器读，W5-11 第 4 片）；远程 MCP 配置在 [src/mcp-methods.ts](src/mcp-methods.ts)，写入所属服务的同一方法声明，目录、接入与调用由 Host 共用解释。
+- 负责：RSS、GitHub、Gmail 三个服务的 Provider、授权方式声明、账户展示与 RSS 读取适配；其余官方账号连接的只读协议：令牌解析、身份与列表 API、whoami；37 个服务的 OAuth 方法声明（[src/oauth-methods.ts](src/oauth-methods.ts) 的 `CATALOG_OAUTH_METHODS`，写进 Manifest 的 `auth.methods`，由 Host 的解释器读，W5-11 第 4 片）；本机与远程 MCP 配置在 [src/mcp-methods.ts](src/mcp-methods.ts)，写入所属服务的同一方法声明，目录、接入与调用由 Host 共用解释。
 - 不负责：Source/Signal/Feed 事实、密钥持久化、宿主业务决定。
 - 公开入口：`@molis-ai/molis-work-integration-catalog`（`src/index.ts`）及子路径 `/drivers`、`/cli`、`/rss-transport`（经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。方向：只依赖合同与 plugin SDK；Provider 协议留在本包（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。

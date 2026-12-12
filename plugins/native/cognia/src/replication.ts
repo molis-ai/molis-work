@@ -1,7 +1,7 @@
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { SyncBlobReference } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { PluginSyncDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { requireCognia, type Material, type Source } from './types.js';
+import { COGNIA_PLUGIN_ID, requireCognia, type Material, type Source } from './types.js';
 import { syncObject, validateKnowledgeGraph, type KnowledgeGraph } from './sync-validation.js';
 import type { StoredDraft } from './drafts.js';
 
@@ -47,7 +47,7 @@ export const cogniaSync: PluginSyncDeclaration = {
   collections: [{
     id: "knowledge", title: "知识材料、历史与草稿", schema_version: 1, requires: [],
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
-    adapter: { projection: "owner", conflict: "keep-both", location: { surface: "cognia", project: false } },
+    adapter: { projection: "owner", conflict: "keep-both", location: { surface: COGNIA_PLUGIN_ID, project: false } },
     tracking: cogniaCollection.tracking,
   }],
 };

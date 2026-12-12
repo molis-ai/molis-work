@@ -3,7 +3,9 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
-import { promptHash } from "@molis-ai/molis-work-service-prompts";
+import { promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
+import { modelDispatch, type ChildPromptDispatch } from "./model-dispatch.js";
+export { dispatchParts, modelDispatch } from "./model-dispatch.js";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
@@ -349,11 +351,26 @@ export class AgentHost implements AgentHostApi {
     this.#prompts = options.prompts;
   }
 
-  register(adapter: AgentRuntimeAdapter & { readonly delegations?: import("./delegations.js").WorkDelegationStore }): void {
+  register(adapter: AgentRuntimeAdapter & {
+    readonly delegations?: import("./delegations.js").WorkDelegationStore;
+    bindChildPromptDispatch?(dispatch: ChildPromptDispatch): void;
+  }): void {
     const runtimeId = adapter.descriptor.runtime_id;
     if (this.#adapters.has(runtimeId)) {
       throw agentErrors.runtime_duplicate(`Agent Runtime ${runtimeId} 已注册`);
     }
+    // A child can continue after a restart, without starting its parent again. Keep the frozen version it actually sends.
+    const register = this.#prompts;
+    if (register) adapter.bindChildPromptDispatch?.((pluginId, role) => {
+      // The child shares the base and has its own role prompt. Project guidance and reply language aren't registered prompts.
+      const pending = new Set([role.role_id]);
+      for (const prompt of role.prompts) if (prompt.layer === "base") pending.add(prompt.prompt_id);
+      return () => {
+        for (const { prompt_id, hash, user_revision } of role.prompts) {
+          if (pending.delete(prompt_id)) register.recordUse({ key: promptKey(pluginId, prompt_id), hash, user_revision: user_revision ?? null }, `agent:${pluginId}`);
+        }
+      };
+    });
     this.#adapters.set(runtimeId, adapter);
   }
 
@@ -453,7 +470,7 @@ export class AgentHost implements AgentHostApi {
     // What runs is the registered prompt as the person left it: their version when they edited it, otherwise the
     // default. Same id either way — the frozen record says which, and no text widens what the role may do.
     const resolve = this.#prompts, promptCaller = `agent:${request.plugin_id}`;
-    const recordMaterialInstructionUses: Array<() => void> = [];
+    const uses = new Map<string, PromptUse>(), roundPrompts = new Set<string>();
     const resolvedTextMaterials = request.text_materials?.flatMap(material => {
       if (!material.instruction_prompt_id) return [material];
       const { instruction_prompt_id, ...rest } = material;
@@ -464,7 +481,8 @@ export class AgentHost implements AgentHostApi {
       const declared = authority.prompts?.find(prompt => prompt.prompt_id === instruction_prompt_id && prompt.kind === "instruction");
       if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${request.plugin_id}/${instruction_prompt_id}` });
       const resolved = resolve.inForce(request.plugin_id, instruction_prompt_id, declared);
-      recordMaterialInstructionUses.push(() => resolve.recordUse(resolved.use, promptCaller));
+      uses.set(instruction_prompt_id, resolved.use);
+      roundPrompts.add(instruction_prompt_id);
       if (rest.read_by_range) return [{ ...rest, text: resolved.body + "\n\n" + rest.text }];
       return instructionMaterials(rest, resolved.body);
     });
@@ -473,7 +491,7 @@ export class AgentHost implements AgentHostApi {
         const layer = prompt.layer ? { layer: prompt.layer } : {};
         if (!resolve) return { prompt_id: prompt.prompt_id, body: prompt.body, hash: promptHash(prompt.body), ...layer };
         const { body, use } = resolve.inForce(request.plugin_id, prompt.prompt_id, prompt);
-        resolve.recordUse(use, promptCaller);
+        uses.set(prompt.prompt_id, use);
         return { prompt_id: prompt.prompt_id, body, hash: use.hash, ...layer, ...(use.user_revision === null ? {} : { user_revision: use.user_revision }) };
       }) };
     const adapter = this.adapter(runtimeId);
@@ -518,6 +536,15 @@ export class AgentHost implements AgentHostApi {
     const characterSkillIds = request.character_skill_ids === undefined ? undefined : [...request.character_skill_ids];
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw new Error("请先选择包含导入 Skills 的 Character");
     const prompts = composeRolePrompts(role, promptAuthority);
+    // Compaction and ending review have their own dispatch. A retry never spends a prompt twice.
+    for (const prompt of prompts) roundPrompts.add(prompt.prompt_id);
+    const recordUses = (sidePrompt?: string) => {
+      for (const id of sidePrompt ? [sidePrompt] : roundPrompts) {
+        const use = uses.get(id);
+        if (use) resolve?.recordUse(use, promptCaller);
+        uses.delete(id);
+      }
+    };
     const images = await attachedImages(request, authority);
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
     await beforeStart();
@@ -553,7 +580,7 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
+    }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, recordUses), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
@@ -562,7 +589,6 @@ export class AgentHost implements AgentHostApi {
       await adapter.control(handle.ref, { kind: "cancel" });
       throw agentErrors.role_execution_exceeded(`Runtime 返回的角色权限与 Manifest 冻结的不一致，已取消该 Run`);
     }
-    for (const record of recordMaterialInstructionUses) record();
     return handle;
     } catch (error) { disposeDispatch(); throw error; }
   }

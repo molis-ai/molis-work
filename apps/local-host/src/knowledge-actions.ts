@@ -26,7 +26,7 @@ import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-cont
 import { KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, knowledgeCutPieces, knowledgeLocateData, knowledgeReader, locateSections, type KnowledgeAccess, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeCatalogSnapshot, type KnowledgeLocator, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, knowledgeCardSource, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import type { SearchService } from "@molis-ai/molis-work-service-search";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
-import { preparePrompt } from "./agent-definitions/instructions.js";
+import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
@@ -87,13 +87,11 @@ export function knowledgeModelWriter(homeDirectory: string, generate: HostTextGe
     // Plain-text section titles may be an entire paragraph. The preview already shows its opening; the offset addresses the rest.
     const data = input.material ? { ...input, sections: input.sections.map(({ anchor, offset }) => ({ anchor, offset })) } : input;
     const prompt = preparePrompt(homeDirectory, { ...KNOWLEDGE_ORGANIZE, data: fencedMaterials(data, randomBytes(8).toString("hex")) });
-    // The use is recorded when the call is dispatched, not when its text is read: a call refused first (the generation log's
-    // `actions.forbidden`) is no use of the prompt, and counting it made two generations over the same Home differ.
     // The Host's clock ends only the wait for an answer; the card is sized by the model's window, not by a number of ours (D-30).
-    const result = await generate(prompt.user, { system: prompt.system,
+    const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "knowledge_card", schema: CARD_SCHEMA as never }, signal,
       ...(reader ? { readText: reader.read, assertDispatchCurrent: reader.assertCurrent } : {}),
-      beforeDispatch: async () => { beforeDispatch?.(); await reader?.prepare(); prompt.recordUse(); }, maxOutputTokens: "model-window" });
+      beforeDispatch: async () => { beforeDispatch?.(); await reader?.prepare(); }, maxOutputTokens: "model-window" }));
     return keptCard(result);
   };
 }
@@ -119,9 +117,8 @@ export function knowledgeModelLocator(homeDirectory: string): KnowledgeLocator |
   if (!generate) return null;
   return async input => {
     const prompt = preparePrompt(homeDirectory, { ...KNOWLEDGE_LOCATE, data: knowledgeLocateData(input, randomBytes(8).toString("hex")) });
-    // Dispatched like a card's call: recorded at dispatch, so a refused locate call is no use of the prompt either.
-    const result = await generate(prompt.user, { system: prompt.system, structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
-      beforeDispatch: async () => { prompt.recordUse(); }, maxOutputTokens: "model-window" });
+    const result = await generate(prompt.user, promptRequest(prompt, { structured: { name: "knowledge_sections", schema: LOCATE_SCHEMA as never },
+      maxOutputTokens: "model-window" }));
     // Only an answer that fits the schema names sections; `locateSections` keeps the picks that are real.
     const draft = result.structured as KnowledgeLocateDraft | undefined;
     if (!draft || typeof draft !== "object") throw new Error("模型没有给出合格式的选节结果");

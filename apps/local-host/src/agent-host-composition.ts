@@ -209,7 +209,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     if (!options.prologue) throw new ActionError("actions.connection_required", "模型执行方尚未接通，不能起草");
     return draftText({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: async () => {
       await initialize(); if (!prologue) throw new ActionError("actions.connection_required", "模型执行方尚未接通，不能起草"); return prologue.inference;
-    } }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), pluginId: invocation.plugin?.plugin_id });
+    } }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), plugin: invocation.plugin });
   });
   const inference = inferenceClient(initialize, () => prologue);
   const afterStart = async <T>(read: () => T): Promise<T> => {

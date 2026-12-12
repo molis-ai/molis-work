@@ -2,6 +2,8 @@ import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
+import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
+import type { HostTextRequestOptions } from "../host-complete-text.js";
 import { hostAssetEditPermission } from "../board-permission.js";
 import { modelRoundLocale, replyLanguage } from "../reply-language.js";
 import type { WebLocale } from "../web-locale.js";
@@ -20,7 +22,7 @@ export function promptEditor(caller: ActionCallContext, permissions: UnifiedPerm
 
 /**
  * One direct model call, resolved: the prompt as the person left it and the round's reply language as `system`, the call's data as `user`.
- * Nothing is recorded yet. The caller records the use when the call is dispatched (`recordUse`, once however often it is asked).
+ * Reading the text for comparison or a cache lookup never records a use.
  */
 export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller"> & { caller?: string; locale?: WebLocale }): PreparedPrompt {
   const { owner_id, prompt_id, data, before, params, declared, locale = modelRoundLocale(homeDirectory), caller = prompt_id } = request;
@@ -28,11 +30,17 @@ export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest
     ...(before ? { before } : {}), ...(params ? { params } : {}), ...(declared ? { declared } : {}) });
 }
 
-/** The same for one of the Host's own prompts, recorded at once: for a caller that sends it right away. */
+/** The same for one of the Host's own prompts. */
 export function platformPrompt(homeDirectory: string, prompt: OwnedPrompt, data: string, caller = prompt.prompt_id, locale?: WebLocale): PreparedPrompt {
-  const prepared = preparePrompt(homeDirectory, { owner_id: prompt.owner_id, prompt_id: prompt.prompt_id, data, caller, ...(locale ? { locale } : {}) });
-  prepared.recordUse();
-  return prepared;
+  return preparePrompt(homeDirectory, { owner_id: prompt.owner_id, prompt_id: prompt.prompt_id, data, caller, ...(locale ? { locale } : {}) });
+}
+
+/** The instruction travels with its use. A retry checks authority again, but the prepared prompt counts only once. */
+export function promptRequest(prompt: PreparedPrompt, options: HostTextRequestOptions = {}) {
+  return { ...options, system: prompt.system, beforeDispatch: modelDispatch(() => options.beforeDispatch?.(), () => {
+    options.signal?.throwIfAborted();
+    prompt.recordUse();
+  }) };
 }
 
 /**

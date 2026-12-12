@@ -3,6 +3,11 @@ import { replicaTransaction, type ReplicaDatabase } from "@molis-ai/molis-work-s
 /** The person's own version of a prompt, as it was saved. `base_hash` is the default it was written against. */
 export interface PromptEdit { key: string; revision: number; base_hash: string; body: string; updated_at: string; actor_id: string }
 
+/** Only test for content. The spaces around it are part of the person's edit. */
+export function isPromptEditBody(body: unknown): body is string {
+  return typeof body === "string" && body.trim().length > 0;
+}
+
 /**
  * The person's edits and every version they saved. It knows no declarations: whether a prompt may be edited is the register's to say first.
  * A caller that holds a transaction of its own (a sync batch) opens this on that connection, so the edit is part of it.

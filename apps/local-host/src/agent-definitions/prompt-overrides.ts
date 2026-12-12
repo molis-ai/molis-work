@@ -3,7 +3,7 @@ import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandl
 import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { compareChange, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PromptEditor, PromptRegister } from "@molis-ai/molis-work-service-prompts";
+import { isPromptEditBody, type PromptEditor, type PromptRegister } from "@molis-ai/molis-work-service-prompts";
 import { promptEditor } from "./instructions.js";
 
 // The person's prompt edits taken out and brought back (specs/capability-pack/contract-design.md §4.9): a file of their own data, never a
@@ -76,6 +76,7 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, permission
       const rows: PreviewRow[] = [], kept: Held["rows"] = new Map();
       refuseInternal(input.file.overrides.map(override => `${override.owner_id}/${override.prompt_id}`));
       for (const override of input.file.overrides) {
+        if (!isPromptEditBody(override.body)) throw new ActionError("actions.input_invalid", "提示词改写的正文不能为空");
         const key = `${override.owner_id}/${override.prompt_id}`, row_id = randomUUID(), view = viewOf(override.owner_id, override.prompt_id);
         const status: Status = !view ? "prompt_missing" : view.body === override.body ? "same" : view.default_hash !== override.base_hash ? "default_changed" : "applicable";
         rows.push({ row_id, owner_id: override.owner_id, prompt_id: override.prompt_id, title: view?.title ?? override.title, status,

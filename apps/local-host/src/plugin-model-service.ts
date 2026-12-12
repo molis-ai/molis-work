@@ -5,7 +5,7 @@ import { createPluginModelClient, pluginModelErrors, type PluginModelPort } from
 import { checkPrologueLocalStructure, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { preparePrompt } from "./agent-definitions/instructions.js";
+import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { hostTextGeneration, textModelAvailability, textModelMissing, textModelRequired, type HostTextReceipt, type HostTextRequestOptions, type HostTextGenerationFailure } from "./host-complete-text.js";
 import { observeHostTextUsage } from "./host-text-observation.js";
 import { configuredModelChoices, openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
@@ -79,8 +79,6 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         const injected = team ? undefined : home.completeText();
         if (injected === null) throw textModelRequired();
         const text = sent.user;
-        // In a team space the prompt counts as used once the member's access still holds for the answer (below).
-        if (!team) sent.recordUse();
         // The plugin's schema goes the way every Host caller's does: the Agent Host asks for it by what the protocol declares (decision Q7).
         const structured = dispatch.structured && pluginModelStructure(dispatch.structured);
         // What the plugin gave is used as given; what it left out comes from the model: no clock of the call's own (its signal ends
@@ -93,11 +91,13 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         const origin = team ? { ...dispatch.origin, actor_id: team.authority.lease.userId } : dispatch.origin;
         const observe = observeHostTextUsage(home.directory, origin, prompt.prompt_id);
         let teamReceipt: HostTextReceipt | undefined;
-        const options: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
+        const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
           ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
-          ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window", system: sent.system,
+          ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
           onReceipt: team ? receipt => { teamReceipt = receipt; } : observe,
           ...(dispatch.onText ? { onProgress: event => { if (event.type === "text-delta") dispatch.onText!(event.text); } } : {}) };
+        // Team use waits until the member still has access to the answer.
+        const options = team ? { ...request, system: sent.system } : promptRequest(sent, request);
         if (injected) {
           const answer = await injected(text, options);
           if (!structured?.schema) return { text: answer, validateResult: () => {} };

@@ -3,7 +3,7 @@ import type { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { promptDeclarationProblems, type PromptDefinition, type PromptUse, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors, type PromptOwnerRegistration, type PromptUseRecord, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
-import { PromptEdits, type PromptEdit } from "./edits.js";
+import { isPromptEditBody, PromptEdits, type PromptEdit } from "./edits.js";
 import { composePrompt, fillPrompt, promptHash, replyLanguageLine } from "./text.js";
 
 /** The Home SQLite handle, as the storage package opens it. */
@@ -22,6 +22,11 @@ export interface PromptEditor {
 }
 
 export const promptKey = (ownerId: string, promptId: string): string => `${ownerId}/${promptId}`;
+
+function editBody(key: string, body: unknown): string {
+  if (!isPromptEditBody(body)) throw promptErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”", { key });
+  return body;
+}
 
 /** What settings call a prompt, in the reader's language. The register holds keys; the Host owns the language files. */
 export interface PromptWords {
@@ -154,10 +159,9 @@ export class PromptRegister {
   }
 
   /** Save the person's version: the last save wins, as on any one-person machine. */
-  save(key: string, body: string, by: PromptEditor, locale?: string): PromptView {
+  save(key: string, body: unknown, by: PromptEditor, locale?: string): PromptView {
     const { owner, prompt } = this.editable(key, by);
-    if (typeof body !== "string" || !body.trim()) throw promptErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”", { key });
-    this.edits.write(key, { body, base_hash: this.hashOf(prompt), actor_id: by.actor_id });
+    this.edits.write(key, { body: editBody(key, body), base_hash: this.hashOf(prompt), actor_id: by.actor_id });
     return this.viewOf(owner, prompt, locale);
   }
 
@@ -171,7 +175,7 @@ export class PromptRegister {
   /** Keep an edit that came from a file, with the default it was written against. */
   bringIn(key: string, edit: { body: string; base_hash: string }, by: PromptEditor): number {
     this.editable(key, by);
-    return this.edits.write(key, { ...edit, actor_id: by.actor_id });
+    return this.edits.write(key, { body: editBody(key, edit.body), base_hash: edit.base_hash, actor_id: by.actor_id });
   }
 
   /** The hash of the default a prompt ships now. */

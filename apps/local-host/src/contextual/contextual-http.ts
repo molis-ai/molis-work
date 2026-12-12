@@ -7,7 +7,7 @@ import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ContextualJudgeRequest, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { contextualCandidates, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
-import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
+import { modelDispatch, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
 import { draftPorts } from "../drafting/draft-wiring.js";
@@ -119,7 +119,7 @@ async function reportSignal(focus: SurfaceFocus, landing: SurfaceLanding | undef
 /**
  * The wording of the two questions the bar puts to the judgment service, as the person left it in 设置 › 提示词. The judgment service reads the
  * revision on every judgment to know whether a cached answer was asked under the same words (a read of the register that records nothing),
- * and the text only when it really asks (one recorded use of each question).
+ * and reads both questions together so the send records the same revisions it asked.
  */
 const WORDING_CALLER = "contextual.judgment";
 
@@ -127,8 +127,12 @@ const WORDING_CALLER = "contextual.judgment";
 export const judgmentWordingRevision = (home: string): string =>
   `${promptRevision(home, CONTEXTUAL_NEXT) ?? "-"}.${promptRevision(home, CONTEXTUAL_SURFACE) ?? "-"}`;
 
-export const judgmentWording = (home: string): JudgmentWording =>
-  ({ next: platformPrompt(home, CONTEXTUAL_NEXT, "", WORDING_CALLER).system, surface: platformPrompt(home, CONTEXTUAL_SURFACE, "", WORDING_CALLER).system });
+function prepareQuestions(home: string) {
+  const next = platformPrompt(home, CONTEXTUAL_NEXT, "", WORDING_CALLER), surface = platformPrompt(home, CONTEXTUAL_SURFACE, "", WORDING_CALLER);
+  return { words: { next: next.system, surface: surface.system }, recordUse: () => { next.recordUse(); surface.recordUse(); } };
+}
+
+export const judgmentWording = (home: string): JudgmentWording => prepareQuestions(home).words;
 
 /** One service per Home: per-pane cancellation and the judgment cache outlive a single request. */
 function serviceFor(home: string | undefined): ContextualJudgmentService<Caller> {
@@ -138,7 +142,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
   service = createContextualJudgmentService<Caller>({
     directory,
     ...(home ? { evaluate: jevEvaluator(home), configured: () => typeSafeSource(home).source !== "none",
-      wording: { revision: () => judgmentWordingRevision(home), text: () => judgmentWording(home) },
+      wording: { revision: () => judgmentWordingRevision(home), text: () => prepareQuestions(home) },
       locale: () => modelRoundLocale(home) } : {}),
     recall: (focus, caller, signal) => recallForJudgment(focus, caller, signal),
     screen: screenModelMaterial,
@@ -149,14 +153,14 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
 
 /** Multi-question Jev through the Home's Prologue inference; the key never leaves this process's memory. */
 function jevEvaluator(home: string): NonNullable<Parameters<typeof createContextualJudgmentService>[0]["evaluate"]> {
-  return async ({ state, questions, signal }) => {
+  return async ({ state, questions, signal, recordUse }) => {
     const selected = typeSafeSource(home);
     if (selected.source === "none") throw new Error("这个 Home 没有可用的 TypeSafe 连接");
     const configuration = JSON.stringify(selected.configuration);
     const inference = await resolvePrologueInference(home);
     const credential_ref = "typesafe:contextual";
     const body = await inference.evaluateTypeSafe({ endpoint: selected.endpoint, model: FUNCTIONS_DEFAULT_MODEL, state, questions,
-      credential_ref, signal,
+      credential_ref, signal, beforeDispatch: modelDispatch(() => signal.throwIfAborted(), recordUse),
       // The connection may be changed while the question waits; an answer is only used from the one it was asked on.
       resolveCredential: ref => {
         if (ref !== credential_ref) return null;

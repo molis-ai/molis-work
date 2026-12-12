@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeAgentDefinitions, pluginAgentRegistration, registerPluginAgentDefinitions, updatePluginAgentDefinitions, withPendingPluginEnable } from "../apps/local-host/src/plugin-instructions.js";
+import { forgetPluginAgentDefinitions, homeAgentDefinitions, pluginAgentRegistration, registerPluginAgentDefinitions, updatePluginAgentDefinitions, withPendingPluginEnable } from "../apps/local-host/src/plugin-instructions.js";
 import { packageManifest } from "./fixtures/code-package.js";
 
 // An installed plugin's instructions reach the Home's register the way every plugin's do: the instructions its definition carries,
@@ -69,5 +69,26 @@ test("updatePluginAgentDefinitions writes disabled fallback even when only a pen
     releaseHold!();
     const afterRelease = homeAgentDefinitions(home).prompts.view(`${PLUGIN}/summary`);
     assert.equal(afterRelease.source.kind === "plugin" && afterRelease.source.state, "disabled", "releasing the failed pending hold preserves the disabled fallback");
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("PRM-14 a switched-off plugin's prompts stay listed and editable; an uninstall hides them and keeps the edit for a reinstall", () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-prompt-switched-off-"));
+  try {
+    const definition = definitionOf("Shipped", "1.0.0"), installId = "install-1", key = `${PLUGIN}/summary`, by = allowedEditor("person");
+    const platformHome = { directory: home } as Parameters<typeof updatePluginAgentDefinitions>[0];
+    const { prompts } = homeAgentDefinitions(home), listed = () => prompts.views().some(view => view.key === key);
+    registerPluginAgentDefinitions(platformHome, definition, installId)!();
+    updatePluginAgentDefinitions(platformHome, definition, installId, "disabled");
+    assert.equal(listed(), true);
+    prompts.save(key, "Edited while off", by);
+    const stop = registerPluginAgentDefinitions(platformHome, definition, installId)!;
+    assert.equal(prompts.inForce(PLUGIN, "summary").body, "Edited while off", "the edit is in force once it runs again");
+    stop();
+    forgetPluginAgentDefinitions(platformHome, installId);
+    assert.equal(listed(), false);
+    assert.throws(() => prompts.save(key, "Edited while gone", by), { code: "prompts.not_found" });
+    registerPluginAgentDefinitions(platformHome, definition, installId);
+    assert.equal(prompts.view(key).body, "Edited while off");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

@@ -1,4 +1,4 @@
-import { agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declaredPrompts, instructionPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -134,6 +134,41 @@ function startInput(roleId: string): AgentStartInput {
 }
 
 const authority = { manifest, authorizedDirectories: [DIRECTORY] };
+
+test("a round counts only its dispatched role and material instructions, once even on a retry or a failed call", async () => {
+  const recorded: string[] = [], sent = [`${PLUGIN}/guide`, `${PLUGIN}/reader`];
+  const host = new AgentHost({ permissions: testPermissionService(), prompts: { ...declaredPrompts, recordUse: use => recorded.push(use.key) } });
+  const adapter = adapterFor({ runtimeId: "dispatch" });
+  let mode = "start", checks = 0;
+  host.register({ ...adapter, async start(request, execution) {
+    const dispatch = async () => {
+      const fence = await execution!.beforeDispatch!();
+      fence?.();
+    };
+    await dispatch();
+    if (mode === "retry") await dispatch();
+    if (mode === "fail") throw new Error("model failed");
+    return adapter.start(request, execution);
+  } });
+  const run = () => host.start("dispatch", { ...startRequest("reader", "dispatch"),
+    text_materials: [{ material_id: "notes", title: "Notes", text: "The notes", instruction_prompt_id: "guide" }] }, {
+    ...authority, manifest: { ...manifest, roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"] }] },
+    prompts: [agentPrompt("reader", "Read"), agentPrompt("other", "Not selected"), instructionPrompt("guide", "Use the notes")],
+    beforeStart: () => { if (mode === "start") throw new Error("start refused"); },
+    beforeDispatch: async () => () => { checks++; if (mode === "refuse") throw new Error("revoked"); },
+  });
+  await assert.rejects(run(), /start refused/);
+  assert.deepEqual(recorded, []);
+  mode = "refuse"; await assert.rejects(run(), /revoked/);
+  assert.deepEqual(recorded, []);
+  mode = "success"; await run();
+  assert.deepEqual(recorded.splice(0).sort(), sent);
+  mode = "fail"; await assert.rejects(run(), /model failed/);
+  assert.deepEqual(recorded.splice(0).sort(), sent);
+  mode = "retry"; checks = 0; await run();
+  assert.equal(checks, 2);
+  assert.deepEqual(recorded.sort(), sent);
+});
 const pluginManifest: PluginManifest = { plugin_uuid: PLUGIN, name: "Fixture", kind: "app",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, agent: manifest };

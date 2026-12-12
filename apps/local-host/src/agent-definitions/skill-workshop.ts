@@ -11,7 +11,9 @@ import { builtinActiveSkillScenes, skillAudienceActive, type ActiveSkillScene } 
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, type OwnedPrompt, type ResolvedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
+import { promptRequest } from "./instructions.js";
 import { skillEntriesOf, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { skillErrors,
   type SkillAuthoredFields, type SkillFieldsProposal, type SkillCase, type SkillCaseFields, type SkillCaseListRequest, type SkillCasePutRequest, type SkillCaseRemoveRequest, type SkillCatalogEntry,
@@ -32,7 +34,7 @@ export interface SkillWorkshopPorts {
   /** The configured text model; absent when there is none. */
   model(): HostTextForCommit | undefined;
   /** The registered instructions as the person may have changed them, with their data. */
-  resolve(prompt: OwnedPrompt, data: string): Pick<ResolvedPrompt, "system" | "user">;
+  resolve(prompt: OwnedPrompt, data: string): PreparedPrompt;
 }
 
 /** The entries a Skill is tried in: the Assistant and the active plugin scenes `applies_to` names. */
@@ -151,7 +153,7 @@ export class SkillWorkshop {
     await authority.beforeDispatch();
     const data = fencedMaterials({ skill: input.fields, instruction: asked }, randomBytes(8).toString("hex"));
     const prompt = this.ports.resolve(SKILL_REVISE, data);
-    const answer = await complete(prompt.user, { ...authority, system: prompt.system, structured: SKILL_REVISE_OUTPUT });
+    const answer = await complete(prompt.user, promptRequest(prompt, { ...authority, structured: SKILL_REVISE_OUTPUT }));
     await caller.beforeEffect();
     answer.validateResult();
     const truncated = answer.kept === "truncated";
@@ -180,7 +182,7 @@ export class SkillWorkshop {
     // Each request owns its trial scope, even if another cell fails first.
     const tryOne = (prompt: OwnedPrompt, data: string, options?: Pick<HostTextRequestOptions, "structured" | "beforeDispatch">) => withObservationSource("trial", () => {
       const sent = this.ports.resolve(prompt, data);
-      return complete(sent.user, { ...authority, ...options, system: sent.system, onReceipt: observeHostTextUsage(this.home, caller, prompt.prompt_id) });
+      return complete(sent.user, promptRequest(sent, { ...authority, ...options, onReceipt: observeHostTextUsage(this.home, caller, prompt.prompt_id) }));
     });
     await authority.beforeDispatch();
     // Every cell is waited for on its own: one that fails or runs out of time does not lose the others' results, which are paid for.

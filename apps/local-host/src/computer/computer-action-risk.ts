@@ -3,7 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
-import { platformPrompt } from "../agent-definitions/instructions.js";
+import { platformPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { COMPUTER_ACTION_RISK } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "../host-complete-text.js";
 import { isRefused } from "./computer-errors.js";
@@ -167,17 +167,13 @@ export function createDesktopActionRiskAssessor(
       if (!generate) return { irreversible: true, why: FAIL_CLOSED_UNAVAILABLE };
       const prompt = platformPrompt(homeDirectory, COMPUTER_ACTION_RISK, data);
       const request: HostTextRequestOptions = {
-        system: prompt.system,
         structured: { name: "desktop_action_risk", schema: RISK_VERDICT_SCHEMA },
         timeoutMs: "until-cancelled",
         maxOutputTokens: "model-window",
         signal,
         ...(beforeDispatch !== undefined ? { beforeDispatch } : {}),
       };
-      const result = await generate(
-        prompt.user,
-        request,
-      );
+      const result = await generate(prompt.user, promptRequest(prompt, request));
       signal.throwIfAborted();
       if (beforeDispatch) await beforeDispatch();
       signal.throwIfAborted();

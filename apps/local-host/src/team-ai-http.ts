@@ -52,6 +52,7 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   await check();
   answer.validateResult();
   const label = `AI（${identity.displayName ?? authority.lease.userId}发起）`;
+  // Team use waits until the member still has access to the answer.
   sent.recordUse();
   recordTeamInference(teamHome, authority.lease.userId, label, requestId, track);
   return {requestId, text:answer.value, actorUserId: authority.lease.userId, teamId: authority.teamId, label};

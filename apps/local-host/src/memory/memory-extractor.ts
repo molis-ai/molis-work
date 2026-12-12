@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { recordKeptMemoryReply } from "./memory-reply.js";
 import { MEMORY_EXTRACT } from "../agent-definitions/system-prompts.js";
-import { platformPrompt } from "../agent-definitions/instructions.js";
+import { platformPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
 
 interface Draft {
@@ -72,11 +72,11 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     // the person made meanwhile marks the suggestions for review instead of refusing an answer already paid for (decision 70).
     let arrived = false;
     const prompt = platformPrompt(homeDirectory, MEMORY_EXTRACT, data);
-    const result = await generate(prompt.user, { system: prompt.system,
+    const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, signal: input.signal,
       timeoutMs: input.limits.timeout_ms, maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
       onReceipt: () => { arrived = true; },
-    });
+    }));
     result.validateResult(); input.signal.throwIfAborted();
     if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, MEMORY_EXTRACT.prompt_id, result);
     const wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));

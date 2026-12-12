@@ -1,5 +1,7 @@
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
-import { agentPrompt } from "./fixtures/agent-prompts.js";
+import { agentPrompt, allowedEditor, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { DatabaseSync } from "node:sqlite";
+import { PROMPT_TABLES_SQL, PromptRegister, promptHash } from "@molis-ai/molis-work-service-prompts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -28,7 +30,7 @@ const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 /** The fixture model's window: each round's text budget for the Skills it picks comes from it (D-15). */
 const WINDOW = 64_000;
 
-async function fixture(script: (body: Wire) => Response | Promise<Response>, checks?: Parameters<typeof createPrologueNodeAdapter>[0]["checks"]) {
+async function fixture(script: (body: Wire) => Response | Promise<Response>, checks?: Parameters<typeof createPrologueNodeAdapter>[0]["checks"], prompts?: PromptRegister) {
   const root = await mkdtemp(join(tmpdir(), "molis-sai-"));
   const requests: Wire[] = [], errors: unknown[] = [];
   const server = createServer(async (request, response) => {
@@ -48,7 +50,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
     ...(checks === undefined ? {} : { checks }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture", context_tokens: WINDOW }), resolveCredential: () => "test-only" });
-  let adapter = await make(), host = new AgentHost({ reviews: queue }); host.register(adapter);
+  let adapter = await make(), host = new AgentHost({ reviews: queue, prompts }); host.register(adapter);
   const until = async (done: () => boolean | Promise<boolean>) => {
     for (const deadline = Date.now() + 25_000; !await done();) {
       if (errors.length) throw errors[0];
@@ -58,9 +60,107 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
     }
   };
   return { root, requests, errors, until, get adapter() { return adapter; }, get host() { return host; },
-    async reopen() { await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); host = new AgentHost({ reviews: queue }); host.register(adapter); },
+    async reopen() { await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); host = new AgentHost({ reviews: queue, prompts }); host.register(adapter); },
     async close() { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };
 }
+
+for (const business of [false, true]) test(`${business ? "business" : "workspace"} child prompts count per sending run, including failure, continuation and retry`, { timeout: 45_000 }, async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(PROMPT_TABLES_SQL);
+  const register = new PromptRegister(db, { words: (_owner, item) => ({ title: item.prompt_id, purpose: "", used_by: [] }) });
+  const prompts = [agentPrompt("base", "Shared rule.", { layer: "base" }), agentPrompt("parent", "Coordinate."),
+    agentPrompt("worker", "Check the facts."), agentPrompt("idle", "Unused specialist.")];
+  register.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Test", state: "enabled" }, prompts });
+  const key = (id: string) => `${owner.plugin_id}/${id}`;
+  const counts = () => prompts.map(prompt => register.uses(key(prompt.prompt_id)).length);
+  register.save(key("worker"), "Frozen instructions.", allowedEditor(owner.actor_id));
+  const client: AgentActionClient = { discover: async () => [], invoke: async () => assert.fail("unexpected action") };
+  const manifest: AgentManifest = {
+    roles: [{ role_id: "parent", name: "Parent", prompts: ["base", "parent"],
+      ...(business ? { workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS] } :
+        { host_tools: ["read-file", "dispatch-subagent", "await-subagents", "steer-subagent"] }) }],
+    subagents: { parent_role_ids: ["parent"], roles: ["worker", "idle"].map(role_id =>
+      ({ role_id, name: role_id, host_tools: business ? [...BUSINESS_HOST_TOOLS] : ["read-file"] })) },
+  };
+  let parents = 0, children = 0, failingCalls = 0;
+  let directory: string;
+  const snapshots: number[][] = [];
+  const f = await fixture(body => {
+    if (userTexts(body).some(text => text.startsWith("Check item"))) {
+      assert.ok(JSON.stringify(body.system).includes("Frozen instructions."));
+      children++;
+      if (children === 1) return reply({ name: "context-remaining", input: {} });
+      if (userTexts(body).some(text => text.startsWith("Check item 2."))) {
+        if (++failingCalls === 1) return new Response("Busy", { status: 429, headers: { "retry-after": "0" } });
+        snapshots.push(counts());
+        return new Response('{"error":{"message":"child failed"}}', { status: 400 });
+      }
+      return reply(undefined, "Child done.");
+    }
+    if (++parents <= 2) {
+      snapshots.push(counts());
+      const offered = new Set(JSON.stringify(body.system).match(/molis-child-[0-9a-f-]+/gu));
+      assert.equal(offered.size, 2);
+      const [character] = offered;
+      return reply({ name: "dispatch-subagent", input: { instruction: `Check item ${parents}.`, tools: [], character, idempotencyKey: `worker-${parents}` } });
+    }
+    return reply(undefined, "Parent done.");
+  }, { holdWorkspaceDirectory: async (project, path) => project === owner.project_id && path === directory
+    ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined }, register);
+  try {
+    directory = await realpath(f.root);
+    const place = business ? { workspace: "business" as const, role_id: "parent" } : { directory: { canonical_path: directory, realpath_verified: true as const } };
+    const session = await f.adapter.createSession({ ...owner, ...place, title: "Count prompts" });
+    const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Delegate twice.", ...(business ? { action_gateway: true } : {}) },
+      { manifest, prompts, project_prompts: [resolvedPrompt("project", "Project rule.")], reply_language: { locale: "en", name: "English" },
+        authorizedDirectories: business ? [] : [directory], actions: async () => client });
+    const list = () => f.adapter.subagents!.list(parent.ref);
+    await f.until(async () => (await f.adapter.read(parent.ref)).phase === "completed");
+    await f.until(async () => (await list()).every(child => ["completed", "failed"].includes(child.state)));
+    const runs = await list();
+    assert.deepEqual(runs.map(child => child.state).sort(), ["completed", "failed"]);
+    assert.equal(failingCalls, 2, "the SDK retried the same failed request");
+    assert.equal(children, 4);
+    const first = runs.find(child => child.state === "completed")!;
+    const countsAfterChildren = counts();
+    register.save(key("worker"), "Next round's wording.", allowedEditor(owner.actor_id));
+    await f.reopen();
+    assert.deepEqual(counts(), countsAfterChildren, "restoring history does not send a prompt");
+    const current = async () => (await list()).find(child => child.subagent_id === first.subagent_id)!;
+    const next = async (kind: "continue" | "retry", refuse: boolean) => {
+      const child_run = (await current()).child_run!;
+      const control: AgentSubagentControl = { actor_id: owner.actor_id, original_text: "Check it again.", execution: {
+        beforeDispatch: async () => () => { if (refuse) throw new Error("revoked before dispatch"); },
+        subagentGateway: async () => ({ operate: false, client }),
+      } };
+      const command = f.adapter.subagents!.command!;
+      if (kind === "retry") assert.equal((await command(parent.ref, first.subagent_id, { kind: "extend-budget", child_run, attempts: 1, request_id: `more-${child_run.run_id}` }, control)).state, "applied");
+      const action: AgentSubagentCommand = kind === "continue" ? { kind, child_run, text: control.original_text!, request_id: "continue" }
+        : { kind, child_run, source: "user-requested", request_id: `retry-${child_run.run_id}` };
+      const result = await command(parent.ref, first.subagent_id, action, control);
+      assert.equal(result.state, "applied", JSON.stringify(result));
+      await f.until(async () => { const child = await current(); return child.child_run?.run_id !== child_run.run_id && child.state === (refuse ? "failed" : "completed"); });
+    };
+    await next("continue", false);
+    const afterContinue = counts();
+    assert.equal(children, 5);
+    await next("retry", false);
+    const afterRetry = counts();
+    assert.equal(children, 6);
+    await next("retry", true);
+    assert.equal(children, 6, "a refused new attempt never reached the model");
+    assert.deepEqual(counts(), afterRetry);
+    assert.deepEqual([...snapshots, countsAfterChildren, afterContinue, afterRetry], [
+      [1, 1, 0, 0], [2, 1, 1, 0], [3, 1, 2, 0], [3, 1, 2, 0], [4, 1, 3, 0], [5, 1, 4, 0],
+    ], "base, parent, worker and offered-only role");
+    assert.deepEqual(register.uses(key("project")), []);
+    assert.deepEqual(register.uses(key("reply-language")), []);
+    assert.deepEqual(register.uses(key("worker")).map(use => [use.hash, use.user_revision, use.caller]),
+      Array(4).fill([promptHash("Check the facts."), 1, `agent:${owner.plugin_id}`]));
+    assert.deepEqual(f.errors, []);
+  } finally { await f.close(); }
+});
 
 // SAI-03/04/05/08/09/10: actual Node HTTP, actual SDK/Session histories and disk reopen; no mocked subagent owner.
 test("subtask original requests deliver once, continue the same child and survive reopen", { timeout: 60_000 }, async () => {

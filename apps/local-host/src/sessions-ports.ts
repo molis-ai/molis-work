@@ -35,7 +35,7 @@ import {
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
-import { platformPrompt, promptFingerprint } from "./agent-definitions/instructions.js";
+import { platformPrompt, promptFingerprint, promptRequest } from "./agent-definitions/instructions.js";
 import { CONNECTOR_CLIS, connectorCli } from "./connectors/cli.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
@@ -422,11 +422,11 @@ export function createHostSessionsSuggester(
         const outputSchema = buildSuggestionOutputSchema(input.groups.length, projectCount);
         const prompt = platformPrompt(homeDirectory, SESSIONS_SUGGEST, fencedMaterials({ groups: input.groups, projects: input.project_catalog ?? input.projects }, `MATERIALS_${randomUUID()}`));
         // Waits until cancelled by the caller's signal (Decision 88 / D8); the reply is sized by the model's window (D-30).
-        const result = await generate(prompt.user, {
-          system: prompt.system, structured: { name: "session_attribution_suggestions", schema: outputSchema },
+        const result = await generate(prompt.user, promptRequest(prompt, {
+          structured: { name: "session_attribution_suggestions", schema: outputSchema },
           signal, maxOutputTokens: "model-window", beforeDispatch,
           ...(input.text_materials ? { text_materials: input.text_materials } : {}),
-        });
+        }));
         // A withdrawn model or connection, or the person's cancel, still drops the answer (C-09).
         result.validateResult();
         signal.throwIfAborted();

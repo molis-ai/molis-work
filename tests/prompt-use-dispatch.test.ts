@@ -4,11 +4,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { homeAgentDefinitions, preparePrompt } from "@molis-ai/molis-work-app-local-host";
+import { draftText, homeAgentDefinitions, homePrompts, preparePrompt, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { createPluginModelPort } from "../apps/local-host/dist/plugin-model-service.js";
+import { pluginPrompts, registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
+import { createHostSessionsSuggester } from "../apps/local-host/dist/sessions-ports.js";
+import { homeProbe, person } from "./fixtures/home-runtime.js";
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
+import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
 
 // B4 (round-2 review): the golden-home prompt uses differed between two runs over the same Home because a prompt use was written when
 // its text was read, before anyone knew whether the model call would be dispatched — a call refused first (`actions.forbidden` in the
-// generation log) still counted. A use is now recorded by the caller (`recordUse`) once it dispatches.
+// generation log) still counted.
 test("B4: reading a prompt for a model call records no use; the dispatched call records one", async () => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-prompt-use-"));
   try {
@@ -25,4 +31,80 @@ test("B4: reading a prompt for a model call records no use; the dispatched call 
     try { assert.equal((db.prepare("SELECT COUNT(*) AS n FROM prompt_calls WHERE key = ?").get(key) as { n: number }).n, 1, "two calls of the hook record one row"); }
     finally { db.close(); }
   } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+for (const entry of ["plugin model", "Host session suggestion"]) test(`${entry} counts one dispatch even on failure, none on refusal or cancellation`, async t => {
+  const home = await mkdtemp(join(tmpdir(), "prompt-dispatch-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const probe = homeProbe("dispatch"), plugin = entry === "plugin model";
+  const key = plugin ? `${probe.id}/${probe.instruction.prompt_id}` : "system:sessions/sessions.attribution.suggest";
+  const uses = () => homePrompts(home).uses(key).length;
+  let sent = 0, checks = 0, mode = "refuse";
+  const send = async (_data: string, options?: HostTextRequestOptions) => {
+    await options!.beforeDispatch!();
+    if (mode === "retry") await options!.beforeDispatch!();
+    sent++;
+    assert.equal(uses(), sent, "recorded before waiting for the reply");
+    if (mode === "fail") throw new Error("model failed");
+    return "ok";
+  };
+  const platform = testPluginPlatformHome(home, () => send);
+  const stop = registerPluginAgentDefinitions(platform, probe.definition, "one")!;
+  t.after(stop);
+  const port = createPluginModelPort(platform, () => pluginPrompts(probe.definition));
+  const suggest = createHostSessionsSuggester(home, () => async (data, options) => ({
+    value: await send(data, options), configuredModel: "test", state: "completed", reportedModels: [], usage: [],
+    run_ref: { kind: "run", id: "fixture", revision: 1 }, validateResult() {},
+  }))()!;
+  const call = () => {
+    const controller = new AbortController(), { signal } = controller;
+    const beforeDispatch = async () => {
+      checks++;
+      if (mode === "refuse") throw new Error("revoked");
+      if (mode === "cancel") controller.abort();
+    };
+    return plugin ? port.complete(probe.id, { prompt_id: probe.instruction.prompt_id, data: "material" },
+      { origin: person(probe.permissions, null), signal, beforeDispatch })
+      : suggest.suggest({ groups: [{ ref: 0, tools: [], directory: null, titles: ["Plan"], opening: [] }],
+        projects: [{ ref: 0, name: "Planning", directories: [] }] }, signal, beforeDispatch);
+  };
+  await assert.rejects(call(), /revoked/);
+  assert.deepEqual([sent, uses()], [0, 0]);
+  mode = "cancel"; await assert.rejects(call(), { name: "AbortError" });
+  assert.deepEqual([sent, uses()], [0, 0]);
+  mode = "success"; await call();
+  assert.deepEqual([sent, uses()], [1, 1]);
+  mode = "fail"; await assert.rejects(call(), /model failed/);
+  assert.deepEqual([sent, uses()], [2, 2]);
+  mode = "retry"; checks = 0; await call();
+  assert.deepEqual([checks, sent, uses()], [2, 3, 3]);
+});
+
+test("a draft counts at the last check before HTTP, including a failed answer, never during earlier checks", async t => {
+  const f = await modelRuntimeFixture(t);
+  const plugin = { plugin_id: f.probe.id, declaration: f.probe.definition };
+  const input = { purpose: "Summarize", material: "Draft material", prompt: f.probe.instruction.prompt_id, model_selection: f.selection };
+  const uses = () => homePrompts(f.home).uses(`${plugin.plugin_id}/${input.prompt}`).length;
+  let checks = 0, atSend = 0, refuse = -1, failed = false;
+  const seen: number[] = [];
+  f.answer(async () => {
+    seen.push(uses());
+    atSend = checks;
+    return failed ? { text: "", status: 400 } : { text: "sent" };
+  });
+  const ask = () => {
+    checks = 0;
+    return draftText({ homeDirectory: f.home }, input, { plugin, beforeDispatch: () => {
+      if (++checks === refuse) throw new Error("revoked");
+    } });
+  };
+  assert.equal((await ask()).text, "sent");
+  assert.ok(atSend >= 2, "the real Host rechecks this request");
+  assert.deepEqual([seen, uses()], [[1], 1]);
+  refuse = atSend;
+  await assert.rejects(ask(), /revoked/);
+  assert.deepEqual([f.requests.length, uses()], [1, 1]);
+  refuse = -1; failed = true;
+  await assert.rejects(ask(), { status: 400 });
+  assert.deepEqual([seen, uses()], [[1, 2], 2]);
 });

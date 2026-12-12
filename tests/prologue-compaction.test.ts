@@ -1,4 +1,4 @@
-import { resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -328,10 +328,12 @@ test("a round whose early compaction fails goes on while its history still fits 
   for (const name of files) {
     await writeFile(join(root, name), Array.from({ length: 200 }, (_, i) => `${name} line ${i}: a habit check-in note that makes the context large enough.`).join("\n") + "\n");
   }
+  const uses: string[] = [], atSend: number[] = [];
   let compactions = 0;
   let calls = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = bodyOf(init);
+    atSend.push(uses.filter(key => key === `${owner.plugin_id}/${codingAgentManifest.compaction!.prompt_id}`).length);
     if (!body.tools?.length) {
       compactions++;
       // A selection record whose picks name nothing real: there is nothing in it to keep, so the compaction fails.
@@ -352,7 +354,7 @@ test("a round whose early compaction fails goes on while its history still fits 
       context_tokens: 64_000, compact_at_percent: 40 }),
     resolveCredential: () => "test-only",
   });
-  const host = new AgentHost({ reviews: queue });
+  const host = new AgentHost({ reviews: queue, prompts: { ...declaredPrompts, recordUse: use => uses.push(use.key) } });
   host.register(adapter);
   try {
     const session = await adapter.createSession({ ...owner, directory, title: "整理失败" });
@@ -365,6 +367,8 @@ test("a round whose early compaction fails goes on while its history still fits 
     }
     assert.equal(view.frozen.compaction?.above_tokens, 25_600, "the round keeps the line the person's rate gives");
     assert.ok(compactions >= 1, "the compaction was tried");
+    assert.equal(atSend[0], 0, "the role alone has not sent the compaction prompt");
+    assert.equal(atSend.at(-1), 1, "the failed selection and its repair use the round's compaction prompt once");
     assert.equal(view.phase, "completed", view.stop_reason);
     assert.equal(calls, files.length + 1, "the round went on to its answer with the history it had");
   } finally {

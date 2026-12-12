@@ -124,14 +124,14 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
   assert.equal(judgmentWordingRevision(home), "-.-", "the default is in force");
   assert.deepEqual(definitions.prompts.uses(NEXT_KEY), [], "reading the revision records no use");
   assert.deepEqual(judgmentWording(home), DEFAULT_JUDGMENT_WORDING);
-  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "reading the text records one use");
-  assert.equal(definitions.prompts.uses(NEXT_KEY)[0]!.caller, "contextual.judgment");
+  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0, "reading the text sends no question");
+  assert.deepEqual(definitions.prompts.uses(SURFACE_KEY), []);
 
   definitions.prompts.save(NEXT_KEY, "只看内容。\n\n选一个。", allowedEditor("web-user"));
   assert.equal(judgmentWordingRevision(home), "1.-");
-  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "and still none for the revision");
+  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0, "and still none for the revision");
   assert.deepEqual(judgmentWording(home), { next: "只看内容。\n\n选一个。", surface: DEFAULT_JUDGMENT_WORDING.surface });
-  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 2);
+  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 0);
   definitions.prompts.save(SURFACE_KEY, "要不要出面？", allowedEditor("web-user"));
   assert.equal(judgmentWordingRevision(home), "1.1");
   definitions.prompts.reset(NEXT_KEY, allowedEditor("web-user"));
@@ -160,7 +160,7 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   const credentials: (string | null)[] = [];
   const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
   const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected, probeModel: unexpected,
-    evaluateTypeSafe: async input => { credentials.push(await input.resolveCredential(input.credential_ref)); asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
+    evaluateTypeSafe: async input => { credentials.push(await input.resolveCredential(input.credential_ref)); await input.beforeDispatch?.(); asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
   const unbind = bindPrologueInference(home, inference);
   const actions = { discover: async () => views, invoke: async () => ({ offers: [] }) };
   const server = createServer((request, response) => {
@@ -187,6 +187,8 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.ok(defaultNext.endsWith(DEFAULT_JUDGMENT_WORDING.next), "the registered wording is sent verbatim");
   assert.equal(instructionsOf(asked[0]!, "surface"), DEFAULT_JUDGMENT_WORDING.surface);
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "the question that was really asked records one use");
+  assert.equal(definitions.prompts.uses(NEXT_KEY)[0]!.caller, "contextual.judgment");
+  assert.equal(definitions.prompts.uses(SURFACE_KEY).length, 1);
   await judge();
   assert.equal(asked.length, 1, "the same context is not asked again");
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "and a cached judgment records no use");
@@ -203,6 +205,7 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.equal(changed.body.plan.basis, "judgment");
   assert.equal(credentials.at(-1), "fixture-ui-key");
   assert.equal(asked.length, 2, "an edit in settings takes effect on the next judgment");
+  assert.equal(definitions.prompts.uses(NEXT_KEY).length, 2);
   assert.equal(instructionsOf(asked[1]!, "next"), `用户在文档里选中了一段内容，想对它做一件事。\n\n${revisedNext}`, "the person's words whole, with the opening in their language");
   assert.equal(instructionsOf(asked[1]!, "surface"), "要不要出面？");
   assert.equal(definitions.prompts.uses(NEXT_KEY).at(0)?.user_revision, saved.user!.revision, "the use says it ran the person's version");

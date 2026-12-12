@@ -33,6 +33,46 @@ test("a call sends its instructions and its data on separate channels, with the 
   assert.equal(register.prepare(call("extract")).system, "Do extract.");
 });
 
+test("save, import confirmation and sync reject blank edits before changing history or the outbox", t => {
+  const { db, register } = open(), key = `${PLUGIN}/write`, by = allowedEditor(ACTOR);
+  t.after(() => db.close());
+  register.register(owner([prompt("write"), prompt("receive")]));
+  const remote = `${PLUGIN}/receive`;
+  const replica = promptEditsReplica(db, ACTOR, "space", () => {}, register);
+  const base_hash = register.defaultHash(key), original = " \t\n\uFEFFMine.\u3000\n ";
+  register.save(key, original, by);
+  const outgoing = replica.next()!;
+  assert.equal((outgoing.value as { data: { overrides: Array<{ body: string }> } }).data.overrides[0]!.body, original);
+  const snapshot = () => ["prompt_edits", "prompt_edit_history", "personal_prompt_edits_replica_changes",
+    "personal_prompt_edits_replica_outbox"].map(table => db.prepare(`SELECT * FROM ${table}`).all());
+  const before = snapshot();
+  let revision = 0;
+  for (const body of ["", "   ", "\r\n", "\t", "\uFEFF", "\u3000", " \n\t\uFEFF\u3000"]) {
+    assert.throws(() => register.save(key, body, by), code("prompts.invalid"));
+    assert.deepEqual(snapshot(), before);
+    const data = { format: "molis.prompt-overrides", format_version: 1, exported_at: "2026-12-11T00:00:00Z",
+      overrides: [{ owner_id: PLUGIN, prompt_id: "receive", title: "Receive", base_hash, body }] };
+    // Sync holds rejected copies for inspection. Even explicitly choosing that copy cannot apply it.
+    revision++;
+    replica.receive({ revision, operationId: `remote-${revision}`, key: remote, base: 0, value: { space_id: "space", data } });
+    assert.deepEqual(replica.conflicts().map(item => item.key), [remote]);
+    assert.deepEqual(snapshot(), before);
+    assert.throws(() => replica.resolve(remote, "remote", revision), code("actions.input_invalid"));
+    assert.deepEqual(snapshot(), before);
+    assert.throws(() => register.bringIn(key, { body, base_hash }, by), code("prompts.invalid"));
+    assert.deepEqual(snapshot(), before);
+  }
+  assert.equal(register.inForce(PLUGIN, "write").body, original);
+  assert.deepEqual(replica.next(), outgoing);
+  const receiver = open();
+  t.after(() => receiver.db.close());
+  receiver.register.register(owner([prompt("write")]));
+  const incoming = promptEditsReplica(receiver.db, ACTOR, "space", () => {}, receiver.register);
+  incoming.receive({ ...outgoing, revision: 1 });
+  assert.equal(receiver.register.edit(key)?.body, original);
+  assert.equal(incoming.next(), null);
+});
+
 test("one edit serves every language, a changed default is noticed by its hash, and the default comes back whole", () => {
   const { register } = open();
   register.register(owner([prompt("write")]));

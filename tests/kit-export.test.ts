@@ -1,6 +1,8 @@
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { homeAgentDefinitions, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
@@ -13,6 +15,30 @@ import { packageAuthor } from "./fixtures/code-package.js";
 
 const rejects = (code: string, extra?: (error: { details?: Record<string, unknown> }) => boolean) => (error: unknown) =>
   (error as { code?: string }).code === code && (!extra || extra(error as { details?: Record<string, unknown> }));
+
+test("a blank row refuses the whole import at preview and leaves only the earlier valid file to confirm", async t => {
+  const h = await kitHost(t), { prompts } = homeAgentDefinitions(h.f.home);
+  const db = new DatabaseSync(join(h.f.home, "home", "home.db"), { readOnly: true });
+  t.after(() => db.close());
+  const owner_id = "system:knowledge", key = `${owner_id}/knowledge.locate`;
+  const row = (prompt_id: string, body: string) => ({ owner_id, prompt_id, title: "Prompt", base_hash: prompts.defaultHash(`${owner_id}/${prompt_id}`), body });
+  const preview = (...overrides: PromptOverridesFile["overrides"]) =>
+    h.invoke<{ preview_id: string; rows: Array<{ row_id: string }> }>(promptOverrideActions.preview,
+      { file: { format: "molis.prompt-overrides", format_version: 1, exported_at: new Date().toISOString(), overrides } });
+  const exact = " \n\t\uFEFFKeep these spaces.\u3000\n ";
+  const held = await preview(row("knowledge.locate", exact));
+  const snapshot = () => ["prompt_edits", "prompt_edit_history", "personal_prompt_edits_replica_changes",
+    "personal_prompt_edits_replica_outbox"].map(table => db.prepare(`SELECT * FROM ${table}`).all());
+  const before = snapshot();
+  for (const blank of ["", "  ", "\n", "\t", "\uFEFF", "\u3000", " \n\t\uFEFF\u3000"]) {
+    await assert.rejects(preview(row("knowledge.organize", "Also skipped"), row("knowledge.locate", blank)), rejects("actions.input_invalid"));
+    assert.deepEqual(snapshot(), before);
+  }
+  const done = await h.invoke<{ applied: unknown[] }>(promptOverrideActions.confirm, { preview_id: held.preview_id, row_ids: [held.rows[0]!.row_id] });
+  assert.deepEqual(done.applied, [{ key, revision: 1 }]);
+  assert.equal(prompts.edit(key)!.body, exact);
+  assert.equal(db.prepare("SELECT body FROM prompt_edit_history WHERE key = ?").get(key)!.body, exact);
+});
 
 test("CPK-06: a content package exports as kept and installs in another Home with the same UUID and package contents; a built-in plugin has no package", { timeout: 180_000 }, async t => {
   const a = await kitHost(t), b = await kitHost(t), publisher = packageAuthor(), bundle = contentBundle(publisher);

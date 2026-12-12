@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import { readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
-import { PromptEdits } from "./edits.js";
+import { isPromptEditBody, PromptEdits } from "./edits.js";
 import type { PromptRegister } from "./register.js";
 import { PROMPT_EDITS_NAMESPACE } from "./schema.js";
 
@@ -24,7 +24,7 @@ function portable(value: unknown, key: string): PromptOverridesFile {
   const row = readFields(file.overrides[0], ["owner_id", "prompt_id", "title", "base_hash", "body"], refuse);
   const [owner, prompt] = readKey(key);
   if (row.owner_id !== owner || row.prompt_id !== prompt || typeof row.title !== "string"
-    || typeof row.body !== "string" || !row.body.trim() || typeof row.base_hash !== "string" || !HASH.test(row.base_hash)) throw invalid();
+    || !isPromptEditBody(row.body) || typeof row.base_hash !== "string" || !HASH.test(row.base_hash)) throw invalid();
   return { format: "molis.prompt-overrides", format_version: 1, exported_at: file.exported_at,
     overrides: [{ owner_id: owner, prompt_id: prompt, title: row.title, base_hash: row.base_hash, body: row.body }] };
 }

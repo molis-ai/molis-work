@@ -295,7 +295,7 @@ test("the judgment service asks with the wording the person left and reads its t
   const asked: Record<string, unknown>[] = [];
   const service = createContextualJudgmentService<string>({
     directory: async () => directory(),
-    wording: { revision: () => { revisions += 1; return revision; }, text: () => { texts += 1; return wording; } },
+    wording: { revision: () => { revisions += 1; return revision; }, text: () => { texts += 1; return { words: wording, recordUse() {} }; } },
     evaluate: async ({ questions }) => { asked.push(questions); return { basis: "jev", body: answer(candidates, "counter") }; },
   });
   const request = { pane_id: "p", focus: focus() };

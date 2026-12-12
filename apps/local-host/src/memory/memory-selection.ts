@@ -3,7 +3,7 @@ import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-p
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { reportedPromptTotal, reportedTokenTotal, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { memoryErrors } from "@molis-ai/molis-work-service-memory";
-import { platformPrompt } from "../agent-definitions/instructions.js";
+import { platformPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_RECALL } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration } from "../host-complete-text.js";
 import { recordKeptMemoryReply } from "./memory-reply.js";
@@ -17,10 +17,10 @@ export function modelMemorySelection(home: string, generation = hostTextGenerati
     if (!generate) throw memoryErrors.unavailable("没有可用的文字模型");
     const data = fencedMaterials({ task: input.query, candidates: input.candidates }, randomUUID());
     const prompt = platformPrompt(home, MEMORY_RECALL, data);
-    const result = await generate(prompt.user, { system: prompt.system, signal: input.signal, beforeDispatch: input.beforeDispatch, assertDispatchCurrent: input.assertCurrent,
+    const result = await generate(prompt.user, promptRequest(prompt, { signal: input.signal, beforeDispatch: input.beforeDispatch, assertDispatchCurrent: input.assertCurrent,
       maxOutputTokens: "model-window", keepPartialOnCancel: true, structured: { name: "memory_selection", schema: {
         type: "object", additionalProperties: false, properties: { positions: { type: "array", items: { type: "integer" } } }, required: ["positions"],
-      } } });
+      } } }));
     result.validateResult();
     const allowed = new Set(input.candidates.map(candidate => candidate.position));
     const positions = (result.structured as { positions: number[] } | undefined)?.positions ?? [];

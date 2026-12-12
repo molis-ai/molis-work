@@ -269,7 +269,9 @@ test("AgentHost.start sends the person's instruction_prompt_id override and the 
     control: () => { throw new Error("unused"); },
     readCommandOutput: () => { throw new Error("unused"); },
     async readSession(session) { return { session, owner: { project_id: "project", plugin_id: CODING, install_id: "install-1", actor_id: "tester" }, title: "读", runs: [], latest_run: null }; },
-    async start(request: AgentStartRequest): Promise<AgentRunHandle> {
+    async start(request, execution): Promise<AgentRunHandle> {
+      const fence = await execution!.beforeDispatch!();
+      fence?.();
       receivedMaterials.push(structuredClone(request.text_materials ?? []));
       return { ref: { run_id: "run-1", session_id: request.session.session_id }, frozen: { role_id: "reader", execution: "read-only", model_id: "m",
         prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: DIRECTORY, realpath_verified: true } } };

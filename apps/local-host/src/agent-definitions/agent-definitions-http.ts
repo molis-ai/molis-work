@@ -26,7 +26,7 @@ export async function handleAgentDefinitionsHttp(request: IncomingMessage, respo
       if (method === "GET" && path === "/prompt") return { status: 200, body: { prompt: prompts.view(key, locale) } };
       if (method !== "POST" || (path !== "/prompt" && path !== "/prompt/reset")) return null;
       const by = promptEditor(localPersonCaller(undefined, []), permissions);
-      if (path === "/prompt") return { status: 200, body: { prompt: prompts.save(key, String(body.body ?? ""), by, locale) } };
+      if (path === "/prompt") return { status: 200, body: { prompt: prompts.save(key, body.body, by, locale) } };
       return { status: 200, body: { prompt: prompts.reset(key, by, locale) } };
     },
   });

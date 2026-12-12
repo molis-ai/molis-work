@@ -455,7 +455,8 @@ test("a one-line English translation edit selects i18n through the default local
 });
 
 test("JSON locale packs select the language regression, ordinary product JSON does not", () => {
-  for (const file of ["plugins/native/dataset/locales/ja.json", "apps/workbench/resources/locales/scene/en.json", "plugins/official-integrations/catalog/providers/adobe/locales/zh.json",
+  for (const file of ["plugins/native/dataset/locales/ja.json", "apps/workbench/resources/locales/en.json",
+    "apps/workbench/resources/locales/catalog/en.json", "plugins/official-integrations/catalog/providers/adobe/locales/zh.json",
     ...["en", "zh", "ja"].map(locale => `plugins/native/form/locales/${locale}.json`)]) {
     assert.ok(existsSync(path.join(realRoot, file)), file);
     assert.ok(reasonsOf(realAt(file), I18N_TEST).includes("text"), file);

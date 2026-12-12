@@ -187,18 +187,18 @@ test("listing the servers again while an external tool is being called replaces 
   const user: ActionCallContext = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
   const find = async (name: string) => (await client.discover(user)).find(row => row.capability_id.endsWith(`.${name}`));
   try {
-    await sync();
+    await runWithLocale("en", sync);
     const echo = (await find("echo"))!;
     const ref = { capability_id: echo.capability_id, provider_id: echo.provider.provider_id };
-    // The same servers, listed again, and one more tool: the call to the unchanged tool goes through.
-    resync = async () => { tools = [tool("echo"), tool("search")]; await sync(); };
+    // A listing from another language adds a tool without withdrawing the unchanged one.
+    resync = async () => { tools = [tool("echo"), tool("search")]; await runWithLocale("ja", sync); };
     assert.deepEqual(await client.invoke(user, ref, { m: "x" }), { text: "ok", truncated: false });
     assert.equal(dispatched, 1);
     assert.ok(await find("search"), "the new tool joined the directory");
     const same = (await find("echo"))!;
     assert.equal(same.capability_id, echo.capability_id, "the unchanged tool keeps its identity");
     // A tool whose description the server changed is replaced; its in-flight call is withdrawn before dispatch, the other is not.
-    resync = async () => { tools = [tool("echo", "Echo, reworded"), tool("search")]; await sync(); };
+    resync = async () => { tools = [tool("echo", "Echo, reworded"), tool("search")]; await runWithLocale("ja", sync); };
     await assert.rejects(client.invoke(user, ref, { m: "x" }), { code: "actions.provider_changed" });
     assert.equal(dispatched, 1, "the withdrawn call dispatched nothing");
     resync = undefined;

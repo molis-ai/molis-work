@@ -126,6 +126,12 @@ export function mcpToolDescription(serverLabel: string, description: string | un
   });
 }
 
+// The same tool can be listed by two pages in different languages during one call. Compare every
+// declaration field using the server's own description, so a real edit still replaces the registration.
+function toolRegistration(definition: ActionDefinition, description: string | undefined) {
+  return { ...definition, action: { ...definition.action, description } };
+}
+
 /** The three hints an MCP tool may give about itself (MCP `ToolAnnotations`); anything else it says is not kept. */
 export interface McpToolAnnotations {
   readonly readOnlyHint?: boolean;
@@ -362,7 +368,7 @@ export function createConnectorMcpDirectory(options: {
     const label = row.display_name;
     const providerId = connectorMcpProviderId(connectionId);
     const toolIdentity = new Map<string, { name: string; digest: string }>();
-    const entries = tools.map((tool): { definition: ActionDefinition; handler: ActionHandlerBinding } => {
+    const entries = tools.map((tool): { definition: ActionDefinition; handler: ActionHandlerBinding; tool?: ConnectorMcpSeenEntry["tools"][number] } => {
       const shape = mcpInputFingerprint(tool.input_schema), effect = mcpToolEffect(tool.annotations);
       const contract = mcpInputContract(tool.input_schema);
       // The version follows the input shape and the effect, so a listing whose annotations changed is a new action version.
@@ -387,6 +393,7 @@ export function createConnectorMcpDirectory(options: {
       toolIdentity.set(definition.capability_id, { name: tool.name, digest: shape });
       return {
         definition,
+        tool,
         handler: bindActionHandler(definition, async (input, caller) => {
           const beforeEffect = connectionEffectGuard(options.homeDirectory, options.permissions, caller, connectionId, definition.capability_id);
           await beforeEffect();
@@ -466,8 +473,9 @@ export function createConnectorMcpDirectory(options: {
     current.set.retain(new Set(entries.map(entry => entry.definition.capability_id)));
     // MCP does not promise list ordering, and a refresh that finds the same tool says the same thing: only a tool whose
     // registration differs is replaced, so a call in flight on any other is not withdrawn.
-    for (const { definition, handler } of entries) {
-      current.set.ensure(definition.capability_id, JSON.stringify([label, definition]), () => options.localHost.actionRegistry().registerProvider({
+    for (const { definition, handler, tool } of entries) {
+      const registration = tool ? toolRegistration(definition, tool.description) : definition;
+      current.set.ensure(definition.capability_id, JSON.stringify([label, registration]), () => options.localHost.actionRegistry().registerProvider({
         provider: { provider_id: providerId, title: label, title_text: { literal: label }, kind: "system" },
         availability: () => {
           const present = connection(connectionId);
@@ -739,7 +747,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
       for (const { definition, tool, contract } of entries) {
         set.ensure(
           definition.capability_id,
-          JSON.stringify([label, definition, tool, servers.get(server)?.enabled, servers.get(server)?.version, owner, libraryId(library)]),
+          JSON.stringify([label, toolRegistration(definition, tool.description), tool, servers.get(server)?.enabled, servers.get(server)?.version, owner, libraryId(library)]),
           () => registry.registerProvider({
             provider: { provider_id: projectMcpProviderId(owner, server), title: label, kind: "mcp", project_id: place.project_id },
             definitions: [definition],

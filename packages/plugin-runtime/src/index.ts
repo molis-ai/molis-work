@@ -17,7 +17,7 @@ import { outsidePluginAction } from "./action-scope.js";
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 import { NativePluginExecutor } from "./native-executor.js";
-import { assertRecoverableState, cloneRecord, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeVersionDetails, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
+import { assertRecoverableState, cloneRecord, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeVersionDetails, sameStrings, selectedEntrypoint, startedInstall, startRefusal, validateManifest } from "./runtime-rules.js";
 import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded, type PluginServicePermits } from "./activation-context.js";
 export type { PluginServicePermits, PluginServiceUse } from "./activation-context.js";
 export { pluginHoldsNow, requirePluginReadGrant } from "./activation-context.js";
@@ -344,7 +344,12 @@ export class PluginRuntime implements PluginRuntimeApi {
   }
 
   reportCrash(installId: string, errorCode = "plugin.process_crashed"): Promise<PluginLifecycleReceipt> {
-    return this.locks.run(installId, () => this.reportCrashOnce(installId, errorCode));
+    const activation = this.contexts.get(installId);
+    return this.locks.run(installId, () => {
+      // A failure queued behind a replacement belongs to the instance that reported it.
+      if (activation && this.contexts.get(installId) !== activation) throw pluginErrors.state_invalid("Plugin activation changed");
+      return this.reportCrashOnce(installId, errorCode);
+    });
   }
 
   recover(installId: string, options: { release_quarantine?: boolean } = {}): Promise<PluginLifecycleReceipt> {
@@ -400,10 +405,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         updated_at: this.now(),
       };
       this.repository.save(updated);
-      // A structured contract failure already says what the author must fix; only an
-      // opaque entrypoint error is reduced to a safe generic message.
-      const refusal = error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code)
-        ? error : pluginErrors.executor_failed("Plugin entrypoint 启动失败，已记录为 crashed", safeVersionDetails(error));
+      const refusal = startRefusal(error);
       return await releaseRejectedActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor, refusal);
     }
   }

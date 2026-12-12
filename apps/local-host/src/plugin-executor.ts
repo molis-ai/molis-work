@@ -8,7 +8,7 @@ import { declaredActivationSync } from "./declared-plugin-sync.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
-import { StoppedServiceCalls, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { StoppedServiceCalls, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { PluginPlatformHome } from "./home-side.js";
 import { openHostSession, pluginTextViews, type HostSession } from "./plugin-host-services.js";
@@ -85,6 +85,7 @@ export interface PluginHostExecutorOptions {
    * this executor. `attach` is the one explicit seam that breaks that cycle
    * instead of hiding it behind a lazily-read global.
    */
+  supervisor?: PluginSupervisor;
   events?: PluginEventBus;
   /** What the Host itself tells one installation (X-6). Never handed to a Plugin: only `stop` reaches it. */
   hostEvents?: PluginHostEvents;
@@ -146,6 +147,7 @@ export class PluginHostExecutor implements PluginExecutor {
    * would silently run without the surfaces its Manifest promised.
    */
   attach(services: {
+    supervisor?: PluginSupervisor;
     events?: PluginEventBus;
     hostEvents?: PluginHostEvents;
     wiring?: PluginInputGraph;
@@ -186,7 +188,9 @@ export class PluginHostExecutor implements PluginExecutor {
     const session = await openHostSession(this.options, definition, context, this.stoppedCalls);
     try {
       const started = await runWithPluginText(context, () => session.starting(() =>
-        openingPartition && definition.startOnFirstUse ? definition.startOnFirstUse(session.context) : definition.start(session.context)));
+        openingPartition && definition.startOnFirstUse
+          ? definition.startOnFirstUse(session.context, async error => this.options.supervisor?.reportStartFailure(context, error))
+          : definition.start(session.context)));
       const contribution = declaredActivationSync(definition, session.context, started, session.syncLibrary);
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);

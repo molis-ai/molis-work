@@ -5,7 +5,7 @@ import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } fro
  * Manifest, its methods' and roles' bodies). A partition opening can defer its worker until a call. An explicit start runs the code.
  * Stopping an instance in one partition drops everything the Host handed it there (C-09).
  *
- * A worker that ended without being stopped (it kept the Host waiting too long, or crashed) is started again on the next use of the
+ * A failed first load is a failed start. After a successful start, a worker that crashed or timed out is started again on the next use of the
  * instance: the call that finds it gone loads the code again, starts it with the context it was started with, and runs on the new
  * worker. A call that was running when the worker ended is not repeated: it failed, and said why. An instance being stopped, or stopped,
  * is never started again that way: a load that finishes after the stop began ends its worker and fails.
@@ -71,6 +71,7 @@ interface Instance {
   readonly key: string;
   readonly context: PluginStartContext;
   readonly deferred: boolean;
+  firstLoadFailed?: (error: unknown) => Promise<void>;
   host?: ExtensionHost;
   loaded?: PluginDefinition;
   contribution?: PluginContribution;
@@ -109,7 +110,7 @@ function loadsOnFirstUse(manifest: PluginManifest): boolean {
 
 export interface HostPluginDefinition extends PluginDefinition {
   /** Only the Host opening a partition can register the Manifest in place of running the code. */
-  startOnFirstUse?: PluginDefinition['start'];
+  startOnFirstUse?(context: PluginStartContext, failed?: Instance['firstLoadFailed']): Promise<PluginContribution>;
 }
 
 type PartitionCodeDefinition = HostPluginDefinition & Pick<import('./plugin-platform.js').PartitionPluginEntry, 'preparePartitionSync'>;
@@ -230,8 +231,10 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       if (canDefer) host.unloadWhenIdle(instance.key, () => retireWorker(instance));
       instance.loaded = latest = loaded;
       instance.contribution = contribution;
+      instance.firstLoadFailed = undefined;
     } catch (error) {
       await endWorker(instance);
+      if (!instance.stopped) await instance.firstLoadFailed?.(error);
       throw error;
     }
   }
@@ -341,10 +344,10 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       }))
     : undefined;
 
-  async function start(context: PluginStartContext, deferred: boolean): Promise<PluginContribution> {
+  async function start(context: PluginStartContext, deferred: boolean, firstLoadFailed?: Instance['firstLoadFailed']): Promise<PluginContribution> {
     const key = keyOf(context.project_id);
     if (instances.has(key)) throw pluginErrors.state_invalid('这个插件在这里已经在运行');
-    const instance: Instance = { key: `${key}/${++serial}`, context, deferred, transitions: new Set(), stopped: false };
+    const instance: Instance = { key: `${key}/${++serial}`, context, deferred, firstLoadFailed, transitions: new Set(), stopped: false };
     instances.set(key, instance);
     try {
       if (deferred) {
@@ -405,7 +408,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     } : {}),
 
     start: context => start(context, false),
-    ...(canDefer ? { startOnFirstUse: (context: PluginStartContext) => start(context, true) } : {}),
+    ...(canDefer ? { startOnFirstUse: (context: PluginStartContext, failed?: Instance['firstLoadFailed']) => start(context, true, failed) } : {}),
 
     async stop(context) {
       const key = keyOf(context.project_id);

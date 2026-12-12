@@ -331,7 +331,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   });
   const events = new PluginEventBus({ projectId: options.project_id, lifecycle: supervisor, repository: new SqlitePluginEventsRepository(options.db) });
   const hostEvents = new PluginHostEvents({ projectId: options.project_id, lifecycle: supervisor });
-  executor.attach({ events, hostEvents, wiring, ...(options.dependencyCheck === undefined ? {} : { dependencyCheck: options.dependencyCheck }), scopeKey: options.scopeKey ?? options.project_id });
+  executor.attach({ supervisor, events, hostEvents, wiring, ...(options.dependencyCheck === undefined ? {} : { dependencyCheck: options.dependencyCheck }), scopeKey: options.scopeKey ?? options.project_id });
   let stopArtifactRefresh: (() => void) | undefined;
   const activeDue = new Set<{ pluginId: string; controller: AbortController; done: Promise<void> }>();
   const abortDue = (pluginId?: string) => {

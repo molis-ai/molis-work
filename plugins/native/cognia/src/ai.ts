@@ -9,7 +9,7 @@ import type { CogniaStores } from "./store.js";
 const text = { type: "string" };
 const ANSWER_OUTPUT: PluginModelSchemaOutput = { name: "cognia_answer", schema: {
   type: "object", additionalProperties: false, required: ["title", "body", "cited"],
-  properties: { title: text, body: { ...text, pattern: "\\S" }, cited: { type: "array", items: text, description: "Labels of the supplied sources used in the answer, such as S1." } },
+  properties: { title: text, body: { ...text, pattern: "\\S" }, cited: { type: "array", items: text } },
 } };
 const PICK_OUTPUT: PluginModelSchemaOutput = { name: "cognia_pick", schema: {
   type: "object", additionalProperties: false, required: ["labels"], properties: { labels: { type: "array", items: text } },
@@ -41,8 +41,8 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
   });
   requireCognia(materials.every(m => m.role !== "attachment"), "附件未做文字提取，请选择 Markdown 或文本材料");
   const sources: Reference[] = materials.map((m, i) => ({ label: "S" + (i + 1), material_id: m.id, revision: m.revision, title: m.title, path: m.path, body: m.body }));
-  const task = question || "整理共同主题、差异、结论与证据不足的部分";
-  const prompt = { prompt_id: "cognia.answer", data: `用户任务：${JSON.stringify(task)}\n${fencedMaterials(sources, "MATERIALS_" + randomUUID())}` };
+  // A null task leaves the default synthesis to the person's effective answer prompt.
+  const prompt = { prompt_id: "cognia.answer", data: `${JSON.stringify({ mode, task: question || null })}\n${fencedMaterials(sources, "MATERIALS_" + randomUUID())}` };
   const reply = await ports.complete(prompt, { output: ANSWER_OUTPUT, signal: ports.signal });
   requireCognia(!ports.signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
   // Keep an invalid paid answer verbatim in the review draft. Only the checked source labels can create references.
@@ -72,7 +72,7 @@ async function pickForQuestion(stores: CogniaStores, question: string, domain: s
   const candidates = Array.from(ordered, index => materials[index]!);
   requireCognia(candidates.length, "没有找到相关资料。请换个说法重新提问，或先导入材料。");
   const catalog = candidates.map((m, i) => ({ label: "M" + (i + 1), title: m.title, path: m.path, tags: m.tags, aliases: m.aliases }));
-  const reply = await complete({ prompt_id: "cognia.pick", data: `用户问题：${JSON.stringify(question)}\n${fencedMaterials(catalog, "CATALOG_" + randomUUID())}` }, { output: PICK_OUTPUT, signal });
+  const reply = await complete({ prompt_id: "cognia.pick", data: `${JSON.stringify({ question })}\n${fencedMaterials(catalog, "CATALOG_" + randomUUID())}` }, { output: PICK_OUTPUT, signal });
   requireCognia(!signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
   if (reply.json_invalid) throw cogniaErrors.model_invalid(`模型未能选出资料。\n${reply.text}`);
   const { labels } = reply.value as { labels: string[] };

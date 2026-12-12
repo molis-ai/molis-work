@@ -12,6 +12,6 @@
 
 ## 修改后验证
 
-`node scripts/machine-slot.mjs run browser --label "129 codex" -- node scripts/run-tests.mjs --jobs 1 tests/probe-plugin.test.ts`
+`node scripts/machine-slot.mjs run browser --label "probe" -- node scripts/run-tests.mjs --jobs 1 tests/probe-plugin.test.ts`
 
 测试逐步比较两边的结果。`KNOWN_DIFFERENCES` 记录当前差异和负责消除它的阶段。新增差异、已有差异的值变化、差异消失都会让测试失败。两边行为统一后，在同一改动里删掉对应条目。

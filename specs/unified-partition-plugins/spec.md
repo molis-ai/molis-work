@@ -214,7 +214,7 @@
 
 ## 7. 推送（Push）契约
 
-> **2026-11-30 [决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) ①：推送改为「发布 + 引用」，本节 7.2～7.4 中的副本复制、三步提交与私有回执、`push_superseded`、`S-push-ledger-repair`、再推覆盖与冲突规则作废**，以[第 111 批](../post-anticorruption-roadmap/reference/batches/111.md)为准；本节由 `111-3` 改写成终态。7.1 的插件声明改为「可发布的对象种类 + 按资产 UUID 只读显示 + 另存成本插件对象」。
+> **2026-11-30 [决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) ①：推送改为「发布 + 引用」，本节 7.2～7.4 中的副本复制、三步提交与私有回执、`push_superseded`、`S-push-ledger-repair`、再推覆盖与冲突规则作废**，以[第 111 批](../post-anticorruption-roadmap/reference/batches/111.md)及其[设计稿](publish-and-reference.md)为准；本节由 `111-3` 改写成终态。7.1 的插件声明改为「可发布的对象种类 + 按资产 UUID 只读显示 + 另存成本插件对象」。
 
 ### 7.1 插件声明（可选；纯工具插件不声明）
 

@@ -225,6 +225,8 @@ test("C-07 S-25 password managers, Keychain, system authorization, payment and b
     { bundle_id: "tw.example.cathay-app", name: "國泰世華銀行" },
     { bundle_id: "jp.example.vault-app", name: "パスワード" },
     { bundle_id: "jp.ne.paypay.iosapp", name: "PayPay" },
+    { bundle_id: "jp.example.crypto-app", name: "ビットフライヤー" },
+    { bundle_id: "hk.example.pay-app", name: "雲閃付" },
     // Molis Work's own desktop app, named by its bundle id: the window title here says nothing about Molis Work.
     { bundle_id: "com.molis.work", name: "Workbench" },
   ];

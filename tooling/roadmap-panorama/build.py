@@ -67,12 +67,24 @@ for b in out:
 from tracks import apply_tracks
 from topics import stage_topics
 apply_tracks(roadmap,out)
+# Editorial copy is keyed by the canonical anchor, independent of progress.
+tools=Path(__file__).resolve().parent
+titles=json.loads((tools/'delivery-titles.json').read_text())
+for b in out:
+    for item in b['items']:
+        if item['anchor'] in titles:
+            item['display']=titles[item['anchor']]
 foot=f'路线书 {revision[:9]} · 进展依据为交付状态表、合入 main 的 PR 和开放 PR。'
 data=dict(final=FINAL,batches=out,edges=edges,state={},order={b:i for i,b in enumerate(B)},
           topics=stage_topics(out,N.values(),d['lanes']),foot=foot,revision=revision,
           progress=progress_for(roadmap,out,open_prs,merged_prs))
+linked={int(n) for entry in data['progress'].values() for n in entry.get('openPrs',())}
+data['otherPrs']=[dict(number=pr['number'], title=pr.get('title','')) for pr in open_prs if pr['number'] not in linked]
 encoded=json.dumps(data,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
-html=open(TPL).read().replace('/*DATA*/null',encoded)
+html=Path(TPL).read_text()
+for asset in ('delivery-order.css','delivery-order.js'):
+    html=html.replace('/*'+asset+'*/',(tools/asset).read_text())
+html=html.replace('/*DATA*/null',encoded)
 document='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
 open(OUT,'w').write(document+html+'</body></html>\n')
 print('批次',len(out),'边',len(edges),'有子项拆分',sum(x['split'] for x in out),'有开工条件',sum(bool(x['cond']) for x in out),'字节',len(html.encode()))

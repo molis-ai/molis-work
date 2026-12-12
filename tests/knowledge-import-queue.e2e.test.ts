@@ -266,8 +266,8 @@ for (const rejected of [false, true]) test(`QEA-23 stopping after the current ${
   const b = await openImport(t); if (!b) return;
   const names = ["saved", "current", "remaining", "added"];
   const files = names.map(name => join(b.homeDirectory, `${name}.txt`));
-  // The Host refuses a document with no text in it; size no longer refuses one (#3018).
-  await Promise.all(files.map((file, index) => writeFile(file, rejected && index === 1 ? "\n \n" : `Document ${names[index]}.`)));
+  // NUL survives the browser's UTF-8 decoder but makes the Host reject the text file as binary.
+  await Promise.all(files.map((file, index) => writeFile(file, rejected && index === 1 ? "\u0000binary" : `Document ${names[index]}.`)));
   // Hold the second actual success/refusal after the Host completes it. No fabricated result or store write.
   await b.evaluate(`(() => {
     const original = window.molisWorkRequest; window.__importCalls = 0;

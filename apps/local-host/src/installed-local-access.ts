@@ -31,7 +31,8 @@ export function installedLocalAccess(home: string, partitionId: string | null | 
       const ended = revoke();
       if (ended) {
         waitUntil?.(ended);
-        void ended.then(release);
+        // The permission writer receives the original acknowledgement, including a forwarder failure.
+        void ended.then(release, release);
       } else release();
     }
   });

@@ -13,13 +13,13 @@ const treeObject = { ...goalsPresentation.objects[0], owner: GOALS_PLUGIN_ID, ow
 const treeOwner = { name: "Goals", icon: "target", hue: presentationOwnerHue(GOALS_PLUGIN_ID) } as const;
 
 function createTreeRenderer(primitives: GoalsTreeUiPrimitives) {
-  const { escapeHtml, listJoin, icon, renderStatus, renderActionStatus, renderVisibleGoalStatus, displayStatuses: GOAL_DISPLAY_STATUSES } = primitives;
+  const { escapeHtml, icon, renderStatus, renderActionStatus, renderVisibleGoalStatus, displayStatuses: GOAL_DISPLAY_STATUSES } = primitives;
   function renderGoalRootEntry(count: number, active: boolean): string {
     return `<button class="desktop-module-item${active ? " is-current" : ""}" type="button" data-work-surface-open="goals"${active ? ' aria-current="page"' : ""}>${icon("target")}<span><strong>Goals</strong><small>${uiText("goals.tree-ui.count-count", { count: count })}</small></span>${icon("chevron-right")}</button>`;
   }
 function quotedGoalNames(names: string[]): string {
   const [open, close] = [uiText.text("goals.quote.open"), uiText.text("goals.quote.close")];
-  return listJoin(names.map((name) => `${open}${name}${close}`));
+  return uiFormat.list.text(names.map((name) => `${open}${name}${close}`));
 }
 
 

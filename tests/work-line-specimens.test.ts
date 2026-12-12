@@ -230,7 +230,6 @@ test("CSS Anchor Positioning in the workbench stylesheet only ever applies where
       currentLocale: () => "zh",
       htmlLang: () => "zh-CN",
       dateTimeLocale: () => "zh-CN",
-      listJoin: items => items.join("、"),
       localeSwitchHref: () => "/",
     },
     desktop: { bootstrapScript: "" },

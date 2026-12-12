@@ -10,10 +10,10 @@ import type { GoalsRendererFactories } from "./factories.js";
 
 /** The Goals owners' renderers bound to this request's words: status, tree, momentum, relations, context, policy and proposals. */
 export function createGoalsRenderers<TView extends GoalsPageView>(
-  ports: Pick<GoalsPagePorts<TView>, "readText" | "goalsL" | "currentLocale" | "listJoin" | "renderList" | "renderReference">,
+  ports: Pick<GoalsPagePorts<TView>, "readText" | "goalsL" | "currentLocale" | "renderList" | "renderReference">,
   factories: GoalsRendererFactories,
 ) {
-  const { readText, goalsL, currentLocale, listJoin, renderList } = ports;
+  const { readText, goalsL, currentLocale, renderList } = ports;
   const { sectionHeading, subsectionHeading, renderFocusSectionDeck } = createFocusSections({ readText, escapeHtml });
   const { renderGoalTreeProposalDecision, renderGoalTreeProposalList } = factories.proposal({ translate: goalsL, escapeHtml, icon, renderList });
   const { explainWorkState, explainParentCompletion } = createGoalStateExplainer(goalsL);
@@ -28,7 +28,7 @@ export function createGoalsRenderers<TView extends GoalsPageView>(
   }
 
   const goalsTreeRenderer = factories.tree({
-    translate: goalsL, escapeHtml, listJoin, icon, presentationLocale: currentLocale,
+    translate: goalsL, escapeHtml, icon, presentationLocale: currentLocale,
     renderStatus, renderActionStatus, renderVisibleGoalStatus, displayStatuses: GOAL_DISPLAY_STATUSES,
   });
   const { renderGoalMomentum, renderMomentumPlaceholder, renderGoalKanban } = factories.momentum({

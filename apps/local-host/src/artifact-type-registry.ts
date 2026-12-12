@@ -5,6 +5,7 @@ export { artifactLinkKindKey };
 import type { ArtifactFileDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSurface } from "./plugin-registry.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { pluginDisplayName } from "./ui-text-provider.js";
 
 // The platform's table of 成果 types, read from what each producer's Manifest declares (PG-079, PG-064 in
 // specs/archive/repository-anti-corruption/privileges.md; slices/ac-artifacts.md §3.3). It lives in the Host with the other platform
@@ -79,7 +80,8 @@ export const HOST_ARTIFACT_PRODUCERS: readonly HostArtifactProducer[] = [
   { ...ARTIFACTS_HOST_PRODUCER, surface: "artifacts" },
 ];
 
-export const artifactManifestSource = (manifest: PluginManifest, surface: string): ArtifactProducerSource => ({ plugin_id: manifest.plugin_uuid, name: manifest.name, surface,
+export const artifactManifestSource = (manifest: PluginManifest, surface: string): ArtifactProducerSource => ({ plugin_id: manifest.plugin_uuid,
+  name: pluginDisplayName(manifest), surface,
   artifacts: manifest.artifacts, ...manifest.process_items ? { process_items: manifest.process_items } : {}, actions: manifest.actions ?? [] });
 
 /**

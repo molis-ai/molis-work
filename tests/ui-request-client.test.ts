@@ -115,6 +115,15 @@ test("a read carries no control token and no one-time key, and is never cached",
   assert.deepEqual(Object.keys(headersOf(seen[0]!)), [], "a read has no token, no key and no content type to leak");
 });
 
+test("decision 97: every request says the page's language, so the Host answers in it where the web view sends none; a caller's own is kept", async () => {
+  const { seen, ports } = harness();
+  const request = createUiRequest({ ...ports, language: () => "en" }, UI_HOST_CLIENT_CODES);
+  await request("/api/things");
+  await request("/api/things", { body: { a: 1 } });
+  await request("/api/things", { headers: { "Accept-Language": "ja" } });
+  assert.deepEqual(seen.map(entry => headersOf(entry)["accept-language"] ?? headersOf(entry)["Accept-Language"]), ["en", "en", "ja"]);
+});
+
 test("a write carries the token, a fresh one-time key and the JSON type; a given key is reused for the same intent", async () => {
   const { seen, request } = harness();
   await request("/api/things", { body: { a: 1 } });

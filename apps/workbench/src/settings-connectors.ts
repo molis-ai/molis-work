@@ -58,13 +58,13 @@ function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly 
   const active = connections.filter(connection => connection.state === "connected" && connection.enabled !== false);
   if (!active.length || card.availability !== "live") return "";
   const instructions: Array<{ text: string; label?: string; projectLabel?: string; href?: string; plugin?: string; kind?: string }> = [];
-  if (active.some(row => row.auth_method === "mcp" && row.agent_available !== false) || (card.ui_kind === "mcp" && card.declared_by === null)) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-authorized-account-coding-s-mcp-settings-save"), label: uiText.text("workbench.settings-connectors.set-up-agent-tools"), href: agentToolsSettingsHref(), kind: "mcp-tools" });
+  if (active.some(row => row.auth_method === "mcp" && row.agent_available !== false) || (card.ui_kind === "mcp" && card.declared_by === null)) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-authorized-account-in-mcp-settings"), label: uiText.text("workbench.settings-connectors.set-up-agent-tools"), href: agentToolsSettingsHref(), kind: "mcp-tools" });
   if (active.some(row => row.auth_method === "mcp" && row.agent_available === false)) instructions.push({ text: uiText.text("workbench.settings-connectors.connection-uses-provider-s-native-transport-under-advanced") });
   if (active.some(row => row.auth_method === "cli")) instructions.push({ text: uiText.text("workbench.settings-connectors.account-managed-client-machine-can-check-connection-view") });
   if (active.some(row => row.auth_method === "oauth" || row.auth_method === "token")) {
-    const sourcePlugin = plugins.using(PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION)?.id;
+    const sourcePlugin = plugins.using(PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION);
     if (card.ui_kind === "models" && card.declared_by === null) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-model-settings-then-pick-model-check"), label: uiText.text("workbench.settings-connectors.open-model-settings"), href: "/settings/models" });
-    else if (card.uses?.includes("source_pull") && sourcePlugin) instructions.push({ text: uiText.text("workbench.settings-connectors.project-s-feed-add-source-choose-connected-api"), label: uiText.text("workbench.settings-connectors.choose-project-add-source"), projectLabel: uiText.text("workbench.connectors-settings.open-feed-add-source"), href: "/", plugin: sourcePlugin });
+    else if (card.uses?.includes("source_pull")) instructions.push(!sourcePlugin ? { text: uiText.text("workbench.settings-connectors.no-plugin-takes-sources") } : { text: uiText.text("workbench.settings-connectors.add-source-in-plugin", { plugin: sourcePlugin.name }), label: uiText.text("workbench.settings-connectors.choose-project-add-source"), projectLabel: uiText.text("workbench.connectors-settings.open-plugin-add-source", { plugin: sourcePlugin.name }), href: "/", plugin: sourcePlugin.id });
     else if (card.ui_kind !== "mcp" || card.declared_by !== null) instructions.push({ text: uiText.text("workbench.settings-connectors.can-check-account-s-authorization-api-connection-doesn") });
   }
   if (!instructions.length) return "";

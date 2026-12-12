@@ -48,7 +48,7 @@ export interface ArtifactBrowserUiModel {
 function directory({ view, routePrefix, primitives: p, typeTitle, languagePreview }: ArtifactBrowserUiModel): string {
   const glyph = languagePreview ? () => "" : icon;
   const helpBar = `<div class="artifact-dir-head">${renderHelpButton({ topic: "workbench-artifacts", label: uiText.text("common.help.title"), size: "sm" })}</div>`;
-  if (!view.versions.length) return `${helpBar}<div class="mw-empty" data-artifact-list-empty><span class="mw-empty__mark">${glyph("package")}</span><strong>${uiText("workbench.browser-ui.no-artifacts-yet")}</strong><p>${uiText("workbench.browser-ui.versions-keep-save-fixed-version-pages-questionnaires-decks")}</p></div>`;
+  if (!view.versions.length) return `${helpBar}<div class="mw-empty" data-artifact-list-empty><span class="mw-empty__mark">${glyph("package")}</span><strong>${uiText("workbench.browser-ui.no-artifacts-yet")}</strong><p>${uiText("workbench.browser-ui.versions-keep-fixed-versions-from-plugins")}</p></div>`;
   const groups = new Map<string, Array<(typeof view.versions)[number]>>();
   for (const artifact of view.versions) {
     const list = groups.get(artifact.artifact_type_id);

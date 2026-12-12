@@ -36,6 +36,11 @@ const viewPacks = (page: ParentNode): readonly InlinePageText[] => {
   return data ? JSON.parse(data) as InlinePageText[] : [];
 };
 
+/**
+ * The browser's own languages, for the Host's "follow the system" choice: the page sends its own language on every request (the shared
+ * request helper), which is the wrong answer to "what is the system language".
+ */
+const systemLanguages = (): Record<string, string> => ({ "accept-language": navigator.languages.join(",") });
 const intlLocale = (catalog: UiLanguageCatalog) => (tag: string) => catalog.languages.find(row => row.tag === tag)?.intl;
 
 function paintLanguageControls(preference: Preference): void {
@@ -163,10 +168,10 @@ function documentLanguage(initial: LanguageAsset) {
       if (choice.save) {
         const saved = (value: EntryLanguage) => value.preference === choice.preference && value.tag === choice.tag;
         try {
-          const reply = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { body: { preference: choice.preference } });
+          const reply = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { body: { preference: choice.preference }, headers: systemLanguages() });
           if (!saved(reply)) throw new Error(t.text("workbench.language.save-failed"));
         } catch {
-          const found = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true }).catch(() => null);
+          const found = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true, headers: systemLanguages() }).catch(() => null);
           if (!found || !saved(found)) {
             if (choice.tag !== tag) resumeReload();
             retry("workbench.language.save-failed", again, anchor);
@@ -190,7 +195,7 @@ function documentLanguage(initial: LanguageAsset) {
     busy = true;
     let later = false;
     try {
-      const value = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true }).catch(() => null);
+      const value = await molisWorkRequest<EntryLanguage>("/api/ui/locale", { control: true, headers: systemLanguages() }).catch(() => null);
       if (!value || !knownLanguage(initial.catalog, value.tag)) return;
       if (value.tag === tag) { paintLanguageControls(value.preference); return; }
       const hidden = document.visibilityState === "hidden";

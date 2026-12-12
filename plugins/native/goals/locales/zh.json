@@ -1114,7 +1114,7 @@
     "goals.actions.decisions-cite.title": "引用已有决定",
     "goals.actions.decisions-cite.description": "引用当前目标里已经保存且依然有效的决定，核对适用范围，不会借引用生成新批准。",
     "goals.actions.agreement-set.title": "修改目标约定",
-    "goals.actions.agreement-set.description": "更新目标的预期结果与要求；带上版本时会先核对，不带则以后写为准。放宽或替换已有约定时仍需引用你的明确授权。",
+    "goals.actions.agreement-set.description": "更新目标的预期结果，以最后一次保存为准。放宽或替换已有约定时，助理需引用你的明确授权。要求请在要求栏里改。",
     "goals.actions.closure-submit.title": "提交目标收尾",
     "goals.actions.closure-submit.description": "明确提交完成或取消目标，理由可选。你本人完成时，未满足的项目会作为提示列在结果里，只有你此前拒绝过这次完成或项目规定要单独批准时才不生效；其他人或插件触发时需要满足全部条件。",
     "goals.actions.work-resume.title": "继续目标工作",

@@ -23,9 +23,9 @@ const start = { capability_id };
  * create, keyed by the mainline's request id so a retry makes one; the next step is the Goal's own answer, read in one call for many.
  */
 const itemCreate = affectsGoalSlices(defineItemCreateAction("goals.items.create", { kind: "goal", title: "建成目标",
-  description: "按给出的名字新建一个目标，供主线把它设为事项；同一请求 id 只建一个。", permissions: ["goals:write"] }), "home", "search", "mainline");
+  description: "Creates a goal from the given title for use as a mainline item. Retrying the same request won’t create duplicates.", permissions: ["goals:write"] }), "home", "search", "mainline");
 const itemNext = defineItemNextAction("goals.items.next", { kind: "goal", title: "目标的下一步",
-  description: "一次读出多个目标各自的下一步：等你定的事或进展里写的下一步（要求在平台的要求栏里）；已完成或已取消的没有下一步。只读。", permissions: ["goals:read"] });
+  description: "Reads the next step for multiple goals at once (pending decisions or latest next step); completed and canceled goals have none. Read-only.", permissions: ["goals:read"] });
 export const goalsPresentationActions = [values, overview, itemCreate, itemNext];
 
 export const goalsPresentation = {

@@ -1174,7 +1174,7 @@
     "goals.actions.decisions-cite.title": "既存の決定を引用",
     "goals.actions.decisions-cite.description": "この目標に記録済みの有効な決定を、適用範囲を確認したうえで引用します。新たな承認は作成しません。",
     "goals.actions.agreement-set.title": "目標の合意内容を更新",
-    "goals.actions.agreement-set.description": "目標の期待成果と要件を更新します。バージョンを指定すると先に照合し、省略すると後の書き込みが優先されます。既存の合意を緩めたり置き換えたりする場合はあなたの承認が必要です。",
+    "goals.actions.agreement-set.description": "目標の期待成果を更新します。最後の保存が優先されます。合意を緩めたり置き換えたりする場合、アシスタントはあなたの承認を示す必要があります。要件は要件欄で編集してください。",
     "goals.actions.closure-submit.title": "目標の完了・キャンセルを申請",
     "goals.actions.closure-submit.description": "目標の完了またはキャンセルを申請します。理由は任意です。ご自身で完了した場合、未達の項目はヒントとして結果に示され、以前にこの完了を断った場合やプロジェクトで別途承認が必要な場合のみ確定しません。ほかの呼び出し元はすべての条件を満たす必要があります。",
     "goals.actions.work-resume.title": "目標の作業を再開",

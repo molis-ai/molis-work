@@ -5,7 +5,7 @@ import type { GoalEventAcknowledgementsApi, GoalEventAcknowledgementBy, GoalEven
 import { goalAction as action, goalActor } from "./action-contract.js";
 
 const acknowledge = action<GoalEventMutationResult>()("goals.events.acknowledge", "说明如何处理目标上的笔记、要求或决定",
-  "外部 AI 会话读到本人写在目标上的笔记、要求或决定后，说明读到了什么、打算怎么处理；记在目标时间线上。这是 AI 自己的说法，不代表已经照做，也不改变目标的状态、要求或决定。重试须保留相同 idempotency_key", "local_write",
+  "Record what an external AI session read from the person's notes, requirements or decisions and its planned response on the timeline. This neither proves execution nor changes status, requirements or decisions. Reuse idempotency_key on retry.", "local_write",
   acknowledgeInput,
   object({ event_id: text, observed_event_cursor: count, replayed: boolean, recorded: { const: true } }));
 

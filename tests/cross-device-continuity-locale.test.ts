@@ -5,7 +5,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { inviteFixture } from "./fixtures/im-invites.js";
 
-test("a Japanese continuation page localizes preview, progress form and receipt while preserving the person's update", async t => {
+test("a Japanese continuation page localizes pairing errors, preview and receipt while preserving the person's update", async t => {
   const server = await inviteFixture(t);
   const words = JSON.parse(await readFile(new URL("../modules/local-collab/public/locales/ja.json", import.meta.url), "utf8"));
   const browser = await ChromeHarness.start(server.home, { executable: requiredHeadlessTestBrowser() });
@@ -14,10 +14,19 @@ test("a Japanese continuation page localizes preview, progress form and receipt 
     await page.command("Network.enable");
     await page.command("Network.setExtraHTTPHeaders", { headers: { "Accept-Language": "ja-JP, en;q=0.5" } });
     await page.command("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" });
+    await page.command("Page.navigate", { url: server.origin + "/continuity" });
+    await page.wait("document.querySelector('#login')?.hidden === false");
+    await page.fill("#code", "invalid-code");
+    await page.fill("#name", words["demo-member"]);
+    await page.click("#login-form button[type=submit]");
+    await page.wait("document.querySelector('#notice').textContent !== ''");
+    assert.equal(await page.evaluate("document.querySelector('#notice').textContent"), words["code-invalid"]);
     await page.command("Page.navigate", { url: server.origin + "/continuity?preview" });
     await page.wait("document.querySelector('.work-item')");
     assert.equal(await page.evaluate("document.documentElement.lang"), "ja");
     assert.equal(await page.evaluate("document.title"), words["page-title"]);
+    assert.equal(await page.evaluate("document.querySelector('#identity').textContent"), words["demo-member"]);
+    assert.equal(await page.evaluate("document.querySelector('input[name=next_actor]').value"), words["demo-member"]);
     assert.equal(await page.evaluate("document.querySelector('.work-item .status').textContent"), words.open);
     await page.click(".work-item details summary");
     const update = "タイトル：<確認>\n\n{body}";

@@ -35,7 +35,7 @@ export { activeUiIntlLocale, activeUiLocale, format, installTextForTest, install
 export * from "./ui/text-ref.js";
 export { SHARED_OWNER, textPrefixProblem } from "./ui/text-keys.js";
 export * from "./ui/text-owner.js";
-export { formatDate, formatMessage, formatNumber, type MessageFormatOptions } from "./ui/message-format.js";
+export { formatDate, formatList, formatMessage, formatNumber, type MessageFormatOptions } from "./ui/message-format.js";
 export * from "./ui/locale-pack.js";
 export { directoryPackProblems } from "./ui/directory-words.js";
 export * from "./ui/language-catalog.js";

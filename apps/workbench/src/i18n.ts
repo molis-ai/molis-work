@@ -44,10 +44,6 @@ function dateTimeLocale(locale: WebLocale = currentLocale()): string {
   return (webLanguage(locale) ?? webLanguage(DEFAULT_WEB_LOCALE)!).intl;
 }
 
-function listJoin(values: readonly string[], locale: WebLocale = currentLocale()): string {
-  // A plain list with the language's own separator and no "and": a unit list has none in Chinese ("ab"), Japanese only a space.
-  return new Intl.ListFormat(dateTimeLocale(locale), { style: "narrow", type: "conjunction" }).format(values);
-}
 
 
 function cookieValue(header: string | undefined, name: string): string | undefined {
@@ -109,5 +105,5 @@ function renderLocaleSwitch(nextPath: string): string {
   </nav>`;
 }
 
-  return { currentLocale, isWebLocale, htmlLang, dateTimeLocale, listJoin, resolveWebLocale, resolveWebLocaleChoice, safeNextPath, localePreference, localeSetCookie, localeSwitchHref, renderLocaleSwitch };
+  return { currentLocale, isWebLocale, htmlLang, dateTimeLocale, resolveWebLocale, resolveWebLocaleChoice, safeNextPath, localePreference, localeSetCookie, localeSwitchHref, renderLocaleSwitch };
 }

@@ -368,6 +368,21 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   assert.equal((await down.me.invoke(organize.list, {})).items.length, 0);
 });
 
+test("one long material keeps the candidates from its successful part when the next call fails", async t => {
+  let calls = 0;
+  const f = fixture(t, () => {
+    if (++calls === 1) return exampleAnswer();
+    throw new ActionError("agent_host.refused", "quota", { kind: "rate_limited" });
+  });
+  const material = { ...MAIL, text: MAIL.text + "附".repeat(40_000) };
+  const { batch } = await f.me.invoke(organize.extract, { materials: [material] });
+  const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
+  assert.equal(calls, 2);
+  assert.deepEqual(saved.materials.map(m => [m.read, m.failure]), [["truncated", "quota"]]);
+  assert.equal(saved.candidates[0]!.title, "发送新版方案");
+  assert.deepEqual(saved.candidates[0]!.evidence, [{ material: 1, excerpt: "请周五前发新版方案" }]);
+});
+
 test("organizing keeps a prose-wrapped answer whole in the saved review batch", async t => {
   const raw = `  Before the list.\n${exampleAnswer()}\nAfter the list.  `;
   const f = fixture(t, () => raw);

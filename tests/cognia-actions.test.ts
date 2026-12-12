@@ -1,3 +1,4 @@
+import { publishingProject } from "./fixtures/published-object.js";
 // QEA-26: Cognia public discovery, model wait/cancellation and actual drafts after migration to the shared binder.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -6,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions } from "@molis-ai/molis-work-plugin-cognia";
+import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions, createCogniaPlugin } from "@molis-ai/molis-work-plugin-cognia";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, directoryForHome, molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
@@ -283,4 +284,33 @@ test("explicit material versions select what the user saw, including deleted cur
   for (const input of [{}, { material_refs, material_ids: [material.id] }, { material_refs: [...material_refs, ...material_refs] }, { material_refs: [{ id: material.id, revision: 0 }] }]) {
     await assert.rejects(f.bound.invoke(actions.synthesize, input), { code: "actions.input_invalid" });
   }
+});
+
+test("published Cognia domains, upload sources, text and attachment bytes remain independent", async t => {
+  const { personal, project, publish } = await publishingProject(t, createCogniaPlugin().manifest);
+  const { domain } = await personal.invoke(actions.createDomain, { name: "Team" });
+  const domainId = await (await publish("cognia_domain", domain.id)).save();
+  await project.invoke(actions.updateDomain, { id: domainId, name: "New team" });
+  const pdf = file("personal/bill.pdf", "%PDF-1.4\ncontent");
+  const { preview } = await personal.invoke(actions.preview, { kind: "markdown", name: "Library", domain_id: domain.id,
+    files: [file("personal/text.md", "Long form"), pdf] });
+  const { receipt } = await personal.invoke(actions.commit, { preview_id: preview.id });
+  const source = await publish("cognia_source", receipt.source_id);
+  const sourceId = await source.save();
+  const workspace = await project.invoke(actions.workspace, {});
+  const copy = workspace.sources.find(s => s.id === sourceId)!;
+  assert.deepEqual([copy.locator, copy.domain_id, copy.name], ["upload", null, "Library"]);
+  assert.deepEqual(workspace.items, []);
+  const entries = await personal.invoke(actions.workspace, {});
+  const text = entries.items.find(item => item.path.endsWith(".md"))!;
+  const doc = await publish("cognia_material", text.id);
+  assert.equal(doc.file.data, "Long form");
+  const id = await doc.save();
+  const saved = (await project.invoke(actions.read, { id })).material;
+  assert.deepEqual([saved.source_id, saved.domain_id, saved.body], ["manual", null, "Long form"]);
+  await project.invoke(actions.updateMaterial, { id, title: "Plan", body: "Modified" });
+  assert.equal((await personal.invoke(actions.read, { id: text.id })).material.body, "Long form");
+  const attachment = await publish("cognia_material", entries.items.find(item => item.role === "attachment")!.id);
+  assert.equal(attachment.file.data, pdf.data);
+  assert.equal((await project.invoke(actions.download, { id: await attachment.save() })).data, pdf.data);
 });

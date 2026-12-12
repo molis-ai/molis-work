@@ -30,7 +30,23 @@ export class CogniaStore {
   constructor(private readonly db: CogniaSql, private readonly transaction: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {}
   close(): void { this.release(); }
   domains(): Domain[] { return this.db.all("SELECT id,name FROM cognia_domains ORDER BY name") as unknown as Domain[]; }
-  createDomain(name: string): Domain { const clean = stringField(name, "请输入领域名称"); const found = this.domains().find(d => d.name === clean); if (found) return found; const domain = { id: randomUUID(), name: clean }; this.db.run("INSERT INTO cognia_domains VALUES (?,?)", [domain.id, domain.name]); return domain; }
+  createDomain(name: string, copyId?: string): Domain {
+    const clean = stringField(name, "请输入领域名称");
+    const domains = this.domains();
+    const prior = copyId ? domains.find(d => d.id === copyId) : domains.find(d => d.name === clean);
+    if (prior) return prior;
+    requireCognia(!domains.some(d => d.name === clean), "领域名称已存在", cogniaErrors.conflict);
+    const domain = { id: copyId ?? randomUUID(), name: clean };
+    this.db.run("INSERT INTO cognia_domains VALUES (?,?)", [domain.id, domain.name]);
+    return domain;
+  }
+  copySource(id: string, name: string, kind: Source["kind"]): Source {
+    const prior = this.sources().find(s => s.id === id);
+    if (prior) return prior;
+    const source: Source = { id, name, kind, locator: "upload", domain_id: null };
+    this.db.run("INSERT INTO cognia_sources VALUES (?,?)", [id, JSON.stringify(source)]);
+    return source;
+  }
   renameDomain(id: string, name: string): Domain { const clean = stringField(name, "请输入领域名称"); requireCognia(this.domains().some(d => d.id === id), "领域不存在", cogniaErrors.not_found); requireCognia(!this.domains().some(d => d.name === clean && d.id !== id), "领域名称已存在", cogniaErrors.conflict); this.db.run("UPDATE cognia_domains SET name=? WHERE id=?", [clean, id]); return { id, name: clean }; }
   deleteDomain(id: string): void { this.transaction(() => {
     requireCognia(this.domains().some(d => d.id === id), "领域不存在", cogniaErrors.not_found);
@@ -129,14 +145,20 @@ export class CogniaStore {
     this.db.run("INSERT INTO cognia_versions VALUES (?,?,?,?)", [material.id, material.revision, JSON.stringify(material), data]);
     this.db.run("INSERT INTO cognia_materials VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,updated_at=excluded.updated_at", [material.id, material.source_id, material.path, material.updated_at, JSON.stringify(material)]);
   }
-  createMaterial(input: CreateMaterialInput): Material {
+  createMaterial(input: CreateMaterialInput, copyId?: string, attachment?: { data: string; extension: string }): Material {
+    if (copyId && this.db.get("SELECT 1 FROM cognia_materials WHERE id=?", [copyId])) return this.read(copyId);
     const title = stringField(input.title, "请输入标题"); requireCognia(Buffer.byteLength(input.body) <= COGNIA_LIMITS.text_bytes, "正文无效或超过 2 MB");
-    const domain_id = this.domain(input.domain_id), id = randomUUID();
+    const domain_id = this.domain(input.domain_id), id = copyId ?? randomUUID();
     return this.transaction(() => {
       const source: Source = { id: "manual", name: "手动添加", locator: "manual", kind: "markdown", domain_id: null };
       this.db.run("INSERT OR IGNORE INTO cognia_sources VALUES (?,?)", [source.id, JSON.stringify(source)]);
-      const body = input.body, material: Material = { ...metadata(body, title), title, id, source_id: source.id, path: id + ".md", domain_id, role: "material", revision: 1, hash: contentHash(body), bytes: Buffer.byteLength(body), body, mime: "text/plain; charset=utf-8", updated_at: new Date().toISOString() };
-      this.put(material, Buffer.from(body).toString("base64")); return material;
+      const path = id + (attachment?.extension ?? ".md"), body = input.body;
+      const { bytes, mime } = attachment ? decodeFile({ path, data: attachment.data })
+        : { bytes: Buffer.from(body), mime: "text/plain; charset=utf-8" };
+      const material: Material = { ...metadata(body, title), title, id, source_id: source.id, path, domain_id,
+        role: attachment ? "attachment" : "material", revision: 1, hash: contentHash(bytes), bytes: bytes.length, body, mime,
+        updated_at: new Date().toISOString() };
+      this.put(material, bytes.toString("base64")); return material;
     });
   }
   updateMaterial(id: string, input: Omit<UpdateMaterialInput, "id" | "etag">, _expectedEtag?: string): Material { return this.transaction(()=>{

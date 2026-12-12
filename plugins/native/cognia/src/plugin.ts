@@ -1,3 +1,4 @@
+import { publicationHandlers } from "./publication.js";
 import { cogniaCollection, cogniaSyncProjection } from "./replication.js";
 import { createSyncJsonContent } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -32,7 +33,7 @@ export function createCogniaPlugin(): PluginDefinition {
       } : { unavailableReason: state && !state.available ? state.reason : "请先在「模型设置」里连接文字模型" };
     };
     return { views: [cogniaUiContribution], routes: cogniaRoutes(context),
-      actions: createCogniaActionHandlers({ ...stores, model, ai: caller => ({ ...model(), retrieval: context.services?.retrieval, signal: caller.signal }), actions,
-        scan: (grantId, path, signal) => scanCogniaDirectory(context.services?.directory, grantId, path, signal) }) };
+      actions: [...publicationHandlers(context.services.fixedVersions!, stores), ...createCogniaActionHandlers({ ...stores, model, ai: caller => ({ ...model(), retrieval: context.services?.retrieval, signal: caller.signal }), actions,
+        scan: (grantId, path, signal) => scanCogniaDirectory(context.services?.directory, grantId, path, signal) })] };
   } };
 }

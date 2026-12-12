@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ATTENTION_SYNC_COLLECTION_ID, type PartitionSyncContext, type PluginAppContribution, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_SYNC_COLLECTION_ID, type PartitionSyncContext, type PluginContribution, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncBinding, PluginSyncCollection, PluginSyncContext, PluginSyncLibrary, PluginSyncProjection, PluginSyncProjector } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { SyncContentCodec, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { createSyncJsonContent, openPrivateSyncDocument, syncTupleLocation } from "@molis-ai/molis-work-plugin-sdk";
@@ -34,7 +34,7 @@ function ownerProjection(project: PluginSyncProjector, collection: PluginSyncCol
 }
 
 /** Materialize domain callbacks inside the activation that owns them, so the ExtensionHost can route them across a worker restart. */
-export function activeSyncProjections(definition: Pick<PluginDefinition, "manifest" | "syncProjection">, context: PluginStartContext, started: PluginAppContribution) {
+export function activeSyncProjections(definition: Pick<PluginDefinition, "manifest" | "syncProjection">, context: PluginStartContext, started: PluginContribution) {
   const projections = { ...started.syncProjections };
   for (const collection of definition.manifest.sync?.collections ?? []) {
     const scope = context.sync ?? (collection.adapter?.local_copy ? context.copy : undefined);
@@ -47,7 +47,7 @@ export function activeSyncProjections(definition: Pick<PluginDefinition, "manife
 
 /** Only the executor supplies runtime bindings. An installation supplies the domain checks and projections its catalog requires. */
 export function declaredActivationSync(definition: PluginDefinition, context: PluginStartContext,
-  started: PluginAppContribution, library?: PluginSyncLibrary): PluginAppContribution {
+  started: PluginContribution, library?: PluginSyncLibrary): PluginContribution {
   if (started.sync !== undefined) throw new ActionError("actions.input_invalid", "插件同步须使用安装声明");
   if (!definition.manifest.sync && !started.syncProjections) return started;
   const projections = activeSyncProjections(definition, context, started);

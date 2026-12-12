@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { InstructionPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import {
+  declaresOnly,
   PLUGIN_PACKAGE_FILES, pluginErrors,
   type PluginContribution, type PluginDefinition, type PluginEventType, type PluginManifest, type PluginStartContext,
 } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -117,7 +118,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
   async function startLoaded(loaded: PluginDefinition, context: PluginStartContext) {
     const started = await loaded.start(context);
-    if (started.kind !== "app" || !manifest.sync || !manifest.databases?.partition) return started;
+    if (!manifest.sync || !manifest.databases?.partition) return started;
     return { ...started, syncProjections: activeSyncProjections({ manifest, syncProjection: loaded.syncProjection }, context, started) };
   }
 
@@ -401,7 +402,7 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
       const prior = definitions.get(releaseDefinitionKey(release));
       if (prior) return prior.value;
       let value: PluginDefinition;
-      if (release.packaged.manifest.kind === 'content') value = contentPackageDefinition(release, ports.holdAgentDefinitions);
+      if (declaresOnly(release.packaged.manifest)) value = contentPackageDefinition(release, ports.holdAgentDefinitions);
       else {
         if (!release.packaged.code) throw new Error('只运行代码包或内容包格式的插件');
         if (!ports.extensionHost) throw new Error('这个宿主没有接上插件进程');
@@ -428,7 +429,7 @@ function contentPackageDefinition(release: InstalledRelease, hold: InstalledDefi
     async start(context) {
       held.get(keyOf(context))?.();
       held.set(keyOf(context), hold?.(definition, context.install_id));
-      return { kind: 'app', views: [], actions: [] };
+      return {};
     },
     async stop(context) {
       const withdraw = held.get(keyOf(context));

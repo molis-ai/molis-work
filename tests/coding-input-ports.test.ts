@@ -40,11 +40,11 @@ const at = "2026-10-21T00:00:00Z";
 /** A plugin that only lists the models, to see the list any other plugin is given. */
 function modelReader() {
   let client: PluginModelClient | undefined;
-  const manifest: PluginManifest = { plugin_uuid: "a6614b03-0703-43bb-8337-eeb48f950815", name: "modelreader", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: "a6614b03-0703-43bb-8337-eeb48f950815", name: "modelreader",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "model:read", reason: "Lists the models" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] };
-  const definition: PluginDefinition = { manifest, async start(context) { client = context.services?.model; return { kind: "app", views: [], actions: [], routes: [] }; } };
+  const definition: PluginDefinition = { manifest, async start(context) { client = context.services?.model; return { views: [], actions: [], routes: [] }; } };
   return { definition, model: () => client ?? assert.fail("the plugin was given no services.model") };
 }
 
@@ -209,11 +209,11 @@ async function consumers() {
     servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID) });
   const contexts = new Map<string, PluginStartContext>();
   const plugin = (name: string): PluginDefinition => ({
-    manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name, kind: "app",
+    manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "artifact:read", reason: "Reads the Characters it is shown" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] },
-    async start(context) { contexts.set(name, context); return { kind: "app", actions: [], routes: [] }; } });
+    async start(context) { contexts.set(name, context); return { actions: [], routes: [] }; } });
   const start = async (name: string, grants: string[]) => {
     const installed = runtime.install({ definition: plugin(name), deployment: "local", grants }).install;
     await runtime.start(installed.install_id);

@@ -1,4 +1,4 @@
-import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -71,7 +71,17 @@ export default definePlugin({
     const notes = sampleNotes(storage, services.database, manifest.plugin_uuid);
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return {
-      kind: "app",
+      sources: {
+        "sample-results": pollingSource({ manifest, createProvider: () => ({
+          type: "notes", health,
+          async sync() {
+            const count = savedCount();
+            return { ok: true, mode: "live", cursor: count, items: count ? [
+              { externalId: String(count), kind: "update", title: "Latest saved result", summary: String(count) },
+            ] : [] };
+          },
+        }) }),
+      },
       state_machines: [resultMachine.describe()],
       actions: [
         defineAction(healthAction, () => health()).handler,

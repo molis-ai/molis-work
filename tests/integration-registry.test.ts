@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { PLUGIN_PACKAGE_FILES, type IntegrationProviderPort, type PluginDefinition, type PluginManifest, type PluginPackagePayload, type PluginStartContext, type PluginIntegrationContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type IntegrationProviderPort, type PluginDefinition, type PluginManifest, type PluginPackagePayload, type PluginStartContext, type PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   IntegrationBinding,
   IntegrationSourceBinding,
@@ -20,7 +20,7 @@ import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
 import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { definePollingIntegrationPlugin, parsePluginManifest, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { githubIntegrationManifest, gmailIntegrationManifest, gmailSourcePresentation, rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 import { disjoint, drivers } from "@molis-ai/molis-work-integration-catalog/drivers";
 import ts from "typescript";
@@ -34,7 +34,6 @@ test("D5-07 one package declares RSS, GitHub and Gmail before the catalog's own 
   assert.deepEqual([rssIntegrationManifest, githubIntegrationManifest, gmailIntegrationManifest].map(manifest => manifest.plugin_uuid), uuids.slice(0, 3));
   assert.ok(uuids.length > 3, "the catalog's own services follow");
   assert.equal(new Set(uuids).size, uuids.length, "no two integrations share an identity");
-  for (const definition of started) assert.equal(definition.manifest.kind, "integration", `${definition.manifest.plugin_uuid} is an integration`);
 });
 
 test("D5-07 a service named twice inside the one package stops the Host as it starts, whichever kind declares it", () => {
@@ -67,9 +66,12 @@ test("D5-07 each service of the one package imports no other service's files", (
 test("RAC-2507 pure presentations use the actual declaring integration, without binding a source or reading an account", async t => {
   const registry = new IntegrationRegistry();
   let bound = 0, reads = 0, result: unknown = { scope_options: [{ value: "narrow", label: "Narrow scope" }] };
-  const manifest = { ...manifestOf("fc230661-7596-4f61-96e2-cec22d3da8d4", [], []), source_presentations: ["fixture-display"] };
-  const definition = definePollingIntegrationPlugin({ manifest, createProvider() { bound++; throw new Error("must not bind"); },
-    presentSource(id, input) { reads++; assert.equal(id, "fixture-display"); assert.deepEqual(input, { cursor: { last: "one" } }); return result as never; } });
+  const manifest = { ...manifestOf("fc230661-7596-4f61-96e2-cec22d3da8d4", [service("display-feed")],
+    [{ integration_id: "display-feed", service_id: "display-feed", kind: "source" }]), source_presentations: ["fixture-display"] };
+  const definition = definePlugin({ manifest, async start() { return {
+    sources: { "display-feed"() { bound++; throw new Error("must not bind"); } },
+    presentSource(id, input) { reads++; assert.equal(id, "fixture-display"); assert.deepEqual(input, { cursor: { last: "one" } }); return result as never; }
+  }; } });
   await registry.enable(definition);
   const input = { cursor: { last: "one" } }, answer = await registry.presentSource("fixture-display", input);
   assert.deepEqual(answer, result); assert.notEqual(answer, result); assert.deepEqual(input, { cursor: { last: "one" } });
@@ -78,7 +80,8 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   for (const invalid of [{ home_url: "https://user:secret@example.com" }, { home_url: "javascript:alert(1)" }, { scope_options: [{ value: "x", label: "<script>" }] }, { credential_ref: "secret" }]) {
     result = invalid; await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.declaration_invalid" });
   }
-  const rival = definePollingIntegrationPlugin({ ...definition, manifest: { ...manifest, plugin_uuid: "7d6da99e-34a3-42af-a405-1772ec06afa0" }, createProvider() { throw new Error("never"); }, presentSource: () => ({}) });
+  const rival = definePlugin({ manifest: { ...manifestOf("7d6da99e-34a3-42af-a405-1772ec06afa0", [], []), source_presentations: ["fixture-display"] },
+    async start() { return { presentSource: () => ({}) }; } });
   await assert.rejects(registry.enable(rival), { code: "plugin.integration_declaration_conflict" });
   assert.equal(bound, 0); assert.equal(reads, 5);
   await registry.disable(manifest.plugin_uuid);
@@ -102,9 +105,9 @@ test("RAC-2507 an attached presentation cannot return data after its original pr
   let release!: () => void, entered!: () => void;
   const waiting = new Promise<void>(resolve => { entered = resolve; });
   const held = new Promise<void>(resolve => { release = resolve; });
-  const original: PluginIntegrationContribution = { kind: "integration", bind: () => { throw new Error("no binding"); },
+  const original: PluginContribution = {
     async presentSource() { entered(); await held; return { home_url: "https://old.example.com" }; } };
-  let active: PluginIntegrationContribution | null = original;
+  let active: PluginContribution | null = original;
   await registry.attach(manifest, "display-install", () => active, () => active !== null);
   const pending = registry.presentSource("held-display", {}), refused = assert.rejects(pending, { code: "plugin.integration_unavailable" });
   await waiting; active = { ...original, presentSource: () => ({ home_url: "https://new.example.com" }) }; release(); await refused;
@@ -187,7 +190,7 @@ const service = (id: string, extra: Partial<PluginConnectionServiceDeclaration> 
 
 function manifestOf(pluginId: string, services: readonly PluginConnectionServiceDeclaration[], integrations: readonly PluginIntegrationDeclaration[]): PluginManifest {
   return {
-    plugin_uuid: pluginId, name: pluginId, kind: "integration",
+    plugin_uuid: pluginId, name: pluginId,
     publisher: { publisher_id: "io.example" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [{ permission: "network:api.example.com", reason: "read the fixture service" }],
@@ -205,17 +208,18 @@ function fixturePlugin(
   pluginId: string, services: readonly PluginConnectionServiceDeclaration[], integrations: readonly PluginIntegrationDeclaration[],
   onProvider: (seen: Seen) => void = () => {},
 ): PluginDefinition {
-  return definePollingIntegrationPlugin({
-    manifest: manifestOf(pluginId, services, integrations),
-    createProvider(context, binding): IntegrationProviderPort {
+  const manifest = manifestOf(pluginId, services, integrations);
+  return definePlugin({ manifest, async start(context) {
+    const source = pollingSource({ manifest, createProvider(binding): IntegrationProviderPort {
       onProvider({ context, binding });
       return {
         type: "fixture",
         async health() { return { ok: true, status: "connected", message: "ready" }; },
         async sync() { return { ok: true, mode: "fixture", items: [], cursor: { source: binding.source_id } }; },
       };
-    },
-  });
+    } });
+    return { sources: Object.fromEntries(integrations.filter(i => i.kind === "source").map(i => [i.integration_id, source])) };
+  } });
 }
 
 const binding = (sourceId: string, extra: Partial<IntegrationSourceBinding> = {}): IntegrationSourceBinding =>
@@ -253,6 +257,21 @@ test("RAC-488 a plugin nothing names is registered and bound the way the built-i
   const bound = await registry.bind(key, "source", binding("source-ext"));
   assert.equal((await bound.connector_driver.health(connectorControl())).ok, true);
   assert.equal((await bound.connector_driver.poll({ cursor: null }, connectorControl())).ok, true);
+});
+
+test("start requires the exact source and search implementations declared by this plugin", async () => {
+  const registry = new IntegrationRegistry();
+  const id = "76d60c68-eeeb-495c-82a6-1897a1e1532a";
+  const manifest = manifestOf(id, [service("library")], [{ integration_id: "library-feed", kind: "source", service_id: "library" }]);
+  const start = (manifest: PluginManifest, contribution: PluginContribution) =>
+    registry.enable(definePlugin({ manifest, async start() { return contribution; } }));
+  await assert.rejects(start(manifest, {}), { code: "plugin.contribution_unredeemed", message: /library-feed/u });
+  assert.equal(registry.integration("library-feed"), undefined);
+  const search = manifestOf(id, [service("library")], [{ integration_id: "library-search", kind: "web_search", service_id: "library" }]);
+  await assert.rejects(start(search, {}), { code: "plugin.contribution_unredeemed", message: /library-search/u });
+  const empty = manifestOf(id, [], []);
+  await assert.rejects(start(empty, { sources: { stray() { throw new Error("unused"); } } }), { code: "plugin.contribution_unredeemed", message: /stray/u });
+  await assert.rejects(start(empty, { web_search: { stray: { async search() { throw new Error("unused"); } } } }), { code: "plugin.contribution_unredeemed", message: /stray/u });
 });
 
 test("RAC-489 one start per plugin, one provider per bound source, and a source's failure stays that source's", async () => {
@@ -369,7 +388,7 @@ test("P8 an installed package supplies its own catalog metadata and document imp
     service_id: declared.service_id, document_source: "library-doc", connection_methods: ["token"] };
   const manifest = manifestOf("0b6f1c52-6a0e-4f43-9d3e-2f7d1e8a4c11", [declared, ordinary], [importer]);
   manifest.entrypoints = [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }];
-  await project.install({ payload: payloadOf(manifest, { [PLUGIN_PACKAGE_FILES.entry]: integrationCode(manifest.plugin_uuid, "1") }) });
+  await project.install({ payload: payloadOf(manifest, { [PLUGIN_PACKAGE_FILES.entry]: integrationCode(manifest) }) });
 
   const registry = await homeIntegrationRegistry(home.home);
   const directory = runWithLocale("ja", () => connectorDirectory(registry));
@@ -490,7 +509,7 @@ const fixtureProvider = () => ({
   async sync() { return { ok: true as const, mode: "fixture" as const, items: [], cursor: {} }; },
 });
 
-test("RAC-890 a source's account reads the way its integration plugin says; the Host picks no integration's account function", async () => {
+test("RAC-890 a source's account reads the way its plugin says; the Host picks no integration's account function", async () => {
   const host = source("apps/local-host/src/connectors/access.ts");
   assert.doesNotMatch(host, /AccountPresentation|sync_kind\s*===/u, "the Feed's Host side names no integration's account");
   const registry = await homeIntegrationRegistry("unused-home", fixtureProvider);
@@ -506,11 +525,12 @@ test("RAC-890 a source's account reads the way its integration plugin says; the 
 
   const seen: string[] = [];
   const own = new IntegrationRegistry();
-  await own.enable(definePollingIntegrationPlugin({
-    manifest: manifestOf("4a2a71b6-40a0-44ce-8cad-a08b22ae8f77", [service("labelled")], [{ integration_id: "labelled", kind: "source", service_id: "labelled" }]),
-    createProvider: fixtureProvider,
-    presentAccount(cursor, label, bound) { seen.push(bound.source_id); return { account_label: `${label} → ${(cursor as { who: string }).who}`, region: "eu" }; },
-  }));
+  const manifest = manifestOf("4a2a71b6-40a0-44ce-8cad-a08b22ae8f77", [service("labelled")], [{ integration_id: "labelled", kind: "source", service_id: "labelled" }]);
+  await own.enable(definePlugin({ manifest, async start() {
+    return { sources: { labelled: pollingSource({ manifest, createProvider: fixtureProvider,
+      presentAccount(cursor, label, bound) { seen.push(bound.source_id); return { account_label: `${label} → ${(cursor as { who: string }).who}`, region: "eu" }; },
+    }) } };
+  } }));
   assert.deepEqual((await own.bind("labelled", "source", binding("one"))).account?.({ who: "ann" }, "before"), { account_label: "before → ann", region: "eu" });
   assert.deepEqual(seen, ["one"], "the plugin is told which source it is presenting");
   await own.enable(holderOf("a28a6f34-2420-4877-85ed-953357f5f436", "silent"));
@@ -571,6 +591,7 @@ test("RAC-2447 RAC-2787 RAC-2788 document source conflicts refuse enable and att
   const registry = new IntegrationRegistry();
   const first = fixturePlugin("90f39172-eac8-44cf-a653-1b1b07fc2487", [service("docs-service")], [
     { integration_id: "docs-notes", kind: "document_import", service_id: "docs-service", document_source: "notes", connection_methods: ["token"] },
+    { integration_id: "docs-feed", kind: "source", service_id: "docs-service" },
   ]);
   await registry.enable(first);
   const documents = () => Object.fromEntries(registry.listIntegrations("document_import").map(entry => [entry.declaration.document_source, entry.declaration.service_id]));
@@ -590,7 +611,7 @@ test("RAC-2447 RAC-2787 RAC-2788 document source conflicts refuse enable and att
     assert.equal(registry.connectionServices().some(entry => entry.declaration.service_id === "rival-docs-service"), false);
     assert.equal(registry.pluginName("1f1a02a2-b60c-4652-9bb6-c3418652ff10"), undefined);
     assert.equal(registry.integration("rival-notes"), undefined);
-    const bound = await registry.bind("docs-notes", "document_import", binding("holder-notes"));
+    const bound = await registry.bind("docs-feed", "source", binding("holder-notes"));
     assert.equal((await bound.connector_driver.health(connectorControl())).ok, true, "the holder still binds a healthy driver");
   };
   const rival = fixturePlugin("1f1a02a2-b60c-4652-9bb6-c3418652ff10", [service("rival-docs-service")], [
@@ -685,9 +706,9 @@ test("RAC-2615-REG reattaching the same installation replaces declarations atomi
 test("RAC-2615-HELD a binding retains its provider before waiting; replacement cannot revive it and a refused replacement cannot revoke the current one", async () => {
   const registry = new IntegrationRegistry(), id = "a09418b6-116d-4458-a8db-4b347a02d5d1";
   const manifest = manifestOf(id, [service("held")], [{ integration_id: "held", kind: "source", service_id: "held" }]);
-  const contribution: PluginIntegrationContribution = { kind: "integration", bind: () => pollingIntegrationBinding({ manifest,
-    provider: { type: "fixture", health: async () => ({ ok: true, status: "connected", message: "ready" }),
-      sync: async () => ({ ok: true, mode: "live", items: [], cursor: "current" }) } }) };
+  const contribution: PluginContribution = { sources: { held: pollingSource({ manifest,
+    createProvider: () => ({ type: "fixture", health: async () => ({ ok: true, status: "connected", message: "ready" }),
+      sync: async () => ({ ok: true, mode: "live", items: [], cursor: "current" }) }) }) } };
   let live = true;
   await registry.attach(manifest, "same-install", () => contribution, () => live);
   const held: Array<() => void> = [];

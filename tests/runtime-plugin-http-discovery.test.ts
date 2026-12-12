@@ -176,13 +176,13 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   let starts = 0;
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: pluginId, name: "Unfamiliar",
-      kind: "app", publisher: { publisher_id: "example" },
+      publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/persist" }] },
     async start(context) {
       starts++;
-      return { kind: "app", actions: [{ ...action, handle: (_caller, input) => {
+      return { actions: [{ ...action, handle: (_caller, input) => {
         const value = (input as { value: number }).value;
         store.db.prepare("INSERT INTO unfamiliar_results (value) VALUES (?)").run(value * 2);
         return result(value);
@@ -270,11 +270,11 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     assert.ok(hostPlatform);
     const definition: PluginDefinition = {
       manifest: { plugin_uuid: pluginId, name: "Web Note",
-        kind: "app", publisher: { publisher_id: "example" },
+        publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
         capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/notes" }] },
-      async start(context) { return { kind: "app", actions: [{ ...action, handle: (_caller, input) => {
+      async start(context) { return { actions: [{ ...action, handle: (_caller, input) => {
         handled.push(Object.keys(input as object));
         runtime.store.db.prepare("INSERT INTO web_plugin_notes VALUES (?)").run((input as { text: string }).text);
         return { count: (runtime.store.db.prepare("SELECT count(*) AS count FROM web_plugin_notes").get() as { count: number }).count };
@@ -411,7 +411,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
 
   const original = platform.supervisor.contribution.bind(platform.supervisor);
   const form = original(FORM_PLUGIN_ID);
-  assert.ok(form?.kind === "app");
+  assert.ok(form);
   // Inject failures at the Runtime's public contribution port; each assertion still requests the production project page.
   for (const [contribution, zh, en] of [
     [null, "插件正在运行，但未提供页面", "The plugin is running but has not provided a page"],
@@ -628,7 +628,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   const platform = await localHost.withProject(reference, runtime => runningPluginPlatform(runtime.store, projectId, FORM_PLUGIN_ID));
   assert.ok(platform);
   const original = platform.supervisor.contribution.bind(platform.supervisor), form = original(FORM_PLUGIN_ID);
-  assert.ok(form?.kind === "app");
+  assert.ok(form);
   const forged = { ...form, views: form.views?.map(view => ({ ...view, render(request: Parameters<typeof view.render>[0]) {
     return view.render(request).replace('data-form="workbench"', 'data-form="workbench" data-project-plugin-unavailable="workbench" data-home-plugin-unavailable="workbench"');
   } })) };

@@ -114,7 +114,7 @@ test('S-135 PCSYNC-15/16 JSON comparison rejects newer local text even when the 
 
 test('S-135 PCSYNC-06/25 public document uses real private-KV CAS and rejects revoked and contended writes without replay', () => {
   const db = new DatabaseSync(':memory:'); db.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL);
-  const manifest: PluginManifest = { plugin_uuid: '0420c694-8c8b-4234-8a69-735df17e0c58', name: 'Notes', kind: 'app',
+  const manifest: PluginManifest = { plugin_uuid: '0420c694-8c8b-4234-8a69-735df17e0c58', name: 'Notes',
     publisher: { publisher_id: 'example' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [{ permission: 'storage:private', reason: 'notes' }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
   let active = true;

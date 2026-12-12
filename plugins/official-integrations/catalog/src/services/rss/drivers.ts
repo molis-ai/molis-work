@@ -4,6 +4,6 @@ import { createRssIntegrationPlugin } from "./index.js";
 
 /** What RSS asks of the Host, within the catalog's declaration (D3 A, M10): its source, and public-feed pulls, YouTube channel feeds and custom feeds included. */
 export const rssDrivers = {
-  integrations: ({ now }) => [createRssIntegrationPlugin({ now })],
+  integrations: () => [createRssIntegrationPlugin()],
   public_feed: createRssPublicFeedDriver,
 } satisfies IntegrationDrivers;

@@ -42,7 +42,7 @@ export function keptVersionsChanged(pages: PluginPageAuthority, partitionId: str
 /** The existing delivery path already matched the subscriber, source, generation and grants. Never broadcast a publisher's subjects. */
 export function refreshOnDelivery(contribution: PluginContribution,
   manifest: PluginManifest, context: PluginStartContext, partition: string | null, pages?: PluginPageAuthority) {
-  if (!pages || contribution.kind !== "app") return contribution;
+  if (!pages) return contribution;
   const bindings: { topic: InvalidateTopic; policy: PluginRefreshPolicy }[] = contributionPolicies(manifest)
     .flatMap(({ topic, refresh }) => refresh?.triggers?.length ? [{ topic, policy: refresh }] : []);
   if (!bindings.length) return contribution;

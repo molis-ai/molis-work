@@ -304,7 +304,7 @@ test("a Manifest whose references do not hold is not a Manifest: parsing it name
 });
 
 test("the Plugin Runtime does not install a plugin whose Manifest has a reference that does not hold", () => {
-  const definition = (...actions: Part[]) => ({ manifest: declarationManifest({ actions }) as never, start: async () => ({ kind: "app" as const, actions: [] }) });
+  const definition = (...actions: Part[]) => ({ manifest: declarationManifest({ actions }) as never, start: async () => ({ actions: [] }) });
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   assert.doesNotThrow(() => runtime.install({ definition: definition(add(), remove()), deployment: "local", grants: [] }));
   assert.throws(() => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: definition(add()), deployment: "local", grants: [] }),

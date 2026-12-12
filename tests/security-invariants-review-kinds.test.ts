@@ -48,7 +48,7 @@ const denyAction = (host: MolisWorkLocalHost, projectId: string, plugin_uuid: st
 
 /** A Manifest declaring each kind its `review:` permissions name, unless `declare` is false. */
 function kindManifest(name: string, permissions: PluginManifest["permissions"], declare = true): PluginManifest {
-  return { plugin_uuid: pluginId(name), name, kind: "app",
+  return { plugin_uuid: pluginId(name), name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions, capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...(declare ? declaredReviews(name, permissions) : {}) };
@@ -110,7 +110,7 @@ test("S-50 PG-009 a review: permission without its declared kind, a declared kin
   assert.throws(() => parsePluginManifest(withoutPermission), { code: "plugin.manifest_invalid" });
   const malformed = kindManifest("malformed", [{ permission: "review:Git_Reset", reason: "Not a kind name" }]);
   assert.throws(() => parsePluginManifest(malformed), { code: "plugin.manifest_invalid" });
-  assert.throws(() => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
+  assert.throws(() => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: { manifest: undeclared, async start() { return {}; } }, deployment: "local", grants: ["review:git-reset"] }),
     { code: "plugin.manifest_invalid" });
   // Any plugin's own declared kind is read the same way: the platform keeps no list (plugin equal standing).
   for (const kind of ["git-index", "git-operation", "git-worktree", "git-integration", "notes-publish"]) {

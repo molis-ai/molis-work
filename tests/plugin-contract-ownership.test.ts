@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import ts from "typescript";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse, pollingIntegrationBinding } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import * as coding from "@molis-ai/molis-work-plugin-coding/contract";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
@@ -213,19 +213,23 @@ function typeErrors(source: string): string[] {
 test("RAC-1752: an integration's adapter and the platform's pull receipt are the platform's: the draft is exactly the six fields an adapter fills", () => {
   assert.deepEqual(typeErrors(`
     import type { ConnectorSignalDraft, RawEventAdapter, RssFetchReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-    import type { PluginIntegrationContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
+    import type { PluginSource } from "@molis-ai/molis-work-contracts/platform/plugin";
     type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
     type Draft = { kind: string; occurred_at: string; observed_at: string; payload: Record<string, unknown>; content_refs?: string[]; provenance: Record<string, unknown> };
     type Receipt = { readonly status: number; readonly not_modified: boolean; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly feed_title?: string; readonly home_url?: string };
     export const draft: Exact<ConnectorSignalDraft, Draft> = true;
     export const adapted: Exact<ReturnType<RawEventAdapter["toSignalDraft"]>, Draft> = true;
     export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string }> = true;
-    export const bound: Exact<ReturnType<PluginIntegrationContribution["bind"]>["signal_adapter"], RawEventAdapter> = true;
+    export const bound: Exact<ReturnType<PluginSource>["signal_adapter"], RawEventAdapter> = true;
     export const receipt: Exact<RssFetchReceipt, Receipt> = true;
   `), []);
   // The SDK's own adapter fills exactly those fields (the receive chain's tests use an adapter written by hand).
-  const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingIntegrationBinding>[0]["manifest"];
-  const binding = pollingIntegrationBinding({ manifest, provider: {} as Parameters<typeof pollingIntegrationBinding>[0]["provider"] });
+  const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingSource>[0]["manifest"];
+  const source = pollingSource({ manifest, createProvider: () => ({ type: "fixture",
+    async health() { return { ok: true, status: "connected", message: "ok" }; },
+    async sync() { return { ok: true, mode: "live", items: [], cursor: null }; },
+  }) });
+  const binding = source({ source_id: "s", config: {}, has_account: false, connection_id: null, credential_ref: null });
   const draft = binding.signal_adapter.toSignalDraft({ provider_dedupe_id: "e1", occurred_at: "2026-10-29T00:00:00.000Z", observed_at: "2026-10-29T00:00:01.000Z",
     payload: { kind: "mail", title: "t" } } as unknown as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
   assert.deepEqual(Object.keys(draft).sort(), ["content_refs", "kind", "observed_at", "occurred_at", "payload", "provenance"]);

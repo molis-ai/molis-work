@@ -4,7 +4,6 @@
   "name_text": {
     "key": "notes.main.title"
   },
-  "kind": "app",
   "publisher": {
     "publisher_id": "local-developer"
   },
@@ -14,6 +13,12 @@
       "entrypoint": "./index.mjs"
     }
   ],
+  "connection_services": [{
+    "service_id": "sample-notes", "title": "Notes", "group_id": "work", "summary": "Local notes",
+    "auth_kind": "none", "auth": { "methods": [] },
+    "capabilities": [{ "label": "Read saved notes", "fulfillment": "live" }]
+  }],
+  "integrations": [{ "integration_id": "sample-results", "kind": "source", "service_id": "sample-notes" }],
   "permissions": [
     {
       "permission": "storage:private",

@@ -610,14 +610,13 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
   };
   const plugin = definePlugin({
     manifest: {
-      plugin_uuid: "fa2fc7f8-814d-4429-8ade-e0f7258b4f87", name: "固定判断插件", kind: "app",
+      plugin_uuid: "fa2fc7f8-814d-4429-8ade-e0f7258b4f87", name: "固定判断插件",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "fixture:bfp", reason: "运行固定判断" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition],
     },
     async start() {
       return {
-        kind: "app",
         actions: [{
           ...definition,
           handle: async () => {

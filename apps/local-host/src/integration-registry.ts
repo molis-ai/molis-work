@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { IntegrationDriverDefinition, WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import type { PluginContribution, PluginDefinition, PluginIntegrationContribution, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginContribution, PluginDefinition, PluginSource, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import {
@@ -79,9 +79,9 @@ interface EnabledDriver {
   /** The installation's live grant in the partition which owns this call. */
   granted(permission: string, partitionId?: string): boolean;
   /** Current started contribution, or `null` if not started yet or already stopped. */
-  currentContribution(): PluginIntegrationContribution | null;
+  currentContribution(): PluginContribution | null;
   /** Starts the driver if lazy-pending, returning its live contribution. Starting it reads no account and opens no Home permission store. */
-  ensureContribution(): Promise<PluginIntegrationContribution>;
+  ensureContribution(): Promise<PluginContribution>;
   /**
    * Records the Home's enabled consent for this shipped driver once, before anything of it can reach an account (a source bound, a
    * search resolved). A pure presentation never calls it, so it needs no Home (RAC-2507).
@@ -351,7 +351,7 @@ export class IntegrationRegistry {
       const account = this.sourceAccount(id, partition);
       if (!driver || !service || !account?.live()) continue;
       const implementation = (entry: PluginContribution | null) => {
-        const searches = entry?.kind === "integration" ? entry.web_search : undefined;
+        const searches = entry?.web_search;
         const search = searches && Object.hasOwn(searches, id) ? searches[id] : undefined;
         return typeof search?.search === "function" ? search : undefined;
       };
@@ -414,7 +414,7 @@ export class IntegrationRegistry {
       }
     };
     current();
-    if (contribution?.kind !== "integration" || !contribution.presentSource) throw pluginErrors.integration_unavailable(`来源展示 ${id} 没有运行中的实现`);
+    if (!contribution?.presentSource) throw pluginErrors.integration_unavailable(`来源展示 ${id} 没有运行中的实现`);
     const answer = await contribution.presentSource(id, checked);
     current();
     return checkedSourcePresentation(answer);
@@ -422,7 +422,7 @@ export class IntegrationRegistry {
 
   /** The driver and adapter of one source of an integration. A missing integration, or one of another kind, is unavailable. */
   async bind(integrationId: string, kind: IntegrationKind, binding: IntegrationSourceBinding,
-    retain?: (validate: () => void) => void, partitionId?: string): Promise<ReturnType<PluginIntegrationContribution["bind"]>> {
+    retain?: (validate: () => void) => void, partitionId?: string): Promise<ReturnType<PluginSource>> {
     const entry = this.declarations.integration(integrationId);
     if (!entry) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 不可用：没有已启用的插件登记它`);
     if (entry.declaration.kind !== kind) {
@@ -447,8 +447,9 @@ export class IntegrationRegistry {
       contribution = await driver.ensureContribution(targetPartition);
     }
     current();
-    if (contribution?.kind !== "integration") throw pluginErrors.integration_unavailable(`集成 ${integrationId} 的插件没有在运行`);
-    const bound = contribution.bind(handedBinding(driver!, binding));
+    const source = contribution?.sources?.[integrationId];
+    if (!source) throw pluginErrors.integration_unavailable(`来源 ${integrationId} 不可用`);
+    const bound = source(handedBinding(driver!, binding));
     // Handed over a turn later and checked again (RAC-2615): a producer stopped before the caller holds the binding wins.
     await Promise.resolve();
     current();
@@ -488,8 +489,8 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
   const grants = Object.freeze(manifest.permissions.map(permission => permission.permission));
   const sandboxed = definition.execution === "sandbox";
   let live = true;
-  let contribution: PluginIntegrationContribution | null = null;
-  let starting: Promise<PluginIntegrationContribution> | null = null;
+  let contribution: PluginContribution | null = null;
+  let starting: Promise<PluginContribution> | null = null;
 
   const record = { plugin_id: manifest.plugin_uuid, grants };
   const granted = (permission: string, partitionId?: string) => live && grants.includes(permission)
@@ -508,12 +509,11 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
     return stopPromise;
   };
 
-  const startNow = async (): Promise<PluginIntegrationContribution> => {
+  const startNow = async (): Promise<PluginContribution> => {
     if (!live) throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
     try {
       const started = await definition.start(context);
       assertContributionMatchesManifest(manifest, started);
-      if (started.kind !== "integration") throw pluginErrors.contribution_kind_invalid("Integration Plugin 必须返回 Integration contribution");
       if (!live) {
         await stopOnce().catch(cleanup => hostLog.warn("connections", "integration_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));
         throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
@@ -537,7 +537,7 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
     return consented;
   };
 
-  const ensureContribution = async (): Promise<PluginIntegrationContribution> => {
+  const ensureContribution = async (): Promise<PluginContribution> => {
     if (!live) throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
     if (contribution) return contribution;
     starting ??= startNow().finally(() => { starting = null; });

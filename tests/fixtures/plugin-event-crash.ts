@@ -9,13 +9,13 @@ import type { PluginDefinition, PluginEventDeliveryContext } from '@molis-ai/mol
 export const EVENT_BOARD = 'crash-board', EVENT_SOURCE = 'a4d93b3c-7700-4146-a1bf-cdab4ffd0ae6', EVENT_SUBSCRIBER = 'c24c1f1f-b2a7-4286-a6dc-c8c288ac7adb', EVENT_TYPE = EVENT_SOURCE + '.changed';
 export function eventCrashDefinition(id: string, handler?: (context: PluginEventDeliveryContext) => void | Promise<void>): PluginDefinition {
   const publishes = id === EVENT_SOURCE ? [{ event_type_id: EVENT_TYPE, type_version: 1 }] : [];
-  return { manifest: { plugin_uuid: id, name: id, kind: 'app',
+  return { manifest: { plugin_uuid: id, name: id,
     publisher: { publisher_id: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './event.mjs' }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [id + '.main'], views: [{ view_id: 'main', slot: 'stage', title: 'Main' }] },
     events: { publishes, subscribes: id === EVENT_SUBSCRIBER ? [{ event_type_id: EVENT_TYPE, type_version: 1, from_plugin_ids: [EVENT_SOURCE] }] : [] } },
     event_types: publishes.map(type => ({ ...type, validate: payload => payload })),
-    async start() { return { kind: 'app', views: [{ descriptor: { contribution_id: id + '.main', kind: 'primary-page', label: 'Main', slots: [] }, render: () => '' }],
+    async start() { return { views: [{ descriptor: { contribution_id: id + '.main', kind: 'primary-page', label: 'Main', slots: [] }, render: () => '' }],
       ...(handler ? { onEvent: (_event, context) => handler(context) } : {}) }; }, async stop() {} };
 }
 

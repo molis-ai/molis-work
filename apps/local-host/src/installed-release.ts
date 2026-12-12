@@ -1,3 +1,4 @@
+import { declaresOnly } from '@molis-ai/molis-work-contracts/platform/plugin';
 /**
  * What the Host runs an installed package from: the package as it was kept (`plugin-package-store.ts`), read back with the checks it was
  * installed with. A code package runs in the ExtensionHost; a content package is declared and never started.
@@ -62,8 +63,8 @@ export const isAvailableInstallState = ({ state }: Pick<PluginInstanceRecord, 's
  * A personal Skill pack (user decision 2026-11-28, 「个人技能保留，自动带进每个项目」): a content package — Skills only, no code — that declares the
  * Home scope. It is installed once in the Home's install table and the platform makes it a member of every partition, later projects included.
  */
-export const isPersonalSkillPack = (manifest: Pick<PluginManifest, 'kind' | 'runtime'> | undefined): boolean =>
-  manifest?.kind === 'content' && manifest.runtime?.scope === 'home';
+export const isPersonalSkillPack = (manifest: Pick<PluginManifest, 'entrypoints' | 'runtime'> | undefined): boolean =>
+  manifest?.runtime?.scope === 'home' && declaresOnly(manifest);
 
 /**
  * Any personal-space package (`runtime.scope === 'home'`, user A5-1 / #74): both content Skill packs and external sandboxed code

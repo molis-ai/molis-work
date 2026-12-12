@@ -7,7 +7,7 @@ import { activeLocale } from './web-locale.js';
 /** A preview binds the package bytes to the person, project and installation they reviewed. */
 import { randomUUID } from 'node:crypto';
 import { ActionError, requireSynchronous, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { hostLog } from "./host-log.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
@@ -22,7 +22,7 @@ import type { PluginPackageStore } from './plugin-package-store.js';
 import { HOST_CODE_OWNERS } from './host-code-owners.js';
 import { releasePackagesFor } from './host-plugin-ids.js';
 import { installedPluginViews, artifactReadViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
-import { assertConnectorText, connectorWords } from "./connectors/store.js";
+import { assertConnectorText, connectorWords, hasIntegrationDeclarations } from './integration-declarations.js';
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
 import { readBundledPackages } from './bundled-packages.js';
@@ -59,7 +59,7 @@ export interface PluginInstallPorts {
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
   presentationCatalog?(projectId: string | null): Promise<SurfaceInstallCatalog>;
   /**
-   * Refuses an integration package (BL-530) whose plugin id, services or integrations the Home's registry already has from another,
+   * Refuses a package whose plugin id, services or integrations the Home's registry already has from another,
    * built-in or installed (`plugin.integration_declaration_conflict`, naming the id and its holder).
    */
   assertIntegrationsFree?(manifest: PluginManifest): Promise<void>;
@@ -134,7 +134,7 @@ export interface PluginInstallPreviewResult {
   /** The actions the Manifest `requires`, each with whether a provider offers it in this project now. */
   requires?: PluginRequirementPreview[];
   /**
-   * Only an integration package's: per service it declares that the platform's request table does not have, the exact origins its requests
+   * Per service it declares that the platform's request table does not have, the exact origins its requests
    * with the person's account may reach (S-95, C7). They are what the installation keeps: another set comes only with another package and
    * its own preview. A service the table has is sent only by the table's definition, so it is not listed. In an upgrade, `added` names the
    * origins the installed version did not have: none of them receives a request until the person confirms this preview.
@@ -241,7 +241,7 @@ export class PluginInstallService {
         shape: db => describeSqliteSchema(db),
       });
     }
-    if (manifest.integrations?.length) assertConnectorText(manifest, { reader: pkg.localePacks });
+    if (hasIntegrationDeclarations(manifest)) assertConnectorText(manifest, { reader: pkg.localePacks });
     await this.assertIntegrationsFree(manifest);
     // The same refusals the Runtime makes at install (S-75.2, S-reserved-host-prefix), here before anything is confirmed (S-84): an id, a
     // default-rule key or a word prefix that has an owner is not this package's to take.
@@ -356,8 +356,8 @@ export class PluginInstallService {
   }
 
   private async assertIntegrationsFree(manifest: KeptPackage['manifest']): Promise<void> {
-    if (!manifest.integrations?.length) return;
-    if (!this.ports.assertIntegrationsFree) throw pluginErrors.home_scope_unavailable('这里装不了集成包：没有可登记它的 Home');
+    if (!hasIntegrationDeclarations(manifest)) return;
+    if (!this.ports.assertIntegrationsFree) throw pluginErrors.home_scope_unavailable('这里没有可登记服务和集成的 Home');
     await this.ports.assertIntegrationsFree(manifest);
   }
 
@@ -486,7 +486,7 @@ export class PluginInstallService {
    * shown with that recovery code instead of its permissions.
    */
   private assertPackageReadable(entry: InstalledPluginEntry): void {
-    if (!hasStoredPackage(entry.record) || entry.manifest?.kind !== 'app') return;
+    if (!hasStoredPackage(entry.record) || !entry.manifest || declaresOnly(entry.manifest)) return;
     this.ports.packages.load(entry.record.plugin_id, entry.record.package_digest);
   }
 

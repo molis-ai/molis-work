@@ -1,4 +1,4 @@
-import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 export { goalAction } from "./contract/goal-actions.js";
 
 /** Trusted transport identity; business inputs cannot replace it. The event's kind is read off the Host-signed principal: the person, or not. */
@@ -45,4 +45,11 @@ export const ARTIFACTS_READ_PERMISSION = "artifacts:read";
  */
 export function usingServices<Input, Output>(definition: ActionDefinition<Input, Output>, permissions: readonly string[]): ActionDefinition<Input, Output> {
   return { ...definition, action: { ...definition.action, scheduling: "concurrent", permissions: [...new Set([...definition.action.permissions, ...permissions])] } };
+}
+
+export function bindPreparedGoalAction<I, O, P>(definition: ActionDefinition<I, O>,
+  run: (input: I, caller: ActionExecutionContext, prepared?: P) => O): ActionHandlerBinding {
+  return { ...definition, handle(caller, input, prepared?: P) {
+    return bindActionHandler(definition, (value, context) => run(value, context, prepared)).handle(caller, input);
+  } };
 }

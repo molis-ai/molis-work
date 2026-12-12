@@ -117,9 +117,8 @@ export class RiskStore {
         actor_id: text(row, "actor_id"), at: text(row, "at") }));
   }
 
-  create(tx: PluginDatabaseTransaction, input: RiskFields & { links: readonly ActionSubject[] }, actorId: string, now: string): RiskRecord {
+  create(tx: PluginDatabaseTransaction, input: RiskFields & { links: readonly ActionSubject[] }, actorId: string, now: string, riskId = `risk-${randomUUID()}`): RiskRecord {
     const fields = checked(input);
-    const riskId = `risk-${randomUUID()}`;
     tx.run(`INSERT INTO risk_items (${ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', 1, ?, ?, ?, NULL)`,
       [riskId, fields.title, fields.statement, fields.impact, fields.likelihood, fields.treatment, fields.owner_name, actorId, now, now]);
     this.event(tx, riskId, "created", {}, actorId, now);

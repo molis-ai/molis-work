@@ -1,3 +1,4 @@
+import { riskPublication } from "./publication.js";
 import { riskCollection } from "./replication.js";
 import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -32,7 +33,27 @@ export function createRiskPlugin(): PluginDefinition {
       schedule: (reference, input) => directory.invoke(reference, input),
       now: () => new Date().toISOString(),
     };
+    const publication = riskPublication.bind(context.services.fixedVersions!, {
+      snapshot: id => {
+        const { title, statement, impact, likelihood, treatment, owner_name, status } = reader.get(id);
+        const notes = reader.events(id).reverse().flatMap(event => event.kind === "note" && event.detail.text ? [event.detail.text] : []);
+        return { title, statement, impact, likelihood, treatment, owner_name, status, notes,
+          links: reader.links(id).map(link => link.subject) };
+      },
+      preview: risk => ({ media_type: "text/plain", text: [risk.title, risk.statement, risk.status,
+        risk.impact, risk.likelihood, risk.owner_name, risk.treatment, ...risk.notes].filter(Boolean).join("\n") }),
+      save: (snapshot, caller, copyId) => ports.write(caller, (store, tx) => {
+        const id = `risk-${copyId}`;
+        let risk = store.find(id, tx);
+        if (!risk) {
+          const now = ports.now();
+          risk = store.create(tx, { ...snapshot, links: [] }, caller.actor_id, now, id);
+          for (const note of snapshot.notes) store.addNote(tx, id, note, caller.actor_id, now);
+        }
+        return { surface: "risk", id, title: risk.title };
+      }),
+    });
     return { kind: "app", views: [riskUiContribution],
-      actions: [...createRiskActionHandlers(ports), ...createRiskSearchHandlers(read), ...createRiskPresentationHandlers(read)] };
+      actions: [...createRiskActionHandlers(ports), ...publication, ...createRiskSearchHandlers(read), ...createRiskPresentationHandlers(read)] };
   } };
 }

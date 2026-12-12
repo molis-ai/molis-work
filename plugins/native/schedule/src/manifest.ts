@@ -23,7 +23,7 @@ export const scheduleManifest: PluginManifest = {
   prompts: schedulePrompts,
   plugin_uuid: SCHEDULE_PLUGIN_ID,
   name: "Schedule", name_text: { key: "schedule.directory.name" },
-  summary: "定时跑对话任务，也替插件准时提醒。", summary_text: { key: "schedule.directory.summary" },
+  summary: "Schedule one-time or daily conversation tasks, reminders and plugin operations.", summary_text: { key: "schedule.directory.summary" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

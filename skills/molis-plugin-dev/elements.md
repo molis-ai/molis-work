@@ -29,4 +29,45 @@ Declare the artifact type in `artifacts.produces`. In `push.kinds`, list each ob
 
 Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_push: "strip" }` for a field that only means something in the personal space: the platform leaves it out when the version is fixed, so fix JSON content. For a list of related objects, declare `{ path: "/links", on_push: "remap" }` and supply an array of `{ kind, id }` subjects. The personal version keeps the original ids privately. The published bytes contain only opaque lineage ids. Opening the publication returns `related` in the same order, with a project reference or `null` for each subject not published here. Opening a related reference goes through the same read check. Unknown fields are refused.
 
+### Example: a note with an editable copy
+
+Use the same Manifest and `start` code in Studio, a packaged plugin, or a bundled one. The Host supplies the active partition and identifies the plugin by its `plugin_uuid`. For an object with a JSON snapshot, the SDK builds the existing artifact actions and their references together.
+
+```ts
+import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
+
+const note = definePublishedKind<{ title: string; body: string }>({
+  kind: "notebook_note", artifact_type_id: "notebook.note",
+  title: "Note", title_text: { key: "notebook.note.title" },
+  read: ["notes:read"], write: ["notes:write"],
+});
+
+// Include these in your Manifest along with the partition database, permissions and locale keys.
+const publishing = {
+  actions: note.actions,
+  artifacts: { produces: [note.produces], consumes: [] },
+  push: { kinds: [note.push] },
+};
+
+// Inside start(context), return these bindings with your other actions.
+const bindings = note.bind(context.services.fixedVersions, {
+  snapshot(id) {
+    const { title, body } = notes.get(id);
+    return { title, body };
+  },
+  preview: ({ body }) => ({ media_type: "text/plain", text: body }),
+  async save({ title, body }, caller, copyId) {
+    const saved = await context.services.database.transaction(() => caller.beforeEffect(), tx => {
+      tx.run("INSERT OR IGNORE INTO notes (id, title, body) VALUES (?, ?, ?)", [copyId, title, body]);
+      return tx.get("SELECT title FROM notes WHERE id = ?", [copyId]);
+    });
+    return { surface: "notebook", id: copyId, title: String(saved.title) };
+  },
+});
+```
+
+Here `notes.get` reads the current partition and reports a missing note with the plugin’s own not-found error. Use a random primary key for each original. Declare `storage:private`, `artifact:write` and your read and write permissions. Localize the actions and permission reasons with your usual Manifest helpers.
+
+Keep the snapshot independent of the original. Include only portable content, omit local bindings and credentials, and preserve the order of child records. The Host compares content, assigns an ordinal and version UUID, and authorizes reads in the target. The same save request supplies the same `copyId`. Use it as the new primary key or as the request key for your existing creation operation. A retry must leave subsequent edits intact. For binary assets or an existing artifact type, use the individual actions above with `fixedVersions.open` or `readJson`. A blob handle cannot outlive the call.
+
 For moves and copies, use `defineObjectExportAction` and `defineObjectPutAction` (`molis.placement.export.*` and `molis.placement.put.*`). Keep them out of `push`.

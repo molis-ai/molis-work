@@ -110,10 +110,11 @@ export class WorkflowsStore {
     return fromWorkflowRow(row, this.partition);
   }
 
-  create(input: { title: string; chain: WorkflowChain }): Workflow {
+  create(input: { title: string; chain: WorkflowChain }, copyId?: string): Workflow {
+    if (copyId && this.db.get("SELECT 1 FROM workflows WHERE workflow_id = ?", [copyId])) return this.get(copyId);
     const now = new Date().toISOString();
     const workflow: Workflow = {
-      workflow_id: crypto.randomUUID(),
+      workflow_id: copyId ?? crypto.randomUUID(),
       project_id: this.partition,
       title: input.title.trim(),
       stations: input.chain.stations,

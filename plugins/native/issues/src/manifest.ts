@@ -10,7 +10,7 @@ import { issuesSync } from './replication.js';
 export const ISSUES_PLUGIN_ID = "1af96624-4c5a-46a1-a53e-e5e5c6fdb973";
 export const ISSUES_UI_CONTRIBUTION_ID = "io.molis.work.native.issues.ui.v1";
 export const issuesManifest: PluginManifest = {
-  plugin_uuid: ISSUES_PLUGIN_ID, name: "Issue", summary: "记录、查看和整理自己的问题。", summary_text: { key: "issues.directory.summary" }, kind: "app",
+  plugin_uuid: ISSUES_PLUGIN_ID, name: "Issue", summary: "记录、查看和整理自己的问题。", summary_text: { key: "issues.directory.summary" },
   publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "issues:read", reason: "查看你的个人问题记录", reason_text: { key: "issues.permission.issues-read.reason" } },

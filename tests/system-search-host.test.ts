@@ -139,9 +139,9 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     const entries = defineSearchEntriesAction("newcomer.search.entries", [{ kind: "newcomer-note", title: "新插件笔记", surface: "newcomer" }], "新插件笔记", ["newcomer:read"]);
     const reader = defineSubjectContextAction("newcomer.subject.read", "newcomer-note", "新插件笔记", ["newcomer:read"]);
     const plugin = definePlugin({ manifest: { plugin_uuid: "edf5cad6-1693-4d6a-94d9-f99d769ed01c", name: "新插件",
-      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "newcomer:read", reason: "读取笔记" }], actions: [entries, reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-      async start() { return { kind: "app", actions: [
+      async start() { return { actions: [
         { ...entries, ...bindSearchEntriesHandler(entries, () => [{ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", summary: "",
           updated_at: null, content: "context", open: { surface: "newcomer", id: "n1" } }]) },
         { ...reader, handle: () => subjectContext({ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", content: "插件自己的正文里有鲸鱼" }) },

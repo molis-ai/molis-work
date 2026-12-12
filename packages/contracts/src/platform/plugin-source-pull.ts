@@ -224,7 +224,7 @@ export interface ConnectorSignalDraft {
   provenance: Record<string, unknown>;
 }
 
-/** An integration's adapter (`PluginIntegrationContribution.bind().signal_adapter`): the provider's raw events made into signal drafts. */
+/** An integration's adapter (`PluginSource`): the provider's raw events made into signal drafts. */
 export interface RawEventAdapter {
   readonly adapter: { plugin_id: string };
   toSignalDraft(event: ConnectorRawEvent, context: { project_id: string; source_id: string }): ConnectorSignalDraft;

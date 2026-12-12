@@ -113,7 +113,7 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
   const probe = { report(outcome: Outcome) { outcomes.push(outcome); }, refused(list: string[]) { refused.push(list); },
     async hold() { answered.resolve(); await held.promise; } };
   const state: { install_id?: string; model?: PluginModelClient; started?: StartedPackage } = {};
-  const manifest: PluginManifest = { plugin_uuid: PLUGIN_ID, name: "Model probe", kind: "app", publisher: { publisher_id: "molis" },
+  const manifest: PluginManifest = { plugin_uuid: PLUGIN_ID, name: "Model probe", publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: [{ permission: MODEL_INVOKE, reason: "让模型把材料压成一句话" }, { permission: "storage:private", reason: "记下结果" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ASK, SERIAL, PLAIN] };
   const definition = { manifest, execution: "sandbox", instructions: options.instructions ?? [summarize, tone],
@@ -123,7 +123,7 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
         { install_id: context.install_id, installation_generation: context.installation_generation, project_id: DEMO_PROJECT_ID, plugin_id: PLUGIN_ID });
       Object.assign(state, { install_id: context.install_id, model, started });
       const worker = new Map((started.contribution.actions ?? []).map(action => [action.capability_id, action.handle]));
-      return { kind: "app", views: [], actions: [ASK, SERIAL, PLAIN].map(action => ({ ...action, handle: (caller: ActionExecutionContext, input: unknown) => worker.get(action.capability_id)!(caller, input as never) })) };
+      return { views: [], actions: [ASK, SERIAL, PLAIN].map(action => ({ ...action, handle: (caller: ActionExecutionContext, input: unknown) => worker.get(action.capability_id)!(caller, input as never) })) };
     } } as PluginDefinition;
   const started = await platform.start([{ definition, grants: [MODEL_INVOKE, "storage:private"] }]);
   if (!options.instructions) assert.deepEqual(started.running, [PLUGIN_ID]);

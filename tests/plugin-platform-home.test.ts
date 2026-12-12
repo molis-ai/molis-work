@@ -32,11 +32,11 @@ function hello(id: string): ActionDefinition<Record<string, never>, string> {
 function probe(options: { pluginId?: string; execution?: "sandbox"; author?: string } = {}): PluginDefinition {
   const { pluginId = PROBE, execution, author = "fixture-probe" } = options;
   const action = hello(pluginId);
-  const manifest: PluginManifest = { plugin_uuid: pluginId, name: pluginId, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, name: pluginId,
     publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] };
   return { manifest, ...(execution ? { execution } : {}),
-    async start() { return { kind: "app", views: [], actions: [{ ...action, handle: async () => `hello from ${pluginId}` }] }; },
+    async start() { return { views: [], actions: [{ ...action, handle: async () => `hello from ${pluginId}` }] }; },
     async stop() {} };
 }
 
@@ -94,7 +94,7 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
         manifest: { ...original.manifest, actions: [action, preview],
           artifacts: { produces: [{ artifact_type_id: typeId, schema_version: 1, title: typeId,
             preview: { capability_id: preview.capability_id } }], consumes: [] } },
-        async start() { return { kind: "app", views: [], actions: [
+        async start() { return { views: [], actions: [
           { ...action, handle: async () => `hello from ${pluginId}` },
           { ...preview, handle: async () => ({ media_type: "text/plain", text: pluginId }) },
         ] }; } };

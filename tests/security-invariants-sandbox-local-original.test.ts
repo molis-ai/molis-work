@@ -21,7 +21,7 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 
 const PART = 256 * 1024;
 const PERMISSIONS = ["storage:private", "materials:read", "materials:fetch_local", "materials:original"];
-const manifest = { plugin_uuid: SERVICES_PLUGIN_ID, name: "Local and original probe", kind: "app",
+const manifest = { plugin_uuid: SERVICES_PLUGIN_ID, name: "Local and original probe",
   permissions: PERMISSIONS.map(permission => ({ permission, reason: "probe" })) };
 const ACTION = serviceAction("example.sbx.local", { permissions: ["materials:fetch_local", "materials:original"] });
 

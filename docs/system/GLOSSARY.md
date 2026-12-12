@@ -44,7 +44,7 @@
 | 消费场景 | 插件或系统里真正使用判断结果的位置 | 用途（见 U4） | 判断场景、去向、消费入口、消费场景（界面禁用） |
 | 推荐选项 | 判断结果里「建议做什么」的一项 | 推荐动作 | 行为（behavior） |
 | Skill | 按需读取的文字做法，不授予任何权限 | 技能（英文 `Skill` / `Skills`，见 U3） | 方法（指这个时）、Method |
-| 能力包（kit） | 做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。是现算的聚合视图，不存：一个插件的安装就是一个包，另有「Molis Work 自带」和「你的角色」两个；条目由各自的事实主人上报，`horizontal/kit` 只汇总、拼包（`kit.catalog.list`）。定义见 2.3 | 能力包（设置 › 能力包；英文 AI kits） | 技能包（那是只带技能的内容插件）、套件、方法库；`kit` 只用在代码、路由和键里 |
+| 能力包（kit） | 做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。是现算的聚合视图，不存：一个插件的安装就是一个包，另有「Molis Work 自带」和「你的角色」两个；条目由各自的事实主人上报，`horizontal/kit` 只汇总、拼包（`kit.catalog.list`）。定义见 2.3 | 能力包（设置 › 能力包；英文 AI kits） | 技能包（那是只带技能的插件）、套件、方法库；`kit` 只用在代码、路由和键里 |
 | 提示词改写文件 | 本人对提示词的改写导出成的文件（`format: "molis.prompt-overrides"`），导回时逐条看过、版本对得上才套用；是用户自己的数据，不是包，从不安装，也不随内容包走 | 能力包「导入文件」里的「提示词改写」 | 把它算进内容包；「提示词包」 |
 | Skill 目录 | 当前可见的全部 Skill，每项带精确引用 `SkillRef`、生效状态（关、自动、仅手动）和能不能用。个人空间和普通项目优先使用本分区设置，缺行时沿用本人的设置；归宿主的 Agent 定义登记，由 `system.skills` 的 `skills.catalog.list` 等动作读写（`packages/contracts/src/services/skills.ts`，`specs/skill-packs/contract-design.md` 第 8 节）。助理和 Coding 读同一份，不各存名单 | 设置里「技能」一节 | 共同目录（指它时；共同目录是动作目录的旧称，不指 Skill）、方法目录、平台方法目录 |
 | 规划方法 | 技能目录里随系统自带的技能包（`plugins/content/planning-methods`，37 个）；和 Goals 没有关系 | 规划方法、规划与拆解 | Goals 的方法库、方法包（method pack） |
@@ -93,7 +93,7 @@
 | 复查（Review） | 风险详情里按需安排的一次性 Schedule 对象任务；到点由后台助理读一轮，结果留在 Schedule，风险插件不调 AI、不自动改处置 | 复查 | 自动跟踪、定时复查 |
 | 过程项（process item） | 交给别的插件接着用的数据，在 Manifest 的 `process_items.produces` 声明；不进成果库、侧栏文件和搜索 | 界面里没有单独的词 | 不要叫成果 |
 | 可承接上手材料（`intake`） | 插件在动作的 `intake` 里声明自己能承接上手或交付材料（`platform/item-intake`，如 `code_root`、`documents`、`items` 等，第 44 批 44-1 收拢原第 12 批过渡字段 `onboarding.takes`）；平台按声明发现承接者，不按插件名写名单 | 上手承接、交给插件 | 不要叫「交给 Coding」；原过渡字段 `onboarding.takes` 已收拢 |
-| 只有声明的插件（content） | Manifest 写 `kind: "content"` 的插件：只有身份与展示、`methods`（技能）、`blueprint`（场景包）、`requires`、界面文字和范围（无 `version` 与 `upgrade_compatibility`）；入口、权限、能力、成果类型、界面贡献都是空列表，其余键一出现就由 SDK 的 `inspectContentPlugin` 点名拒绝（`plugin.declaration_invalid`）。从内容包（`CONTENT_PACKAGE_FILES`，无运行期签名）安装，不起进程、不挂路由、不进 MCP 工具表；技能包和场景包都用它（`specs/skill-packs/contract-design.md` 第 3 节）。不是场景包建议里的 `content` | 还没有界面；文档与将来的界面都叫「只有声明的插件」 | 内容插件；技能包（只指带技能的那种）；内容包（指它的安装包，不指插件）；`pack.json`、`SkillPackRegistry`（已删） |
+| 只有声明的插件 | Manifest 的 `entrypoints` 为空的插件：只有身份与展示、`methods`（技能）、`blueprint`（场景包）、`requires`、界面文字和范围（无 `version` 与 `upgrade_compatibility`）；入口、权限、能力、成果类型、界面贡献都是空列表，其余键一出现就由 SDK 的 `inspectDeclarationsOnly` 点名拒绝（`plugin.declaration_invalid`）。从内容包（`CONTENT_PACKAGE_FILES`，无运行期签名）安装，不起进程、不挂路由、不进 MCP 工具表；技能包和场景包都用它（`specs/skill-packs/contract-design.md` 第 3 节）。不是场景包建议里的 `content` | 还没有界面；文档与将来的界面都叫「只有声明的插件」 | 内容插件；技能包（只指带技能的那种）；内容包（指它的安装包，不指插件）；`pack.json`、`SkillPackRegistry`（已删） |
 | 场景包（blueprint） | 内容包的场景正文，定义起步步骤，以及角色、Skill、能力、账号、设置和内容建议。默认正文在 `blueprint.json`，Manifest 的 `blueprint.locales` 列出随包译文。 | 场景包 | 场景套组；场景方案、方案（不再用） |
 | 发布者签名（已退役） | 决定 70 已彻底取消运行期与安装期插件签名与发布者信任分级（未来签名属于独立插件市场服务）。本机运行期统一以唯一 `plugin_uuid` 识别插件，官方、自造、创作台与外部插件共享同一套 `ExtensionHost`、分区库与统一权限模型 | 无 | 运行期验签、发布者信任分级 |
 | 归属角色 | SSOT 各表「归属」列的角色词，由 `scripts/package-owners.mjs` 的 `ROLE_BY_KIND` 按包的类别生成：应用、平台包、Module、横向服务、内置插件、官方集成、工具；`packages/contracts`、`packages/kernel`、`packages/plugin-sdk`、`apps/local-host`、`apps/workbench`、`horizontal/agent-host` 另记「共享核心」。评审人写在 `.github/CODEOWNERS`，同一个脚本生成，`pnpm boundary:check` 校验 | 界面里没有 | — |
@@ -262,7 +262,7 @@
 **能力包（kit）**
 
 - 定义：把做一类事要用的东西放在一起看的一个包：技能、MCP、工具，以及搭配的角色和角色的提示词。能力包只是聚合视图，不存任何东西，也没有注册表；每次读时由 `horizontal/kit` 按当前安装现算，界面在设置 › 能力包（`/settings/kit`；旧地址 `/settings/skills` 已删，没有兼容跳转）。
-- 三种包：一个插件的安装（`plugin:<install_id>`，应用插件与只有声明的插件都是，插件本身就是一个包，Manifest 不加键）；Molis Work 自带（`system:builtin`：宿主内置的角色与提示词、个人助理和没有归属角色的提示词、全部 Agent 工具、对外的 Molis Work MCP）；你的角色（`system:characters`，你写的 Character）。用户自己组包还没有做（[BL-kit-user-packs](../../specs/backlog/BL-kit-user-packs.md)）。
+- 三种包：一个插件的安装（`plugin:<install_id>`，有无代码入口都算，插件本身就是一个包，Manifest 不加键）；Molis Work 自带（`system:builtin`：宿主内置的角色与提示词、个人助理和没有归属角色的提示词、全部 Agent 工具、对外的 Molis Work MCP）；你的角色（`system:characters`，你写的 Character）。用户自己组包还没有做（[BL-kit-user-packs](../../specs/backlog/BL-kit-user-packs.md)）。
 - 条目五类，各有各的主人：技能（插件声明与 Agent 定义登记）、提示词与插件角色（插件声明与 Agent 定义登记）、Character（`modules/characters`）、工具（Agent Host 的工具全集）、MCP（项目 MCP 归 Agent Host 的 MCP 库，连接带的归连接器，对外的归对外接入）。每个主人写一个上报动作，能力包按登记盖上来源与所属的包，不由上报者自称。
 - 能开关的只有技能（关、自动、仅手动，存在 Agent 定义登记）；其余条目在能力包里看，改去它自己的页面。包没有整包停用。
 - 导出导回：包导出成一个文件，内容包以标准无签名格式导出，加上本人的提示词改写和角色、工具、MCP 的引用（不带配置、地址和凭据）。导回时各部分走各自的路：内容包走插件的安装确认，提示词改写逐条确认后套用（见「提示词改写文件」），引用只核对这里有没有。

@@ -34,7 +34,6 @@ test("Diff refreshes its two comparison views when the bound input changes", asy
     deployment: "local", grants: diffManifest.permissions.map(item => item.permission), project_id: "project", actor_id: "web-user", requireGrant() {},
     services: { ui: { register() {}, unregister() {}, invalidate(target) { notices.push(target); } } } };
   const app = await createDiffPlugin().start(context), signal = new AbortController().signal;
-  if (app.kind !== "app") throw new Error("Diff starts as an app");
   const revoked = new Error("input was revoked");
   await assert.rejects(async () => app.onUpstreamReady!({}, { signal, beforeEffect() { throw revoked; } }), error => error === revoked);
   assert.deepEqual(notices, []);

@@ -14,7 +14,7 @@ export function createProbePlugin(): PluginDefinition {
     background.keep(PROBE_KEEP_JOB, control => new Promise<void>(resolve => {
       if (control.signal.aborted) resolve(); else control.signal.addEventListener("abort", () => resolve(), { once: true });
     }));
-    return { kind: "app", views: [], actions: probeActionHandlers(storage),
+    return { views: [], actions: probeActionHandlers(storage),
       routes: [
         bindPluginActionRoute(context, probeActions.list, () => ({})),
         bindPluginActionRoute(context, probeActions.create, request => ({ title: String((request.body as { title?: unknown } | null)?.title ?? "") })),

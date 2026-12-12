@@ -55,6 +55,11 @@ export function connectorWords(owner: TextOwner, reader: PluginTextReader | null
 export const platformConnectorWords = connectorWords(WORKBENCH_TEXT_OWNER, workbenchPlatformText);
 export const connectorLinks = (links: readonly PluginConnectionLink[], word: ConnectorWordReader) => links.map(({ label, url }) => ({ label: word(label), url }));
 
+/** These declarations reserve names in the Home for as long as the plugin is enabled. */
+export function hasIntegrationDeclarations(manifest: PluginManifest): boolean {
+  return !!(manifest.connection_services || manifest.integrations || manifest.source_presentations);
+}
+
 /** The declaring installation supplies its locale reader. Shared words come from the workbench. */
 export function assertConnectorText(manifest: PluginManifest, source?: ConnectorTextSource): void {
   const reader = source?.reader, declared = manifest.ui.locales;

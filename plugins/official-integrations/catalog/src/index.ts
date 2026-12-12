@@ -12,7 +12,7 @@ import type {
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorMethodKind } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { getCatalogSpec } from "./catalog.js";
 import { catalogOAuthMethod } from "./oauth-methods.js";
 import { catalogMcpMethod } from "./mcp-methods.js";
@@ -112,7 +112,6 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
     plugin_uuid: catalogPluginUuid(connectorId),
     name: spec.title,
     ...(connectorId === "feishu" ? { name_text: { key: "feishu.connection.title" } } : connectorId === "wechat" ? { name_text: { key: "wechat.directory.name" } } : {}),
-    kind: "integration",
     publisher: { publisher_id: "io.adeptify" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [
@@ -148,16 +147,25 @@ export function createCatalogIntegrationPlugin(input: {
   now?: () => Date;
 }): PluginDefinition & { connectionText: { readLocale(path: string): string | null } } {
   const spec = getCatalogSpec(input.connectorId);
-  const definition: PluginDefinition = definePollingIntegrationPlugin({
-    manifest: catalogIntegrationManifest(input.connectorId),
-    web_search: catalogWebSearchDrivers(input.connectorId),
-    createProvider(context, binding) {
-      for (const host of [spec.permission_host, ...(spec.additional_permission_hosts ?? [])]) context.requireGrant(`network:${host}`);
-      context.requireGrant(`secret:${input.connectorId}`);
-      return input.providerFor(binding);
+  const manifest = catalogIntegrationManifest(input.connectorId);
+  const definition = definePlugin({
+    manifest,
+    async start(context) {
+      const source = manifest.integrations?.find(entry => entry.kind === "source");
+      const web_search = catalogWebSearchDrivers(input.connectorId);
+      return {
+        ...(web_search ? { web_search } : {}),
+        ...(source ? { sources: { [source.integration_id]: pollingSource({
+          manifest, now: input.now,
+          createProvider(binding) {
+            for (const host of [spec.permission_host, ...(spec.additional_permission_hosts ?? [])]) context.requireGrant(`network:${host}`);
+            context.requireGrant(`secret:${input.connectorId}`);
+            return input.providerFor(binding);
+          },
+          presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),
+        }) } } : {}),
+      };
     },
-    presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),
-    now: input.now,
   });
   const connectionText = { readLocale: (path: string) => providerLocale(spec.id, path) };
   return { ...definition, connectionText };

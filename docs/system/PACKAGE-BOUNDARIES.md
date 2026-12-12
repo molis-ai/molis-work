@@ -1,6 +1,6 @@
 # Package 边界规则
 
-状态：已确认（F1）；现行共 **66 个工作区包**（65 个运行/插件/核心包 + 开发专用 `tooling/design-board`）。  
+状态：已确认（F1）；现行共 **67 个工作区包**（66 个运行/插件/核心包 + 开发专用 `tooling/design-board`）。
 包的事实 owner 与成熟度：[`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md)；层、状态和人工审查记录：[现行包清单](#7-现行包清单)；先问用户的红线见 [`AGENTS.md`](../../AGENTS.md)，安全底线见 [安全不变量](SECURITY-INVARIANTS.md)，五大高频架构抉择与代码治理见 [代码质量与防腐规范](CODE-QUALITY-AND-ANTICORRUPTION.md)。
 
 ## 1. 依赖方向
@@ -38,7 +38,7 @@ the published surface (contracts, plugin-sdk) is the lowest layer
 
 内核（`packages/kernel`）有两半：核心（目录、分发、可用性、授权、场景兼容）只读 `contracts/platform/*`；放在内核里的平台产品服务「情境排序」（`contextual.ts`，纯函数，N-03：位置不变）另可读 `contracts/services/contextual`，也只许这一份（原 `pnpm health:check` 的 K2 已随 `113-2` 退役，评审时看，§6）。记忆账本、清理与遗忘文件归 `horizontal/memory/src/storage/`，经 `packages/storage` 根入口使用通用存储工具。跨分区证据账本及持有记录类型归 `packages/storage`，回收权限来自 `contracts/platform/plugin-source-pull`。第 110 批将全文与总览索引及 SEL 适配放在 `horizontal/search`，知识卡片表与卡片索引放在 `horizontal/knowledge/src/cards-store.ts`。两者共用 storage 的 `search-store.ts`（开库、重建与分词）及 `fts-statement.ts`（FTS 语句），因此这两份有意留在 storage。
 
-`modules/local-collab/`（身份、设备、接续回执与群聊领域）按 Module 规则检查，不算平台包：它有自己的业务事实（2026-10-08 决定第 4 项）。分类以 `scripts/workspace-packages.mjs` 的 `kind` 为准。
+`modules/local-collab/`（身份、设备、接续回执与群聊领域）按 Module 规则检查，不算平台包：它有自己的业务事实（2026-10-08 决定第 4 项）。分类以 `scripts/workspace-packages.mjs` 的 `kind` 为准。`plugins/native/` 和 `plugins/official-integrations/` 都归入 `plugin`，使用同一组导入限制。这个分类只用于仓库检查。
 
 这里的工作区登记指 `modules/local-collab/package.json` 的 Node 包，TypeScript 只编译 `modules/local-collab/src/**/*.ts`。Rust 同步业务也在统一源码目录下的 `server/src/sync`，由根部 `server/Cargo.toml` 指定库入口并由 native-checks 检查，不新增 pnpm 包；`apps/sync-worker` 通过该库的公开入口装配，不持有同步 SQL 或业务实现。
 
@@ -274,29 +274,30 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `packages/plugin-runtime` | 基础 | 66 | 9,849 | `supervisor.ts` 679 | 1 | 2 | 2 | 在用 | 深 | 待审 |
 | `packages/plugin-sdk` | 基础 | 173 | 20,879 | `browser.ts` 447 | 19 | 1 | 57 | 在用 | 中 | 待审 |
 | `packages/storage` | 基础 | 40 | 4,941 | `adapters/file-secret-store.ts` 672 | 1 | 2 | 23 | 在用 | 中 | 已审 |
+| `packages/sync-journal` | 基础 | 8 | 918 | `replica.ts` 443 | 1 | 3 | 9 | 在用 | 中 | 待审 |
 | `packages/test-kit` | 基础 | 16 | 2,098 | `boundaries.ts` 753 | 4 | 2 | 0 | 非产品 | 中 | 已审 |
 | `packages/ui-host` | 基础 | 15 | 1,122 | `request-client.ts` 319 | 3 | 2 | 2 | 在用 | 浅 | 已审 |
-| `plugins/native/coding` | 内置插件 | 243 | 27,932 | `ui.ts` 734 | 4 | 2 | 3 | Runtime | 深 | 已审 |
-| `plugins/native/cognia` | 内置插件 | 40 | 2,088 | `store.ts` 185 | 2 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/dataset` | 内置插件 | 36 | 3,075 | `store.ts` 572 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/diff` | 内置插件 | 15 | 829 | `comparison.ts` 207 | 3 | 2 | 3 | Runtime | 浅 | 已审 |
-| `plugins/native/feed` | 内置插件 | 122 | 13,740 | `store/listener.ts` 788 | 4 | 2 | 2 | Runtime | 深 | 待审 |
-| `plugins/native/form` | 内置插件 | 41 | 3,685 | `store.ts` 541 | 3 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/git` | 内置插件 | 46 | 4,967 | `operations.ts` 450 | 2 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/goals` | 内置插件 | 268 | 31,087 | `browser/factory.ts` 811 | 6 | 2 | 2 | Runtime | 深 | 待审 |
-| `plugins/native/images` | 内置插件 | 43 | 3,133 | `service.ts` 362 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/inbox` | 内置插件 | 29 | 2,533 | `plugin.ts` 292 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/issues` | 内置插件 | 33 | 2,129 | `browser/capture.ts` 188 | 2 | 2 | 2 | Runtime | 浅 | 已审 |
-| `plugins/native/jelly` | 内置插件 | 31 | 3,432 | `browser/client.ts` 754 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/lingguang` | 内置插件 | 30 | 2,476 | `store.ts` 432 | 3 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/pages` | 内置插件 | 128 | 18,950 | `styles.ts` 823 | 4 | 2 | 2 | Runtime | 深 | 待审 |
-| `plugins/native/ppt` | 内置插件 | 41 | 3,278 | `store.ts` 327 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/risk` | 内置插件 | 28 | 2,293 | `browser/client.ts` 441 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/schedule` | 内置插件 | 52 | 4,648 | `tasks.ts` 352 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/todo` | 内置插件 | 58 | 6,749 | `organize.ts` 432 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/work-brief` | 内置插件 | 28 | 2,526 | `briefs.ts` 300 | 2 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/workflows` | 内置插件 | 50 | 5,423 | `model.ts` 438 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/official-integrations/catalog` | 官方接入 | 59 | 7,983 | `catalog.ts` 1,012 | 4 | 2 | 1 | 非产品 | 中 | 已审 |
+| `plugins/native/coding` | 插件 | 243 | 27,932 | `ui.ts` 734 | 4 | 2 | 3 | Runtime | 深 | 已审 |
+| `plugins/native/cognia` | 插件 | 40 | 2,088 | `store.ts` 185 | 2 | 2 | 2 | Runtime | 中 | 已审 |
+| `plugins/native/dataset` | 插件 | 36 | 3,075 | `store.ts` 572 | 3 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/diff` | 插件 | 15 | 829 | `comparison.ts` 207 | 3 | 2 | 3 | Runtime | 浅 | 已审 |
+| `plugins/native/feed` | 插件 | 122 | 13,740 | `store/listener.ts` 788 | 4 | 2 | 2 | Runtime | 深 | 待审 |
+| `plugins/native/form` | 插件 | 41 | 3,685 | `store.ts` 541 | 3 | 2 | 2 | Runtime | 中 | 已审 |
+| `plugins/native/git` | 插件 | 46 | 4,967 | `operations.ts` 450 | 2 | 2 | 2 | Runtime | 中 | 已审 |
+| `plugins/native/goals` | 插件 | 268 | 31,087 | `browser/factory.ts` 811 | 6 | 2 | 2 | Runtime | 深 | 待审 |
+| `plugins/native/images` | 插件 | 43 | 3,133 | `service.ts` 362 | 3 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/inbox` | 插件 | 29 | 2,533 | `plugin.ts` 292 | 2 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/issues` | 插件 | 33 | 2,129 | `browser/capture.ts` 188 | 2 | 2 | 2 | Runtime | 浅 | 已审 |
+| `plugins/native/jelly` | 插件 | 31 | 3,432 | `browser/client.ts` 754 | 3 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/lingguang` | 插件 | 30 | 2,476 | `store.ts` 432 | 3 | 2 | 2 | Runtime | 中 | 已审 |
+| `plugins/native/pages` | 插件 | 128 | 18,950 | `styles.ts` 823 | 4 | 2 | 2 | Runtime | 深 | 待审 |
+| `plugins/native/ppt` | 插件 | 41 | 3,278 | `store.ts` 327 | 3 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/risk` | 插件 | 28 | 2,293 | `browser/client.ts` 441 | 2 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/schedule` | 插件 | 52 | 4,648 | `tasks.ts` 352 | 2 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/todo` | 插件 | 58 | 6,749 | `organize.ts` 432 | 3 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/native/work-brief` | 插件 | 28 | 2,526 | `briefs.ts` 300 | 2 | 2 | 2 | Runtime | 中 | 已审 |
+| `plugins/native/workflows` | 插件 | 50 | 5,423 | `model.ts` 438 | 2 | 2 | 2 | Runtime | 中 | 待审 |
+| `plugins/official-integrations/catalog` | 插件 | 59 | 7,983 | `catalog.ts` 1,012 | 4 | 2 | 1 | 非产品 | 中 | 已审 |
 | `tooling/design-board` | 工具 | 46 | 5,803 | `catalog.ts` 678 | 1 | 6 | 0 | 在用 | 中 | 已审 |
 | `tooling/plugin-cli` | 工具 | 9 | 745 | `cli.ts` 167 | 1 | 3 | 0 | 在用 | 浅 | 已审 |
 
@@ -304,7 +305,7 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 
 第 113 批做完时包的去向、各包唯一职责与事实主人，逐包写在[终态包清单](../../specs/slimming-and-unified-permissions/end-state-packages.md)。第 113 批各子 PR 对照它验收，`113-8` 只做对账（总规范 §7.1）。第 7 节仍是现行清单：哪个包被删、被并，由做这件事的 PR 同时改第 7 节的那一行。
 
-**包数：** 第 113 批起步 75 个工作区包，现行 **66 个工作区包**（`packages/plugin-sandbox`、`packages/im-ui`、`horizontal/home`、`horizontal/evidence`、`horizontal/connector-host`、`horizontal/person-settings`、`horizontal/automation-recommender` 已删或并入宿主/存储，官方集成已 4 合 1；`BLIND-27` 将组件板自 `packages/design-system/src/board` 拆出为开发专用工具包 `tooling/design-board`，仅挂 `devDependencies`、不进生产与桌面打包）。
+**包数：** 第 113 批起步 75 个工作区包，现行 **67 个工作区包**（含 `packages/sync-journal`。`packages/plugin-sandbox`、`packages/im-ui`、`horizontal/home`、`horizontal/evidence`、`horizontal/connector-host`、`horizontal/person-settings`、`horizontal/automation-recommender` 已删或并入宿主/存储，官方集成已 4 合 1；`BLIND-27` 将组件板自 `packages/design-system/src/board` 拆出为开发专用工具包 `tooling/design-board`，仅挂 `devDependencies`、不进生产与桌面打包）。
 
 - **删 5 个 / 迁入宿主或存储：** `packages/plugin-sandbox`（已删）、`packages/im-ui`（已删）、`horizontal/home`（已删）、`horizontal/evidence`（已并入 `packages/storage`）、`horizontal/connector-host`（已并入 `apps/local-host`）；`apps/server` 保留为独立服务器入口。
 - **并掉单消费者小包（`BLIND-28`）：** `horizontal/automation-recommender` 与 `horizontal/person-settings` 已并入 `apps/local-host`（`67 → 65` 包）；其余 3 个候选（`horizontal/kit`、`modules/context-ledger`、`modules/attention-resumption`）经核查均存在跨包多消费者（`apps/workbench`、`apps/sync-worker`、`packages/plugin-sdk`、`horizontal/surfaces` 及多插件）而保留。

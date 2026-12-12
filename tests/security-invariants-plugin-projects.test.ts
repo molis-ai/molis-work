@@ -49,7 +49,7 @@ async function started(t: Parameters<typeof serveHomeRuntime>[0], probe = projec
   return { ...served, ...granted, space, grant, probe, remove, exist: (ids: string[]) => action.invoke({ ...probe.caller(), project_id: space.project_id }, probe.exist, { ids }) as Promise<Record<string, boolean>> };
 }
 
-const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_uuid: "fdf0798f-1e50-467a-b8e8-5ee08b3756c9", name: "projectsunit", kind: "app",
+const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_uuid: "fdf0798f-1e50-467a-b8e8-5ee08b3756c9", name: "projectsunit",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: declared ? [{ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: "Ask" }] : [],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] });
@@ -64,7 +64,7 @@ function projectsPackage(ids: readonly string[]) {
     files[PLUGIN_PACKAGE_FILES.entry] = `export default {
   start(context) {
     const projects = context.services.projects;
-    return { kind: "app", views: [], actions: [
+    return { views: [], actions: [
       { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, version: 1, handle: async (_caller, input) => {
         try { return [{ id: "answer", text: JSON.stringify(await projects.exist(input.ids ?? ${JSON.stringify(ids)})) }]; }
         catch (error) { return [{ id: "denied", text: error.code ?? String(error) }]; } } },
@@ -302,7 +302,7 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
     platforms.push(platform);
     let context: PluginStartContext | undefined;
     const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_uuid: testPluginUuid(`com.example.${name}`), name, publisher: { publisher_id: "example" } },
-      async start(value) { context = value; return { kind: "app", actions: [] }; } };
+      async start(value) { context = value; return { actions: [] }; } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]);
     assert.deepEqual(report.failed, []);
     return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_uuid)! };

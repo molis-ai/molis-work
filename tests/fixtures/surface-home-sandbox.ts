@@ -51,7 +51,7 @@ export default {
       if (!note) throw Error("Note not found");
       return fixtureSubjects.subjectContext({ subject: { kind: noteKind, id: note.id }, revision: note.id, title: note.text, content: note.text, open: { surface: "workbench", id: note.id } }, input);
     };
-    return { kind: "app", views: [{ descriptor, render: () => "" }], actions: [
+    return { views: [{ descriptor, render: () => "" }], actions: [
       { capability_id: P + ".list", version: 1, handle: () => notes() },
       { capability_id: P + ".add", version: 1, handle: (_caller, input) => {
         const rows = notes();

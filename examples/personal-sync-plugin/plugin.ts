@@ -32,7 +32,7 @@ export function createPersonalNotesSample() {
   let document: SyncDocument<Data> | undefined;
   const definition = definePlugin({
     manifest: { plugin_uuid: '8d799bc6-28ff-4709-879d-e8b8f6207a51',
-      name: '个人同步笔记样例', kind: 'app', publisher: { publisher_id: 'sample-author' },
+      name: '个人同步笔记样例', publisher: { publisher_id: 'sample-author' },
       entrypoints: [{ deployment: 'local', entrypoint: './plugin.js' }], permissions: [{ permission: 'storage:private', reason: '保存笔记和原子同步日志' }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions:[readAction,changeAction],
@@ -44,7 +44,7 @@ export function createPersonalNotesSample() {
       const documentRules = { authorizeKey: noteKey, validateValue: note };
       const current = openPrivateSyncDocument<'notes', Note>(context, notesCollection.private_document, documentRules);
       document = current;
-      return { kind: 'app' as const, actions:[
+      return { actions:[
         bindOwnerPluginAction(context,readAction,(input:unknown)=>{const {id}=input as {id:string};noteKey(id);const data=current.read();return {value:Object.hasOwn(data.notes,id)?data.notes[id]:null};}),
         bindOwnerPluginAction(context,changeAction,(input:unknown)=>{const {id,value}=input as {id:string;value:unknown};noteKey(id);const saved=value===null?null:note(value);let previous:Note|null=null;current.update(data=>{previous=Object.hasOwn(data.notes,id)?structuredClone(data.notes[id]):null;if(saved===null)delete data.notes[id];else data.notes[id]=structuredClone(saved);});return {saved:true,previous};}),
       ], syncProjections: { [notesCollection.id]: { document: documentRules,

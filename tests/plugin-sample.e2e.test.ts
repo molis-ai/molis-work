@@ -7,15 +7,15 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
-import { PluginHostExecutor, installHostUiText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, standalonePartitionPluginScope, installHostUiText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { t as hostT } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { build } from "esbuild";
-import { PluginRuntime, SqlitePluginPrivateStorage, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime, SqlitePluginPrivateStorage, loadDevelopmentPlugin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { createActionMcpPorts, handleMcpMessage, actionMcpToolName } from "@molis-ai/molis-work-app-mcp";
@@ -32,15 +32,15 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
   let store: LocalProjectDatabase | undefined;
   let privateDb: SqliteDatabase | undefined;
   try {
-    // BLIND-13: `create` takes only the directory (and an optional --name); an unknown option is a usage error that writes nothing.
+    // BLIND-13: `create` takes only the directory and declared options; an unknown option is a usage error that writes nothing.
     const invalid = spawnSync(process.execPath, [cli, "create", project, "--plugin-id", "x"], { encoding: "utf8" });
     assert.equal(invalid.status, 2);
     assert.equal(existsSync(project), false);
-    const created = JSON.parse(execFileSync(process.execPath, [cli, "create", project], { encoding: "utf8" })) as { created: boolean; plugin_id: string };
+    const created = JSON.parse(execFileSync(process.execPath, [cli, "create", project, "--source", "local-results"], { encoding: "utf8" })) as { created: boolean; plugin_id: string };
     const pluginId = created.plugin_id;
     assert.match(pluginId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     const original = readFileSync(join(project, "index.mjs"), "utf8");
-    const repeat = spawnSync(process.execPath, [cli, "create", project], { encoding: "utf8" });
+    const repeat = spawnSync(process.execPath, [cli, "create", project, "--source", "local-results"], { encoding: "utf8" });
     assert.equal(repeat.status, 1);
     assert.equal(readFileSync(join(project, "index.mjs"), "utf8"), original);
     // BLIND-13: `pack` is the check (there is no separate `validate`): it reports the identity and the declared state machines.
@@ -158,7 +158,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const typedAuthor = spawnSync(process.execPath, [fileURLToPath(import.meta.resolve("typescript/lib/tsc.js")), "--noEmit", "--strict", "--skipLibCheck", "--module", "NodeNext", "--target", "ES2022", authorTypes], { cwd: project, encoding: "utf8" });
     assert.equal(typedAuthor.status, 0, typedAuthor.stdout + typedAuthor.stderr);
     rmSync(authorTypes);
-    const definition = (await import(pathToFileURL(join(project, "index.mjs")).href)).default as PluginDefinition;
+    const definition = await loadDevelopmentPlugin(project);
     assert.equal(definition.manifest.plugin_uuid, validated.plugin_id);
     const action = (suffix: string) => definition.manifest.actions!.find(value => value.capability_id === definition.manifest.plugin_uuid + "." + suffix)!;
     const publicHealth = action("health"), readResult = action("results.read"), publishResult = action("results.publish");
@@ -408,7 +408,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
       join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
     { cwd: secondProject });
-    const secondDefinition = (await import(pathToFileURL(join(secondProject, "index.mjs")).href)).default as PluginDefinition;
+    const secondDefinition = await loadDevelopmentPlugin(secondProject);
     const boardPath = join(directory, "board.db");
     seedDemoBoard(boardPath);
     store = new LocalProjectDatabase(boardPath);
@@ -425,12 +425,14 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       return result;
     };
     // The Host's text context and the plugin's own words, as `createPluginPlatform` gives them (§8.3): the page the Host mounts says them.
-    const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "developer",
+    const runtimeFor = (id: string) => new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "developer",
+      partitionScope: standalonePartitionPluginScope(directory, DEMO_PROJECT_ID, id, id),
       artifacts, processItems, ui, privateStorageFor: (context, manifest) => privateOwner.forPlugin(context, manifest),
       localePacks: given => {
         const ownerRoot = given.manifest.plugin_uuid === secondDefinition.manifest.plugin_uuid ? secondProject : project;
         return pluginLocaleReader(given.manifest, path => existsSync(join(ownerRoot, path)) ? readFileSync(join(ownerRoot, path), "utf8") : null);
       } }), { owners: ISOLATED_OWNERS, actions });
+    const runtime = runtimeFor(pluginId);
     const installed = runtime.install({ definition, deployment: "local" });
     const installId = installed.install.install_id, providerId = installed.install.plugin_id;
     // Installing is the one consent: it grants every permission the Manifest declares (user decision 2026-11-28), and nothing runs before start.
@@ -457,9 +459,9 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const mcpPrivate = await handleMcpMessage({ id: 3, method: "tools/call", params: { name: actionMcpToolName(publishResult), arguments: {} } }, mcp);
     assert.equal((mcpPrivate!.result as { isError: boolean }).isError, true);
     const contribution = runtime.contribution(installId)!;
-    assert.ok(contribution.kind === "integration");
+    assert.ok(contribution.sources?.["local-results"]);
     const binding = { source_id: "sample", connection_id: null, credential_ref: null, has_account: false, config: {} };
-    const first = await contribution.bind(binding).connector_driver.poll({ cursor: null }, connectorControl());
+    const first = await contribution.sources["local-results"](binding).connector_driver.poll({ cursor: null }, connectorControl());
     assert.equal(first.ok, true);
     assert.equal(first.events.length, 1);
     const line = installId + ":sample-result";
@@ -475,8 +477,9 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const previewed = await actions.client.invoke(caller, previewResult, { artifact: artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference) }) as { media_type: string; data: string };
     assert.equal(previewed.media_type, "text/markdown");
     assert.equal(previewed.data, "# Local sample result\n\nResult 1\n");
-    const secondId = runtime.install({ definition: secondDefinition, deployment: "local" }).install.install_id;
-    await runtime.start(secondId);
+    const secondRuntime = runtimeFor(secondPluginId);
+    const secondId = secondRuntime.install({ definition: secondDefinition, deployment: "local" }).install.install_id;
+    await secondRuntime.start(secondId);
     const secondAction = (suffix: string) => secondDefinition.manifest.actions!.find(item => item.capability_id === secondPluginId + "." + suffix)!;
     const secondSaved = await actions.client.invoke(caller, secondAction("results.publish"), {}) as { version_uuid: string; version: number };
     const secondArtifact = artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid: secondSaved.version_uuid })!;
@@ -488,7 +491,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const secondPreview = await actions.client.invoke(caller, secondAction("results.preview"), { artifact: secondArtifact }) as { data: string };
     assert.equal(secondPreview.data, "# Local sample result\n\nResult 1\n");
     await assert.rejects(actions.client.invoke(caller, previewResult, { artifact: secondArtifact }), { code: "actions.input_invalid" });
-    await runtime.uninstall(secondId);
+    await secondRuntime.uninstall(secondId);
     const render = () => ui.mount({ slot: { slot_id: "plugin.main", accepts: ["html"] },
       contribution: { contribution_id: definition.manifest.ui.contributions[0]!, surface: "main", model: null } }).html;
     assert.match(render(), /Saved results: 1/);
@@ -498,8 +501,8 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.deepEqual(ui.list(), []);
     await runtime.recover(installId);
     assert.match(render(), /Saved results: 1/);
-    const recovered = runtime.contribution(installId)!; assert.ok(recovered.kind === "integration");
-    assert.equal((await recovered.bind(binding).connector_driver.poll({ cursor: first.cursor_after }, connectorControl())).ok, true);
+    const recovered = runtime.contribution(installId)!; assert.ok(recovered.sources?.["local-results"]);
+    assert.equal((await recovered.sources["local-results"](binding).connector_driver.poll({ cursor: first.cursor_after }, connectorControl())).ok, true);
     assert.match(render(), /Saved results: 2/);
     assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, line).length, 2);
     const third = await actions.client.invoke(caller, publishResult, {});

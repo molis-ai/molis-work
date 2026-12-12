@@ -22,7 +22,6 @@ export const workBriefManifest: PluginManifest = {
   plugin_uuid: WORK_BRIEF_PLUGIN_ID,
   name: "Work Brief",
   summary: "项目此刻怎么样、要你处理什么、下一步做什么，每句话都能核对来源。", summary_text: { key: "work-brief.directory.summary" },
-  kind: "native",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

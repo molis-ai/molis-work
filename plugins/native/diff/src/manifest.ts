@@ -38,7 +38,6 @@ export const diffManifest: PluginManifest = {
   plugin_uuid: DIFF_PLUGIN_ID,
   name: "Diff",
   summary: "比较固定版本，逐项阅读差异。", summary_text: { key: "diff.directory.summary" },
-  kind: "app",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Git's working-tree changes are read here; without Git, Diff still compares fixed versions (batch 109-2).

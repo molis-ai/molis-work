@@ -1776,7 +1776,6 @@ test("SLIM-16 SEC: C-03/C-09/C-10 project-scoped external plugin receives grante
   const manifest = parsePluginManifest({
     plugin_uuid: pluginId,
     name: "Local Files Probe",
-    kind: "app",
     publisher: { publisher_id: "local" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [],
@@ -1823,7 +1822,6 @@ export default definePlugin({
   async start() {
     const probe = manifest.actions[0];
     return {
-      kind: "app",
       actions: [
         bindActionHandler(probe, input => {
           let wrote_external = false;

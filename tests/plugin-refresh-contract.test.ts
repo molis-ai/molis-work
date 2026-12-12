@@ -99,12 +99,10 @@ test("SLIM-20 C1 an unusable refresh option leaves the source, its sibling and d
   ]);
 });
 
-test("SLIM-20 C1 package verification sees the authored interval for every code package kind", () => {
-  for (const kind of ["native", "app", "integration"]) {
-    const input = declarationManifest({ kind, home: { refresh: { interval_ms: 3_000_000_000 } } });
-    assert.equal(parsePluginPackageManifest(input).home?.refresh?.interval_ms, 3_000_000_000);
-    assert.equal(parsePluginManifest(input).home?.refresh?.interval_ms, 2_147_483_647);
-  }
+test("SLIM-20 C1 package verification sees the authored interval and runtime clamps it", () => {
+  const input = declarationManifest({ home: { refresh: { interval_ms: 3_000_000_000 } } });
+  assert.equal(parsePluginPackageManifest(input).home?.refresh?.interval_ms, 3_000_000_000);
+  assert.equal(parsePluginManifest(input).home?.refresh?.interval_ms, 2_147_483_647);
 });
 
 const locations = (notes: readonly ManifestAdvisory[]) => notes.map(({ code, path }) => [code, path]);

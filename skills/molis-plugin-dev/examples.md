@@ -1,6 +1,6 @@
 # Reference Plugin Families
 
-Pick the closest existing native plugin as a structural template rather than inventing a new dialect:
+Pick the closest existing plugin as a structural template rather than inventing a new dialect:
 
 | Family | Closest Reference | Pattern |
 | --- | --- | --- |
@@ -9,6 +9,6 @@ Pick the closest existing native plugin as a structural template rather than inv
 | Rich documents / tables / forms / slides | `plugins/native/{pages,dataset,form,ppt}` | D6 LWW / 3-way merge / cell merge, `formDraft` flush, artifact export |
 | Scheduled reminders & background turns | `plugins/native/schedule` | `services.due` + `PluginDefinition.onDue` (no legacy `services.scheduler`; no offline backfill, D14), single-source English agent roles |
 | Workspace code / VCS / diff | `plugins/native/{coding,git,diff}` | Restricted platform execution service (no direct `child_process`), reviewed writes |
-| External service polling & OAuth | `plugins/official-integrations/catalog` | `definePollingIntegrationPlugin`, declarative OAuth/MCP |
+| External service polling & OAuth | `plugins/official-integrations/catalog` | `definePlugin` with `pollingSource`, declarative OAuth/MCP |
 
 > **Platform module note (`modules/judgment-rules`)**: Not a plugin template; edits take effect immediately on save, management-permitted plugins may create/modify/disable rules, permanent deletion is direct human UI only (`#103`/`#131`), and saving an already-active rule into an incomplete state is refused (`#129`).

@@ -14,7 +14,6 @@ export const probeManifest: PluginManifest = {
   plugin_uuid: PROBE_PLUGIN_ID,
   name: "Probe",
   summary: "只为测试平台的生命周期：记下几条笔记，可搜索、可在侧栏文件里看到、可撤销。",
-  kind: "app",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

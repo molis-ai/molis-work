@@ -288,7 +288,7 @@ export default {
         return { targets: [{ kind: 'sandbox_card', id: item.id }] };
       },
     };
-    return { kind: 'app', views: [], actions: Object.entries(handlers).map(([capability_id, handle]) => ({ capability_id, version: 1, handle })),
+    return { views: [], actions: Object.entries(handlers).map(([capability_id, handle]) => ({ capability_id, version: 1, handle })),
       // The scene's one configurable place is the plugin's own: its binding is kept in the plugin's storage, under the revision the plugin gives it.
       action_scenes: [{ scene_id: SCENE, version: 1,
         bindings: () => { const binding = storedBinding(); return binding ? [binding] : []; },
@@ -696,9 +696,9 @@ function partitionSettingsPackage() {
     write: { capability_id: "fixture.settings.write", title: "Save settings", description: "Save the greeting", permissions: ["storage:private"], effect: "local_write" } });
   return codeBundle(packageAuthor("partition-settings"), (files, manifest) => {
     files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
-    files["index.mjs"] = PACKAGE_CODE.replace("return { kind: \"app\", views: [], actions: [", `const initial = ${JSON.stringify(example)};
+    files["index.mjs"] = PACKAGE_CODE.replace("return { views: [], actions: [", `const initial = ${JSON.stringify(example)};
     const get = () => JSON.parse(storage.get("setting") ?? JSON.stringify(initial));
-    return { kind: "app", views: [], actions: [
+    return { views: [], actions: [
       { capability_id: "fixture.settings.read", version: 1, handle: () => get() },
       { capability_id: "fixture.settings.write", version: 1, handle: (_caller, input) => {
         const state = get(), row = state.values[0];

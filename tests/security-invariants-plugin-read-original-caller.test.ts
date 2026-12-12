@@ -44,7 +44,7 @@ async function probeHome(t: TestContext) {
   const park = async (which: keyof typeof parked) => { if (parked[which]) { enter.resolve(); await release.promise; } };
   const definition: PluginDefinition = {
     manifest: {
-      plugin_uuid: "b65bc32d-15bc-49fa-9027-6f4d8f544a51", name: "Original caller probe", kind: "app",
+      plugin_uuid: "b65bc32d-15bc-49fa-9027-6f4d8f544a51", name: "Original caller probe",
       publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: grants.map(permission => ({ permission, reason: "Probe the library" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -56,7 +56,7 @@ async function probeHome(t: TestContext) {
       const library = context.services!.database;
       assert.ok(library);
       const read = () => ({ id: Number(library.get(`SELECT id AS ${PROBE} FROM bl943_notes WHERE id=?`, [1])?.[PROBE]) });
-      return { kind: "app", actions: [
+      return { actions: [
         { ...origin, handle: async () => { await park("read"); return read(); } },
         { ...peer, handle: read },
         { ...reread, handle: async () => { read(); await park("reread"); return read(); } },

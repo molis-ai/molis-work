@@ -663,7 +663,6 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   const base = (extra: Record<string, unknown> = {}) => ({
     plugin_uuid: TODO_PLUGIN,
     name: "Sample Todo",
-    kind: "app",
     publisher: { publisher_id: "pub-1" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [
@@ -689,8 +688,8 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   for (const days of [-1, 0, 1.5, "30"]) {
     assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], event_window_days: days } })), /event_window_days/u);
   }
-  assert.throws(() => assertContributionMatchesManifest(parsed, { kind: "app" }), { code: "plugin.contribution_unredeemed" });
-  assert.doesNotThrow(() => assertContributionMatchesManifest(parsed, { kind: "app", onDue: async () => ({}) }));
+  assert.throws(() => assertContributionMatchesManifest(parsed, {}), { code: "plugin.contribution_unredeemed" });
+  assert.doesNotThrow(() => assertContributionMatchesManifest(parsed, { onDue: async () => ({}) }));
   assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], rolling_window: "yes" } })), /rolling_window/u);
   assert.deepEqual(parsed.overview_projection?.title_text, { key: "sample-todo.overview.title" });
   assert.doesNotThrow(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "待办" } } })), "literal TextRef accepted consistently");
@@ -802,7 +801,7 @@ function evidenceProbe() {
       permissions: [...permissions], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" } } });
   // A command declaring `evidence:collect`, a query declaring it, and a command declaring something else (S-98's two refusals).
   const actions = { command: action("command"), query: action("query", "query"), undeclared: action("undeclared", "command", ["storage:private"]) };
-  const manifest: PluginManifest = { plugin_uuid: EVIDENCE_PROBE, name: "evidenceprobe", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: EVIDENCE_PROBE, name: "evidenceprobe",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, reason: "Evidence probe" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };
@@ -814,7 +813,7 @@ function evidenceProbe() {
       try { return { outcome: "ok", value: await use!(services!, caller) ?? null }; }
       catch (error) { return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) }; }
     };
-    return { kind: "app", actions: Object.values(actions).map(item => ({ ...item, handle })) };
+    return { actions: Object.values(actions).map(item => ({ ...item, handle })) };
   } };
   return { actions, definition, use(run: EvidenceUse) { next = run; } };
 }

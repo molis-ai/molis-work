@@ -52,11 +52,11 @@ export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProj
     async start(plugin_id: string, permissions: PluginManifest["permissions"], grants: readonly string[], provided?: ProvidedActions): Promise<string> {
       const name = plugin_id.split(".").at(-1)!;
       const { install } = runtime.install({ deployment: "local", grants: [...grants], definition: {
-        manifest: { plugin_uuid: plugin_id, name, kind: "app",
+        manifest: { plugin_uuid: plugin_id, name,
           publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
           permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions),
           ...(provided ? { actions: [...provided.definitions] } : {}) },
-        async start(context) { started.set(plugin_id, context); return provided ? { kind: "app", actions: [...provided.handlers(context)] } : { kind: "app" }; } } });
+        async start(context) { started.set(plugin_id, context); return provided ? { actions: [...provided.handlers(context)] } : {}; } } });
       installs.push(install.install_id);
       // What it was granted that a platform service gives only on a stored allow (`vcs:run` for driving Git's reads) is the person's agreement.
       await holdServicesAsGranted(host, reference.project_id, plugin_id, grants);

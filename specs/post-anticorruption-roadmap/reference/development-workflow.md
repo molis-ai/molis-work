@@ -361,8 +361,8 @@
 ## 10. 评审与合并
 
 - PR 按[模板](../../../.github/pull_request_template.md)填，标明 **Mode S / L / P / C**，在「开工前检查」写档位和类型，贴 spec 里的检查、定样决定、预警结论及任何脆测删改清单与理由。
-- 定稿 PR 完成 T1 与 CI 绿灯后执行 **1 轮逐 commit 聚焦评审**，**仅按唯一规范源[批次与泳道执行手册 §6 七类硬阻断线](batch-runbook.md#六单轮聚焦评审与合入1-次定生死)把关**，不为风格微瑕来回打回；阻断项一次批量改完后只重跑 1 次 T1 与 CI 即可入合并队列（`gh pr merge <号> --squash`，不写 `sleep` 轮询）。
-- 共享核心的日常 PR 在最终 head 上完成 T1 与精准 CI 分片即可入队；仅核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）与阶段关口（`57`/`76`/`90`）在最终 head 上跑完 `full-suite`（要求不比 `main` 多红，见[并行开发第 7 节](../../../docs/system/PARALLEL-DEVELOPMENT.md#7-the-full-suite-in-ci)）。
+- 定稿 PR 完成 T1 与 CI 绿灯后执行 **1 轮逐 commit 聚焦评审**，**仅按唯一规范源[批次与泳道执行手册 §6 七类硬阻断线](batch-runbook.md#六单轮聚焦评审与合入1-次定生死)把关**，不为风格微瑕来回打回；阻断项集中修完，重跑 1 次 T1 与 CI，复核受影响部分。按[入队条件](batch-runbook.md#queue-entry)核准当前头提交再入队，不写 `sleep` 轮询。
+- 共享核心的日常 PR 在最终 head 上完成 T1 与精准 CI 分片，入队条件同上；仅核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）与阶段关口（`57`/`76`/`90`）在最终 head 上跑完 `full-suite`（要求不比 `main` 多红，见[并行开发第 7 节](../../../docs/system/PARALLEL-DEVELOPMENT.md#7-the-full-suite-in-ci)）。
 - 路线书泳道/批次 PR 按验收编号列明对应测试或走查，缺一项不合。
 
 <a id="review-quality"></a>

@@ -119,6 +119,8 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
     restart: { notes: kept, same_note: true, methods, actions }, upgrade: { same: true, changed: true, installation },
     disable: 200, disabled: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [], state: "installed", type: null },
     reenable: 200, reenabled: { notes: kept, state: "running" },
+    readOnly: { route: 200, notes: kept, write: 400, code: "plugin.grant_denied" },
+    writable: { route: 200, notes: [...kept, "allowed again"] },
     revoked: { start: "plugin.grant_denied", route: 503, actions: [] }, restored: 200,
     uninstalled: { state: "uninstalled", route: 404, code: "actions.missing", actions: [], methods: [] },
   };

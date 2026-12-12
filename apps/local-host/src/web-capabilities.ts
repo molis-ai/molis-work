@@ -32,7 +32,10 @@ export async function projectActionLocaleReaders(
   return readers;
 }
 
-/** Resolve localized action titles, descriptions, and provider names from `*_text` declarations (falling back to capability-library keys and raw fields). */
+/**
+ * Resolve localized action titles, descriptions, provider names and destination buttons (`intake` / `attach` `verb_text`) from `*_text`
+ * declarations, falling back to capability-library keys and raw fields.
+ */
 export function resolveActionLibraryWords(
   actions: readonly ActionView[],
   options: {
@@ -45,10 +48,12 @@ export function resolveActionLibraryWords(
   readonly titles: ReadonlyMap<ActionView, string>;
   readonly descriptions: ReadonlyMap<ActionView, string>;
   readonly providers: ReadonlyMap<ActionView, string>;
+  readonly verbs: ReadonlyMap<ActionView, { readonly intake?: string; readonly attach?: string }>;
 } {
   const titles = new Map<ActionView, string>();
   const descriptions = new Map<ActionView, string>();
   const providers = new Map<ActionView, string>();
+  const verbs = new Map<ActionView, { intake?: string; attach?: string }>();
   const readers = new Map<string, PluginTextReader | null>();
   const locale = options.locale ?? activeLocale() ?? currentLocale();
   const useLibraryKeyTitles = options.libraryKeyTitles !== false;
@@ -91,8 +96,12 @@ export function resolveActionLibraryWords(
     if (view.provider.title_text !== undefined) {
       providers.set(view, resolveActionProviderTitle(view.provider, { locale, readerForOwner }));
     }
+    const { intake, attach } = view.action;
+    const intakeVerb = intake && "verb_text" in intake && intake.verb_text ? resolveManifestText(owner, intake.verb, intake.verb_text, resolve) : undefined;
+    const attachVerb = attach?.verb_text ? resolveManifestText(owner, attach.verb, attach.verb_text, resolve) : undefined;
+    if (intakeVerb !== undefined || attachVerb !== undefined) verbs.set(view, { ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }) });
   }
-  return { titles, descriptions, providers };
+  return { titles, descriptions, providers, verbs };
 }
 
 /** Home event actions that name this capability as one of their declared offers. */

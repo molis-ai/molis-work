@@ -3,6 +3,7 @@
   "owner": "1664eed4-14e6-4a1d-816d-0583cff24bab",
   "locale": "zh",
   "messages": {
+    "lingguang.intake.capture.verb": "记下灵光",
     "lingguang.error.sync-conversation-conflict": "相同灵光在另一台设备已有独立对话，双方记录已保留",
     "lingguang.error.sync-reader-unavailable": "灵光同步业务读取服务未提供",
     "lingguang.error.sync-record-invalid": "灵光同步数据不合法",

@@ -40,7 +40,7 @@ const declaring = <I, O>(definition: ActionDefinition<I, O>, extra: Partial<Acti
  * 「记下灵光」 for what the person has in hand (context-program §3.3, quick-create §7): a creation entry on `lingguang.create`.
  * The offers query below computes its whole input from the selection without a model; it shows nothing on the bar by itself.
  */
-const LINGGUANG_INTAKE = { intake_id: "capture", item_kind: "lingguang_spark", title: "灵光", verb: "记下灵光", material_field: "body",
+const LINGGUANG_INTAKE = { intake_id: "capture", item_kind: "lingguang_spark", title: "灵光", verb: "记下灵光", verb_text: { key: "lingguang.intake.capture.verb" }, material_field: "body",
   describe: "一个想法或一闪而过的念头，先记下、稍后再想；不是要去做的事，也不是要留存的资料",
   examples: ["也许可以让新人先看一遍历史讨论", "周报能不能自动生成", "试试把评审改到周四"], prepare: { capability_id: "lingguang.fragment.offers" },
   // The project home's starting point (contract-design §2.4), on the same entry.

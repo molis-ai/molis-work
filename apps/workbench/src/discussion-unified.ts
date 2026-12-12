@@ -84,10 +84,8 @@ export function renderDiscussionSidePane(): string {
     <div class="mw-disc-side-group">
       <div class="mw-disc-side-head">
         <strong>${uiText("workbench.discussion.members-heading")}</strong>
-        ${renderButton({ variant: "ghost", size: "sm", icon: "link", label: uiText.text("workbench.discussion.invite-copy"), attrs: { "data-discussion-invite": "" } })}
       </div>
       <ul class="mw-disc-members" data-discussion-members></ul>
-      <p class="mw-disc-invite-note" data-discussion-invite-note role="status" hidden></p>
     </div>
   </section>`;
 }
@@ -109,6 +107,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
     </header>
     <div class="mw-disc-dock-drawer" data-discussion-dock-drawer hidden>
       <input class="mw-input" type="search" data-discussion-dock-search placeholder="${uiText("workbench.discussion.search-placeholder")}" aria-label="${uiText("workbench.discussion.search-placeholder")}">
+      <div class="mw-disc-search-results" data-discussion-dock-search-results hidden></div>
       <div class="mw-disc-topic-list" data-discussion-dock-topics role="list"></div>
     </div>
     <div class="mw-disc-name-gate" data-discussion-dock-name-gate hidden>
@@ -163,8 +162,9 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-dock-titles>strong{font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-dock-titles>span{font-size:var(--type-note-size,12px);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-dock-acts{display:inline-flex;align-items:center;gap:4px;flex:none}
-.mw-disc-dock-drawer{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
+.mw-disc-dock-drawer{display:flex;flex:none;max-height:50%;overflow:auto;flex-direction:column;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .mw-disc-dock-drawer[hidden]{display:none}
+.mw-disc-dock-drawer>*{flex:none}
 .mw-disc-name-gate{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .mw-disc-name-gate[hidden]{display:none}
 .mw-disc-name-gate>p{margin:0;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
@@ -210,6 +210,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-side-search{display:flex;flex-direction:column;gap:6px}
 .mw-disc-search-results{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto}
 .mw-disc-search-results[hidden]{display:none}
+.mw-disc-search-results .mw-disc-topic-item{overflow-wrap:anywhere;flex-shrink:0}
 .mw-disc-side-group{display:flex;flex-direction:column;gap:6px}
 .mw-disc-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mw-disc-side-head>strong{font-size:var(--type-note-size,12px);font-weight:600;color:var(--muted)}
@@ -225,8 +226,6 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-new-topic-acts{display:flex;justify-content:flex-end;gap:6px}
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
-.mw-disc-invite-note{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);overflow-wrap:anywhere}
-.mw-disc-invite-note[hidden]{display:none}
 .mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:1px solid var(--line);border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink)}
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 .mw-disc-object-dialog-head>input{flex:1 1 auto;min-width:0}
@@ -254,12 +253,6 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     if (au !== bu) return bu - au;
     return String(b.updated_at || "").localeCompare(String(a.updated_at || ""));
   });
-  const hexRandom = (bytes) => {
-    const arr = new Uint8Array(bytes);
-    crypto.getRandomValues(arr);
-    return [...arr].map((n) => n.toString(16).padStart(2, "0")).join("");
-  };
-
   let state = {
     projectId: "",
     booted: false,
@@ -271,6 +264,8 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     unread: {},
     target: { kind: "main", threadId: "" },
     messages: [],
+    before: null,
+    locate: "",
     sourceMessage: null,
     quote: null,
     subjects: [],
@@ -282,18 +277,40 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     refreshInFlight: false,
     refreshPending: false,
     error: "",
+    retryRefresh: false,
     seq: 0,
   };
 
   const draftKey = (threadId = state.target.threadId) =>
     "molis.discussion.draft:" + (projectId() || "home") + ":" + (state.room?.id || "pending") + ":" + (threadId || "main");
-  const readDraft = (threadId) => { try { return localStorage.getItem(draftKey(threadId)) || ""; } catch { return ""; } };
-  const writeDraft = (text, threadId) => {
+  const readDraft = (key = draftKey()) => { try { return localStorage.getItem(key) || ""; } catch { return ""; } };
+  const submissionKey = (key) => key + ":submission:" + state.member?.id;
+  const writeDraft = (text, key = draftKey()) => {
     try {
-      const k = draftKey(threadId);
-      if (text) localStorage.setItem(k, text); else localStorage.removeItem(k);
+      // Discarding or replacing an uncertain draft also drops its saved payload.
+      if (readDraft(key).trim() !== text.trim()) localStorage.removeItem(submissionKey(key));
+      if (text) localStorage.setItem(key, text); else localStorage.removeItem(key);
       return true;
     } catch { return false; }
+  };
+  const syncDockDraft = (key, text, kept) => {
+    const input = document.querySelector("[data-discussion-dock-input]");
+    if (input?.dataset.draftFor !== key) return;
+    if (input.value !== text) input.value = text;
+    input.toggleAttribute("data-draft-kept", kept);
+  };
+  // A composer can flush its last edit during teardown, after the active topic already changed.
+  const draftAdapter = (threadId) => {
+    const key = draftKey(threadId);
+    return {
+      read: async () => readDraft(key),
+      write: async (text) => {
+        const kept = writeDraft(text, key);
+        syncDockDraft(key, text, kept);
+        if (!kept) throw Error(say("request-failed"));
+      },
+      sent: async () => { /* sendMessage clears only the acknowledged text. */ },
+    };
   };
 
   const errorText = (error) => {
@@ -304,20 +321,22 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
   const paintStatus = () => {
     const msg = state.error || "";
     const isErr = Boolean(msg);
-    const dockStatus = document.querySelector("[data-discussion-dock-status]");
-    if (dockStatus) {
-      dockStatus.textContent = msg;
-      dockStatus.classList.toggle("is-error", isErr);
-    }
-    const bottomStatus = document.querySelector("[data-discussion-status]");
-    if (bottomStatus) {
-      bottomStatus.textContent = msg;
-      bottomStatus.hidden = !isErr;
+    for (const status of document.querySelectorAll("[data-discussion-dock-status], [data-discussion-status]")) {
+      status.textContent = msg;
+      status.classList.toggle("is-error", isErr);
+      if (status.hasAttribute("data-discussion-status")) status.hidden = !isErr;
+      if (state.retryRefresh && isErr) {
+        const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
+        retry.type = "button";
+        retry.addEventListener("click", () => { retry.disabled = true; reloadAfterSend(); });
+        status.prepend(retry);
+      }
     }
   };
 
-  const setError = (message) => {
+  const setError = (message, retryRefresh = false) => {
     state.error = message || "";
+    state.retryRefresh = retryRefresh;
     paintStatus();
   };
 
@@ -333,28 +352,12 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     }
   };
 
-  const flushDiscussionDraft = () => {
-    const dockInput = document.querySelector("[data-discussion-dock-input]");
-    const dockValue = dockInput?.value ?? "";
-    const island = document.querySelector("[data-assistant-island]");
-    const bottomInput = island?.dataset.receiver === "discussion"
-      ? island.querySelector("[data-assistant-composer] .mw-composer__input")
-      : null;
-    const bottomValue = bottomInput?.value ?? "";
-    // Prefer whichever composer holds non-empty text (or active focus) so an empty bottom composer never overwrites the dock draft.
-    const preferBottom = Boolean(bottomInput && (bottomValue.trim().length > 0 || !dockInput || (dockValue.trim().length === 0 && document.activeElement === bottomInput)));
-    const activeInput = preferBottom ? bottomInput : dockInput;
-    if (activeInput) {
-      const kept = writeDraft(activeInput.value);
-      activeInput.toggleAttribute("data-draft-kept", kept);
+  // The bottom composer flushes its own bound adapter. Never replay a hidden editor over it.
+  document.addEventListener("molis-work:draft-flush", () => {
+    const input = document.querySelector("[data-discussion-dock-input]");
+    if (state.dockedRight && !state.bottomActive && input?.dataset.draftFor === draftKey()) {
+      input.toggleAttribute("data-draft-kept", writeDraft(input.value, input.dataset.draftFor));
     }
-    return Promise.resolve();
-  };
-
-  document.addEventListener("molis-work:draft-flush", (event) => {
-    const saving = flushDiscussionDraft();
-    const detail = event && event.detail;
-    if (detail && typeof detail.waitUntil === "function") detail.waitUntil(saving);
   });
   window.addEventListener("pagehide", closeEvents);
   window.addEventListener("beforeunload", closeEvents);
@@ -460,7 +463,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
 
   const paintStream = (scrollEl, emptyEl, latestBtn) => {
     if (!scrollEl) return;
-    const wasFollowing = scrollEl.dataset.follow !== "detached";
+    const wasFollowing = state.before === null && scrollEl.dataset.follow !== "detached";
     const prevTop = scrollEl.scrollTop;
     const existing = new Map([...scrollEl.querySelectorAll(":scope > [data-message]")].map((node) => [node.dataset.message, node]));
     if (emptyEl) emptyEl.hidden = state.messages.length > 0 || Boolean(state.error);
@@ -585,7 +588,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       if (state.quote) dockQuoteCopy.textContent = say("quoting", { author: state.quote.author, text: state.quote.body });
     }
     const dockInput = document.querySelector("[data-discussion-dock-input]");
-    if (dockInput && document.activeElement !== dockInput && dockInput.dataset.draftFor !== draftKey()) {
+    if (dockInput && dockInput.dataset.draftFor !== draftKey()) {
       dockInput.value = readDraft();
       dockInput.dataset.draftFor = draftKey();
       dockInput.toggleAttribute("data-draft-kept", true);
@@ -629,29 +632,60 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     } catch { if (lastRead.get(key) === last.id) lastRead.delete(key); }
   };
 
+  const highlight = (id) => {
+    for (const node of document.querySelectorAll('.mw-disc-scroll > [data-message="' + CSS.escape(id) + '"]')) {
+      node.dataset.highlight = "true";
+      if (node.checkVisibility()) node.scrollIntoView({ block: "center" });
+      setTimeout(() => { delete node.dataset.highlight; }, 1800);
+    }
+  };
+
   const refreshMessages = async () => {
     if (!state.room) return;
-    const mine = ++state.seq;
-    const threadId = state.target.threadId;
-    const [page, readState, threadState] = await Promise.all([
-      imApi(roomPath(threadId) + "/messages?limit=50"),
-      imApi("/rooms/" + encodeURIComponent(state.room.id) + "/read").catch(() => null),
-      threadId ? imApi("/rooms/" + encodeURIComponent(state.room.id) + "/threads/" + encodeURIComponent(threadId)).catch(() => null) : Promise.resolve(null),
-    ]);
-    if (mine !== state.seq) return;
-    state.error = "";
-    state.messages = page?.messages || [];
-    if (readState?.unread) state.unread = readState.unread;
-    state.sourceMessage = threadState?.context?.at(-1) || null;
-    paintAll();
-    const visible = state.bottomActive || (state.dockedRight && document.body?.dataset.sideOpen === "true");
-    if (visible && state.messages.length) void markRead();
+    const mine = ++state.seq, key = draftKey();
+    const current = () => mine === state.seq && key === draftKey();
+    const threadId = state.target.threadId, locate = state.locate;
+    const path = roomPath(threadId) + "/messages?limit=50";
+    const read = before => imApi(path + (before === null ? "" : "&before=" + encodeURIComponent(before)));
+    let before = state.before;
+    try {
+      const [initial, readState, threadState] = await Promise.all([
+        read(before),
+        imApi("/rooms/" + encodeURIComponent(state.room.id) + "/read").catch(() => null),
+        threadId ? imApi(roomPath(threadId)).catch(() => null) : Promise.resolve(null),
+      ]);
+      if (!current()) return;
+      // Keep only the matching window. Background refreshes use the same cursor until "Latest".
+      let page = initial;
+      while (locate && !page.messages.some(m => m.id === locate) && page.has_more) {
+        const next = page.next_before;
+        if (next == null || (before !== null && next >= before)) break;
+        before = next;
+        page = await read(before);
+        if (!current()) return;
+      }
+      const missing = locate && !page.messages.some(m => m.id === locate);
+      state.locate = "";
+      state.before = missing ? null : before;
+      state.messages = (missing ? initial : page).messages;
+      state.error = missing ? say("message-unavailable") : "";
+      state.retryRefresh = false;
+      if (readState?.unread) state.unread = readState.unread;
+      state.sourceMessage = threadState?.context?.at(-1) || null;
+      paintAll();
+      if (locate && !missing) highlight(locate);
+      const visible = state.bottomActive || (state.dockedRight && document.body?.dataset.sideOpen === "true");
+      if (visible && state.before === null && state.messages.length) void markRead();
+    } catch (error) {
+      if (current()) throw error;
+    }
   };
 
   const refreshRoom = async () => {
     if (!state.room) return;
-    const info = await imApi("/rooms/" + encodeURIComponent(state.room.id));
-    state.error = "";
+    const room = state.room.id, project = projectId();
+    const info = await imApi("/rooms/" + encodeURIComponent(room));
+    if (room !== state.room?.id || project !== projectId()) return;
     state.room = info.room || state.room;
     state.members = info.members || [];
     state.threads = info.threads || [];
@@ -726,11 +760,20 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       state.members = [];
       state.threads = [];
       state.unread = {};
+      state.seq++;
+      state.before = null;
+      state.locate = "";
       state.messages = [];
       state.sourceMessage = null;
       state.quote = null;
       state.subjects = [];
       state.error = "";
+      state.retryRefresh = false;
+      submissions.clear();
+      for (const input of document.querySelectorAll("[data-discussion-search], [data-discussion-dock-search]")) {
+        input.value = "";
+        input.dispatchEvent(new Event("input"));
+      }
     }
     state.projectId = pid;
     if (state.booted && state.room) return true;
@@ -762,13 +805,25 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     return state.booting;
   };
 
-  const selectTarget = async (threadId) => {
+  const selectTarget = async (threadId, messageId = "") => {
     const nextId = threadId || "";
     const changed = state.target.threadId !== nextId;
     state.target = { kind: nextId ? "thread" : "main", threadId: nextId };
-    if (changed) state.quote = null;
+    const target = state.target;
+    state.seq++;
+    state.before = null;
+    state.locate = messageId;
+    for (const stream of document.querySelectorAll("[data-discussion-messages], [data-discussion-dock-messages]")) stream.dataset.follow = "following";
+    if (changed) {
+      state.quote = null;
+      state.messages = [];
+      state.sourceMessage = null;
+      paintAll();
+    }
     try {
-      if (await ensureReady()) await refreshMessages();
+      const ready = await ensureReady();
+      if (target !== state.target) return;
+      if (ready) await refreshMessages();
       else paintAll();
     } catch (error) {
       setError(errorText(error));
@@ -776,47 +831,85 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     }
   };
 
+  // Once the server acknowledges a write, recovery only reads the conversation.
+  const reloadAfterSend = () => {
+    const key = draftKey();
+    const loading = refreshMessages();
+    const request = state.seq;
+    void loading.catch(() => {
+      if (key === draftKey() && request === state.seq) setError(say("sent-refresh-failed"), true);
+    });
+  };
+
+  // An in-flight POST is shared in memory. Its id must survive reloading an unacknowledged draft.
+  const submissions = new Map();
+  const savedSubmission = (key) => {
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+  };
   const sendMessage = async (rawText) => {
     const body = String(rawText || "").trim();
-    const thread = state.target.threadId, room = state.room?.id, project = projectId();
+    const target = state.target, thread = target.threadId, room = state.room?.id, project = projectId();
     const quote = state.quote, subjects = state.subjects.slice();
     if (!body && !state.subjects.length) return { state: "failed", message: say("write-placeholder") };
     if (!await ensureReady() || !state.room) return { state: "failed", message: state.error || say("request-failed") };
     if (project !== projectId() || thread !== state.target.threadId || (room && room !== state.room.id)) return { state: "failed", message: say("request-failed") };
     const key = draftKey();
     const payload = {
-      client_id: crypto.randomUUID(),
       body,
       ...(quote ? { quote_id: quote.id } : {}),
       ...(subjects.length ? { subjects: subjects.map((s) => ({ kind: s.kind, id: s.id })) } : {}),
     };
-    try {
-      await imApi(roomPath() + "/messages", payload);
-    } catch (error) {
-      const message = errorText(error);
-      setError(message);
-      return { state: "failed", message };
+    const signature = JSON.stringify(payload);
+    const receiptKey = submissionKey(key);
+    let entry = submissions.get(receiptKey);
+    if (entry?.signature !== signature) {
+      const saved = savedSubmission(receiptKey);
+      const id = saved?.signature === signature && typeof saved.id === "string" && saved.id ? saved.id : crypto.randomUUID();
+      entry = { signature, id };
+      submissions.set(receiptKey, entry);
     }
-    try {
-      if (localStorage.getItem(key) === rawText) localStorage.removeItem(key);
-    } catch { /* An unavailable draft store must not turn a sent message into a retry. */ }
-    if (key !== draftKey()) return { state: "sent" };
-    state.error = "";
-    if (state.quote === quote) state.quote = null;
-    state.subjects = state.subjects.filter(subject => !subjects.includes(subject));
-    scheduleRefresh();
-    return { state: "sent" };
+    if (entry.pending) return entry.pending;
+    // The bottom editor may still be waiting on its debounced write when Send is pressed.
+    const kept = writeDraft(rawText, key);
+    syncDockDraft(key, rawText, kept);
+    try { localStorage.setItem(receiptKey, JSON.stringify({ signature, id: entry.id })); }
+    catch { /* Storage unavailable: same-page retries still share the in-memory id. */ }
+    entry.pending = (async () => {
+      try {
+        await imApi(roomPath() + "/messages", { ...payload, client_id: entry.id });
+      } catch (error) {
+        const message = errorText(error);
+        if (target === state.target && key === draftKey() && submissions.get(receiptKey) === entry) setError(message);
+        return { state: "failed", message };
+      }
+      if (submissions.get(receiptKey) !== entry) return { state: "sent" };
+      submissions.delete(receiptKey);
+      try {
+        const saved = savedSubmission(receiptKey);
+        if (saved?.id === entry.id) localStorage.removeItem(receiptKey);
+        if ((!saved || saved.id === entry.id) && localStorage.getItem(key) === rawText) localStorage.removeItem(key);
+      } catch { /* Draft storage failure must not turn a sent message into a retry. */ }
+      const dock = document.querySelector("[data-discussion-dock-input]");
+      if (dock?.value === rawText) syncDockDraft(key, "", true);
+      if (key === draftKey()) {
+        if (state.quote === quote) state.quote = null;
+        state.subjects = state.subjects.filter(subject => !subjects.includes(subject));
+        // Even a same-topic search selects a new reading window. Keep its cursor and any in-flight lookup.
+        if (target === state.target) {
+          setError("");
+          state.locate = "";
+          state.before = null;
+        }
+        paintAll();
+        if (!state.locate) reloadAfterSend();
+      }
+      return { state: "sent" };
+    })().finally(() => { entry.pending = null; });
+    return entry.pending;
   };
 
-  const jumpToSource = async () => {
-    const srcId = state.sourceMessage?.id;
-    if (!srcId) return;
-    await selectTarget("");
-    for (const node of document.querySelectorAll('[data-message="' + CSS.escape(srcId) + '"]')) {
-      node.dataset.highlight = "true";
-      node.scrollIntoView({ block: "center" });
-      setTimeout(() => { delete node.dataset.highlight; }, 1800);
-    }
+  const jumpToSource = () => {
+    if (state.sourceMessage?.id) return selectTarget("", state.sourceMessage.id);
   };
 
   const bindScroll = (scrollEl, latestBtn) => {
@@ -824,14 +917,74 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     scrollEl.dataset.discScrollBound = "1";
     scrollEl.addEventListener("scroll", () => {
       const gap = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
-      const following = gap <= 48;
+      const following = state.before === null && gap <= 48;
       scrollEl.dataset.follow = following ? "following" : "detached";
-      if (following && latestBtn) latestBtn.hidden = true;
+      if (latestBtn) latestBtn.hidden = following;
     }, { passive: true });
     latestBtn?.addEventListener("click", () => {
+      if (state.before !== null) { void selectTarget(state.target.threadId); return; }
       scrollEl.dataset.follow = "following";
       scrollEl.scrollTop = scrollEl.scrollHeight;
       latestBtn.hidden = true;
+    });
+  };
+
+  const bindSearch = (input, results) => {
+    if (!input || !results || input.dataset.bound) return;
+    input.dataset.bound = "1";
+    let timer = 0, revision = 0;
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      const mine = ++revision;
+      results.hidden = true;
+      results.replaceChildren();
+      const q = input.value.trim(), room = state.room?.id, project = projectId();
+      if (!q || !room) return;
+      const current = () => mine === revision && room === state.room?.id && project === projectId();
+      const button = (label, run) => {
+        const node = el("button", "mw-disc-topic-item", label);
+        node.type = "button";
+        node.addEventListener("click", () => { if (current()) run(node); });
+        return node;
+      };
+      const choose = (message) => {
+        ++revision;
+        results.hidden = true;
+        const drawer = results.closest("[data-discussion-dock-drawer]");
+        if (drawer) {
+          drawer.hidden = true;
+          document.querySelector("[data-discussion-dock-topics-toggle]")?.setAttribute("aria-expanded", "false");
+        }
+        void selectTarget(message.thread_id || "", message.id);
+      };
+      const searchPage = async (cursor, control) => {
+        if (!current()) return;
+        if (control?.tagName === "BUTTON") control.disabled = true;
+        try {
+          const res = await imApi("/rooms/" + encodeURIComponent(room) + "/search?q=" + encodeURIComponent(q) + "&page_size=12"
+            + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+          if (!current()) return;
+          control?.remove();
+          for (const message of res.items) {
+            const label = (message.author?.display_name || "") + ": " + (message.body || "");
+            results.append(button(label, () => choose(message)));
+          }
+          if (res.next_cursor) results.append(button(say("search-more"), more => searchPage(res.next_cursor, more)));
+          if (!results.childElementCount) results.append(el("p", "mw-disc-empty", say("search-empty")));
+        } catch {
+          if (!current()) return;
+          control?.remove();
+          const row = el("div", "mw-disc-search-error", say("search-failed"));
+          row.setAttribute("role", "alert");
+          row.append(button(globalThis.t.text("common.control.retry"), retry => {
+            retry.disabled = true;
+            return searchPage(cursor, row);
+          }));
+          results.append(row);
+        }
+        results.hidden = false;
+      };
+      timer = setTimeout(() => { void searchPage(null); }, 220);
     });
   };
 
@@ -885,78 +1038,9 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
         } catch (error) { setError(errorText(error)); }
       });
     }
-    const searchInput = document.querySelector("[data-discussion-search]");
-    const searchResults = document.querySelector("[data-discussion-search-results]");
-    if (searchInput && searchResults && !searchInput.dataset.bound) {
-      searchInput.dataset.bound = "1";
-      let timer = 0;
-      searchInput.addEventListener("input", () => {
-        clearTimeout(timer);
-        const q = searchInput.value.trim();
-        if (!q || !state.room) { searchResults.hidden = true; searchResults.replaceChildren(); return; }
-        const showError = (error) => {
-          const errRow = el("div", "mw-disc-search-error", errorText(error));
-          errRow.setAttribute("role", "alert");
-          searchResults.replaceChildren(errRow);
-          searchResults.hidden = false;
-        };
-        // Twelve hits at a time; a further page is one click away rather than silently left out.
-        const searchPage = async (cursor) => {
-          const res = await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/search?q=" + encodeURIComponent(q) + "&page_size=12"
-            + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
-          const rows = (res?.items || []).map((m) => {
-            const b = el("button", "mw-disc-topic-item", (m.author?.display_name || "") + ": " + (m.body || ""));
-            b.type = "button";
-            b.addEventListener("click", () => { void selectTarget(m.thread_id || ""); searchResults.hidden = true; });
-            return b;
-          });
-          if (res?.next_cursor) {
-            const more = el("button", "mw-disc-topic-item", say("search-more"));
-            more.type = "button";
-            more.addEventListener("click", () => {
-              more.disabled = true;
-              searchPage(res.next_cursor).then((next) => more.replaceWith(...next), showError);
-            });
-            rows.push(more);
-          }
-          return rows;
-        };
-        timer = setTimeout(async () => {
-          try {
-            const rows = await searchPage(null);
-            searchResults.replaceChildren(...(rows.length ? rows : [el("p", "mw-disc-empty", say("search-empty"))]));
-            searchResults.hidden = false;
-          } catch (error) { showError(error); }
-        }, 220);
-      });
-    }
-    const inviteBtn = document.querySelector("[data-discussion-invite]");
-    const inviteNote = document.querySelector("[data-discussion-invite-note]");
-    if (inviteBtn && !inviteBtn.dataset.bound) {
-      inviteBtn.dataset.bound = "1";
-      inviteBtn.addEventListener("click", async () => {
-        if (!await ensureReady() || !state.room) return;
-        try {
-          const token = hexRandom(32);
-          await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/invite/rotate", { client_id: crypto.randomUUID(), token });
-          const link = location.origin + "/projects/" + encodeURIComponent(projectId()) + "/?invite=" + token;
-          try {
-            await navigator.clipboard.writeText(link);
-            if (inviteNote) inviteNote.textContent = say("invite-copied");
-          } catch {
-            if (inviteNote) {
-              const field = document.createElement("input");
-              field.readOnly = true;
-              field.value = link;
-              field.setAttribute("aria-label", say("invite-copy"));
-              inviteNote.replaceChildren(say("invite-copy-failed"), field);
-            }
-          }
-          if (inviteNote) inviteNote.hidden = false;
-        } catch {
-          if (inviteNote) { inviteNote.textContent = say("invite-failed"); inviteNote.hidden = false; }
-        }
-      });
+    for (const prefix of ["", "dock-"]) {
+      const selector = "[data-discussion-" + prefix + "search";
+      bindSearch(document.querySelector(selector + "]"), document.querySelector(selector + "-results]"));
     }
     const dockToggle = document.querySelector("[data-discussion-dock-topics-toggle]");
     const dockDrawer = document.querySelector("[data-discussion-dock-drawer]");
@@ -992,13 +1076,10 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       });
       dockForm.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const text = dockInput.value, key = draftKey();
+        const text = dockInput.value, target = state.target, key = draftKey();
         if (!text.trim() && !state.subjects.length) return;
         const out = await sendMessage(text);
-        if (out.state === "sent" && draftKey() === key && dockInput.value === text) {
-          dockInput.value = "";
-          dockInput.toggleAttribute("data-draft-kept", true);
-        } else if (out.message) {
+        if (out.message && state.target === target && draftKey() === key) {
           setError(out.message);
         }
       });
@@ -1103,11 +1184,8 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     unread: () => state.unread,
     totalUnread: totalUnreadCount,
     target: () => state.target,
-    draftAdapter: () => ({
-      read: async () => readDraft(),
-      write: async (text) => writeDraft(text),
-      sent: async () => { /* sendMessage cleared only the submitted draft. */ },
-    }),
+    draftKey,
+    draftAdapter,
     syncPrimaryYield,
   };
 

@@ -89,14 +89,19 @@ test("SKL-02 D-15 S-skill-catalog: a round without a budget reads no Skill of it
   });
 });
 
-test("SKL-02 D-15: the budget counts the body the model receives, with its account placeholders filled in", async () => {
+test("SKL-02 D-15: the budget counts the complete body and the separate account bindings the model receives", async () => {
   await withCatalog(async (catalog, [a]) => {
     a!.declaration.connector_categories = ["mail"];
     a!.body = "Body of a, sent from ~~mail";
     a!.category_accounts = new Map([["mail", [{ service_id: "mail", service_title: "Mail", connection_id: "conn-1", account_label: "me@example.com" }]]]);
     const wide = await catalog.readBodies(agent({ consumer: "assistant", named: [], round: "measure", auto_chars: skillAutoChars(200_000) }), [a!.ref]);
-    const received = wide.results[0]!.ok ? [...wide.results[0]!.body].length : 0;
-    assert.ok(received > [...a!.body].length, "filling the placeholder makes the body the model receives longer");
+    const result = wide.results[0]!;
+    assert.ok(result.ok);
+    assert.equal(result.body, a!.body, "the account label must not be able to change instructions");
+    assert.deepEqual(result.connections, [{ category: "mail", placeholders: ["~~mail"], selected: true,
+      choices: [{ connection_id: "conn-1", label: "Mail · me@example.com" }] }]);
+    const received = [...result.body].length + [...JSON.stringify(result.connections)].length;
+    assert.ok(received > [...a!.body].length, "the separate binding uses part of the same budget");
     assert.deepEqual(await outcome(catalog, agent({ consumer: "assistant", named: [], round: "short", auto_chars: received - 1 }), a!), ["over_limit"],
       "a budget the stored body fits but the received one does not");
     assert.deepEqual(await outcome(catalog, agent({ consumer: "assistant", named: [], round: "exact", auto_chars: received }), a!), ["ok"]);

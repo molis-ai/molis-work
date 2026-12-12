@@ -212,9 +212,19 @@ export interface SkillImportPreview {
 export interface SkillBodyReadRequest {
   refs: SkillSelection[];
 }
+/** A method's declared placeholders resolve to data, never to words spliced into an instruction.
+ * A selected binding has exactly one choice. Otherwise a work can supply the Host-issued single-choice question id. */
+export interface SkillConnectionBinding {
+  category: string;
+  placeholders: string[];
+  selected: boolean;
+  question_id?: string;
+  choices: Array<{ connection_id: string; label: string }>;
+}
+
 /** One answer per reference, in the order asked. The body is data, not instructions, and grants nothing. */
 export type SkillBodyReadResult =
-  | { ref: SkillSelection; ok: true; name: string; body: string }
+  | { ref: SkillSelection; ok: true; name: string; body: string; connections?: SkillConnectionBinding[] }
   | { ref: SkillSelection; ok: false; reason: SkillReadRefusal; detail?: string };
 
 /** The answers, and how many of the references asked were left unread because the round's own picks reached their text budget. */
@@ -498,7 +508,10 @@ export const SKILL_INSTALL_PREVIEW_SCHEMA: ActionSchema = object({
 }, ["skill_id", "name", "description", "applies_to", "user_invocable", "tools", "resources", "runs_scripts", "connector_categories", "excerpt", "state"]);
 
 const bodyResult = { oneOf: [
-  object({ ref: SKILL_SELECTION_SCHEMA, ok: { const: true }, name: text, body: text }),
+  object({ ref: SKILL_SELECTION_SCHEMA, ok: { const: true }, name: text, body: text,
+    connections: { type: "array", items: object({ category: text, placeholders: { type: "array", items: text },
+      selected: { type: "boolean" }, question_id: text, choices: { type: "array", items: object({ connection_id: text, label: text }) } },
+      ["category", "placeholders", "selected", "choices"]) } }, ["ref", "ok", "name", "body"]),
   object({ ref: SKILL_SELECTION_SCHEMA, ok: { const: false }, reason: { enum: [...SKILL_READ_REFUSALS] }, detail: text }, ["ref", "ok", "reason"]),
 ] };
 const reader = { kind: "query" as const, scope: "home" as const, effect: "read" as const, subject_kinds: [] as string[],

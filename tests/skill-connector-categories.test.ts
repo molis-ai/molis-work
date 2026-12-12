@@ -5,8 +5,6 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pageText } from "./fixtures/page-text.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
@@ -32,7 +30,7 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
       const skill = await list();
       const result = (await h.client.invoke({ ...person, locale }, action(skillCatalogActions.readBodies), { refs: [skill.ref] }) as { results: SkillBodyReadResult[] }).results[0]!;
       assert.ok(result.ok, JSON.stringify(result));
-      return result.ok ? result.body : "";
+      return result;
     };
 
     // ASC-38: no account for the category: unavailable, naming the category, and not filled with another kind of service.
@@ -49,26 +47,26 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
     assert.deepEqual(skill.availability, { available: true });
     await h.client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "auto" });
     const one = await read();
-    assert.match(one, /从 Linear 读这周关掉的事项/u);
-    assert.doesNotMatch(one, /~~project tracker/u);
-    assert.match(one, /~~chat/u, "a category the skill does not declare is left as written, even with a chat account connected");
-    assert.ok(one.includes(pageText("zh")("workbench.skill-connections.single", { category: "project-tracker", account: "Linear", id: linear })));
+    assert.equal(one.body, BODY);
+    assert.deepEqual(one.connections, [{ category: "project-tracker", placeholders: ["~~project tracker"], selected: true,
+      choices: [{ connection_id: linear, label: "Linear" }] }]);
 
     // ASC-39: two accounts of the kind: the candidates, and the model asks once and keeps one for this work.
     const jira = withConnectorConnections(h.home, store => store.createToken({ serviceId: "jira", displayName: "Jira", token: "fixture-jira-token" }).connection_id);
+    const choices = [{ connection_id: linear, label: "Linear" }, { connection_id: jira, label: "Jira" }]
+      .sort((a, b) => a.connection_id.localeCompare(b.connection_id));
     for (const locale of ["zh", "en", "ja"]) {
-      const two = await read(locale), word = pageText(locale);
-      const args = { category: "project-tracker", choices: listArg(["Linear", "Jira"]) };
-      assert.ok(two.startsWith(BODY.replace("~~project tracker", word("workbench.skill-connections.candidates", args))), locale);
-      assert.ok(two.includes(word("workbench.skill-connections.multiple", args)), locale);
-      assert.ok(two.includes(word("workbench.skill-connections.close")), locale);
+      const two = await read(locale);
+      assert.equal(two.body, BODY);
+      assert.deepEqual(two.connections, [{ category: "project-tracker", placeholders: ["~~project tracker"], choices, selected: false }]);
     }
 
     // ASC-40: the same skill works with another service of the kind; a disabled account no longer counts.
     withConnectorConnections(h.home, store => store.setEnabled(linear, false));
     const swapped = await read();
-    assert.match(swapped, /从 Jira 读这周关掉的事项/u);
-    assert.doesNotMatch(swapped, /Linear/u);
+    assert.equal(swapped.body, BODY);
+    assert.deepEqual(swapped.connections, [{ category: "project-tracker", placeholders: ["~~project tracker"], selected: true,
+      choices: [{ connection_id: jira, label: "Jira" }] }]);
     withConnectorConnections(h.home, store => { store.remove(jira); store.remove(slack); });
     assert.deepEqual((await list()).availability, { available: false, reason: "connection_missing", detail: "project-tracker" });
   } finally { await h.close(); }
@@ -132,7 +130,9 @@ test("SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the wo
   const before = await send("account-choice-first");
   const id = before.work.work_id, first = { id, ...await waiting(id) };
   assert.deepEqual(actualReads, [], "the Agent Host did not dispatch against a default or guessed account");
-  assert.match(JSON.stringify(model.requests[0]), /Team A.*Team B|Team B.*Team A/u);
+  assert.match(JSON.stringify(model.requests[0]?.messages), /Team A.*Team B|Team B.*Team A/u);
+  assert.doesNotMatch(JSON.stringify(model.requests[0]?.system), /Team A|Team B|fixture-linear-/u);
+  assert.ok(!JSON.stringify(model.requests).includes("fixture-linear-"));
   const detail = first.question.questions?.[0];
   assert.ok(detail);
   const chosen = detail.options.find(row => row.label === beta.name)!, second = detail.options.find(row => row !== chosen)!;

@@ -1,3 +1,4 @@
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
@@ -350,27 +351,24 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.deepEqual(seen.offered, { refs: ["s1"] }, "offer never resolves ephemeral handles");
 });
 
-test("M3: end-to-end Assistant round reads an auto Skill via compact handle and records canonical SkillSelection", { timeout: 120_000 }, async t => {
+test("M3: Assistant reads automatic and named Skill resources by compact handle and records the canonical SkillSelection once", { timeout: 120_000 }, async t => {
   const h = await installedPackageHost();
-  let toolStep = 0;
-  let pickedHandle: string | undefined;
+  let named = false;
+  const inputs: string[] = [];
+  const lastLine = "会议资料终行・原文を残す・complete";
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    const listed = methodsMaterial(body).rows.find(row => row.kind === "skill" && row.name === MEETING_NOTES.id);
-    if (toolStep === 0 && typeof listed?.handle === "string") {
-      toolStep++;
-      pickedHandle = listed.handle;
-      const events: string[] = [];
-      const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-      emit("message_start", { message: { id: "m1", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-      emit("content_block_start", { index: 0, content_block: { type: "tool_use", id: "call-read-skill", name: "read-capability", input: {} } });
-      emit("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({
-        capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID, input: { refs: [pickedHandle] },
-      }) } });
-      emit("content_block_stop", { index: 0 });
-      emit("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } });
-      emit("message_stop", {});
-      return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+    // The service can make other one-shot calls. Drive only a round with the actual capability reader.
+    const request = JSON.parse(body) as { tools?: { name: string }[] };
+    if (!request.tools?.some(tool => tool.name === "read-capability")) return reply();
+    inputs.push(body);
+    const listed = methodsMaterial(inputs[0]!).rows.find(row => row.kind === "skill" && row.name === MEETING_NOTES.id);
+    if (typeof listed?.handle === "string") {
+      const invoke = (capability_id: string, input: unknown) => cogniaScriptedResponse({ name: "read-capability", input: { capability_id, provider_id: SKILLS_PROVIDER_ID, input } });
+      if (!named && inputs.length === 1) return invoke(skillCatalogActions.readBodies.capability_id, { refs: [listed.handle] });
+      if (inputs.length === (named ? 1 : 2) && Array.isArray(listed.resources)) {
+        return invoke(skillCatalogActions.readResource.capability_id, { ref: listed.handle, path: listed.resources[0] });
+      }
     }
     return reply("已按会议纪要方法整理完成。");
   }));
@@ -381,16 +379,34 @@ test("M3: end-to-end Assistant round reads an auto Skill via compact handle and 
   agentHost.register(adapter);
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, projectReference: testProjectReference(h.host, h.home), agentHost, agentReady: async () => {}, projectTitle: async () => "句柄实测", pages: async () => [] });
   try {
-    await h.install(contentBundle(packageAuthor()));
+    await h.install(contentBundle(packageAuthor(), { skills: [{ ...MEETING_NOTES, resources: { "references/template.md": `## 议程\n${lastLine}` } }] }));
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const [off] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.ok(off);
     await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "auto" });
-    const sent = await service.send({ text: "帮我整理会议纪要", request_id: "handle-e2e-1" }, { project_ref: h.reference });
-    await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "handle round");
-    assert.equal(toolStep, 1, "model read the Skill via compact handle s1");
-    const round = (await service.read(sent.work.work_id)).rounds[0]!;
-    assert.deepEqual(round.skills, [{ ref: off.ref, name: off.name, picked: "auto" }], "round.skills records the canonical 8-field SkillSelection");
+    const check = async (picked: "auto" | "named") => {
+      named = picked === "named";
+      inputs.length = 0;
+      const sent = await service.send({ text: "帮我整理会议纪要", request_id: `handle-e2e-${picked}`,
+        ...(named ? { auto_skills: false, materials: [{ material_id: "notes", kind: "method" as const, title: "会议", explicit: true,
+          method: { kind: "skill" as const, ref: off.ref } }] } : {}) }, { project_ref: h.reference });
+      await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", `${picked} handle round`);
+      assert.ok(inputs.length, "the reader is offered to this Assistant round");
+      const row = methodsMaterial(inputs[0]!).rows.find(item => item.kind === "skill" && item.name === MEETING_NOTES.id);
+      assert.ok(row && typeof row.handle === "string", JSON.stringify({ picked, choices: methodsMaterial(inputs[0]!).rows.map(item => item.name), listed: inputs[0]!.includes(MEETING_NOTES.id) }));
+      assert.equal(Boolean(row.selected), named);
+      assert.deepEqual(row.resources, ["skills/meeting-notes/references/template.md"]);
+      assert.ok(!inputs[0]!.includes(lastLine), "listing references must not load them");
+      assert.equal(inputs.length, named ? 2 : 3, "read a body only when not included, then fetch the actual resource");
+      assert.ok(inputs.at(-2)!.includes("先读 references/template.md"), "the unmodified third-party body reached the SDK");
+      assert.ok(inputs.at(-1)!.includes(lastLine), "the resource is available to the model on its next request");
+      const round = (await service.read(sent.work.work_id)).rounds[0]!;
+      assert.deepEqual(round.skills, [{ ref: off.ref, name: off.name, picked }]);
+      assert.equal(JSON.stringify(round.skills).includes(lastLine), false);
+    };
+    await check("auto");
+    await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", state: "manual" });
+    await check("named");
   } finally {
     service.continuations.close(); await adapter.close(); await h.close();
   }

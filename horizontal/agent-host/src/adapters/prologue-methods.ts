@@ -23,7 +23,7 @@ export function inlineMethods(runtime: Runtime, registered: Map<string, Skill>, 
     }
     prepareSkillIntent({ registry: runtime.skills, skillRef: skill.ref, parameters: {}, mode: "inline", parentTools: [...characterTools], hostTools: [...characterTools] });
     // The body is an author's document. Only an explicit invocation with arguments would interpolate it.
-    return { body: `Method chosen for this round: ${definition.name} (${definition.ref.skill_id})\n${skill.manifest.body!}`,
+    return { body: `${JSON.stringify({ method: definition.ref, name: definition.name })}\n${skill.manifest.body!}`,
       on_demand_id: `method:${index + 1}` };
   });
 }

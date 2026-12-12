@@ -41,9 +41,9 @@ export function assistantWorkConnections(home: string, store: Choices, work: Sto
         const selected = chosen[category];
         if (selected === input.connection_id || !selected && candidates.length === 1) continue;
         if (selected && candidates.some(account => account.connection_id === selected))
-          throw assistantErrors.action_revoked(`本工作已选这个类别的账号，按原选择调用。连接 ID：${selected}`);
+          throw assistantErrors.action_revoked(JSON.stringify({ reason: "account_already_selected", category, connection_id: selected }));
         const question = accountQuestion(category, candidates);
-        throw assistantErrors.action_revoked(`请先用 ask-user 单选本工作要用的账号（账号只有这几个，题上写 allowOther: false）。问题 id：${question.id}，选项依次为 ${JSON.stringify(question.choices.map(option => option.label))}。`);
+        throw assistantErrors.action_revoked(JSON.stringify({ reason: "account_choice_required", category, question_id: question.id, choices: question.choices }));
       }
     }
     return invoke();

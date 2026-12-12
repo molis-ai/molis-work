@@ -9821,13 +9821,6 @@
       }
     },
     "workbench.skill-catalog.set-state.description": "Set how a Skill is used in this space or across all spaces. This space’s choice takes precedence. Clearing a choice restores the inherited setting.",
-    "workbench.skill-connections.single": "“{category}” uses {account} (connection ID: {id}).",
-    "workbench.skill-connections.candidates": "{category} (one of: {choices})",
-    "workbench.skill-connections.multiple": "“{category}” has several connected accounts: {choices}. Before using one, ask the person once which to use, and use only that one for this work; do not mix or merge them.",
-    "workbench.skill-connections.question": "Call ask-user with a questionnaire containing only one required single-choice question with id {id}. Use these exact labels in order and use the matching connection ID: {options}. Ask again if their former account is no longer available.",
-    "workbench.skill-connections.read-param": "On connectors.records.read, set connector_category to {category}.",
-    "workbench.skill-connections.heading": "Connections (from Molis Work):",
-    "workbench.skill-connections.close": "Name the service and account actually used in the result.",
     "workbench.skill-catalog.assistant": "Assistant",
     "workbench.automation-candidates.skill-effect": "Makes this installed skill available in matching conversations.",
     "workbench.automation-candidates.skill-risk-scripts": "Includes scripts. Existing tool permissions still apply.",

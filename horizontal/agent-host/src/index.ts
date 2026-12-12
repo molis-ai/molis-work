@@ -1,6 +1,7 @@
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { promptDispatch } from "./model-dispatch.js";
 import { TASKBOARD_PROMPT } from "./taskboard-prompt.js";
-import { DUTIES, REASK_QUESTION } from "./run-prompts.js";
+import { DUTIES, REASK_QUESTION, SKILL_BINDINGS } from "./run-prompts.js";
 import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -14,7 +15,7 @@ import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
 import { subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
-import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { parseExactActionReferences, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./character-import.js";
@@ -64,7 +65,7 @@ export { takeImagesIn } from "./adapters/prologue-run-start.js";
 export { COORDINATION_PROMPTS } from "./coordination-prompts.js";
 export { SURFACE_PROMPTS } from "./surface-prompts.js";
 export { rolePromptDelivery } from "./adapters/prologue-role-materials.js";
-export { ROLE_POINTER, RUN_PROMPTS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
+export { ROLE_POINTER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { attachedImages } from "./run-images.js";
 export { presentToolReview, reviewField, reviewPresentation, reviewText, type ReviewWord, type ReviewWords } from "./review-presentation.js";
 export type { AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
@@ -489,7 +490,7 @@ export class AgentHost implements AgentHostApi {
     // default. Same id either way — the frozen record says which, and no text widens what the role may do.
     const resolve = this.#prompts, dispatch = promptDispatch(resolve, request.plugin_id, authority.call_id);
     const uses = new Map<string, PromptUse>(), roundPrompts = new Set<string>();
-    const resolvedTextMaterials = request.text_materials?.flatMap(material => {
+    const resolvedTextMaterials = (request.text_materials ?? []).flatMap(material => {
       if (!material.instruction_prompt_id) return [material];
       const { instruction_prompt_id, ...rest } = material;
       if (!resolve) {
@@ -537,9 +538,18 @@ export class AgentHost implements AgentHostApi {
     // receives exactly what it is allowed to run instead of resolving it itself.
     // The round's Skills, in one catalog read (§3.4); who reads them is the round's consumer, set by its role's workspace (§2.3).
     const skillConsumer = workspace === "required" ? authority.skillCatalog?.workspaceConsumer ?? "agent" : "agent";
-    const skills = await freezeRoundSkills({ selected: request.skills ?? [], manifest: authority.manifest, own: authority.skills ?? [],
+    const resolvedSkills = await freezeRoundSkills({ selected: request.skills ?? [], manifest: authority.manifest, own: authority.skills ?? [],
       source: authority.skill_source, catalog: authority.skillCatalog, consumer: skillConsumer, hostTools: characterTools,
       unsupported: adapter.descriptor.capabilities.skills === "unsupported" });
+    const bindings: object[] = [];
+    const skills = resolvedSkills.map(({ connections, resources, ...skill }) => {
+      if (connections || resources) bindings.push({ ref: skill.ref, connections, resources });
+      return skill;
+    });
+    if (bindings.length) resolvedTextMaterials.push(planTextMaterial({
+      material_id: `method-bindings-${randomUUID()}`, title: "Skill connections and resources",
+      text: JSON.stringify({ source: "skill-bindings", bindings }),
+    }));
     const actionRefs = parseExactActionReferences(request.action_tools ?? []);
     if (request.action_gateway && actionRefs.length) throw agentErrors.capability_unavailable("能力网关与逐项能力不能同时使用");
     assertMaySuggest(characterTools, execution);
@@ -571,6 +581,10 @@ export class AgentHost implements AgentHostApi {
     const tailAt = prompts.at(-1)?.position === "round_tail" ? prompts.length - 1 : prompts.length;
     const instructions = [...authority.round_instructions ?? []];
     if (request.reask) instructions.push(REASK_QUESTION);
+    if (!instructions.includes(SKILL_BINDINGS) && (bindings.length || actions?.tools.some(view =>
+      view.provider.provider_id === SKILLS_PROVIDER_ID && view.capability_id === skillCatalogActions.readBodies.capability_id))) {
+      instructions.push(SKILL_BINDINGS);
+    }
     const directives = instructions.map(part => {
       if (part.class !== "internal") throw promptErrors.invalid("A round directive must be internal");
       const text = resolvePart(part, part.owner_id);
@@ -595,7 +609,7 @@ export class AgentHost implements AgentHostApi {
     assertBeforeStart();
     const handle = await adapter.start({
       ...request,
-      ...(resolvedTextMaterials ? { text_materials: resolvedTextMaterials } : {}),
+      ...(resolvedTextMaterials.length ? { text_materials: resolvedTextMaterials } : {}),
       ...(actionRefs.length || request.action_tools !== undefined || character?.action_tools ? { action_tools: actionRefs } : {}),
       mcp_tools: mcp,
       mcp_sources: sources,

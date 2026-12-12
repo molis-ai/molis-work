@@ -3,7 +3,7 @@ import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { skillEntriesOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { builtinActiveSkillScenes, skillSceneChoicesOf, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
 import type { SkillDisplayWords } from "./skill-display-words.js";
-import { resolveCategoryPlaceholders, type CategoryAccounts } from "./skill-connector-categories.js";
+import { skillConnections, useSkillConnections, type CategoryAccounts } from "./skill-connector-categories.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -108,9 +108,10 @@ function codePoints(text: string): number {
   return count;
 }
 
-/** What the model reads: the declared categories' placeholders filled with the accounts they use now (ASC-38～40). */
-function modelBody(skill: CatalogSkill, caller: ActionCallContext): string {
-  return resolveCategoryPlaceholders(skill.body, skill.declaration.connector_categories ?? [], skill.category_accounts ?? new Map(), caller.locale);
+/** Charge the same budget for bindings as for the body, without altering the source text. */
+function methodData(skill: CatalogSkill) {
+  const connections = skillConnections(skill.body, skill.declaration.connector_categories ?? [], skill.category_accounts ?? new Map());
+  return { connections, budgetText: connections.length ? skill.body + JSON.stringify(connections) : skill.body };
 }
 
 /** Rounds whose own picks the catalog still counts: more than any Home runs at once; the oldest leaves first. */
@@ -206,10 +207,13 @@ export class SkillCatalog {
       const results: SkillBodyReadResult[] = refs.map(ref => {
         const key = settingKey(ref.install_id, ref.skill_id), skill = byKey.get(key);
         const refused = this.refusal(skill, ref, caller, settings.get(key));
-        const body = refused ? undefined : modelBody(skill!, caller);
-        const reason = refused ?? this.roundPick(skill!, ref, caller, body!);
+        const data = refused ? undefined : methodData(skill!);
+        const reason = refused ?? this.roundPick(skill!, ref, caller, data!.budgetText);
         const detail = reason === "connection_missing" && skill && !skill.availability.available ? skill.availability.detail : undefined;
-        return reason ? { ref, ok: false as const, reason, ...(detail ? { detail } : {}) } : { ref, ok: true as const, name: skill!.declaration.name, body: body! };
+        if (reason) return { ref, ok: false as const, reason, ...(detail ? { detail } : {}) };
+        useSkillConnections(data!.connections);
+        return { ref, ok: true as const, name: skill!.declaration.name, body: skill!.body,
+          ...(data!.connections.length ? { connections: data!.connections } : {}) };
       });
       const cut = results.filter(result => !result.ok && result.reason === "over_limit").length;
       return cut ? { results, cut } : { results };
@@ -245,8 +249,10 @@ export class SkillCatalog {
       // A resource is its Skill's: reading one is choosing that Skill, so it counts as the body does — but only once the
       // resource itself is known to be readable and unchanged. A refused read never takes one of the round's choices or
       // writes a use (S-skill-catalog).
-      const chosen = this.roundPick(skill!, ref, caller, modelBody(skill!, caller));
+      const data = methodData(skill!);
+      const chosen = this.roundPick(skill!, ref, caller, data.budgetText);
       if (chosen) throw skillErrors.read_refused("这个技能当前不能读取", { reason: chosen });
+      useSkillConnections(data.connections);
       const encoding = resource.media_type.startsWith("text/") || resource.media_type === "application/json" ? "utf8" : "base64";
       return { ref, ...resource, encoding, content: bytes.toString(encoding) };
     });

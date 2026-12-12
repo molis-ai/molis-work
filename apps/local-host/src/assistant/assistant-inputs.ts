@@ -34,6 +34,7 @@ export interface SendIntent { resume_wait?: true; reask?: true;
   auto_skills?: false;
   /** Only categories from Skill bodies the original Assistant read as the person. */
   connector_categories?: ReadonlySet<string>;
+  bindings?: string;
   subtask?: AssistantSendInput["subtask"];
   resume_answer?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartRequest["resume_answer"];
   /**
@@ -166,7 +167,7 @@ export class AssistantInputs {
     const key = intent.id && new RegExp(AGENT_INPUT_KEY_PATTERN).test(`send.${intent.id}`) ? { key: `send.${intent.id}` } : {};
     const original = !intent.byHost && intent.original_input?.written_by === "person" ? { text: intent.original_input.text, source: "person" as const } : undefined;
     const derived = intent.byHost || !original || materials.length > 0 || Boolean(context?.selection);
-    const receipt = await port.send({ text: this.compose(text, materials, context), ...(derived && original ? { original } : {}), ...key, ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}), ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) });
+    const receipt = await port.send({ text: this.compose(text, materials, context, intent.bindings), ...(derived && original ? { original } : {}), ...key, ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}), ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) });
     // A round that ended as the words arrived does not take them; they wait in its session for the next round.
     return receipt?.delivered === "queued" ? "queued" : "steered";
   }
@@ -175,9 +176,9 @@ export class AssistantInputs {
    * A supplement reaches a running round as text; its materials go with it, marked as data. Everything goes whole (decision 91): the
    * runtime keeps a supplement as it is, it does not cut it to a material's size.
    */
-  compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null): string {
-    if (!context?.selection && !materials.length) return text;
-    const data = { source: "supplement", selection: context?.selection, materials: materials.map(sentMaterial) };
+  compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, bindings?: string): string {
+    if (!context?.selection && !materials.length && !bindings) return text;
+    const data = { source: "supplement", bindings, selection: context?.selection, materials: materials.map(sentMaterial) };
     return [text, fencedMaterials(data, "SUPPLEMENT_" + randomUUID())].join("\n\n");
   }
 }

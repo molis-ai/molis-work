@@ -29,6 +29,12 @@ export type AgentSkillSource = Pick<SkillSelection, "source" | "install_id">;
 const sameSource = (ref: SkillSelection, own: AgentSkillSource | undefined) => own !== undefined && ref.install_id === own.install_id
   && ref.source.kind === own.source.kind && ref.source.plugin_id === own.source.plugin_id;
 
+/** Only the body is a method. Account labels and reference paths travel as separate data for this start. */
+type ResolvedSkill = AgentRoundSkill & {
+  connections?: import("@molis-ai/molis-work-contracts/services/skills").SkillConnectionBinding[];
+  resources?: string[];
+};
+
 export interface RoundSkillsInput {
   selected: readonly SkillSelection[];
   manifest: AgentManifest;
@@ -48,7 +54,7 @@ export interface RoundSkillsInput {
  * Skill's `tools` must stay within the role's `host_tools`; a catalog Skill's `tools` only describe it, so they are never compared here
  * and never widen the role (the adapter registers only what the role has).
  */
-export async function freezeRoundSkills(input: RoundSkillsInput): Promise<AgentRoundSkill[]> {
+export async function freezeRoundSkills(input: RoundSkillsInput): Promise<ResolvedSkill[]> {
   const { selected } = input;
   const keys = selected.map(skillSelectionKey);
   if (new Set(keys).size !== keys.length) throw agentErrors.capability_unavailable("技能选择重复");
@@ -78,7 +84,7 @@ function ownSkill(ref: SkillSelection, input: RoundSkillsInput, named: boolean):
   return { ref: structuredClone(ref), origin: "own", name: declared.name, tools: [...declared.tools], named, body };
 }
 
-async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkillsInput, named: ReadonlySet<string>): Promise<AgentRoundSkill[]> {
+async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkillsInput, named: ReadonlySet<string>): Promise<ResolvedSkill[]> {
   const catalog = input.catalog;
   if (!catalog) throw agentErrors.capability_unavailable("这一轮不能读技能目录，只能用插件自己的技能");
   const [entries, bodies] = await readCatalog(() => Promise.all([catalog.list(input.consumer, refs), catalog.readBodies(input.consumer, refs)]));
@@ -94,7 +100,9 @@ async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkills
   if (refused.length) throw agentErrors.capability_unavailable(namedSkillsRefused(refused));
   return refs.flatMap(ref => {
     const key = skillSelectionKey(ref), entry = entryOf.get(key), result = bodyOf.get(key);
-    return entry && result?.ok ? [{ ref: structuredClone(ref), origin: "catalog" as const, name: result.name, tools: [...entry.tools], named: named.has(key), body: result.body }] : [];
+    return entry && result?.ok ? [{ ref: structuredClone(ref), origin: "catalog" as const, name: result.name, tools: [...entry.tools], named: named.has(key), body: result.body,
+      ...(result.connections ? { connections: result.connections } : {}),
+      ...(entry.resources.length ? { resources: entry.resources.map(item => item.path) } : {}) }] : [];
   });
 }
 

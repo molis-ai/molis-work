@@ -16,8 +16,9 @@ export const skillSelectionKey = (ref: SkillSelection): string => JSON.stringify
  * to read it by, and the words to judge it against the task — what it does, when to use it and when not to. The Assistant's round and a
  * plugin's round build their lists from this one row, so the model weighs the same facts wherever it runs. Never the body.
  */
-export const skillChoiceRow = (entry: Pick<SkillCatalogEntry, "ref" | "name" | "description" | "when_to_use" | "when_not_to_use">) => ({
+export const skillChoiceRow = (entry: Pick<SkillCatalogEntry, "ref" | "name" | "description" | "resources" | "when_to_use" | "when_not_to_use">) => ({
   ref: entry.ref, name: entry.name, description: entry.description,
+  ...(entry.resources.length ? { resources: entry.resources.map(item => item.path) } : {}),
   ...(entry.when_to_use ? { when_to_use: entry.when_to_use } : {}), ...(entry.when_not_to_use ? { when_not_to_use: entry.when_not_to_use } : {}) });
 
 /** Why a Skill the person named cannot be read now, each in words that say what they can do about it. */

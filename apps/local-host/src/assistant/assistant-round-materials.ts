@@ -1,14 +1,15 @@
+import { SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { HANDBACK, ROUND_CONTEXT, ROUND_KNOWLEDGE, ROUND_METHODS } from "./assistant-round-prompts.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey } from "./assistant-characters.js";
 import { zonedTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { contextWords } from "./assistant-context-words.js";
-import { roleData, type MethodHandoff } from "./assistant-method-materials.js";
+import { methodKey, roleData, type MethodHandoff } from "./assistant-method-materials.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, findSubjectReader, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import type { AssistantMethod, AssistantMethodSelection, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-rule-actions.js";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineContentsResult, type MainlineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -28,13 +29,6 @@ import { describeObjects } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { MATERIAL_PART_UNITS, chunked, roundTextMaterial } from "./assistant-material-parts.js";
-
-/** One chosen or listed method, whatever else the page sent with it: a Skill by its exact reference, a role by its Plugin id and role id. */
-function methodKey(method: AssistantMethodSelection | AssistantMethod): string {
-  if (method.kind === "role") return `role\0${method.plugin_id}\0${method.role_id}`;
-  // The shared comparison key (`/skill-ref`): the same Skill can be selected from different installations or revisions.
-  return `skill\0${skillSelectionKey("skill" in method ? method.skill.ref : method.ref)}`;
-}
 
 /** The person's materials in send order. Long text travels by reference, and plugin roles travel separately. */
 function sentMaterialParts(materials: readonly AssistantMaterial[], budgets: AssistantBudgets): AgentTextMaterial[] {
@@ -95,7 +89,7 @@ async function readWorkItemContextMaterial(
  * What the person chose with “/”: each body goes with this round, said as their choice. The Skills they chose are this round's named
  * list, read together in one catalog read; role material is read from the Plugin that offers it.
  */
-async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole" | "readSkills">, work: StoredWork, materials: AssistantMaterial[]): Promise<{ chosen: AssistantMaterial[]; handoffs: MethodHandoff[]; categories: Set<string> }> {
+async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole" | "readSkills">, work: StoredWork, materials: AssistantMaterial[]): Promise<{ chosen: AssistantMaterial[]; handoffs: MethodHandoff[]; categories: Set<string>; bindings?: string }> {
   const handoffs: MethodHandoff[] = [], categories = new Set<string>();
   if (!materials.some(item => item.kind === "method")) return { chosen: [...materials], handoffs, categories };
   // A work an executor carries hands its Skills over by reference (§2.3): the executor's round reads them, as itself, not this one.
@@ -119,7 +113,9 @@ async function chooseAssistantMethods(reads: Pick<AssistantWorkReads, "readRole"
     out.push({ ...material, title: "Selected plugin role", method: { kind: "role", plugin_id: role.plugin_id, role_id: role.role_id, name: role.name, plugin_title: role.plugin_title,
       effective: role.effective, user_revision: role.user_revision }, text: roleData(role) });
   }
-  return { chosen: out, handoffs, categories };
+  const bindings = read?.skills.flatMap(({ ref, connections }) => connections ? [{ ref, connections }] : []) ?? [];
+  return { chosen: out, handoffs, categories,
+    ...(bindings.length ? { bindings: JSON.stringify({ source: "skill-bindings", bindings }) } : {}) };
 }
 
 type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "related" | "methods" | "readRole" | "readSkills"> & Pick<AssistantMemoryBridge, "memoryTools"> & { jobs: Pick<AssistantJobs, "material">; delegations: Pick<AssistantDelegations, "material"> };
@@ -139,7 +135,7 @@ export class AssistantRoundMaterials {
   /** The round's situation and the person's materials, as marked data. Changing facts travel here, not in the role. */
   async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly ActionView[], previousWaitWithdrawn: boolean,
     /** False for 「这次不用技能」: the automatic Skills are not listed, as the catalog would refuse them. */
-    autoSkills = true): Promise<RoundMaterials> {
+    autoSkills = true, bindings?: string): Promise<RoundMaterials> {
     const budgets = this.store.preferences.budgets(this.actorId);
     const zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const now = this.now();
@@ -248,14 +244,20 @@ export class AssistantRoundMaterials {
         methodChunks.push(currentRows);
         currentRows = [];
       };
-      for (const method of methods.filter(item => !chosen.has(methodKey(item)) && (item.kind !== "skill" || (autoSkills && item.skill.state === "auto")))) {
+      let needsBindings = Boolean(bindings);
+      for (const method of methods) {
+        const named = chosen.has(methodKey(method));
+        if (named ? method.kind !== "skill" || !method.skill.resources.length
+          : method.kind === "skill" && (!autoSkills || method.skill.state !== "auto")) continue;
         let row: object;
         let entryHandle: [string, SkillSelection] | undefined;
         if (method.kind === "skill") {
           const { ref: _ref, ...choice } = skillChoiceRow(method.skill);
           const handle = `s${skillHandles.size + 1}`;
           entryHandle = [handle, structuredClone(method.skill.ref)];
-          row = { kind: "skill", handle, ...choice, provider_id: method.skill.pack.plugin_id };
+          needsBindings ||= Boolean(choice.resources || method.skill.connector_categories.length);
+          row = { kind: "skill", handle, ...choice, provider_id: method.skill.pack.plugin_id,
+            ...(named ? { selected: true } : {}) };
         } else {
           row = { kind: method.kind, plugin_id: method.plugin_id, role_id: method.role_id, name: method.name, purpose: method.summary };
         }
@@ -286,6 +288,8 @@ export class AssistantRoundMaterials {
       const instructions = [ROUND_CONTEXT];
       if (handed.length) instructions.push(HANDBACK);
       if (methodChunks.length || chosen.size) instructions.push(ROUND_METHODS);
+      if (needsBindings) instructions.push(SKILL_BINDINGS);
+      if (bindings) dynamic.push(roundTextMaterial("skill-bindings", "Skill connections", bindings, budgets.untrustedChars));
       if (directory.text) instructions.push(ROUND_KNOWLEDGE);
       return { instructions, materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets), ...roles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };

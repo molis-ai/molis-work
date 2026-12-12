@@ -2,10 +2,10 @@ import type { RelatedInput } from "./assistant-action-schema.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { SkillCatalogEntry, SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillCatalogEntry, SkillPick, SkillBodyReadResult } from "@molis-ai/molis-work-contracts/services/skills";
 import { namedSkillsRefused, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-role-offers.js";
-import type { MethodHandoff, ReadRoleMaterial } from "./assistant-method-materials.js";
+import { methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-method-materials.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -76,8 +76,16 @@ export class AssistantWorkReads {
     const page = stored.slice(start, end);
     const { session, views } = await readAssistantInputs(adapter, sessionRef(work), page.map(round => round.run_id));
     const recovery = session?.recovery;
-    const titles = await this.link.capabilityTitles(work);
-    const rounds: AssistantRound[] = page.map(round => ({ ...this.roundView(round, views.get(round.run_id), titles), executor: "assistant" as const }));
+    const hasMethods = page.some(round => round.materials.some(item => item.method) || views.get(round.run_id)?.skill_reads?.length);
+    const [titles, methods] = await Promise.all([this.link.capabilityTitles(work),
+      hasMethods ? this.methods(work.project_ref).catch(() => [] as AssistantMethod[]) : []]);
+    // Use the current UI words for this exact installation only. A missing or ambiguous source keeps its recorded name.
+    const labels = new Map<string, string | undefined>();
+    for (const method of methods) {
+      const key = methodKey(method);
+      labels.set(key, labels.has(key) ? undefined : method.kind === "skill" ? method.skill.name : method.name);
+    }
+    const rounds: AssistantRound[] = page.map(round => ({ ...this.roundView(round, views.get(round.run_id), titles, labels), executor: "assistant" as const }));
     const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
     // Only a round that is really waiting on a decision shows one; a review left behind by an ended round is not offered.
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
@@ -235,14 +243,14 @@ export class AssistantWorkReads {
    * The bodies of the Skills the person chose for one round, in one catalog read with them named (§2.3); a refused one refuses the
    * round, never swapped for another Skill. Each is recorded as used once the round accepts it.
    */
-  async readSkills(work: StoredWork, refs: readonly SkillSelection[], names: ReadonlyMap<string, string>, categories: Set<string>): Promise<{ skills: Array<{ ref: SkillSelection; name: string; body: string }>; handoff: MethodHandoff }> {
+  async readSkills(work: StoredWork, refs: readonly SkillSelection[], names: ReadonlyMap<string, string>, categories: Set<string>): Promise<{ skills: Array<Extract<SkillBodyReadResult, { ok: true }>>; handoff: MethodHandoff }> {
     const port = this.ports.methods;
     if (!port) throw assistantErrors.invalid("技能目录未装配");
     const results = await port.readSkills(work, refs, categories);
     // SKL-16: every named Skill that cannot be read is said at once, with its own reason; the round does not start on the rest.
     const refused = results.flatMap(result => result.ok ? [] : [{ name: names.get(skillSelectionKey(result.ref)) ?? result.ref.skill_id, reason: result.reason, ...(result.detail ? { detail: result.detail } : {}) }]);
     if (refused.length) throw assistantErrors.invalid(namedSkillsRefused(refused));
-    const skills = results.flatMap(result => result.ok ? [{ ref: result.ref, name: result.name, body: result.body }] : []);
+    const skills = results.filter(result => result.ok);
     const scope_ref = workPartition(work);
     return { skills, handoff: { assertCurrent: () => {}, accepted: () => {
       const at = this.now().toISOString();
@@ -379,15 +387,22 @@ export class AssistantWorkReads {
     return { runtime: adapter.diagnostics?.() ?? null, rounds };
   }
 
-  private roundView(round: StoredRound, view: AgentRunView | undefined, titles: CapabilityTitles | undefined): AssistantRound {
+  private roundView(round: StoredRound, view: AgentRunView | undefined, titles: CapabilityTitles | undefined,
+    labels?: ReadonlyMap<string, string | undefined>): AssistantRound {
     const character = storedCharacter(round.character);
     return { run_id: round.run_id, text: round.text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
-      materials: round.materials.map(({ text: _text, ...rest }) => rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image) ? { ...rest, expired: true } : rest),
+      materials: round.materials.map(({ text: _text, ...rest }) => {
+        if (rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image)) return { ...rest, expired: true };
+        const name = rest.method && labels?.get(methodKey(rest.method));
+        return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
+      }),
       phase: view?.phase ?? "unknown", turns: spokenTurns(view?.turns ?? []), activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
       ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view.stop_reason, view.stop_category, view.frozen?.budget?.max_turns) } : {}),
       ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
       ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,
-      ...(view && round.executor !== "plugin" ? { skills: roundSkillPicks(round, view) } : {}) };
+      ...(view && round.executor !== "plugin" ? { skills: roundSkillPicks(round, view).map(item => ({
+        ...item, name: labels?.get(methodKey({ kind: "skill", ref: item.ref })) ?? item.name,
+      })) } : {}) };
   }
 
   publicWork(work: StoredWork, state: AssistantWorkState): AssistantWork {

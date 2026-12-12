@@ -67,6 +67,9 @@ export function forwarderProxyUrl(token: string, port: number): string {
   return url.href.replace(/\/$/u, "");
 }
 
+/** How every Molis Work Host names its forwarder socket directory in the temporary directory: what a files tier hides there (`launch.ts`). */
+export const FORWARDER_SOCKET_ROOT_PREFIX = "molis-fwd-";
+
 let socketRoot: string | undefined;
 
 /**
@@ -78,7 +81,7 @@ let socketRoot: string | undefined;
  */
 export function forwarderSocketRoot(): string {
   if (socketRoot) return socketRoot;
-  const created = mkdtempSync(join(tmpdir(), "molis-fwd-"));
+  const created = mkdtempSync(join(tmpdir(), FORWARDER_SOCKET_ROOT_PREFIX));
   chmodSync(created, 0o700);
   process.once("exit", () => rmSync(created, { recursive: true, force: true }));
   return socketRoot = created;

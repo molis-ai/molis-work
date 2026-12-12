@@ -26,7 +26,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { extensionHostFileFixture } from "./fixtures/extension-host-files.js";
 import { extensionHostRevocationFixture, networkRevocationFixture, probeWorkerEnv, readFromContribution } from "./fixtures/extension-host-revocation.js";
-import { linuxProtectedPaths, linuxSocketDirectories } from "../apps/local-host/dist/extension-host/launch.js";
+import { linuxProtectedPaths, linuxRuntimeDirectories, linuxTemporaryDirectories } from "../apps/local-host/dist/extension-host/launch.js";
 import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
 import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/home-extension-host.js";
 import { catalogWorkspaceRoots } from "../apps/local-host/dist/permission-host.js";
@@ -1246,51 +1246,65 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tie
 test("S-plugin-network-forwarder every Linux bwrap tier hides where this machine keeps Unix sockets, giving back only code, linked projects and its own forwarder", async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-linux-sockets-")));
   t.after(() => rm(base, { recursive: true, force: true }));
-  // Stand-ins for /run (the session bus, a container daemon, key agents) and /tmp holding a test Home's code, a linked project and a
-  // forwarder's socket directory.
+  // Stand-ins for /run (the session bus, a container daemon, key agents) and /tmp holding a test Home's code, a linked project, a file
+  // of the person's and the forwarder socket directories of this Host and of another one.
   const runDir = join(base, "run");
   const tmpDir = join(base, "tmp");
   const codeRoot = join(tmpDir, "home", "plugin-packages");
-  const project = join(tmpDir, "project");
-  const forwarderDir = join(tmpDir, "molis-fwd-1", "fwd-1");
+  const project = join(runDir, "project");
+  const forwarderRoot = join(tmpDir, "molis-fwd-own");
+  const forwarderDir = join(forwarderRoot, "fwd-1");
+  const otherHostRoot = join(tmpDir, "molis-fwd-other");
   const outsideCode = join(base, "app", "builtin-plugins");
-  for (const dir of [runDir, codeRoot, project, forwarderDir, outsideCode]) await mkdir(dir, { recursive: true });
+  for (const dir of [codeRoot, project, forwarderDir, otherHostRoot, outsideCode]) await mkdir(dir, { recursive: true });
   const node = "/usr/bin/node";
   const nodeArgs = ["--permission", "extension-host.js"];
   const bwrap = { tool: "bwrap" as const, command: "/usr/bin/bwrap" };
-  const places = { roots: [codeRoot, outsideCode], protectedPaths: [], socketDirectories: [runDir, tmpDir], workspaces: [project] };
+  const places = { roots: [codeRoot, outsideCode], protectedPaths: [], socketDirectories: [runDir], temporaryDirectories: [tmpDir], workspaces: [project] };
   const forwarderSocket = join(forwarderDir, "forwarder.sock");
 
   for (const [tier, access] of [["none", undefined], ["files", { files: true }], ["network", { network: true }], ["files+network", { files: true, network: true }]] as const) {
     const { args } = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, access, { ...places, forwarderSocket });
     const at = (...tuple: string[]) => findBwrapTuple(args, ...tuple);
     const end = args.indexOf("--");
-    for (const dir of [runDir, tmpDir]) assert.ok(at("--tmpfs", dir) >= 0 && at("--tmpfs", dir) < end, `${tier}: ${dir} hidden`);
-    // Code inside a hidden place comes back read-only after the mask; code elsewhere needs nothing.
-    assert.ok(at("--ro-bind", codeRoot, codeRoot) > at("--tmpfs", tmpDir), `${tier}: code root back after the mask`);
-    if (!access?.files) assert.equal(at("--ro-bind", outsideCode, outsideCode), -1, `${tier}: code outside the masks needs no rebind`);
-    // Linked projects come back, writable, only where the person granted local:files.
-    assert.equal(at("--bind", project, project) > at("--tmpfs", tmpDir), Boolean(access?.files), `${tier}: linked project`);
+    const files = Boolean(access && "files" in access);
+    // The run-time socket places are hidden in every tier.
+    assert.ok(at("--tmpfs", runDir) >= 0 && at("--tmpfs", runDir) < end, `${tier}: ${runDir} hidden`);
+    if (!files) {
+      // Without local:files the temporary directory is hidden whole; code inside it comes back read-only after the mask.
+      assert.ok(at("--tmpfs", tmpDir) >= 0, `${tier}: temporary directory hidden`);
+      assert.ok(at("--ro-bind", codeRoot, codeRoot) > at("--tmpfs", tmpDir), `${tier}: code root back after the mask`);
+      assert.equal(at("--ro-bind", outsideCode, outsideCode), -1, `${tier}: code outside the masks needs no rebind`);
+      assert.equal(at("--bind", project, project), -1, `${tier}: no linked project without local:files`);
+    } else {
+      // With local:files the person's temporary files stay reachable; every Molis Work forwarder socket directory there is hidden, and
+      // linked projects under a hidden place come back writable.
+      assert.equal(at("--tmpfs", tmpDir), -1, `${tier}: temporary directory stays the person's`);
+      for (const root of [forwarderRoot, otherHostRoot]) assert.ok(at("--tmpfs", root) >= 0, `${tier}: ${root} hidden`);
+      assert.ok(at("--bind", project, project) > at("--tmpfs", runDir), `${tier}: linked project back after the mask`);
+    }
     // A network tier sees its own forwarder's directory again, read-only, after every mask; no other tier sees it.
     const forwarderBack = at("--ro-bind", forwarderDir, forwarderDir);
     if (access && "network" in access) {
-      assert.ok(forwarderBack > at("--tmpfs", tmpDir) && forwarderBack > at("--tmpfs", runDir), `${tier}: forwarder back after the masks`);
+      assert.ok(forwarderBack > at("--tmpfs", files ? forwarderRoot : tmpDir), `${tier}: forwarder back after the masks`);
     } else assert.equal(forwarderBack, -1, `${tier}: no forwarder`);
     assert.equal(args.some((arg, index) => arg === "--bind" && args[index + 1] === forwarderDir), false, `${tier}: never a writable socket mount`);
   }
 
   // A code root that does not exist yet (no package installed so far) is made, so packages installed later are not hidden by the mask.
   const notYet = join(tmpDir, "later-home", "plugin-packages");
-  const later = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, undefined, { roots: [notYet], socketDirectories: [tmpDir] });
+  const later = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, undefined, { roots: [notYet], temporaryDirectories: [tmpDir] });
   assert.ok(findBwrapTuple(later.args, "--ro-bind", notYet, notYet) > findBwrapTuple(later.args, "--tmpfs", tmpDir));
   assert.equal(existsSync(notYet), true, "made before it is shown again");
 
   // The places this machine keeps sockets in: existing directories, each once, none inside another, this Host's temporary one among them.
-  const found = linuxSocketDirectories();
-  for (const dir of found) assert.equal((await realpath(dir)) === dir && existsSync(dir), true, dir);
-  for (const dir of found) assert.equal(found.some(other => other !== dir && (dir + "/").startsWith(other + "/")), false, dir);
+  const runtime = linuxRuntimeDirectories(), temporary = linuxTemporaryDirectories();
+  for (const dir of [...runtime, ...temporary]) assert.equal((await realpath(dir)) === dir && existsSync(dir), true, dir);
+  for (const found of [runtime, temporary]) {
+    for (const dir of found) assert.equal(found.some(other => other !== dir && (dir + "/").startsWith(other + "/")), false, dir);
+  }
   const ownTemporary = await realpath(tmpdir());
-  assert.ok(found.some(dir => (ownTemporary + "/").startsWith(dir + "/")), "this Host's temporary directory is covered");
+  assert.ok(temporary.some(dir => (ownTemporary + "/").startsWith(dir + "/")), "this Host's temporary directory is covered");
 });
 
 test("SEC: C-03 macOS Seatbelt with local:files denies real .env files and symlinks while allowing .env templates and ordinary files", mac, async t => {

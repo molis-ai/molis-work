@@ -48,8 +48,10 @@ export type ForwarderRefusal = "credential" | "request" | "private_address" | "u
 export const FORWARDER_REFUSAL_HEADER = "molis-refusal";
 
 export interface NetworkForwarderCore {
-  /** The proxy itself; the caller makes it listen. */
+  /** The default HTTP listener; the caller makes it listen. */
   readonly server: Server;
+  /** Another listener for the same grants and policy. */
+  createListener(): Server;
   /** A new credential for one worker. */
   issue(): string;
   /** Takes a credential back and ends every connection opened under it; a request under it still being checked is refused. */
@@ -156,6 +158,7 @@ function forwardedHeaders(headers: IncomingHttpHeaders): OutgoingHttpHeaders {
 export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwarderCore {
   const grants = new Map<string, Grant>();
   const open = new Set<Duplex>();
+  const listeners: Server[] = [];
 
   const hold = (grant: Grant, socket: Duplex) => {
     grant.sockets.add(socket);
@@ -223,9 +226,7 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
     response.end();
   };
 
-  const server = createServer();
-
-  server.on("connect", (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
+  const handleConnect = (incoming: IncomingMessage, client: Duplex, head: Buffer) => {
     client.on("error", () => client.destroy());
     let left = false, tunnelled = false;
     client.once("close", () => { left = true; });
@@ -261,9 +262,9 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
       client.pipe(upstream);
       upstream.pipe(client);
     })().catch(error => refuseRaw(client, error instanceof Refused ? error.reason : "connect"));
-  });
+  };
 
-  server.on("request", (incoming: IncomingMessage, response: ServerResponse) => {
+  const handleRequest = (incoming: IncomingMessage, response: ServerResponse) => {
     let left = false;
     response.once("close", () => { left = true; });
     void (async () => {
@@ -294,14 +295,21 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
       incoming.on("error", () => outgoing.destroy());
       incoming.pipe(outgoing);
     })().catch(error => refuseResponse(response, error instanceof Refused ? error.reason : "connect"));
-  });
+  };
 
-  // A plain request asking to switch protocols (a WebSocket by absolute URL) is not one this forwards; WebSockets go by CONNECT.
-  server.on("upgrade", (_incoming: IncomingMessage, client: Duplex) => refuseRaw(client, "request"));
-  server.on("clientError", (_error, client: Duplex) => client.destroy());
+  const createListener = () => {
+    const listener = createServer(handleRequest);
+    listener.on("connect", handleConnect);
+    // A plain request asking to switch protocols (a WebSocket by absolute URL) is not one this forwards; WebSockets go by CONNECT.
+    listener.on("upgrade", (_incoming: IncomingMessage, client: Duplex) => refuseRaw(client, "request"));
+    listener.on("clientError", (_error, client: Duplex) => client.destroy());
+    listeners.push(listener);
+    return listener;
+  };
 
   return {
-    server,
+    server: createListener(),
+    createListener,
     issue() {
       const token = randomBytes(32).toString("base64url");
       grants.set(token, { sockets: new Set(), revoked: false });
@@ -320,7 +328,7 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
       grants.clear();
       for (const socket of open) socket.destroy();
       open.clear();
-      await new Promise<void>(done => server.close(() => done()));
+      await Promise.all(listeners.map(listener => new Promise<void>(done => listener.close(() => done()))));
     },
   };
 }

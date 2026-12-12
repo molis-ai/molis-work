@@ -209,7 +209,8 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
   const refuseRaw = (client: Duplex, reason: ForwarderRefusal) => {
     const [status, text] = STATUS[reason];
     const challenge = reason === "credential" ? 'Proxy-Authenticate: Basic realm="molis"\r\n' : "";
-    if (client.writable) client.end(`HTTP/1.1 ${status} ${text}\r\n${challenge}Molis-Refusal: ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    // Ended from this side once the refusal is written: a client that reads it and never closes holds nothing open here.
+    if (client.writable) client.end(`HTTP/1.1 ${status} ${text}\r\n${challenge}Molis-Refusal: ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => client.destroy());
     else client.destroy();
   };
 
@@ -299,6 +300,12 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
 
   const createListener = () => {
     const listener = createServer(handleRequest);
+    // Every connection, whoever made it and whatever state it is in (idle, half a request, refused, tunnelled), ends when the forwarder
+    // closes: closing never waits on a client.
+    listener.on("connection", (socket: Socket) => {
+      open.add(socket);
+      socket.once("close", () => open.delete(socket));
+    });
     listener.on("connect", handleConnect);
     // A plain request asking to switch protocols (a WebSocket by absolute URL) is not one this forwards; WebSockets go by CONNECT.
     listener.on("upgrade", (_incoming: IncomingMessage, client: Duplex) => refuseRaw(client, "request"));

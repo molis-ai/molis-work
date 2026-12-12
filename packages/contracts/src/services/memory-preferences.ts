@@ -29,9 +29,15 @@ export interface MemoryPrefs {
 
 export type MemoryPreset = "off" | "manual" | "reviewed" | "assisted";
 
+/** The switches to change. One left out, a consumer or a plugin's kinds included, stays as it is saved. */
+export interface MemoryPrefsChange extends Partial<Omit<MemoryPrefs, "consumers" | "plugins">> {
+  consumers?: Partial<MemoryPrefs["consumers"]>;
+  plugins?: Record<string, { allowed: boolean; kinds?: MemoryKind[] }>;
+}
+
 /** Exactly one source of changes; the recipe is not another persisted setting. */
 export type MemoryPrefsWriteRequest = { scope?: MemoryScope } &
-  ({ prefs: Partial<MemoryPrefs>; preset?: never } | { preset: MemoryPreset; prefs?: never });
+  ({ prefs: MemoryPrefsChange; preset?: never } | { preset: MemoryPreset; prefs?: never });
 
 export interface MemoryPrefsView {
   scope: MemoryScope;

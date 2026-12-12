@@ -1,4 +1,4 @@
-import type { MemoryCandidate, MemoryLedgerPort, MemoryPrefs, MemoryPrefsView, MemoryPreset, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryCandidate, MemoryLedgerPort, MemoryPrefs, MemoryPrefsChange, MemoryPrefsView, MemoryPreset, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { isCompletePrefs, completePrefs, formationAllowed, presetPrefs, PERSONAL_PREFS_KEY, PROJECT_DEFAULT_PREFS_KEY, projectPrefsKey } from "./prefs.js";
 import { memoryErrors } from "./errors.js";
 import { savePreferenceLayer } from "./preference-layers.js";
@@ -22,7 +22,7 @@ export class MemoryPreferences {
     return { scope, project_id: where.project, prefs: this.prefsFor(caller.actor_id, scope, where.project) };
   }
 
-  savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: Partial<MemoryPrefs> | MemoryPreset): MemoryPrefsView {
+  savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: MemoryPrefsChange | MemoryPreset): MemoryPrefsView {
     personOnly(caller, "只有本人能改记忆开关");
     if (typeof input === "string" && !["off", "manual", "reviewed", "assisted"].includes(input)) throw memoryErrors.invalid("未知的记忆预设");
     const target = scope ?? (caller.project_id ? "project" : "personal");

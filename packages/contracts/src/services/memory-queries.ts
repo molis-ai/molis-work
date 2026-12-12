@@ -1,5 +1,6 @@
+import { inputSchemaFor } from "../platform/action-input.js";
 import type { ActionDefinition } from "../platform/actions.js";
-import type { MemoryItem, MemoryScope, MemorySource, MemoryState, MemoryFormalKind } from "./memory.js";
+import type { MemoryItem, MemoryKind, MemoryScope, MemorySource, MemoryState, MemoryFormalKind } from "./memory.js";
 import type { AgentMemoryMeta, AgentMemoryPage } from "./agent-host-memory.js";
 
 /** Management displays all declared kinds; write and formation retain their narrower product contract. */
@@ -31,34 +32,34 @@ export interface MemoryPageRequest {
 export interface MemoryPageResponse extends Omit<AgentMemoryPage, "items"> { items: MemoryManagementItem[] }
 
 const text = { type: "string" };
-const identifiers = { type: "array", items: { type: "string", minLength: 1, maxLength: 200 } };
+const identifiers = { type: "array", items: { type: "string", minLength: 1, maxLength: 200 } } as const;
 const counted = { type: "integer", minimum: 0 }, measured = { anyOf: [counted, { const: "unknown" }] };
 const cost = { type: "object", properties: { directory_entries: measured, directory_enumerations: measured,
   directory_traversal: { enum: ["full", "bounded", "unknown"] }, metadata_reads: measured, body_reads: counted },
   required: ["directory_entries", "directory_enumerations", "directory_traversal", "metadata_reads", "body_reads"] };
 const classification = { type: "object", properties: { scenes: { type: "array", items: text }, lifecycle: text,
   extra: { type: "object", additionalProperties: { type: "array", items: text } } }, required: ["scenes", "lifecycle"] };
-const ownerProperties = { scope: { enum: ["personal", "project", "character"] }, character_id: { type: "string", minLength: 1, maxLength: 200 } };
+const ownerProperties = { scope: { enum: ["personal", "project", "character"] }, character_id: { type: "string", minLength: 1, maxLength: 200 } } as const;
 const filterProperties = { states: { type: "array", items: { enum: ["active", "disabled"] } },
-  expired: { type: "boolean" }, unclassified: { type: "boolean" } };
+  expired: { type: "boolean" }, unclassified: { type: "boolean" } } as const;
 const continuationProperties = { query: { type: "string" }, limit: { type: "integer", minimum: 1 },
-  cursor: { type: "string", minLength: 1 } };
+  cursor: { type: "string", minLength: 1 } } as const;
 const pageProperties = { cursor: text, exhausted: { type: "boolean" }, stopped: { enum: ["end", "limit", "scan-limit", "unknown"] },
   total: { anyOf: [{ type: "object", properties: { kind: { const: "exact" }, value: { type: "integer", minimum: 0 } }, required: ["kind", "value"] },
     { type: "object", properties: { kind: { const: "unknown" } }, required: ["kind"] }] }, scanned: counted, cost };
 
 /** Built at the existing memory Action owner; reuse the formal item schema without broadening write outputs. */
-export function memoryPageAction(item: { properties: Record<string, unknown>; required: string[] }, permission: string, writeKinds: readonly string[], sources: readonly string[]): ActionDefinition<MemoryPageRequest, MemoryPageResponse> {
-  const kinds = { enum: [...writeKinds, "habit", "project-decision"] };
+export function memoryPageAction(item: { properties: Record<string, unknown>; required: string[] }, permission: string, writeKinds: readonly MemoryKind[], sources: readonly MemorySource[]): ActionDefinition<MemoryPageRequest, MemoryPageResponse> {
+  const kinds = { enum: [...writeKinds, "habit", "project-decision"] } as const;
   return { capability_id: "memory.page", operation: "query", action: {
     scope: "home", subject_kinds: [], kind: "query", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: [permission],
     title: "分批查看记忆", description: "按当前管理权限分批查看记忆及真实分类、状态和期限；未查完不推算总数。",
-    input_schema: { type: "object", properties: {
+    input_schema: inputSchemaFor<MemoryPageRequest>()({ type: "object", properties: {
       ...ownerProperties,
       filter: { type: "object", properties: { scenes: identifiers, kinds: { type: "array", items: kinds }, lifecycles: identifiers,
         ...filterProperties, sources: { type: "array", items: { enum: [...sources] } } } },
       ...continuationProperties,
-    } },
+    } }),
     output_schema: { type: "object", properties: {
       items: { type: "array", items: { type: "object", properties: { ...item.properties, owner: { type: "string", minLength: 1 }, kind: kinds,
         classification: { anyOf: [{ type: "null" }, classification] }, expired: { type: "boolean" } },

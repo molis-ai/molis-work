@@ -450,8 +450,7 @@ export interface SkillSourceFields {
   replacements: Record<string, string>;
 }
 
-// The input schemas keep their literal types so `inputSchemaFor` holds each to its handwritten request interface
-// (specs/action-input-contracts §4.4); the exported schemas stay `ActionSchema`, so the literal stays out of the API.
+// The input schemas keep their literal types so `inputSchemaFor` holds each to its handwritten request interface; the exported schemas stay `ActionSchema`, so the literal stays out of the API.
 const text = { type: "string" } as const;
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const count = { type: "integer", minimum: 0 } as const;

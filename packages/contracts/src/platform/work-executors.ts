@@ -136,7 +136,7 @@ export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecu
     resume_answer: closed({ run_id: id, pending_id: id, queued_input_id: id }),
     skills: { type: "array", items: skillSelectionSchema } }, ["session_id", "task"])), closed({ run_id: id })),
   // A questionnaire answer's items are the Agent Host's answer shape; the executor checks them against the question it asked.
-  // So its input is not held to `WorkExecutorRunControl` yet: the interface says more than `{ type: "object" }` does (N22 S0, specs/action-input-contracts §5.1).
+  // So its input is not held to `WorkExecutorRunControl`: the interface says more than `{ type: "object" }` does.
   "run.control": role("run.control", "command", { oneOf: [
     control("answer", { ...answer, text: words, continue_after_answer: { const: false } }, [...Object.keys(answer), "text"]), control("answer", { ...answer, answers: { type: "array", minItems: 1, items: { type: "object" } }, continue_after_answer: { const: false } }, [...Object.keys(answer), "answers"]),
     control("steer", { text: words, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },

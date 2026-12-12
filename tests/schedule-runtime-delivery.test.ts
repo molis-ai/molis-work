@@ -130,7 +130,6 @@ test("BL-schedule-view-refresh-followups C-09 a wakeup that throws tells its top
     ui: { invalidate: (target: unknown) => { told.push(target); } },
     background: { keep: () => ({ done: Promise.resolve(), cancel() {} }) },
   } } as never);
-  if (started.kind !== "app") throw new Error("expected app contribution");
   const wakeup = started.actions!.find(item => item.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY)!;
   const input = { job_id: "job-1", plugin_id: SCHEDULE_PLUGIN_ID, capability_id: SCHEDULE_TASK_WAKEUP_CAPABILITY, object_ref: "sct_1", due_at: "2026-12-01T00:00:00.000Z" };
   const caller = (extra: Record<string, unknown> = {}) => ({ actor_id: "scheduler", project_id: "p1", audience: "plugin", principal: { kind: "plugin", plugin_uuid: SCHEDULE_PLUGIN_ID },
@@ -144,4 +143,17 @@ test("BL-schedule-view-refresh-followups C-09 a wakeup that throws tells its top
     await assert.rejects(async () => wakeup.handle(caller({ assert_authority_current: () => { throw new Error("authority withdrawn"); } }), input), { code: "actions.forbidden" });
     assert.equal(told.length, 1, "a cancelled or revoked wakeup tells no page");
   } finally { db.close(); }
+});
+
+test("the last weekly reminder receipt survives advancing the alarm and reopening", { timeout: 60_000 }, async t => {
+  const f = await scheduleRuntimeFixture(t);
+  const at = new Date(Date.now() + 86_400_000).toISOString();
+  const { reminderId } = await f.sdk.invoke(reminderActions.add, { at, text: "下一章", repeat: "weekly" });
+  const jobId = getScheduleReminder(f.scheduleDb(), reminderId)!.jobId;
+  assert.equal(f.jobs().get(jobId)?.last_wakeup, null);
+  assert.equal((await f.tick(at)).failed, 0);
+  await f.reopen();
+  const job = f.jobs().get(jobId)!;
+  assert.equal(job.next_due_at, new Date(Date.parse(at) + 7 * 86_400_000).toISOString());
+  assert.partialDeepStrictEqual(job.last_wakeup, { job_id: jobId, due_at: at, status: "ok", detail: "delivered_to_inbox" });
 });

@@ -78,7 +78,7 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
       if (!contribution) throw new ActionError("actions.forbidden", "原设置页实例不可用");
     } else {
       const liveContribution = active.contribution;
-      const liveMatch = liveContribution?.kind === "app" && liveContribution.views?.some(item =>
+      const liveMatch = liveContribution?.views?.some(item =>
         item.descriptor.contribution_id === contribution_id
         && item.descriptor.surfaces?.some(candidate => candidate.surface_id === surface && candidate.target_slot_id === "workbench.settings"));
       const manifestMatch = Boolean(settingsView && typeof surface === "string" && (surface === settingsView.view_id || surface === "settings"));

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 import { UI_FORMAT_VERSIONS, type OwnedTextRef, type UiLocalePack, type UiMessage, type UiProjectedLocalePack, type UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createTextReader, dateArg, escapeHtml, format, installTextForTest, installUiText, numberArg, parseLocalePack, pluginTextOwner, say, t, tryOwnedTextRef, tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, dateArg, escapeHtml, format, installTextForTest, installUiText, listArg, numberArg, parseLocalePack, pluginTextOwner, say, t, tryOwnedTextRef, tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // `t`, `say`, `format` and the context behind them: FSS-44, FSS-69 and FSS-70 (specs/font-and-skin-system/spec.md §11). What needs a real Host and a
 // real page (requests, timers, a sandbox) is slice T8's; the bundled copy of the SDK reading the context is tests/ui-text-bundle.test.ts.
@@ -41,6 +41,7 @@ const NOTES_EN = pack(OWNER, "en", {
   "notes.main.when": "Saved on {at}",
   "notes.main.year": "Since {year}",
   "notes.main.total": "{total} in all",
+  "notes.main.tags": "Tagged {tags}",
 }, "notes");
 const NOTES_ZH = pack(OWNER, "zh", {
   "notes.main.title": "笔记",
@@ -49,6 +50,7 @@ const NOTES_ZH = pack(OWNER, "zh", {
   "notes.main.when": "保存于 {at}",
   "notes.main.year": "始于 {year}",
   "notes.main.total": "共 {total}",
+  "notes.main.tags": "标签 {tags}",
 }, "notes");
 const WORKBENCH_EN = pack("workbench", "en", { "common.save": "Save", "common.text.unavailable": "Not available" });
 const WORKBENCH_ZH = pack("workbench", "zh", { "common.save": "保存", "common.text.unavailable": "暂不可用" });
@@ -109,6 +111,17 @@ test("FSS-44: one stored reference is formatted again in each language: numbers 
   const total = ref("notes.main.total", { args: [{ name: "total", kind: "number", number: 12345, style: "decimal" }] });
   assert.equal(withText("en", () => say(total)), "12,345 in all");
   assert.equal(withText("zh", () => say(total)), "共 12,345");
+});
+
+test("a list is joined in the language it is shown in, keeps its items as written, and escapes like any argument", () => {
+  const stored = ref("notes.main.tags", { args: [{ name: "tags", kind: "list", items: ["R&D", "出差", "Food"] }] });
+  assert.equal(withText("en", () => say.text(stored)), "Tagged R&D, 出差, Food");
+  assert.equal(withText("zh", () => say.text(stored)), "标签 R&D、出差、Food");
+  assert.equal(withText("en", () => t("notes.main.tags", { tags: listArg(["R&D", "Food"]) })), "Tagged R&amp;D, Food");
+  assert.equal(withText("en", () => t.text("notes.main.tags", { tags: listArg(["R&D", "Food"]) })), "Tagged R&D, Food");
+  assert.equal(withText("zh", () => format.list(["<b>", "Food"])), "&lt;b&gt;、Food");
+  assert.equal(withText("zh", () => format.list.text(["<b>", "Food"])), "<b>、Food");
+  assert.equal(tryOwnedTextRef({ key: "notes.main.tags", args: [{ name: "tags", kind: "list", items: [1] }] } as never, NOTES_WORDS), null);
 });
 
 test("FSS-44: a date without a time stays on its day in any time zone", () => {

@@ -1,7 +1,8 @@
 import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import type { CharacterImportSnapshot, CharacterImportSelection, CharacterRecord, CharacterPatch, CharacterMemberSaveInput, CharacterRoleContent, CharacterState, CharactersCommand, CharactersQuery } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { CharacterImportSnapshot, CharacterImportSelection, CharacterRecord, CharacterMemberSaveInput, CharacterRoleContent, CharacterState, CharactersCommand, CharactersQuery } from "@molis-ai/molis-work-contracts/modules/characters";
 import { parseCharacterTools, selectCharacterImportSnapshot } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { CharacterCreateInput, CharacterUpdateInput } from "./action-schema.js";
 import type { CharactersRepository } from "./repository.js";
 import { normalizeMemberSections, type CharacterRoles } from "./roles.js";
 import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -13,7 +14,7 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   list(): CharacterRecord[] { return this.repository.list(); }
   get(id: string): CharacterRecord | null { return this.repository.get(id); }
 
-  create(patch: CharacterPatch): CharacterRecord {
+  create(patch: CharacterCreateInput): CharacterRecord {
     const content = this.content(patch);
     return this.repository.immediate(() => this.insertSaved(content));
   }
@@ -58,7 +59,7 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   }
 
   /** Replace the current content in one write. */
-  update(id: string, patch: CharacterPatch): CharacterRecord {
+  update(id: string, patch: Omit<CharacterUpdateInput, "id">): CharacterRecord {
     return this.repository.immediate(() => {
       const current = this.current(id), content = this.content(patch, current.action_tools);
       const { action_tools: _previous, ...rest } = current;
@@ -82,11 +83,8 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
     });
   }
 
-  private content(patch: CharacterPatch, previousActions?: CharacterRecord["action_tools"]): CharacterRoleContent {
-    if (!patch || typeof patch.title !== "string" || !patch.title.trim()
-      || typeof patch.instructions !== "string") {
-      throw characterErrors.invalid("角色名称不能为空且指令须为文字");
-    }
+  private content(patch: CharacterCreateInput, previousActions?: CharacterRecord["action_tools"]): CharacterRoleContent {
+    if (!patch.title.trim()) throw characterErrors.invalid("角色名称不能为空且指令须为文字");
     let host_tools: string[] | null;
     try { host_tools = parseCharacterTools(patch.host_tools); }
     catch (error) { throw characterErrors.invalid((error as Error).message); }
@@ -97,7 +95,6 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   }
 
   setState(id: string, state: CharacterState): CharacterRecord {
-    if (!["active", "disabled", "tombstoned"].includes(state)) throw characterErrors.invalid("角色状态无效");
     const current = this.current(id);
     if (current.state === state) return current;
     return this.save({ ...current, state });

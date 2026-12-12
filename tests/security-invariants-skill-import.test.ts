@@ -175,7 +175,7 @@ test("SKC-10 S-skill-import confirming makes one locally built content package a
     const result = await h.service.confirm({ preview_id: first.preview_id, skill_ids: ["notes", "agenda"], scope: "project" }, who);
     assert.deepEqual(result, { plugin_id: first.package.plugin_id });
     const [installed] = h.kept();
-    assert.equal(installed!.manifest.kind, "content");
+    assert.deepEqual(installed!.manifest.entrypoints, []);
     assert.deepEqual(installed!.manifest.methods!.map(method => method.skill_id), ["notes", "agenda"]);
     await assert.rejects(h.service.confirm({ preview_id: first.preview_id, skill_ids: ["notes"], scope: "project" }, who), refused("skills.import_preview_unknown"), "a preview is used once");
 

@@ -1,6 +1,6 @@
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ShelfRecipeId } from "../contract.js";
+import type { ShelfRecipeId, ShelfRunJobInput } from "../contract.js";
 import { isHttpUrl, shelfErrors } from "../index.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ShelfRouteJobRegistry } from "./browser-jobs.js";
@@ -50,7 +50,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       const text = stringValue(body.text);
       // A pasted or dropped link is fetched as a page.
       if (text && isHttpUrl(text)) return withShelf(await call(shelfActions.capture, { url: text }));
-      const input: ShelfAdmitActionInput = {};
+      const input: { -readonly [K in keyof ShelfAdmitActionInput]: ShelfAdmitActionInput[K] } = {};
       for (const key of ["text", "title", "filename", "bytes_base64", "mime"] as const) {
         const value = stringValue(body[key]);
         if (value) input[key] = value;
@@ -116,7 +116,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       const itemId = stringValue(request.body.item_id);
       if (!recipe || (!itemIds.length && !itemId)) return { status: 400, body: { error: "请选择动作和材料" } };
       const definition = recipe === "extract_text" ? shelfActions.extract : shelfActions.generate;
-      const jobInput = {
+      const jobInput: ShelfRunJobInput = {
         recipe,
         ...(itemId ? { item_id: itemId } : {}),
         ...(itemIds.length ? { item_ids: itemIds } : {}),

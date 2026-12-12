@@ -38,7 +38,6 @@ export interface InboxUiModel {
 export const inboxUiDescriptor: UiContributionDeclaration = {
   contribution_id: INBOX_UI_CONTRIBUTION_ID,
   kind: "primary-page",
-  navigation_id: "inbox",
   label: "Inbox",
   surfaces: [
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
@@ -99,7 +98,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
   const active = model.entries.filter((entry) => isActiveInboxStatus(entry.status));
   const history = model.entries.filter((entry) => !isActiveInboxStatus(entry.status));
   const details = model.entries.map((entry) => renderInboxDetail(entry, p, model.locale ?? null)).join("");
-  return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="inbox" data-work-surface-label="Inbox" hidden data-inbox-workbench data-inbox-directory data-inbox-stage-shell data-expanded="false" data-inbox-current-filter="active">
+  return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="${INBOX_PLUGIN_ID}" data-work-surface-label="Inbox" hidden data-inbox-workbench data-inbox-directory data-inbox-stage-shell data-expanded="false" data-inbox-current-filter="active">
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-inbox-list>
       <header class="plugin-stage-chrome"></header>
       ${model.judgment ? `<details class="inbox-next-config"><summary><span class="mw-collection-caret" aria-hidden="true">${p.icon("chevron-down")}</span>${uiText("inbox.ui.suggested-next-step")}</summary><p>${p.escape(model.judgment.name || uiText.text("inbox.ui.no-rule-selected"))}${model.judgment.name && model.judgment.reason ? ` · ${p.escape(model.judgment.reason)}` : ""}</p><button class="mw-btn mw-btn--secondary" type="button" data-inbox-functions>${uiText("inbox.ui.configure-judgment-rule")}</button><button class="mw-btn mw-btn--secondary" type="button" data-rule-available="${model.judgment.available}" data-inbox-evaluate${model.judgment.available && active.length ? "" : " disabled"}>${uiText("inbox.ui.update-suggestions-first-20-open-items")}</button><p role="status" data-inbox-evaluate-status></p></details>` : ""}
@@ -203,17 +202,18 @@ function resultActions(entry: InboxUiEntry, p: InboxUiPrimitives): string {
 }
 
 function renderMaterialActions(entry: InboxUiEntry, p: InboxUiPrimitives): string {
-  const choices = [[INBOX_COMPOSE_OPTION_ID, "compose", "inbox.ui.create-document"], [INBOX_VERIFY_OPTION_ID, "verify", "inbox.ui.verify-first"]] as const;
+  const choices = [[INBOX_COMPOSE_OPTION_ID, "compose", uiText("inbox.ui.create-document")], [INBOX_VERIFY_OPTION_ID, "verify", uiText("inbox.ui.verify-first")]] as const;
   return choices.map(([id, mode, label]) =>
-    `<button class="mw-btn mw-btn--${isActiveInboxStatus(entry.status) && entry.suggested_behavior_ids.includes(id) ? "primary" : "secondary"}" type="button" data-inbox-compose-open="${p.escape(entry.entry_key)}" data-inbox-compose-mode="${mode}">${uiText(label)}</button>`).join("");
+    `<button class="mw-btn mw-btn--${isActiveInboxStatus(entry.status) && entry.suggested_behavior_ids.includes(id) ? "primary" : "secondary"}" type="button" data-inbox-compose-open="${p.escape(entry.entry_key)}" data-inbox-compose-mode="${mode}">${label}</button>`).join("");
 }
 
 function renderNextSuggestion(entry: InboxUiEntry, p: InboxUiPrimitives): string {
   const judgment = entry.next_judgment;
   if (!judgment || !isActiveInboxStatus(entry.status)) return "";
+  const suggested = judgment.suggested_behavior_ids[0] ?? "";
   const names: Record<string, string> = { [INBOX_COMPOSE_OPTION_ID]: "inbox.ui.create-document", [INBOX_VERIFY_OPTION_ID]: "inbox.ui.verify-first", [INBOX_DISMISS_OPTION_ID]: "inbox.ui.ignore", [INBOX_DONE_OPTION_ID]: "inbox.ui.done" };
   const label = judgment.outcome === "needs_review" ? uiText.text("inbox.ui.judgment-incomplete-review-manually-retry")
-    : uiText.text("inbox.ui.suggested-action-choose-whether-proceed", { action: uiText.text(names[judgment.suggested_behavior_ids[0] ?? ""] ?? "inbox.ui.view-original-message") });
+    : uiText.text("inbox.ui.suggested-action-choose-whether-proceed", { action: uiText.text(names[suggested] ? names[suggested] : "inbox.ui.view-original-message") });
   const earlier = judgment.based_on_earlier_version ? ` · ${uiText("inbox.ui.based-on-earlier-version")}` : "";
   return `<p class="inbox-next-suggestion">${p.escape(label)} <small>${p.escape(p.formatDate(judgment.created_at))}${earlier}</small><button class="mw-btn mw-btn--ghost" type="button" data-inbox-evaluate="${p.escape(entry.entry_key)}">${uiText("inbox.ui.evaluate-again")}</button></p>`;
 }

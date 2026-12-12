@@ -48,7 +48,7 @@ const ask = { capability_id: "review-caller.ask", operation: "command", action: 
   audiences: ["user"], permissions: [askPermission], subject_kinds: [], input_schema: { type: "object" } } };
 let services;
 const { install } = runtime.install({ deployment: "local", grants: [permission, askPermission], definition: {
-  manifest: { plugin_uuid: "20f66572-7fe5-4c33-a494-978bb1746dca", name: "Review caller", kind: "app",
+  manifest: { plugin_uuid: "20f66572-7fe5-4c33-a494-978bb1746dca", name: "Review caller",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.js" }],
     permissions: [{ permission: askPermission, reason: "Ask" }, { permission, reason: "Write one file a person reviews first" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask],
@@ -59,7 +59,7 @@ const { install } = runtime.install({ deployment: "local", grants: [permission, 
     const handle = () => services.reviews.prepare({ kind, operation_id: "gc-operation", workspace_id: "main", proposal_fingerprint: "gc-operation-1",
       document: { shape: "operation", action_text: { owner: context.plugin_id, key: `${context.plugin_id}.review.action` }, fields: [] } },
     { check: () => {}, execute: async () => { await writeFile(join(repo, "partial.txt"), "started"); throw Object.assign(new Error("lost receipt"), { code: "EFFECT_RECONCILE_REQUIRED" }); } });
-    return { kind: "app", actions: [{ ...ask, handle }], stop() { actions = undefined; services = undefined; } };
+    return { actions: [{ ...ask, handle }], stop() { actions = undefined; services = undefined; } };
   },
 } });
 const events = [];

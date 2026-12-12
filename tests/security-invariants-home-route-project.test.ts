@@ -59,7 +59,7 @@ async function issueCreateRoute(host: MolisWorkLocalHost, request: (path: string
   assert.equal((await request(`/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/list`)).status, 200);
   const { platform, install } = await partitionInstallation(host, space, ISSUES_PLUGIN_ID);
   const contribution = platform.runtime.contribution(install.install_id);
-  const route = contribution?.kind === "app" ? contribution.routes?.find(candidate => candidate.route_id === "issues.create") : undefined;
+  const route = contribution?.routes?.find(candidate => candidate.route_id === "issues.create");
   assert.ok(route, "Issue's create route is running");
   return route;
 }
@@ -138,7 +138,7 @@ test("S-31 a plugin cannot name the project itself: a project on a control the H
   const where: ActionDefinition<Record<string, never>, string | null> = { capability_id: "relay.where", operation: "query",
     action: { title: "在哪个项目", description: "说出这次调用所在的项目", scope: "home", permissions: ["relay:read"], kind: "query", effect: "read",
       audiences: ["user"], subject_kinds: [], input_schema: { type: "object" } } };
-  const relay: PluginDefinition = { manifest: { plugin_uuid: id, name: "relay", kind: "app",
+  const relay: PluginDefinition = { manifest: { plugin_uuid: id, name: "relay",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "relay:read", reason: "探针" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [where],
@@ -148,7 +148,7 @@ test("S-31 a plugin cannot name the project itself: a project on a control the H
       // Each route asks its own action where it runs, passing the route's control as it came, a control it made, or a copy of the route's.
       const answer = (control: (request: PluginRouteRequest) => PluginExecutionControl) =>
         async (request: PluginRouteRequest) => ({ status: 200, body: { project_id: await actions.invoke(where, {}, control(request)) } });
-      return { kind: "app", actions: [{ ...where, handle: caller => caller.project_id }], routes: [bindPluginActionRoute(context, where, () => ({}), "own"),
+      return { actions: [{ ...where, handle: caller => caller.project_id }], routes: [bindPluginActionRoute(context, where, () => ({}), "own"),
         { route_id: "plain", handle: answer(request => ({ signal: request.execution?.signal, beforeEffect: request.execution!.beforeEffect, project_id: "forged-project" })) },
         { route_id: "spread", handle: answer(request => ({ ...request.execution!, project_id: "forged-project" })) }] };
     } };

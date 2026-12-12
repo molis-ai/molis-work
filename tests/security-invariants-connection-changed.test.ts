@@ -34,7 +34,7 @@ const OBSERVE: PluginPermissionDeclaration = { permission: HOST_CONNECTIONS_OBSE
 const PAYLOAD = { connection_id: "conn-1" };
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[]): PluginManifest {
-  return { plugin_uuid: pluginId, name: pluginId, kind: "app",
+  return { plugin_uuid: pluginId, name: pluginId,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     events: { publishes: [], subscribes }, actions: [] } as PluginManifest;
@@ -45,7 +45,7 @@ function probe(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], 
   const heard: PluginEventRecord[] = [];
   const definition: PluginDefinition = { manifest: manifestFor(pluginId, subscribes, permissions), async start() {
     // A plugin that subscribes to nothing may not hand over a handler at all.
-    return { kind: "app" as const, views: [], actions: [], ...subscribes.length === 0 ? {} : { onEvent: async (record: PluginEventRecord) => { heard.push(record); } } };
+    return { views: [], actions: [], ...subscribes.length === 0 ? {} : { onEvent: async (record: PluginEventRecord) => { heard.push(record); } } };
   } };
   return { definition, heard };
 }
@@ -177,13 +177,13 @@ function asker(name: string, permissions: string[]) {
   const action: ActionDefinition<{ connection_id: string }, unknown> = { capability_id: `${name}.ask`, operation: "command", action: {
     title: "Ask", description: "连接可用性探针", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private"],
     subject_kinds: [], input_schema: { type: "object", properties: { connection_id: { type: "string" } }, required: ["connection_id"] } } };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "actions:invoke", ...permissions].map(permission => ({ permission, reason: "连接可用性探针" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: [action] },
   async start(context) {
-    return { kind: "app", actions: [{ ...action, handle: async (_caller, raw) => context.services!.actions!.dependencies!.invoke(connectorManagementActions.availability, raw) }] };
+    return { actions: [{ ...action, handle: async (_caller, raw) => context.services!.actions!.dependencies!.invoke(connectorManagementActions.availability, raw) }] };
   } };
   return { id, action, definition };
 }

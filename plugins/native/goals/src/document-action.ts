@@ -1,7 +1,7 @@
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalRecord } from "./contract/goals.js";
-import { goalAction } from "./action-contract.js";
+import { bindPreparedGoalAction, goalAction } from "./action-contract.js";
 import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
 import { text, identifier, count, object, boolean, enumeration, goalStateSchema, goalHistoryPageSchema, eventType } from "./contract/goal-actions.js";
 import { goalRelationSchema } from "./configuration-actions.js";
@@ -13,7 +13,7 @@ const acceptance = nullable(object({ subject: object({ provider_id: text, subjec
   requirements: array(object({ id: text, statement: text, requires_person: boolean, person: enumeration(["accepted", "returned", "pending", "not_needed"]), satisfied: boolean })),
   counts: object({ total: count, verified: count, needs_person: count, accepted: count, satisfied: count }), unhung: strings,
   outcome_changed_after_acceptance: boolean, changed_after_completion: boolean }));
-export const goalDocumentAction = goalAction<{ goal_id: string }, GoalEventDocumentView>("goals.document.read", "读取目标正文",
+export const goalDocumentAction = goalAction<GoalEventDocumentView>()("goals.document.read", "读取目标正文",
   "读取指定目标的当前状态、完整历史首屏及游标、原始说明和关系；保留归档及回收站历史，不启动工作或变更已采用要求", "query",
   object({ goal_id: identifier }), object({ state: goalStateSchema, timeline: goalHistoryPageSchema,
     description: object({ title: text, outcome: text, why: text, business_logic: text, in_scope: strings, out_of_scope: strings,
@@ -39,5 +39,5 @@ export function readGoalDocument(projectId: string, ports: GoalDocumentPorts, go
 }
 
 export function createGoalDocumentActionHandler(projectId: string, ports: GoalDocumentPorts): ActionHandlerBinding {
-  return { ...goalDocumentAction, handle: (_caller, input, views?: GoalAcceptanceViews) => readGoalDocument(projectId, ports, (input as { goal_id: string }).goal_id, views) };
+  return bindPreparedGoalAction(goalDocumentAction, (input, _caller, views?: GoalAcceptanceViews) => readGoalDocument(projectId, ports, input.goal_id, views));
 }

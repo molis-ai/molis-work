@@ -610,14 +610,13 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
   };
   const plugin = definePlugin({
     manifest: {
-      plugin_uuid: "fa2fc7f8-814d-4429-8ade-e0f7258b4f87", name: "固定判断插件", kind: "app",
+      plugin_uuid: "fa2fc7f8-814d-4429-8ade-e0f7258b4f87", name: "固定判断插件",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "fixture:bfp", reason: "运行固定判断" }],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition],
     },
     async start() {
       return {
-        kind: "app",
         actions: [{
           ...definition,
           handle: async () => {
@@ -672,7 +671,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     await host.sceneClient(reference).bind(caller, {
       binding_id: inboxSceneBindingId(project.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
       project_id: project.project_id, enabled: true, function: { capability_id: definition.capability_id },
-      title: "Inbox 下一步", href: `/projects/${project.project_id}/?openPlugin=inbox`,
+      title: "Inbox 下一步", href: `/projects/${project.project_id}/?openPlugin=${INBOX_PLUGIN_ID}`,
     });
 
     // Read initial stage data from the real Inbox action and render the real server markup.

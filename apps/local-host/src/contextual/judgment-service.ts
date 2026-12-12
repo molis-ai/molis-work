@@ -24,7 +24,7 @@ export interface ContextualJudgmentPorts<Caller> {
   /** The caller's authorized directory; never widened here. */
   directory(caller: Caller): Promise<readonly ActionView[]>;
   /** Multi-question judgment. Absent means no judgment model is configured. */
-  evaluate?(input: { state: string; questions: Record<string, unknown>; signal: AbortSignal }): Promise<ContextualEvaluation>;
+  evaluate?(input: { state: string; questions: Record<string, unknown>; signal: AbortSignal; recordUse(): void }): Promise<ContextualEvaluation>;
   /** Whether `evaluate` can be asked right now (a connection is set up); false reads as “unconfigured”, not a failure. */
   configured?(): boolean;
   /** Preferences and conventions for this context, through `memory.recall`; absent or failing is not an error. */
@@ -35,7 +35,7 @@ export interface ContextualJudgmentPorts<Caller> {
    * The wording of the two questions as the person left it in 设置 › 提示词. `revision()` is a cheap read that changes when they save or restore
    * it; the service checks it on every judgment and reads `text()` only when it really asks Jev. Absent means the kernel's default wording.
    */
-  readonly wording?: { revision(): string; text(): JudgmentWording };
+  readonly wording?: { revision(): string; text(): { words: JudgmentWording; recordUse(): void } };
   /** Active framing locale (`"zh"` / `"en"`). Absent keeps the default Chinese framing. */
   locale?(): string | undefined;
   now?(): number;
@@ -213,7 +213,9 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         const signal = ports.timeoutMs === undefined ? controller.signal : AbortSignal.any([controller.signal, AbortSignal.timeout(ports.timeoutMs)]);
         let evaluation: ContextualEvaluation;
         try {
-          evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, ports.wording?.text(), locale), signal });
+          const prepared = ports.wording?.text();
+          evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared?.words, locale),
+            signal, recordUse: prepared?.recordUse ?? (() => {}) });
         } catch {
           const fallback: Fallback = controller.signal.aborted ? "aborted" : signal.aborted ? "timeout" : "failed";
           return respond(request, candidates, null, { digest, screened, fallback });

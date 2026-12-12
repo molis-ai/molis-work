@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   HOST_EVENT_SOURCE, HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT,
-  type PluginAppContribution, type PluginDefinition, type PluginEventDeliveryContext, type PluginEventDeliveryFailure, type PluginEventRecord,
+  type PluginContribution, type PluginDefinition, type PluginEventDeliveryContext, type PluginEventDeliveryFailure, type PluginEventRecord,
   type PluginEventSubscribeDeclaration, type PluginHostServices, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -36,7 +36,7 @@ const OWNER: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_I
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], actions: ActionDefinition[] = [],
   permissions: PluginPermissionDeclaration[] = []): PluginManifest {
-  return { plugin_uuid: pluginId, name: pluginId, kind: "app",
+  return { plugin_uuid: pluginId, name: pluginId,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     events: { publishes: [{ event_type_id: `${pluginId}.noted`, type_version: 1 }], subscribes }, actions };
@@ -65,7 +65,7 @@ function probe(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], 
   const definition: PluginDefinition = { manifest: manifestFor(pluginId, subscribes, [settleNow], permissions),
     event_types: [{ event_type_id: `${pluginId}.noted`, type_version: 1, validate: (payload: unknown) => payload }], async start(context) {
     state.starts += 1; state.activation = { live: true }; state.services = context.services;
-    return { kind: "app" as const, views: [], actions: [{ ...settleNow, handle: (_caller: ActionCallContext, input: unknown) => { state.inside?.((input as { review_id: string }).review_id); return true; } }],
+    return { views: [], actions: [{ ...settleNow, handle: (_caller: ActionCallContext, input: unknown) => { state.inside?.((input as { review_id: string }).review_id); return true; } }],
       // A plugin that subscribes to nothing may not hand over a handler at all (`plugin.contribution_unredeemed`).
       ...subscribes.length === 0 ? {} : { onEvent: async (record: PluginEventRecord, eventContext: PluginEventDeliveryContext) => {
         state.heard.push({ record, context: eventContext, action: currentPluginAction() });
@@ -451,7 +451,7 @@ test("X6-08 S-54 a workspace change queued while its subscriber held workspace:r
   // the permission service changes what a running one holds (`installation().holds` asks it each time).
   const subscriber = { grants: [READ.permission], permissions: [READ], heard: [] as string[] };
   let hold: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
-  const contribution: PluginAppContribution = { kind: "app", async onEvent(record) {
+  const contribution: PluginContribution = { async onEvent(record) {
     subscriber.heard.push(record.event_id);
     const held = hold;
     hold = undefined;

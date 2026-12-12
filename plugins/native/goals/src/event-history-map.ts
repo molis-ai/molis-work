@@ -1,3 +1,4 @@
+import type { GoalDocumentHistoryQuery } from "./action-schema.js";
 import type { GoalEventTimelineItem, GoalEventTimelinePage, GoalHistoryLane } from "./contract/goals.js";
 import type { GoalsDecisionEvent } from "./decision-view.js";
 import type { BoardSnapshot } from "./goal-entry-contract.js";
@@ -35,10 +36,7 @@ export interface GoalHistoryTimelinePage {
   observed_event_cursor: number;
 }
 
-export interface GoalDocumentHistoryQuery {
-  before_cursor?: string;
-  limit?: number;
-}
+export type { GoalDocumentHistoryQuery } from "./action-schema.js";
 
 export function isNewWorkJournalType(type: string): boolean {
   return NEW_WORK_JOURNAL_PREFIXES.some((prefix) => type.startsWith(prefix));

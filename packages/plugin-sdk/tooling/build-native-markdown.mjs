@@ -15,8 +15,13 @@ const files = Object.fromEntries(directories.flatMap(directory =>
 
 // Native releases archive the factory's module graph. Include these bytes in that graph
 // so restoring an old factory does not look for its Markdown beside the current build.
+// A prompt has one body: `prompts/<prompt_id>.md`, read as a package's own files are (`readPackagedPrompts`).
+const promptBodies = Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith("/prompts/"))
+  .map(([path, text]) => [path.slice("/prompts/".length, -".md".length), text.trimEnd()]));
+
 writeFileSync("dist/native-markdown.js", `import { readLocalizedMarkdown } from "@molis-ai/molis-work-plugin-sdk";
 const files = ${JSON.stringify(files)};
+export const promptBodies = Object.freeze(${JSON.stringify(promptBodies)});
 export default function readNativeMarkdown(directory, id, locales) {
   return readLocalizedMarkdown(new URL("file:///" + directory + "/"), id, locales, file => {
     if (!Object.hasOwn(files, file.pathname)) throw new Error("Missing bundled Markdown: " + file.pathname);

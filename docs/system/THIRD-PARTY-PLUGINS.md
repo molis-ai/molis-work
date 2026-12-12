@@ -29,12 +29,11 @@
 
 - **远程目录索引与官方上架审核**：插件市场目前展示内置目录与本地已装包；独立远程插件市场与签名/审核服务按 `BL-058` 后续规划，不进本机运行期。
 - **Windows 原生隔离沙箱**：Windows（`win32`）的 AppContainer / Job Object 隔离属后续跨端规划（当前 `win32` 按 `extension_host.unsupported_platform` 明确拒绝）。
-- **完整第三方轮询集成（自定义 `service_id` 接入 Feed）**：第三方集成包声明自定义 `service_id` 尚不能直接接入 Feed 账号来源（V-BASE-01）。
 
 ## 2. 原则
 
 1. **插件代码一律隔离于 `ExtensionHost`（`execution: "sandbox"`）与 `srcdoc` iframe。** 内置与外部插件共享同一套隔离执行模型，业务代码不进持有密钥与写权的宿主主进程，也不直接进宿主浏览器页面（仅 `molis-work plugin dev` 与测试夹具走宿主显式放行的 `inProcess.admit` 例外，S-75 ⑥）。
-2. **身份 = 唯一插件 UUID。** 同一 UUID 同一份内容重装不问；内容不同由本人确认替换，替换前写明作者文字变化与接手的数据、授权和连接。允许不同 UUID 插件同名，AI 发现时全候选一并返回（含 UUID、显示名、官方标签与摘要），绝不按官方标识自动优先。
+2. **身份 = 唯一插件 UUID。** 同一 UUID 同一份内容重装不问；内容不同由本人确认替换，替换前写明作者文字变化与接手的数据、授权和连接。不同 UUID 的插件可以同名。能力发现向模型返回全部候选的 UUID、显示名、摘要和能力。官方标签只在界面显示。
 3. **行为即授权、长期有效、可随时撤销。** 安装时逐项用白话展示权限与原因（支持随包 `ui.locales` 三语词包与 `permissions[].reason_text`、`read_groups[].title_text/description_text`、`actions[].action.title_text/description_text`），本人确认即落账为长期授权；同一分区内已启用插件跨能力调用按 `scope_default` 默认放行（外部私人账号 Feed 条目除外，须显式声明 Feed 读取权限）；随时可手动撤销且立即止写（`C-09`）。
 4. **一个 Home 一个执行进程。** 命令行 `molis-work plugin install` 不自己安装，一律转发给常驻宿主执行。
 5. **不静默替换、不静默扩权。** 同一 UUID 换内容只在本人看过预览并确认后发生；新增权限、外部连接或默认连线变更必须在预览中显式标出并征得同意。
@@ -77,7 +76,7 @@ Manifest 中会改变跨插件默认接线的两类声明，在安装预览里�
 - **进程与页面边界（`S-extension-host-isolation`）**：`index.mjs` 在 `ExtensionHost` 的 worker 里启动，按 Manifest 登记动作、视图与声明；`client.mjs` 在 `srcdoc` iframe 内载入。存储、网络、模型与跨插件动作全部经由宿主隔离通道，每次调用复核调用方、统一权限服务与 `beforeEffect()`（`C-09`）。插件代码不得在宿主主进程执行、不得私自写盘或越权读代码根之外的文件、不得绕过 `services.connections` 触发 SSRF（`C-04`）、不得在 `srcdoc` 帧内载入他插件代码或任意内联脚本（`C-05`）。
 - **平台支持**：macOS（Seatbelt `sandbox-exec` + Node `--permission`）与 Linux（`bwrap` 外层隔离 + Node `--permission`，缺工具 fail-closed `extension_host.runtime_unavailable`）均运行同一单 `ExtensionHost` 进程；其他未支持平台（如 Windows）按 `extension_host.unsupported_platform` 拒绝启动。
 - **`methods`（技能）与 `agent` 提示词**：外部包声明的 `methods`（`skills/<id>/SKILL.md`）与内置插件走同一条注册、冻结与撤销路径，彻底去除技能版本号与业务条数硬顶（仅保留 `[L5]` 物理/DoS 防护）。
-- **`kind: "integration"`**：与内置集成共享同一套 Manifest 声明；自定义 `service_id` 接入 Feed 见 V-BASE-01。
+- **服务和来源**。同一代码包可同时声明 `connection_services`、`integrations` 和 `actions`，启动时返回 `sources[integration_id]` 与动作处理器。账号来源通过本次拉取的 `control.account` 请求已授权的地址，凭据由宿主附加。随应用提供的插件和服务 ID 保留，安装包的连接固定到原声明方。
 
 ## 6. 市场入口与未来演进
 

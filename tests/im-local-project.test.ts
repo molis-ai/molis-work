@@ -16,7 +16,8 @@ installHostUiText();
 test('local project connection requires operator token and catalog identity without granting existing projects to another session',async()=>{
   const home=await mkdtemp(join(tmpdir(),'molis-im-project-'));
   const token='isolated-project-connection-test-token';
-  let im=createLocalImServer(home,async id=>id==='actual-project'?{id,title:'Actual project'}:null);
+  const title='名'.repeat(201);
+  let im=createLocalImServer(home,async id=>id==='actual-project'?{id,title}:null);
   const mutations=new Map();let origin='';
   const server=http.createServer(async(req,res)=>{
     const url=new URL(req.url!,origin);
@@ -37,13 +38,15 @@ test('local project connection requires operator token and catalog identity with
     assert.equal((await connect(alice,'actual-project',token)).status,200);
     assert.equal((await connect(alice,'actual-project',token)).status,200);
     assert.equal((await connect(bob,'actual-project',token)).status,403);
-    const roomResponse=await fetch(origin+'/im/api/projects/actual-project/room',{method:'POST',headers:{cookie:alice,origin,'Content-Type':'application/json'},body:'{}'});
-    assert.equal(roomResponse.status,200);const {room}=await roomResponse.json() as {room:{id:string;project_id:string;member_count:number}};
+    const openRoom=(cookie:string)=>fetch(origin+'/im/api/projects/actual-project/room',{method:'POST',headers:{cookie,origin,'Content-Type':'application/json'},body:'{}'});
+    const roomResponse=await openRoom(alice);
+    assert.equal(roomResponse.status,200);const {room}=await roomResponse.json() as {room:{id:string;title:string;project_id:string;member_count:number}};
+    assert.equal(room.title,title);
     assert.equal(room.project_id,'actual-project');assert.equal(room.member_count,1);
     assert.equal((await fetch(origin+'/im/api/rooms/'+room.id,{headers:{cookie:bob}})).status,403);
     const member=await (await fetch(origin+'/im/api/session',{headers:{cookie:alice}})).json() as {member:{id:string}};
-    const requestId=randomUUID();
-    const send=(cookie:string)=>fetch(origin+'/im/api/rooms/'+room.id+'/messages',{method:'POST',headers:{cookie,origin,'Content-Type':'application/json'},body:JSON.stringify({client_id:requestId,body:'Keep my identity and receipt'})});
+    const requestId=randomUUID(),body='话'.repeat(12_001);
+    const send=(cookie:string)=>fetch(origin+'/im/api/rooms/'+room.id+'/messages',{method:'POST',headers:{cookie,origin,'Content-Type':'application/json'},body:JSON.stringify({client_id:requestId,body})});
     assert.equal((await send(alice)).status,200);
     // Persisted project authority survives the local host restarting; no in-memory identity map.
     im.stop();im.close();im=createLocalImServer(home,async id=>id==='actual-project'?{id,title:'Actual project'}:null);
@@ -53,8 +56,12 @@ test('local project connection requires operator token and catalog identity with
     assert.equal(recovered.status,200);
     const restoredCookie=recovered.headers.get('set-cookie')!.split(';')[0]!;
     assert.deepEqual(await (await fetch(origin+'/im/api/session',{headers:{cookie:restoredCookie}})).json(),member);
+    const reopened=await (await openRoom(restoredCookie)).json() as {room:typeof room};
+    assert.equal(reopened.room.id,room.id);
+    assert.equal(reopened.room.title,'Actual project');
     assert.equal((await send(restoredCookie)).status,200);
-    const messages=await (await fetch(origin+'/im/api/rooms/'+room.id+'/messages',{headers:{cookie:restoredCookie}})).json() as {messages:unknown[]};
+    const messages=await (await fetch(origin+'/im/api/rooms/'+room.id+'/messages',{headers:{cookie:restoredCookie}})).json() as {messages:{body:string}[]};
+    assert.equal(messages.messages[0]!.body,body);
     assert.equal(messages.messages.length,1,'an uncertain submission must not duplicate after session recovery');
     const storage=openServerDatabase(join(home,'server'));
     storage.db.prepare('UPDATE mw_sessions SET expires_at=0 WHERE member_id=?').run(member.member.id);storage.close();

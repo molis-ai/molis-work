@@ -37,7 +37,7 @@ function probe() {
     permissions: [write], subject_kinds: [], scheduling: "concurrent", title: "写几项并撤销一部分", description: "写几项并撤销一部分", kind: "operation", effect: "local_write",
     input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" } } },
     output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, JOURNAL].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { partition: table },
@@ -46,7 +46,7 @@ function probe() {
   const event = (tx: PluginDatabaseTransaction, name: string) => tx.journal!.appendEvent({ eventId: `ev-${name}`, actorId: OWNER, type: "probe.noted",
     objectType: "probe", objectId: name, reason: "测试", payload: { name }, at: AT });
   const definition: PluginDefinition = { manifest, async start(context) {
-    return { kind: "app", views: [], actions: [{ ...act, handle: async (_caller, raw) => {
+    return { views: [], actions: [{ ...act, handle: async (_caller, raw) => {
       const { name, step } = raw as ProbeInput, database = context.services!.database!, none = async () => {};
       await database.transaction(none, tx => {
         insert(tx, `${name}:outer`);

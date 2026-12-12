@@ -51,14 +51,14 @@ interface Probe { readonly id: string; readonly declaration: PluginDatabaseDecla
 function probe(name: string, schema: string): Probe {
   const id = testPluginUuid(`com.example.${name}`);
   const declaration: PluginDatabaseDeclaration = { version: 1, read_permission: `${name}:read`, write_permission: `${name}:write`, schema };
-  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", declaration.read_permission, declaration.write_permission].map(permission => ({ permission, reason: "读写自己的表" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
     databases: { partition: declaration } };
   let services: PluginHostServices | undefined;
   return { id, declaration, services: () => services ?? assert.fail(`${name} has not started`),
-    definition: { manifest, async start(context) { services = context.services; return { kind: "app", views: [], actions: [] }; } } };
+    definition: { manifest, async start(context) { services = context.services; return { views: [], actions: [] }; } } };
 }
 
 const notes = () => probe("libprobe", `

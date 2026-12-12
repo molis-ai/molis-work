@@ -18,7 +18,7 @@ import { runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-ho
 
 const IMAGES = { read_permission: "notes:read", write_permission: "notes:write", generate_permission: "notes:generate" };
 const manifest = (extra: Record<string, unknown>, permissions = ["storage:private", "model:invoke", "notes:read", "notes:write", "notes:generate"]) => ({
-  plugin_uuid: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", name: "Notes", kind: "native",
+  plugin_uuid: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", name: "Notes",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: permissions.map(permission => ({ permission, reason: "自己的设置" })),
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,

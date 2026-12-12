@@ -31,7 +31,7 @@ const diffPrimitives = (locale: ActionLocale) => ({ ...pagePrimitives(locale), t
 
 const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
   manifest: {
-    plugin_uuid: SOURCE, name: SOURCE, kind: "app",
+    plugin_uuid: SOURCE, name: SOURCE,
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:write", reason: "Hand on a snapshot" }],
@@ -39,7 +39,7 @@ const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
     process_items: { produces: [type], consumes: [] }, ui: { contributions: [], views: [] },
     ports: { inputs: [], outputs: [{ port: "after", ...type }] },
   } satisfies PluginManifest,
-  async start(context) { assert.ok(context.services?.outputs); source.outputs = context.services.outputs; return { kind: "app", views: [] }; },
+  async start(context) { assert.ok(context.services?.outputs); source.outputs = context.services.outputs; return { views: [] }; },
 };
 
 type Platform = { invoke<Output>(definition: typeof diffState, caller: Partial<ActionCallContext>): Promise<Output>; publish(text: string, workspaceId?: string): void; pinBefore(text: string): void };

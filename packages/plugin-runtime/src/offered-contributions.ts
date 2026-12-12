@@ -51,7 +51,7 @@ interface Offer {
 const stoppedAnswer = () => actionErrorResponse(new ActionError("actions.forbidden", "此插件实例已停止，请重新打开"));
 
 function offer(contribution: PluginContribution, manifest: PluginManifest, context: PluginStartContext | undefined): Offer {
-  if (contribution.kind !== "app" || !contribution.routes?.length) return { contribution, withdraw: () => undefined };
+  if (!contribution.routes?.length) return { contribution, withdraw: () => undefined };
   // The router's own test for a streamed route (`routes.ts`): a route it streams is never raced against the 403 and cut short, and one
   // it answers plainly is answered 403 at once.
   const streamed = new Set((manifest.routes ?? []).filter(streamsLines).map(route => route.route_id));

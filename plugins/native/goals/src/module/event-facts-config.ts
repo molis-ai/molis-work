@@ -93,16 +93,13 @@ export class GoalEventFactsConfig {
   prepareReport(goal: GoalRecord, input: ReportGoalWorkEventInput, index: number) {
     const typeId = input.type_id?.trim();
     if (!typeId) throw goalErrors["goals.event_report.type_required"](`批次第 ${index + 1} 条缺少类型 ID`);
-    if (!Number.isInteger(input.type_version) || input.type_version < 1) {
-      throw goalErrors["goals.event_type.version_not_found"](`批次第 ${index + 1} 条的类型版本无效`);
-    }
     const type = this.records.config.getType(goal.goal_id, typeId, input.type_version);
     if (!type) {
       throw goalErrors["goals.event_type.version_not_found"](`类型 ${typeId} v${input.type_version} 不属于当前 Goal`);
     }
     const title = input.title?.trim();
     if (!title) throw goalErrors["goals.event_report.title_required"](`批次第 ${index + 1} 条缺少标题`);
-    const fields = normalizePayload(type.fields, input.fields ?? {});
+    const fields = normalizePayload(type.fields, input.fields);
     return { type, title, fields };
   }
 

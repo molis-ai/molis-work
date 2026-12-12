@@ -56,7 +56,7 @@ test("Memory's scope keeps its owner code, a stale selection applies to the live
   assert.deepEqual(overview.body.items.map(item => item.text), ["邮件保持正式语气"], "the selected fact is removed at its live version; the other stays");
 
   const prompt = await answer(home, "/api/agent-definitions/prompt?key=not-registered");
-  assert.deepEqual([prompt.status, prompt.body.code], [404, "agent_definitions.not_found"]);
+  assert.deepEqual([prompt.status, prompt.body.code], [404, "prompts.not_found"]);
   for (const path of ["/api/assistant/preferences", "/api/memory/items", "/api/agent-definitions/prompt"]) {
     const malformed = await answer(home, path, "{");
     assert.deepEqual([malformed.status, malformed.body.code, malformed.body.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);

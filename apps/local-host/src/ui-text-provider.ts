@@ -8,7 +8,7 @@ import { pluginLocaleReader, type PluginLocaleReader } from "@molis-ai/molis-wor
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
-import { pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { ShelfPart } from "./shelf-part.js";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
@@ -95,7 +95,7 @@ function platformLocaleReader(row: UiResourceRow): PluginTextReader {
     const directory = join(registeredPackageDirectory(row.package), row.path);
     const available = readdirSync(directory).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length)).sort();
     const read = (path: string) => { const file = join(directory, basename(path)); return existsSync(file) ? readFileSync(file, "utf8") : null; };
-    reader = pluginLocaleReader({ plugin_uuid: row.owner, kind: "platform", ui: { locales: { default: PLATFORM_DEFAULT_LOCALE, available } } }, read, textOwner)!;
+    reader = pluginLocaleReader({ plugin_uuid: row.owner, ui: { locales: { default: PLATFORM_DEFAULT_LOCALE, available } } }, read, textOwner)!;
     return reader;
   };
   return {
@@ -228,6 +228,14 @@ export function drawRegisteredText<T>(manifest: PluginManifest, draw: (resolve?:
   const reader = registeredBuiltinText(manifest);
   const resolve = directoryWordResolver(reader);
   return reader ? runWithRegisteredText(reader, () => draw(resolve)) : draw(resolve);
+}
+
+/**
+ * A built-in plugin's name in the language of the scope under way (its `name_text`); the Manifest's `name` where no language is active,
+ * and for an installed or `plugin dev` release, whose own language files are read only where the plugin directory is drawn. Display only.
+ */
+export function pluginDisplayName(manifest: PluginManifest): string {
+  return pluginNameWords(manifest, manifestWordResolver(registeredBuiltinText(manifest))).name;
 }
 
 /** Safe resolver for optional Manifest `*_text` fields when the Host text provider and a display locale are active. */

@@ -55,6 +55,11 @@ export function connectorWords(owner: TextOwner, reader: PluginTextReader | null
 export const platformConnectorWords = connectorWords(WORKBENCH_TEXT_OWNER, workbenchPlatformText);
 export const connectorLinks = (links: readonly PluginConnectionLink[], word: ConnectorWordReader) => links.map(({ label, url }) => ({ label: word(label), url }));
 
+/** These declarations reserve names in the Home for as long as the plugin is enabled. */
+export function hasIntegrationDeclarations(manifest: PluginManifest): boolean {
+  return !!(manifest.connection_services || manifest.integrations || manifest.source_presentations);
+}
+
 /** The declaring installation supplies its locale reader. Shared words come from the workbench. */
 export function assertConnectorText(manifest: PluginManifest, source?: ConnectorTextSource): void {
   const reader = source?.reader, declared = manifest.ui.locales;
@@ -92,7 +97,7 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
     service_id: "mcp-bearer", title: { key: "workbench.connection-service.mcp-bearer.title" }, group_id: "code", auth_kind: "token",
     // R8 catalog data. Presentation of this platform service in connector settings.
     ui_kind: "mcp",
-    card: { preferred_method: "token", purpose: { key: "workbench.settings-connector-guide.save-key-remote-tool-service-choose-coding" } },
+    card: { preferred_method: "token", purpose: { key: "workbench.settings-connector-guide.save-key-remote-tool-service-choose-in-plugin" } },
     summary: { key: "workbench.connection-service.mcp-bearer.summary" },
     auth: { methods: [{ kind: "token", label: "Bearer Token" }] },
     capabilities: [liveCapability("workbench.connection-service.mcp-bearer.tools"), { label: "Coding Agent", fulfillment: "live" }],
@@ -100,6 +105,7 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
 ];
 
 export interface RegisteredConnectionService {
+  readonly markUri?: string;
   readonly declaration: PluginConnectionServiceDeclaration;
   /** A plugin id, or `platform`. */
   readonly owner: string;
@@ -172,7 +178,7 @@ export class IntegrationDeclarations {
     }
   }
 
-  declare(manifest: PluginManifest, source?: ConnectorTextSource): void {
+  declare(manifest: PluginManifest, source?: ConnectorTextSource, icons?: Readonly<Record<string, string>>): void {
     if (this.declared.has(manifest.plugin_uuid)) return;
     this.assertFree(manifest);
     const services = manifest.connection_services ?? [];
@@ -184,7 +190,8 @@ export class IntegrationDeclarations {
     const word = connectorWords(textOwner, source?.reader ?? null, current);
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
-      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word });
+      const markUri = declaration.mark && icons?.[declaration.mark.svg_path];
+      this.services.set(declaration.service_id, { declaration, owner: manifest.plugin_uuid, textOwner, word, markUri });
     }
     for (const declaration of integrations) this.integrations.set(declaration.integration_id, { declaration, plugin_id: manifest.plugin_uuid });
     for (const id of presentations) this.presentations.set(id, { plugin_id: manifest.plugin_uuid });

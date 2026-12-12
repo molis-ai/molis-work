@@ -62,7 +62,7 @@ function notePlugin() {
     return mapOffer ? mapOffer(offer) : offer;
   });
   const manifest: PluginManifest = { plugin_uuid: pluginId, 
-    name: "Approval notes", kind: "app", publisher: { publisher_id: "example" },
+    name: "Approval notes", publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission, reason: "Read and update the original note" }],
     capabilities: { provides: [] }, actions: [apply.definition, reader.definition], ui: { contributions: [] }, artifacts: { produces: [], consumes: [] },
     databases: { partition: { version: 1, schema: "CREATE TABLE review_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL, revision INTEGER NOT NULL, accepted TEXT)",
@@ -70,7 +70,7 @@ function notePlugin() {
   };
   const definition: PluginDefinition = { manifest, async start(context) {
     libraries.set(context.project_id!, context.services!.database!);
-    return { kind: "app", views: [], actions: [apply.handler, reader.handler] };
+    return { views: [], actions: [apply.handler, reader.handler] };
   } };
   return { definition, apply, pluginId,
     lastDraft: () => lastDraft,

@@ -1,15 +1,15 @@
 import { readFileSync } from "node:fs";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentManifest, AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentRunControl, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { readLocalizedMarkdown } from "@molis-ai/molis-work-plugin-sdk";
+import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { renderStudioStandardsPrompt, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
 
 // Pillar one (spec §5.5): the Studio is a Coding Agent. It runs on the Home's one Agent Host (horizontal/agent-host), with the same Prologue
 // loop and the same file tools as Coding, in the draft's own folder; this file only declares what it is. The Host wires it like the
 // Assistant (apps/local-host/src/plugin-studio-agent.ts) and registers its prompts with the Home's Agent definitions, so the person sees and
 // edits them in Settings › Prompts like every other. The development standards are the one prompt the person edits in Advanced Settings
-// instead: it is rendered for each round from their settings, so it is protected from a second, competing edit there.
+// instead: it is rendered for each round from their settings, so it is `internal`: there is no second, competing edit there.
 
 /** The Studio's owner id for its Agent declarations, prompts and sessions: its own UUID (the Studio manifest's `plugin_uuid`). */
 export { BUILDER_PLUGIN_ID as PLUGIN_STUDIO_AGENT_OWNER } from "./manifest.js";
@@ -21,14 +21,16 @@ export const PLUGIN_STUDIO_ROLE_ID = "plugin-builder";
 export const PLUGIN_STUDIO_REVIEWER_ROLE_ID = "plugin-reviewer";
 export const PLUGIN_STUDIO_STANDARDS_PROMPT_ID = "plugin-studio-standards";
 
-const body = (id: string) => readLocalizedMarkdown(new URL("../prompts/", import.meta.url), id, [], file => readFileSync(file, "utf8"));
+const prompt = (prompt_id: string, extra: Partial<PromptDefinition> = {}): PromptDefinition => ({
+  prompt_id, kind: "agent", class: "editable", reply_language: "follow", title: { key: `plugin-builder.agent-prompt.${prompt_id}.title` },
+  body: extra.body ?? readFileSync(new URL(`../prompts/${prompt_id}.md`, import.meta.url), "utf8").trimEnd(), ...extra });
 
 /** The prompts as the Studio ships them; the standards prompt carries the built-in standards until a round renders the person's. */
-export const PLUGIN_STUDIO_PROMPTS: readonly AgentPromptText[] = [
-  { prompt_id: PLUGIN_STUDIO_STANDARDS_PROMPT_ID, version: 1, layer: "base", override_policy: "protected", body: renderStudioStandardsPrompt() },
-  { prompt_id: PLUGIN_STUDIO_ROLE_ID, version: 1, layer: "role", ...body("plugin-builder") },
-  { prompt_id: PLUGIN_STUDIO_REVIEWER_ROLE_ID, version: 1, layer: "role", ...body("plugin-reviewer") },
-  { prompt_id: "plugin-studio-compaction", version: 1, ...body("plugin-studio-compaction") },
+export const PLUGIN_STUDIO_PROMPTS: readonly PromptDefinition[] = [
+  prompt(PLUGIN_STUDIO_STANDARDS_PROMPT_ID, { class: "internal", layer: "base", body: renderStudioStandardsPrompt() }),
+  prompt(PLUGIN_STUDIO_ROLE_ID),
+  prompt(PLUGIN_STUDIO_REVIEWER_ROLE_ID),
+  prompt("plugin-studio-compaction", { purpose: { key: "plugin-builder.agent-prompt.plugin-studio-compaction.purpose" } }),
 ];
 
 const FILE_TOOLS = ["ask-user", "read-file", "list", "search", "write", "edit-file"];
@@ -40,8 +42,6 @@ const FILE_TOOLS = ["ask-user", "read-file", "list", "search", "write", "edit-fi
  * members without a new kind of role.
  */
 export const PLUGIN_STUDIO_AGENT: AgentManifest = {
-  prompts: PLUGIN_STUDIO_PROMPTS.map(({ prompt_id, version, layer, override_policy }) => ({ prompt_id, version,
-    ...(layer ? { layer } : {}), ...(override_policy ? { override_policy } : {}) })),
   compaction: { prompt_id: "plugin-studio-compaction", above_tokens: 48_000, window_ratio: 0.75 },
   roles: [{
     role_id: PLUGIN_STUDIO_ROLE_ID, name: "插件创作助理", workspace: "required", execution: "workspace-write",
@@ -56,7 +56,7 @@ export const PLUGIN_STUDIO_AGENT: AgentManifest = {
 };
 
 /** The prompts one round runs with: the shipped ones, the standards rendered from the person's settings for that role. */
-export function studioRoundPrompts(settings: PluginStudioAdvancedSettings, roleId = PLUGIN_STUDIO_ROLE_ID): AgentPromptText[] {
+export function studioRoundPrompts(settings: PluginStudioAdvancedSettings, roleId = PLUGIN_STUDIO_ROLE_ID): PromptDefinition[] {
   return PLUGIN_STUDIO_PROMPTS.map(prompt => prompt.prompt_id === PLUGIN_STUDIO_STANDARDS_PROMPT_ID
     ? { ...prompt, body: renderStudioStandardsPrompt(settings, roleId) } : structuredClone(prompt));
 }
@@ -86,7 +86,7 @@ export interface StudioRound {
   readonly actor_id: string;
   readonly locale: string | null;
   readonly call_id?: string;
-  readonly prompts: readonly AgentPromptText[];
+  readonly prompts: readonly PromptDefinition[];
   readonly agent: EffectiveStudioSettings["agent"];
   readonly action_tools: readonly ExactActionReference[];
   /** The caller's own check, run again by the Agent Host right before the round is handed to the runtime; and its cancellation. */

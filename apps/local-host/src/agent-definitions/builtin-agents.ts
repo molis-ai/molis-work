@@ -3,8 +3,8 @@ import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "../assistant/assistant-agent.js";
 import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_PROMPTS } from "@molis-ai/molis-work-plugin-studio";
-import { agentRegistration, assertInstructionRoles, withInstructions, type BuiltinAgent } from "./agent-definitions.js";
-import { BUILTIN_INLINE_AGENT_PROMPTS, BUILTIN_INSTRUCTIONS, SYSTEM_INSTRUCTION_SOURCES } from "./builtin-instructions.js";
+import { agentRegistration, assertInstructionRoles, withPlatformPrompts, type BuiltinAgent } from "./agent-definitions.js";
+import { PLATFORM_PROMPTS, SYSTEM_INSTRUCTION_SOURCES } from "./builtin-instructions.js";
 import { registeredBuiltinText, workbenchPlatformText } from "../ui-text-provider.js";
 import { bindAgentDisplayWords } from "./display-words.js";
 
@@ -30,12 +30,7 @@ function sourceOf(ownerId: string): AgentDefinitionSource {
 
 /** Everything the Host registers when it starts: the system's Agents, and every instruction and Agent the Host itself calls. */
 export function builtinRegistrations(): AgentDefinitionRegistration[] {
-  const registrations = withInstructions(builtinAgents().map(agent => agentRegistration(agent.owner_id, agent.source, agent.manifest, agent.prompts)), BUILTIN_INSTRUCTIONS, sourceOf);
-  for (const inline of BUILTIN_INLINE_AGENT_PROMPTS) {
-    const owner = registrations.find(row => row.owner_id === inline.owner_id);
-    if (owner) owner.prompts.push(structuredClone(inline.prompt));
-    else registrations.push({ owner_id: inline.owner_id, source: sourceOf(inline.owner_id), prompts: [structuredClone(inline.prompt)], roles: [] });
-  }
+  const registrations = withPlatformPrompts(builtinAgents().map(agent => agentRegistration(agent.owner_id, agent.source, agent.manifest, agent.prompts)), PLATFORM_PROMPTS, sourceOf);
   registrations.forEach(assertInstructionRoles);
   return registrations.map(registration => {
     const manifest = shippedOwnerManifest(registration.owner_id);

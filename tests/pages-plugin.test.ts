@@ -1,3 +1,4 @@
+import { pluginPromptBody } from "./fixtures/prompt-body.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
@@ -505,7 +506,7 @@ test("Pages 是分区插件（第 107 批起），按分区启用，不再是个
   const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
   assert.equal(entry?.label, "Pages");
   assert.equal(entry?.glyph, "note");
-  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === "pages"));
+  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
   assert.equal(market?.id, pagesManifest.plugin_uuid);
   assert.equal(market?.copy, "写文档，可导出 Markdown / PDF。");
 });
@@ -514,17 +515,17 @@ test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
   // The project shows Pages because it turned it on (batch 107: a partition plugin, no longer personal).
   const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"].map(builtinPluginUuid), plugin_directory: undefined })));
   const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, /data-work-surface-open="pages"/);
+  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("pages")}"`));
   assert.match(html, /data-pages="workbench"/);
   assert.match(html, /data-pages-editor/);
   assert.match(html, /data-pages-confirm/);
   // The editor kernel loads with Pages' own client when its surface opens, not with every page (#150).
   assert.doesNotMatch(html, /molis-work-pages-editor\.js/);
-  const client = deferredSurfaceClients().find(row => row.id === "pages");
-  assert.equal(client?.plugin_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");
-  assert.equal(client.bundle, "pages");
+  const client = deferredSurfaceClients().find(row => row.id === builtinPluginUuid("pages"));
+  assert.equal(client?.plugin_id, pagesManifest.plugin_uuid);
+  assert.equal(client.bundle, pagesManifest.plugin_uuid);
   assert.deepEqual(client.assets, []);
-  const served = pluginWorkbenchClientAsset("pages");
+  const served = pluginWorkbenchClientAsset(builtinPluginUuid("pages"));
   assert.ok(served?.includes("MolisWorkPagesEditor"), "Pages' client bundles its editor kernel on its own");
   const contents = pluginDocuments(owner).join("\n");
   const pages = contents.slice(contents.indexOf('data-pages="workbench"'), contents.indexOf("data-pages-confirm"));
@@ -4310,7 +4311,7 @@ test("链接只收可导航地址，脚本伪协议被丢掉", () => {
   assert.equal(safePagesHref("  molis.ai/docs "), "https://molis.ai/docs");
   assert.equal(safePagesHref("mailto:a@b.com"), "mailto:a@b.com");
   assert.equal(safePagesHref("/projects/p1"), "/projects/p1");
-  assert.equal(safePagesHref("/projects/p1/?openPlugin=pages"), "/projects/p1/?openPlugin=pages");
+  assert.equal(safePagesHref(`/projects/p1/?openPlugin=${builtinPluginUuid("pages")}`), `/projects/p1/?openPlugin=${builtinPluginUuid("pages")}`);
   assert.equal(safePagesHref("#section-1"), "#section-1");
   // F-pm3-16: protocol-relative, backslash-relative, whitespace, and control characters must be rejected.
   assert.equal(safePagesHref("//evil.example/x"), "");
@@ -5199,8 +5200,9 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
   assert.deepEqual(longer, { text: longerText, command: "rewrite", style: "concise", not_shorter: true }, "the paid result comes back, marked, for the person to decide");
   assert.match(prompt, /命令：改写 · 更短/);
   assert.match(prompt, /BEGIN_[0-9a-f]{16}/);
-  assert.match(prompt, /不添加原文没有的事实、人名、日期、时间、数字/);
-  assert.match(prompt, /结果必须比原文短/);
+  const told = pluginPromptBody("pages", "pages.writing-assistant");
+  assert.match(told, /Do not add facts, people, dates, times, numbers, requirements or conclusions not present/);
+  assert.match(told, /For a shorter rewrite, the result must actually be shorter/);
   const shorter = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async () => "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.text, "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.not_shorter, undefined, "a shorter one carries no mark");

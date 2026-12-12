@@ -6,13 +6,13 @@ import type { StateMachineDeclaration } from "./plugin-state-machines.js";
 import type { STATE_VOCABULARIES } from "./state-vocabulary.js";
 export type { PluginBackgroundClient, PluginBackgroundExecution, PluginJobControl, PluginJobDeclaration, PluginKeptJob } from "./plugin-background.js";
 export type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "./plugin-interaction.js";
+import type { IntegrationBinding } from "./plugin-integrations.js";
 import type { ConnectorDriver } from "../services/connector-host.js";
 import type { RawEventAdapter } from "./plugin-source-pull.js";
 import type { UiContribution } from "./ui.js";
 import type { PluginEventRecord, PluginEventDeliveryContext, PluginEventType } from "./plugin-events.js";
 import type { PluginInputDeliveryContext, PluginUpstreamReadyInputs, PluginUpstreamUnavailableReason } from "./plugin-wiring.js";
-import type { AgentPromptText, AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
-import type { InstructionPrompt } from "./model-prompts.js";
+import type { AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialDocumentsRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "./plugin-materials.js";
 export type { ArtifactLineReference, PluginArtifactClient, PluginArtifactPublishInput, PluginArtifactWriter, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-artifacts.js";
 export type { PluginPackageFile, PluginAgentBody, PluginPackagePayload, PluginPackageBundle, ContentPackageDraft } from "./plugin-package.js";
@@ -40,7 +40,8 @@ export type { PluginProjectsClient } from "./plugin-projects.js";
 // The services, the Manifest and the route types are declared beside this file (W5-09); this subpath exports all of them.
 export type { PluginPrivateStorage, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginPredecessorClient, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-services.js";
 import type { PluginHostServices } from "./plugin-host-services.js";
-export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginFileHandlerDeclaration, PluginKind, PluginLimitsDeclaration, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
+export { declaresOnly } from "./plugin-manifest.js";
+export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginFileHandlerDeclaration, PluginLimitsDeclaration, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
 export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-manifest.js";
 import type { PluginDeployment, PluginManifest } from "./plugin-manifest.js";
 export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-routes.js";
@@ -79,37 +80,26 @@ export interface PluginInstanceRecord {
   holds_owner_files?: boolean;
 }
 
-export interface PluginIntegrationContribution {
-  kind: "integration";
+/** Bind a source to the current connection and settings without restarting the plugin. */
+export type PluginSource = (binding: IntegrationBinding) => BoundSource | Promise<BoundSource>;
+
+export interface BoundSource {
+  connector_driver: ConnectorDriver;
+  signal_adapter: RawEventAdapter;
+  /**
+   * How the source's account reads after a pull, from the pull's cursor and the label it has now; `null` keeps both as they are.
+   * Without it the source's account label and configuration stay as they are.
+   */
+  account?(cursor: unknown, current_account_label: string | null): import("./plugin-integrations.js").IntegrationAccountPresentation | null;
+}
+
+/** Implementations delivered at start, checked against the Manifest before use. */
+export interface PluginContribution {
+  /** Binding a source may first load its worker. */
+  sources?: Readonly<Record<string, PluginSource>>;
   /** Search implementations keyed by their Manifest integration_id. The Host owns the selected account. */
   web_search?: Readonly<Record<string, import("./integration-drivers.js").WebSearchDriver>>;
   presentSource?(id: string, input: import("./plugin-integrations.js").SourcePresentationInput): import("./plugin-integrations.js").SourcePresentation | Promise<import("./plugin-integrations.js").SourcePresentation>;
-  /**
-   * The driver and the adapter for one source. The plugin is started once and serves every source of its integrations; what
-   * differs between sources arrives here as references (`IntegrationBinding`), so a source's change needs no restart.
-   */
-  bind(binding: import("./plugin-integrations.js").IntegrationBinding): {
-    connector_driver: ConnectorDriver;
-    signal_adapter: RawEventAdapter;
-    /**
-     * How the source's account reads after a pull, from the pull's cursor and the label it has now; `null` keeps both as they are.
-     * Without it the source's account label and configuration stay as they are.
-     */
-    account?(cursor: unknown, current_account_label: string | null): import("./plugin-integrations.js").IntegrationAccountPresentation | null;
-  };
-  actions?: readonly import("./actions.js").ActionHandlerBinding[];
-  action_scenes?: readonly import("./actions.js").ActionSceneHandlerBinding[];
-  /** The machines the code runs (`machine.describe()`); checked both ways against the Manifest's `state_machines`. */
-  state_machines?: readonly StateMachineDeclaration[];
-}
-
-/**
- * A v2 application Plugin. Every member is optional except `kind`: the Host
- * calls only what the Manifest declared, and an undeclared handler is refused
- * before the Plugin runs.
- */
-export interface PluginAppContribution {
-  kind: "app";
   /** Resolved by the executor. Partition libraries always use the Host's declared adapter. */
   sync?: readonly import('./plugin-sync.js').PluginSyncBinding[];
   /** Owner projections captured by this activation, including its current derived-data hooks. */
@@ -139,8 +129,6 @@ export interface PluginAppContribution {
   onDue?(entry: import("./plugin-due.js").PluginDueDelivery, context: import("./plugin-due.js").PluginDueContext):
     void | import("./plugin-due.js").PluginDueOutcome | Promise<void | import("./plugin-due.js").PluginDueOutcome>;
 }
-
-export type PluginContribution = PluginIntegrationContribution | PluginAppContribution;
 
 export interface PluginStartContext {
   install_id: string;
@@ -187,19 +175,10 @@ export interface PluginDefinition {
   readonly package_digest?: string;
   /** Validators for the event types this Plugin publishes. */
   event_types?: readonly PluginEventType[];
-  /** Prompt bodies for the Agent block. */
-  agent_prompts?: readonly AgentPromptText[];
-  /** Display metadata for declared prompts; never execution authority. */
-  agent_prompt_names?: Readonly<Record<string, { title: string; purpose: string }>>;
+  /** The body of each of the Manifest's `prompts`, by prompt id: the package's `prompts/<prompt_id>.md`. */
+  prompt_bodies?: Readonly<Record<string, string>>;
   /** Skill bodies for the Agent block. */
   agent_skills?: readonly AgentSkillDefinition[];
-  /**
-   * The instructions this plugin sends the model through `services.model`, registered while it runs so the person sees and edits
-   * them in “Prompt 与 Character”. Each is the plugin's own (`owner_id` is its plugin id). For a plugin the catalog registers nothing
-   * for: one with a catalog entry declares its instructions on that entry, and a definition that carries them for an owner the catalog
-   * registers anything for (instructions, Agent prompts, roles or methods) does not start, because an owner's definitions are in one place.
-   */
-  instructions?: readonly InstructionPrompt[];
   /**
    * Bodies of the Manifest's `methods`, matched by id and version, for a plugin the catalog registers nothing for. An installed
    * package's are its own declarations with the bodies it ships, checked again at start: registered while it runs, as the catalog's are when the Host starts, and withdrawn when it stops (disabled,
@@ -225,8 +204,14 @@ export interface PluginInstallationCleanup {
   readonly owner_files: boolean;
 }
 
+export interface PluginStartControl {
+  assertCurrent?: () => void;
+  /** Only a partition opening or waking in the background may defer loading code. */
+  openingPartition?: boolean;
+}
+
 export interface PluginExecutor {
-  start(definition: PluginDefinition, context: PluginStartContext): Promise<PluginExecutorHandle>;
+  start(definition: PluginDefinition, context: PluginStartContext, openingPartition?: boolean): Promise<PluginExecutorHandle>;
   stop(definition: PluginDefinition, context: PluginStartContext): Promise<void>;
   /** The installation is uninstalled and its row saved: remove what the Host kept for it (PG-051 Q1 b). Must be idempotent: uninstall retries call this again, including after a cleanup failure or a completed uninstall. */
   uninstalled?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> | void;
@@ -265,7 +250,7 @@ export interface PluginRuntimeApi {
    */
   holds(installId: string, permission: string): boolean;
   /** A controlled start rechecks the caller under the installation lock and after redemption before saving. */
-  start(installId: string, control?: { beforeEffect?: () => Promise<void>; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
+  start(installId: string, control?: PluginStartControl & { beforeEffect?: () => Promise<void> }): Promise<PluginLifecycleReceipt>;
   /**
    * Stop an installation without uninstalling it; restart goes back through `start`. A running one is stopped. A crashed or never-started
    * one is switched off (disabled) without calling its stop hook, and keeps its crash code. An already disabled one answers as it is.

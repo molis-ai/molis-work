@@ -19,7 +19,7 @@ test("B112-06 SLIM-05: idempotent CREATE TABLE IF NOT EXISTS recovers renamed Je
   const db = new DatabaseSync(file);
   try { db.exec("DROP TABLE jelly_notes"); } finally { db.close(); }
 
-  const pagePath = `/projects/${encodeURIComponent(projectId)}/?openPlugin=jelly`;
+  const pagePath = `/projects/${encodeURIComponent(projectId)}/?openPlugin=${JELLY_PLUGIN_ID}`;
   const response = await f.request(pagePath, { headers: { accept: "text/html" } });
   assert.equal(response.status, 200);
   const html = await response.text();

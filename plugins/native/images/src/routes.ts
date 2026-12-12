@@ -11,7 +11,7 @@ export function imagesRoutes(context: PluginStartContext): PluginRouteBinding[] 
     return request.body as Record<string, unknown>;
   };
   const route = (action: ActionDefinition, input: (request: PluginRouteRequest) => unknown, routeId = action.capability_id) =>
-    bindPluginActionRoute(context, action, input as never, routeId);
+    bindPluginActionRoute(context, action, input, routeId);
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   const imageInput = (request: PluginRouteRequest) => ({ id: request.params.id!, image_id: request.params.image_id! });
   const image = bindPluginActionRoute(context, imagesActions.image, imageInput);
@@ -26,6 +26,7 @@ export function imagesRoutes(context: PluginStartContext): PluginRouteBinding[] 
     return { ...result, body: { ...result.body as object, templates: context.services!.imageGeneration!.templates() } };
   } }, route(imagesActions.saveConnection, body), route(imagesActions.deleteConnection, id),
     bindPluginActionRoute(context, imagesActions.list, page), route(imagesActions.get, id), route(imagesActions.cancel, id), route(imagesActions.delete, id),
+    route(imagesActions.editCopy, request => ({ id: request.params.id, prompt: body(request).prompt })),
     { ...start, async handle(request) { const result = await start.handle(request); return result.status === 200 ? { ...result, status: 202 } : result; } },
     { ...image, async handle(request) {
       const result = await image.handle(request);

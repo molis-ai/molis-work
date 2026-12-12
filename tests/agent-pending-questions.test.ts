@@ -1,3 +1,4 @@
+import { agentPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
@@ -46,7 +47,7 @@ function startRequest(): AgentStartRequest {
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
     role: {
       role_id: "reader", execution: "read-only",
-      prompts: [{ prompt_id: "p", version: 1, body: "b" }], host_tools: [],
+      prompts: [agentPrompt("p", "b")], host_tools: [],
     },
   } as unknown as AgentStartRequest;
 }

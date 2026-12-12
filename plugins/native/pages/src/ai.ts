@@ -1,8 +1,9 @@
 import { readPagesText as localized } from "./ui-text-safe.js";
 
+export const PAGES_AI_STYLES = ["concise", "expand", "formal", "casual"] as const;
 export const PAGES_AI_COMMANDS = [
   { id: "translate", label: "翻译" },
-  { id: "rewrite", label: "改写", styles: ["concise", "expand", "formal", "casual"] as const },
+  { id: "rewrite", label: "改写", styles: PAGES_AI_STYLES },
   { id: "expand", label: "扩写" },
   { id: "continue", label: "续写" },
   { id: "outline", label: "大纲" },
@@ -20,13 +21,7 @@ export const PAGES_AI_COMMANDS = [
 ] as const;
 
 type PagesAiCommandId = (typeof PAGES_AI_COMMANDS)[number]["id"];
-type PagesAiStyle = "concise" | "expand" | "formal" | "casual";
-
-export interface PagesAiRequest {
-  readonly command: string;
-  readonly text: string;
-  readonly style?: string;
-}
+type PagesAiStyle = (typeof PAGES_AI_STYLES)[number];
 
 export interface PagesAiResult {
   readonly text: string;
@@ -69,19 +64,11 @@ const STYLE_LABEL: Record<PagesAiStyle, string> = {
   casual: "更口语",
 };
 
-export function isPagesAiCommand(value: string): value is PagesAiCommandId {
-  return PAGES_AI_COMMANDS.some((item) => item.id === value);
-}
-
-export function pagesAiCommandLabel(command: string, style?: string): string {
+export function pagesAiCommandLabel(command: PagesAiCommandId, style?: PagesAiStyle): string {
   const found = PAGES_AI_COMMANDS.find((item) => item.id === command);
   const base = found ? localized(COMMAND_KEYS[found.id], found.label) : command;
-  if (command === "rewrite" && isPagesAiStyle(style)) return `${base} · ${localized(STYLE_KEYS[style], STYLE_LABEL[style])}`;
+  if (command === "rewrite" && style) return `${base} · ${localized(STYLE_KEYS[style], STYLE_LABEL[style])}`;
   return base;
-}
-
-function isPagesAiStyle(value: string | undefined): value is PagesAiStyle {
-  return value === "concise" || value === "expand" || value === "formal" || value === "casual";
 }
 
 export function actionItemsFromText(text: string): string[] {

@@ -9,7 +9,7 @@ import {
   type ActionSceneExecutionContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
@@ -95,7 +95,7 @@ async function setup(t: TestContext) {
     if (state.nested) { await nested(); return; }
     if (state.model) {
       assert.ok(services!.model);
-      await services!.model.complete(instructed({ owner_id: ID, prompt_id: "sceneprobe.prompt", version: 1, title: "Scene probe", purpose: "test", used_by: [], body: "test" }, "{}"));
+      await services!.model.complete({ prompt_id: "sceneprobe.prompt", data: "{}" });
       return;
     }
     if (state.leave) {
@@ -109,14 +109,14 @@ async function setup(t: TestContext) {
     write();
   };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: ID, name: "Scene probe", kind: "app",
+    plugin_uuid: ID, name: "Scene probe",
     publisher: { publisher_id: "sceneprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: ["storage:private", "artifact:read", "artifact:write", "model:invoke", PERMISSION].map(permission => ({ permission, reason: "场景验证" })),
     capabilities: { provides: []}, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
     events: { publishes: [{ event_type_id: EVENT, type_version: 1 }], subscribes: [] }, actions: [preview.definition, ...ownDefinitions], action_scenes: [scene],
   }, event_types: [{ event_type_id: EVENT, type_version: 1, validate: payload => payload }], async start(context) {
     services = context.services;
-    return { kind: "app", views: [], actions: [preview.handler, ...ownDefinitions.map(definition => ({ ...definition, handle: (caller: { beforeEffect: () => Promise<void> }) => nestedHandle(definition.operation === "command" ? "command" : definition.action.execution?.cost === "metered" ? "paid" : "query", caller.beforeEffect) }))], action_scenes: [{
+    return { views: [], actions: [preview.handler, ...ownDefinitions.map(definition => ({ ...definition, handle: (caller: { beforeEffect: () => Promise<void> }) => nestedHandle(definition.operation === "command" ? "command" : definition.action.execution?.cost === "metered" ? "paid" : "query", caller.beforeEffect) }))], action_scenes: [{
       ...scene,
       bindings: () => { read("bindings"); return [binding]; },
       targets: async caller => {

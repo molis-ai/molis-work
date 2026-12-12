@@ -7,9 +7,7 @@ export const pageOutput = (item: object) => objectSchema({ items: arraySchema(it
 
 /** Read a page plus one lookahead row. Fifty is Todo's default, not a collection limit. */
 export function pageSize(request: PageRequest): number {
-  const size = request.page_size ?? 50;
-  if (!Number.isInteger(size) || size < 1) throw todoErrors.invalid("每页条数必须是正整数");
-  return Math.min(size, Number.MAX_SAFE_INTEGER - 1);
+  return Math.min(request.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
 }
 
 export function cursorKey(request: PageRequest, length?: number): string[] | null {

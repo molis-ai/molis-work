@@ -1,4 +1,4 @@
-import { escapeHtml, icon, renderBadge, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, escapeHtml, icon, renderBadge, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPermitNote, renderPermitRow, type MwPermitNote } from "@molis-ai/molis-work-design-system/session-sources";
 import type { ExternalSessionDirectoryScope, ExternalSessionProjectAiRead, ExternalSessionScopeSource } from "@molis-ai/molis-work-contracts/services/sessions";
 import { copyPlainText, currentProjectId, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./api.js";
@@ -66,7 +66,7 @@ function renderAiPermitRows(
       ? uiText.text("workbench.sessions.permit-counts", { filed: row.counts.filed, readable: row.counts.ai_readable, reported: row.counts.reported, blocked: blockedTotal })
       : uiText.text("workbench.sessions.permit-default-desc");
     const blocked = row.counts && row.counts.blocked.length > 0
-      ? `<p class="sessions-scope-hint">${escapeHtml(uiText.text("workbench.sessions.permit-blocked-tools", { tools: row.counts.blocked.map(item => `${item.display_name} ${item.count}`).join(uiText.text("common.list.separator")) }))}</p>`
+      ? `<p class="sessions-scope-hint">${escapeHtml(uiText.text("workbench.sessions.permit-blocked-tools", { tools: listArg(row.counts.blocked.map(item => `${item.display_name} ${item.count}`)) }))}</p>`
       : "";
     const badges = row.current ? renderBadge({ label: uiText.text("workbench.sessions.current-project-badge") }) : "";
     const control = renderSwitch({ checked: row.allowed, disabled: Boolean(pendingPermits?.has(pid)), label: row.project.display_name, attrs: { "data-permit-switch": pid, "aria-describedby": descId } });

@@ -122,7 +122,6 @@ test("C-09 C-11 S-inflight-dedupe: PluginRuntime.start isolates a caller whose b
   const manifest: PluginManifest = {
     plugin_uuid: "11111111-1111-4111-8111-111111111111",
     name: "Dedupe Start Sample",
-    kind: "app",
     publisher: { publisher_id: "local" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [],
@@ -137,7 +136,7 @@ test("C-09 C-11 S-inflight-dedupe: PluginRuntime.start isolates a caller whose b
     async start() {
       starts += 1;
       await startGate.promise;
-      return { kind: "app", actions: [] };
+      return { actions: [] };
     },
   };
   const noOwners: PluginOwners = {

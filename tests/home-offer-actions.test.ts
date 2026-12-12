@@ -21,9 +21,9 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
     { offer_id: "notes.replace", title: "整理笔记", action: { capability_id: write.capability_id } },
   ]);
   const plugin = definePlugin({ manifest: { plugin_uuid: "a8bf851c-ab8d-47a1-9928-5c9775d61828", name: "Notes",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["note:read", "note:write"].map(permission => ({ permission, reason: "读写原笔记" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write, offers] },
-    async start() { return { kind: "app", actions: [{ ...write, handle: (_caller, value) => {
+    async start() { return { actions: [{ ...write, handle: (_caller, value) => {
       const input = value as { id: string; expected_revision: number; text: string };
       assert.equal(input.id, "note-1"); assert.equal(input.expected_revision, revision);
       revision++; saved = input.text; writes++; return { revision, text: saved };

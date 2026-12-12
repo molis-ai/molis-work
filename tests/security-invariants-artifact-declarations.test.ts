@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 import test, { type TestContext } from "node:test";
 import { defineArtifactPreviewAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { createGoalsPlugin, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
@@ -36,15 +36,15 @@ import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 
 const PRODUCER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", OTHER = "ec816a07-64a6-4a90-a5d1-0df59fc85458";
 
-/** An installed app Plugin of another publisher, declaring `types` and link `kinds`. `build` is a label that makes other content under the same UUID (there are no versions). */
+/** An installed plugin of another publisher, declaring `types` and link `kinds`. `build` is a label that makes other content under the same UUID (there are no versions). */
 function plugin(id: string, build: string, types: string[], kinds: string[] = []): PluginDefinition {
   const previews = types.map(type => defineArtifactPreviewAction(`${type}.preview`, "笔记", []));
-  return { manifest: { plugin_uuid: id, name: build === "1.0.0" ? id : `${id} (${build})`, kind: "app",
+  return { manifest: { plugin_uuid: id, name: build === "1.0.0" ? id : `${id} (${build})`,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, ui: { contributions: [], views: [] }, actions: previews,
     artifacts: { produces: types.map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview` } })), consumes: [],
       ...kinds.length ? { links: kinds.map(kind => ({ kind, role: "output" as const })) } : {} } },
-  async start() { return { kind: "app", views: [], actions: previews.map(preview => ({ ...preview, async handle() { return { media_type: "text/plain", text: "" }; } })) }; } } as PluginDefinition;
+  async start() { return { views: [], actions: previews.map(preview => ({ ...preview, async handle() { return { media_type: "text/plain", text: "" }; } })) }; } } as PluginDefinition;
 }
 /** The entry a project's start list gives: the definition (its Manifest is persisted in `plugin_runtime_installs.manifest_json`). */
 const entry = (definition: PluginDefinition) => ({ definition });
@@ -277,10 +277,10 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   const sources = () => artifactProducerSources(p.projectId, p.home);
   // Goals' declarations (its link kinds, its actions) with the pages and routes it serves left out, so a bare start redeems all it declares.
   // Its presentation goes too (batch 15): its overview opens a stage view, and with no views the Runtime rightly refuses that declaration.
-  // Goals is the Host's own build, so the Host registers it as its own, as the Host starts it.
+  // Goals is the Host's own build, so the Host registers it as its own, as the Host starts it, with the prompt bodies its Manifest declares.
   const { presentation: _shown, databases: _databases, sync: _sync, ...declared } = structuredClone(goalsManifest);
   const manifest = { ...declared, ui: { locales: goalsManifest.ui.locales, contributions: [], views: [] }, routes: [] } as typeof goalsManifest;
-  const report = await p.platform.start([entry(registerHostCode({ manifest, async start() { return { kind: "app", views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition))]);
+  const report = await p.platform.start([entry(registerHostCode({ manifest, prompt_bodies: createGoalsPlugin().prompt_bodies, async start() { return { views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition))]);
   assert.deepEqual(report.failed, []);
   assert.equal(artifactLinkKinds(sources()).has(artifactLinkKindKey(goalsManifest.plugin_uuid, "goal.input")), true);
   p.supervisor.revoke(goalsManifest.plugin_uuid);
@@ -565,15 +565,15 @@ function rig(t: m_artifact_link_writers_test.TestContext, linkKinds: ReturnType<
   actions.registerProvider({
     provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: projectId },
     definitions: ARTIFACT_ACTIONS,
-    handlers: createArtifactActionHandlers({ projectId, artifacts, ledger: ledger.query, linkKinds, linkSubjects: async (pluginId, ids) => new Map(ids.map(id => [id, { title: pluginId === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" ? `Goal ${id}` : `Other ${id}`, open: { surface: pluginId === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" ? "goals" : "other", id } }] as const)), importSources: () => ({}),
+    handlers: createArtifactActionHandlers({ projectId, artifacts, ledger: ledger.query, linkKinds, linkSubjects: async (pluginId, ids) => new Map(ids.map(id => [id, { title: pluginId === goalsManifest.plugin_uuid ? `Goal ${id}` : `Other ${id}`, open: { surface: pluginId, id } }] as const)), importSources: () => ({}),
       importDocument: async () => { throw new Error("n/a"); }, openProjectReference: async () => { throw new Error("n/a"); } }),
   });
   return { artifacts, edge, version_uuid, links: () => actions.invoke(person, artifactsActions.links, { reference: { version_uuid } }) };
 }
 
 m_artifact_link_writers_test("RAC-421 S-82 an edge of a link kind is attributed strictly by (plugin_uuid, kind): undeclared writers never count, and two declaring plugins never cross-contaminate", async t => {
-  const goalsId = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
-  const otherSource = { plugin_id: OTHER, name: "Other Goals", surface: "other", actions: [],
+  const goalsId = goalsManifest.plugin_uuid;
+  const otherSource = { plugin_id: OTHER, name: "Other Goals", surface: OTHER, actions: [],
     artifacts: { produces: [], consumes: [], links: [{ kind: "goal.input", role: "output" as const }] } };
   const r = rig(t, m_artifact_link_writers_artifactLinkKinds([...artifactProducerSources(), otherSource]));
   r.edge("io.example", "X1");
@@ -583,14 +583,14 @@ m_artifact_link_writers_test("RAC-421 S-82 an edge of a link kind is attributed 
   const result = await r.links() as { plugins: Array<{ plugin_id: string; plugin_title: string; objects: unknown[] }>; other: number };
   m_artifact_link_writers_assert.equal(result.other, 1);
   m_artifact_link_writers_assert.deepEqual(result.plugins.sort((a, b) => a.plugin_id.localeCompare(b.plugin_id)), [
-    { plugin_id: goalsId, plugin_title: "Goals", objects: [{ id: "G1", title: "Goal G1", role: "input", proposal: false, open: { surface: "goals", id: "G1" } }] },
-    { plugin_id: OTHER, plugin_title: "Other Goals", objects: [{ id: "O1", title: "Other O1", role: "output", proposal: false, open: { surface: "other", id: "O1" } }] },
+    { plugin_id: goalsId, plugin_title: "Goals", objects: [{ id: "G1", title: "Goal G1", role: "input", proposal: false, open: { surface: goalsId, id: "G1" } }] },
+    { plugin_id: OTHER, plugin_title: "Other Goals", objects: [{ id: "O1", title: "Other O1", role: "output", proposal: false, open: { surface: OTHER, id: "O1" } }] },
   ].sort((a, b) => a.plugin_id.localeCompare(b.plugin_id)), "each declaring plugin gets strictly its own edge with its own role and surface");
 });
 
 m_artifact_link_writers_test("RAC-421 S-82 with the owner out of effect its kinds are gone, and the versions it linked stay readable", async t => {
   const r = rig(t, new Map());
-  r.edge("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "G1");
+  r.edge(goalsManifest.plugin_uuid, "G1");
   m_artifact_link_writers_assert.deepEqual(await r.links(), { plugins: [], other: 1 }, "no kind, so no Goal link and no failure");
   m_artifact_link_writers_assert.equal(r.artifacts.query.getArtifactVersion(projectId, { version_uuid: r.version_uuid })?.artifact_id, "a", "the linked version is still there to read");
 });

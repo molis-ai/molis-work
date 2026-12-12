@@ -3,6 +3,7 @@ import { currentPluginInstance } from "./supervisor-instance.js";
 import type {
   PluginContribution,
   PluginDefinition,
+  PluginStartControl,
   PluginDeployment,
   PluginManifest,
   PluginInstanceRecord,
@@ -174,7 +175,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     this.#hostCapabilities = options.hostCapabilities ?? [];
   }
 
-  async start(entries: readonly PluginSupervisorEntry[], control?: { assertCurrent?: () => void }): Promise<PluginSupervisorReport> {
+  async start(entries: readonly PluginSupervisorEntry[], control?: PluginStartControl): Promise<PluginSupervisorReport> {
     control?.assertCurrent?.();
     const admitted: PluginSupervisorEntry[] = [];
     for (const given of entries) {
@@ -219,7 +220,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       const dependencies = (resolution.dependencies[pluginId] ?? []).flatMap((dependency) => starts.get(dependency) ?? []);
       starts.set(pluginId, Promise.allSettled(dependencies).then(() => {
         this.#begin(pluginId);
-        const activation = this.#activate(pluginId, control?.assertCurrent);
+        const activation = this.#activate(pluginId, control);
         this.#finish(pluginId, activation);
         return activation;
       }));
@@ -364,7 +365,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       if (this.#epochs.get(pluginId) !== epoch || !sameRelease(current, control.installation) || current.state !== "disabled") throw enableReplaced();
       if (!this.#revoked.has(pluginId)) this.revoke(pluginId);
       this.#begin(pluginId);
-      const attempt = this.#activate(pluginId, control.assertCurrent, control);
+      const attempt = this.#activate(pluginId, undefined, control);
       this.#finish(pluginId, attempt);
       return await attempt;
     }
@@ -538,7 +539,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
     return await this.#activate(pluginId);
   }
 
-  async #activate(pluginId: string, assertCurrent?: () => void, control?: PluginEnableControl): Promise<PluginSupervisorState> {
+  async #activate(pluginId: string, start?: PluginStartControl, control?: PluginEnableControl): Promise<PluginSupervisorState> {
+    const assertCurrent = control?.assertCurrent ?? start?.assertCurrent;
     const enable = control?.installation;
     assertCurrent?.();
     if (!enable && this.#revoked.has(pluginId)) return this.#revokedState(pluginId);
@@ -568,7 +570,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       }
       const starting = installId;
       const receipt = await this.#startingWith(pluginId, this.#runtime.get(starting).grants,
-        () => this.#runtime.start(starting, { assertCurrent: assertStarting, beforeEffect: control?.beforeEffect }));
+        () => this.#runtime.start(starting, { assertCurrent: assertStarting, beforeEffect: control?.beforeEffect, openingPartition: start?.openingPartition }));
       let refusal: { error: unknown } | undefined;
       if (enable) {
         try { await control?.beforeEffect(); assertCurrent?.(); } catch (error) { refusal = { error }; }

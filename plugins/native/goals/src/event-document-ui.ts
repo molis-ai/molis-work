@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { unmetReasonText } from "./event-title.js";
 import type { GoalEventStateView } from "./contract/goals.js";
 import { renderProgressSource, formatEventTime } from "./event-history-body.js";
@@ -50,7 +50,7 @@ export function renderGoalEventDocument(
           <span class="goal-doc-mark" aria-hidden="true">${icon("target")}</span>
           <h1 id="goal-title-${goalId}">${escapeHtml(goal.title)}</h1>
           <p class="goal-info-outcome">${escapeHtml((state?.agreement.outcome || goal.outcome) || uiText.text("goals.event-document-ui.intended-result-has-not-been-explained-yet"))}</p>
-          <div class="goal-info-status" data-current-summary><p class="goal-current-fact">${escapeHtml(judgment.lead)}</p>${judgment.action ? `<button type="button" class="mw-btn mw-btn--link" ${judgment.form && owned ? `data-event-form-open="${judgment.form}"` : `data-event-reader="${judgment.reader || "requirements"}"`}>${escapeHtml(judgment.action)}${icon("chevron-right")}</button>` : ""}${state?.progress_summary?.summary && state.progress_summary.summary !== judgment.lead ? `<p class="goal-progress-fact">${escapeHtml(state.progress_summary.summary)}</p>` : ""}${stale}${renderProgressSource(state?.progress_summary?.source, escapeHtml)}${state?.progress_summary?.next_step ? `<p>${uiText("goals.event-document-ui.next")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(state.progress_summary.next_step)}</p>` : ""}</div>
+          <div class="goal-info-status" data-current-summary><p class="goal-current-fact">${escapeHtml(judgment.lead)}</p>${judgment.action ? `<button type="button" class="mw-btn mw-btn--link" ${judgment.form && owned ? `data-event-form-open="${judgment.form}"` : `data-event-reader="${judgment.reader || "requirements"}"`}>${escapeHtml(judgment.action)}${icon("chevron-right")}</button>` : ""}${state?.progress_summary?.summary && state.progress_summary.summary !== judgment.lead ? `<p class="goal-progress-fact">${escapeHtml(state.progress_summary.summary)}</p>` : ""}${stale}${renderProgressSource(state?.progress_summary?.source, escapeHtml)}${state?.progress_summary?.next_step ? `<p>${uiText("goals.event-document-ui.next", { step: state.progress_summary.next_step })}</p>` : ""}</div>
           <button type="button" class="goal-info-requirements" data-event-reader="requirements" data-goal-requirement-progress><span>${uiText("goals.event-document-ui.completion-requirement")}</span><span>${doc?.acceptance && rows.length ? uiText("goals.event-document-ui.done-total-satisfied", { done: rows.filter((requirement) => requirement.satisfied).length, total: rows.length }) : rows.length ? uiText("goals.event-document-ui.count", { count: rows.length }) : uiText("goals.event-document-ui.not-defined")}</span>${icon("chevron-right")}</button>
           ${(() => { const materials = (item.input_bindings ?? []).filter((binding) => binding.state !== "inactive" && binding.source_type === "plugin_object").length + (item.artifact_inputs?.length ?? 0);
             return `<button type="button" class="goal-info-requirements" data-event-reader="description" data-goal-materials-entry><span>${uiText("goals.event-document-ui.inputs")}</span><span>${materials ? uiText("goals.event-document-ui.count", { count: materials }) : uiText("goals.event-document-ui.create-link")}</span>${icon("chevron-right")}</button>`; })()}
@@ -84,7 +84,7 @@ export function renderGoalEventDocument(
           <header class="reader-header"><button type="button" class="mw-btn mw-btn--link" data-event-back>${uiText("goals.event-document-ui.back-selected-event")}</button><h2 data-reader-title></h2></header>
           <div class="reader-content" data-reader-content>
             ${doc ? forms.renderPlanning(doc, owned) : ""}
-            ${renderDescription(doc, item, context, readText, escapeHtml)}
+            ${renderDescription(doc, item, context, escapeHtml)}
             ${renderRequirements(doc, item, context, readText, escapeHtml, owned)}
           </div>
         </section>
@@ -200,17 +200,14 @@ function isEventStateOwner(item: GoalsDocumentItem, doc: GoalEventDocumentView |
 function originalDefinitionLine(
   label: string,
   values: readonly string[] | undefined,
-  _L: GoalsDocumentUiPrimitives["translate"],
-  escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
 ): string {
-  return `<p>${uiText(label)}${uiText.text("common.punctuation.label-separator")}${escapeHtml((values ?? []).join(uiText.text("common.list.separator")) || uiText.text("goals.event-document-ui.not-filled"))}</p>`;
+  return `<p>${uiText(label)}${uiText.text("common.punctuation.label-separator")}${format.list(values ?? []) || uiText("goals.event-document-ui.not-filled")}</p>`;
 }
 
 function renderDescription(
   doc: GoalEventDocumentView | null | undefined,
   item: GoalsDocumentItem,
   context: GoalsDocumentContext,
-  readText: GoalsDocumentUiPrimitives["translate"],
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
 ): string {
   const d = doc?.description;
@@ -222,11 +219,11 @@ function renderDescription(
       ? `<ul>${doc.state.current_decisions.map((decision) => `<li>${escapeHtml(decision.conclusion)} · ${escapeHtml(decision.actor_id)}</li>`).join("")}</ul>`
       : `<p>${uiText("goals.event-document-ui.there-no-currently-effective-user-decision")}</p>`}
     <h3>${uiText("goals.event-document-ui.scope")}</h3>
-    ${originalDefinitionLine("goals.event-document-ui.scope-2", d?.in_scope ?? item.goal.in_scope, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.out-scope", d?.out_of_scope ?? item.goal.out_of_scope, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.constraints", d?.constraints ?? item.goal.constraints, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.required-inputs", d?.required_inputs ?? item.goal.required_inputs, readText, escapeHtml)}
-    ${originalDefinitionLine("goals.event-document-ui.promised-outputs", d?.promised_outputs ?? item.goal.promised_outputs, readText, escapeHtml)}
+    ${originalDefinitionLine("goals.event-document-ui.scope-2", d?.in_scope ?? item.goal.in_scope)}
+    ${originalDefinitionLine("goals.event-document-ui.out-scope", d?.out_of_scope ?? item.goal.out_of_scope)}
+    ${originalDefinitionLine("goals.event-document-ui.constraints", d?.constraints ?? item.goal.constraints)}
+    ${originalDefinitionLine("goals.event-document-ui.required-inputs", d?.required_inputs ?? item.goal.required_inputs)}
+    ${originalDefinitionLine("goals.event-document-ui.promised-outputs", d?.promised_outputs ?? item.goal.promised_outputs)}
     ${context.coverageHtml}
     ${context.relatedWorkHtml}
   </div>`;
@@ -253,7 +250,7 @@ function renderOriginalCriteria(
   if (!criteria.length) return "";
   return `<details class="original-goal-criteria"><summary>${uiText("goals.event-document-ui.original-goal-standard")}</summary>
     <p>${uiText("goals.event-document-ui.keeps-goals-saved-original-acceptance-criteria-current-results")}</p>
-    <ul>${criteria.map((criterion) => `<li><strong>${escapeHtml(criterion.statement)}</strong><small>${uiText("goals.event-document-ui.pass-when")}${escapeHtml(criterion.pass_condition || "")}</small><p>${uiText("goals.event-document-ui.criterion-id")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.criterion_id)}</p><p>${uiText("goals.event-document-ui.decision-method")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.decision_method)}</p><p>${uiText("goals.event-document-ui.target")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(formatOriginalCriterionTarget(criterion.target, readText))}</p><p>${uiText("goals.event-document-ui.required-evidence")}${uiText.text("common.punctuation.label-separator")}${escapeHtml(criterion.required_evidence.join(uiText.text("common.list.separator")) || uiText.text("goals.event-document-ui.not-specified"))}</p></li>`).join("")}</ul>
+    <ul>${criteria.map((criterion) => `<li><strong>${escapeHtml(criterion.statement)}</strong><small>${uiText("goals.event-document-ui.pass-when", { condition: criterion.pass_condition || "" })}</small><p>${uiText("goals.event-document-ui.criterion-id", { id: criterion.criterion_id })}</p><p>${uiText("goals.event-document-ui.decision-method", { method: criterion.decision_method })}</p><p>${uiText("goals.event-document-ui.target", { target: formatOriginalCriterionTarget(criterion.target, readText) })}</p><p>${uiText("goals.event-document-ui.required-evidence", { evidence: criterion.required_evidence.length ? listArg(criterion.required_evidence) : uiText.text("goals.event-document-ui.not-specified") })}</p></li>`).join("")}</ul>
   </details>`;
 }
 

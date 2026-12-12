@@ -82,7 +82,7 @@ test("S-surface-composition a Home form click follows the running descriptor and
   const contribution_id = manifest.ui.contributions[0]!, summary = { literal: "Write a note" };
   const start = [{ capability_id: PACKAGE_ACTIONS.add }];
   const fixture: PluginDefinition = { manifest, start() {
-    return { kind: "app", views: [{ descriptor: { contribution_id, kind: "primary-page", label: "Notes", slots: [], surfaces: [
+    return { views: [{ descriptor: { contribution_id, kind: "primary-page", label: "Notes", slots: [], surfaces: [
       { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "editor", target_slot_id: "workbench.overlay", format: "declarative-html" },
     ] }, render: () => "" }], actions: [

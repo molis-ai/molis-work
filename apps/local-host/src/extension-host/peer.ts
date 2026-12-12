@@ -117,6 +117,17 @@ export class Peer<Binding> {
     };
   }
 
+  /** The definition and its contribution stay held for the whole activation. Later stubs belong to callers
+   * (e.g. the driver returned by a source binding), and remain usable until their last holder lets go. */
+  trackCallResults(): () => boolean {
+    const activation = new Set(this.#holders.keys());
+    return () => {
+      if (this.#pending.size || this.#awaited.size) return true;
+      for (const ref of this.#holders.keys()) if (!activation.has(ref)) return true;
+      return false;
+    };
+  }
+
   /** Read a value the other side sent: references become stubs, sent promises promises of this side, tagged services their form on this side. */
   receive(value: unknown): unknown {
     return decode(value, (ref, async) => this.stub(ref, undefined, async), (tag, bridged) => this.side.adapt(tag, bridged), id => {

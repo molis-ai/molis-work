@@ -135,9 +135,13 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   const prompts = homeAgentDefinitions(home);
   const [owner, prompt] = prompts.registrations().flatMap(entry => entry.prompts.map(one => [entry.owner_id, one] as const)).find(([, one]) => one.kind === "instruction")!;
   const db = new DatabaseSync(homeSqlitePath(home, "home"));
-  db.exec("DROP TABLE prompt_uses"); db.close();
-  const given = await captured(() => prompts.instructionForDeclaration(owner, prompt, "fixture"));
-  assert.equal(given.value.body, prompt.body);
+  db.exec("DROP TABLE prompt_calls"); db.close();
+  const given = await captured(() => {
+    const read = prompts.prompts.prepare({ owner_id: owner, prompt_id: prompt.prompt_id, data: "", caller: "fixture", language: "English" });
+    read.recordUse();
+    return read;
+  });
+  assert.ok(given.value.system.startsWith(prompt.body));
   assert.deepEqual(of(given.entries, "prompt_use_unrecorded").map(entry => [entry.area, entry.fields?.owner, entry.fields?.prompt]), [["agents", owner, prompt.prompt_id]],
     "the prompt is named by its owner and id, each a key");
 });
@@ -174,9 +178,10 @@ test("RAC-1114 W5-13-16 a background look that keeps failing (a source of new ma
   const local = newLocalHost();
   t.after(() => local.close());
   let eventsBroken = true;
+  const materialPluginId = "645f2ca1-68c9-4397-903d-d65a639e8f4b";
   const events = defineWorkEventsAction("fixture.material.events", ["note"], "事项", []);
-  local.actionRegistry(project).registerProvider({ provider: { provider_id: "645f2ca1-68c9-4397-903d-d65a639e8f4b", kind: "plugin", title: "Material" }, definitions: [events],
-    handlers: [{ ...events, handle: () => { if (eventsBroken) throw failure("fixture.events_down"); return { source: { surface: "notes", title: "Notes", icon: "note" }, events: [] }; } }] });
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: materialPluginId, kind: "plugin", title: "Material" }, definitions: [events],
+    handlers: [{ ...events, handle: () => { if (eventsBroken) throw failure("fixture.events_down"); return { source: { surface: materialPluginId, title: "Notes", icon: "note" }, events: [] }; } }] });
   // What the work is about is no longer a Goal by name (contract-design §2.2): its note says what the note is attached to, so the look asks the source each time.
   const notes = defineSubjectContextAction("fixture.material.read", "note", "读取笔记", []);
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [notes],

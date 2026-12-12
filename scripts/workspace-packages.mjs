@@ -20,7 +20,6 @@ function assertMaturity(packagePath, maturity) {
 }
 
 const NATIVE_PLUGINS = "plugins/native";
-const NATIVE_PLUGIN_KIND = "native-plugin";
 const NATIVE_PLUGIN_CONTRACT = "@molis-ai/molis-work-contracts/platform/plugin";
 /** The keys a built-in plugin may declare in its own "molis-work" block (W5-15); the registry derives path, name, kind and contract. */
 const NATIVE_PLUGIN_BLOCK_KEYS = ["maturity", "capabilities", "registration", "extraWorkspaceDependencies", "extraDependencies"];
@@ -33,8 +32,7 @@ function kindOfPath(packagePath) {
   if (packagePath.startsWith("packages/")) return "foundation";
   if (packagePath.startsWith("modules/")) return "module";
   if (packagePath.startsWith("horizontal/")) return "horizontal";
-  if (packagePath.startsWith("plugins/native/")) return "native-plugin";
-  if (packagePath.startsWith("plugins/official-integrations/")) return "integration-plugin";
+  if (packagePath.startsWith("plugins/native/") || packagePath.startsWith("plugins/official-integrations/")) return "plugin";
   if (packagePath.startsWith("tooling/")) return "tooling";
   throw new Error(`${packagePath}: no package layer for this path`);
 }
@@ -85,12 +83,13 @@ function nativePluginEntries(root) {
     if (block?.registration !== "./registration") {
       REGISTRY_ERRORS.push(`${packagePath}: molis-work.registration must be "./registration"`);
     }
+    const kind = kindOfPath(packagePath);
     return [{
       path: packagePath,
       name: manifest.name,
-      kind: NATIVE_PLUGIN_KIND,
+      kind,
       contract: NATIVE_PLUGIN_CONTRACT,
-      owner: packageOwner(packagePath, NATIVE_PLUGIN_KIND),
+      owner: packageOwner(packagePath, kind),
       maturity: assertMaturity(packagePath, block?.maturity),
       capabilities: block?.capabilities ?? [],
       extraWorkspaceDependencies: block?.extraWorkspaceDependencies ?? [],
@@ -164,6 +163,7 @@ export const WORKSPACE_PACKAGES = [
     registeredPluginDependencies: true,
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-module-sync-replication",
+      "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-sync-journal",
       "@molis-ai/molis-work-module-local-collab",
       // The platform's plugin studio (47-1 C): its workflow, drafts and the surface the Host serves.
@@ -418,6 +418,7 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-storage"
     ],
     extraDependencies: {
@@ -459,6 +460,10 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("horizontal/permissions", "@molis-ai/molis-work-contracts/services/project-approvals", {
     maturity: "slice",
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
+  }),
+  entry("horizontal/prompts", "@molis-ai/molis-work-contracts/services/prompts", {
+    maturity: "production",
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage", "@molis-ai/molis-work-sync-journal"],
   }),
   entry("horizontal/evaluation", "@molis-ai/molis-work-contracts/services/evaluation", {
@@ -587,8 +592,15 @@ export const WORKSPACE_PACKAGES = [
     ],
     extraWorkspaceDependencies: [
       "@molis-ai/molis-work-plugin-runtime",
-      "@molis-ai/molis-work-plugin-sdk"
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-translation-check"
     ]
+  }),
+  entry("tooling/translation-check", "@molis-ai/molis-work-contracts/platform/ui", {
+    maturity: "production",
+    capabilities: ["translation.check.v1"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"],
+    extraDependencies: { typescript: "^5.8.0" }
   }),
   entry("tooling/design-board", "@molis-ai/molis-work-contracts/platform/ui", {
     maturity: "production",
@@ -614,6 +626,7 @@ export const WORKSPACE_GLOBS = [
   "plugins/native/*",
   "plugins/official-integrations/*",
   "tooling/plugin-cli",
+  "tooling/translation-check",
   "tooling/design-board",
 ];
 

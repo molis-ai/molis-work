@@ -1,6 +1,6 @@
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
-import { copyFile, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,42 +75,30 @@ async function directory(home: string, projectId: string, databasePath: string):
 async function developmentState(t: TestContext) {
   const directory = await scratch(t), sample = join(directory, "sample");
   const root = dirname(dirname(fileURLToPath(import.meta.url)));
-  await mkdir(sample);
-  for (const name of ["index.mjs", "manifest.json", "package.json"]) await copyFile(join(root, "examples/plugin-sample", name), join(sample, name));
-  await cp(join(root, "examples/plugin-sample/locales"), join(sample, "locales"), { recursive: true });
   await mkdir(join(sample, "node_modules/@molis-ai"), { recursive: true });
   await symlink(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
-  const manifest = JSON.parse(await readFile(join(sample, "manifest.json"), "utf8")) as {
-    kind: string;
-    permissions: Array<{ permission: string; reason: string }>;
+  const manifest = {
+    plugin_uuid: "365c11d5-4ad0-4df7-ab1f-5729d4ffee79", name: "Goals reader",
+    entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [{ permission: "goals:read", reason: "Read Goals snapshot during development refusal test" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    connection_services: [{ service_id: "sample", title: "Local", summary: "Goals", group_id: "work",
+      auth_kind: "none", auth: { methods: [] }, capabilities: [{ label: "Read Goals", fulfillment: "live" }] }],
+    integrations: [{ integration_id: "sample-results", service_id: "sample", kind: "source" }],
   };
-  // Use the polling integration driver in this scratch fixture so `runLocalPluginDevelopment` runs `poll()` -> `sync()` -> `goals.snapshot.read`.
-  manifest.kind = "integration";
-  manifest.permissions.push({ permission: "goals:read", reason: "Read Goals snapshot during development refusal test" });
-  await writeFile(join(sample, "manifest.json"), JSON.stringify(manifest, null, 2));
-  const sampleSource = await readFile(join(sample, "index.mjs"), "utf8");
-  const importTarget = 'bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";';
-  const returnTarget = '    return {\n      kind: "app",';
-  assert.ok(sampleSource.includes(importTarget) && sampleSource.includes(returnTarget), "sample plugin return hook found");
-  const patched = sampleSource
-    .replace(importTarget, 'bindArtifactPreview, definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";')
-    .replace(
-      returnTarget,
-      `    const polling = definePollingIntegrationPlugin({
-      manifest,
-      createProvider: () => ({
-        type: "local-sample",
-        health,
-        async sync() {
-          await services.actions.invoke({ capability_id: "goals.snapshot.read", version: 1 }, {});
-          return { ok: true, mode: "live", cursor: null, items: [] };
-        },
-      }),
-    });
-    return {
-      ...await polling.start(context),`,
-    );
-  await writeFile(join(sample, "index.mjs"), patched);
+  await writeFile(join(sample, "manifest.json"), JSON.stringify(manifest));
+  await writeFile(join(sample, "index.mjs"), `import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import manifest from "./manifest.json" with { type: "json" };
+export default definePlugin({ manifest, async start({ services }) {
+  return { sources: { "sample-results": pollingSource({ manifest, createProvider: () => ({
+    type: "local-sample",
+    async health() { return { ok: true, status: "connected", message: "Ready" }; },
+    async sync() {
+      await services.actions.invoke({ capability_id: "goals.snapshot.read", version: 1 }, {});
+      return { ok: true, mode: "live", cursor: null, items: [] };
+    },
+  }) }) } };
+} });`);
   const state = join(directory, "state");
   const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: state,
     grants: manifest.permissions.map(value => value.permission) });

@@ -44,10 +44,10 @@ const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "g
 function goalsPlugin() {
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = { manifest: { plugin_uuid: "aa5b6bc8-9e04-4d5d-8b08-c0a5fffabbc2", 
-    name: "Goals ack", kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    name: "Goals ack", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "读写目标" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-    async start(context) { contexts.push(context); return { kind: "app" }; } };
+    async start(context) { contexts.push(context); return {}; } };
   return { definition, contexts };
 }
 

@@ -1,9 +1,9 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginHostServices, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { COGNIA_ANSWER, COGNIA_PICK } from "./prompts.js";
 import { randomUUID } from "node:crypto";
 import { cogniaErrors, requireCognia, type Draft, type Material, type Reference } from "./types.js";
+import type { DraftInput } from "./action-schema.js";
 import type { CogniaStores } from "./store.js";
 
 const text = { type: "string" };
@@ -19,38 +19,40 @@ export interface CogniaAiPorts {
   retrieval?: PluginHostServices["retrieval"];
   runtimeLabel?: string;
   unavailableReason?: string;
-  complete?(prompt: InstructedPrompt, request: { output: PluginModelSchemaOutput; signal?: AbortSignal }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
+  complete?(prompt: PromptCall, request: { output: PluginModelSchemaOutput; signal?: AbortSignal }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid">>;
   signal?: AbortSignal;
   beforeEffect?: () => Promise<void>;
 }
-export async function generateCogniaDraft(stores: CogniaStores, input: Record<string, unknown>, ports: CogniaAiPorts): Promise<Draft> {
+export async function generateCogniaDraft(stores: CogniaStores, input: DraftInput, ports: CogniaAiPorts): Promise<Draft> {
   requireCognia(ports.complete, ports.unavailableReason ?? "尚未配置文字模型。请在宿主配置文字模型后重试；导入、搜索和阅读仍可使用。", cogniaErrors.model_unavailable);
   requireCognia(input.mode === "synthesize" || input.mode === "query", "整理方式无效");
   const mode = input.mode;
-  const question = typeof input.question === "string" ? input.question.trim() : "";
+  const question = input.question?.trim() ?? "";
   requireCognia(mode !== "query" || question, "请输入问题");
   ports.signal?.throwIfAborted();
-  const materials = mode === "query" ? await pickForQuestion(stores, question, typeof input.domain_id === "string" ? input.domain_id : "", ports.retrieval, ports.complete, ports.signal) : stores.read(store => {
+  const materials = mode === "query" ? await pickForQuestion(stores, question, input.domain_id ?? "", ports.retrieval, ports.complete, ports.signal) : stores.read(store => {
     if (input.material_refs !== undefined) {
-      requireCognia(input.material_ids === undefined && Array.isArray(input.material_refs) && input.material_refs.length >= 1 && input.material_refs.length <= 5, "请选择 1–5 个资料版本，不要同时提交资料 ID 和版本引用");
-      const refs = input.material_refs as Array<{ id: string; revision: number }>;
-      requireCognia(refs.every(ref => ref && typeof ref.id === "string" && Number.isSafeInteger(ref.revision) && ref.revision > 0) && new Set(refs.map(ref => JSON.stringify([ref.id, ref.revision]))).size === refs.length, "资料版本引用无效或重复");
+      const refs = input.material_refs;
+      requireCognia(refs.every(ref => Number.isSafeInteger(ref.revision)), "资料版本引用无效或重复");
       return refs.map(ref => store.read(ref.id, ref.revision));
     }
-    requireCognia(Array.isArray(input.material_ids) && input.material_ids.length >= 1 && input.material_ids.length <= 5 && new Set(input.material_ids).size === input.material_ids.length && input.material_ids.every(id => typeof id === "string"), "请选择 1–5 份不同材料");
-    return (input.material_ids as string[]).map(id => store.read(id));
+    requireCognia(input.material_ids, "请选择 1–5 份不同材料");
+    return input.material_ids.map(id => store.read(id));
   });
   requireCognia(materials.every(m => m.role !== "attachment"), "附件未做文字提取，请选择 Markdown 或文本材料");
   const sources: Reference[] = materials.map((m, i) => ({ label: "S" + (i + 1), material_id: m.id, revision: m.revision, title: m.title, path: m.path, body: m.body }));
   const task = question || "整理共同主题、差异、结论与证据不足的部分";
-  const prompt = instructed(COGNIA_ANSWER, `用户任务：${JSON.stringify(task)}\n${fencedMaterials(sources, "MATERIALS_" + randomUUID())}`);
+  const prompt = { prompt_id: "cognia.answer", data: `用户任务：${JSON.stringify(task)}\n${fencedMaterials(sources, "MATERIALS_" + randomUUID())}` };
   const reply = await ports.complete(prompt, { output: ANSWER_OUTPUT, signal: ports.signal });
   requireCognia(!ports.signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
   // Keep an invalid paid answer verbatim in the review draft. Only the checked source labels can create references.
-  const answer: Answer = reply.json_invalid ? { title: "", body: reply.text, cited: [] } : reply.value as Answer;
+  let answer = reply.value as Answer | undefined;
+  if (!answer?.body.trim()) {
+    if (!reply.text.trim()) throw cogniaErrors.model_invalid(`模型没有返回正文，未保存草稿；请重试。\n${reply.text}`);
+    answer = { title: "", body: reply.text, cited: [] };
+  }
   const title = answer.title.trim() || question || materials.map(m => m.title).join(" / ");
   const body = answer.body;
-  if (!body.trim()) throw cogniaErrors.model_invalid(`模型没有返回正文，未保存草稿；请重试。\n${body}`);
   const cited = new Set(answer.cited);
   const references = sources.filter(source => cited.has(source.label));
   const domain_id = materials.every(m => m.domain_id === materials[0]!.domain_id) ? materials[0]!.domain_id : null;
@@ -70,7 +72,7 @@ async function pickForQuestion(stores: CogniaStores, question: string, domain: s
   const candidates = Array.from(ordered, index => materials[index]!);
   requireCognia(candidates.length, "没有找到相关资料。请换个说法重新提问，或先导入材料。");
   const catalog = candidates.map((m, i) => ({ label: "M" + (i + 1), title: m.title, path: m.path, tags: m.tags, aliases: m.aliases }));
-  const reply = await complete(instructed(COGNIA_PICK, `用户问题：${JSON.stringify(question)}\n${fencedMaterials(catalog, "CATALOG_" + randomUUID())}`), { output: PICK_OUTPUT, signal });
+  const reply = await complete({ prompt_id: "cognia.pick", data: `用户问题：${JSON.stringify(question)}\n${fencedMaterials(catalog, "CATALOG_" + randomUUID())}` }, { output: PICK_OUTPUT, signal });
   requireCognia(!signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
   if (reply.json_invalid) throw cogniaErrors.model_invalid(`模型未能选出资料。\n${reply.text}`);
   const { labels } = reply.value as { labels: string[] };

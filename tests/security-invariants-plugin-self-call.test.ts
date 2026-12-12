@@ -32,7 +32,7 @@ function selfCallProbe(name: string, options: { delegate?: boolean; atStart?: (c
     input_schema: { type: "object" }, output_schema: { type: "string" } } });
   const actions = { outer: action("outer", ALL), inner: action("inner", ALL), userOnly: action("user_only", ["user"]) };
   const contexts: PluginStartContext[] = [], seen: Record<string, ActionExecutionContext[]> = {}, behavior: Record<string, Behavior> = {}, started: Array<Promise<unknown>> = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what a call returned" },
       ...(options.delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" },
@@ -41,7 +41,7 @@ function selfCallProbe(name: string, options: { delegate?: boolean; atStart?: (c
   }, async start(context) {
     contexts.push(context);
     options.atStart?.(context, { actions, started });
-    return { kind: "app", actions: Object.values(actions).map(each => ({ ...each, async handle(caller) {
+    return { actions: Object.values(actions).map(each => ({ ...each, async handle(caller) {
       (seen[each.capability_id] ??= []).push(caller);
       const suffix = each.capability_id.slice(name.length + 1);
       return behavior[suffix] ? behavior[suffix](context, caller) : "done";

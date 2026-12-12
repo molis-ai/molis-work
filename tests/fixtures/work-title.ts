@@ -1,16 +1,17 @@
 import { extractFencedMaterials } from "./fenced-materials.js";
+import { platformPromptBody } from "./prompt-body.js";
 
 /**
  * The Assistant names a new work with the Home's text model in the background (`assistant.work-title`, decision 91): a loopback
- * model that scripts a round's turns tells that request apart by the registered instruction's opening, in either shipped language,
+ * model that scripts a round's turns tells that request apart by the registered instruction's opening,
  * and answers it without spending one of the round's turns.
  */
-const OPENINGS = ["Write a short title for a piece of work the person just asked the assistant to do", "给用户刚交给助理的一件工作起一个简短的标题"];
+const OPENING = platformPromptBody("assistant.work-title").split("\n")[0]!;
 
 export const WORK_TITLE_ANSWER = JSON.stringify({ title: "测试工作" });
 
 export function isWorkTitle(raw: string): boolean {
-  return OPENINGS.some(opening => raw.includes(opening));
+  return raw.includes(OPENING);
 }
 
 /**

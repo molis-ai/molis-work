@@ -235,9 +235,9 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     const now = new Date().toISOString();
     let onRead: (() => void) | undefined;
     const plugin = definePlugin({ manifest: { plugin_uuid: "9024bd66-b8b6-472b-b3e4-f4a6666ef14d", name: "笔记事项",
-      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "读写原始笔记" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [reader, events, offerQuery, write] },
-      async start() { return { kind: "app", actions: [{ ...write, handle: (_caller, value) => {
+      async start() { return { actions: [{ ...write, handle: (_caller, value) => {
         const input = value as { id: string; revision: number; marker: string };
         assert.equal(input.marker, marker);
         const result = project.store.db.prepare("UPDATE fixture_home_judgment_notes SET revision = revision + 1, content = '完成后的正文' WHERE id = ? AND revision = ?").run(input.id, input.revision);
@@ -251,7 +251,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
         if (!row) throw new ActionError("actions.subject_unavailable", "笔记已不存在");
         onRead?.();
         return subjectContext({ subject: { kind: subject.kind, id: row.id }, revision: String(row.revision), title: "插件自有笔记", content: row.content });
-      } }, { ...events, handle: () => ({ source: { surface: "notes", title: "笔记", icon: "note" }, events: [{ event_id: "own-note", subject, occurred_at: now,
+      } }, { ...events, handle: () => ({ source: { surface: providerId, title: "笔记", icon: "note" }, events: [{ event_id: "own-note", subject, occurred_at: now,
         placement: "occurred", category: "personal", title: "插件自有笔记", summary: "", content: "插件私有记录的原始正文", facts: [], needs_attention: true, open: null }] }) }] }; } });
     const repository = installRecordsOf(project.store.db);
     runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });

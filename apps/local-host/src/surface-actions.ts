@@ -51,7 +51,7 @@ async function surfacePlugins(ports: SurfaceHostPorts, current: () => void): Pro
     const own = project && projectPluginPlatform(project, record.plugin_id);
     const platform = own?.supervisor.state(record.plugin_id)?.install_id === record.install_id ? own : undefined;
     const contribution = platform?.supervisor.contribution(record.plugin_id);
-    const slots = contribution?.kind === "app" ? contribution.views?.flatMap(view => view.descriptor.slots) ?? [] : [];
+    const slots = contribution?.views?.flatMap(view => view.descriptor.slots) ?? [];
     return surfacePlugin(record, "project", manifest, slots);
   });
   return projectEntries;

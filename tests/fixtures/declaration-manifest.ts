@@ -18,7 +18,6 @@ export function declarationManifest(parts: Readonly<Record<string, unknown>> = {
   return {
     plugin_uuid: DECLARATION_PLUGIN_ID,
     name: "Declaration rules",
-    kind: "native",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],

@@ -44,7 +44,7 @@ test("a running project serves an external package's declared page, fragment and
       { route_id: "note", path: "/field-notes/:note" }, { route_id: "excerpt", path: "/field-excerpt/:note", kind: "fragment" },
       { route_id: "refresh", path: "/field-refresh/:note", kind: "refresh_document" },
     ] };
-    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { kind: "app",
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return {
       actions: [{ capability_id: ${JSON.stringify(read.capability_id)}, version: 1, handle: (_caller, input) => input.note ?? "" },
         { capability_id: ${JSON.stringify(source.capability_id)}, version: 1, handle: () => ({ entries: [], next_cursor: null, collection_revision: "empty" }) }],
       routes: [{ route_id: "edition", handle: () => ({ status: 200, body: { plugin: ${JSON.stringify(PACKAGE_PLUGIN_ID)} } }) }],

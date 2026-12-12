@@ -1,3 +1,12 @@
+import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type {
+  treeCheckInputSchema,
+  treeDecideInputSchema,
+  treeItemDecisionSchema,
+  treeItemInputSchema,
+  treeReadInputSchema,
+  treeSubmitInputSchema,
+} from "./goal-tree-action-schemas.js";
 import type {
   GoalChangeImpact,
   GoalEventTrustedAuthority,
@@ -84,7 +93,6 @@ export type GoalTreeProposalOperation = "create" | "deactivate";
 export type GoalTreeProposalItemState =
   | "pending" | "conflict" | "superseded" | "approved" | "applied"
   | "rejected" | "dismissed";
-export type GoalTreeProposalDecisionAction = "confirm" | "reject" | "revise";
 export type GoalTreeProposalDecisionState = "confirmed" | "rejected" | "revised" | "conflict";
 export type ProposalAffectedObjectType = "goal" | "relation";
 
@@ -185,20 +193,9 @@ export interface GoalTreeProposalRecord {
   decisions: GoalTreeProposalDecisionRecord[];
 }
 
-export interface GoalTreeGoalCreatePayload {
-  title: string;
-  outcome?: string;
-  why?: string;
-  business_logic?: string;
-  priority?: number;
-  goal_id?: string;
-  requirements?: Array<{
-    requirement_id?: string;
-    statement: string;
-    human_decision_required?: boolean;
-  }>;
-}
+export type GoalTreeGoalCreatePayload = Extract<InferActionInput<typeof treeItemInputSchema>, { kind: "goal" }>["payload"];
 
+/** A relation as a proposal keeps it: what the person or the AI sent, with its reason filled in. */
 export interface GoalTreeRelationCreatePayload {
   from_goal_id: string;
   to_goal_id: string;
@@ -219,89 +216,31 @@ export type GoalTreeRelationDeactivatePayload =
       relation_id?: string;
     };
 
-export type GoalTreeRelationChangePayload =
-  | GoalTreeRelationCreatePayload
-  | GoalTreeRelationDeactivatePayload;
-
-export interface GoalTreeProposalItemProvenanceInput {
-  item_id?: string;
-  source_refs: string[];
-  reason: string;
-  explanation?: GoalTreeProposalItemExplanation | null;
-  confidence: number;
-  affected_objects?: ProposalAffectedObject[];
-  requires_user_confirmation?: boolean;
-  supersedes_item_id?: string | null;
-}
-
-export interface GoalTreeGoalCreateItemInput extends GoalTreeProposalItemProvenanceInput {
-  kind: "goal";
-  operation: "create";
-  payload: GoalTreeGoalCreatePayload;
-}
-
-export interface GoalTreeRelationCreateItemInput extends GoalTreeProposalItemProvenanceInput {
-  kind: "relation";
-  operation: "create";
-  payload: GoalTreeRelationCreatePayload;
-}
-
-export interface GoalTreeRelationDeactivateItemInput extends GoalTreeProposalItemProvenanceInput {
-  kind: "relation";
-  operation: "deactivate";
-  payload: GoalTreeRelationDeactivatePayload;
-}
+export type GoalTreeProposalItemProvenanceInput = Omit<InferActionInput<typeof treeItemInputSchema>, "kind" | "operation" | "payload">;
 
 /** New write/revise wire only. Stored historical items remain GoalTreeProposalItemRecord. */
-export type GoalTreeProposalItemInput =
-  | GoalTreeGoalCreateItemInput
-  | GoalTreeRelationCreateItemInput
-  | GoalTreeRelationDeactivateItemInput;
+export type GoalTreeProposalItemInput = InferActionInput<typeof treeItemInputSchema>;
 
-export interface GoalTreeProposalSubmitInput {
+export type GoalTreeProposalSubmitInput = InferActionInput<typeof treeSubmitInputSchema> & {
   project_id: string;
   actor_id: string;
-  root_goal_id?: string | null;
-  summary: string;
-  narrative?: GoalTreeProposalNarrative | null;
-  items: GoalTreeProposalItemInput[];
-  base_event_cursor?: number;
-  supersedes_proposal_id?: string | null;
-  idempotency_key: string;
   submitted_session_id?: string;
-}
+};
 
-export interface GoalTreeProposalCheckInput {
+export type GoalTreeProposalCheckInput = InferActionInput<typeof treeCheckInputSchema> & {
   project_id: string;
-  proposal_id: string;
   actor_id: string;
-  idempotency_key: string;
-}
+};
 
-export interface GoalTreeProposalItemDecisionInput {
-  item_id: string;
-  decision: GoalTreeProposalDecisionAction;
-  /** Optional: the person's reason or revision note (BP goals proposal decision reason optional). */
-  reason?: string;
-  revised_item?: GoalTreeProposalItemInput;
-}
+export type GoalTreeProposalItemDecisionInput = InferActionInput<typeof treeItemDecisionSchema>;
 
-export interface GoalTreeProposalDecideInput {
+export type GoalTreeProposalDecideInput = InferActionInput<typeof treeDecideInputSchema> & {
   project_id: string;
-  proposal_id: string;
   runtime_actor_id?: string | null;
   authority: GoalTreeProposalDecisionAuthority;
-  decisions?: GoalTreeProposalItemDecisionInput[];
-  reason?: string;
-  confirm_all_pending?: boolean;
-  idempotency_key: string;
-}
+};
 
-export interface GoalTreeProposalListQuery {
-  project_id: string;
-  proposal_id?: string;
-  root_goal_id?: string;
-}
+export type GoalTreeProposalListQuery = InferActionInput<typeof treeReadInputSchema> & { project_id: string };
 
 export interface GoalTreeProposalListResult {
   observed_event_cursor: number;

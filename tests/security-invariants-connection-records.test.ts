@@ -29,7 +29,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 const BAD_KEYS: readonly unknown[] = ["", "a/b", "a:b", "line\nbreak", "tab\there", "del\u007f", "x".repeat(129), 7, null];
 
 const manifest = {
-  plugin_uuid: PLUGIN, name: "Connection records", kind: "app",
+  plugin_uuid: PLUGIN, name: "Connection records",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

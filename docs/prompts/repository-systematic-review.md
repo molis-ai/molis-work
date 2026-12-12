@@ -98,7 +98,7 @@ Trace install or enable → validation → registration → host load → catalo
 - each piece of plugin and capability metadata has one authoritative source; no duplicate static lists;
 - installing or enabling while running refreshes correctly; disabled or uninstalled capabilities disappear; caches are invalidated when descriptions, schemas or permissions change;
 - catalogs are isolated per project, account and permission;
-- plugins are identified by `plugin_uuid`; same-named plugins or capabilities are all returned to the assistant as candidates (ID, display name, official label, summary, capabilities) for the model to choose, never a hard failure or a silent first pick;
+- plugins are identified by `plugin_uuid`; same-named plugins or capabilities are all returned to the assistant as candidates (ID, display name, summary, capabilities) for the model to choose, never a hard failure or a silent first pick;
 - one plugin failing to load does not block others, and a discovery failure can be located.
 
 Discoverable, callable and sensibly chosen are separate acceptance points. Automatic discovery never bypasses authorization. Keep necessary assembly and grants; remove needless duplicate wiring.
@@ -141,7 +141,7 @@ List every production AI entry: chat, one-shot text, structured output, images, 
 
 Check model and credentials, context, tools, identity, permission, side-effect checks, budget, usage, events, timeouts, cancellation, persistence, recovery and artifact publication. Look for direct provider calls, old executors and fallbacks that bypass constraints, and for side effects after the run ended, a permission was revoked or configuration changed. Repeated calls and consecutive failures are not aborted automatically; the facts go to the model and the user is told.
 
-Reply language is set in exactly one place by the platform (`reply-language/<lang>.md`, `AgentStartAuthority.reply_language`). Flag prompts, Skills, methods or plugins that hard-code a reply language or branch on language. Bounded one-shot calls state `reply_language` explicitly (`"follow"` for text a person reads, `"none"` for structured extraction), and untrusted user-side material is isolated with `fencedMaterials`.
+Reply language is set in exactly one place by the platform (`replyLanguageLine` in `horizontal/prompts`, `AgentStartAuthority.reply_language`). Flag prompts, Skills, methods or plugins that hard-code a reply language or branch on language. Every prompt declares `reply_language` (`"follow"` for text a person reads, `"none"` for structured extraction), and untrusted user-side material is isolated with `fencedMaterials`.
 
 Prompts ([PROLOGUE-AI.md §13.6](../platform/PROLOGUE-AI.md), [prompt governance](../../specs/prompt-governance/spec.md)):
 

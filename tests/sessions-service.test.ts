@@ -90,7 +90,7 @@ for (const source of ["claude-code", "codex"] as const) {
       })).join("\n") + "\n");
       let captured: string[] = [];
       const state = { searchEvents: 0, snapshot: { projects: [{ project_id: "p1", display_name: "Project" }], directories: [], bindings: [] },
-        suggester: { promptVersion: () => 1, suggest: async (input, _signal, beforeDispatch) => {
+        suggester: { promptFingerprint: () => "1", suggest: async (input, _signal, beforeDispatch) => {
           await beforeDispatch?.(); captured = input.groups[0]!.opening;
           return { items: [{ group: 0, project: 0, alternatives: [], reason: "Original purpose", evidence: [] }] };
         } } satisfies SessionAttributionSuggester };
@@ -126,7 +126,7 @@ for (const change of ["disable", "narrow"] as const) for (const stage of ["openi
         searchEvents: 0,
         snapshot: { projects: [{ project_id: "p1", display_name: "Project" }], directories: [], bindings: [] },
         suggester: {
-          promptVersion: () => 1,
+          promptFingerprint: () => "1",
           suggest: async (input, _signal, beforeDispatch) => {
             await beforeDispatch?.();
             dispatched++;
@@ -216,7 +216,7 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       searchEvents: 0,
       nowIso: "2026-11-10T11:00:00.000Z",
       suggester: {
-        promptVersion: () => 1,
+        promptFingerprint: () => "1",
         suggest: async input => ({
           items: input.groups.map(g => ({
             group: g.ref,
@@ -362,7 +362,7 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
     const state: { snapshot: SessionProjectSnapshot; suggester?: SessionAttributionSuggester | null; searchEvents: number } = {
       searchEvents: 0,
       suggester: {
-        promptVersion: () => 1,
+        promptFingerprint: () => "1",
         suggest: async input => {
           suggestCalls++;
           return {
@@ -637,7 +637,7 @@ test("Decision 70: attribution suggestions keep >120-char reason, >4 evidence it
     assert.ok(longEvidenceText.length > 260);
     const snapshot: SessionProjectSnapshot = { projects: [{ project_id: "p1", display_name: "Alpha" }], directories: [], bindings: [] };
     const suggester: SessionAttributionSuggester = {
-      promptVersion: () => 1,
+      promptFingerprint: () => "1",
       suggest: async () => ({
         items: [{
           group: 0, project: 0, alternatives: [],
@@ -897,7 +897,7 @@ test("C-02 ai-04: attribution suggest redacts secrets in the opening messages, t
     let capturedDirectory = "";
     let capturedProjectName = "";
     const suggester: SessionAttributionSuggester = {
-      promptVersion: () => 1,
+      promptFingerprint: () => "1",
       suggest: async input => {
         capturedTitle = input.groups[0]?.titles[0] ?? "";
         capturedOpening = input.groups[0]?.opening[0] ?? "";

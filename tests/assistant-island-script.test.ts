@@ -245,3 +245,21 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   finishBoard(); await board;
   assert.deepEqual(menu.rows(), { capabilities: [{ title: "saved", enabled: true }], methods: [{ name: "saved" }] });
 });
+
+test("the context pane keeps both previews for identically named files and lists a reused file only once", async () => {
+  const { ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
+  const create = new Function("globalThis", "window", `return (${ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT});`)({ t: { text: pageText("zh") } }, {});
+  const previews: string[] = [], node = { dataset: {} };
+  const file = (material_id: string) => ({ kind: "text", material_id, title: "budget.txt" });
+  const rounds = [{ run_id: "r1", materials: [file("a")] }, { run_id: "r2", materials: [file("b"), file("a")] }];
+  const el = () => ({ append() {}, addEventListener() {} });
+  const client = create({ el, group: el, tile: el, glyph: el, sideAct: el, kinds: {}, paintBlock() {},
+    block: () => node, keepFocus: (_: unknown, paint: () => void) => paint(), sidePanelHere: () => true,
+    current: () => ({ work: { work_id: "w1" }, rounds }), pending: () => [],
+    readBack: (material: { material_id: string }) => { previews.push(material.material_id); } });
+  client.paint();
+  assert.deepEqual(previews, ["b", "a"]);
+  rounds[1]!.materials[0] = file("c");
+  client.paint();
+  assert.deepEqual(previews.slice(2), ["c", "a"], "replacing one file by another with the same name refreshes the preview");
+});

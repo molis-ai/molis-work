@@ -31,7 +31,7 @@ function presentNotes(files: PackageFiles, manifest: PluginManifest, options: Su
 export default {
   start(context) {
     const storage = context.services.storage;
-    return { kind: "app", views: [], actions: [
+    return { views: [], actions: [
       { capability_id: P + ".list", version: 1, handle: () => JSON.parse(storage.get("notes") ?? "[]") },
       { capability_id: P + ".add", version: 1, handle: () => true },
       { capability_id: P + ".values", version: 1, handle: () => ({ items: [] }) },
@@ -98,7 +98,7 @@ test("S-surface-composition SCS-16 Placement can call into the project while its
 
 test("S-surface-composition SCS-16 the Runtime refuses a presented definition without its trusted catalog hook", async t => {
   const bundle = surfacePackage(packageAuthor());
-  const definition: PluginDefinition = { manifest: surfaceManifest(), execution: "sandbox", start: async () => ({ kind: "app" }) };
+  const definition: PluginDefinition = { manifest: surfaceManifest(), execution: "sandbox", start: async () => ({}) };
   // A signed package is installed into a partition (batch 109-3): the refusal is asked of a partition's Runtime, which takes a package that names no scope.
   const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
   assert.throws(() => runtime.install({ definition, grants: ["storage:private"], deployment: "local" }),
@@ -115,7 +115,7 @@ test("S-surface-composition SCS-16 the Runtime refuses a presented definition wi
 test("S-surface-composition SCS-16 following the same host edition to repair required grants must recheck its references", () => {
   const dependency = { capability_id: "surface.retained-source" };
   const manifest = { ...surfaceManifest({ dependency: dependency.capability_id }), publisher: { publisher_id: "build" } };
-  const definition: PluginDefinition = { manifest, start: async () => ({ kind: "app" }) };
+  const definition: PluginDefinition = { manifest, start: async () => ({}) };
   const repository = new MemoryPluginRuntimeRepository();
   let sources = [dependency];
   const runtime = new PluginRuntime(repository, undefined, { owners: ownersOf([definition]), assertPresentation: manifest => {

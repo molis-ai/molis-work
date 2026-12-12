@@ -1,3 +1,4 @@
+import { bodiesOf, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -71,7 +72,7 @@ test("XD-01 CPK-01 CPK-02 CPK-13: plugin packs, Molis Work's own and your charac
   assert.ok(kit.entries.some(row => row.kind === "role" && row.ref.kind === "personal" && row.ref.character_id === character.character_id));
   for (const row of kit.entries) {
     if (row.source.kind === "character" || row.kind === "role") assert.equal(row.version, undefined, "a role or Character always refers to its current content");
-    else if (row.kind === "skill") assert.equal(row.version?.label ?? "", "", "a Skill is versionless and always refers to its latest content");
+    else if (row.kind === "skill" || row.kind === "prompt") assert.equal(row.version?.label ?? "", "", "a Skill or a prompt is versionless and always refers to its latest content");
     else assert.ok(row.version?.label, "each versioned entry names its version");
   }
 });
@@ -235,10 +236,10 @@ test("CPK-04: prompts count their recent uses with the rows kept per key; tools 
 });
 
 test("CPK-13: an instruction naming a role its owner does not declare refuses the owner's registration", () => {
-  const instruction = { owner_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", prompt_id: "brief", version: 1, title: "简报", purpose: "写简报", used_by: [{ literal: "简报编辑器" }], body: "写一份简报。", role_id: "ghost" };
-  assert.throws(() => pluginAgentRegistration({ manifest: { plugin_uuid: "27490d71-e2f2-4c02-9c6f-4f725cd65e98" }, instructions: [instruction] } as never,
+  const instruction = instructionPrompt("brief", "写一份简报。", { role_id: "ghost" });
+  assert.throws(() => pluginAgentRegistration({ manifest: { prompts: declarationsOf([instruction]), plugin_uuid: "27490d71-e2f2-4c02-9c6f-4f725cd65e98" }, prompt_bodies: bodiesOf([instruction]) } as never,
     { kind: "plugin", plugin_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", title: "Brief" } as never),
-  (error: { code?: string; details?: Record<string, unknown> }) => error.code === "agent_definitions.instruction_role_unknown" && error.details?.role_id === "ghost");
+  (error: { code?: string; details?: Record<string, unknown> }) => error.code === "prompts.instruction_role_unknown" && error.details?.role_id === "ghost");
 });
 
 test("CPK-14: a Skill whose requirement is not met puts its pack in attention pointing at it; a tool two packs' roles name is one entry in both", { timeout: 120_000 }, async t => {

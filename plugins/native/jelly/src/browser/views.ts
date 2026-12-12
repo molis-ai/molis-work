@@ -25,8 +25,20 @@ import {
   weekStart,
 } from "./util.js";
 import type { Draft, JellyCategory, JellyOccurrence, JellyState, NoteEditor } from "./types.js";
-/** The locale key of each scope (keys are lower case). */
-const SCOPE_KEY = { onlyThis: "only-this", thisAndFuture: "this-and-future", all: "all" } as const;
+
+const TAB_KEY = { calendar: "jelly.tab.calendar", notes: "jelly.tab.notes" } as const;
+const MODE_KEY = { month: "jelly.mode.month", week: "jelly.mode.week", list: "jelly.mode.list" } as const;
+const SCOPE_KEY = { onlyThis: "jelly.scope.only-this", thisAndFuture: "jelly.scope.this-and-future", all: "jelly.scope.all" } as const;
+const KIND_KEY = { event: "jelly.kind.event", task: "jelly.kind.task" } as const;
+const TONE_KEY = {
+  blue: "jelly.tone.blue",
+  green: "jelly.tone.green",
+  amber: "jelly.tone.amber",
+  red: "jelly.tone.red",
+  purple: "jelly.tone.purple",
+  teal: "jelly.tone.teal",
+  gray: "jelly.tone.gray",
+} as const;
 
 const uiText = globalThis.t;
 const tx = (key: string, values?: Record<string, string | number>): string => uiText.text(key, values);
@@ -74,13 +86,13 @@ export function period(state: JellyState): { start: string; end: string } {
 export function renderHeader(state: JellyState): string {
   const tabs = `<div class="jelly-tabs" role="tablist" aria-label="${uiText("jelly.page.label")}">${(
     [
-      ["calendar", "calendar", "jelly.tab.calendar"],
-      ["notes", "note", "jelly.tab.notes"],
+      ["calendar", "calendar"],
+      ["notes", "note"],
     ] as const
   )
     .map(
-      ([id, glyph, label]) =>
-        `<button type="button" role="tab" class="jelly-tab" aria-selected="${state.tab === id}" data-jelly-tab="${id}">${icon(glyph)}<span>${uiText(label)}</span></button>`,
+      ([id, glyph]) =>
+        `<button type="button" role="tab" class="jelly-tab" aria-selected="${state.tab === id}" data-jelly-tab="${id}">${icon(glyph)}<span>${uiText(TAB_KEY[id])}</span></button>`,
     )
     .join("")}</div>`;
   if (state.tab === "notes")
@@ -97,7 +109,7 @@ export function renderHeader(state: JellyState): string {
   )
     .map(
       (mode) =>
-        `<button type="button" class="mw-toggle" aria-pressed="${state.mode === mode}" data-jelly-mode="${mode}">${uiText(`jelly.mode.${mode}`)}</button>`,
+        `<button type="button" class="mw-toggle" aria-pressed="${state.mode === mode}" data-jelly-mode="${mode}">${uiText(MODE_KEY[mode])}</button>`,
     )
     .join("")}</span>`;
   const chips = state.categories
@@ -226,11 +238,11 @@ export function noteMarks(editor: NoteEditor): string {
 
 function noteBox(editor: NoteEditor, label: string, read: boolean): string {
   const status = editor.saving
-    ? "jelly.note.saving"
+    ? uiText("jelly.note.saving")
     : editor.dirty
-      ? "jelly.note.editing"
+      ? uiText("jelly.note.editing")
       : editor.note
-        ? "jelly.note.saved"
+        ? uiText("jelly.note.saved")
         : "";
   const conflict = editor.conflict
     ? renderAlert({
@@ -248,7 +260,7 @@ function noteBox(editor: NoteEditor, label: string, read: boolean): string {
     read && editor.note
       ? `<div class="jelly-md">${renderMarkdown(editor.body)}</div>`
       : `<textarea class="jelly-md-src" spellcheck="false" data-jelly-note-body aria-label="${uiText(label)}" placeholder="${uiText("jelly.note.placeholder")}">${esc(editor.body)}</textarea>`;
-  return `${conflict}<div class="jelly-note-status" data-jelly-note-status data-mw-state="${editor.saving ? "saving" : editor.dirty ? "unsaved" : "saved"}">${status ? uiText(status) : ""}</div><div class="jelly-note-marks" data-jelly-note-marks>${noteMarks(editor)}</div>${body}`;
+  return `${conflict}<div class="jelly-note-status" data-jelly-note-status data-mw-state="${editor.saving ? "saving" : editor.dirty ? "unsaved" : "saved"}">${status}</div><div class="jelly-note-marks" data-jelly-note-marks>${noteMarks(editor)}</div>${body}`;
 }
 function rail(state: JellyState): string {
   const day = state.selected,
@@ -346,7 +358,7 @@ export function renderPanel(state: JellyState, draft: Draft): string {
       )
         .map(
           (value) =>
-            `<label><input type="radio" name="jelly-scope" value="${value}" ${draft.scope === value ? "checked" : ""} data-jelly-scope> ${uiText(`jelly.scope.${SCOPE_KEY[value]}`, value === "onlyThis" ? { date: shortDate(existing!.original_date!) } : undefined)}</label>`,
+            `<label><input type="radio" name="jelly-scope" value="${value}" ${draft.scope === value ? "checked" : ""} data-jelly-scope> ${uiText(SCOPE_KEY[value], value === "onlyThis" ? { date: shortDate(existing!.original_date!) } : undefined)}</label>`,
         )
         .join("")}</fieldset>`
     : "";
@@ -369,7 +381,7 @@ export function renderPanel(state: JellyState, draft: Draft): string {
     <form class="jelly-form" data-jelly-form novalidate>
       ${conflict}
       <input class="mw-input jelly-title-in" name="title" value="${esc(draft.title)}" required placeholder="${uiText("jelly.field.title-placeholder")}" aria-label="${uiText("jelly.field.title")}">
-      <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("jelly.field.kind")}">${(["event", "task"] as const).map((kind) => `<button type="button" class="mw-toggle" aria-pressed="${draft.kind === kind}" data-jelly-kind="${kind}">${uiText(`jelly.kind.${kind}`)}</button>`).join("")}</span>
+      <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("jelly.field.kind")}">${(["event", "task"] as const).map((kind) => `<button type="button" class="mw-toggle" aria-pressed="${draft.kind === kind}" data-jelly-kind="${kind}">${uiText(KIND_KEY[kind])}</button>`).join("")}</span>
       <div class="jelly-line">${icon("clock")}<span class="jelly-grow">${uiText("jelly.item.all-day")}</span>${renderSwitch({ name: "all_day", checked: draft.allDay, label: tx("jelly.item.all-day"), attrs: { "data-jelly-all-day": true } })}</div>
       <div class="jelly-grid">
         <label>${uiText("jelly.field.start-date")}<input class="mw-input" type="date" name="start_date" value="${esc(draft.start_date)}" required></label>
@@ -400,7 +412,7 @@ export function renderCategories(state: JellyState): string {
       const fixed = category.id === "uncategorized";
       const swatches = TONES.map(
         (tone) =>
-          `<button type="button" class="jelly-swatch" data-tone="${tone}" style="--jelly-c:${TONE_COLORS[tone]}" aria-pressed="${category.color.toLowerCase() === TONE_COLORS[tone].toLowerCase()}" aria-label="${uiText(`jelly.tone.${tone}`)}" data-jelly-colour="${tone}" data-jelly-category="${esc(category.id)}"></button>`,
+          `<button type="button" class="jelly-swatch" data-tone="${tone}" style="--jelly-c:${TONE_COLORS[tone]}" aria-pressed="${category.color.toLowerCase() === TONE_COLORS[tone].toLowerCase()}" aria-label="${uiText(TONE_KEY[tone])}" data-jelly-colour="${tone}" data-jelly-category="${esc(category.id)}"></button>`,
       ).join("");
       return `<li class="jelly-cat-row" data-jelly-category-row="${esc(category.id)}"><i class="jelly-dot" style="--jelly-c:${colour(state, category.id)}"></i>
       ${fixed ? `<span class="jelly-grow">${esc(categoryName(category))}</span>` : `<input class="mw-input jelly-grow" value="${esc(category.name)}" data-jelly-category-name="${esc(category.id)}" aria-label="${uiText("jelly.category.name")}">`}

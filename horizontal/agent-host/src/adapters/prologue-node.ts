@@ -14,7 +14,7 @@ import { createPrologueConditionCheckers } from "./prologue-checkers.js";
 import { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { PrologueCredentialBridge } from "./prologue-credentials.js";
 import { prologueEffects } from "./prologue-effects.js";
-import { createCommandDispatchGuard, prepareDispatchFence, withDispatchControl } from "./prologue-dispatch.js";
+import { createCommandDispatchGuard, modelDispatchFence, withDispatchControl } from "./prologue-dispatch.js";
 import type { ProloguePluginOperationPort } from "./prologue-plugin-operations.js";
 import type { PrologueInferenceClient } from "../inference.js";
 import { createPrologueMcpLibrary } from "./prologue-mcp.js";
@@ -34,6 +34,7 @@ import { createApprovals, createPendingPort, createReviewMemory, restoreReviewHi
 import { createPrologueReviewDecisions } from "./prologue-review-decisions.js";
 import { createPrologueDelegations } from "./prologue-delegations.js";
 import type { WorkDelegationStore } from "../delegations.js";
+import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { createPrologueSchedule } from "./prologue-schedule.js";
 import { createSessionIndexStore } from "./prologue-session-index.js";
 import { createPrologueWriteCheckers } from "./prologue-write-checkers.js";
@@ -95,6 +96,7 @@ export function prologueAcceptsProtocol(protocol: string): boolean {
 export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
 ): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
+  bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
   surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
   let storageCleanup: (() => Promise<void>) | undefined;
@@ -157,7 +159,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     storageRoot: options.storageRoot,
     resolveHost: resolveModelHostname,
     network: { env: process.env },
-    beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
+    beforeNetworkDispatch: () => modelDispatchFence(dispatchGuards.getStore()),
     beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.
@@ -165,7 +167,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   });
   const state = createRoundState();
   let runtime: Awaited<ReturnType<typeof createNodeRuntime>>;
-  const receiptBridge = actionDispatchReceipts(withModelIdleWatchdog(node, () => dispatchGuards.getStore()?.modelIdleMs), state, () => runtime);
+  const receiptBridge = actionDispatchReceipts(withModelIdleWatchdog(node, dispatchGuards), state, () => runtime);
   const host = receiptBridge.host;
   onFailureClose(() => host.closeStorage(), true);
   const closeReceipts = onFailureClose(receiptBridge.close);
@@ -186,7 +188,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const checks = createPrologueConditionCheckers({ runtime: () => runtime, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
     owner: async id => (await index.read(id).catch(() => undefined))?.owner });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
-  const starts = createContinuationStarts(async id => (await index.read(id).catch(() => undefined))?.owner);
+  const starts = createContinuationStarts(async id => (await index.read(id))?.owner);
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
   runtime = await createNodeRuntime(options, effects, (task, signal) => dispatchGuards.exit(() => schedule.run(task, signal)), () => surfaceHost, {
@@ -286,7 +288,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   }) : undefined;
   const closeCheckpoints = onFailureClose(() => checkpoints?.close());
   const { assertDirectoriesIdle, trackTextRun } = directoriesIdle(runtime, index);
-  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards, trackTextRun);
+  const { inference, close: stopInference } = createNodeInference(runtime, credentials, dispatchGuards, trackTextRun, options.budgets?.childTurns);
   const closeInference = onFailureClose(stopInference);
   const roundResources = createRoundResourceExpiry(runtime);
   const closeRoundResources = onFailureClose(() => roundResources.close());
@@ -330,6 +332,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];
     return { ...seen, ledger_failures: [...seen.ledger_failures, ...ours.map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };
   },
+    bindChildPromptDispatch(dispatch: ChildPromptDispatch) { state.childPromptDispatch = dispatch; },
     /** The person's standing site decisions for the side panel's browser, applied to the running runtime. */
     surfaces: surfaceHost ? { decide: (decision: Parameters<PrologueSurfaces["decide"]>[0]) => surfaceHost!.decide(decision) } : undefined,
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */

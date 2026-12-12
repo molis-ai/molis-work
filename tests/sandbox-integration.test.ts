@@ -3,7 +3,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { definePollingIntegrationPlugin, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { IntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 
 // S-95, RAC-899: where an integration's service origins come from. A service the platform's request table has takes the table's origins
@@ -21,7 +21,7 @@ const SERVICE = service("example-feed", { origins: ["https://api.example-feed.co
 
 function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
-    plugin_uuid: PLUGIN_ID, name: "Feed probe", kind: "integration",
+    plugin_uuid: PLUGIN_ID, name: "Feed probe",
     publisher: { publisher_id: "io.example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
@@ -43,8 +43,10 @@ test("RAC-899: a service's own origins are only exact public https origins, each
 
 test("RAC-899: shipped and installed integrations both declare origins in their Manifest and obey the same C-04 origin checks", async () => {
   const registry = new IntegrationRegistry();
-  const plugin = definePollingIntegrationPlugin({ manifest: manifest({ entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }] }),
+  const declared = manifest({ entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }] });
+  const source = pollingSource({ manifest: declared,
     createProvider: () => ({ type: "probe", health: async () => ({ ok: true, status: "connected", message: "" }), sync: async () => ({ ok: true, mode: "live", items: [], cursor: null }) }) });
+  const plugin = definePlugin({ manifest: declared, async start() { return { sources: { "example-feed": source } }; } });
   await registry.enable(plugin);
   assert.deepEqual(registry.requestService("example-feed")?.origins, ["https://api.example-feed.com"]);
   assert.equal(registry.connectionServices().some(item => item.declaration.service_id === "example-feed"), true);

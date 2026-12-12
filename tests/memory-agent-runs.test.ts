@@ -1,3 +1,4 @@
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm, realpath } from "node:fs/promises";
@@ -14,7 +15,7 @@ import { join } from "node:path";
 import { AgentHost, PrologueAgentAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { MolisWorkLocalHost, ensureSystemAgentService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { memoryForAgentRun, memoryHostFor, recordMemoryUsage } from "../apps/local-host/dist/memory/memory-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -38,7 +39,7 @@ test("an Agent run receives the Host memory recipe frozen into its role; no reci
       captured.push(request.role.memory ?? null);
       return { ref: { runtime_id: "probe", session_id: "session-1", run_id: `run-${captured.length}` },
         frozen: { role_id: request.role.role_id, execution: request.role.execution, model_id: "m",
-          prompts: request.role.prompts.map((prompt: any) => ({ prompt_id: prompt.prompt_id, version: prompt.version, layer: prompt.layer ?? "role" })),
+          prompts: request.role.prompts.map((prompt: any) => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: prompt.layer ?? "role" })),
           skills: [], mcp_tools: [], host_tools: [...request.role.host_tools], text_materials: [], budget: null, directory: { canonical_path: "/tmp/ws", realpath_verified: true } } };
     },
   } as never);

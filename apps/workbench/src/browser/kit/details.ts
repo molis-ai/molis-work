@@ -3,7 +3,7 @@ import type { KitEntry, KitToolOrigin } from "@molis-ai/molis-work-contracts/pla
 import type { KitPack } from "@molis-ai/molis-work-contracts/services/kit";
 import { renderNowBlock, renderPickRow, renderStateRows, renderUsage } from "@molis-ai/molis-work-design-system/capability-pack";
 import { dateArg, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { act, badge, button, esc, goTo, isReference, joined, KIND_GLYPH, KIND_WORD, readText, mark, note, section, serverParts, sourceTitle, statusLine, type Kit } from "./common.js";
+import { act, badge, button, esc, goTo, isReference, listArg, KIND_GLYPH, KIND_WORD, readText, mark, note, section, serverParts, sourceTitle, statusLine, type Kit } from "./common.js";
 import { entryMark, reasonWord } from "./states.js";
 
 // One entry of a pack, opened in the pack's place (README 「画面」): what it is and where it comes from, its state now and where it is
@@ -41,8 +41,7 @@ export function whereBlock(entry: KitEntry, empty = "workbench.kit.unused"): str
 function versionBlock(entry: KitEntry): string {
   if (!entry.version || !entry.version.label) return "";
   const change = entry.version?.change;
-  const line = !change ? "" : change.kind === "default_updated"
-    ? readText("workbench.kit.default-updated-detail", { base: change.base_version, latest: change.default_version })
+  const line = change?.kind !== "discovered" ? ""
     : readText("workbench.kit.inventory-changes", { added: change.added, removed: change.removed, changed: change.changed });
   return section(readText("workbench.kit.version-and-upgrades"), `<p class="kit-line">${icon("history")}<span>${esc(entry.version.label)}</span></p>${line ? `<p class="kit-line">${esc(line)}</p>` : ""}`);
 }
@@ -55,7 +54,7 @@ function promptDetail(kit: Kit, entry: Of<"prompt">, pack: KitPack): string {
   const row = pack.roles.find(candidate => candidate.prompts.includes(entry.key)), role = row && kit.byKey.get(row.role);
   const owner = role ? `<p class="kit-line">${icon("user")}<span>${esc(isReference(pack, role) ? readText("workbench.kit.assigned-to-assistant", { r: role.name }) : readText("workbench.kit.belongs-to-role", { r: role.name }))}</span></p>` : "";
   const change = entry.version?.change;
-  const words = change?.kind === "default_updated" ? readText("workbench.kit.edited-with-new-default", { base: change.base_version, latest: change.default_version })
+  const words = change?.kind === "default_updated" ? readText("workbench.kit.edited-with-new-default")
     : readText(entry.prompt.edited ? "workbench.kit.uses-edit" : "workbench.kit.uses-default");
   const promptKey = `${entry.ref.owner_id}/${entry.ref.prompt_id}`;
   const now = renderNowBlock({ status: owner + (unavailable(entry) || statusLine(entryMark(entry), words)), note: readText("workbench.settings-prompts.permission-unchanged-note"),
@@ -98,7 +97,7 @@ function mcpDetail(kit: Kit, entry: Of<"mcp">, pack: KitPack): string {
     const clients = state.granted_to ?? [];
     rows.push({ name: readText("workbench.kit.server"), meaning: readText("workbench.kit.server-reachability"), mark: mark(readText("workbench.kit.runs-with-host"), "idle", "ready") });
     rows.push({ name: readText("workbench.kit.external-clients"), meaning: readText("workbench.kit.which-external-clients"), go: manage(entry, readText("workbench.capabilities.external-access")),
-      mark: clients.length ? mark(readText("workbench.kit.allowed-clients", { n: clients.length, list: joined(clients.map(client => client.title)) }), "idle", "ready") : mark(readText("workbench.kit.nobody-granted"), "quiet", "idle") });
+      mark: clients.length ? mark(readText("workbench.kit.allowed-clients", { n: clients.length, list: listArg(clients.map(client => client.title)) }), "idle", "ready") : mark(readText("workbench.kit.nobody-granted"), "quiet", "idle") });
   } else if (ref.part === "server") {
     const parts = serverParts(kit, pack, ref.server_id), open = parts.filter(part => part.kind === "mcp" && part.mcp.action_available).length;
     rows.push({ name: readText("workbench.kit.server"), meaning: readText("workbench.kit.server-reachability"), mark: entryMark(entry), go: manage(entry) });
@@ -115,14 +114,14 @@ function mcpDetail(kit: Kit, entry: Of<"mcp">, pack: KitPack): string {
 export function promptSub(entry: KitEntry, reference = false): string {
   if (reference) return `${sourceTitle(entry)} · ${readText("workbench.kit.unassigned")}`;
   const change = entry.version?.change;
-  return change?.kind === "default_updated" ? readText("workbench.kit.default-updated-row", { base: change.base_version, latest: change.default_version }) : entry.version ? `${entry.version.label} · ${sourceTitle(entry)}` : sourceTitle(entry);
+  return change?.kind === "default_updated" ? readText("workbench.kit.default-updated-row") : entry.version?.label ? `${entry.version.label} · ${sourceTitle(entry)}` : sourceTitle(entry);
 }
 
 /** The line under an MCP row's name: whose it is and how many of its tools can be called. */
 export function mcpSub(kit: Kit, pack: KitPack, entry: Of<"mcp">): string {
   if (entry.ref.part === "outbound") {
     const clients = entry.mcp.granted_to ?? [];
-    return clients.length ? readText("workbench.kit.allowed-clients", { n: clients.length, list: joined(clients.map(client => client.title)) }) : readText("workbench.kit.nobody-granted");
+    return clients.length ? readText("workbench.kit.allowed-clients", { n: clients.length, list: listArg(clients.map(client => client.title)) }) : readText("workbench.kit.nobody-granted");
   }
   if (entry.ref.part !== "server") return sourceTitle(entry);
   const parts = serverParts(kit, pack, entry.ref.server_id), open = parts.filter(part => part.kind === "mcp" && part.mcp.action_available).length;

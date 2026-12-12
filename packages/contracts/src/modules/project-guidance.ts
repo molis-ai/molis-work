@@ -1,4 +1,6 @@
-import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../platform/actions.js";
+import { inputSchemaFor } from "../platform/action-input.js";
+import { defineErrorCodes, type ActionDefinition } from "../platform/actions.js";
+import { objectSchema as object } from "../platform/object-schema.js";
 
 /*
  * A project's confirmed guidance (specs/plugin-equal-standing/contract-design.md §9, batch 44 item 2): what the person told this project
@@ -184,8 +186,6 @@ const text = { type: "string" } as const;
 const identifier = { type: "string", minLength: 1 } as const;
 const count = { type: "integer", minimum: 0 } as const;
 const boolean = { type: "boolean" } as const;
-const object = (properties: Record<string, unknown>, required: readonly string[] = Object.keys(properties)): ActionSchema =>
-  ({ type: "object", properties, required: [...required] });
 const strings = { type: "array", items: text } as const;
 const kind = { enum: [...PROJECT_GUIDANCE_KINDS] } as const;
 const common = { guidance_id: text, project_id: text, revision: count, active: boolean, kind, content: text, content_hash: text,
@@ -197,8 +197,8 @@ export const PROJECT_GUIDANCE_PROPOSAL_SCHEMA = object({ proposal_id: text, proj
 export const PROJECT_GUIDANCE_ENTRY_SCHEMA = object({ ...common, position: count, created_by: text, updated_by: text, updated_at: text });
 export const PROJECT_GUIDANCE_REVISION_SCHEMA = object({ ...common, revision_id: text, changed_by: text,
   change_kind: { enum: ["created", "edited", "deactivated", "restored"] } });
-const write = { reason: text, confirmation_summary: text, idempotency_key: identifier };
-const writeRequired = ["idempotency_key"];
+const write = { reason: text, confirmation_summary: text, idempotency_key: identifier } as const;
+const writeRequired = ["idempotency_key"] as const;
 const link = { label: "查看项目说明", href_template: "/projects/{project_id}/settings/guidance" };
 
 /**
@@ -210,7 +210,7 @@ export const projectGuidanceActions = {
     capability_id: "projects.guidance.read", operation: "query",
     action: { title: "读取项目长期说明", description: "读取已生效的长期说明、停用项、完整修订、待本人确认的提议和当前 Runtime Prompt 前缀", kind: "query", scope: "project", effect: "read",
       audiences: ["user", "agent", "mcp", "workflow", "plugin"], permissions: [PROJECT_GUIDANCE_READ_PERMISSION], subject_kinds: ["project"],
-      input_schema: object({}), output_schema: object({ entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA },
+      input_schema: inputSchemaFor<Record<string, never>>()(object({})), output_schema: object({ entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA },
         inactive_entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA }, revisions: { type: "array", items: PROJECT_GUIDANCE_REVISION_SCHEMA },
         proposals: { type: "array", items: PROJECT_GUIDANCE_PROPOSAL_SCHEMA }, virtual_document: text, runtime_prompt_prefix: text }) },
   } as ActionDefinition<Record<string, never>, ProjectGuidanceView>,
@@ -219,7 +219,7 @@ export const projectGuidanceActions = {
     action: { title: "新增项目长期说明", description: "本人新增一条长期说明，可附上保存原因。同类同文的已有说明直接返回；重试保留相同 idempotency_key",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
-      input_schema: object({ ...write, kind, content: identifier, source_refs: strings }, [...writeRequired, "kind", "content"]),
+      input_schema: inputSchemaFor<AddProjectGuidanceInput>()(object({ ...write, kind, content: identifier, source_refs: strings }, [...writeRequired, "kind", "content"])),
       output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, created: boolean, observed_event_cursor: count, replayed: boolean }),
       result_view: { summary: "项目长期说明已保存", text_pointer: "/entry/content", link } },
   } as ActionDefinition<AddProjectGuidanceInput, AddProjectGuidanceResult>,
@@ -228,8 +228,8 @@ export const projectGuidanceActions = {
     action: { title: "修改项目长期说明", description: "本人编辑、停用或恢复一条说明，保留修订历史。edit 必须提供 kind 和 content；重试保留原幂等键",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
-      input_schema: object({ ...write, guidance_id: identifier, action: { enum: ["edit", "deactivate", "restore"] }, kind, content: text, source_refs: strings },
-        [...writeRequired, "guidance_id", "action"]),
+      input_schema: inputSchemaFor<UpdateProjectGuidanceInput>()(object({ ...write, guidance_id: identifier, action: { enum: ["edit", "deactivate", "restore"] }, kind, content: text, source_refs: strings },
+        [...writeRequired, "guidance_id", "action"])),
       output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, revision: PROJECT_GUIDANCE_REVISION_SCHEMA, observed_event_cursor: count, replayed: boolean }),
       result_view: { summary: "项目长期说明变更已保存", text_pointer: "/entry/content", link } },
   } as ActionDefinition<UpdateProjectGuidanceInput, UpdateProjectGuidanceResult>,
@@ -238,8 +238,8 @@ export const projectGuidanceActions = {
     action: { title: "提议修改项目长期说明", description: "提议新增、编辑、停用或恢复一条长期说明。提议不生效，等本人在项目说明页采用或不要；告诉本人去那里看。add 与 edit 要给 kind 和 content，edit、deactivate、restore 要给 guidance_id；重试保留相同 idempotency_key",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["agent", "workflow"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
-      input_schema: object({ action: proposalAction, guidance_id: identifier, kind, content: identifier, source_refs: strings, reason: text, idempotency_key: identifier },
-        ["action", "idempotency_key"]),
+      input_schema: inputSchemaFor<ProposeProjectGuidanceInput>()(object({ action: proposalAction, guidance_id: identifier, kind, content: identifier, source_refs: strings, reason: text, idempotency_key: identifier },
+        ["action", "idempotency_key"])),
       output_schema: object({ proposal: PROJECT_GUIDANCE_PROPOSAL_SCHEMA, replayed: boolean }),
       result_view: { summary: "已提议，等本人在项目说明页确认", text_pointer: "/proposal/content", link },
       // Proposing changes nothing in force and is taken back by withdrawing it, so it runs without a review in the conversation: the
@@ -251,14 +251,14 @@ export const projectGuidanceActions = {
     action: { title: "撤回项目长期说明的提议", description: "撤回自己提的、本人还没处理的提议",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["agent", "workflow"], permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
-      input_schema: object({ proposal_id: identifier }), output_schema: object({ withdrawn: boolean }) },
+      input_schema: inputSchemaFor<WithdrawProjectGuidanceProposalInput>()(object({ proposal_id: identifier })), output_schema: object({ withdrawn: boolean }) },
   } as ActionDefinition<WithdrawProjectGuidanceProposalInput, { withdrawn: boolean }>,
   decide: {
     capability_id: "projects.guidance.decide", operation: "command",
     action: { title: "处理项目长期说明的提议", description: "本人采用或不要一条提议。采用即按本人的写入生效",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
-      input_schema: object({ proposal_id: identifier, decision: { enum: ["accept", "dismiss"] } }),
+      input_schema: inputSchemaFor<DecideProjectGuidanceProposalInput>()(object({ proposal_id: identifier, decision: { enum: ["accept", "dismiss"] } })),
       output_schema: object({ decision: { enum: ["accept", "dismiss"] }, entry: nullable(PROJECT_GUIDANCE_ENTRY_SCHEMA), applied: nullable(proposalAction) }) },
   } as ActionDefinition<DecideProjectGuidanceProposalInput, DecideProjectGuidanceProposalResult>,
 } as const;

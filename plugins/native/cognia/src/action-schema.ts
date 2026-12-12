@@ -1,11 +1,12 @@
+import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { nullableSchema as nullable, arraySchema as array, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { SKIP_REASON } from "./import-reasons.js";
-export const text = { type: "string" };
-export const id = { type: "string", minLength: 1, maxLength: 500 };
+export const text = { type: "string" } as const;
+export const id = { type: "string", minLength: 1, maxLength: 500 } as const;
 export const integer = { type: "integer", minimum: 0 };
-export const revision = { type: "integer", minimum: 1 };
+export const revision = { type: "integer", minimum: 1 } as const;
 export const domain = object({ id, name: text });
-export const kind = { enum: ["obsidian", "llm-wiki", "markdown"] };
+export const kind = { enum: ["obsidian", "llm-wiki", "markdown"] } as const;
 const role = { enum: ["material", "wiki", "index", "log", "attachment"] };
 export const source = object({ id, name: text, kind, locator: text, domain_id: nullable(id) });
 const materialFields = { id, source_id: id, path: text, title: text, tags: array(text), aliases: array(text), domain_id: nullable(id), role, revision, hash: text, bytes: integer, updated_at: text, mime: text };
@@ -19,13 +20,36 @@ export const draftSummary = object({ ...draftRequired, uncited }, Object.keys(dr
 export const draft = object({ ...draftRequired, body: text, references: array(reference), uncited }, [...Object.keys(draftRequired), "body", "references"]);
 const link = object({ target: text, label: text, status: { enum: ["resolved", "missing", "ambiguous", "external", "unsafe"] }, material_id: id }, ["target", "label", "status"]);
 export const detail = object({ material, etag:{...text,pattern:'^[a-f0-9]{64}$'}, outgoing: array(link), incoming: array(material), references: array(reference) });
-const skipReason = { enum: Object.values(SKIP_REASON) };
+const skipReason = { enum: Object.values(SKIP_REASON) } as const;
 const file = object({ path: { ...id, maxLength: 1000 }, data: text, reason: skipReason }, ["path"]);
-export const files = { ...array(file), maxItems: 1000 };
+export type ImportFile = InferActionInput<typeof file>;
+export const files = { ...array(file), maxItems: 1000 } as const;
 const entry = object({ path: text, status: { enum: ["new", "update", "unchanged", "kept", "skipped"] }, reason: skipReason, role, bytes: integer }, ["path", "status"]);
 export const preview = object({ id, source, entries: array(entry), expires_at: integer });
 export const receipt = object({ id, source_id: id, added: integer, updated: integer, unchanged: integer, kept: integer, skipped: integer, material_ids: array(id), entries: array(entry) });
-export const materialInput = { title: { ...text, minLength: 1, pattern: "\\S" }, body: { ...text, maxLength: 2_000_000 }, domain_id: nullable(text) };
-export const importFields = { kind, name: { ...text, minLength: 1 }, source_id: id, domain_id: nullable(text) };
+const materialInput = { title: { ...text, minLength: 1, pattern: "\\S" }, body: { ...text, maxLength: 2_000_000 }, domain_id: nullable(text) } as const;
+const importFields = { kind, name: { ...text, minLength: 1 }, source_id: id, domain_id: nullable(text) } as const;
 export const readInput = object({ id, revision }, ["id"]);
 export const deleted = object({ deleted: { const: true } });
+
+export const pageFields = { page_size: { type: "integer", minimum: 1 }, cursor: { type: ["string", "null"] } } as const;
+const filterFields = { domain_id: text, source_id: text } as const;
+export const workspaceInput = object({ ...pageFields, query: text, ...filterFields }, []);
+export type Filters = InferActionInput<typeof workspaceInput>;
+export const searchInput = object({ ...pageFields, query: { ...id, pattern: "\\S" }, ...filterFields }, ["query"]);
+
+export const createMaterialInput = object(materialInput, ["title", "body"]);
+export type CreateMaterialInput = InferActionInput<typeof createMaterialInput>;
+export const updateMaterialInput = object({ id, etag: { ...id, pattern: '^[a-f0-9]{64}$' }, ...materialInput }, ["id", "title", "body"]);
+export type UpdateMaterialInput = InferActionInput<typeof updateMaterialInput>;
+export const previewInput = object({ ...importFields, files, locator: text }, ["kind", "name", "files"]);
+export type ImportInput = InferActionInput<typeof previewInput>;
+
+const aiFields = { question: { ...text, minLength: 1 }, domain_id: text } as const;
+export const synthesizeInput = { ...object({
+  material_ids: { ...array(id), minItems: 1, maxItems: 5, uniqueItems: true },
+  material_refs: { ...array(object({ id, revision })), minItems: 1, maxItems: 5, uniqueItems: true },
+  question: aiFields.question,
+}, []), oneOf: [{ required: ["material_ids"] }, { required: ["material_refs"] }] } as const;
+export const queryInput = object(aiFields, ["question"]);
+export type DraftInput = (InferActionInput<typeof synthesizeInput> & { mode: "synthesize" }) | (InferActionInput<typeof queryInput> & { mode: "query" });

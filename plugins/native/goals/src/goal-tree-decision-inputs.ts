@@ -77,9 +77,6 @@ export class GoalTreeDecisionNormalizer {
         throw treeErrors["goals.goal_tree_proposal.decision_item_duplicate"]("同一次用户决定不能重复处理同一个提案条目");
       }
       ids.add(itemId);
-      if (!["confirm", "reject", "revise"].includes(decision.decision)) {
-        throw treeErrors["goals.goal_tree_proposal.decision_invalid"](`第 ${index + 1} 个条目的决定必须是 confirm、reject 或 revise`);
-      }
       // A reason is optional on each item decision (BP goals proposal decision reason optional).
       const reasonText = (decision.reason || fallbackReason || "").trim();
       const revisedItem = decision.revised_item

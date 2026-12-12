@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { Ajv, type AnySchemaObject, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -183,7 +184,8 @@ function schemaCompiler(): { check(schema: ActionSchema): ActionValidator; compi
   let checking: ActionSchema | undefined;
   // Ajv's optimiser only rewrites the generated code, for the same results; it costs about half of a compile. Only the schema being
   // checked gets the placeholder: a meta schema or another root it refers to is compiled in full and kept by this instance.
-  const options = { allErrors: true, strict: false, strictSchema: true, validateFormats: true,
+  // `strict: false` also turns off `strictNumbers`, and then an `integer` takes Infinity (JSON reads `1e400` as that).
+  const options = { allErrors: true, strict: false, strictSchema: true, strictNumbers: true, validateFormats: true,
     code: { optimize: false, process: (source: string, env?: { root: { schema: unknown } }) => env && env.root.schema === checking ? CHECKED : source } };
   const instances: Partial<Record<"draft7" | "2020", Ajv | Ajv2020>> = {};
   const dialectOf = (schema: ActionSchema) => schema.$schema === "https://json-schema.org/draft/2020-12/schema" ? "2020" as const : "draft7" as const;
@@ -313,6 +315,18 @@ export function assertActionInput(schema: ActionSchema, value: unknown): unknown
 
 const frozenSchemaAccepts = new WeakMap<object, WeakMap<object, boolean>>();
 const immutableDeclarations = new WeakSet<object>();
+
+const snapshots = new WeakMap<object, object>();
+
+/** An author can reuse a declaration across providers, and can also edit it between registrations. */
+export function snapshotActionDeclaration<T extends object>(value: T): T {
+  if (immutableDeclarations.has(value)) return value;
+  const previous = snapshots.get(value);
+  if (previous && isDeepStrictEqual(previous, value)) return previous as T;
+  const snapshot = freezeActionDeclaration(structuredClone(value));
+  snapshots.set(value, snapshot);
+  return snapshot;
+}
 
 /** Freeze and track the kernel's private clones, including every nested schema. */
 export function freezeActionDeclaration<T>(value: T): T {

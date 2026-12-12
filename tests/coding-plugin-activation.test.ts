@@ -120,9 +120,9 @@ test("装上即授予：声明了 artifact:write 的插件起来时就持有它�
     const { store, platform } = project(directory);
     // 随宿主发布的构建（Coding）一律拿到它声明的全部权限（hostBuildGrants）；这里用一个不随宿主发布、同样声明 artifact:write 的插件。
     const needsWrite = definePlugin({ manifest: { plugin_uuid: "beb15c18-4a1a-40a8-91b3-9a11f660e003", name: "需要写成果",
-      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "artifact:write", reason: "发布成果" }], capabilities: { provides: [] },
-      artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] }, async start() { return { kind: "app" }; } });
+      artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] }, async start() { return {}; } });
     const report = await platform.start([{ definition: needsWrite }]);
     assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
     assert.deepEqual(report.running, ["beb15c18-4a1a-40a8-91b3-9a11f660e003"], "装上即授予，起得来");
@@ -144,7 +144,7 @@ test("跑起来的贡献，恰好兑现 Manifest 声明的那两个视图", asyn
 
     const contribution = platform.supervisor.contribution(CODING_PLUGIN_ID);
     assert.notEqual(contribution, null, "跑着就该拿得到它的贡献");
-    assert.equal(contribution?.kind, "app", "它是作为 app 被托管的");
+    assert.ok(contribution);
 
     const rendered = (contribution as { views?: ReadonlyArray<{ descriptor: { contribution_id: string } }> })
       .views?.map((view) => view.descriptor.contribution_id).sort() ?? [];

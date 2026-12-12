@@ -23,6 +23,7 @@
 - [Appearance](../../horizontal/appearance/README.md)：Home 的外观选择、应用与撤销，以及没有页面的工作所用的最近语言。
 - [Surfaces](../../horizontal/surfaces/README.md)：按调用方、位置和对象排出确定呈现组合，并保存本人的位置纠正；合同见 [surface-composition](../../specs/surface-composition/spec.md) §2、§3、§14。
 - [Kit](../../horizontal/kit/README.md)：现算某个范围里的能力包，给条目盖来源与所属的包、读出包状态；不存注册表。
+- [Prompts](../../horizontal/prompts/README.md)：写给模型的每一段文字的登记、本人改写、取用与用量；指令与数据分开，没登记的不发。
 - [Blueprints](../../horizontal/blueprints/README.md)：场景包草稿、采用预览、逐项进度与撤销回执（表位于 `<Home>/home/home.db` 的 `BLUEPRINTS_HOME_TABLES`，原独立 `blueprints.db` 已合并收口）；设置值归声明它的主人。
 - [Sessions](sessions.md)：在本人打开的读取范围内发现外部 AI 开发工具的会话，按来源实时只读正文、做项目归属与模型归属建议，供个人检索与个人助理单轮显式引用；不存对话正文，不发消息，不管理运行进程。
 - [统一权限与项目审批](../../horizontal/permissions/README.md)：承载平台唯一轻量权限服务 `UnifiedPermissionService`（`<Home>/home/home.db` 的 `permission_grants`，默认长期有效、行为即授权、同域跨能力 `scope_default`、即时撤权 `C-09`）及受保护入口的本人决定与项目审批规则。

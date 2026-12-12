@@ -1,3 +1,6 @@
+import { feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
+import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -11,7 +14,7 @@ import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/
 import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, createRiskPlugin, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview } from "@molis-ai/molis-work-plugin-risk";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
-import { SCHEDULE_PLUGIN_ID, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -32,7 +35,7 @@ test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones a
   await call(source, riskActions.addNote, { ...fields, text: "Original note" });
   const subject = { kind: "risk", id: linked.risk_id };
   await call(source, riskActions.addLink, { ...fields, subject });
-  const a = await source.bind("a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe"), b = await target.bind("a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe");
+  const a = await source.bind(RISK_PLUGIN_ID, "risks"), b = await target.bind(RISK_PLUGIN_ID, "risks");
   const projectId = source.project().project_id;
   const linkedKey = JSON.stringify([projectId, JSON.stringify([projectId, "risk", linked.risk_id])]);
   const next = () => {
@@ -250,7 +253,7 @@ test("RISK-05 other plugins read risks through the public source: reader, search
   const context = await call<{ title: string; content: string; open: { surface: string; id: string } }>(riskSearchActions.subject, { subject_id: risk.risk_id }, reader);
   assert.equal(context.title, "上线延期");
   assert.match(context.content, /依赖的接口未就绪/);
-  assert.deepEqual(context.open, { surface: "risk", id: risk.risk_id });
+  assert.deepEqual(context.open, { surface: RISK_PLUGIN_ID, id: risk.risk_id });
   type Body = { content: string; next_cursor: string | null; truncated: boolean };
   const subject_id = risk.risk_id;
   const first = await call<Body>(riskSearchActions.subject, { subject_id, page_size: 1 }, reader);
@@ -533,7 +536,7 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
     },
   } as unknown as PluginStartContext);
 
-  assert.equal(started.kind, "app");
+  assert.ok(started);
   riskActionsMap = new Map(started.actions!.map(binding => [`${binding.capability_id}`, binding.handle]));
   assert.equal(riskReviewActions.cancel.action.effect, "destructive");
   assert.equal(riskActions.setStatus.action.effect, "destructive");
@@ -621,4 +624,58 @@ test("RISK-07 C-08 risk.status.set declares destructive so non-human callers can
   assert.equal(closed.risk.status, "closed");
   assert.equal(closed.review_left, undefined);
   assert.equal(await code(as(scheduleActions.subject, { subject_id: scheduled.review.task_id })), "schedule.task_not_found");
+});
+
+test("a published risk resolves only still-published peers in this project and copies its progress once", async t => {
+  const { personal, project, publish, me } = await publishingProject(t, createRiskPlugin().manifest);
+  const create = async (title: string) => (await personal.invoke(riskActions.create,
+    { title, statement: "Late parts", impact: "high", likelihood: "low" })).risk.risk_id;
+  const peer = await create("Supply");
+  const risk_id = await create("Launch");
+  await personal.invoke(riskActions.addLink, { risk_id, subject: { kind: "risk", id: peer } });
+  await personal.invoke(riskActions.addNote, { risk_id, text: "Check alternative" });
+  const { here, save, file } = await publish("risk", risk_id);
+  assert.ok(file.data.includes("Check alternative"));
+  const open = () => me.invoke(publishingActions.open, here);
+  assert.deepEqual((await open()).related, [null]);
+  assert.ok(!JSON.stringify(await open()).includes(peer));
+  const linked = await publish("risk", peer);
+  assert.equal((await open()).related?.[0]?.reference_id, linked.here.reference_id);
+  await me.invoke(publishingActions.withdraw, { version_uuid: linked.version_uuid });
+  assert.deepEqual((await open()).related, [null]);
+  const id = await save();
+  const copy = await project.invoke(riskActions.get, { risk_id: id });
+  assert.deepEqual(copy.links, []);
+  assert.deepEqual(copy.events.filter(e => e.kind === "note").map(e => e.detail.text), ["Check alternative"]);
+  await project.invoke(riskActions.update, { risk_id: id, title: "Own plan" });
+  assert.equal((await personal.invoke(riskActions.get, { risk_id })).risk.title, "Launch");
+});
+
+test("risk honors reader permissions and compares only the portable content of local links", async t => {
+  const { personal, publish, me } = await publishingProject(t, createRiskPlugin().manifest, feedManifest, scheduleManifest);
+  const { risk } = await personal.invoke(riskActions.create, { title: "Capacity", statement: "Staffing", impact: "high", likelihood: "low" });
+  const risk_id = risk.risk_id;
+  // Risk cannot read Feed on the person's behalf without an explicit feed:read grant.
+  const { subject } = await personal.invoke(feedContentActions.receive, { request_id: "delivery", title: "Update", body: "Private" });
+  await assert.rejects(personal.invoke(riskActions.addLink, { risk_id, subject }), { code: "actions.plugin_permission" });
+  assert.deepEqual((await personal.invoke(riskActions.get, { risk_id })).links, []);
+
+  // Schedule allows this lookup, but its tasks have no publication of their own.
+  const review = async (title: string) => {
+    const { task } = await personal.invoke(scheduleActions.createTask,
+      { title, instructions: "Review capacity", repeat: "none", at: new Date(Date.now() + 86_400_000).toISOString() });
+    return { kind: "schedule_task", id: task.task_id };
+  };
+  const a = await review("First review"), b = await review("Second review");
+  const changed = async () => (await me.invoke(publishingActions.targets, { subject: { kind: "risk", id: risk_id } })).changed;
+  await personal.invoke(riskActions.addLink, { risk_id, subject: a });
+  const first = await publish("risk", risk_id);
+  await personal.invoke(riskActions.removeLink, { risk_id, subject: a });
+  assert.equal(await changed(), true);
+  await personal.invoke(riskActions.addLink, { risk_id, subject: b });
+  assert.equal((await publish("risk", risk_id)).version_uuid, first.version_uuid);
+  assert.equal(await changed(), false);
+  const opened = await me.invoke(publishingActions.open, first.here);
+  assert.deepEqual(opened.related, [null]);
+  assert.ok(!JSON.stringify(opened).includes(a.id) && !JSON.stringify(opened).includes(b.id));
 });

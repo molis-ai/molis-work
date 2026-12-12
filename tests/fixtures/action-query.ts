@@ -13,7 +13,7 @@ export function queryProbe(name = "queryprobe", scope: "home" | "project" = "hom
   } };
   const target: { current: ActionReference } = { current: pagesContentActions.read };
   const behavior: { before?(): Promise<void>; after?(): Promise<void>; handle?(context: PluginStartContext, caller: ActionExecutionContext): Promise<unknown> } = {};
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", ...(pages ? ["pages:read"] : [])].map(permission => ({ permission, reason: "Delegated fixture material" })),
     capabilities: { provides: []},
@@ -21,7 +21,7 @@ export function queryProbe(name = "queryprobe", scope: "home" | "project" = "hom
     routes: ["read", "clone", "direct", "forged"].map(route_id => ({ route_id, method: "POST" as const, path: `/${route_id}`, permission: "storage:private" })),
   }, async start(context) {
     contexts.push(context);
-    return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
+    return { actions: [{ ...action, async handle(caller, raw) {
       seen.push(caller);
       if (behavior.handle) return behavior.handle(context, caller);
       const input = raw as { item_id?: string; text?: string };

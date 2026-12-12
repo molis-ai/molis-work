@@ -17,7 +17,7 @@ import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform
 import { ShelfRouteJobRegistry } from "./browser-jobs.js";
 import { createShelfRouteHandlers } from "./route-handlers.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
-import { SHELF_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "../native-markdown.js";
 
 /** Direct capture uses S-44 for loopback HTTP. The Host verifies any pasted URL passed to readSource. */
 function websiteReader(materials: PluginMaterialsClient, localPages = false): NonNullable<ShelfMaterialPorts["readWebsite"]> {
@@ -116,7 +116,7 @@ export function shelfStorePorts(store: (localPages?: boolean) => ShelfStore, ava
  * apps/local-host), never as an installed plugin.
  */
 export function createShelfPart(): PluginDefinition {
-  return { manifest: shelfManifest, instructions: SHELF_INSTRUCTIONS, async start(context) {
+  return { manifest: shelfManifest, prompt_bodies: promptBodies, async start(context) {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3).
     const { store, model, actions, projects, extract } = shelfServices(context);
     // The sample goes on a shelf that has never held anything, once: the instance writes it itself, under its own current grants.
@@ -124,7 +124,7 @@ export function createShelfPart(): PluginDefinition {
     const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects, context.services?.materials?.ocrLanguages);
     const routeJobs = new ShelfRouteJobRegistry(() => { context.services?.ui?.invalidate(); });
     const handlers = [...createShelfActionHandlers({ ...ports, extract }), ...bindShelfPreferences(context, store, ports.remember)];
-    return { kind: "app", dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
+    return { dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
       ...shelfRuntimeActionHandlers(context, store),
       ...SHELF_PROJECT_ACTIONS.map(definition => ({ ...definition, handle: (caller: ActionExecutionContext, input: unknown) => {
         if (!caller.project_id) throw new ActionError("actions.project_required", "请在项目中打开 Shelf，再保存项目资料");

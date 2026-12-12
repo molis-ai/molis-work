@@ -1,3 +1,4 @@
+import type { ShelfClipboardOptions } from "./action-schema.js";
 import { createShelfCatalog, type ShelfSyncOptions } from './sync-catalog.js';
 import { shelfHomeReplica } from './sync-owner.js';
 import { shelfSyncKey } from './sync-shape.js';
@@ -153,7 +154,7 @@ export class ShelfStore {
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome> { return this.jobs.runJob(input, control); }
   cancelJob(jobId: string): Promise<ShelfJobRecord> { return this.jobs.cancelJob(jobId); }
 
-  addClipboard(body: string, options: { concealed?: boolean; types?: readonly string[] } = {}): Promise<ShelfClipboardRecord | null> { return this.clipboard.add(body, options); }
+  addClipboard(body: string, options: ShelfClipboardOptions = {}): Promise<ShelfClipboardRecord | null> { return this.clipboard.add(body, options); }
   deleteClipboard(clipId: string): Promise<void> { return this.clipboard.remove(clipId); }
   clipboardToMaterial(clipId: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return this.clipboard.toMaterial(clipId, control); }
 }

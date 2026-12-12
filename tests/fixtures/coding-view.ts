@@ -21,7 +21,7 @@ export async function codingView(ports: ProjectPluginSurfacePorts): Promise<stri
   const platform = projectPluginPlatform(record, CODING_PLUGIN_ID);
   if (problem || !platform) return alert(problem?.reason ?? record.error ?? "Coding 插件未能启动");
   const contribution = platform.supervisor.contribution(CODING_PLUGIN_ID);
-  const view = contribution?.kind === "app" ? contribution.views?.find(entry => entry.descriptor.contribution_id === CODING_UI_CONTRIBUTION_ID) : undefined;
+  const view = contribution?.views?.find(entry => entry.descriptor.contribution_id === CODING_UI_CONTRIBUTION_ID);
   if (!view) return alert("Coding 页面未注册");
   return runWithLocale("zh", () => view.render({ contribution_id: CODING_UI_CONTRIBUTION_ID, surface: "workbench", model: { route_prefix: "", primitives: { escape: ports.escapeHtml } } }));
 }

@@ -50,9 +50,6 @@ export class GoalEventReporting {
       if (!this.state.isEventStateOwner(goal.goal_id)) {
         throw goalErrors["goals.event_state.not_owner"]("这个 Goal 还没有事件状态归属。请先保存意图或登记事件配置，不要把旧完成入口和新状态效果混用");
       }
-      if (!Array.isArray(input.events) || input.events.length === 0) {
-        throw goalErrors["goals.event_report.empty_batch"]("至少需要一条工作事实");
-      }
       const prepared = input.events.map((item, index) => this.configWrites.prepareReport(goal, item, index));
       const at = this.context.now().toISOString();
       const actorKind = eventActorKind(input.actor_kind);

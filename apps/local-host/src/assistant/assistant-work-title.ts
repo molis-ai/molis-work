@@ -5,9 +5,8 @@ import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-age
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { checkText } from "./assistant-service-shared.js";
 import { ASSISTANT_WORK_TITLE } from "../agent-definitions/system-prompts.js";
-import { registeredInstructionBody } from "../agent-definitions/instructions.js";
+import { platformPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
-import { replyLanguagePrompt } from "../reply-language.js";
 import type { WebLocale } from "../web-locale.js";
 
 /** The one structured answer the `assistant.work-title` instruction asks for (CODE-QUALITY §8 R3): the title as its own field. */
@@ -40,10 +39,9 @@ export function hostWorkTitler(homeDirectory: string, generation: () => HostText
   return async (request, { locale, signal }) => {
     const generate = generation();
     if (!generate) return null;
-    const instruction = registeredInstructionBody(homeDirectory, ASSISTANT_WORK_TITLE, ASSISTANT_WORK_TITLE.prompt_id);
-    const system = locale ? `${instruction}\n\n${replyLanguagePrompt(locale).body}` : instruction;
-    const result = await generate(fencedMaterials({ request }, `REQUEST_${randomUUID().replaceAll("-", "")}`), { system, signal, maxOutputTokens: "model-window",
-      structured: { name: "work_title", schema: WORK_TITLE_SCHEMA } });
+    const prompt = platformPrompt(homeDirectory, ASSISTANT_WORK_TITLE, fencedMaterials({ request }, `REQUEST_${randomUUID().replaceAll("-", "")}`), undefined, locale);
+    const result = await generate(prompt.user, promptRequest(prompt, { signal, maxOutputTokens: "model-window",
+      structured: { name: "work_title", schema: WORK_TITLE_SCHEMA } }));
     result.validateResult();
     signal.throwIfAborted();
     const answer = result.structured as { title?: unknown } | undefined;

@@ -1,10 +1,10 @@
 export { FORM_UI_CONTRIBUTION_ID, formUiContribution, formUiDescriptor, renderFormWorkbench } from "./ui.js";
 export type { FormUiModel, FormUiPrimitives, FormUiSurface } from "./ui.js";
 export { FORM_STYLES } from "./styles.js";
-export { FORM_INSTRUCTIONS } from "./prompts.js";
+export { formPrompts } from "./prompts.js";
 export { FORM_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export { createFormPlugin } from "./plugin.js";
-export { FORM_PLUGIN_ID, FORM_PROJECT_PLUGIN_ID, formManifest } from "./manifest.js";
+export { FORM_PLUGIN_ID, formManifest } from "./manifest.js";
 export { ownFormStores, FormStore, FORM_DATABASE } from "./store.js";
 export type { FormSql, FormSqlValue, FormStores } from "./store.js";
 export { formErrors } from "./error.js";

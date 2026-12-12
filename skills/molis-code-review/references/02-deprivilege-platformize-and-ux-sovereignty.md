@@ -15,7 +15,7 @@
 - **清查 `sweep-11` 四条反特权硬规范（无 CI 计数门禁，全靠审查把关）**：
   1. **宿主不替插件写成果**：插件成果与过程项只能经插件自己的 `services.artifacts` 按其 Manifest 声明写入；宿主代码仅能为宿主自有产出（如资产包恢复、`system.materials` 快照）调 `registerVersion`，绝不替 `Pages` 等任何插件代写版本或成果类型。
   2. **平台不持有插件内部组装对象**：`apps/`、`packages/`、`horizontal/`、`modules/`、`server/` 读插件事实只能调该插件登记在动作目录里的公开动作，绝不通过注册返回值或私有引用持有插件内部协调器、查询器或表读取器（如旧 `coordinator`、`goalsQuery`）。
-  3. **工作台共享样式零插件私名（`UXP-19`）**：`apps/workbench/src/styles/` 与 `packages/design-system/src/styles/` 中严禁残留 `.goal-*`、`.inbox-*`、`.coding-*`、`[data-work-surface="jelly"]` 等具体插件选择器（通用 HTML `.form-actions`/`.form-error`/`.form-disclosure` 除外）。
+  3. **工作台共享样式零插件私名（`UXP-19`）**：`apps/workbench/src/styles/` 与 `packages/design-system/src/styles/` 中严禁残留 `.goal-*`、`.inbox-*`、`.coding-*`、`[data-work-surface="<plugin_uuid>"]` 等具体插件选择器（通用 HTML `.form-actions`/`.form-error`/`.form-disclosure` 除外）。
   4. **工作台是唯一整页外壳**：插件只能在工作台槽位内提供内容，不得自行产出 `<!doctype html>` 整页或劫持浏览器新开标签页（所有合法整页入口必须在 `specs/shell-page-exceptions/spec.md` 有登记）。
 - **权限、连接器与异常态 100% 零特权（平权看异常态，决定 92 ①②）**：
   - 平权不只核正常挂载，必须同步核验异常与停用态：崩溃重开重试、停用后从全部发现/搜索/模型与 MCP 工具面隐去并统一返回 `actions.plugin_disabled`、以及外装连接器自带安装期钉死的 OAuth / 远端 MCP 授权（升级重问，凭据仍留宿主密钥库代发）均须与自带插件同权；插件自有权限不得混挂进平台服务表。
@@ -40,7 +40,7 @@
 
 - **开箱即用而非空壳框架**：交付 Skill 驱动、插件创作台、场景包或模板能力时，核查是否附带了经过真实材料验证的初始场景 Skill、14 类样例或合理项目预设（新建项目常用预设 `Pages + Todo + Jelly`，且支持自选或空白），而非把空白编辑器丢给用户自己写规则。
 - **出口错误与状态的人话产品化**：
-  - 所有底层失败在到达 UI、CLI 或助理回复前，是否由结构化 `ActionError`（`<owner>.*` 前缀）在出口按当前界面语言翻成**说清原因 + 给出可执行下一步**的产品提示？严查向用户直接裸露 JSON 报错栈、SQLite 错误原文、内部文件路径、UUID 或未翻译的英文异常。
+  - 所有底层失败在到达 UI、CLI 或助理回复前，是否由结构化 `ActionError`（`<owner>.*` 前缀）带上词条，在出口按「词条编号 → 按错误码找公共句 → 通用句」给出**说清原因 + 给出可执行下一步**的产品提示（英文说明只供开发者排错）？严查向用户直接裸露 JSON 报错栈、SQLite 错误原文、内部文件路径、UUID 或未翻译的英文异常。
   - 明确区分并诚实呈现「未配置 / 暂不可用（如 macOS 13 无 ScreenCaptureKit）/ 缺权限 / 离线 / 正在运行 / 部分成功 / 结果未知待核对」，严禁把加载失败画成「暂无内容」空态，也严禁在设置里显示可用、真用时却无声退回纯文字空谈。
 - **连接与模型接入去工程摩擦**：模型设置是否支持无 API Key 的本地回环服务（如 Ollama / LM Studio）且不搞死板的强探活阻断保存？外部账号连接短暂断线是否在同账号同授权下自动静默重连恢复，仅在需重登或权限变更时合并提醒？
 - **空态即引导**：每个空列表/空画布是否配有对象级 Lucide 图标、一句话用法说明和**唯一真实可点的创建/导入动作**（严禁摆两个重复创建按钮、假按钮或点不动的功能桩）。

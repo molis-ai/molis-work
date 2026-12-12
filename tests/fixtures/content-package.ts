@@ -4,7 +4,7 @@ import type { PluginMethodDeclaration, SkillResourceRole } from "@molis-ai/molis
 
 import type { packageAuthor } from "./code-package.js";
 
-// A signed content package: the package of a plugin with only declarations (Manifest `kind: "content"`, specs/skill-packs/contract-design.md
+// A signed content package: the package of a plugin with only declarations (no code entrypoint, specs/skill-packs/contract-design.md
 // §3), with each Skill's body at `skills/<skill_id>/SKILL.md` and its resources beside it. Shared by the install (08-6) and import (08-8) tests.
 
 export const CONTENT_PLUGIN_ID = "39118601-276f-43fe-84ee-2dbb379fd92b";
@@ -52,7 +52,7 @@ export function contentPackageParts(publisher: string, options: ContentPackageOp
       description: `用户要做${skill.name ?? skill.id}时使用。`, applies_to: skill.applies_to ?? "both", body, ...(resources.length ? { resources } : {}),
       ...(skill.connector_categories ? { connector_categories: skill.connector_categories } : {}) };
   });
-  const manifest = { plugin_uuid: options.pluginId ?? CONTENT_PLUGIN_ID, ...(options.version ? { summary: "Revision " + options.version } : {}), name: "会议技能", kind: "content",
+  const manifest = { plugin_uuid: options.pluginId ?? CONTENT_PLUGIN_ID, ...(options.version ? { summary: "Revision " + options.version } : {}), name: "会议技能",
     publisher: { publisher_id: publisher }, entrypoints: [], permissions: [], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, methods,
     ...(options.scope === "home" ? { runtime: { scope: "home" } } : {}),

@@ -50,7 +50,7 @@ function probe(short: string, options: ProbeOptions = {}) {
   // `wait` declares the write permission, `bare` is concurrent without it, `serial` declares it but does not wait, `look` is a query.
   const wait = define("wait", "command", write ? [JW] : [], "concurrent"), bare = define("bare", "command", [], "concurrent");
   const serial = define("serial", "command", write ? [JW] : []), look = define("look", "query", []);
-  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", `${short}:read`, `${short}:write`, ...grants].map(permission => ({ permission, reason: "记自己场景的判断" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, bare, serial, look],
@@ -79,7 +79,7 @@ function probe(short: string, options: ProbeOptions = {}) {
   } });
   const definition: PluginDefinition = { manifest, async start(context) {
     state.services = context.services;
-    return { kind: "app", views: [], actions: [handler(wait), handler(bare), handler(serial), handler(look)],
+    return { views: [], actions: [handler(wait), handler(bare), handler(serial), handler(look)],
       ...(hasScene ? { action_scenes: [{ scene_id: scene.scene_id, version: 1, bindings: () => [...state.bindings.values()],
         bind: (_caller: ActionCallContext, value: ActionSceneBinding) => { state.bindings.set(value.binding_id, value); },
         // A read-only callback: it is handed no way to write, and the ledger agrees.

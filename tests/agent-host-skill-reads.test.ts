@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -22,7 +23,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const DIRECTORY = "/Users/tester/code/project";
-const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }], prompts: [] };
+const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }] };
 
 const ref = (n: number): SkillSelection => ({ source: { kind: "plugin", plugin_id: "fa7e1fbf-0390-47e5-858a-02820dd16f03" },
   skill_id: `skill-${n}`, install_id: "writing-install" });
@@ -93,7 +94,7 @@ test("SKC-07: five Skills the Host's delegation named and five the page chose ar
       return refs ? { results: refs.map(body) } : { skills: Array.from({ length: 10 }, (_, n) => entry(ref(n))) };
     },
   };
-  const plugin: ActionCallContext = { actor_id: "plugin:coding", project_id: "project", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [SKILLS_READ_PERMISSION] };
+  const plugin: ActionCallContext = { actor_id: `plugin:${builtinPluginUuid("coding")}`, project_id: "project", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [SKILLS_READ_PERMISSION] };
   const person: ActionCallContext = { actor_id: "person", project_id: "project", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
   const delegated = Array.from({ length: 5 }, (_, n) => ref(n)), chosen = Array.from({ length: 5 }, (_, n) => ref(n + 5));
   const catalog = roundSkillCatalog({ client, plugin, delegated: { person, refs: delegated }, named: delegated, workspaceConsumer: "coding" });
@@ -101,9 +102,9 @@ test("SKC-07: five Skills the Host's delegation named and five the page chose ar
   const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
   const run = await host.start("probe", startRequest([...delegated, ...chosen]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog });
   const count = (action: string, actor: string) => seen.filter(call => call.action === action && call.actor === actor);
-  assert.equal(count("skills.catalog.list", "plugin:coding").length, 1);
+  assert.equal(count("skills.catalog.list", `plugin:${builtinPluginUuid("coding")}`).length, 1);
   assert.equal(count("skills.catalog.list", "person").length, 1);
-  assert.deepEqual(count("skills.body.read", "plugin:coding").map(call => call.refs), [5], "the page's choices are read as the plugin");
+  assert.deepEqual(count("skills.body.read", `plugin:${builtinPluginUuid("coding")}`).map(call => call.refs), [5], "the page's choices are read as the plugin");
   assert.deepEqual(count("skills.body.read", "person").map(call => call.refs), [5], "the delegated ones as the person who named them");
   assert.equal(seen.length, 4);
   assert.ok(seen.every(call => call.named === 5), "every read carries the round's named list");
@@ -127,7 +128,7 @@ test("SKC-13: a catalog Skill that names a tool the role lacks starts the round,
   const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
   const { catalog } = countingCatalog(() => ["read-file", "change-capability"]);
   const run = await host.start("probe", startRequest([ref(1)]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog,
-    reply_language: { locale: "en", prompt: { prompt_id: "reply-language", version: 1, body: "Reply in English." } } });
+    reply_language: { locale: "en", name: "English" } });
   assert.deepEqual(seen[0]!.role!.skills![0]!.tools, ["read-file", "change-capability"], "the Skill is described as declared");
   assert.deepEqual(seen[0]!.role!.host_tools, ["read-file"], "the role is not widened");
   assert.deepEqual(run.frozen.host_tools, ["read-file"]);

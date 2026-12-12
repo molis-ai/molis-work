@@ -147,7 +147,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     assert.equal(old.artifacts!.read({ version_uuid: firstVersion! }), undefined, "nor after the recovery started another activation");
 
     failStop = true;
-    await assert.rejects(runtime.uninstall(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    await assert.rejects(runtime.uninstall(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
     assert.equal(runtime.get(installId).state, "crashed");
     assert.equal(runtime.contribution(installId), null);
     assert.deepEqual(ui.list(), []);
@@ -163,7 +163,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     failStart = true;
     failStop = false;
     runtime.install({ definition, deployment: "local", grants: definition.manifest.permissions.map(permission => permission.permission) });
-    await assert.rejects(runtime.start(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    await assert.rejects(runtime.start(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
     assert.deepEqual(ui.list(), []);
     assert.deepEqual(pluginActions(store, DEMO_PROJECT_ID).registry.registry.descriptors(), [], "failed startup must release SDK actions");
     assert.equal(runtime.get(installId).state, "crashed");
@@ -244,7 +244,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     await assert.rejects(runtime.recover(installed.install_id), /只有 crashed/);
     await assert.rejects(runtime.recover(installed.install_id, { release_quarantine: true }), /已隔离/);
     assert.equal(runtime.get(installed.install_id).state, "quarantined");
-    assert.throws(() => contexts.at(-1)!.requireGrant("storage:private"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    assert.throws(() => contexts.at(-1)!.requireGrant("storage:private"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
     failStart = false;
     await runtime.recover(installed.install_id, { release_quarantine: true });
     assert.equal(runtime.get(installed.install_id).state, "running");
@@ -276,10 +276,10 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }) });
   runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions });
-  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: "11e94673-d827-4382-ad93-f9ded98d0f97", kind: "app", integrations: undefined, connection_services: undefined, permissions: [],
+  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: "11e94673-d827-4382-ad93-f9ded98d0f97", integrations: undefined, connection_services: undefined, permissions: [],
     actions: [ownerAction], capabilities: { provides: [] } }, async start(context) {
     const { bindOwnerPluginAction } = await import("@molis-ai/molis-work-plugin-sdk");
-    return { kind: "app", actions: [bindOwnerPluginAction(context, ownerAction, async (_input, beforeWrite) => {
+    return { actions: [bindOwnerPluginAction(context, ownerAction, async (_input, beforeWrite) => {
       const current = await context.services!.actions!.discover();
       assert.ok(current.some(row => row.capability_id === ownerAction.capability_id && row.provider.plugin_install_id === context.install_id));
       entered.resolve(); await release; await beforeWrite();

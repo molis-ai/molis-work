@@ -56,12 +56,12 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
       permissions: declare ? ["notifications:write"] : [], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
     const query: ActionDefinition = { ...command, capability_id: name + ".read", operation: "query", action: { ...command.action, kind: "query" } };
     const serial: ActionDefinition = { ...command, capability_id: name + ".serial", action: { ...command.action, scheduling: undefined } };
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: ["storage:private", "example:read", "example:write", ...declare ? ["notifications:write"] : []].map(permission => ({ permission, reason: "Store and deliver" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, query, serial],
       databases: { partition: { version: 1, read_permission: "example:read", write_permission: "example:write", schema: `CREATE TABLE ${name}_notes (text TEXT NOT NULL);` } } },
-      async start(context) { services = context.services!; return { kind: "app", actions: [command, query, serial].map(action => ({ ...action, handle: async caller => { await work(caller); return {}; } })) }; } };
+      async start(context) { services = context.services!; return { actions: [command, query, serial].map(action => ({ ...action, handle: async caller => { await work(caller); return {}; } })) }; } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
     const installation = () => platform.runtime.list().find(record => record.plugin_id === id)!;
     return { id, installation, get database() { return services.database!; }, get notifications() { return services.notifications; },

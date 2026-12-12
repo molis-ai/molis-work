@@ -1,6 +1,7 @@
+import { FEED_PLUGIN_ID } from "./identity.js";
 import { feedDisplayTitle } from "./display-title.js";
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow, type WorkEvent, type WorkEventWindow, type ActionCallContext, type ActionSubject, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow, type WorkEvent, bindActionHandler, type ActionCallContext, type ActionSubject, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { categoryForSource, type ServiceCategoryMap } from "./integration-key.js";
 import type { FeedApplication } from "./application.js";
@@ -10,8 +11,8 @@ export const feedWorkEventsAction = defineWorkEventsAction("feed.events", ["feed
 export type SourceCategories = () => Promise<ServiceCategoryMap>;
 export function createFeedHomeEventsHandler(feed: FeedApplication, board: string, hydrate: FeedHydrate,
   categories: SourceCategories, readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>) {
-  return { ...feedWorkEventsAction, handle: async (caller: ActionCallContext, value: unknown) => {
-    const window = value as WorkEventWindow; assertWorkEventWindow(window);
+  return bindActionHandler(feedWorkEventsAction, async (window, caller) => {
+    assertWorkEventWindow(window);
     const byService = await categories();
     const inbox = feed.listInboxEntries(board);
     const inboxed = new Set(inbox.filter(entry => entry.subject_type === "feed_item").map(entry => entry.subject_id));
@@ -31,7 +32,7 @@ export function createFeedHomeEventsHandler(feed: FeedApplication, board: string
         content: uiText.text(disconnected ? "feed.work-event.disconnected-content" : "feed.work-event.sync-failed-content"),
         facts: [[uiText.text("feed.work-event.fact-from"), source.name], [uiText.text("feed.work-event.fact-state"), uiText.text(disconnected ? "feed.ui.disconnected" : "feed.work-event.sync-failed")],
           [uiText.text("feed.work-event.fact-attached"), uiText.text("feed.work-event.feed-sources")]], needs_attention: true,
-        open: { kind: "group", surface: "feed", id: source.source_id, title: source.name, label: uiText.text("feed.ui.view-source") } });
+        open: { kind: "group", surface: FEED_PLUGIN_ID, id: source.source_id, title: source.name, label: uiText.text("feed.ui.view-source") } });
     }
     for (const original of feed.reads.items(board)) {
       const occurred = original.source_created_at || original.imported_at;
@@ -48,8 +49,8 @@ export function createFeedHomeEventsHandler(feed: FeedApplication, board: string
         content: item.body || item.materials.map(material => material.content || material.preview).filter(Boolean).join("\n\n") || item.summary || item.title,
         facts: [[uiText.text("feed.work-event.fact-from"), item.source_label || item.source_kind], [uiText.text("feed.work-event.fact-state"), uiText.text("feed.work-event.recorded")],
           [uiText.text("feed.work-event.fact-attached"), goalLabel]], needs_attention: false,
-        open: { kind: "item", surface: "feed", id: item.item_id, title: feedDisplayTitle(item), label: uiText.text("feed.work-event.open-item") } });
+        open: { kind: "item", surface: FEED_PLUGIN_ID, id: item.item_id, title: feedDisplayTitle(item), label: uiText.text("feed.work-event.open-item") } });
     }
-    return { source: { surface: "feed", title: "Feed", icon: "rss" }, events };
-  } };
+    return { source: { surface: FEED_PLUGIN_ID, title: "Feed", icon: "rss" }, events };
+  });
 }

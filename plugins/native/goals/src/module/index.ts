@@ -73,11 +73,7 @@ export class GoalsModule {
         goals.createGoal(projectId, input, write),
       addRelation: (projectId: string, input: AddGoalRelationInput, write: GoalsActorWrite) =>
         goals.addRelation(projectId, input, write),
-      deactivateRelation: (
-        projectId: string,
-        input: { relation_id: string; reason: string },
-        write: GoalsActorWrite,
-      ) => goals.deactivateRelation(projectId, input, write),
+      deactivateRelation: (projectId, input, write) => goals.deactivateRelation(projectId, input, write),
       validateGoalInput: (input: CreateGoalInput) => goals.validateGoalInput(input),
     };
     this.lifecycle = lifecycle;

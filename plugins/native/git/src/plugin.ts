@@ -1,7 +1,7 @@
 import {
   HOST_REVIEW_SETTLED_EVENT,
   type HostReviewSettledPayload,
-  type PluginAppContribution,
+  type PluginContribution,
   type PluginDefinition,
   type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -29,13 +29,12 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
   return {
     manifest: gitManifest,
     event_types: gitEventTypes,
-    async start(context: PluginStartContext): Promise<PluginAppContribution> {
+    async start(context: PluginStartContext): Promise<PluginContribution> {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       // Git's own pages read the working tree again (PG-061). Only from a delivery: Git keeps no timer or listener that could
       // call it once this activation has stopped (BL-411).
       const readAgain = () => context.services?.ui.invalidate();
       return {
-        kind: "app",
         views: [gitUiContribution],
         routes: gitRoutes(context),
         actions: gitActionHandlers(context),

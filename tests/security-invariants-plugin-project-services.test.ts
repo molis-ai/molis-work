@@ -85,7 +85,7 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
     input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" },
       which: { type: "string" }, subject: { type: "string" }, target_owner: { type: "string" }, target_id: { type: "string" }, entry_id: { type: "string" },
       status: { enum: ["open", "in_progress", "done", "dismissed"] }, revision: { type: "integer" } } }, output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { partition: table },
@@ -95,7 +95,7 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
   const insert = (tx: PluginDatabaseTransaction, name: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
   const definition: PluginDefinition = { manifest, async start(context) {
     services = context.services;
-    return { kind: "app", views: [], actions: [{ ...act, handle: async (_caller, raw) => {
+    return { views: [], actions: [{ ...act, handle: async (_caller, raw) => {
       const input = raw as ProbeInput, own = context.services!, database = own.database!;
       const held = () => { gate.entered.resolve(); return gate.release.promise; };
       const both = (tx: PluginDatabaseTransaction) => { insert(tx, input.name); for (const which of ["create", "put"] as const) call(own, tx, manifest.attention, which, id, input.name); };
@@ -642,7 +642,7 @@ test("S-68 an Inbox entry and the plugin's own rows land together or not at all:
 
 // RAC-279
 test("S-68 a Manifest declares attention subjects only with attention:write, in the owner's own declared shape, once each", () => {
-  const base = { plugin_uuid: "ae07026a-d77c-496a-ac74-2233ebf052fe", name: "subjects", kind: "app",
+  const base = { plugin_uuid: "ae07026a-d77c-496a-ac74-2233ebf052fe", name: "subjects",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
  };

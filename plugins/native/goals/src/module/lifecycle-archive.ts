@@ -1,3 +1,4 @@
+import type { ArchiveGoalInput, TrashGoalInput } from "../action-schema.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
@@ -20,7 +21,7 @@ export class GoalArchiveCommands {
 
   setArchived(
     projectId: string,
-    input: { goal_id: string; archived: boolean; reason?: string },
+    input: ArchiveGoalInput,
     write: GoalsActorWrite,
   ): GoalArchiveResult {
     const reasonText = input.reason?.trim() ?? "";
@@ -79,7 +80,7 @@ export class GoalArchiveCommands {
 
   setTrashed(
     projectId: string,
-    input: { goal_id: string; trashed: boolean; reason?: string },
+    input: TrashGoalInput,
     write: GoalsActorWrite,
   ): GoalTrashResult & { replayed: boolean; observed_event_cursor: number } {
     // A reason is optional when moving to or restoring from trash (BP goals trash reason optional).

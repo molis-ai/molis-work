@@ -326,10 +326,19 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
   const { runtime, state } = deps;
   return async (observed: Parameters<NonNullable<NonNullable<Parameters<Runtime["startAgentRun"]>[0]["subagents"]>["onStarted"]>>[0]) => {
     verifySubagentStart(runtime, children.roles, children.roots)(observed);
+    const registered = runtime.subagents.list().find(child => child.run.id === observed.run.ref.id && child.session.id === observed.childSession.ref.id)!;
+    const role = children.roles.get(exactCharacterKey(registered.character!))!;
+    let sent = state.childPromptDispatch?.(index.owner.plugin_id, role);
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
     const outputs: ExactRef<"resource">[] = [];
     unsubSubagent = observed.run.subscribe(event => {
+      // The first attempt inherits its parent's network fence. Only this child's own model events prove which run sent.
+      if (sent && (event.type === "model-reported" || event.type === "text-delta" || event.type === "reasoning-delta" || event.type === "tool-call"
+        || event.type === "usage-recorded" || (event.type === "retry-waiting" && event.reason !== "not-sent"))) {
+        sent();
+        sent = undefined;
+      }
       for (const changed of state.subagentListeners) changed(observed.parentRun.id);
       if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
       if (isTerminalEventType(event.type) && !subagentDone) {
@@ -338,8 +347,6 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
         void deps.roundResources.expire(outputs).catch(() => undefined);
       }
     });
-    const registered = runtime.subagents.list().find(child => child.run.id === observed.run.ref.id && child.session.id === observed.childSession.ref.id)!;
-    const role = children.roles.get(exactCharacterKey(registered.character!))!;
     // Every child's run hears what its neighbours on the task graph send it (letters are handed over by the Host).
     state.sessionRuns.add(observed.run.ref.id); state.liveSessions.set(observed.childSession.ref.id, observed.run.ref.id);
     const parentWork = children.work;
@@ -415,7 +422,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
           ...(granted ? { workspace: "required" as const, directory: { canonical_path: granted.path, realpath_verified: true } } : { workspace: "business" as const, directory: undefined }),
           host_tools: [...role.host_tools], text_materials: (children.materials.get(registered.character!.id)?.materials ?? []).map(
             ({ material_id, title, delivery }) => ({ material_id, title, delivery })), skills: [], mcp_tools: [], mcp_sources: [], budget: null,
-          prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, version: prompt.version, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
+          prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
     state.runSessions.set(childRun.run_id, childRun.session_id); state.runRefs.set(childRun.run_id, observed.run.ref);
     if (granted) state.runRoots.set(childRun.run_id, granted.rootRef);
     const bridgeFailed = async () => {
@@ -905,7 +912,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       for (const { control } of activeExact()) await control.beforeEffect();
       return () => { requireSynchronous(original?.()); assertDispatchCurrent(); };
     };
-    const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch,
+    const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, prepareDispatch, onModelDispatch: input.onModelDispatch,
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, item.title + "\n\n" + item.text]));
     const submitResult = input.character.result_schema
@@ -994,13 +1001,19 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) });
     // The stop check follows this round; its ending review, when the round's owner gave one, runs with the owner's
     // instructions on the round's own model, behind the same pre-dispatch check.
+    const dispatchSide = <T>(kind: "compaction" | "ending_review", send: () => Promise<T>) =>
+      deps.dispatchGuards.run({ ...dispatchGuard, onModelDispatch: () => input.onModelDispatch?.(input.provenance.frozen[kind]!.prompt_id) }, send);
     const reviewCache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
     guardRound(state, input, mode.business, input.ending_review ? { instructions: input.ending_review.prompt, protocol: input.model.protocol, endpoint: input.model.endpoint,
-      model: input.model.model, credentialRef, ...reviewCache, dispatch: operation => deps.dispatchGuards.run(dispatchGuard, operation) } : undefined, actionController.signal);
+      model: input.model.model, credentialRef, ...reviewCache, dispatch: operation => dispatchSide("ending_review", operation) } : undefined, actionController.signal);
     // A new Run owns its dispatch scope. A callback from a completed Run may have asked for this start.
-    const start = () => runtime.startAgentRun(sdkStart(deps, input, index, {
-      attemptIndex, session, root, business: mode.business, credentialRef, childRoles, childMaterials, childRoots, ...prepared, work, reader, submitResult, textResources: materials.textResources, binding, referenceKinds,
-    }));
+    const start = () => {
+      const config = sdkStart(deps, input, index, {
+        attemptIndex, session, root, business: mode.business, credentialRef, childRoles, childMaterials, childRoots, ...prepared, work, reader, submitResult, textResources: materials.textResources, binding, referenceKinds,
+      });
+      const compact = config.compactor;
+      return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchSide("compaction", () => compact(request)) } : config);
+    };
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
       deps.dispatchGuards.run({ ...dispatchGuard, modelIdleMs: idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE }, async () => {
         try { return await start(); }

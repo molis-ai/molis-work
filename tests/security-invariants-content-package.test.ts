@@ -115,21 +115,22 @@ test("SKC-03 S-content-package a package path or declared path that leaves the p
 
 test("SKC-02 S-content-package a plugin with only declarations that writes an entrypoint, a permission, an action it provides, or a Skill twice is refused at the preview, and nothing is written", async () => {
   const publisher = packageAuthor();
-  const cases: Array<[string, (manifest: PluginManifest) => void]> = [
-    ["an entrypoint", manifest => { manifest.entrypoints = [{ deployment: "local", entrypoint: "plugin.mjs" }]; }],
+  // An entrypoint makes it a package with code, refused here because the code it names is not in it.
+  const cases: Array<[string, (manifest: PluginManifest) => void, string?]> = [
+    ["an entrypoint", manifest => { manifest.entrypoints = [{ deployment: "local", entrypoint: "plugin.mjs" }]; }, "plugin.package_invalid"],
     ["a permission", manifest => { manifest.permissions = [{ permission: "storage.read", reason: "读" }] as PluginManifest["permissions"]; }],
     ["an action it provides", manifest => { manifest.capabilities = { provides: ["meeting.notes"] }; }],
     ["a Skill declared twice", manifest => { manifest.methods = [manifest.methods![0]!, manifest.methods![0]!]; }],
     ["a Skill that names a tool outside the allowed set", manifest => { manifest.methods![0] = { ...manifest.methods![0]!, tools: ["shell.exec"] }; }],
     ["a Skill for a surface that does not exist", manifest => { manifest.methods![0] = { ...manifest.methods![0]!, applies_to: "everywhere" as never }; }],
   ];
-  for (const [label, change] of cases) {
+  for (const [label, change, code] of cases) {
     const h = await harness();
     try {
       const { manifest, files } = contentPackageParts(publisher.label);
       change(manifest);
       await assert.rejects(h.service.preview({ bundle: rawBundle(contentPayload(manifest, files)) }, who),
-        (error: unknown) => refused("plugin.declaration_invalid")(error) || refused("plugin.manifest_invalid")(error), label);
+        (error: unknown) => code ? refused(code)(error) : refused("plugin.declaration_invalid")(error) || refused("plugin.manifest_invalid")(error), label);
       h.nothingWritten();
     } finally { await h.done(); }
   }

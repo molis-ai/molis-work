@@ -130,7 +130,7 @@ export interface EventState {
 
 /** The lines a version conflict shows: the current expected result and the two versions it is measured against. */
 export const conflictLines = (state: EventState) =>
-  "<p>" + escapeHtml(globalThis.t.text("goals.event-document-client.current-expected-result")) + globalThis.t.text("common.punctuation.label-separator") + escapeHtml(state.agreement?.outcome || globalThis.t.text("goals.event-document-client.not-filled")) + "</p>"
+  "<p>" + escapeHtml(globalThis.t.text("goals.event-document-client.current-expected-result", { result: state.agreement?.outcome || globalThis.t.text("goals.event-document-client.not-filled") })) + "</p>"
   + "<p>" + escapeHtml(globalThis.t.text("goals.event-document-client.agreement-version")) + " " + escapeHtml(state.agreement?.version ?? "") + " · " + escapeHtml(globalThis.t.text("goals.event-document-client.configuration-version")) + " " + escapeHtml(state.config?.version ?? "") + "</p>";
 
 /** A new row of a record template's field list. */

@@ -1,22 +1,23 @@
 import { defineFileEntriesAction, defineSearchEntriesAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionDefinition, defineArtifactPreviewAction, defineSettingsActions, objectSchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 
+export const PROBE_PLUGIN_ID = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+
 export const PROBE_READ = "probe:read", PROBE_WRITE = "probe:write";
 export const PROBE_SUBJECT_KIND = "probe_note";
 export const PROBE_KEEP_JOB = "probe-keep";
-export const PROBE_PROJECT_PLUGIN_ID = "probe";
 export type ProbeNote = { id: string; title: string; created_at: string; updated_at: string };
 
 const text = { type: "string" } as const, id = { ...text, minLength: 1, maxLength: 64 };
 const note = objectSchema({ id, title: text, created_at: text, updated_at: text });
-const create = objectSchema({ title: { ...text, minLength: 1, maxLength: 200 } }), remove = objectSchema({ id, expected_updated_at: text });
+const list = objectSchema({}), create = objectSchema({ title: { ...text, minLength: 1, maxLength: 200 } }), remove = objectSchema({ id, expected_updated_at: text });
 const share = objectSchema({ id });
 const base = { audiences: ["user", "agent", "workflow", "mcp", "plugin"] as const, subject_kinds: [PROBE_SUBJECT_KIND] };
-const kinds = [{ kind: PROBE_SUBJECT_KIND, title: "探针笔记", surface: PROBE_PROJECT_PLUGIN_ID }];
+const kinds = [{ kind: PROBE_SUBJECT_KIND, title: "探针笔记", surface: PROBE_PLUGIN_ID }];
 
 export const probeActions = {
-  list: createActionDefinition<Record<string, never>, { notes: ProbeNote[]; delivered: string | null; received: string | null; due: string[] }>("probe.notes.list", "query", {
-    ...base, title: "读探针笔记", description: "列出这个项目的笔记", permissions: [PROBE_READ], input_schema: objectSchema({}),
+  list: createActionDefinition<InferActionInput<typeof list>, { notes: ProbeNote[]; delivered: string | null; received: string | null; due: string[] }>("probe.notes.list", "query", {
+    ...base, title: "读探针笔记", description: "列出这个项目的笔记", permissions: [PROBE_READ], input_schema: list,
     output_schema: objectSchema({ notes: { type: "array", items: note }, delivered: { type: ["string", "null"] }, received: { type: ["string", "null"] }, due: { type: "array", items: text } }) }),
   create: createActionDefinition<InferActionInput<typeof create>, { note: ProbeNote }>("probe.notes.create", "local_write", {
     ...base, title: "记一条笔记", description: "记下一条可撤销的笔记", permissions: [PROBE_WRITE], input_schema: create, output_schema: objectSchema({ note }),

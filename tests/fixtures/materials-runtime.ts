@@ -22,13 +22,13 @@ export function materialsProbe(name = "materialsprobe", options: { permissions?:
     source: async (context: PluginStartContext, _caller: ActionExecutionContext): Promise<unknown> => context.services!.materials!.readSource!("http://127.0.0.1/"),
   };
   const definition: PluginDefinition = { execution: options.execution, manifest: {
-    plugin_uuid: id, name, kind: "app",
+    plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "材料服务测试声明" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, source, serial, plain],
   }, async start(context) {
     contexts.push(context);
-    return { kind: "app", actions: [read, source, serial, plain].map(item => ({ ...item,
+    return { actions: [read, source, serial, plain].map(item => ({ ...item,
       handle: (caller: ActionExecutionContext) => (item === source ? behavior.source : behavior.read)(context, caller),
     })) };
   } };

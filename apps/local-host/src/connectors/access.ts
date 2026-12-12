@@ -413,7 +413,7 @@ export interface SourceAccountCall {
 }
 
 function requireAccountGrant(scope: Pick<SourceAccountCall, "granted">): void {
-  if (!scope.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw new ActionError("actions.forbidden", "这个集成插件通过账号发请求的权限没有开启，可以在插件设置里打开",
+  if (!scope.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw new ActionError("actions.forbidden", "这个插件通过账号发请求的权限没有开启，可以在插件设置里打开",
     { details: { permissions: [PLUGIN_CONNECTIONS_PERMISSION] } });
 }
 
@@ -1134,10 +1134,11 @@ export async function runWebSearch(home: string, input: { query: string; count?:
   const revision = provider.account ? withConnectorConnections(home, store => store.require(source.source_id, provider.id).updated_at, "required") : undefined;
   await call.beforeEffect();
   call.signal.throwIfAborted();
-  const driver = await provider.resolve();
-  if (driver.max_query_characters && [...query].length > driver.max_query_characters) {
-    throw webSearchErrors.query_invalid(`${source.title} 每次最多搜索 ${driver.max_query_characters} 个字符，请缩短搜索词`);
+  const limit = provider.max_query_characters;
+  if (limit !== undefined && [...query].length > limit) {
+    throw webSearchErrors.query_invalid(`${source.title} 每次最多搜索 ${limit} 个字符，请缩短搜索词`);
   }
+  const driver = await provider.resolve();
 
   async function search(signal: AbortSignal): Promise<WebSearchQueryResponse> {
     const scope = provider.account;

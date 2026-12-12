@@ -136,12 +136,12 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
       : home ? "workbench.global-search.search-personal" : "workbench.global-search.search-personal-content-jump-tool-name")];
     if (remote.status === "loading" && !remote.hits.length) return ["running", globalThis.t.text("workbench.global-search.searching")];
     const indexing = remote.sources.filter((source) => source.state === "indexing").map((source) => source.title);
-    if (indexing.length) return ["indexing", globalThis.t.text("workbench.global-search.building-search-index-list", { list: indexing.join(globalThis.t.text("common.list.separator")) })];
+    if (indexing.length) return ["indexing", globalThis.t.text("workbench.global-search.building-search-index-list", { list: globalThis.listArg(indexing) })];
     const failing = remote.sources.filter((source) => ["failed", "stale", "unavailable"].includes(source.state));
-    if (failing.length) return ["partial", globalThis.t.text("workbench.global-search.some-content-can-t-be-searched-right-now-list", { list: failing.map((source) => source.reason ? globalThis.t.text("workbench.global-search.unsearchable-source", { title: source.title, reason: source.reason }) : source.title).join(globalThis.t.text("common.list.separator")) })];
+    if (failing.length) return ["partial", globalThis.t.text("workbench.global-search.some-content-can-t-be-searched-right-now-list", { list: globalThis.listArg(failing.map((source) => source.reason ? globalThis.t.text("workbench.global-search.unsearchable-source", { title: source.title, reason: source.reason }) : source.title)) })];
     // A project that is not open is not woken for a keystroke: say which ones were left out, so opening one is the person's choice.
     const closed = (remote.projects || []).filter((project) => !project.searched).map((project) => project.title);
-    if (closed.length) return ["", globalThis.t.text("workbench.global-search.closed-projects-not-searched-list", { list: closed.join(globalThis.t.text("common.list.separator")) })];
+    if (closed.length) return ["", globalThis.t.text("workbench.global-search.closed-projects-not-searched-list", { list: globalThis.listArg(closed) })];
     return ["", ""];
   };
   const paintSelection = () => {

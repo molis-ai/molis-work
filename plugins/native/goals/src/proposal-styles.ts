@@ -1,4 +1,4 @@
-/** Decision component CSS. Scoped under `.goal-tree-proposal-decision` so it travels in `/assets/molis-work-plugins/goals.css` (PEQ-08). */
+/** Decision component CSS. Scoped under `.goal-tree-proposal-decision` so it travels in `/assets/molis-work-plugins/<plugin_uuid>.css` (PEQ-08). */
 export const GOALS_DECISION_COMMON_STYLES = `  .goal-tree-proposal-decision.decision-record { min-width: 0; margin: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 5px; overflow: hidden; background: var(--paper); }
   .goal-tree-proposal-decision .decision-record-heading { min-height: 40px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--page); display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   .goal-tree-proposal-decision .decision-record-heading > small { min-width: 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; text-align: right; }

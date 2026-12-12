@@ -1,9 +1,8 @@
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Filters } from "./action-schema.js";
 import type { CogniaSql, CogniaSqlValue } from "./store.js";
 import { cogniaErrors, requireCognia, type Domain, type Draft, type Material, type Source } from "./types.js";
 
-export type Filters = { query?: string; domain_id?: string; source_id?: string };
-export const pageFields = { page_size: { type: "integer", minimum: 1 }, cursor: { type: ["string", "null"] } } as const;
 const sizeOf = (request: PageRequest) => Math.min(request.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
 
 function decode(cursor: string, count: number): (string | null)[] {

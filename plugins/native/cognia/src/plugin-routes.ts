@@ -12,7 +12,7 @@ export function cogniaRoutes(context: PluginStartContext): PluginRouteBinding[] 
     return value as Record<string, unknown>;
   };
   const route = (action: ActionDefinition, routeId: string, input: (request: PluginRouteRequest) => unknown) =>
-    bindPluginActionRoute(context, action, input as never, routeId);
+    bindPluginActionRoute(context, action, input, routeId);
   const id = (request: PluginRouteRequest) => ({ id: request.params.id });
   const identified = (request: PluginRouteRequest) => ({ ...body(request), ...id(request) });
   const read = (request: PluginRouteRequest) => ({ ...id(request), ...(request.query.revision !== undefined ? { revision: Number(request.query.revision) } : {}) });

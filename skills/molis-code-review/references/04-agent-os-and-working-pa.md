@@ -11,14 +11,14 @@
 
 - **唯一执行入口**：列出全仓每一处生产 AI 调用点（多轮对话、单次补全、结构化抽取、生图、OCR、语音转写、子代理与定时任务），核实 100% 经 Local Host -> `horizontal/agent-host` -> `@prologue/sdk` 执行，单 Home 单常驻执行进程，无任何直连模型厂商或旧执行器旁路。
 - **运行中快照与下一轮更新**：追踪 Character / Skill / 提示词在跨两轮运行期间被修改时的行为——**正在运行的一轮必须保持启动时的定义快照不被中途悄悄改写**，下一轮独立推进或跨轮等待恢复时读取最新生效定义，但**停止与撤权（`C-09`）必须当场立即生效**。
-- **零版本号体系**：Skill、Character 与判断规则均无版本号、无草稿/发布双轨、无历史回滚锁（保存即最新生效）；修改权限统一经 `UnifiedPermissionService`（`asset:edit:<kind>:<id>`）裁决。
+- **零版本号体系**：Skill、Character、判断规则与提示词均无版本号、无草稿/发布双轨、无历史回滚锁（保存即最新生效）；修改权限统一经 `UnifiedPermissionService`（`asset:edit:<kind>:<id>`）裁决。
 
 ### 1.2 提示词治理（`horizontal/prompts`）与单语单点注入
 
 - **三分类全量登记（决定 74）**：所有指令、角色提示词、基础/辅助提示词、判断提示词与系统技能，必须登记在 `editable`、`internal`（不向用户展示、不导出，所有保存/重置/导入/同步路径一律硬拒覆盖并防磁盘篡改）、`user-owned` 三类之一；严禁在模块、宿主或插件中残留未登记的裸提示词字符串。
 - **英文单份 + 正文哈希**：平台与官方插件写给模型看的提示词与系统 Skill 正文只保留一份英文（严查 `.en.md` 双份对照或按 UI 语言分叉多套内联提示词），以正文内容哈希替代提示词版本号。
 - **回复语言单点注入与不可信数据围栏**：
-  - 平台仅在唯一位置（`reply-language/<lang>.md` / `AgentStartAuthority.reply_language`）将回复语言注入 `Dynamic system` 尾部。
+  - 平台仅在唯一位置（`horizontal/prompts` 的 `replyLanguageLine` / `AgentStartAuthority.reply_language`）将回复语言注入 `Dynamic system` 尾部。
   - 有界单次调用必须显式声明 `reply_language: "follow" | "none"`——给人看的正文用 `"follow"`，**结构化 JSON 抽取器必须用 `"none"`（严禁盲灌回复语言干扰抽取）**，且所有不可信外部/用户侧材料必须用 `fencedMaterials` 围栏隔离。
 
 ### 1.3 KV-Cache 双缓存域稳定与 Context over Control
@@ -43,8 +43,9 @@
 
 ### 1.5 观测采集与四类正交资源账本
 
-- 对照 `horizontal/observation/src/coverage-plan.ts`、运行时 Manifest 观测登记与 `docs/horizontal/observation.md`：从真实埋点核查是否重复记账、漏记、泄露敏感正文，以及**采集写入失败是否做到了完全隔离、绝不干扰主业务**。
-- 核查指标与评测（`horizontal/evaluation`，生产启动解耦且 `evaluation_holds` 独立于生产 `observation.db`）能否严格区分**一次曝光、一次用户点选、一次工具尝试、一次真实业务生效、一次本人认可/后续返工**。
+- 按[接入分工](../../../docs/horizontal/observation.md#integration)找最能确认事实的一方。普通调用复用动作出口，公共阶段看平台服务或工作台，插件独有的结果看自己的 Manifest 和实际写入。检查是否重复采集、把同一回执算了两次，或把重试、旧窗口的结果归给另一项工作。声明接通、实际可读、下游能正确判断分开核实。有疑点时才做[隔离回读](../../../docs/horizontal/observation.md#verify-observation)。
+- 按受影响的用途判断证据是否够用。评测能否区分曝光、点选、工具尝试、业务生效、本人认可和后续返工？自进化能否把纠正与原版本、后续效果关联起来？主动式助理能否分清安静准备、实际通知和用户反馈？例如，用户点了「采纳」但保存失败，若仍计为采用，就会高估建议的效果。
+- 核查采集失败是否影响主业务、敏感正文是否泄露、读取是否受项目和用途授权约束。涉及评测时，按[评测说明](../../../docs/horizontal/evaluation.md)核对普通 Home 默认不装配评测服务，启用后经公开动作按评测用途读取工作记录。
 - 核查四类运营资源（算力/材料、时间窗口、上下文空间、人的注意力）与个人私账/项目公账隔离，确认注意力评分证据可追溯且用量缺报记未知不填 `0`。
 
 ## 2. Working PA（工作个人助理与连续协作）专项审查

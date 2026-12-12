@@ -1,3 +1,4 @@
+export type { RecoverScheduledOperationInput, ReminderInput, RescheduleScheduleReminderInput, ScheduledOperationInput, ScheduleTaskInput } from "./action-schema.js";
 export {
   REMINDERS_PER_INSTALLATION,
   SCHEDULE_REMINDER_WAKEUP,
@@ -5,7 +6,6 @@ export {
   deliverScheduleReminder,
   getScheduleReminder,
   type ReminderIdentity,
-  type ReminderInput,
   type ReminderRepeat,
   type ReminderScheduler,
   type ScheduleReminder,
@@ -28,18 +28,17 @@ export {
   createScheduleActionHandlers,
   scheduleActions,
   type ScheduleActionPorts,
-  type ScheduleTaskInput,
   type ScheduleTaskReadiness,
 } from "./actions.js";
 export { SCHEDULE_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export { SCHEDULE_STYLES } from "./styles.js";
 export {
   SCHEDULE_PLUGIN_ID,
-  SCHEDULE_PROJECT_PLUGIN_ID,
   SCHEDULE_TASK_WAKEUP_CAPABILITY,
   scheduleManifest,
 } from "./manifest.js";
-export { SCHEDULE_READER_ROLE, scheduleAgentManifest, schedulePrompts } from "./roles.js";
+export { SCHEDULE_READER_ROLE, scheduleAgentManifest } from "./roles.js";
+export { schedulePrompts } from "./prompts.js";
 export {
   nextDailyLocalDue,
   parseClockTime,

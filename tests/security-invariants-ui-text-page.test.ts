@@ -29,7 +29,7 @@ async function pageSession(origin: string, path: string) {
 }
 
 const owner = "f7ddaeee-0bd3-4d76-9a83-9d749aad6f25";
-const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as unknown as PluginManifest;
+const manifest = { plugin_uuid: owner, ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as unknown as PluginManifest;
 
 /** The synthetic running page below belongs to a plugin selected in each of these isolated partitions. */
 function selectTextOwner(home: string, ...projects: string[]) {
@@ -41,8 +41,8 @@ function selectTextOwner(home: string, ...projects: string[]) {
 }
 
 test("ordinary punctuation survives locale loading and HTML rendering for every plugin kind", () => {
-  for (const kind of ["app", "native", "integration", "content"] as const) {
-    const declared = { ...manifest, kind }, key = "text-page.stage.title";
+  for (const entrypoints of [[], [{ deployment: "local", entrypoint: "./index.mjs" }]] as const) {
+    const declared = { ...manifest, entrypoints }, key = "text-page.stage.title";
     const reader = pluginLocaleReader(declared, () => JSON.stringify({ owner, locale: "en", messages: { [key]: "R&D's {value}" } }));
     const pack = reader!.pack("en");
     assert.ok(pack);
@@ -169,8 +169,8 @@ test("S-ui-text-page FSS-09 the Coding page receives only its own activation pac
     revision = (await membership.json() as { revision: string }).revision;
     assert.ok(revision);
   }
-  const headers = await pageSession(f.origin, prefix + "/?openPlugin=coding");
-  const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.project_plugin_id === "coding");
+  const headers = await pageSession(f.origin, prefix + `/?openPlugin=${builtinPluginUuid("coding")}`);
+  const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.manifest.plugin_uuid === builtinPluginUuid("coding"));
   assert.ok(entry);
   const codingPlatform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, entry.manifest.plugin_uuid));
   assert.ok(codingPlatform);

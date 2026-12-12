@@ -7,13 +7,13 @@ import { createLingguangActionHandlers, lingguangActions, type LingguangActionPo
 import { createLingguangContentHandlers } from "./content-actions.js";
 import { LingguangStore, type LingguangStores } from "./store.js";
 import { lingguangUiContribution } from "./ui.js";
-import { LINGGUANG_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 
 /** One instance per partition, each with that partition's own library and the Runtime's model, material and action services. */
 export function createLingguangPlugin(): PluginDefinition {
   return { manifest: lingguangManifest,
     syncProjection: () => ({ aggregates: lingguangAggregates }),
-    instructions: LINGGUANG_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
     // so a page fetch the person has not allowed (or turned off) is refused on its own and the rest of Lingguang runs.
     const database = context.services?.database, actions = context.services?.actions;
@@ -28,7 +28,7 @@ export function createLingguangPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new LingguangStore(transaction, partition))),
     };
     const model = context.services?.model, materials = context.services?.materials;
-    const ports: LingguangActionPorts = { ...stores,
+    const ports: LingguangActionPorts = { ...stores, fixedVersions: context.services.fixedVersions,
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置文字模型，再继续对话" },
       ...(model ? { completeText: async (prompt, options) => (await model.complete(prompt, { signal: options.signal, onText: options.onText })).text } : {}),
       ...(materials?.extract ? { readFile: async (input, caller) => {
@@ -38,7 +38,7 @@ export function createLingguangPlugin(): PluginDefinition {
       } } : {}),
       ...(materials?.readSource ? { readSource: (input, caller) => materials.readSource!(input.url, { signal: caller.signal }) } : {}),
     };
-    return { kind: "app", views: [lingguangUiContribution],
+    return { views: [lingguangUiContribution],
       actions: [...createLingguangActionHandlers(ports), ...createLingguangContentHandlers(actions)], routes: lingguangRoutes(context) };
   } };
 }
@@ -46,7 +46,7 @@ export function createLingguangPlugin(): PluginDefinition {
 /** Only transport mapping; project identity belongs to the Host's current instance. */
 function lingguangRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "请求项目与当前项目不一致")) as never, routeId);
+    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "请求项目与当前项目不一致")), routeId);
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   return [

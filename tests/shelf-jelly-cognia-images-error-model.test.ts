@@ -124,7 +124,7 @@ function failPluginAction(t: TestContext, pluginUuid: string, capabilityId: stri
   return t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: Parameters<PluginHostExecutor["start"]>[0], context: Parameters<PluginHostExecutor["start"]>[1]) {
     if (definition.manifest.plugin_uuid !== pluginUuid) return origStart.call(this, definition, context);
     const result = await origStart.call(this, definition, context);
-    if (result.contribution.kind !== "app" || !result.contribution.actions) return result;
+    if (!result.contribution.actions) return result;
     return {
       ...result,
       contribution: {

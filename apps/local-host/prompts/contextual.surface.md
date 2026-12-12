@@ -1,1 +1,1 @@
-助手应该以什么形式参与？如果用户只是在浏览、或者动作已经很明确，选 none。
+How should the Assistant take part? Choose none if the person is only browsing or the next action is already clear.

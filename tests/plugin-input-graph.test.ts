@@ -7,7 +7,7 @@ import type {
   ArtifactVersionRecord,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type {
-  PluginAppContribution,
+  PluginContribution,
   PluginDefinition,
   PluginManifest,
   PluginUpstreamReadyInputs,
@@ -63,7 +63,6 @@ function portPlugin(input: {
   const manifest: PluginManifest = {
     plugin_uuid: input.id,
     name: input.id,
-    kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     // Ports imply these declarations; the Manifest validator refuses a Plugin without them.
@@ -106,8 +105,7 @@ function portPlugin(input: {
       if (input.failUntil !== undefined && starts <= input.failUntil) {
         throw new Error(`${input.id} 启动失败`);
       }
-      const contribution: PluginAppContribution = {
-        kind: "app",
+      const contribution: PluginContribution = {
         views: [view(input.id)],
         ...(inputs.length > 0
           ? {

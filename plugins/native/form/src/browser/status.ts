@@ -53,9 +53,6 @@ export const paintStatus = (page: FormPage, record: FormRecord) => {
   statusEl.textContent = saveError ? uiText.text("form.save.failed") : savePromise ? uiText.text("form.save.saving") : unsaved ? uiText.text("form.save.unsaved") : busy ? uiText.text("form.save.busy") : uiText.text("form.save.saved");
   paintCollect(page, record);
   if (page.sel && page.sel.id === record.id) publishContext(page);
-  const pending = page.one("[data-form-publication-note]")!;
-  pending.hidden = !record.publication_pending;
-  pending.textContent = record.publication_pending ? uiText.text("form.fixed.pending-note") : "";
 };
 
 export const setBusy = (page: FormPage, value: boolean) => {

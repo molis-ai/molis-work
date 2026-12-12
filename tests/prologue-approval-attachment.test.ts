@@ -1,3 +1,4 @@
+import { agentPrompt } from "./fixtures/agent-prompts.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -37,7 +38,6 @@ const MANIFEST: AgentManifest = {
     { role_id: "writer", name: "Writer", execution: "text-edit", prompts: ["p"], host_tools: [] },
     { role_id: "builder", name: "Builder", execution: "workspace-write", prompts: ["p"], host_tools: [] },
   ],
-  prompts: [{ prompt_id: "p", version: 1 }],
 };
 
 function pendingLedger() {
@@ -93,7 +93,7 @@ function runtimeDouble() {
 const AUTHORITY = {
   manifest: MANIFEST,
   authorizedDirectories: [DIRECTORY.canonical_path],
-  prompts: [{ prompt_id: "p", version: 1, body: "你是一个改代码的助手" }],
+  prompts: [agentPrompt("p", "你是一个改代码的助手")],
 };
 
 function startRequest(roleId: string): AgentStartRequest {

@@ -1,4 +1,6 @@
-import { splitInstruction, splitStepsHandler } from "./split-steps.js";
+import { GOALS_PLUGIN_ID } from "./identity.js";
+import { promptBodies } from "./native-markdown.js";
+import { splitStepsHandler } from "./split-steps.js";
 import { goalSections } from "./sync-sections.js";
 import { MATERIALS_PROVIDER_ID, materialsActions, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { setTimeout } from "node:timers/promises";
@@ -25,6 +27,8 @@ import { eventDecisionVersion, goalsDecisionOfferHandlers, treeDecisionVersion }
 import { goalForDecisionRequest } from "./module/event-state-decision-records.js";
 import { createGoalsPresentationBatchReader } from "./module/presentation-read.js";
 import { attentionOver, journalOver, ledgerOver } from "./runtime-ports.js";
+import { goalActor } from "./action-contract.js";
+import { goalPublication, publishedGoal } from "./publication.js";
 import { acceptanceReading } from "./acceptance-summary.js";
 import { goalsAcceptanceWiring, type GoalsProjectWindow } from "./plugin-acceptance.js";
 
@@ -90,7 +94,7 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
  */
 export function createGoalsPlugin(): PluginDefinition {
   let problem: string | null = null;
-  return { manifest: goalsManifest, instructions: [splitInstruction],
+  return { manifest: goalsManifest, prompt_bodies: promptBodies,
     syncProjection(_id, scope) {
       const database = scope.database;
       if (!database) throw new ActionError("actions.unredeemed", "目标引用检查需要当前分区独立库");
@@ -131,7 +135,7 @@ export function createGoalsPlugin(): PluginDefinition {
     // Only the board this very start made is adopted, and once; a board made in an earlier run or by an earlier call is still refused.
     let madeByCatchUp: { project_id: string; observed_event_cursor: number } | null = null;
     const catchUpActor = context.actor_id ?? "", catchUpKey = `project-catalog-create-${projectId}`;
-    const initializeBoard = (input: { project_id: string; actor_id: string; idempotency_key: string }) => {
+    const initializeBoard: typeof goals.commands.initializeBoard = input => {
       try { return goals.commands.initializeBoard(input); } catch (error) {
         if (!(error instanceof ActionError) || error.code !== "goals.board.exists" || !madeByCatchUp) throw error;
         const outcome = madeByCatchUp;
@@ -224,9 +228,33 @@ export function createGoalsPlugin(): PluginDefinition {
     });
 
     const running = handlers.map(windowed);
-    return { kind: "app", views: [goalsTreeUiContribution, goalsStageUiContribution],
+    const publication = goalPublication.bind(services.fixedVersions!, {
+      async snapshot(id, caller) {
+        await ready;
+        const view = (await acceptance.read(caller, [id]))?.get(id);
+        if (!view) throw new ActionError("goals.event_requirement.unread", "未能读取目标要求");
+        return window.read(() => {
+          const goal = goals.query.getGoal(projectId, id);
+          return goal && !goal.trashed_at ? publishedGoal(goal, view, goals.query.listRelations(projectId, id)) : null;
+        });
+      },
+      preview: ({ title, outcome, why, business_logic, requirements, definition: d }) => ({
+        media_type: "text/plain", text: [title, outcome, why, business_logic, ...d.in_scope, ...d.out_of_scope, ...d.constraints,
+          ...d.required_inputs, ...d.promised_outputs, ...d.acceptance_criteria.flatMap(c => [c.statement, c.pass_condition, ...c.required_evidence]),
+          ...requirements.map(r => r.statement)].filter(Boolean).join("\n"),
+      }),
+      async save({ title, outcome, why, business_logic, priority, requirements, definition }, caller, copyId) {
+        await ready;
+        return window.write(caller, () => {
+          const { goal } = application.goalEvents.createIntent({ project_id: projectId, ...goalActor(caller),
+            title, outcome, why, business_logic, priority, requirements, idempotency_key: "publish:" + copyId }, { definition });
+          return { surface: GOALS_PLUGIN_ID, id: goal.goal_id, title: goal.title };
+        });
+      },
+    });
+    return { views: [goalsTreeUiContribution, goalsStageUiContribution],
       // 「挂到…」 (batch 44 C1): the platform-shaped parts, each over Goals' own handlers in their own windows.
-      actions: [...running, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
+      actions: [...running, ...publication, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
         { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read, batchReader),
         // 「建成目标」 is Goals' own create, in its own write window; the next step is a read like the presentation values.
         ...createGoalItemHandlers(projectId, windowed(handlers.find(binding => binding.capability_id === goalEntryActions.create.capability_id)!), goals.query, application.goalEvents,

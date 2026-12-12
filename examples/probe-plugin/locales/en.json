@@ -13,6 +13,7 @@
     "probe.search.entries": "Search notes",
     "probe.files.entries": "List note files",
     "probe.settings.read": "Read note settings",
-    "probe.settings.write": "Save note settings"
+    "probe.settings.write": "Save note settings",
+    "probe.prompt.read-notes": "Reading notes"
   }
 }

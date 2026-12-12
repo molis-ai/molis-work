@@ -1,9 +1,14 @@
 import { Buffer } from "node:buffer";
+import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { issueError } from "./errors.js";
 
-export interface IssueImage { name: string; data_url: string }
 export const ISSUE_IMAGE_LIMIT = 6;
 export const ISSUE_IMAGE_BYTES = 2 * 1024 * 1024;
+const DATA_URL_LENGTH = Math.ceil(ISSUE_IMAGE_BYTES / 3) * 4 + 32;
+export const issueImage = object({ name: { type: "string", minLength: 1 },
+  data_url: { type: "string", maxLength: DATA_URL_LENGTH, pattern: "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$" } });
+export type IssueImage = InferActionInput<typeof issueImage>;
 const ISSUE_IMAGES_BYTES = 8 * 1024 * 1024;
 /**
  * A request that carries an issue's pictures: all of them as base64, plus the text beside them. Declared on the routes that take pictures,
@@ -19,7 +24,7 @@ export function validateIssueImages(images: IssueImage[]): void {
   for (const image of images) {
     if (!image || typeof image.name !== "string" || !image.name.trim()
       || Object.keys(image).some(key => key !== "name" && key !== "data_url")
-      || typeof image.data_url !== "string" || image.data_url.length > Math.ceil(ISSUE_IMAGE_BYTES / 3) * 4 + 32) invalid("issues.error.image-name-size");
+      || typeof image.data_url !== "string" || image.data_url.length > DATA_URL_LENGTH) invalid("issues.error.image-name-size");
     const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/u.exec(image.data_url);
     if (!match) invalid("issues.error.image-type");
     const bytes = Buffer.from(match![2]!, "base64");

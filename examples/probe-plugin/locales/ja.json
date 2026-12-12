@@ -13,6 +13,7 @@
     "probe.search.entries": "ノートを検索",
     "probe.files.entries": "ノートのファイルを一覧表示",
     "probe.settings.read": "ノート設定を読む",
-    "probe.settings.write": "ノート設定を保存"
+    "probe.settings.write": "ノート設定を保存",
+    "probe.prompt.read-notes": "メモの読み取り"
   }
 }

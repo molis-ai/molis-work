@@ -7,7 +7,7 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogWebSearchDrivers } from "./web-search-read.js";
 import { catalogConnectorIds } from "./catalog.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
@@ -85,70 +85,80 @@ const UUID_TO_CATALOG_ID = new Map<string, string>(
 
 export function createOfficialIntegration(pluginUuid: string, manifest: PluginManifest): PluginDefinition {
   if (pluginUuid === RSS_PLUGIN_UUID) {
-    return definePollingIntegrationPlugin({
-      manifest,
-      createProvider() {
-        throw new Error("RSS public feeds are fetched through the Host public-feed transport");
-      },
-      presentSource: (_id, request) => presentRss(request),
-    });
+    return definePlugin({ manifest, async start() {
+      return { presentSource: (_id, request) => presentRss(request) };
+    } });
   }
 
   if (pluginUuid === GITHUB_PLUGIN_UUID) {
-    return definePollingIntegrationPlugin({
-      manifest,
-      createProvider(_context, binding) {
-        return createGithubProvider({
-          allowFixture: false,
-          resolveToken: async control => (binding.has_account && control.account ? "host-account" : null),
-          fetchForCall: control => accountFetch(control),
-        });
-      },
-      presentAccount: (cursor, label) => githubAccountPresentation(cursor, label),
-    });
+    return definePlugin({ manifest, async start() {
+      return {
+        sources: { github: pollingSource({
+          manifest,
+          createProvider(binding) {
+            return createGithubProvider({
+              allowFixture: false,
+              resolveToken: async control => (binding.has_account && control.account ? "host-account" : null),
+              fetchForCall: control => accountFetch(control),
+            });
+          },
+          presentAccount: (cursor, label) => githubAccountPresentation(cursor, label),
+        }) },
+      };
+    } });
   }
 
   if (pluginUuid === GMAIL_PLUGIN_UUID) {
-    return definePollingIntegrationPlugin({
-      manifest,
-      createProvider(_context, binding) {
-        return createGmailProvider({
-          allowFixture: false,
-          scope: typeof binding.config.scope === "string" ? binding.config.scope : undefined,
-          resolveUsableToken: async ({ control }) =>
-            binding.has_account && control.account
-              ? { ok: true, accessToken: "host-account" }
-              : { ok: false, status: "none" },
-          fetchForCall: control => accountFetch(control),
-        });
-      },
-      presentAccount: (cursor, label, binding) => gmailAccountPresentation(cursor, label, binding.config.scope),
-      presentSource: presentGmail,
-    });
+    return definePlugin({ manifest, async start() {
+      return {
+        presentSource: presentGmail,
+        sources: { gmail: pollingSource({
+          manifest,
+          createProvider(binding) {
+            return createGmailProvider({
+              allowFixture: false,
+              scope: typeof binding.config.scope === "string" ? binding.config.scope : undefined,
+              resolveUsableToken: async ({ control }) =>
+                binding.has_account && control.account
+                  ? { ok: true, accessToken: "host-account" }
+                  : { ok: false, status: "none" },
+              fetchForCall: control => accountFetch(control),
+            });
+          },
+          presentAccount: (cursor, label, binding) => gmailAccountPresentation(cursor, label, binding.config.scope),
+        }) },
+      };
+    } });
   }
 
   const connectorId = UUID_TO_CATALOG_ID.get(pluginUuid);
   if (!connectorId) throw new Error(`Unknown official integration UUID: ${pluginUuid}`);
   const profile = CATALOG_SERVICE_REQUEST_PROFILES[connectorId];
-  return definePollingIntegrationPlugin({
-    manifest,
-    web_search: catalogWebSearchDrivers(connectorId),
-    createProvider(_context, binding) {
-      return createCatalogProvider({
-        connectorId,
-        resolveToken: (_forceRefresh, control) => (binding.has_account && control.account ? "host-account" : null),
-        fetchForCall: control => accountFetch(control),
-        ...(profile?.tenant
-          ? {
-              resolveAuthExtras: async control => {
-                const info = await control.account?.describe();
-                if (!info?.origin) return undefined;
-                return { auth_method: "oauth", instance: info.origin, site_url: info.origin, site: info.origin };
-              },
-            }
-          : {}),
-      });
-    },
-    presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),
-  });
+  return definePlugin({ manifest, async start() {
+    const source = manifest.integrations?.find(entry => entry.kind === "source");
+    const web_search = catalogWebSearchDrivers(connectorId);
+    return {
+      ...(web_search ? { web_search } : {}),
+      ...(source ? { sources: { [source.integration_id]: pollingSource({
+        manifest,
+        createProvider(binding) {
+          return createCatalogProvider({
+            connectorId,
+            resolveToken: (_forceRefresh, control) => (binding.has_account && control.account ? "host-account" : null),
+            fetchForCall: control => accountFetch(control),
+            ...(profile?.tenant
+              ? {
+                  resolveAuthExtras: async control => {
+                    const info = await control.account?.describe();
+                    if (!info?.origin) return undefined;
+                    return { auth_method: "oauth", instance: info.origin, site_url: info.origin, site: info.origin };
+                  },
+                }
+              : {}),
+          });
+        },
+        presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),
+      }) } } : {}),
+    };
+  } });
 }

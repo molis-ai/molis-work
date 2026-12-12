@@ -4,15 +4,11 @@ import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work
 import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { currentBranch, readStatusOrDiff } from "./repository.js";
 import { gitText } from "./review-text.js";
+import type { GitIndexInput } from "./action-schema.js";
 import type { GitFileMode } from "./types.js";
 import { folder, optionalGit, runGit, type GitReadContext } from "./vcs.js";
 
-export interface GitIndexIntent {
-  workspace_id: string;
-  path: readonly string[];
-  action: "stage" | "unstage";
-  revision: string;
-}
+export type GitIndexIntent = Omit<GitIndexInput, "operation_id">;
 export interface GitIndexFile {
   path: string;
   before_text: string | null;
@@ -104,7 +100,7 @@ export async function inspectGitIndex(context: GitReadContext, workspaceId: stri
 export async function prepareGitIndex(context: GitReadContext, intent: GitIndexIntent): Promise<PreparedGitIndex> {
   intent = structuredClone(intent);
   const { vcs } = context, where = folder(intent.workspace_id);
-  if (!["stage", "unstage"].includes(intent.action) || !/^[a-f0-9]{64}$/.test(intent.revision)) throw new Error("暂存请求缺少有效的固定差异版本");
+  if (!/^[a-f0-9]{64}$/.test(intent.revision)) throw new Error("暂存请求缺少有效的固定差异版本");
   const [{ checksum: original }, originalBranch] = await Promise.all([
     vcs.indexState({ directory: where }),
     currentBranch(vcs, intent.workspace_id),

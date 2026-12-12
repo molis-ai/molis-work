@@ -40,7 +40,7 @@ export function attentionOwnerPlugin(name = "attnowner") {
     object({ owner_plugin_uuid: { type: "string" }, entry_id: { type: "string" }, status: { type: "string" }, seen_revision: { type: "number" } },
       ["owner_plugin_uuid", "entry_id", "status", "seen_revision"]), true);
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: id, name, kind: "app",
+    manifest: { plugin_uuid: id, name,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: permissions.map(permission => ({ permission, reason: "注意事项所有者夹具的声明授权" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -52,7 +52,7 @@ export function attentionOwnerPlugin(name = "attnowner") {
       const database = context.services!.database!;
       const write = <T>(caller: ActionCallContext & { beforeEffect(): Promise<void> }, body: Parameters<typeof database.transaction<T>>[1]) =>
         database.transaction(() => caller.beforeEffect(), body);
-      return { kind: "app", actions: [
+      return { actions: [
         { ...raise, handle: (caller, input) => write(caller, tx => {
           const { subject_type = "review", subject_id, reason = "needs_decision", entry_id } = input as { subject_type?: string; subject_id: string; reason?: string; entry_id?: string };
           return attentionEntries(tx, attention).create({ subject_type, subject_id, reason, ...entry_id === undefined ? {} : { entry_id } });

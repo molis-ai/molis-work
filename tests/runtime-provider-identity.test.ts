@@ -43,7 +43,7 @@ const DEPENDENCY: ActionDefinition<Record<string, never>, string> = {
 };
 
 function manifestOf(pluginId: string, author: string): PluginManifest {
-  return { plugin_uuid: pluginId, name: pluginId, kind: "app",
+  return { plugin_uuid: pluginId, name: pluginId,
     publisher: { publisher_id: author }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: WRITE, reason: "保存记录" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [SAVE, READ] };
@@ -55,7 +55,7 @@ function plugin(options: { pluginId?: string; author?: string; saved?: number[];
   return {
     manifest: manifestOf(pluginId, author), ...(execution ? { execution } : {}),
     async start(context) {
-      return { kind: "app", views: [], actions: [
+      return { views: [], actions: [
         bindOwnerPluginAction(context, SAVE, async (_input, beforeWrite) => { await beforeWrite(); saved.push(saved.length + 1); return saved.length; }),
         // The plugin's own action client, as the plugin sees it from inside a handler.
         { ...READ, handle: async () => (await context.services!.actions!.discover()).map(view => `${view.capability_id}@${view.provider.provider_id}`).sort() },

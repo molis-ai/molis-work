@@ -132,6 +132,13 @@ function itemModel(item: FeedItemRecord): FeedUiItem {
   };
 }
 
+const CONDITIONAL_REQUEST_KEYS = {
+  etag: "feed.stage-ui.etag-conditional-requests-enabled",
+  "last-modified": "feed.stage-ui.last-modified-conditional-requests-enabled",
+  unvalidated: "feed.stage-ui.the-source-does-not-support-conditional-validation",
+  "not-fetched": "feed.stage-ui.validate-the-feed-and-record-conditional-requests",
+} as const;
+
 function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: FeedText["readText"], ui: FeedUiPrimitives): FeedUiSource {
   const runs = view.data.snapshot.runs.filter((run) => run.source_id === source.source_id);
   const uiKind = feedSourceUiKind(source);
@@ -192,7 +199,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
     scope_options: (presentation?.scope_options ?? []).map((preset) => ({ value: preset.value, label: preset.label })),
     configured_endpoint: configuredEndpoint,
     protocol_status: presentation?.conditional_request
-      ? readText(({ etag: "feed.stage-ui.etag-conditional-requests-enabled", "last-modified": "feed.stage-ui.last-modified-conditional-requests-enabled", unvalidated: "feed.stage-ui.the-source-does-not-support-conditional-validation", "not-fetched": "feed.stage-ui.validate-the-feed-and-record-conditional-requests" } as const)[presentation.conditional_request])
+      ? readText(CONDITIONAL_REQUEST_KEYS[presentation.conditional_request])
       : null,
     home_url: presentation?.home_url ?? null,
     editable_endpoint: source.kind === "custom_rss",

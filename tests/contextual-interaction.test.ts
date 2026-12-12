@@ -1,4 +1,8 @@
+import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
@@ -18,12 +22,15 @@ import { createContextualJudgmentService } from "../apps/local-host/src/contextu
 import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/src/contextual/contextual-http.js";
 import { prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { lingguangActions, prepareLingguangFragmentOffers } from "../plugins/native/lingguang/dist/actions.js";
+import { LINGGUANG_PLUGIN_ID } from "../plugins/native/lingguang/dist/contract.js";
+import { installHostUiText } from "../apps/local-host/src/ui-text-provider.js";
+import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import {
   applyToPagesFrozen, freezePagesFocus, pagesFocusPlugin, readPagesFocus, releasePagesFrozen, resolvePagesFrozen,
 } from "../plugins/native/pages/dist/focus.js";
 import { PAGES_FRAGMENT_CHOICES, preparePagesFragmentOffers } from "../plugins/native/pages/dist/fragment-offers.js";
-import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 
 // ---- fixtures ----------------------------------------------------------------------------------------------------
 const provider = (provider_id: string, title: string) => ({ provider_id, title }) as ActionView["provider"];
@@ -32,7 +39,7 @@ const view = (p: ActionView["provider"], capability_id: string, extra: Partial<A
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
   action: { title: capability_id, description: capability_id, kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
 });
-const pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages"), goals = provider("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "Goals");
+const pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages"), goals = provider(GOALS_PLUGIN_ID, "Goals");
 const choice = (offer_id: string, intent: FragmentOfferChoice["intent"], capability_id: string, extra: Partial<FragmentOfferChoice> = {}): FragmentOfferChoice =>
   ({ offer_id, title: offer_id, intent, apply: "result", hint: `${offer_id} hint`, action: { capability_id }, ...extra });
 const offers = (p: ActionView["provider"], id: string, choices: FragmentOfferChoice[]) => view(p, id, {
@@ -53,7 +60,7 @@ function directory(goalsAvailable = true): ActionView[] {
   ];
 }
 const focus = (over: Partial<SurfaceFocus> = {}): SurfaceFocus => ({
-  context_id: "ctx-1", plugin_id: "pages", activity: "selecting", granularity: "range", object: { kind: "doc", id: "d1", version: 3, title: "计划" },
+  context_id: "ctx-1", plugin_id: PAGES_PLUGIN_ID, activity: "selecting", granularity: "range", object: { kind: "doc", id: "d1", version: 3, title: "计划" },
   targets: [{ kind: "text_range", role: "paragraph", text: "我们认为主因是上手困难。" }], ...over,
 });
 const keyOf = (candidates: readonly ContextualCandidate[], offer: string) => candidates.find(item => item.offer_id === offer)!.key;
@@ -154,7 +161,7 @@ test("decision 91: the selection, titles, headings, text around, recent actions 
   const recent = Array.from({ length: 6 }, (_, index) => `动作 ${index}\n第二行`);
   const memory = Array.from({ length: 8 }, (_, index) => ({ kind: "preference", text: `偏好 ${index}：${long}` }));
   const state = judgmentState(focus({ object: { kind: "doc", id: "d1", title: titles[0] }, targets, surroundings: { heading_path: titles, before: long, after: long },
-    belongs_to: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "g1", title: long, noun: "目标" } }), { recent, memory });
+    belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "g1", title: long, noun: "目标" } }), { recent, memory });
   const lines = state.text.split("\n");
   const read = (head: string) => { const line = lines.find(item => item.startsWith(head)); assert.ok(line, head); return line.slice(head.length); };
   const list = (text: string, separator: string) => JSON.parse(`[${text.replaceAll(`"${separator}"`, '","')}]`) as string[];
@@ -230,20 +237,20 @@ test("judgment service screens what leaves the machine and records it; recall of
 
 // ---- the wording of the two questions (设置 › 提示词, W3-04) --------------------------------------------------------------------
 // What the judgment was asked before the wording could be edited, word for word. The default registered in 设置 › 提示词 must read as this.
-const FROZEN_OPENING = (many: boolean) => `用户在文档里${many ? "选中了几段内容" : "选中了一段内容"}，想对它做一件事。`;
-const FROZEN_FIRST = "先看内容本身是什么：观点或判断（需要检验或推敲）、事实或数据（可以作为依据）、计划或步骤（需要落地跟踪）、风险、进展、用户原话、结论、术语，或者是正在写的草稿。";
-const FROZEN_SECOND = "再结合所在位置和当前对象，从选项里选出他此刻最可能要做的一件事。不要只看选区的长短。";
-const FROZEN_SURFACE = "助手应该以什么形式参与？如果用户只是在浏览、或者动作已经很明确，选 none。";
-const FROZEN_HINTS = {
-  word: "他只选中了一个词：更可能想弄清它的意思或查证它。",
-  editing: "他没有选中文字，而是正在写这一段：更可能需要写作上的帮助（改写、接着写、换个角度看），除非这段明显是在记录计划或进展。",
-  completed: "他刚把这一步勾选为完成：更可能想记下进展，或者看接下来该推进什么。",
-  comparing: "他特意把两处内容放在一起：更可能想比较、建立联系或合并。",
+const FROZEN_FIRST = "First identify what the content is: an opinion or judgment (to be tested or refined); a fact or data (usable as evidence); a plan or steps (to be carried out and tracked); a risk; progress; the person's exact words; a conclusion; a term; or a draft in progress.";
+const FROZEN_SECOND = "Then, from where it appears and the object it is in, choose the one option the person is most likely to want right now. Do not decide only from the length of the selection.";
+const FROZEN_SURFACE = "How should the Assistant take part? Choose none if the person is only browsing or the next action is already clear.";
+const SHIPPED_HINTS = {
+  word: "They selected a single word: they are more likely trying to clarify its meaning or verify it.",
+  editing: "They did not select text and are actively writing this passage: writing help (rewrite, continue, another angle) is more likely unless it clearly logs a plan or progress.",
+  completed: "They just checked this step off as completed: they are more likely to log progress or look at what to move forward next.",
+  comparing: "They placed two pieces of content side by side: they are more likely trying to compare, relate, or merge them.",
 } as const;
-const frozenNext = (many: boolean, hint = "") => [FROZEN_OPENING(many), DEFAULT_JUDGMENT_WORDING.next, hint].filter(Boolean).join("\n\n");
+const frozenNext = (many: boolean, hint = "") =>
+  [`The user selected ${many ? "several passages" : "a passage"} in the document and wants to act on it.`, DEFAULT_JUDGMENT_WORDING.next, hint].filter(Boolean).join("\n\n");
 const nextOf = (questions: Record<string, unknown>) => (questions.next as { instructions: string }).instructions;
 
-test("the judgment's default wording reads exactly as the questions always did; the program adds the opening and the hint around it", () => {
+test("the judgment's default wording is what the questions ask, in English whatever the page's language; the program adds the opening and the hint around it", () => {
   assert.equal(DEFAULT_JUDGMENT_WORDING.next, `${FROZEN_FIRST}\n\n${FROZEN_SECOND}`);
   assert.equal(DEFAULT_JUDGMENT_WORDING.surface, FROZEN_SURFACE);
   const candidates = fragmentCandidates(directory(), focus());
@@ -251,10 +258,10 @@ test("the judgment's default wording reads exactly as the questions always did; 
   const cases: Array<[string, SurfaceFocus | undefined, string]> = [
     ["no focus", undefined, frozenNext(false)],
     ["a range", focus(), frozenNext(false)],
-    ["a word", focus({ granularity: "word" }), frozenNext(false, FROZEN_HINTS.word)],
-    ["editing without a selection", focus({ activity: "editing" }), frozenNext(false, FROZEN_HINTS.editing)],
-    ["a step just ticked", focus({ activity: "completed" }), frozenNext(false, FROZEN_HINTS.completed)],
-    ["two things side by side", focus({ activity: "comparing", granularity: "objects", targets: two }), frozenNext(true, FROZEN_HINTS.comparing)],
+    ["a word", focus({ granularity: "word" }), frozenNext(false, SHIPPED_HINTS.word)],
+    ["editing without a selection", focus({ activity: "editing" }), frozenNext(false, SHIPPED_HINTS.editing)],
+    ["a step just ticked", focus({ activity: "completed" }), frozenNext(false, SHIPPED_HINTS.completed)],
+    ["two things side by side", focus({ activity: "comparing", granularity: "objects", targets: two }), frozenNext(true, SHIPPED_HINTS.comparing)],
     ["several blocks", focus({ granularity: "blocks", targets: two }), frozenNext(true)],
   ];
   for (const [what, at, expected] of cases) {
@@ -277,6 +284,10 @@ test("Decision 91: the model receives the person's prompt verbatim in each local
   assert.equal(questions.surface.instructions, edited.surface);
   assert.deepEqual(Object.keys(questions.next.criteria).sort(), candidates.map(item => item.key).sort());
   assert.deepEqual(Object.keys(questions.surface.criteria), ["none", "suggest", "options", "preview", "compare"]);
+  // Each question is framed in its own language: an edit to one leaves the words around the other as they were.
+  const half = judgmentQuestions(candidates, focus(), { ...DEFAULT_JUDGMENT_WORDING, surface: edited.surface }) as { surface: { criteria: Record<string, string> } };
+  assert.equal(nextOf(half as Record<string, unknown>), frozenNext(false));
+  assert.match(half.surface.criteria.none!, /\p{Script=Han}/u);
   for (const locale of ["en", "ja", "zh"]) {
     const instructions = nextOf(judgmentQuestions(candidates, focus({ granularity: "word" }), edited, locale));
     const [opening, hint] = instructions.split(`\n\n${text}\n\n`);
@@ -291,7 +302,7 @@ test("the judgment service asks with the wording the person left and reads its t
   const asked: Record<string, unknown>[] = [];
   const service = createContextualJudgmentService<string>({
     directory: async () => directory(),
-    wording: { revision: () => { revisions += 1; return revision; }, text: () => { texts += 1; return wording; } },
+    wording: { revision: () => { revisions += 1; return revision; }, text: () => { texts += 1; return { words: wording, recordUse() {} }; } },
     evaluate: async ({ questions }) => { asked.push(questions); return { basis: "jev", body: answer(candidates, "counter") }; },
   });
   const request = { pane_id: "p", focus: focus() };
@@ -403,7 +414,7 @@ test("insert after returns the inserted range, which a quiet freeze can later re
   assert.equal(view.state.doc.child(2).textContent, "竞品普遍提供 14 天试用。");
 });
 
-test("Pages prepares complete writing-assistant inputs for a fragment and a generation request for several documents", () => {
+test("Pages prepares complete writing-assistant inputs for a fragment and a generation request for several documents", () => withPageText("zh", ["pages"], () => {
   const fragment = { object: { kind: "pages_document", id: "d1", version: 7 }, granularity: "range" as const, targets: [{ kind: "text_range" as const, role: "paragraph" as const, text: "一段话" }] };
   const prepared = preparePagesFragmentOffers({ fragment, request_id: "r1" }, "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2");
   const concise = prepared.find(item => item.offer_id === "concise")!;
@@ -416,8 +427,9 @@ test("Pages prepares complete writing-assistant inputs for a fragment and a gene
   const synthesize = objects.find(item => item.offer_id === "synthesize")!.input as { request_id: string; inputs: { item_id: string; revision: number }[]; title: string };
   assert.equal(synthesize.request_id, "r2");
   assert.deepEqual(synthesize.inputs.map(item => [item.item_id, item.revision]), [["d1", 2], ["d2", 5]]);
-  assert.match(synthesize.title, /A · B/);
-});
+  const titles = new Intl.ListFormat("zh", { style: "narrow" }).format(["A", "B"]);
+  assert.equal(synthesize.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles }));
+}));
 
 test("整篇: a whole-object choice stays reachable from any part of the object, grouped last, never ranked or judged", () => {
   const withWhole = [...directory(), offers(pages, "pages.whole.offers", [
@@ -549,14 +561,14 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
 test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not", () => {
   const source = (p: ActionView["provider"], id: string, kinds: { kind: string; surface: string }[]) =>
     view(p, id, { search_source: { kinds: kinds.map(entry => ({ ...entry, title: entry.kind })) } } as Partial<ActionView["action"]>);
-  const inbox = provider("41df8c2c-f1c7-4cd6-8f20-e59848760bc1", "Inbox"), other = provider("x.other", "Other");
-  const map = surfaceKinds([source(inbox, "inbox.search.entries", [{ kind: "inbox_entry", surface: "inbox" }]),
-    source(goals, "goals.search.entries", [{ kind: "goal", surface: "goals" }]),
+  const inbox = provider(INBOX_PLUGIN_ID, "Inbox"), other = provider("x.other", "Other");
+  const map = surfaceKinds([source(inbox, "inbox.search.entries", [{ kind: "inbox_entry", surface: INBOX_PLUGIN_ID }]),
+    source(goals, "goals.search.entries", [{ kind: "goal", surface: GOALS_PLUGIN_ID }]),
     source(other, "other.search.entries", [{ kind: "note", surface: "shared" }]), source(inbox, "inbox.more", [{ kind: "draft", surface: "shared" }])]);
-  assert.deepEqual(map, { inbox: { kind: "inbox_entry", plugin_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1" }, goals: { kind: "goal", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } });
+  assert.deepEqual(map, { [INBOX_PLUGIN_ID]: { kind: "inbox_entry", plugin_id: INBOX_PLUGIN_ID }, [GOALS_PLUGIN_ID]: { kind: "goal", plugin_id: GOALS_PLUGIN_ID } });
 });
 
-test("every input Pages prepares passes the input contract of the action it names, for a passage and for several documents", () => {
+for (const locale of ["zh", "en", "ja"] as const) test("Pages prepares valid inputs and names the selected documents in " + locale, () => withPageText(locale, ["pages"], () => {
   const byCapability = new Map(Object.values(pagesActions).map(definition => [definition.capability_id, definition]));
   const passage = preparePagesFragmentOffers({ request_id: "r-p", fragment: { object: { kind: "pages_document", id: "d1", version: 3, title: "计划" }, granularity: "blocks",
     targets: [{ kind: "text_range", role: "paragraph", text: "第一段" }, { kind: "text_range", role: "paragraph", text: "第二段" }] } }, "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2");
@@ -568,8 +580,11 @@ test("every input Pages prepares passes the input contract of the action it name
     const definition = byCapability.get(offer.action.capability_id)!;
     assert.doesNotThrow(() => assertActionInput(definition.action.input_schema, offer.input), `${offer.offer_id} → ${offer.action.capability_id}`);
   }
-  assert.match(documents.find(offer => offer.offer_id === "synthesize")!.summary!, /用 2 篇文档「A」「B」合成一篇新文档，原文不变/);
-});
+  const words = pageText(locale, "pages");
+  const names = new Intl.ListFormat(locale, { style: "narrow" }).format(["A", "B"].map(title => words("pages.offer.item-name", { title })));
+  assert.equal(documents.find(offer => offer.offer_id === "synthesize")!.summary, words("pages.offer.synthesize-summary", { count: 2, names }));
+  assert.equal(documents.find(offer => offer.offer_id === "compare")!.summary, words("pages.offer.compare-summary", { count: 2, names }));
+}));
 
 // ---- P3: memory ---------------------------------------------------------------------------------------------------
 test("W3-02-G1-03 memory: recalled for this situation when the directory has it; signals carry the capability and title, never the content", async () => {
@@ -583,13 +598,13 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
     if (reference.capability_id === "memory.signals.report") return { state: "counted", count: 1, distinct: 1, candidate_id: null, threshold: { count: 3, distinct: 2 } };
     return { offers: preparePagesFragmentOffers(input as FragmentOffersInput, "pages_document", pages.provider_id) };
   } };
-  const f = focus({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "d1", version: 3, title: "周报" }, belongs_to: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "G1", title: "留存" },
+  const f = focus({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object: { kind: "pages_document", id: "d1", version: 3, title: "周报" }, belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "G1", title: "留存" },
     surroundings: { heading_path: ["风险"] } });
   const recalled = await recallForJudgment(f, { directory: "memory-a", actions });
   assert.deepEqual(recalled, { state: "ok", items: [{ kind: "preference", text: "周报里风险写在最前面" }] });
   const asked = calls.find(call => call.capability_id === "memory.recall")!.input;
   assert.deepEqual(asked.situation, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", object_kind: "pages_document",
-    objects: [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "pages_document", id: "d1" }, { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "G1" }] });
+    objects: [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "pages_document", id: "d1" }, { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "G1" }] });
   assert.ok(asked.query.startsWith("风险 我们认为") && asked.limit <= 8 && asked.budget_chars <= 1000);
   assert.deepEqual(await recallForJudgment(f, { directory: "memory-b", actions: { ...actions, discover: async () => views.slice(0, 2) } }), { state: "ok", items: [] }, "no memory here, nothing recalled");
 
@@ -678,6 +693,39 @@ test("RAC-2167 the labels and the occurrence reported to memory are cut at 40, 4
 });
 
 // ---- P1: Host transport ------------------------------------------------------------------------------------------
+test("decision 97: the bar says a destination's button and its provider's name in the page's language, read from the plugin's own words", async () => {
+  installHostUiText();
+  const lingguang = { provider_id: LINGGUANG_PLUGIN_ID, plugin_id: LINGGUANG_PLUGIN_ID, kind: "plugin", title: "灵光", title_text: { owner: LINGGUANG_PLUGIN_ID, key: "lingguang.directory.name" } } as ActionView["provider"];
+  const create = lingguangActions.create;
+  const views: ActionView[] = [{ capability_id: create.capability_id, provider_id: LINGGUANG_PLUGIN_ID, operation: "command", provider: lingguang, availability: { available: true }, action: create.action } as ActionView];
+  const actions = { discover: async () => views, invoke: async () => ({}) };
+  const server = createServer((request, response) => {
+    const locale = request.headers["x-test-locale"] as string;
+    void runWithLocale(locale, () => handleContextualHttp(request, response, new URL(request.url!, "http://local"), { scope: "project-words", actor_id: "user", actions: () => actions }))
+      .then(handled => { if (!handled) { response.statusCode = 404; response.end(); } });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const entry = async (locale: string) => {
+    const response = await fetch(base + "/api/contextual/candidates", { method: "POST", headers: { "content-type": "application/json", "x-test-locale": locale },
+      body: JSON.stringify({ pane_id: "main", focus: focus({ context_id: "ctx-" + locale }) }) });
+    const body = await response.json() as { plan: { candidates: ContextualCandidate[] } };
+    return body.plan.candidates.find(item => item.origin === "intake")!;
+  };
+  try {
+    const english = await entry("en"), chinese = await entry("zh");
+    // Whatever Lingguang's own dictionary says in each language; the bar adds nothing of its own.
+    const words = (locale: string) => (JSON.parse(readFileSync(new URL(`../plugins/native/lingguang/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
+    const said = (locale: string) => [words(locale)[create.action.intake!.verb_text!.key], words(locale)[lingguang.title_text!.key]];
+    assert.deepEqual([english.title, english.provider_title], said("en"));
+    assert.deepEqual([chinese.title, chinese.provider_title], said("zh"));
+    assert.notDeepEqual(said("en"), said("zh"));
+    assert.equal(english.key, chinese.key, "the words are not the identity: one entry, the same key in each language");
+  } finally {
+    server.close();
+  }
+});
+
 test("W3-02-G1-03 host routes: rules at once, prepare returns the provider's own input for exactly this fragment; stale or unoffered refuse", async () => {
   const views = [view(pages, "pages.fragment.offers", { ...pagesActions.fragmentOffers.action }), view(pages, "pages.ai")];
   let prepares: (input: FragmentOffersInput) => unknown = input => ({ offers: preparePagesFragmentOffers(input, "pages_document", pages.provider_id) });
@@ -1044,7 +1092,7 @@ test("F-host-subsystems-06 judgment cache isolates callers by directory and dist
   await service.judge({ pane_id: "p1", focus: { ...sharedFocus, surroundings: { heading_path: ["新章节"] } } }, callerA);
   assert.equal(evalCalls, 6, "changed surroundings with same context_id must miss cache");
 
-  await service.judge({ pane_id: "p1", focus: { ...sharedFocus, belongs_to: { plugin_id: "goals", kind: "goal", id: "g1", title: "Q4" } } }, callerA);
+  await service.judge({ pane_id: "p1", focus: { ...sharedFocus, belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: "g1", title: "Q4" } } }, callerA);
   assert.equal(evalCalls, 7, "changed belongs_to with same context_id must miss cache");
 
   await service.judge({ pane_id: "p1", focus: sharedFocus, recent: ["总结"] }, callerA);

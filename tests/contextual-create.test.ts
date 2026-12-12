@@ -20,7 +20,7 @@ const live = new AbortController().signal;
  * when the Item changed since. Without an undo, as a proposal or with a field left to fill, it is a draft for a card.
  */
 const OWNER = { project: "s1", actor: "user" };
-const ports: DraftPorts = { instruction: () => "DRAFT-INSTRUCTION", screen: screenModelMaterial, today: () => "2026-10-18" };
+const ports: DraftPorts = { instruction: () => ({ system: "DRAFT-INSTRUCTION" }), screen: screenModelMaterial, today: () => "2026-10-18" };
 const PASSAGE = "下周三前完成新手引导改版，周五发给二十个老用户试用并收集反馈。";
 const focus = (context_id: string, text = PASSAGE): SurfaceFocus => ({ context_id, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, targets: [{ kind: "text_range", role: "paragraph", text }] });

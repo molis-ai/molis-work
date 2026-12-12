@@ -1,11 +1,11 @@
 /**
- * Reads a verified package into what the Host keeps and installs, by its Manifest's kind: a content package through the SDK's
+ * Reads a verified package into what the Host keeps and installs, by its code entrypoints: a content package through the SDK's
  * `parseContentPackage` (every declared file there, nothing else, each path inside the package, each resource's size and digest as
- * declared), any other as a code package (`code-package.ts`; an integration is a code package like any other). One install path for both:
+ * declared), any other as a code package (`code-package.ts`). One install path for both:
  * the same package checks before, the same preview and confirmation after. It writes nothing; a package that does not fit stops here
  * with `plugin.declaration_invalid`.
  */
-import { pluginErrors, type PluginManifest, type PluginAgentBody, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { declaresOnly, pluginErrors, type PluginManifest, type PluginAgentBody, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { parseContentPackage, type ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 import { pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
@@ -184,12 +184,12 @@ export interface ContentKeptPackage {
 
 /** Every package the Host keeps and installs: a code package or a content package. */
 export type KeptPackage = CodePackage | ContentKeptPackage;
-export const isContentPackage = (pkg: KeptPackage): pkg is ContentKeptPackage => pkg.manifest.kind === 'content';
+export const isContentPackage = (pkg: KeptPackage): pkg is ContentKeptPackage => declaresOnly(pkg.manifest);
 export const isCodePackage = (pkg: KeptPackage): pkg is CodePackage => 'code' in pkg;
 
 export function readKeptPackage(payload: PluginPackagePayload): KeptPackage {
   assertSafeManifestPatterns(payload.manifest);
-  if (payload.manifest?.kind !== 'content') return readCodePackage(payload);
+  if (!declaresOnly(payload.manifest)) return readCodePackage(payload);
   const { manifest, skills, blueprint, locale_files } = parseContentPackage(payload);
   const localePacks = pluginLocaleReader(manifest, path => locale_files?.[path] ?? null);
   return { manifest, localePacks, agentBodies: packagedMethodBodies(manifest.methods ?? [], skills), ...(blueprint ? { blueprint } : {}) };

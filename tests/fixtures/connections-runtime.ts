@@ -25,14 +25,14 @@ export function connectionsProbe(name = "connectionsprobe", options: { permissio
   };
   const declared = permissions.includes("connections:use") && options.slots !== false;
   const definition: PluginDefinition = { execution: options.execution, manifest: {
-    plugin_uuid: id, name, kind: "app",
+    plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接服务测试声明" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [send, query, serial, plain],
     ...(declared ? { connections: { slots: [{ slot_id: "github", service_id: options.service ?? "github", reason: "读取本人的 GitHub 通知", ...(options.binding ? { binding: options.binding } : {}) }] } } : {}),
   }, async start(context) {
     contexts.push(context);
-    return { kind: "app", actions: [send, query, serial, plain].map(item => ({ ...item, handle: (caller: ActionExecutionContext) => behavior.send(context, caller) })) };
+    return { actions: [send, query, serial, plain].map(item => ({ ...item, handle: (caller: ActionExecutionContext) => behavior.send(context, caller) })) };
   } };
   return { id, definition, permissions, contexts, send, query, serial, plain, behavior };
 }

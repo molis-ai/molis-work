@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import test from "node:test";
+import test, { after } from "node:test";
 import { AssistantStore, hostWorkTitler, renameWork, titleWork, type DraftedWorkTitle } from "@molis-ai/molis-work-app-local-host";
 import { personalPartition } from "./fixtures/assistant-partition.js";
 
@@ -8,6 +11,10 @@ import { personalPartition } from "./fixtures/assistant-partition.js";
  * The automatic title of an Assistant work (`assistant.work-title`, CODE-QUALITY §8 R3, decisions 70 and 91): the model answers a
  * structured `{ title }`, the title is read only from that field, and an answer that does not fit is kept as the title and marked.
  */
+/** A fresh Home: the instruction is the registered default. */
+const home = mkdtempSync(join(tmpdir(), "molis-work-title-"));
+after(() => rmSync(home, { recursive: true, force: true }));
+
 type Reply = { value: string; structured?: unknown; kept?: "structure_invalid" | "truncated" | "cancelled" };
 
 function titler(reply: Reply) {
@@ -17,8 +24,7 @@ function titler(reply: Reply) {
     return { ...reply, run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed" as const,
       configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
   };
-  // No Home here, so the instruction is the registered default.
-  return { asked, title: (request = "写一个加法函数") => hostWorkTitler("", () => generate as never)(request, { signal: new AbortController().signal }) };
+  return { asked, title: (request = "写一个加法函数") => hostWorkTitler(home, () => generate as never)(request, { signal: new AbortController().signal }) };
 }
 
 test("A3: the title comes from the structured title field, whole, with no line or length rule of the Host's", async () => {
@@ -36,7 +42,7 @@ test("A3: an answer that is not the asked-for structure is kept as the title and
   assert.deepEqual(await titler({ value: example, kept: "structure_invalid" }).title(), { title: example, kept: "structure_invalid" });
   assert.deepEqual(await titler({ value: "加法函", kept: "truncated" }).title(), { title: "加法函", kept: "truncated" });
   assert.equal(await titler({ value: JSON.stringify({ title: "  " }), structured: { title: "  " } }).title(), null, "an empty title names nothing");
-  assert.equal(await hostWorkTitler("", () => undefined)("写一个加法函数", { signal: new AbortController().signal }), null, "no text model");
+  assert.equal(await hostWorkTitler(home, () => undefined)("写一个加法函数", { signal: new AbortController().signal }), null, "no text model");
 });
 
 test("A3: a kept title is stored with its mark beside it, and the person's rename clears the mark", async () => {

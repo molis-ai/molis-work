@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createCharactersActionHandlers, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { openCharacters } from "./fixtures/characters-store.js";
+import { createCharactersActionHandlers } from "@molis-ai/molis-work-module-characters";
 import assert from "node:assert/strict";
 import test from "node:test";
 

@@ -1,3 +1,4 @@
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -11,7 +12,7 @@ import { ActionService, currentCallId, newCallId, withCallId } from "@molis-ai/m
 import { assistantConnectionCheckers, AssistantStore, ASSISTANT_STORE_NAME, LocalHost, withConnectorConnections, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { scriptedModelServer, takingUpSteps, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";

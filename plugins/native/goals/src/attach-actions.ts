@@ -52,7 +52,7 @@ const goalOf = (target: ActionSubject) => {
  */
 export function createGoalsAttachActionHandlers(windowed: readonly ActionHandlerBinding[], readGoalIds: () => string[]): ActionHandlerBinding[] {
   // Looked up when a part asks: a part over a handler that is not there is refused, the others still answer.
-  const of = (definition: ActionDefinition) => (caller: ActionExecutionContext, input: unknown) => {
+  const of = <I>(definition: ActionDefinition<I>) => (caller: ActionExecutionContext, input: I) => {
     const found = windowed.find(handler => handler.capability_id === definition.capability_id);
     if (!found) throw new ActionError("actions.definition_invalid", `Goals 缺少 ${definition.capability_id} 的处理`);
     return found.handle(caller, input);

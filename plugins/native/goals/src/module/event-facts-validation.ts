@@ -2,8 +2,8 @@ import { canonicalJsonValue as canonicalize } from "@molis-ai/molis-work-plugin-
 import { goalErrors, type GoalErrorCode } from "./errors.js";
 import {
   goalEventFieldFormats,
-  goalEventSemanticFamilies,
-  goalEventTypeSourceKinds,
+  type GoalEventReportProgressInput,
+  type ReportGoalWorkEventInput,
   type GoalEventFieldDefinition,
   type GoalEventRequirementBinding,
   type GoalEventTypeDefinition,
@@ -31,31 +31,18 @@ const FIELD_KEYS = new Set(["field_id", "name", "purpose", "format", "required",
 const REPORT_PROGRESS_KEYS = new Set(["summary", "next_step", "next_actor"]);
 
 export function parseOptionalReportProgress(
-  raw: unknown,
+  record: GoalEventReportProgressInput | undefined,
 ): { summary: string; next_step: string | null; next_actor: string | null } | null {
-  if (raw == null) return null;
-  if (typeof raw !== "object" || Array.isArray(raw)) {
-    throw goalErrors["goals.event_report.invalid_progress"]("进展必须是含原文的对象，不能是数组或其它类型");
-  }
-  const record = raw as Record<string, unknown>;
+  if (record == null) return null;
   const unexpected = Object.keys(record).filter((key) => !REPORT_PROGRESS_KEYS.has(key));
   if (unexpected.length) {
     throw goalErrors["goals.event_report.unknown_progress_field"](`不能使用未许可的进展字段：${unexpected.join("、")}`, {
       fields: unexpected,
     });
   }
-  if (typeof record.summary !== "string") {
-    throw goalErrors["goals.event_progress.summary_required"]("进展摘要需要原文");
-  }
   const summary = record.summary.trim();
   if (!summary) {
     throw goalErrors["goals.event_progress.summary_required"]("进展摘要需要原文");
-  }
-  if (record.next_step != null && typeof record.next_step !== "string") {
-    throw goalErrors["goals.event_report.invalid_progress"]("next_step 必须是字符串");
-  }
-  if (record.next_actor != null && typeof record.next_actor !== "string") {
-    throw goalErrors["goals.event_report.invalid_progress"]("next_actor 必须是字符串");
   }
   return {
     summary,
@@ -65,9 +52,6 @@ export function parseOptionalReportProgress(
 }
 
 export function assertConfigText(value: string, label: string): string {
-  if (typeof value !== "string") {
-    throw goalErrors["goals.event_config.invalid_text"](`${label}必须是文本`);
-  }
   if (EXECUTABLE_CONFIG.test(value)) {
     throw goalErrors["goals.event_config.executable_content"](`${label}不能包含可执行内容`);
   }
@@ -81,9 +65,6 @@ export function requiredText(value: string | undefined, code: GoalErrorCode, mes
 
 function normalizeTypeSource(source: GoalEventTypeSource | undefined, actorId: string): GoalEventTypeSource {
   const kind = source?.kind ?? "local";
-  if (!goalEventTypeSourceKinds.includes(kind)) {
-    throw goalErrors["goals.event_config.invalid_source"]("事件类型来源无效");
-  }
   const normalized: GoalEventTypeSource = { kind };
   if (source?.label != null) {
     normalized.label = assertConfigText(source.label, "类型来源说明");
@@ -101,16 +82,9 @@ export function normalizeTypeDefinition(
   if (typeId.includes("/") || /\s/u.test(typeId)) {
     throw goalErrors["goals.event_config.invalid_type_id"]("事件类型 ID 不能包含空白或路径分隔符");
   }
-  if (!Number.isInteger(input.version) || input.version < 1) {
-    throw goalErrors["goals.event_config.invalid_type_version"]("事件类型版本必须从 1 开始");
-  }
   const name = assertConfigText(requiredText(input.name, "goals.event_config.type_name_required", "事件类型名称不能为空").trim(), "事件类型名称");
   const purpose = assertConfigText(requiredText(input.purpose, "goals.event_config.type_purpose_required", "事件类型用途不能为空").trim(), "事件类型用途");
-  let semanticFamily = input.semantic_family;
-  if (semanticFamily != null && !goalEventSemanticFamilies.includes(semanticFamily)) {
-    throw goalErrors["goals.event_config.unsupported_semantic_family"]("不支持的事件语义分类");
-  }
-  if (!Array.isArray(input.fields) || input.fields.length === 0) {
+  if (input.fields.length === 0) {
     throw goalErrors["goals.event_config.fields_required"]("事件类型至少需要一个字段");
   }
   const fields = input.fields.map((field, index) => normalizeField(field, index));
@@ -126,13 +100,13 @@ export function normalizeTypeDefinition(
     version: input.version,
     name,
     purpose,
-    semantic_family: semanticFamily,
+    semantic_family: input.semantic_family,
     source: normalizeTypeSource(input.source, actorId),
     fields,
   };
 }
 
-function normalizeField(field: GoalEventFieldDefinition, index: number): GoalEventFieldDefinition {
+function normalizeField(field: GoalEventTypeDefinitionInput["fields"][number], index: number): GoalEventFieldDefinition {
   assertAllowedKeys(field, FIELD_KEYS, `字段 ${index + 1}`);
   const fieldId = requiredText(field.field_id, "goals.event_config.field_id_required", `字段 ${index + 1} 缺少稳定 ID`).trim();
   if (RESERVED_FIELD_IDS.has(fieldId)) {
@@ -141,18 +115,12 @@ function normalizeField(field: GoalEventFieldDefinition, index: number): GoalEve
   if (!goalEventFieldFormats.includes(field.format)) {
     throw goalErrors["goals.event_config.unsupported_field_format"](`不支持的字段格式: ${String(field.format)}`, { field_id: fieldId });
   }
-  if (typeof field.required !== "boolean") {
-    throw goalErrors["goals.event_config.invalid_field"](`字段 ${fieldId} 必须声明是否必填`);
-  }
   const source = field.source
     ? {
         kind: field.source.kind,
         ...(field.source.label ? { label: assertConfigText(field.source.label, "字段来源说明") } : {}),
       }
     : { kind: "local" as const };
-  if (source.kind !== "local") {
-    throw goalErrors["goals.event_config.invalid_field_source"](`字段 ${fieldId} 的来源无效`);
-  }
   return {
     field_id: fieldId,
     name: assertConfigText(requiredText(field.name, "goals.event_config.field_name_required", `字段 ${fieldId} 缺少名称`).trim(), "字段名称"),
@@ -212,11 +180,8 @@ export function ownStringRecord(value: unknown): Record<string, string> {
 
 export function normalizePayload(
   fields: GoalEventFieldDefinition[],
-  payload: Record<string, string>,
+  payload: ReportGoalWorkEventInput["fields"],
 ): Record<string, string> {
-  if (payload == null || typeof payload !== "object" || Array.isArray(payload)) {
-    throw goalErrors["goals.event_report.invalid_payload"]("领域字段必须是对象");
-  }
   const allowed = new Map(fields.map((field) => [field.field_id, field]));
   const normalized = Object.create(null) as Record<string, string>;
   for (const key of Object.keys(payload)) {
@@ -225,11 +190,7 @@ export function normalizePayload(
     }
     const field = allowed.get(key);
     if (!field) throw goalErrors["goals.event_report.unknown_field"](`未登记的字段: ${key}`, { field_id: key });
-    const value = (payload as Record<string, unknown>)[key];
-    if (typeof value !== "string") {
-      throw goalErrors["goals.event_report.invalid_field_value"](`字段 ${key} 必须是文本`, { field_id: key });
-    }
-    setOwn(normalized, key, value);
+    setOwn(normalized, key, payload[key]);
   }
   for (const field of fields) {
     const value = Object.hasOwn(normalized, field.field_id) ? normalized[field.field_id] : undefined;

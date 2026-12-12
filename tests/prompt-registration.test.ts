@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import ts from "typescript";
-import { SHELF_INSTRUCTIONS } from "@molis-ai/molis-work-module-shelf/surface";
 import { BUILTIN_DEFINITIONS } from "./fixtures/builtin-definitions.js";
+import { shippedPrompts } from "./fixtures/shipped-prompts.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
-import { BUILTIN_INSTRUCTIONS } from "../apps/local-host/dist/agent-definitions/builtin-instructions.js";
+import { PLATFORM_PROMPTS } from "../apps/local-host/dist/agent-definitions/builtin-instructions.js";
 
-import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
@@ -43,19 +43,17 @@ const MODULES = subPackageSources("modules");
 const HORIZONTALS = subPackageSources("horizontal");
 const RUNTIME_SOURCES = [...HOST, ...PLUGINS, ...MODULES, ...HORIZONTALS];
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
-/** The built-in plugins' definitions, each carrying its own instructions and Agent prompts, which the Host registers while it runs (PG-051). */
+/** The built-in plugins' definitions, each declaring its prompts in its Manifest and carrying their bodies (PG-051). */
 const DEFINITIONS = BUILTIN_DEFINITIONS;
-/** Every prompt that reaches the register: the Host's own at start, and what each definition carries while it runs. */
-const registeredPrompts = () => new Map<string, { readonly version: number; readonly body: string; readonly body_by_locale?: Readonly<Record<string, string>>; readonly override_policy?: string }>([
+/** Every prompt that reaches the register: the Host's own at start, and what each plugin declares while it runs. */
+const registeredPrompts = () => new Map<string, PromptDefinition>([
   ...builtinRegistrations().flatMap(owner => owner.prompts.map(prompt => [`${owner.owner_id}/${prompt.prompt_id}`, prompt] as const)),
-  ...DEFINITIONS.flatMap(definition => [...definition.instructions ?? [], ...definition.agent_prompts ?? []]
-    .map(prompt => [`${definition.manifest.plugin_uuid}/${prompt.prompt_id}`, prompt] as const)),
+  ...DEFINITIONS.flatMap(definition => shippedPrompts(definition).map(prompt => [`${definition.manifest.plugin_uuid}/${prompt.prompt_id}`, prompt] as const)),
 ]);
-const registered = () => new Set(registeredPrompts().keys());
 
 /**
  * Low-level transports, runtime adapters, factories, and connectivity probes that invoke SDK/inference primitives
- * directly on behalf of higher-level callers whose prompts are already resolved by `AgentDefinitions` or the
+ * directly on behalf of higher-level callers whose prompts are already resolved by the prompt register or the
  * connectivity health check. Every entry must actually contain a monitored model call site and carry an explicit
  * justification; product callers must never be added here.
  */
@@ -68,7 +66,7 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, string>> = {
   "apps/local-host/src/model-provider-setup.ts": "模型向导连通性检测入口，仅调用 testConfiguredModel 验证配置",
   "apps/local-host/src/web-model-settings.ts": "模型设置页连通性检测入口，仅调用 testConfiguredModel 验证配置",
   "horizontal/agent-host/src/adapters/prologue-inference.ts": "Prologue 单次推理底层协议适配器，执行 Host 已解析的请求",
-  "horizontal/agent-host/src/adapters/prologue-node.ts": "Prologue Node 运行时底层适配器，执行经 AgentHost.start 与 AgentDefinitions.effective 冻结的角色提示词",
+  "horizontal/agent-host/src/adapters/prologue-node.ts": "Prologue Node 运行时底层适配器，执行经 AgentHost.start 与提示词登记处解析后冻结的角色提示词",
   "horizontal/agent-host/src/adapters/prologue-run.ts": "Prologue Agent 运行循环底层适配器，消费已冻结的角色与提示词",
   "horizontal/agent-host/src/adapters/prologue-run-start.ts": "Prologue Agent 启动桥接底层适配器，消费已冻结的角色与提示词",
   "horizontal/agent-host/src/adapters/prologue-effects.ts": "Prologue 副作用钩子底层包装器，仅转发底层 startRun 调用",
@@ -88,23 +86,6 @@ const TYPESAFE_FACTORIES = new Set([
 const TYPESAFE_CALLERS: Readonly<Record<string, string>> = {
   "apps/local-host/src/judgment-rules-host.ts": "判断规则的题面是用户自己写的规则正文（数据），不是固定文字",
 };
-
-/** Resolve an owner from its declaration, including a plugin's single Manifest constant. */
-function ownerConstant(file: string, name: string, seen = new Set<string>()): string | undefined {
-  const key = `${file}/${name}`;
-  if (seen.has(key)) return undefined;
-  seen.add(key);
-  const source = read(file);
-  const local = new RegExp(`const ${name}\\s*=\\s*["']([^"']+)["']`).exec(source)?.[1];
-  if (local) return local;
-  for (const match of source.matchAll(/import\s*\{([^}]+)\}\s*from\s*["'](\.[^"']+)["']/g)) {
-    for (const binding of match[1]!.split(",")) {
-      const [imported, alias = imported] = binding.trim().split(/\s+as\s+/);
-      if (alias === name) return ownerConstant(join(dirname(file), match[2]!.replace(/\.js$/, ".ts")), imported!, seen);
-    }
-  }
-  return undefined;
-}
 
 function unwrapExpression(node: ts.Expression): ts.Expression {
   let current = node;
@@ -129,63 +110,57 @@ function objectProperty(object: ts.ObjectLiteralExpression, name: string): ts.Ex
   return undefined;
 }
 
-function extractInstructionDefinitions(filePath: string): string[] {
-  const text = read(filePath);
-  if (!text.includes("defineInstructionPrompt")) return [];
-  const source = ts.createSourceFile(filePath, text, ts.ScriptTarget.ES2022, true);
-  const found: string[] = [];
+/** An object naming a prompt and giving its data (`{ prompt_id, data }`): the only thing a text model port takes (`PromptCall`). */
+function promptCallObject(node: ts.Node): ts.ObjectLiteralExpression | undefined {
+  if (!ts.isObjectLiteralExpression(node)) return undefined;
+  const names = node.properties.map(property => property.name && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) ? property.name.text : "");
+  return names.includes("prompt_id") && names.includes("data") ? node : undefined;
+}
+
+/** The ids one file's calls name as literals, each with where. */
+function namedPromptCalls(path: string): Array<{ where: string; prompt_id: string }> {
+  const source = ts.createSourceFile(path, read(path), ts.ScriptTarget.ES2022, true), found: Array<{ where: string; prompt_id: string }> = [];
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node)) {
-      const callee = unwrapExpression(node.expression);
-      const isDefine = (ts.isIdentifier(callee) && callee.text === "defineInstructionPrompt")
-        || (ts.isPropertyAccessExpression(callee) && callee.name.text === "defineInstructionPrompt");
-      if (isDefine && node.arguments.length > 0) {
-        const argument = unwrapExpression(node.arguments[0]!);
-        if (ts.isObjectLiteralExpression(argument)) {
-          const promptId = literalString(objectProperty(argument, "prompt_id"));
-          if (promptId) {
-            const ownerExpr = objectProperty(argument, "owner_id");
-            const unwrappedOwner = ownerExpr ? unwrapExpression(ownerExpr) : undefined;
-            const ownerId = literalString(ownerExpr)
-              ?? (unwrappedOwner && ts.isIdentifier(unwrappedOwner) ? ownerConstant(filePath, unwrappedOwner.text) : undefined);
-            assert.ok(ownerId, `${filePath}: ${promptId} 的 owner_id 需能解析到字面量、同文件常量或相对模块导出的常量`);
-            found.push(`${ownerId}/${promptId}`);
-          }
-        }
-      }
-    }
+    const call = promptCallObject(node), prompt_id = call && literalString(objectProperty(call, "prompt_id"));
+    if (call && prompt_id) found.push({ where: `${path}:${source.getLineAndCharacterOfPosition(call.getStart(source)).line + 1}`, prompt_id });
     ts.forEachChild(node, visit);
   };
   visit(source);
   return found;
 }
 
-test("every instruction a built-in model call defines is registered where the person can see and edit it", () => {
-  const known = registered();
-  const defined: string[] = [];
-  for (const path of [...HOST, ...PLUGINS, ...MODULES, ...HORIZONTALS]) {
-    defined.push(...extractInstructionDefinitions(path));
-  }
-  // Shelf creates its option prompts from the recipe catalog; inspect every actual declaration too.
-  defined.push(...SHELF_INSTRUCTIONS.map(prompt => `${prompt.owner_id}/${prompt.prompt_id}`));
-  assert.ok(defined.length >= 12, `只找到 ${defined.length} 段指令，检查是否漏扫`);
-  assert.deepEqual(defined.filter(key => !known.has(key)), [], "这些指令既不在 BUILTIN_INSTRUCTIONS，也不在任何插件定义的 instructions 里");
+test("every prompt a built-in plugin's call names is one its own Manifest declares, so the person can see and edit it", () => {
+  const packages = new Set(PLUGINS.map(path => path.split("/").slice(0, 4).join("/")));
+  const calls = [...packages].flatMap(source => {
+    const files = PLUGINS.filter(path => path.startsWith(`${source}/`)), texts = files.map(read).join("\n");
+    // The package's own id is a constant its manifest is built from; another plugin's it only refers to, so each call must still find its id there.
+    const declared = new Set(DEFINITIONS.filter(definition => new RegExp(`(?:plugin_uuid: |PLUGIN_ID = )"${definition.manifest.plugin_uuid}"`).test(texts))
+      .flatMap(definition => definition.manifest.prompts ?? []).map(prompt => prompt.prompt_id));
+    return files.flatMap(namedPromptCalls).map(call => ({ ...call, declared: declared.has(call.prompt_id) }));
+  });
+  assert.ok(calls.length >= 10, `only ${calls.length} calls found, check the scan`);
+  assert.deepEqual(calls.filter(call => !call.declared).map(call => `${call.where} ${call.prompt_id}`), [], "these calls name a prompt their plugin does not declare");
 });
 
-test("RAC-194 a Plugin's instructions reach the register through its own definition, each once, and only the platform's own sit in the Host list", () => {
-  const key = (prompt: { owner_id: string; prompt_id: string }) => `${prompt.owner_id}/${prompt.prompt_id}`;
-  const keys = BUILTIN_INSTRUCTIONS.map(key);
-  assert.deepEqual(keys.filter((row, index) => keys.indexOf(row) !== index), [], "an instruction is registered once");
-  const declared = new Set<string>();
-  for (const definition of DEFINITIONS) for (const prompt of definition.instructions ?? []) {
-    assert.equal(prompt.owner_id, definition.manifest.plugin_uuid, `${key(prompt)} is carried by the definition of another plugin`);
-    declared.add(key(prompt));
+test("RAC-194 a Plugin's prompts reach the register through its own Manifest, each once with one body, and only the platform's own sit in the Host list", () => {
+  const keys = PLATFORM_PROMPTS.map(prompt => `${prompt.owner_id}/${prompt.prompt_id}`);
+  assert.deepEqual(keys.filter((row, index) => keys.indexOf(row) !== index), [], "a prompt is registered once");
+  assert.deepEqual(PLATFORM_PROMPTS.filter(prompt => !prompt.owner_id.startsWith("system:")).map(prompt => prompt.prompt_id), [],
+    "a plugin's prompts are declared in its Manifest, not named in the Host list");
+  let declared = 0;
+  for (const definition of DEFINITIONS) {
+    const ids = (definition.manifest.prompts ?? []).map(prompt => prompt.prompt_id);
+    assert.deepEqual(Object.keys(definition.prompt_bodies ?? {}).sort(), [...ids].sort(), `${definition.manifest.name}: one body for each declaration, and none besides`);
+    declared += ids.length;
   }
-  // The Host lists only its own modules' instructions.
-  assert.deepEqual(BUILTIN_INSTRUCTIONS.filter(prompt => !prompt.owner_id.startsWith("system:")).map(key), [],
-    "a plugin's instructions are carried by its definition (`PluginDefinition.instructions`), not named in the Host list");
-  assert.deepEqual(BUILTIN_INSTRUCTIONS.filter(prompt => declared.has(key(prompt))).map(key), [], "not in both");
-  assert.ok(declared.size >= 12, `only ${declared.size} definition instructions found, check the scan`);
+  assert.ok(declared >= 12, `only ${declared} plugin prompts found, check the scan`);
+});
+
+test("no shipped prompt carries a hand-written version or a second language: its body alone says which text ran", () => {
+  for (const [key, prompt] of registeredPrompts()) {
+    assert.equal("version" in prompt || "body_by_locale" in prompt, false, key);
+    assert.match(promptHash(prompt.body), /^[0-9a-f]{64}$/, key);
+  }
 });
 
 // One installation is shared by every partition it runs in (batch 109-3): an upgrade or uninstall, from whichever project, applies to every
@@ -256,7 +231,7 @@ test("the person's own Skill pack switched off in a project it has no member row
 
 test("a Plugin, Module or Horizontal model port takes registered instructions, not a raw prompt string", () => {
   const raw = [...PLUGINS, ...MODULES, ...HORIZONTALS].filter(path => /(?:completeText|completeJson|complete)\??\s*[:(]\s*\(?\s*prompt\s*:\s*string/.test(read(path)));
-  assert.deepEqual(raw, [], "插件与平台模块的 complete / completeText / completeJson 端口应接收 InstructedPrompt / ModelPromptInput");
+  assert.deepEqual(raw, [], "插件与平台模块的 complete / completeText / completeJson 端口应接收 PromptCall");
 });
 
 const DIRECT_MODEL_CALLS = new Set([
@@ -286,14 +261,11 @@ const NON_MODEL_COMPLETE_RECEIVERS = new Set([
   "request",
 ]);
 const INSTRUCTIONS_RESOLVERS = new Set([
-  "resolveModelPrompt",
-  "resolveInstructionPrompt",
-  "prepareInstructionPrompt",
-  "registeredInstructionBody",
-  "declaredInstructionBody",
+  "homePrompts",
+  "preparePrompt",
+  "platformPrompt",
 ]);
 const INSTRUCTIONS_OWNER_MODULE = join(ROOT, "apps/local-host/src/agent-definitions/instructions.js");
-const MODEL_PROMPTS_CONTRACT = "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 interface ModelCallSite {
   kind: string;
@@ -306,7 +278,7 @@ interface CallableUnit {
   exported: boolean;
   modelCalls: ModelCallSite[];
   callsRegistryResolver: boolean;
-  callsInstructedWrapper: boolean;
+  namesPrompt: boolean;
   calledLocalUnits: Set<string>;
 }
 
@@ -324,49 +296,19 @@ function collectLocalBindingNames(node: ts.Node, out: Set<string>): void {
   ts.forEachChild(node, child => collectLocalBindingNames(child, out));
 }
 
-const instructedHelperCache = new Map<string, boolean>();
-function exportsInstructedHelper(filePath: string, exportName: string, seen = new Set<string>()): boolean {
-  const cacheKey = `${filePath}#${exportName}`;
-  if (instructedHelperCache.has(cacheKey)) return instructedHelperCache.get(cacheKey)!;
-  if (seen.has(cacheKey)) return false;
-  seen.add(cacheKey);
+const promptHelperCache = new Map<string, boolean>();
+/** Whether a module exports this name as something that builds a `PromptCall`. */
+function exportsPromptHelper(filePath: string, exportName: string): boolean {
+  const cacheKey = `${filePath}#${exportName}`, cached = promptHelperCache.get(cacheKey);
+  if (cached !== undefined) return cached;
   let text: string;
   try { text = readFileSync(filePath, "utf8"); } catch { return false; }
-  if (!text.includes("instructed") || !text.includes(MODEL_PROMPTS_CONTRACT)) {
-    instructedHelperCache.set(cacheKey, false);
-    return false;
-  }
-  const source = ts.createSourceFile(filePath, text, ts.ScriptTarget.ES2022, true);
-  let localInstructed: string | undefined;
-  for (const st of source.statements) {
-    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier) || st.importClause?.isTypeOnly) continue;
-    if (st.moduleSpecifier.text !== MODEL_PROMPTS_CONTRACT) continue;
-    const named = st.importClause?.namedBindings;
-    if (!named || !ts.isNamedImports(named)) continue;
-    for (const el of named.elements) {
-      if (!el.isTypeOnly && (el.propertyName ?? el.name).text === "instructed") localInstructed = el.name.text;
-    }
-  }
-  if (!localInstructed) { instructedHelperCache.set(cacheKey, false); return false; }
-  const callsInstructed = (node: ts.Node): boolean => {
-    if (ts.isCallExpression(node)) {
-      const callee = unwrapExpression(node.expression);
-      if (ts.isIdentifier(callee) && callee.text === localInstructed) return true;
-    }
-    return ts.forEachChild(node, callsInstructed) ?? false;
-  };
-  let found = false;
-  for (const st of source.statements) {
-    if (!isExportedStatement(st)) continue;
-    if (ts.isFunctionDeclaration(st) && st.name?.text === exportName && callsInstructed(st)) { found = true; break; }
-    if (ts.isVariableStatement(st)) {
-      for (const decl of st.declarationList.declarations) {
-        if (ts.isIdentifier(decl.name) && decl.name.text === exportName && decl.initializer && callsInstructed(decl.initializer)) { found = true; break; }
-      }
-      if (found) break;
-    }
-  }
-  instructedHelperCache.set(cacheKey, found);
+  const names = (node: ts.Node): boolean => promptCallObject(node) !== undefined || (ts.forEachChild(node, names) ?? false);
+  const found = ts.createSourceFile(filePath, text, ts.ScriptTarget.ES2022, true).statements.filter(isExportedStatement).some(statement =>
+    ts.isFunctionDeclaration(statement) ? statement.name?.text === exportName && names(statement)
+      : ts.isVariableStatement(statement) && statement.declarationList.declarations.some(declaration =>
+        ts.isIdentifier(declaration.name) && declaration.name.text === exportName && names(declaration)));
+  promptHelperCache.set(cacheKey, found);
   return found;
 }
 
@@ -401,7 +343,7 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
   const source = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.ES2022, true);
   const absFile = join(ROOT, filePath);
   const registryResolvers = new Set<string>();
-  const instructedWrappers = new Set<string>();
+  const promptHelpers = new Set<string>();
 
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || statement.importClause?.isTypeOnly) continue;
@@ -415,10 +357,8 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
       const localName = element.name.text;
       if (resolved === INSTRUCTIONS_OWNER_MODULE && INSTRUCTIONS_RESOLVERS.has(importedName)) {
         registryResolvers.add(localName);
-      } else if (resolved === MODEL_PROMPTS_CONTRACT && importedName === "instructed") {
-        instructedWrappers.add(localName);
-      } else if (spec.startsWith(".") && exportsInstructedHelper(resolved.replace(/\.js$/u, ".ts"), importedName)) {
-        instructedWrappers.add(localName);
+      } else if (spec.startsWith(".") && exportsPromptHelper(resolved.replace(/\.js$/u, ".ts"), importedName)) {
+        promptHelpers.add(localName);
       }
     }
   }
@@ -468,7 +408,7 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
   const getUnit = (id: string, exported: boolean): CallableUnit => {
     let existing = units.get(id);
     if (!existing) {
-      existing = { id, exported, modelCalls: [], callsRegistryResolver: false, callsInstructedWrapper: false, calledLocalUnits: new Set() };
+      existing = { id, exported, modelCalls: [], callsRegistryResolver: false, namesPrompt: false, calledLocalUnits: new Set() };
       units.set(id, existing);
     } else if (exported) {
       existing.exported = true;
@@ -490,6 +430,7 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
     }
 
     const visit = (node: ts.Node) => {
+      if (promptCallObject(node)) unit.namesPrompt = true;
       if (ts.isCallExpression(node)) {
         const callee = unwrapExpression(node.expression);
         const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
@@ -498,8 +439,8 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
           if (!shadowed.has(name) && registryResolvers.has(name)) {
             unit.callsRegistryResolver = true;
           }
-          if (!shadowed.has(name) && instructedWrappers.has(name)) {
-            unit.callsInstructedWrapper = true;
+          if (!shadowed.has(name) && promptHelpers.has(name)) {
+            unit.namesPrompt = true;
           }
           if (DIRECT_MODEL_CALLS.has(name)) {
             unit.modelCalls.push({ kind: name, line, isTypedCompleteText: false });
@@ -564,7 +505,7 @@ function inspectModelCallSites(filePath: string, sourceText: string): { calls: s
     const unit = units.get(unitId);
     if (!unit) return false;
     if (reaches(unitId, item => item.callsRegistryResolver)) return true;
-    if (isTypedCompleteText && reaches(unitId, item => item.callsInstructedWrapper)) return true;
+    if (isTypedCompleteText && reaches(unitId, item => item.namesPrompt)) return true;
     if (unit.exported) return false;
     const callers = callersOf.get(unitId);
     if (!callers || callers.size === 0) return false;
@@ -609,14 +550,14 @@ test("Host, Plugin, Module and Horizontal call sites reach a model only through 
 
 test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions, and unimported fake resolvers", () => {
   const siblingRogue = `
-    import { resolveModelPrompt } from "./agent-definitions/instructions.js";
+    import { platformPrompt } from "./agent-definitions/instructions.js";
     import { hostTextGeneration, hostTextForCommit } from "./host-complete-text.js";
     export function legitimate(home: string, prompt: any) {
       const generate = hostTextGeneration({ homeDirectory: home });
-      return generate?.(resolveModelPrompt(home, prompt, "ok"));
+      return generate?.(platformPrompt(home, prompt, "ok").system);
     }
     export function sneaky(home: string) {
-      // resolveModelPrompt mentioned in comment must never bypass the gate
+      // platformPrompt mentioned in comment must never bypass the gate
       return hostTextForCommit(home);
     }
   `;
@@ -626,10 +567,10 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
 
   const fakeResolver = `
     import { resolvePrologueInference } from "./prologue-inference-host.js";
-    function resolveModelPrompt(raw: string) { return raw; }
+    function platformPrompt(raw: string) { return raw; }
     export async function bypass(home: string) {
       const inf = await resolvePrologueInference(home);
-      return inf.completeText({ prompt: resolveModelPrompt("unregistered") });
+      return inf.completeText({ prompt: platformPrompt("unregistered") });
     }
   `;
   const fakeResult = inspectModelCallSites("apps/local-host/src/synthetic-fake.ts", fakeResolver);
@@ -645,12 +586,12 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
   assert.equal(moduleResult.unregistered.length, 2, JSON.stringify(moduleResult));
 
   const classSiblingRogue = `
-    import { resolveModelPrompt } from "./agent-definitions/instructions.js";
+    import { platformPrompt } from "./agent-definitions/instructions.js";
     import { hostTextGeneration, hostTextForCommit } from "./host-complete-text.js";
     export class MixedService {
       legitimate(home: string, prompt: any) {
         const generate = hostTextGeneration({ homeDirectory: home });
-        return generate?.(resolveModelPrompt(home, prompt, "ok"));
+        return generate?.(platformPrompt(home, prompt, "ok").system);
       }
       rogue(home: string) {
         return hostTextForCommit(home);
@@ -660,7 +601,7 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
       }
       validCaller(home: string, prompt: any) {
         const generate = this.internalHelper(home);
-        return generate?.(resolveModelPrompt(home, prompt, "ok"));
+        return generate?.(platformPrompt(home, prompt, "ok").system);
       }
     }
   `;
@@ -676,71 +617,14 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
   const pluginCompleteResult = inspectModelCallSites("plugins/native/example/src/rogue.ts", rogueComplete);
   assert.equal(pluginCompleteResult.unregistered.length, 1, JSON.stringify(pluginCompleteResult));
   assert.match(pluginCompleteResult.unregistered[0]!, /roguePluginCall -> \.complete/);
+  const named = inspectModelCallSites("plugins/native/example/src/named.ts", `
+    export const ask = (model: any) => model.complete({ prompt_id: "example.ask", data: "{}" });
+  `);
+  assert.deepEqual([named.calls.length, named.unregistered], [1, []], "a call that names a prompt passes");
 });
 
 test("a runtime file that asks the judgment service through the TypeSafe provider factory says where its questions come from", () => {
   const callers = RUNTIME_SOURCES.filter(path => /createPrologueTypeSafeProvider\(/.test(read(path)) && !TYPESAFE_FACTORIES.has(path)).sort();
   assert.deepEqual(callers, Object.keys(TYPESAFE_CALLERS).sort(), "a file that builds a TypeSafe provider is listed in TYPESAFE_CALLERS with its reason, and a file that no longer does is taken off it");
   for (const [path, reason] of Object.entries(TYPESAFE_CALLERS)) assert.ok(reason.replace(/\s+/g, "").length >= 12, `${path}: say where its questions come from`);
-});
-
-/**
- * Each judgment wording the person can edit (设置 › 提示词), with every shipped version as [version, first 16 hex of the sha-256 of the shipped
- * body or the full language set]. The registered version and the fingerprint of the registered text must equal the last row: changing the default text without
- * raising the version, or raising the version without changing the text, fails, so "the default was updated" reaches the people who edited it.
- * A change adds a row; no row is edited or removed.
- */
-const WORDING_HISTORY: Readonly<Record<string, ReadonlyArray<readonly [number, string]>>> = {
-  "system:contextual/contextual.next": [[1, "96f7580dc4cc2f98"], [2, "dec965681829cd19"], [3, "867279908f6bcf58"]],
-  "system:contextual/contextual.surface": [[1, "7df658138dab2107"], [2, "30758305968dc65c"]],
-  "system:contextual/contextual.draft": [[1, "4b887167a46f0e24"], [2, "52a31e1969853577"], [3, "a07c38c223004a8f"]],
-  // N31: the current wording starts at 1. Earlier evaluations remain in specs/prologue-adoption §6.0e.
-  "4195638c-0ef3-4d89-9f95-e97baad5e8c8/coding-background": [[1, "1c6292f9e8eeaba8"], [2, "feacb285e133e257"]],
-  // How a round uses the task board (batch 113 task-board refactor PR-1): protected, English only. v3: progress through the step-progress tool (B18).
-  "system:agent-host/taskboard": [[1, "872c8c75bcf37b5f"], [2, "f1301e15aff3ef8c"], [3, "964ba687c9f09381"]],
-  // The Plugin Studio's development standards (batch 113 K line, spec §5.5 pillar two): protected, English only; this is the built-in
-  // default, and each round runs the section rendered from the person's Advanced Settings instead.
-  "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/plugin-studio-standards": [[1, "10dcb7b1911fc5eb"]],
-  // Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): protected, English only.
-  "system:computer/computer.action-risk": [[1, "9f03b9c2657dddcc"], [2, "f7145b92a2a57d17"]],
-};
-const fingerprint = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
-/** Canonical multi-locale hash: preserves legacy `[body, en]` format for `"en"`-only packs while covering all sorted locales once more are added (IUI-14). */
-function wordingFingerprint(prompt: { body: string; body_by_locale?: Readonly<Record<string, string>> }): string {
-  if (!prompt.body_by_locale) return fingerprint(prompt.body);
-  const locales = Object.keys(prompt.body_by_locale).sort();
-  if (locales.length === 1 && locales[0] === "en") {
-    return fingerprint(JSON.stringify([prompt.body, prompt.body_by_locale.en]));
-  }
-  return fingerprint(JSON.stringify([prompt.body, locales.map(locale => [locale, prompt.body_by_locale![locale]])]));
-}
-
-test("a registered judgment wording's version moves with its default text", () => {
-  const bodies = registeredPrompts();
-  for (const [key, history] of Object.entries(WORDING_HISTORY)) {
-    const prompt = bodies.get(key);
-    assert.ok(prompt, `${key} is not registered`);
-    const last = history.at(-1)!;
-    assert.equal(prompt.version, last[0], `${key}: the registered version is not the last row of its history (a changed text needs a new version and a new row)`);
-    assert.equal(wordingFingerprint(prompt), last[1], `${key}: the default text changed without a new row in the history`);
-    history.forEach((row, index) => { if (index) assert.ok(row[0] > history[index - 1]![0], `${key}: versions rise from row to row`); });
-    assert.equal(new Set(history.map(row => row[1])).size, history.length, `${key}: a version that does not change the text`);
-  }
-  // Verify multi-locale changes alter the canonical fingerprint (e.g. adding or editing `ja`).
-  const baseEn = wordingFingerprint({ body: "中文", body_by_locale: { en: "English" } });
-  const withJa = wordingFingerprint({ body: "中文", body_by_locale: { en: "English", ja: "日本語" } });
-  const editedJa = wordingFingerprint({ body: "中文", body_by_locale: { en: "English", ja: "日本語・改" } });
-  assert.notEqual(baseEn, withJa);
-  assert.notEqual(withJa, editedJa);
-  // IUI-13: regional BCP-47 tags fall back to their primary language subtag before default body.
-  const regionalPrompt = { body: "中文正文", body_by_locale: { en: "English body", ja: "日本語本文" } };
-  assert.equal(agentBodyIn(regionalPrompt, "en-US"), "English body");
-  assert.equal(agentBodyIn(regionalPrompt, "ja-JP"), "日本語本文");
-  assert.equal(agentBodyIn(regionalPrompt, "fr-FR"), "中文正文");
-  const everyWording = [...bodies.entries()]
-    .filter(([key, prompt]) => key.startsWith("system:contextual/")
-      || key.startsWith("4195638c-0ef3-4d89-9f95-e97baad5e8c8/coding-background")
-      || prompt.override_policy === "protected")
-    .map(([key]) => key);
-  assert.deepEqual(everyWording.sort(), Object.keys(WORDING_HISTORY).sort(), "a new judgment or protected wording starts its own history");
 });

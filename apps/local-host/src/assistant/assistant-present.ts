@@ -8,7 +8,7 @@ import type { AssistantActivity, AssistantRecovery, AssistantWorkState, Assistan
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import { desktopVerb } from "./desktop-activity.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "../ui-error-words.js";
-import { listJoin } from "../web-locale.js";
+import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {
@@ -53,7 +53,7 @@ export function roundDiagnostics(work: StoredWork, round: StoredRound, view: Age
     run_id: round.run_id, started_at: round.started_at, ended_at: view?.ended_at ?? null, phase: view?.phase ?? "unknown", stop_reason: view?.stop_reason ?? null, ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
     frozen: frozen ? { model_id: frozen.model_id, role: { id: frozen.role_id }, execution: frozen.execution,
       character: frozen.character ? { ref: frozen.character.ref, title: frozen.character.title } : null,
-      prompts: frozen.prompts.map(({ prompt_id, version, layer, user_revision }) => ({ prompt_id, version, layer, ...(user_revision !== undefined ? { user_revision } : {}) })),
+      prompts: frozen.prompts.map(({ prompt_id, hash, layer, user_revision }) => ({ prompt_id, hash, layer, ...(user_revision !== undefined ? { user_revision } : {}) })),
       ...(frozen.history ? { history: frozen.history } : {}), ...(frozen.thinking ? { thinking: frozen.thinking } : {}) } : null,
     materials: round.materials.map(material => ({ kind: material.kind, title: material.title, explicit: material.explicit, ...(material.draft ? { draft: true } : {}),
       ...(material.object ? { object: { ...material.object } } : {}),
@@ -242,7 +242,7 @@ function answerOf(output: string | undefined): string {
   const text = parsed.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean") ? String(parsed.value)
     : parsed.kind === "questionnaire" && Array.isArray(parsed.picked) ? parsed.picked.map(pick => {
       const one = pick as { labels?: unknown; other?: unknown };
-      return listJoin([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
+      return format.list.text([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
     }).filter(Boolean).join(semicolon) : "";
   return text;
 }

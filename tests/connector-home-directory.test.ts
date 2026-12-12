@@ -22,7 +22,7 @@ const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audi
 /** What a signed integration package declares; `attach` reads the declarations only, nothing runs. */
 function packageManifest(serviceId = SERVICE): PluginManifest {
   return {
-    plugin_uuid: PLUGIN_ID, name: "Feed probe", kind: "integration",
+    plugin_uuid: PLUGIN_ID, name: "Feed probe",
     publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],

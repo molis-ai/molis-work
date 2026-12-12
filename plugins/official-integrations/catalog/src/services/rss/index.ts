@@ -1,11 +1,9 @@
 import { providerLocale } from "../../provider-locale.js";
 import type {
-  IntegrationProviderPort,
   PluginDefinition,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { readRssHttpState } from "./http-state.js";
 export * from "./youtube-channel.js";
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -21,7 +19,6 @@ export const rssIntegrationManifest = {
   name_text: { key: "rss.directory.name" },
   summary: "读取你订阅的公开 RSS 与 Atom 源更新。",
   summary_text: { key: "rss.directory.summary" },
-  kind: "integration",
   publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["rss-http"],
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
@@ -35,19 +32,12 @@ export const rssIntegrationManifest = {
   ui: { contributions: ["settings.integration.rss"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "rss" } },
 } as const satisfies PluginManifest;
 
-export function createRssIntegrationPlugin(input: {
-  provider?: IntegrationProviderPort;
-  now?: () => Date;
-}) {
-  const definition: PluginDefinition = definePollingIntegrationPlugin({
+export function createRssIntegrationPlugin() {
+  const definition: PluginDefinition = definePlugin({
     manifest: rssIntegrationManifest,
-    createProvider(context) {
-      context.requireGrant("network:rss");
-      if (!input.provider) throw pluginErrors.integration_unavailable("当前 RSS 实例没有绑定拉取提供器");
-      return input.provider;
+    async start() {
+      return { presentSource: (_id, request) => rssSourcePresentation(request) };
     },
-    presentSource: (_id, request) => rssSourcePresentation(request),
-    now: input.now,
   });
   return {
     ...definition,

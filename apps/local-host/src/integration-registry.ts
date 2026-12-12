@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { IntegrationDriverDefinition, WebSearchDriver } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import type { PluginContribution, PluginDefinition, PluginIntegrationContribution, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { BoundSource, PluginContribution, PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import {
   connectorRequestServiceFrom,
+  declaredMcpMethod,
   type ConnectorRequestService,
   type IntegrationBinding,
   type IntegrationKind,
@@ -29,7 +30,7 @@ import { anonymousWebSearch } from "./anysearch-web-search.js";
 import { homeKey, homePermissionServiceFor, recordInstallConsent, servicePermission } from "./permission-host.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { hostLog } from "./host-log.js";
-import { integrationCodeDefinition } from "./installed-code-definition.js";
+import { integrationCodeDefinition, type HostPluginDefinition } from "./installed-code-definition.js";
 import { readShippedIntegrations, shippedIntegrationManifests, type ShippedIntegrationRecord } from "./shipped-integrations.js";
 import {
   HOST_CORE_CONNECTION_SERVICES,
@@ -45,6 +46,8 @@ import type { IntegrationProviderFactory } from "./integration-providers.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 
 export type { IntegrationDeclarationsView } from "./integration-declarations.js";
+
+type IntegrationDefinition = IntegrationDriverDefinition & Pick<ShippedIntegrationRecord, "iconDataUris">;
 
 export interface OAuthServiceOwner {
   readonly plugin_id: string;
@@ -79,9 +82,9 @@ interface EnabledDriver {
   /** The installation's live grant in the partition which owns this call. */
   granted(permission: string, partitionId?: string): boolean;
   /** Current started contribution, or `null` if not started yet or already stopped. */
-  currentContribution(): PluginIntegrationContribution | null;
+  currentContribution(): PluginContribution | null;
   /** Starts the driver if lazy-pending, returning its live contribution. Starting it reads no account and opens no Home permission store. */
-  ensureContribution(): Promise<PluginIntegrationContribution>;
+  ensureContribution(): Promise<PluginContribution>;
   /**
    * Records the Home's enabled consent for this shipped driver once, before anything of it can reach an account (a source bound, a
    * search resolved). A pure presentation never calls it, so it needs no Home (RAC-2507).
@@ -155,6 +158,7 @@ export type ReservedIntegrationDeclarations = Pick<IntegrationDeclarations, "has
 export interface RegisteredWebSearch {
   readonly id: string;
   readonly title: string;
+  readonly max_query_characters?: number;
   readonly account?: SourceAccountScope;
   resolve(): Promise<WebSearchDriver>;
 }
@@ -171,7 +175,7 @@ export class IntegrationRegistry {
   }
 
   /** Enable one integration driver (confined ExtensionHost or test fixture). Serialized so two cannot both claim the same id. */
-  enable(definition: IntegrationDriverDefinition): Promise<void> {
+  enable(definition: IntegrationDefinition): Promise<void> {
     const run = this.tail.then(() => this.enableOnce(definition));
     this.tail = run.catch(() => undefined);
     return run;
@@ -202,7 +206,7 @@ export class IntegrationRegistry {
    * Holds the ids of an installed code package and binds its sources to what that instance contributes.
    */
   attach(manifest: PluginManifest, installId: string, contribution: () => PluginContribution | null, live: () => boolean, reader: PluginLocaleReader | null = null,
-    partitionId = "", granted: (permission: string) => boolean = () => false): Promise<boolean> {
+    partitionId = "", granted: (permission: string) => boolean = () => false, iconDataUris?: Readonly<Record<string, string>>): Promise<boolean> {
     const run = this.tail.then(() => {
       const parsed = parsePluginManifest(manifest);
       this.assertFree(parsed);
@@ -232,7 +236,7 @@ export class IntegrationRegistry {
         ensureContribution: async (partition?: string) => pick(partition),
       };
       if (held) this.declarations.release(parsed.plugin_uuid);
-      this.declarations.declare(parsed, source);
+      this.declarations.declare(parsed, source, iconDataUris);
       this.drivers.set(parsed.plugin_uuid, driver);
       return true;
     });
@@ -286,7 +290,7 @@ export class IntegrationRegistry {
 
   mcpOwner(serviceId: string): McpServiceOwner | undefined {
     const service = this.declarations.connectionService(serviceId), owner = service && this.authOwner(service.owner);
-    const method = service?.declaration.auth.methods.find((entry): entry is PluginMcpMethodDeclaration => entry.kind === "mcp" && "endpoint" in entry);
+    const method = service?.declaration.auth.methods.find(declaredMcpMethod);
     return owner && method ? { ...owner, method, state: "running" } : undefined;
   }
 
@@ -351,13 +355,14 @@ export class IntegrationRegistry {
       const account = this.sourceAccount(id, partition);
       if (!driver || !service || !account?.live()) continue;
       const implementation = (entry: PluginContribution | null) => {
-        const searches = entry?.kind === "integration" ? entry.web_search : undefined;
+        const searches = entry?.web_search;
         const search = searches && Object.hasOwn(searches, id) ? searches[id] : undefined;
         return typeof search?.search === "function" ? search : undefined;
       };
       if (driver.instances && !implementation(driver.currentContribution(partition))) continue;
       providers.push({
         id: declaration.service_id, title: service.word(service.declaration.title), account,
+        max_query_characters: declaration.max_query_characters,
         async resolve() {
           await driver.enabled?.consent();
           const search = implementation(await driver.ensureContribution(partition));
@@ -414,7 +419,7 @@ export class IntegrationRegistry {
       }
     };
     current();
-    if (contribution?.kind !== "integration" || !contribution.presentSource) throw pluginErrors.integration_unavailable(`来源展示 ${id} 没有运行中的实现`);
+    if (!contribution?.presentSource) throw pluginErrors.integration_unavailable(`来源展示 ${id} 没有运行中的实现`);
     const answer = await contribution.presentSource(id, checked);
     current();
     return checkedSourcePresentation(answer);
@@ -422,7 +427,7 @@ export class IntegrationRegistry {
 
   /** The driver and adapter of one source of an integration. A missing integration, or one of another kind, is unavailable. */
   async bind(integrationId: string, kind: IntegrationKind, binding: IntegrationSourceBinding,
-    retain?: (validate: () => void) => void, partitionId?: string): Promise<ReturnType<PluginIntegrationContribution["bind"]>> {
+    retain?: (validate: () => void) => void, partitionId?: string): Promise<BoundSource> {
     const entry = this.declarations.integration(integrationId);
     if (!entry) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 不可用：没有已启用的插件登记它`);
     if (entry.declaration.kind !== kind) {
@@ -447,22 +452,22 @@ export class IntegrationRegistry {
       contribution = await driver.ensureContribution(targetPartition);
     }
     current();
-    if (contribution?.kind !== "integration") throw pluginErrors.integration_unavailable(`集成 ${integrationId} 的插件没有在运行`);
-    const bound = contribution.bind(handedBinding(driver!, binding));
-    // Handed over a turn later and checked again (RAC-2615): a producer stopped before the caller holds the binding wins.
-    await Promise.resolve();
+    const source = contribution?.sources?.[integrationId];
+    if (!source) throw pluginErrors.integration_unavailable(`来源 ${integrationId} 不可用`);
+    // A producer stopped while its worker loads or binds must not hand out the binding (RAC-2615).
+    const bound = await source(handedBinding(driver!, binding));
     current();
     return bound;
   }
 
-  private async enableOnce(definition: IntegrationDriverDefinition): Promise<void> {
+  private async enableOnce(definition: IntegrationDefinition): Promise<void> {
     const manifest = parsePluginManifest(definition.manifest);
     if (this.declarations.has(manifest.plugin_uuid)) return;
     this.declarations.assertFree(manifest);
     const source = builtinConnectorText(manifest, definition.connectionText);
     assertConnectorText(manifest, source);
     const enabled = await createEnabledDriver(definition, manifest, this.options.home);
-    this.declarations.declare(manifest, source);
+    this.declarations.declare(manifest, source, definition.iconDataUris);
     this.drivers.set(manifest.plugin_uuid, {
       enabled,
       currentContribution: () => enabled.currentContribution(),
@@ -483,13 +488,13 @@ export class IntegrationRegistry {
  * Starts an integration driver under the unified lifecycle: confined ExtensionHost drivers (`execution: "sandbox"`) start lazily
  * on first `bind()` / `presentSource()` so listing services spawns zero workers; in-process test fixtures start eagerly.
  */
-async function createEnabledDriver(definition: PluginDefinition, manifest: PluginManifest, home?: string): Promise<EnabledDriver> {
+async function createEnabledDriver(definition: HostPluginDefinition, manifest: PluginManifest, home?: string): Promise<EnabledDriver> {
   const install_id = installIdentity(manifest), installation_generation = randomUUID();
   const grants = Object.freeze(manifest.permissions.map(permission => permission.permission));
   const sandboxed = definition.execution === "sandbox";
   let live = true;
-  let contribution: PluginIntegrationContribution | null = null;
-  let starting: Promise<PluginIntegrationContribution> | null = null;
+  let contribution: PluginContribution | null = null;
+  let starting: Promise<PluginContribution> | null = null;
 
   const record = { plugin_id: manifest.plugin_uuid, grants };
   const granted = (permission: string, partitionId?: string) => live && grants.includes(permission)
@@ -508,12 +513,12 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
     return stopPromise;
   };
 
-  const startNow = async (): Promise<PluginIntegrationContribution> => {
+  const startNow = async (): Promise<PluginContribution> => {
     if (!live) throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
     try {
-      const started = await definition.start(context);
+      // Resolving a Home provider only needs its declarations. The search or source binding calls the code.
+      const started = await (sandboxed && definition.startOnFirstUse ? definition.startOnFirstUse(context) : definition.start(context));
       assertContributionMatchesManifest(manifest, started);
-      if (started.kind !== "integration") throw pluginErrors.contribution_kind_invalid("Integration Plugin 必须返回 Integration contribution");
       if (!live) {
         await stopOnce().catch(cleanup => hostLog.warn("connections", "integration_driver_stop_failed", cleanup, { plugin_id: manifest.plugin_uuid }));
         throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
@@ -537,7 +542,7 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
     return consented;
   };
 
-  const ensureContribution = async (): Promise<PluginIntegrationContribution> => {
+  const ensureContribution = async (): Promise<PluginContribution> => {
     if (!live) throw pluginErrors.integration_unavailable(`集成 ${manifest.plugin_uuid} 已停用`);
     if (contribution) return contribution;
     starting ??= startNow().finally(() => { starting = null; });
@@ -575,28 +580,29 @@ async function createEnabledDriver(definition: PluginDefinition, manifest: Plugi
 
 export { shippedIntegrationManifests };
 
-function shippedConnectionText(entry: ShippedIntegrationRecord) {
+function shippedAssets(entry: ShippedIntegrationRecord) {
   return {
-    readLocale: (path: string) => (Object.hasOwn(entry.locales, path) ? entry.locales[path]! : null),
+    iconDataUris: entry.iconDataUris,
+    connectionText: { readLocale: (path: string) => (Object.hasOwn(entry.locales, path) ? entry.locales[path]! : null) },
   };
 }
 
-function shippedIntegrationDefinitions(home: string, override?: IntegrationProviderFactory, now?: () => Date): IntegrationDriverDefinition[] {
+function shippedIntegrationDefinitions(home: string, override?: IntegrationProviderFactory, now?: () => Date): IntegrationDefinition[] {
   const entries = readShippedIntegrations();
   if (override) {
-    const textByUuid = new Map(entries.map(entry => [entry.plugin_uuid, shippedConnectionText(entry)]));
+    const assets = new Map(entries.map(entry => [entry.plugin_uuid, shippedAssets(entry)]));
     return builtinIntegrationDrivers({
       provider: (integrationId: string) => (binding: IntegrationBinding) => override(integrationId, binding),
       now,
     }).map(definition => ({
       ...definition,
-      connectionText: textByUuid.get(definition.manifest.plugin_uuid) ?? definition.connectionText,
+      ...assets.get(definition.manifest.plugin_uuid),
     }));
   }
   const host = () => homeExtensionHost(home);
   return entries.map(entry => ({
     ...integrationCodeDefinition(entry.manifest, join(BUILTIN_PLUGINS_DIRECTORY, entry.plugin_uuid, "index.mjs"), { host }),
-    connectionText: shippedConnectionText(entry),
+    ...shippedAssets(entry),
   }));
 }
 
@@ -606,9 +612,9 @@ function builtinIntegrationDeclarationsStore(): IntegrationDeclarations {
   if (!builtinDeclarations) {
     const declarations = new IntegrationDeclarations(HOST_CORE_CONNECTION_SERVICES);
     for (const entry of readShippedIntegrations()) {
-      const source = builtinConnectorText(entry.manifest, shippedConnectionText(entry));
+      const source = builtinConnectorText(entry.manifest, shippedAssets(entry).connectionText);
       assertConnectorText(entry.manifest, source);
-      declarations.declare(entry.manifest, source);
+      declarations.declare(entry.manifest, source, entry.iconDataUris);
     }
     builtinDeclarations = declarations;
   }
@@ -621,7 +627,7 @@ export function builtinIntegrationDeclarations(): IntegrationDeclarationsView {
 }
 
 /** Keep successful enables in their original registry. Concurrent callers join one pass over the remaining drivers. */
-function homeRegistry(definitions: IntegrationDriverDefinition[], home?: string) {
+function homeRegistry(definitions: IntegrationDefinition[], home?: string) {
   const registry = new IntegrationRegistry({
     home, platform: HOST_CORE_CONNECTION_SERVICES,
     reserved: builtinIntegrationDeclarationsStore(),
@@ -631,7 +637,7 @@ function homeRegistry(definitions: IntegrationDriverDefinition[], home?: string)
   const load = () => {
     if (reading) return reading;
     reading = (async () => {
-      const failed: IntegrationDriverDefinition[] = [];
+      const failed: IntegrationDefinition[] = [];
       for (const definition of pending) {
         try { await registry.enable(definition); }
         catch (error) {

@@ -1,7 +1,7 @@
-import type { PluginAppContribution, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { PluginContribution, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 
 /** Missing implementations are unavailable, but undeclared or malformed implementations cannot activate. */
-export function syncContributionProblems(manifest: PluginManifest, contribution: PluginAppContribution): string[] {
+export function syncContributionProblems(manifest: PluginManifest, contribution: PluginContribution): string[] {
   if (contribution.sync === undefined) return [];
   if (!Array.isArray(contribution.sync)) return ['同步实现须为集合列表'];
   const declared = new Set(manifest.sync?.collections.map(collection => collection.id) ?? []);

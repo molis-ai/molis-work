@@ -1,3 +1,5 @@
+import { PAGES_ARTIFACT_TYPE_ID } from "./contract.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { pagesCollection } from "./replication.js";
 import { createPagesSyncContent } from "./sync-content.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
@@ -8,12 +10,13 @@ import { createPagesActionHandlers, pagesActions, PAGES_SUBJECT_KIND, type Pages
 import { pagesCommentActions } from "./comment-actions.js";
 import { createPagesContentHandlers } from "./content-actions.js";
 import { pagesErrors } from "./error.js";
-import { preparePagesImport, type PagesImportFile, type PreparedPagesImport } from "./import-files.js";
+import type { PagesImportFile } from "./action-schema.js";
+import { preparePagesImport, type PreparedPagesImport } from "./import-files.js";
 import { PagesStore, type PagesSql, type PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
 import { promotePagesDocument, readPagesFixedVersion } from "./promote.js";
 import { pagesSkills } from "./skills.js";
-import { PAGES_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 import { PagesChanges } from "./refresh.js";
 
 /**
@@ -23,7 +26,7 @@ import { PagesChanges } from "./refresh.js";
 export function createPagesPlugin(): PluginDefinition {
   return { manifest: pagesManifest,
     syncProjection: (_id, scope) => ({ records: pagesCollection(scope.projectId), content: createPagesSyncContent(scope) }),
-    instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
+    prompt_bodies: promptBodies, methods: pagesSkills, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions, actions = context.services?.actions, partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "文档只在个人空间或项目里打开");
@@ -59,9 +62,10 @@ export function createPagesPlugin(): PluginDefinition {
     };
     const model = context.services?.model;
     const ports: PagesActionPorts = { ...stores,
-      readFixedVersion: (id, ordinal) => readPagesFixedVersion(fixed, id, ordinal),
-      fixedOrdinals: id => fixed.list(PAGES_SUBJECT_KIND, id).filter(version => version.withdrawn_at === null).map(version => version.ordinal),
-      kept: versionUuid => fixed.readJson(versionUuid),
+      readFixedVersion: (id, versionUuid) => readPagesFixedVersion(fixed, id, versionUuid),
+      versionChoices: id => fixed.list(PAGES_SUBJECT_KIND, id).filter(version => version.withdrawn_at === null)
+        .map(({ version_uuid, ordinal }) => ({ version_uuid, ordinal })),
+      kept: versionUuid => fixed.readJson(versionUuid, PAGES_ARTIFACT_TYPE_ID),
       async promote(id, goalId, caller) {
         const result = await promotePagesDocument(stores, fixed, id, caller, goalId);
         const changes = new PagesChanges();
@@ -73,16 +77,15 @@ export function createPagesPlugin(): PluginDefinition {
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch?.(); return model.complete(prompt, { signal: options.signal }); } } : {}),
       prepareImport: (files, caller) => prepareImport(context.services?.materials, files, caller),
     };
-    return { kind: "app", views: [pagesUiContribution],
+    return { views: [pagesUiContribution],
       actions: [...createPagesActionHandlers(ports), ...createPagesContentHandlers(actions)],
       routes: pagesRoutes(context) };
   } };
 }
 
-function versionFromQuery(value: string | undefined): number {
-  const version = Number(value);
-  if (!value || !/^[1-9][0-9]*$/u.test(value) || !Number.isSafeInteger(version)) throw pagesErrors.invalid("请选择有效的固定版本");
-  return version;
+function versionFromQuery(value: string | undefined): string {
+  if (!isUuid(value)) throw pagesErrors.invalid("请选择有效的固定版本");
+  return value;
 }
 
 /** The platform's reader of uploaded files; whatever it refuses is the person's file, said the way Pages says it. */
@@ -104,7 +107,7 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */
 function pagesRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "文档项目与当前项目不一致")) as never, routeId);
+    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "文档项目与当前项目不一致")), routeId);
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const pageRequest = ({ query }: PluginRouteRequest) => ({
     ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),

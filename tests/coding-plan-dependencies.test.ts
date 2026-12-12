@@ -1,10 +1,11 @@
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingPrompts, executionSteps, parseCodingPlan, planMaterial } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest, executionSteps, parseCodingPlan, planMaterial } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { freezeExecutionPlan } from "../horizontal/agent-host/dist/execution-plan.js";

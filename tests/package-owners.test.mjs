@@ -75,7 +75,7 @@ test("every role comes from the package kind, with the shared core of docs/promp
   for (const packagePath of ["packages/contracts", "packages/kernel", "apps/local-host", "apps/workbench", "horizontal/agent-host"]) {
     assert.equal(roleOf(packagePath), "共享核心", packagePath);
   }
-  assert.equal(roleOf("plugins/native/todo"), "内置插件");
+  assert.equal(roleOf("plugins/native/todo"), "插件");
   assert.throws(() => packageOwner("plugins/native/x", "unknown-kind"), /no owner role/);
 });
 
@@ -93,10 +93,10 @@ test("the owner check rejects a CODEOWNERS that drifted from the rules", () => {
 test("the owner check rejects a SSOT whose 归属 column drifted from the rules", () => {
   const text = ssot();
   const row = rowFor(text, "plugins/native/jelly");
-  const cell = `内置插件：${LEAD}、${CODING_REVIEWER}`;
+  const cell = `插件：${LEAD}、${CODING_REVIEWER}`;
   assert.ok(row.endsWith(`| ${cell} |`), row);
   // A changed cell.
-  assert.match(errorsFor({ ssot: text.replace(row, row.replace(cell, `内置插件：${LEAD}`)) }), /归属 of `plugins\/native\/jelly` is/);
+  assert.match(errorsFor({ ssot: text.replace(row, row.replace(cell, `插件：${LEAD}`)) }), /归属 of `plugins\/native\/jelly` is/);
   // A row without the column (a new row written by hand).
   assert.match(errorsFor({ ssot: text.replace(row, row.slice(0, row.lastIndexOf("|", row.length - 3) + 1)) }), /row has 5 cells/);
   // The column gone from a table header.
@@ -109,7 +109,7 @@ test("the owner check rejects a SSOT whose 归属 column drifted from the rules"
   // A row for a package that does not exist yet must say so.
   const absent = rowFor(text, "plugins/native/actions");
   assert.ok(absent.endsWith(`| ${NO_OWNER} |`), absent);
-  assert.match(errorsFor({ ssot: text.replace(absent, absent.replace(`| ${NO_OWNER} |`, `| 内置插件：${LEAD} |`)) }), /归属 of `plugins\/native\/actions`/);
+  assert.match(errorsFor({ ssot: text.replace(absent, absent.replace(`| ${NO_OWNER} |`, `| 插件：${LEAD} |`)) }), /归属 of `plugins\/native\/actions`/);
 });
 
 test("W5-15: the 包成熟度 column carries the registry's words from the four-word vocabulary", () => {
@@ -134,7 +134,7 @@ test("W5-15: the 包成熟度 column carries the registry's words from the four-
 });
 
 test("a package added to the workspace needs a SSOT row, and a row inside a package takes its owner", () => {
-  const added = { path: "plugins/native/probe", kind: "native-plugin", owner: packageOwner("plugins/native/probe", "native-plugin") };
+  const added = { path: "plugins/native/probe", kind: "plugin", owner: packageOwner("plugins/native/probe", "plugin") };
   assert.match(
     ownerErrors({ codeowners: renderCodeowners([...WORKSPACE_PACKAGES, added]), ssot: ssot(), packages: [...WORKSPACE_PACKAGES, added] }).join("\n"),
     /package plugins\/native\/probe must have exactly one row, found 0/,
@@ -142,7 +142,7 @@ test("a package added to the workspace needs a SSOT row, and a row inside a pack
   // `--write` fills the column for a row written without it.
   const row = `| \`plugins/native/probe\` | 探针 | 来源 | \`partial\` | 目标 |`;
   const written = renderSsot(ssot().replace(rowFor(ssot(), "plugins/native/todo"), `${rowFor(ssot(), "plugins/native/todo")}\n${row}`), [...WORKSPACE_PACKAGES, added]);
-  assert.ok(rowFor(written, "plugins/native/probe").endsWith(`| 内置插件：${LEAD} |`));
+  assert.ok(rowFor(written, "plugins/native/probe").endsWith(`| 插件：${LEAD} |`));
   assert.equal(rowFor(ssot(), "apps/workbench/src/judgment-rules").split("|").at(-2).trim(), "共享核心：@yijunw0212");
 });
 

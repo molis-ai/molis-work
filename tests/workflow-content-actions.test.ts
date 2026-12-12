@@ -33,7 +33,7 @@ async function fixture(run: (f: {
     const actions = Object.fromEntries(Object.entries(declarations).map(([role, definition]) => [role, suffix === undefined ? definition : { ...definition, capability_id: `${definition.capability_id}.${suffix}` }])) as unknown as WorkflowContentActions;
     const plugin = definePlugin({ manifest: {
       plugin_uuid: "ea45cdae-7498-4460-a999-81e0c3d1b998", name: "未知草稿",
-      kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: caller.permissions.map(permission => ({ permission, reason: "读取和保存草稿" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
     }, async start() {
@@ -41,7 +41,7 @@ async function fixture(run: (f: {
         const id = db.prepare("INSERT INTO drafts (project, title, body) VALUES (?, ?, ?)").run(project, title, body).lastInsertRowid;
         return { subject: { kind: "unknown_draft", id: String(id) }, title };
       };
-      return { kind: "app", actions: bindWorkflowContentHandlers(actions, {
+      return { actions: bindWorkflowContentHandlers(actions, {
         list: (request, context) => workflowStartPage(db.prepare("SELECT id, title FROM drafts WHERE project = ? ORDER BY id").all(context.project_id).map(row => ({ item_id: String(row.id), title: String(row.title), caption: "草稿", at: null })), request, 2, context),
         read: ({ item_id }, context) => {
           const item = db.prepare("SELECT title, body FROM drafts WHERE id = ? AND project = ?").get(item_id, context.project_id);

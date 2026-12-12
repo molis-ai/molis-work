@@ -6,6 +6,7 @@ import {
   type CiteGoalDecisionInput,
   type ConfigureGoalEventsApplicationInput,
   type ConfigureGoalEventsResult,
+  type CreateGoalInput,
   type CreateGoalIntentInput,
   type CreateGoalIntentResult,
   type GoalEventAgreementResult,
@@ -62,11 +63,13 @@ export interface GoalEventApplicationPorts {
   requirementsHung?: (goal: { project_id: string; goal_id: string }, requirements: GoalHungRequirement[]) => void;
 }
 
+type IntentDefinition = Pick<CreateGoalInput, "in_scope" | "out_of_scope" | "constraints" | "required_inputs" | "promised_outputs" | "acceptance_criteria">;
+
 /** Compose intent, event facts and typed state effects without a second state machine. */
 export class GoalEventApplication {
   constructor(private readonly ports: GoalEventApplicationPorts) {}
 
-  createIntent(input: CreateGoalIntentInput, options?: { hangRequirements?: boolean }): CreateGoalIntentResult {
+  createIntent(input: CreateGoalIntentInput, options?: { hangRequirements?: boolean; definition?: IntentDefinition }): CreateGoalIntentResult {
     const title = input.title?.trim();
     if (!title) throw new ActionError("goals.goal.title_required", "意图创建只需要能辨认的标题");
     const outcome = input.outcome?.trim() ?? "";
@@ -77,7 +80,7 @@ export class GoalEventApplication {
       throw new ActionError("goals.goal.priority_invalid", "priority 必须是 0 到 100 的数字");
     }
     const hangRequirements = options?.hangRequirements !== false;
-    const hash = intentHash(input);
+    const hash = intentHash(input, options?.definition);
     return this.ports.events.runImmediate(() => {
       const replay = this.ports.events.intent.replay(input.project_id, input.actor_id, input.idempotency_key, hash);
       if (replay) {
@@ -94,7 +97,7 @@ export class GoalEventApplication {
         ...(priority != null ? { priority } : {}),
         definition_state: "draft",
         decomposition_state: "abstract",
-        acceptance_criteria: [],
+        ...(options?.definition ?? { acceptance_criteria: [] }),
       }, {
         actor_id: input.actor_id,
         actor_kind: input.actor_kind,
@@ -201,11 +204,8 @@ export class GoalEventApplication {
 
   listGoals(query: GoalEventDirectoryQuery): GoalEventDirectoryPage {
     const limit = query.limit ?? 20;
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-      throw new ActionError("goals.goal_list.invalid_limit", "列表数量必须是 1 到 100");
-    }
-    const workStatus = query.work_status as string | undefined;
-    if (workStatus != null && !(goalEventWorkStatuses as readonly string[]).includes(workStatus)) {
+    const workStatus = query.work_status;
+    if (workStatus != null && !goalEventWorkStatuses.includes(workStatus)) {
       throw new ActionError("goals.goal_list.invalid_status", "不支持的工作状态");
     }
     let cursor = query.after_cursor === undefined ? null : parseDirectoryCursor(query.after_cursor);
@@ -375,7 +375,7 @@ function uniqueIds(values: string[] | undefined): string[] {
   return [...new Set((values ?? []).map((value) => value.trim()).filter(Boolean))];
 }
 
-function intentHash(input: CreateGoalIntentInput): string {
+function intentHash(input: CreateGoalIntentInput, definition?: IntentDefinition): string {
   return createHash("sha256").update(JSON.stringify({
     project_id: input.project_id,
     title: input.title,
@@ -386,6 +386,7 @@ function intentHash(input: CreateGoalIntentInput): string {
     goal_id: input.goal_id ?? "",
     parent_goal_id: input.parent_goal_id ?? "",
     dependency_goal_ids: uniqueIds(input.dependency_goal_ids),
+    definition,
     requirements: input.requirements ?? [],
     source_kind: input.source_kind ?? "web",
   })).digest("hex");

@@ -2,8 +2,9 @@ import { canonicalJsonValue as canonicalize } from "@molis-ai/molis-work-plugin-
 import { treeErrors, type TreeErrorCode } from "./goal-tree-errors.js";
 import { randomUUID } from "node:crypto";
 import type {
-  GoalTreeProposalItemRecord,
   GoalTreeProposalItemInput,
+  GoalTreeProposalItemRecord,
+  GoalTreeProposalSubmitInput,
   GoalTreeGoalCreatePayload,
   GoalTreeRelationCreatePayload,
   GoalTreeRelationDeactivatePayload,
@@ -12,6 +13,9 @@ import type {
   ProposalAffectedObject,
   GovernanceProvenanceApi,
 } from "./contract/governance-collaboration.js";
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+type RelationInput = Extract<GoalTreeProposalItemInput, { kind: "relation" }>;
 
 const GOAL_TREE_WRITE_AFFECTED_OBJECT_TYPES = new Set<ProposalAffectedObject["object_type"]>([
   "goal",
@@ -127,7 +131,7 @@ export class GoalTreeProposalNormalizer {
     };
   }
   
-  private parseGoalTreeWriteItem(item: unknown, itemIndex: number): {
+  private parseGoalTreeWriteItem(raw: GoalTreeProposalItemInput, itemIndex: number): {
     item_id?: string;
     kind: "goal" | "relation";
     operation: "create" | "deactivate";
@@ -136,17 +140,15 @@ export class GoalTreeProposalNormalizer {
     affected_objects?: ProposalAffectedObject[];
     supersedes_item_id?: string | null;
   } {
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       throw treeErrors["goals.goal_tree_proposal.kind_invalid"](`第 ${itemIndex + 1} 个条目只能是 goal（create）或 relation（part_of/depends_on 的 create/deactivate）`);
     }
-    const raw = item as Record<string, unknown>;
     if (raw.kind !== "goal" && raw.kind !== "relation") {
       throw treeErrors["goals.goal_tree_proposal.kind_invalid"](`第 ${itemIndex + 1} 个条目只能是 goal（create）或 relation（part_of/depends_on 的 create/deactivate）`);
     }
     if (!raw.payload || typeof raw.payload !== "object" || Array.isArray(raw.payload)) {
       throw treeErrors["goals.goal_tree_proposal.item_payload_invalid"](`第 ${itemIndex + 1} 个条目必须带结构化内容`);
     }
-    const payload = { ...raw.payload } as Record<string, unknown>;
     const envelope = this.writeItemEnvelope(raw, itemIndex);
     if (raw.kind === "goal") {
       if (raw.operation !== "create") {
@@ -156,7 +158,7 @@ export class GoalTreeProposalNormalizer {
         ...envelope,
         kind: "goal",
         operation: "create",
-        payload: this.goalCreatePayload(payload, itemIndex),
+        payload: this.goalCreatePayload(raw.payload, itemIndex),
       };
     }
     if (raw.operation !== "create" && raw.operation !== "deactivate") {
@@ -167,18 +169,18 @@ export class GoalTreeProposalNormalizer {
         ...envelope,
         kind: "relation",
         operation: "create",
-        payload: this.relationCreatePayload(payload, itemIndex),
+        payload: this.relationCreatePayload(raw.payload, itemIndex),
       };
     }
     return {
       ...envelope,
       kind: "relation",
       operation: "deactivate",
-      payload: this.relationDeactivatePayload(payload, itemIndex),
+      payload: this.relationDeactivatePayload(raw.payload, itemIndex),
     };
   }
 
-  private writeItemEnvelope(raw: Record<string, unknown>, itemIndex: number): {
+  private writeItemEnvelope(raw: GoalTreeProposalItemInput, itemIndex: number): {
     item_id?: string;
     explanation?: GoalTreeProposalItemExplanation | null;
     affected_objects?: ProposalAffectedObject[];
@@ -196,15 +198,15 @@ export class GoalTreeProposalNormalizer {
     }
     return {
       ...(typeof raw.item_id === "string" ? { item_id: raw.item_id } : {}),
-      ...(raw.explanation === undefined ? {} : { explanation: raw.explanation as GoalTreeProposalItemExplanation | null }),
-      ...(raw.affected_objects === undefined ? {} : { affected_objects: raw.affected_objects as ProposalAffectedObject[] }),
+      ...(raw.explanation === undefined ? {} : { explanation: raw.explanation }),
+      ...(raw.affected_objects === undefined ? {} : { affected_objects: raw.affected_objects }),
       ...(raw.supersedes_item_id === undefined
         ? {}
-        : { supersedes_item_id: raw.supersedes_item_id as string | null }),
+        : { supersedes_item_id: raw.supersedes_item_id }),
     };
   }
 
-  private goalCreatePayload(payload: Record<string, unknown>, itemIndex: number): GoalTreeGoalCreatePayload {
+  private goalCreatePayload(payload: GoalTreeGoalCreatePayload, itemIndex: number): GoalTreeGoalCreatePayload {
     const location = `第 ${itemIndex + 1} 个 Goal 条目`;
     if (!Object.prototype.hasOwnProperty.call(payload, "title")) {
       throw treeErrors["goals.goal_tree_proposal.goal_title_required"](`${location}需要标题`);
@@ -215,7 +217,7 @@ export class GoalTreeProposalNormalizer {
     if (!payload.title.trim()) {
       throw treeErrors["goals.goal_tree_proposal.goal_title_required"](`${location}需要标题`);
     }
-    const result: GoalTreeGoalCreatePayload = { title: payload.title };
+    const result: Mutable<GoalTreeGoalCreatePayload> = { title: payload.title };
     for (const field of ["outcome", "why", "business_logic"] as const) {
       if (!Object.prototype.hasOwnProperty.call(payload, field)) continue;
       if (typeof payload[field] !== "string") {
@@ -243,15 +245,14 @@ export class GoalTreeProposalNormalizer {
     if (!Array.isArray(payload.requirements)) {
       throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的 requirements 必须是数组`);
     }
-    result.requirements = payload.requirements.map((requirement, requirementIndex) => {
-      if (!requirement || typeof requirement !== "object" || Array.isArray(requirement)) {
+    result.requirements = payload.requirements.map((row, requirementIndex) => {
+      if (!row || typeof row !== "object" || Array.isArray(row)) {
         throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的要求必须是对象`);
       }
-      const row = requirement as Record<string, unknown>;
       if (typeof row.statement !== "string" || !row.statement.trim()) {
         throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的第 ${requirementIndex + 1} 条要求 statement 必须是非空字符串`);
       }
-      const parsed: NonNullable<GoalTreeGoalCreatePayload["requirements"]>[number] = { statement: row.statement };
+      const parsed: Mutable<NonNullable<GoalTreeGoalCreatePayload["requirements"]>[number]> = { statement: row.statement };
       if (Object.prototype.hasOwnProperty.call(row, "requirement_id")) {
         if (typeof row.requirement_id !== "string") {
           throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的 requirement_id 必须是字符串`);
@@ -270,7 +271,7 @@ export class GoalTreeProposalNormalizer {
   }
 
   /** A relation's reason is optional (BP goals relation reason optional); given, it is text. */
-  private relationReason(payload: Record<string, unknown>, location: string): string {
+  private relationReason(payload: RelationInput["payload"], location: string): string {
     if (payload.reason == null) return "";
     if (typeof payload.reason !== "string") {
       throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的 reason 必须是字符串`);
@@ -285,7 +286,7 @@ export class GoalTreeProposalNormalizer {
     return value;
   }
 
-  private relationCreatePayload(payload: Record<string, unknown>, itemIndex: number): GoalTreeRelationCreatePayload {
+  private relationCreatePayload(payload: Extract<RelationInput, { operation: "create" }>["payload"], itemIndex: number): GoalTreeRelationCreatePayload {
     const location = `第 ${itemIndex + 1} 个关系条目`;
     const missing = [
       ...(typeof payload.from_goal_id !== "string" || !payload.from_goal_id.trim() ? ["from_goal_id"] : []),
@@ -306,7 +307,7 @@ export class GoalTreeProposalNormalizer {
     };
   }
 
-  private relationDeactivatePayload(payload: Record<string, unknown>, itemIndex: number): GoalTreeRelationDeactivatePayload {
+  private relationDeactivatePayload(payload: Extract<RelationInput, { operation: "deactivate" }>["payload"], itemIndex: number): GoalTreeRelationDeactivatePayload {
     const location = `第 ${itemIndex + 1} 个关系条目`;
     const reason = this.relationReason(payload, location);
     const hasRelationId = Object.prototype.hasOwnProperty.call(payload, "relation_id");
@@ -338,12 +339,12 @@ export class GoalTreeProposalNormalizer {
       to_goal_id: payload.to_goal_id,
       type: this.relationType(payload.type, location),
       reason,
-      ...(hasRelationId ? { relation_id: payload.relation_id as string } : {}),
+      ...(hasRelationId ? { relation_id: payload.relation_id } : {}),
     };
   }
 
   normalizeGoalTreeProposalItems(
-    items: GoalTreeProposalItemInput[],
+    items: GoalTreeProposalSubmitInput["items"],
   ): NormalizedGoalTreeProposalItem[] {
     if (!Array.isArray(items) || items.length === 0) {
       throw treeErrors["goals.goal_tree_proposal.items_required"]("一份 Goal Tree 提案至少需要一个变更条目");

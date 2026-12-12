@@ -13,6 +13,7 @@ import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ASSISTANT_ISLAND_FACTORY_SCRIPT, ATTENTION_FACTORY_SCRIPT, renderWorkbenchBar, WEB_LOCALES, type WebLocale, appearanceHead, type WorkbenchAppearance, renderInlinePageText, renderLanguageHead } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { catalogInlinePageText } from "./board-text.js";
 import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
+import type { BoardSampleText } from "./assistant-board-text.js";
 import type { AssistantBoardSamples } from "./assistant-board-samples.js";
 
 /**
@@ -26,8 +27,8 @@ import type { AssistantBoardSamples } from "./assistant-board-samples.js";
  */
 export interface AssistantFrameOptions {
   lang: WebLocale;
-  /** The works' own words (the person's, the model's and what the Host and plugins wrote): Chinese, English or mixed. */
-  text: "zh" | "en" | "mixed";
+  /** The works' own words (the person's, the model's and what the Host and plugins wrote): a registered language or mixed. */
+  text: BoardSampleText;
   /** What the stand-in Host does with a questionnaire's answer: takes it, or refuses it as the Runtime would (simulated). */
   answer: "ok" | "refused";
   /** The work open when the frame starts: not about code, about code, one cut off to be checked, one waiting out a rate limit, or a new one. */
@@ -44,7 +45,8 @@ const pick = <T extends string>(value: string | null, allowed: readonly T[]): T 
 
 /** Only known values are read; anything else is the first value, so the page never reflects what the query said. */
 export function parseAssistantFrame(query: URLSearchParams): AssistantFrameOptions {
-  return { lang: pick(query.get("lang"), WEB_LOCALES), text: pick(query.get("text"), ["zh", "en", "mixed"] as const),
+  const lang = pick(query.get("lang"), WEB_LOCALES);
+  return { lang, text: pick(query.get("text"), [lang, ...WEB_LOCALES, "mixed"]),
     work: pick(query.get("work"), ["plan", "programming", "check", "limited", "new"] as const), answer: pick(query.get("answer"), ["ok", "refused"] as const) };
 }
 

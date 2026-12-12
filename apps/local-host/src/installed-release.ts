@@ -1,9 +1,9 @@
+import { declaresOnly } from '@molis-ai/molis-work-contracts/platform/plugin';
 /**
  * What the Host runs an installed package from: the package as it was kept (`plugin-package-store.ts`), read back with the checks it was
  * installed with. A code package runs in the ExtensionHost; a content package is declared and never started.
  */
 import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { AgentPromptText } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
@@ -35,8 +35,8 @@ export interface InstalledRelease {
     readonly agentBodies?: readonly PluginAgentBody[];
     /** A code package's own `agent.skills` bodies (`skills/<id>/SKILL.md`), read with its Manifest before the install. */
     readonly agentSkillBodies?: readonly PluginAgentBody[];
-    /** A code package's Agent prompt bodies (`prompts/`), read with its Manifest before the install. */
-    readonly agentPrompts?: readonly AgentPromptText[];
+    /** A code package's prompt bodies (`prompts/`), by prompt id, read with its Manifest before the install. */
+    readonly promptBodies?: Readonly<Record<string, string>>;
     readonly blueprint?: ContentPackage['blueprint'];
     readonly localePacks?: PluginLocaleReader | null;
     /** Sanitized `data:image/svg+xml;charset=utf-8,...` URIs for packaged SVG icons (`C-05`), keyed by `svg_path`. */
@@ -62,8 +62,8 @@ export const isAvailableInstallState = ({ state }: Pick<PluginInstanceRecord, 's
  * A personal Skill pack (user decision 2026-11-28, 「个人技能保留，自动带进每个项目」): a content package — Skills only, no code — that declares the
  * Home scope. It is installed once in the Home's install table and the platform makes it a member of every partition, later projects included.
  */
-export const isPersonalSkillPack = (manifest: Pick<PluginManifest, 'kind' | 'runtime'> | undefined): boolean =>
-  manifest?.kind === 'content' && manifest.runtime?.scope === 'home';
+export const isPersonalSkillPack = (manifest: Pick<PluginManifest, 'entrypoints' | 'runtime'> | undefined): boolean =>
+  manifest?.runtime?.scope === 'home' && declaresOnly(manifest);
 
 /**
  * Any personal-space package (`runtime.scope === 'home'`, user A5-1 / #74): both content Skill packs and external sandboxed code

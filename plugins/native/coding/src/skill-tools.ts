@@ -1,11 +1,10 @@
 import type { ActionExecutionContext, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { codingText } from "./words.js";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { CODING_AUTO_SKILL_CATALOG } from "./prompts.js";
 
 const key = (ref: ExactActionReference) => JSON.stringify([ref.capability_id, ref.provider_id]);
 const readBodies = skillCatalogActions.readBodies;
@@ -56,7 +55,7 @@ export async function autoSkillsOf(actions: Pick<PluginActionClient, "invoke"> |
  * read, and how to read one with the round's tool. Skills the person named or chose this round are left out: their bodies already travel with
  * it and are the ones to follow. Null when the round carries no read tool or has nothing to offer, so nothing is said or added then.
  */
-export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: readonly ExactActionReference[], selected: readonly SkillSelection[], locale?: string): AgentTextMaterial | null {
+export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: readonly ExactActionReference[], selected: readonly SkillSelection[]): AgentTextMaterial | null {
   if (!tools.some(tool => key(tool) === key({ capability_id: readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID }))) return null;
   const chosen = new Set(selected.map(skillSelectionKey)), listed: object[] = [];
   for (const entry of entries) {
@@ -66,11 +65,10 @@ export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: 
     listed.push(row);
   }
   if (!listed.length) return null;
-  const fallbackTitle = agentBodyIn(CODING_AUTO_SKILL_CATALOG, locale).split("\n")[0]?.trim() || CODING_AUTO_SKILL_CATALOG.title;
   return {
     material_id: "coding-auto-skills",
-    title: fallbackTitle,
+    title: codingText("coding.auto-skills.title"),
     text: JSON.stringify(listed),
-    instruction_prompt_id: CODING_AUTO_SKILL_CATALOG.prompt_id,
+    instruction_prompt_id: "coding.auto-skill-catalog",
   };
 }

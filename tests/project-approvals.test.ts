@@ -24,7 +24,8 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionPermission, AssistantStore, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
-import { charactersActions, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { openCharacters } from "./fixtures/characters-store.js";
+import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
 import { notePageCommand } from "../apps/local-host/dist/plugin-page-commands.js";
 
@@ -1556,7 +1557,7 @@ test("113 P3c C-05 C-09 C-11: Skill & Character 'who can modify' goes solely thr
   const skillService = new SkillAuthoringService({
     installed: async () => ({
       manifest: {
-        schema_version: 1, plugin_uuid: "9d6b3c58-4a12-4c7e-b62c-1c7e4e2d5a01", kind: "content",
+        schema_version: 1, plugin_uuid: "9d6b3c58-4a12-4c7e-b62c-1c7e4e2d5a01", entrypoints: [],
         publisher: { publisher_id: "molis-home", display_name: "local" },
         ui: { display_name: "我的技能", description: "" },
         methods: [

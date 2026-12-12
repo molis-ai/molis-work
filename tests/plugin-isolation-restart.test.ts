@@ -2,7 +2,6 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
-  PluginAppContribution,
   PluginContribution,
   PluginDefinition,
   PluginManifest,
@@ -34,7 +33,6 @@ function appManifest(input: {
   return {
     plugin_uuid: input.id,
     name: input.id,
-    kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
@@ -74,8 +72,7 @@ function appPlugin(input: {
         throw error;
       }
       if (input.contribution) return input.contribution(manifest);
-      const contribution: PluginAppContribution = {
-        kind: "app",
+      const contribution: PluginContribution = {
         views: [view(input.id, "main")],
       };
       return contribution;
@@ -99,7 +96,7 @@ test("one Plugin's start failure leaves its siblings running and names a reason"
   assert.equal(report.failed.length, 1);
   assert.equal(report.failed[0]?.plugin_id, "d6a9e730-9e41-4175-ac5a-0497c9a06aa7");
   assert.equal(report.failed[0]?.code, "plugin.executor_failed");
-  assert.equal(supervisor.contribution("b18b7209-4389-4c3c-924a-2358dba8e101")?.kind, "app");
+  assert.ok(supervisor.contribution("b18b7209-4389-4c3c-924a-2358dba8e101"));
   assert.equal(supervisor.contribution("d6a9e730-9e41-4175-ac5a-0497c9a06aa7"), null);
 });
 
@@ -113,7 +110,7 @@ test("an explicit restart revives only its own Plugin and keeps siblings untouch
   const restarted = await supervisor.restart("e9ca328c-838d-4a2a-9e2a-f30f12e87ef9");
 
   assert.equal(restarted.status, "running");
-  assert.equal(supervisor.contribution("e9ca328c-838d-4a2a-9e2a-f30f12e87ef9")?.kind, "app");
+  assert.ok(supervisor.contribution("e9ca328c-838d-4a2a-9e2a-f30f12e87ef9"));
   assert.deepEqual(supervisor.state("b18b7209-4389-4c3c-924a-2358dba8e101"), healthyBefore);
   assert.equal(healthy.starts(), 1, "兄弟插件不应被重启牵连");
 });
@@ -212,7 +209,7 @@ test("B-10 independent Plugins start concurrently and a dependent waits only for
 test("a Plugin that does not deliver its declared views fails to start", async () => {
   const unredeemed = appPlugin({
     id: "a53a1df4-da48-4730-bbf3-ab2164d20c50",
-    contribution: () => ({ kind: "app", views: [] }),
+    contribution: () => ({ views: [] }),
   });
   const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
   const report = await supervisor.start([{ definition: unredeemed.definition }]);
@@ -226,7 +223,6 @@ test("a Plugin cannot contribute a view its Manifest never declared", async () =
   const smuggler = appPlugin({
     id: "c55c5778-d23e-4efb-9e00-6bc5dd8b601e",
     contribution: (manifest) => ({
-      kind: "app",
       views: [view(manifest.plugin_uuid, "main"), view(manifest.plugin_uuid, "extra")],
     }),
   });
@@ -244,7 +240,7 @@ test("RAC-637 a Plugin names no owner for a view: not another Plugin's, and not 
       id,
       contribution: () => {
         const own = view(id, "main");
-        return { kind: "app", views: [{ ...own, descriptor: { ...own.descriptor, plugin_id: claimed(id) } } as UiContribution] };
+        return { views: [{ ...own, descriptor: { ...own.descriptor, plugin_id: claimed(id) } } as UiContribution] };
       },
     });
   };
@@ -255,7 +251,7 @@ test("RAC-637 a Plugin names no owner for a view: not another Plugin's, and not 
     assert.match(report.failed[0]?.message ?? "", /自己写了插件身份/u);
   }
   // Without the field the same view is what the Manifest declared, and the plugin starts.
-  const honest = appPlugin({ id: "04c92d99-2cca-4817-bd36-0fec50594c30", contribution: () => ({ kind: "app", views: [view("04c92d99-2cca-4817-bd36-0fec50594c30", "main")] }) });
+  const honest = appPlugin({ id: "04c92d99-2cca-4817-bd36-0fec50594c30", contribution: () => ({ views: [view("04c92d99-2cca-4817-bd36-0fec50594c30", "main")] }) });
   const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
   assert.equal((await supervisor.start([{ definition: honest.definition }])).running.length, 1);
 });

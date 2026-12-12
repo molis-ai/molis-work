@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -267,7 +268,7 @@ test("MEM-V0-A4-L Assistant protected HTTP owns only its own Session and reports
 test("MEM-V0-A4-L lifecycle actions keep current issued plugin/actor/project/install ownership and unavailable adapters fail closed", async t => {
   const home = await mkdtemp(join(tmpdir(), "lifecycle-authority-")), projectId = "lifecycle-project";
   const host = new MolisWorkLocalHost(), reference = molisWorkHostProjectReference({ databasePath: join(home, "project.db"), projectId });
-  const composition = composeAgentHost({ localHost: host, workspaceFor: () => null });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost: host, workspaceFor: () => null });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), modelConfiguration: async () => null });
   composition.agentHost.register(adapter);
   const store = new LocalProjectDatabase(join(home, "plugins.db"));

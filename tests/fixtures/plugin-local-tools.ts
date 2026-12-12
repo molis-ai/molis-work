@@ -31,14 +31,14 @@ export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToo
   });
   const find = action("find", "query"), check = action("check", "query"), refresh = action("refresh", "command");
   const client = (): PluginLocalToolsClient => contexts.at(-1)?.services?.localTools ?? assert.fail("no local tools service");
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Look for tools" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [find, check, refresh],
     ...(declaration ? { local_tools: declaration } : {}) },
     async start(context) {
       contexts.push(context);
-      return { kind: "app", views: [], actions: [
+      return { views: [], actions: [
         { ...find, handle: () => client().find() },
         { ...check, handle: (_caller, input) => client().isExecutable((input as { path?: string }).path ?? "") },
         { ...refresh, handle: () => client().refresh() },

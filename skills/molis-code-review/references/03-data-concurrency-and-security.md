@@ -11,7 +11,7 @@
 | **1. 权限链** | `UnifiedPermissionService`（`horizontal/permissions`：`check` / `holdsService` / `recordGrant` / `onRevoked` / `revocationSignal`） | 见下节「全量权限 100% 过 UPS 专项深审」七大破窗点 |
 | **2. 插件链** | `PartitionPluginHost` + 按 `local_access` 分档 `ExtensionHost`（至多 4 进程，`A9`）+ 分区独立 WAL 库 + 懒加载 `srcdoc` iframe | 内置插件同进程特权、共用 `molis-work.db` 遗留表、非懒加载隐藏 iframe 或 `KEPT_PANE_FRAMES` 回收上限（`D17` 已废除）、`srcdoc` 访问 `window.top.document` |
 | **3. 模型链** | Local Host -> `horizontal/agent-host`（全仓唯一 `@prologue/sdk` 依赖方）-> `@prologue/sdk` | 业务模块或插件直连厂商 HTTP API、绕过 `agent-host` 私调 SDK、多进程争抢同一 Home 模型运行时 |
-| **4. 动作链** | `ActionService`（`[provider_id, capability_id, project_id]`）+ 唯一回环网关 `/api/internal/action-service` | 调用方从 JSON 请求体自报 `actor`/`user` 身份（必须由宿主注入 `ActionCallContext` + `isDirectHuman()`，且网关入口拒绝自称 `agent:` 的外部客户端）、漏标 `EffectClass` |
+| **4. 动作链** | `ActionService`（`[provider_id, capability_id, project_id]`）+ 唯一回环网关 `/api/internal/action-service` | 调用方从 JSON 请求体自报 `actor`/`user` 身份（必须由宿主注入 `ActionCallContext` + `isDirectHuman()`，且网关入口拒绝自称 `agent:` 的外部客户端）、漏标 `EffectClass`、绕过动作服务直接调处理器（输入检查与权限核对随之一起跳过，处理器里“schema 已保证”的前提也不再成立） |
 | **5. 刷新链** | 插件写后发精准作用域 `invalidate(target)` -> 外壳唯一 leader-elected 复用 `/api/events` SSE -> `host.onRefresh` + `(plugin_uuid, partition_id, revision)` 切片缓存 | 外壳散落 `setInterval` 轮询、盲目全局广播刷新、非语言切换调 `location.reload()` / `refreshShell`（`D10` 已删）、臆测 TTL 缓存过期 |
 
 ## 2. 全量权限 100% 过 UPS 专项深审（零旁路、零空回退、零平行账本）
@@ -41,7 +41,7 @@
      - 只有两种情况该拦：别人送来的数据给它自己开了权限；本人没有给出去的内容被别的空间或别人读到。
      - 不该拦：本人已经点了发布、分享或移动，就算同意，不再弹窗；同一空间里的读取和普通写入照常默认放行；本人多台设备同步、恢复自己的备份，照常带上已有的设置和授权；某一部分带不过去时说明缺了什么，其余照常完成。
 7. **四大用户自有资产修改权（取代版本锁）**：
-   - `Skill`、`Character`、`judgment-rule`、`memory` 的新建/编辑/撤销/批量改动/导入覆盖，是否全部对**每一个目标资产 ID** 核验 `asset:edit:<kind>:<id>`？
+   - `Skill`、`Character`、`judgment-rule`、`memory`、`prompt` 的新建/编辑/撤销/批量改动/导入覆盖，是否全部对**每一个目标资产 ID** 核验 `asset:edit:<kind>:<id>`？
    - 核查两张静态特例表未被私扩：`ASSET_MANAGE_PERMISSIONS` 仅限 `judgment-rule -> functions:manage`（且插件仅可新建/修改/停用，**删除仅限本人界面**）；`ASSISTANT_ON_REQUEST` 仅限本人直接开口的当前空间对 `assistant` 放行 `memory` `destructive`（`memory.erase`），插件/工作流/MCP/子任务一律硬拒。
 8. **外部 AI 会话读取范围**：
    - `horizontal/sessions` 的来源读取范围（`sessions:scope:*`）与逐项目 AI 读取开关（`sessions:read`）是否 100% 持久化于 UPS，且关闭瞬间触发 `onRevoked` 掐断在途流式读取与 `@session` 引用。

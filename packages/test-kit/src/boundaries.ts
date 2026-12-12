@@ -3,8 +3,7 @@ export type BoundaryPackageKind =
   | "foundation"
   | "module"
   | "horizontal"
-  | "native-plugin"
-  | "integration-plugin"
+  | "plugin"
   | "tooling";
 
 export interface BoundaryPackage {
@@ -142,12 +141,8 @@ function importsNetworkClient(specifier: string): boolean {
   return importsListedPackage(specifier, NETWORK_CLIENTS);
 }
 
-function isPlugin(kind: BoundaryPackageKind): boolean {
-  return kind === "native-plugin" || kind === "integration-plugin";
-}
-
 function isAppModuleOrPlugin(target: BoundaryPackage): boolean {
-  return target.kind === "app" || target.kind === "module" || isPlugin(target.kind);
+  return target.kind === "app" || target.kind === "module" || target.kind === "plugin";
 }
 
 function exportedSubpath(specifier: string, target: BoundaryPackage): string | null {
@@ -162,8 +157,8 @@ function exportedSubpath(specifier: string, target: BoundaryPackage): string | n
  */
 function importsPluginTestingEntry(observation: ImportObservation): boolean {
   const { importer, target, specifier } = observation;
-  if (specifier.startsWith(".")) return isPlugin(importer.kind) && /(?:^|\/)testing(?:\.js)?$/u.test(specifier);
-  return target !== undefined && isPlugin(target.kind) && exportedSubpath(specifier, target) === "./testing";
+  if (specifier.startsWith(".")) return importer.kind === "plugin" && /(?:^|\/)testing(?:\.js)?$/u.test(specifier);
+  return target !== undefined && target.kind === "plugin" && exportedSubpath(specifier, target) === "./testing";
 }
 
 function testingEntryViolations(observation: ImportObservation): readonly BoundaryViolation[] {
@@ -191,7 +186,7 @@ function violation(
 /** A Plugin draws with the Plugin SDK's public UI parts; the private UI packages are not its to import (PG-055). */
 function privateUiViolations(observation: ImportObservation, target: BoundaryPackage): readonly BoundaryViolation[] {
   const { importer } = observation;
-  if (!isPlugin(importer.kind) || !PRIVATE_UI_PACKAGE_NAMES.has(target.name) || PRIVATE_UI_EXEMPT_PLUGINS.includes(importer.path)) return [];
+  if (importer.kind !== "plugin" || !PRIVATE_UI_PACKAGE_NAMES.has(target.name) || PRIVATE_UI_EXEMPT_PLUGINS.includes(importer.path)) return [];
   return [
     violation(
       "plugin-private-ui-dependency",
@@ -231,7 +226,7 @@ function layerViolations(observation: ImportObservation, target: BoundaryPackage
     );
   }
 
-  if (importer.kind === "module" && (target.kind === "horizontal" || target.kind === "app" || isPlugin(target.kind))) {
+  if (importer.kind === "module" && (target.kind === "horizontal" || target.kind === "app" || target.kind === "plugin")) {
     violations.push(
       violation(
         "module-upward-dependency",
@@ -242,7 +237,7 @@ function layerViolations(observation: ImportObservation, target: BoundaryPackage
   }
 
   if (
-    isPlugin(importer.kind)
+    importer.kind === "plugin"
     && (target.kind === "app" || target.kind === "horizontal" || target.kind === "module")
     && !PLUGIN_MODULE_IMPORT_ALLOWLIST.includes(edge)
   ) {
@@ -379,7 +374,7 @@ export function evaluateImportBoundary(observation: ImportObservation): readonly
     );
   }
 
-  if (isPlugin(importer.kind) && isPlugin(target.kind)) {
+  if (importer.kind === "plugin" && target.kind === "plugin") {
     violations.push(
       violation(
         "plugin-implementation-import",

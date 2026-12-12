@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,7 +13,7 @@ import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_P
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
-import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
+import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
@@ -34,7 +35,7 @@ const REQUIREMENTS = [{ id: "r1", statement: "三档并排", requires_person: fa
 
 async function rig(t: Parameters<typeof backgroundRig>[0]) {
   // The plugin reads its own tasks back, so an Agent that can read the task may deliver and report on it (S-acceptance-subject-owner).
-  const built = await backgroundRig(t, backgroundPlugin(() => ({ source: { surface: "example", title: "示例", icon: "list" }, tasks: [] }), { reader: true }), ["A", "B"]);
+  const built = await backgroundRig(t, backgroundPlugin(() => ({ source: { surface: BACKGROUND_PLUGIN_ID, title: "示例", icon: "list" }, tasks: [] }), { reader: true }), ["A", "B"]);
   const served = await serveTestHost(t, { home: built.home, host: built.host });
   const a = built.project("A"), b = built.project("B"), client = built.host.actionClient(a);
   SUBJECT.provider_id = (await client.discover(agent(a.project_id))).find(view => view.capability_id === "homebg.task.read")!.provider.provider_id;
@@ -362,7 +363,7 @@ test("S-acceptance-person-decides concurrent same-request_key decide commits one
 
 test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact evidence truthfully without tiers; mid-flight revoke and abort write nothing", { timeout: 60_000 }, async t => {
   const { home, a, host, call, read } = await rig(t);
-  const composition = host.ensureAgentService(home, () => composeAgentHost({ localHost: host, homeDirectory: home, workspaceFor: () => null }));
+  const composition = host.ensureAgentService(home, () => composeAgentHost({ prompts: declaredPrompts, localHost: host, homeDirectory: home, workspaceFor: () => null }));
   let onCheckRun: (() => Promise<void> | void) | undefined;
   const unused = async (): Promise<never> => { throw new Error("Not used by this fixture"); };
   composition.agentHost.register({

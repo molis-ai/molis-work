@@ -1,12 +1,13 @@
 import { type ActionCallContext, ActionError, type ActionUsagesInput, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { characterErrors, type CharacterDefaultSelection, type CharacterPatch, type CharacterImportSelection, type CharacterMemberAddInput,
+import { characterErrors, type CharacterDefaultSelection, type CharacterImportSelection, type CharacterMemberAddInput,
   type CharacterMemberSaveInput, type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRoleReadInput,
-  type CharacterRoleResolveInput, type CharacterState, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
+  type CharacterRoleResolveInput, type CharacterTemplateAdoptionInput, type PluginRoleTemplate, type PluginRoleTemplateRef, type CharacterContentReadInput } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { agentActionCatalog, type CharactersAgentCatalog } from "./agent-actions.js";
 import { characterBrowserPreview, characterFilePreview, characterSnapshotPreview } from "./import-preview.js";
 import type { CharacterLaunchControl, CharactersImportPorts } from "./imports.js";
+import type { CharacterCreateInput, CharacterExecutionInput, CharacterLaunchInput, CharacterRunsInput, CharacterStateInput, CharacterUpdateInput } from "./action-schema.js";
 import type { CharactersService } from "./service.js";
 import { characterActionUsages } from "./usages.js";
 
@@ -33,10 +34,6 @@ export interface CharactersActionRuntime {
   readonly agent?: CharactersAgentCatalog;
 }
 
-export type CharacterCreateInput = CharacterPatch;
-export type CharacterUpdateInput = CharacterPatch & { id: string };
-export type CharacterLaunchInput = { character_id: string; workspace_id: string; task: string; request_id: string };
-
 /** Characters the person owns, as System search and the subject reader show them (the reader returns the same current text). */
 function recordHandlers(drafts: CharactersService) {
   return {
@@ -58,14 +55,14 @@ function originalHandlers(store: CharactersService, write: WriteCharacter) {
   return {
     create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(store.create(input)) })),
     update: ({ id, ...patch }: CharacterUpdateInput) => write(() => ({ character: characterBrowserPreview(store.update(id, patch)) }), id),
-    state: ({ id, state }: { id: string; state: CharacterState }) => write(() => ({ character: characterBrowserPreview(store.setState(id, state)) }), id),
+    state: ({ id, state }: CharacterStateInput) => write(() => ({ character: characterBrowserPreview(store.setState(id, state)) }), id),
   };
 }
 
 function runHandlers(store: CharactersService, runtime: CharactersActionRuntime, imports: () => CharactersImportPorts) {
   return {
     actions: async () => ({ actions: [...await agentActionCatalog(runtime.agent)] }),
-    execution: (input: { character_id: string }) => imports().execution(store.requireActive(input.character_id)),
+    execution: (input: CharacterExecutionInput) => imports().execution(store.requireActive(input.character_id)),
     usages: (input: ActionUsagesInput) => ({ usages: characterActionUsages(store, runtime.projectId, input.action) }),
     launch: (input: CharacterLaunchInput, control: CharacterLaunchControl) => {
       const current = () => store.requireActive(input.character_id);
@@ -77,7 +74,7 @@ function runHandlers(store: CharactersService, runtime: CharactersActionRuntime,
 /** Characters taken from local Agent configuration, and the files of its saved snapshot. */
 function importHandlers(drafts: CharactersService, projectId: string, imports: () => CharactersImportPorts, write: WriteCharacter) {
   return {
-    runs: (input: { id: string }) => {
+    runs: (input: CharacterRunsInput) => {
       if (!drafts.get(input.id)) throw characterErrors.not_found("角色不存在");
       return imports().runs(input.id).then(runs => ({ runs }));
     },
@@ -102,19 +99,19 @@ function importHandlers(drafts: CharactersService, projectId: string, imports: (
 
 /**
  * The person's roles as the system pack reads them (role-service-design §3, ROLE-15), read once from the catalog: an original is
- * Home-wide and says how many projects use it; a member is this project's and says which section it changed.
+ * Home-wide, a member is this project's.
  */
 type CatalogOf = ReturnType<CharactersService["roles"]["catalog"]>;
 
 /**
  * One original as an AI kit role (§4.8): who it is and the tools it declares, never how it works (its instructions
- * are its own content, not a registered prompt). Runs are all kept, so the usage says only the last one; the projects using it are
- * said in the description.
+ * are its own content, not a registered prompt). Runs are all kept, so the usage says only the last one. It reports no description
+ * line (user 2026-12-12): a sentence put together here could only be shown in the language it was written in.
  */
 async function originalKitEntry(entry: CatalogOf["originals"][number], imports: () => CharactersImportPorts): Promise<KitReportedEntry> {
   const tools = entry.host_tools ?? [], title = entry.title, role = entry.ref;
   const last = (await imports().runs(role.character_id))[0];
-  return { kind: "role", entry_id: role.character_id, name: title, description: entry.use.projects ? `${entry.use.projects} 个项目在用` : "",
+  return { kind: "role", entry_id: role.character_id, name: title, description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope: "home", where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
     usage: last ? { kind: "last_only", last_at: last.created_at } : { kind: "none" }, manage: { href: "/settings/characters", label: "角色" },
@@ -126,9 +123,8 @@ async function originalKitEntry(entry: CatalogOf["originals"][number], imports: 
 function memberKitEntry(entry: CatalogOf["members"][number]): KitReportedEntry {
   const tools = entry.host_tools ?? [], title = entry.title, current = entry.role.current;
   const role = { kind: "project" as const, member_id: current.member_id };
-  const changed = (["work_style", "capabilities"] as const).filter(section => entry.role.sections[section].mode === "override");
   return { kind: "role", entry_id: `member:${current.member_id}`, name: title,
-    description: changed.length ? `本项目改过：${changed.map(section => section === "work_style" ? "做事方式" : "能用什么").join("、")}` : "跟随我的原件",
+    description: "",
     declares: { tools, permissions: [], connector_categories: [] }, scope: "project", where: [],
     availability: entry.availability.available ? { available: true } : { available: false, reason: entry.availability.reason },
     usage: { kind: "none" }, manage: { href: "/settings/characters", label: "角色" },

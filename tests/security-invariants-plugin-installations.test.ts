@@ -61,11 +61,11 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
     const id = testPluginUuid(name);
     const read: ActionDefinition = { capability_id: name + ".installations", operation: "query", action: { title: "Installations", description: "Read public installation metadata", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "array" } } };
     let context: PluginStartContext, borrowed: PluginInstallationClient | undefined;
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: declare ? [{ permission: "plugins:read", reason: "Read installations in this project" }] : [],
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read] },
-      async start(value) { context = value; return { kind: "app", actions: [{ ...read, handle: () => (borrowed ?? value.services!.installations!).list() }] }; },
+      async start(value) { context = value; return { actions: [{ ...read, handle: () => (borrowed ?? value.services!.installations!).list() }] }; },
     };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
     const installation = () => platform.runtime.list().find(record => record.plugin_id === id)!;
@@ -128,11 +128,11 @@ test("SYS-15-I2: turned off by the person, revoked, foreign and stopped installa
 
 function definition(extra: Record<string, unknown>): m_always_on_PluginDefinition {
   const manifest = {
-    plugin_uuid: "692453e8-b7d9-4512-bea5-22567466e3fb", name: "Stays on", kind: "app",
+    plugin_uuid: "692453e8-b7d9-4512-bea5-22567466e3fb", name: "Stays on",
     publisher: { publisher_id: "someone" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
   } as PluginManifest;
-  return { manifest, async start() { return { kind: "app", views: [] }; }, async stop() {} } as m_always_on_PluginDefinition;
+  return { manifest, async start() { return { views: [] }; }, async stop() {} } as m_always_on_PluginDefinition;
 }
 
 m_always_on_test("RAC-386 S-34 a Manifest that writes always_on is refused before installation or consent", async () => {
@@ -199,7 +199,8 @@ m_plugin_availability_test("SYS-15-F4 availability reads owned settings, cannot 
 // assert only the result.
 
 /** What a built-in's package exports beside its plugin, as another package could carry it too. */
-const carried = { project_plugin_id: "todo", bundled: true, personal: true };
+const todo = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))!;
+const carried = { manifest: todo.manifest, bundled: true, personal: true };
 
 m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration is not on it, is not vouched for, and provides under its own plugin id", { timeout: 60_000 }, async t => {
   const probe = homeProbe("carriesregistration", "1.0.0", "project");
@@ -221,7 +222,6 @@ m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list tha
 });
 
 m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list under a built-in's plugin id does not start beside it", { timeout: 60_000 }, async t => {
-  const todo = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "todo")!;
   const probe = homeProbe("takesbuiltinid", "1.0.0", "project");
   const impostor = { ...probe.definition, manifest: { ...probe.definition.manifest, plugin_uuid: todo.manifest.plugin_uuid }, registration: carried };
   const { host, request, personal } = await m_registration_not_trust_serveHomeRuntime(t, { pluginFixtures: { project: [impostor] } });
@@ -250,12 +250,12 @@ const OWNER_PERMISSION = "home:write";
 function ownerNamedRoute() {
   const id = "8933c5f3-fc07-4d2e-8758-a3308673d58b", reached: string[] = [];
   const definition: m_route_grants_PluginDefinition = { manifest: { plugin_uuid: id, name: "Owner route",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: OWNER_PERMISSION, reason: "A route that names one of the person's own permissions" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     routes: [{ route_id: "open", method: "GET", path: "/open" }, { route_id: "owned", method: "POST", path: "/owned", permission: OWNER_PERMISSION }] },
   async start() {
-    return { kind: "app", routes: ["open", "owned"].map(route_id => ({ route_id, handle() { reached.push(route_id); return { status: 200, body: { route_id } }; } })) };
+    return { routes: ["open", "owned"].map(route_id => ({ route_id, handle() { reached.push(route_id); return { status: 200, body: { route_id } }; } })) };
   } };
   return { id, definition, reached };
 }

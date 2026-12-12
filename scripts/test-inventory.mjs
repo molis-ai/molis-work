@@ -18,7 +18,9 @@ const rootNames = roots.map(entry => entry.file);
 const pkg = read("package.json");
 const security = new Set(securityList(pkg, rootNames));
 const product = new Set(parseList(read("tests/ci-product-subset.txt")).entries.map(entry => entry.file));
-const contractGlobs = JSON.parse(pkg).scripts["test:contracts"].split(/\s+/).filter(token => token.startsWith("tests/"));
+const scripts = JSON.parse(pkg).scripts;
+const serverGlobs = scripts["test:server"].split(/\s+/).filter(token => token.startsWith("server/tests/"));
+const contractGlobs = scripts["test:contracts"].split(/\s+/).filter(token => token.startsWith("tests/"));
 const rows = [];
 for (const { file, marks } of roots) {
   const suites = [];
@@ -43,7 +45,7 @@ for (const file of files) {
     continue;
   }
   if (workerGlobs.some(glob => path.matchesGlob(file, glob))) rows.push([file, "Worker WASM + D1/R2", "Full,personal-sync-tools", ""]);
-  else if (file === "server/tests/sync.test.mjs") rows.push([file, "Worker WASM + D1/R2", "server-sync", ""]);
+  else if (serverGlobs.some(glob => path.matchesGlob(file, glob))) rows.push([file, "Server (manual)", "pnpm test:server", ""]);
   else if (file === "examples/personal-sync-tools/desktop-im.test.mjs") rows.push([file, "Worker WASM + browser", "personal-sync-tools", "browser"]);
   else if (file === "tests/npm-distribution-smoke.mjs") rows.push([file, "npm install", "release smoke", ""]);
   else if (file === "tests/fixtures/visual-capture.mts")

@@ -2,7 +2,7 @@ import { ActionError, type ActionSchema } from "@molis-ai/molis-work-contracts/p
 import { pageSize as contractPageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { arraySchema, compareCodeUnits, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 
-export const pageFields = { cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } };
+export const pageFields = { cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } } as const;
 export const pageSchema = (item: ActionSchema) => objectSchema({ items: arraySchema(item), next_cursor: pageFields.cursor });
 export const pageSize = (request: PageRequest) => Math.min(contractPageSize(request.page_size, 50), Number.MAX_SAFE_INTEGER - 1);
 

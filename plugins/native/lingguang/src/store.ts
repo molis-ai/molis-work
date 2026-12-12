@@ -1,4 +1,5 @@
-import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { LingguangCreate, LingguangList, LingguangUpdate } from "./action-schema.js";
+import { pageSize as validatePageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -86,7 +87,7 @@ export class LingguangStore {
     return collectPagesSync(cursor => this.listPage({ cursor: cursor ?? null }), signal ? { signal } : undefined);
   }
 
-  listPage(page: PageRequest): Page<LingguangSparkSummary> {
+  listPage(page: LingguangList): Page<LingguangSparkSummary> {
     const after = page.cursor == null ? null : sparkCursor(page.cursor);
     const size = Math.min(validatePageSize(page.page_size, 50), Number.MAX_SAFE_INTEGER - 1);
     const rows = this.db.all(`SELECT id, rowid AS position, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, status, created_at, updated_at
@@ -111,7 +112,7 @@ export class LingguangStore {
    * created the first time, wherever that spark lives now; another input under the same id is refused, so a save is
    * never silently dropped in favour of someone else's spark.
    */
-  create(input: { title?: string; body?: string; request_id?: string }): LingguangSpark {
+  create(input: LingguangCreate): LingguangSpark {
     const body = input.body ?? "";
     const title = normalizeTitle(input.title ?? "", body) || "未命名灵光";
     if (!input.request_id) return this.insertSpark(title, body);
@@ -153,7 +154,7 @@ export class LingguangStore {
     });
   }
 
-  update(id: string, patch: { title?: string; body?: string; expected_updated_at?: string }): LingguangSpark {
+  update(id: string, patch: Omit<LingguangUpdate, "id">): LingguangSpark {
     return this.transaction(() => {
       const current = this.get(id);
       // D6 non-interference: single-user local saves use LWW; `expected_updated_at` is an optional observation baseline.
@@ -301,7 +302,7 @@ export class LingguangStore {
    * that is gone leaves nothing to write to.
    */
   addReply(conversationId: string, body: string, reply: string): LingguangConversationState {
-    const text = normalizeChat(body);
+    const text = body.trim();
     if (!reply.trim()) throw lingguangErrors.invalid("回复正文不能为空");
     return this.transaction(() => {
       const row = this.db.get("SELECT updated_at FROM conversations WHERE id = ?", [conversationId]);
@@ -391,12 +392,6 @@ function fingerprint(...parts: string[]): string {
 function normalizeTitle(value: string, body: string): string {
   // A title left empty becomes the body's whole first line (decision 91); the page shortens it only in display.
   return value.trim() || (body.trim().split(/\r?\n/u)[0]?.trim() ?? "");
-}
-
-function normalizeChat(value: string): string {
-  const text = value.trim();
-  if (!text) throw lingguangErrors.invalid("先写下要接着说的话");
-  return text;
 }
 
 /** A carried spark's record, as `exportRecord` wrote it; anything else is refused before a row is written. */

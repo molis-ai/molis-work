@@ -7,7 +7,7 @@ import { createWorkflowsActionHandlers, workflowsActions, type WorkflowsActionPo
 import { createWorkflowContentPorts } from "./content-client.js";
 import { WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { workflowsUiContribution } from "./ui.js";
-import { WORKFLOWS_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import type { WorkflowStepReport } from "./observation.js";
 
@@ -20,7 +20,7 @@ import type { WorkflowStepReport } from "./observation.js";
 export function createWorkflowsPlugin(): PluginDefinition {
   return { manifest: workflowsManifest,
     syncProjection: (_id, scope) => ({ records: workflowsCollection(scope.projectId) }),
-    instructions: WORKFLOWS_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "工作流程只属于一个项目");
@@ -33,7 +33,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new WorkflowsStore(transaction, projectId))),
     };
     const model = context.services?.model, ui = context.services?.ui;
-    const ports: WorkflowsActionPorts = { ...stores,
+    const ports: WorkflowsActionPorts = { ...stores, fixedVersions: context.services.fixedVersions!,
       content: caller => createWorkflowContentPorts(delegated(directory, caller)),
       actions: caller => ({ discover: () => directory.discover(), invoke: (reference, input) => directory.invoke(reference, input, controlOf(caller)),
         check: (reference, input) => directory.check(reference, input) }),
@@ -41,7 +41,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       ...(ui ? { invalidate: target => ui.invalidate(target) } : {}),
       ...(context.services?.actions ? { report: stepReport(context.services.actions) } : {}),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };
-    return { kind: "app", views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
+    return { views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
   } };
 }
 

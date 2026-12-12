@@ -7,13 +7,16 @@ import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ContextualJudgeRequest, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { contextualCandidates, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
-import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
-import { registeredInstructionBody, registeredInstructionRevision } from "../agent-definitions/instructions.js";
+import { modelDispatch, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
+import { platformPrompt, promptRevision } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
 import { draftPorts } from "../drafting/draft-wiring.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { modelRoundLocale } from "../reply-language.js";
 import { typeSafeSource } from "../typesafe-connection.js";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { resolveActionLibraryWords } from "../web-capabilities.js";
+import { activeLocale } from "../web-locale.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "../web-http.js";
 import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";
 import { chosenCandidate, intakeKey } from "./contextual-choice.js";
@@ -47,6 +50,8 @@ export interface ContextualHttpPorts {
   readonly undoLifetime?: AbortSignal;
   /** The local person's authority in this project, bound for this request. */
   actions(): ContextualActions;
+  /** The words of the plugins installed in this project, so their buttons and names read in the page's language; built-in ones need none. */
+  readonly textReaders?: () => Promise<ReadonlyMap<string, PluginTextReader | null>>;
   /** Whether each object is still one the person may use in this project, read from its owner now (H3); absent refuses 「放进左边」. */
   readonly confirmReferences?: ConfirmReferences;
 }
@@ -67,6 +72,34 @@ const directory = (caller: Caller): Promise<readonly ActionView[]> => {
   views.catch(() => { if (directories.get(caller.directory)?.views === views) directories.delete(caller.directory); });
   return views;
 };
+
+/**
+ * The directory in the page's language (decision 97): a destination's button (`verb_text`) and its provider's name (`title_text`) are read from
+ * their owners' words, so everything built from it — candidates, drafts, created things — says them as the page does. Identity is untouched.
+ */
+function wordedActions(ports: ContextualHttpPorts): ContextualActions {
+  const actions = ports.actions();
+  let readers: Promise<ReadonlyMap<string, PluginTextReader | null>> | undefined;
+  return {
+    invoke: (reference, input, signal) => actions.invoke(reference, input, signal),
+    discover: async select => {
+      const views = await actions.discover(select);
+      readers ??= ports.textReaders?.() ?? Promise.resolve(new Map());
+      const words = resolveActionLibraryWords(views, { projectReaders: await readers, libraryKeyTitles: false });
+      // Nothing to say in other words: the directory itself, as discovered.
+      if (words.verbs.size === 0 && words.providers.size === 0) return views;
+      return views.map(view => {
+        const verb = words.verbs.get(view), provider = words.providers.get(view);
+        if (verb === undefined && provider === undefined) return view;
+        const { intake, attach } = view.action;
+        return { ...view, ...(provider === undefined ? {} : { provider: { ...view.provider, title: provider } }),
+          ...(verb === undefined ? {} : { action: { ...view.action,
+            ...(verb.intake !== undefined && intake ? { intake: { ...intake, verb: verb.intake } } : {}),
+            ...(verb.attach !== undefined && attach ? { attach: { ...attach, verb: verb.attach } } : {}) } }) };
+      });
+    },
+  };
+}
 
 /** The platform memory's capability when this directory has it; absent means no memory here, and nothing changes. */
 const memoryAction = (views: readonly ActionView[], capabilityId: "memory.recall" | "memory.signals.report") =>
@@ -119,16 +152,20 @@ async function reportSignal(focus: SurfaceFocus, landing: SurfaceLanding | undef
 /**
  * The wording of the two questions the bar puts to the judgment service, as the person left it in 设置 › 提示词. The judgment service reads the
  * revision on every judgment to know whether a cached answer was asked under the same words (a read of the register that records nothing),
- * and the text only when it really asks (one recorded use of each question).
+ * and reads both questions together so the send records the same revisions it asked.
  */
 const WORDING_CALLER = "contextual.judgment";
 
 /** One short string that changes whenever the person saves or restores either question; `-` stands for the default. */
 export const judgmentWordingRevision = (home: string): string =>
-  `${registeredInstructionRevision(home, CONTEXTUAL_NEXT) ?? "-"}.${registeredInstructionRevision(home, CONTEXTUAL_SURFACE) ?? "-"}`;
+  `${promptRevision(home, CONTEXTUAL_NEXT) ?? "-"}.${promptRevision(home, CONTEXTUAL_SURFACE) ?? "-"}`;
 
-export const judgmentWording = (home: string): JudgmentWording =>
-  ({ next: registeredInstructionBody(home, CONTEXTUAL_NEXT, WORDING_CALLER), surface: registeredInstructionBody(home, CONTEXTUAL_SURFACE, WORDING_CALLER) });
+function prepareQuestions(home: string) {
+  const next = platformPrompt(home, CONTEXTUAL_NEXT, "", WORDING_CALLER), surface = platformPrompt(home, CONTEXTUAL_SURFACE, "", WORDING_CALLER);
+  return { words: { next: next.system, surface: surface.system }, recordUse: () => { next.recordUse(); surface.recordUse(); } };
+}
+
+export const judgmentWording = (home: string): JudgmentWording => prepareQuestions(home).words;
 
 /** One service per Home: per-pane cancellation and the judgment cache outlive a single request. */
 function serviceFor(home: string | undefined): ContextualJudgmentService<Caller> {
@@ -138,7 +175,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
   service = createContextualJudgmentService<Caller>({
     directory,
     ...(home ? { evaluate: jevEvaluator(home), configured: () => typeSafeSource(home).source !== "none",
-      wording: { revision: () => judgmentWordingRevision(home), text: () => judgmentWording(home) },
+      wording: { revision: () => judgmentWordingRevision(home), text: () => prepareQuestions(home) },
       locale: () => modelRoundLocale(home) } : {}),
     recall: (focus, caller, signal) => recallForJudgment(focus, caller, signal),
     screen: screenModelMaterial,
@@ -149,14 +186,14 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
 
 /** Multi-question Jev through the Home's Prologue inference; the key never leaves this process's memory. */
 function jevEvaluator(home: string): NonNullable<Parameters<typeof createContextualJudgmentService>[0]["evaluate"]> {
-  return async ({ state, questions, signal }) => {
+  return async ({ state, questions, signal, recordUse }) => {
     const selected = typeSafeSource(home);
     if (selected.source === "none") throw new Error("这个 Home 没有可用的 TypeSafe 连接");
     const configuration = JSON.stringify(selected.configuration);
     const inference = await resolvePrologueInference(home);
     const credential_ref = "typesafe:contextual";
     const body = await inference.evaluateTypeSafe({ endpoint: selected.endpoint, model: FUNCTIONS_DEFAULT_MODEL, state, questions,
-      credential_ref, signal,
+      credential_ref, signal, beforeDispatch: modelDispatch(() => signal.throwIfAborted(), recordUse),
       // The connection may be changed while the question waits; an answer is only used from the one it was asked on.
       resolveCredential: ref => {
         if (ref !== credential_ref) return null;
@@ -204,7 +241,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     const body = await readBody(request);
     // A draft is asked by a pane that has something in hand, or by a plugin's own page with a sentence: it needs no pane of its own.
     if (route === "draft") {
-      const actions = ports.actions();
+      const actions = wordedActions(ports);
       sendJson(response, 200, await whileWaited(response, async signal => {
         const views = await actions.discover();
         return draftRequest(body, views, { actions, ports: draftPorts(ports.homeDirectory), signal }, kindOwners(views));
@@ -213,7 +250,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     }
     // A creation entry chosen on the bar: created at once when its owner declared how it is undone, else drafted for a card.
     if (route === "create") {
-      const actions = ports.actions();
+      const actions = wordedActions(ports);
       const ownerOf = needsOwnerPlugin(body) ? kindOwners(await actions.discover()) : undefined;
       const { focus, landing } = readJudgeRequest(body, ownerOf);
       // A page that names the entry by the id its owner declared (`intake_id`) instead of a key it never saw listed.
@@ -237,7 +274,8 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     }
     const pane = `${ports.scope}\u0000${readString(body.pane_id, "pane_id")}`;
     if (route === "cancel") { service.cancel(pane); sendJson(response, 200, { ok: true }); return true; }
-    const caller: Caller = { directory: JSON.stringify([ports.homeDirectory ?? null, ports.scope, ports.actor_id]), actions: ports.actions() };
+    // The directory is kept per page language too: it carries the words of that language.
+    const caller: Caller = { directory: JSON.stringify([ports.homeDirectory ?? null, ports.scope, ports.actor_id, activeLocale()]), actions: wordedActions(ports) };
     const ownerOf = needsOwnerPlugin(body) ? kindOwners(await caller.actions.discover()) : undefined;
     const judgeRequest: ContextualJudgeRequest = { ...readJudgeRequest(body, ownerOf), pane_id: pane };
     if (route === "candidates") { sendJson(response, 200, await service.candidates(judgeRequest, caller)); return true; }

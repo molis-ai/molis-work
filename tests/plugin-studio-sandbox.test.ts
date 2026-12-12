@@ -23,7 +23,7 @@ registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 const NOTES_SQL = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)";
 const manifest = (pluginUuid: string) => ({
-  plugin_uuid: pluginUuid, name: "Notes", kind: "app", publisher: { publisher_id: "studio" },
+  plugin_uuid: pluginUuid, name: "Notes", publisher: { publisher_id: "studio" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [{ permission: "storage:private", reason: "notes" }, { permission: "notes:read", reason: "notes" }, { permission: "notes:write", reason: "notes" },
     { permission: "ui:register", reason: "views" }],
@@ -34,7 +34,7 @@ const NOTES_PLUGIN = `
 export default {
   start(context: any) {
     const db = context.services.database;
-    return { kind: "app", views: [], actions: [
+    return { views: [], actions: [
       { capability_id: "notes.add", version: 1, async handle(caller: any, input: any) {
         await db.transaction(caller.beforeEffect, (tx: any) => tx.run("INSERT INTO notes (text) VALUES (?)", [input.text]));
         context.services.ui.invalidate({ topics: ["home"], reason: "note added" });
@@ -230,7 +230,7 @@ test("SLIM-17 a build whose start throws is reported with its stack; closing the
   assert.match(report.problems[0]!.text, /not ready yet/);
   assert.ok(report.problems[0]!.stack);
 
-  writeFileSync(join(folders.draft, "src/index.ts"), "export default { start() { return { kind: 'app', actions: [], views: [] }; } };\n");
+  writeFileSync(join(folders.draft, "src/index.ts"), "export default { start() { return { actions: [], views: [] }; } };\n");
   await drafts.build(draft.build_uuid);
   assert.equal((await sandbox.start({ build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null })).ok, true);
   await closePluginStudioSandbox(home);

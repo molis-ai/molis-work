@@ -24,11 +24,11 @@ const read = defineAction({ capability_id: "fixture.notes.list", operation: "que
   output_schema: { type: "array", $defs: { row: { type: "object", properties: { text: { type: "string" }, actor: { type: "string" } }, required: ["text", "actor"] } }, items: { $ref: "#/$defs/row" } },
 } }, context => db.prepare("SELECT text, actor FROM notes WHERE project = ? ORDER BY id").all(context.project_id));
 const plugin = definePlugin({ manifest: {
-  plugin_uuid: "4ee2c806-1aa4-492c-8a6d-366dd18c2b3b", name: "Stdio notes", kind: "app",
+  plugin_uuid: "4ee2c806-1aa4-492c-8a6d-366dd18c2b3b", name: "Stdio notes",
   publisher: { publisher_id: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [{ permission: "notes:write", reason: "Save notes" }], capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write.definition, read.definition],
-}, async start() { return { kind: "app", actions: [write.handler, read.handler] }; } });
+}, async start() { return { actions: [write.handler, read.handler] }; } });
 const reference = { project_id: project, storage_key: database };
 const host = new LocalHost({ runtimeFactory: { open: () => db, close: value => value.close() } });
 const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: project } });

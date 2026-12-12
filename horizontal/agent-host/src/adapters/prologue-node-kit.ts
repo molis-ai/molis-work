@@ -94,7 +94,7 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
 export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
-export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard };
+export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; onModelDispatch?(): void };
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
 /** The kinds of ending a round's stop check holds once each. */
@@ -102,6 +102,7 @@ export type HeldKind = "memory" | "button" | "saved" | "announce";
 
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */
 export interface RoundState {
+  childPromptDispatch?: import("../model-dispatch.js").ChildPromptDispatch;
   readonly registeredMethods: Map<string, Skill>;
   readonly sessions: Map<string, ExactRef<"session">>;
   readonly actionToolSessions: Set<string>;

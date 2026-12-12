@@ -4,21 +4,13 @@
  * file modes a folder read answers (`GitFileMode`) and a change set's `file_meta` stay in the contracts, which every plugin reads.
  */
 import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { WriterIntegrationSource } from "./action-schema.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type { GitFileMode };
 
-/** A repository read: scoped by a folder of the project the call names, never by a path. */
-export type WorkspaceGitQuery = { workspace_id: string } & (
-  | { kind: "status" }
-  /** Branch, upstream, remotes and what is staged: where committing, branching, pushing or a PR starts. */
-  | { kind: "summary" }
-  /** Whether a pull request can be opened from here (GitHub CLI installed and signed in). Reads only. */
-  | { kind: "pr-support" }
-  | { kind: "diff"; path: readonly string[]; side: "index" | "worktree" }
-  /** A file left conflicted by a merge or pull: its current text with the conflict markers. Reads only. */
-  | { kind: "conflict"; path: string }
-);
+export type { GitOperation, WorkspaceGitQuery, WriterIntegrationSource } from "./action-schema.js";
+
 export type WorkspaceGitResult =
   | { outcome: "status"; porcelain: string; head_commit: string | null }
   | WorkspaceGitSummary
@@ -50,21 +42,6 @@ export interface WorkspaceGitSummary {
   /** HEAD, branch, upstream and staged content: an operation prepared against it is refused once it moves. */
   revision: string;
 }
-
-/** One Git operation a person asks for; each goes through a person's review and runs only as reviewed. */
-export type GitOperation =
-  | { action: "commit"; message: string }
-  | { action: "branch-create"; name: string; checkout: boolean }
-  | { action: "branch-switch"; name: string }
-  | { action: "push"; remote: string; set_upstream: boolean }
-  | { action: "pr-create"; base: string; title: string; body: string; draft: boolean }
-  /** Merge a local branch into the current one; conflicts stop it for resolving, file by file. */
-  | { action: "merge"; branch: string }
-  /** Fetch and merge the current branch's upstream (never rebase); conflicts stop it the same way. */
-  | { action: "pull" }
-  /** Write one conflicted file as resolved (no markers left) and stage it. */
-  | { action: "resolve"; path: string; content: string }
-  | { action: "merge-abort" };
 
 /** What became of each Git operation in a folder, from its review and what it produced. */
 export interface GitOperationRecord {
@@ -160,13 +137,6 @@ export interface WriterIntegrationView {
   base_commit: string;
   files: WriterIntegrationFile[];
 }
-
-/**
- * Where the result to bring back is: a child of a parallel-writers round (`subagent_id`), or, without one, a round that ran in one of the
- * writers' worktrees of the output. The platform resolves the run's frozen place and checks it belongs to the calling installation; the
- * caller never names a directory, and Coding never names a worktree.
- */
-export interface WriterIntegrationSource { session_id: string; run_id: string; subagent_id?: string }
 
 /** What became of one integration a plugin asked for, from its review (`git.writers.integration.results@1`). */
 export interface WriterIntegrationResult {

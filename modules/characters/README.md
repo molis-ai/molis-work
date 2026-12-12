@@ -1,6 +1,6 @@
 # Characters
 
-Characters owns personal roles, their membership in each project and the native launches made with them. The Home library is `characters/characters.sqlite`. Each original has one current record. A project member stores its original ID, the sections it overrides and the original section values it last acknowledged.
+Characters owns personal roles, their membership in each project and the native launches made with them. Its tables are in `home/home.db` (`createCharactersStore(…).tables`). Each original has one current record. A project member stores its original ID, the sections it overrides and what the original said when it changed them. The instructions themselves are the person's own prompts: the Host hands the store their keeper (`createCharactersStore(openTexts)`, from `horizontal/prompts`, owner `system:characters`), and the text is written in the same transaction as the record, and the record holds everything else. A member keeps only the hash of the original's instructions, to tell when they have moved on.
 
 The editor saves directly. It can restore the preceding field values through the same save action from the workbench undo toast. For a member, changing the original and which sections follow it is one transaction. Settings, Assistant and Coding read the same catalog. A new round resolves the current role. A running round uses the instructions and tools admitted at its start. The Host checks the actor, project and original when resolving a member and checks live authority before effects.
 

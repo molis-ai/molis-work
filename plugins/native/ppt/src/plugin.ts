@@ -10,8 +10,7 @@ import { createPptActionHandlers, pptActions, type PptActionPorts } from "./acti
 import { createPptContentHandlers } from "./content-actions.js";
 import { PptStore, type PptStores } from "./store.js";
 import { pptUiContribution } from "./ui.js";
-import { promotePpt } from "./promote.js";
-import { PPT_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 
 /**
  * PPT as a Plugin Runtime plugin, one instance per partition. Its library is that partition's
@@ -20,11 +19,11 @@ import { PPT_INSTRUCTIONS } from "./prompts.js";
 export function createPptPlugin(): PluginDefinition {
   return { manifest: pptManifest,
     syncProjection: () => ({ aggregates: pptAggregates }),
-    instructions: PPT_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
-    const database = context.services?.database, artifacts = context.services?.artifacts;
+    const database = context.services?.database, fixed = context.services?.fixedVersions;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供演示稿库");
-    if (!artifacts) throw new ActionError("actions.unredeemed", "宿主未提供成果服务");
+    if (!fixed) throw new ActionError("actions.unredeemed", "宿主未提供固定版本服务");
     // One instance per partition (the personal space or a project), each with that partition's own library.
     const partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "演示稿需要在个人空间或项目里打开");
@@ -35,8 +34,7 @@ export function createPptPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new PptStore(transaction, partition))),
     };
     const model = context.services?.model, directory = context.services?.actions?.directory;
-    const ports: PptActionPorts = { ...stores,
-      promote: (id, caller) => promotePpt(database, artifacts, partition, id, caller),
+    const ports: PptActionPorts = { ...stores, fixed,
       modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
       ...(model ? { complete: async (prompt, { beforeDispatch, ...request }) => { await beforeDispatch?.(); return model.complete(prompt, request); } } : {}),
       ...(directory ? {
@@ -72,7 +70,7 @@ export function createPptPlugin(): PluginDefinition {
         },
       } : {}),
     };
-    return { kind: "app", views: [pptUiContribution],
+    return { views: [pptUiContribution],
       actions: [...createPptActionHandlers(ports), ...createPptContentHandlers(stores)],
       routes: pptRoutes(context) };
   } };
@@ -81,7 +79,7 @@ export function createPptPlugin(): PluginDefinition {
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */
 function pptRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "演示稿项目与当前项目不一致")) as never, routeId);
+    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "演示稿项目与当前项目不一致")), routeId);
   const page = ({ query }: PluginRouteRequest) => ({ ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
     ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}) });
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;

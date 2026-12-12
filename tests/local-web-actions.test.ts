@@ -171,9 +171,9 @@ test("real Home HTTP and capability library use installed plugin grants without 
   const definition = defineSubjectContextAction("newcomer.notes.context", "newcomer-note", "新插件事项", ["newcomer:read"]);
   let reads = 0;
   const plugin = definePlugin({ manifest: { plugin_uuid: "b62121c2-ed1c-4493-9736-77c7e03c8269", name: "新插件事项",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "newcomer:read", reason: "读取这份原始材料" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
-    async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, input) => {
+    async start() { return { actions: [{ ...definition, handle: (_caller, input) => {
       reads++; return subjectContext({ subject: { kind: "newcomer-note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "原始插件标题", content: "来自插件 owner 的真实正文" });
     } }] }; } });
   const replacementPlugin = definePlugin({ ...plugin, manifest: { ...plugin.manifest, plugin_uuid: "304962b6-d02c-4369-b415-9e786d59af89" } });
@@ -253,10 +253,10 @@ test("scene-only plugins obtain local-user discovery and configuration from thei
     permissions: ["scene-only:read"], configuration_permissions: ["scene-only:configure"], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, result_schema: { type: "object", properties: {} } };
   const plugin = definePlugin({ manifest: { plugin_uuid: "05042993-288f-480f-911c-51a18bacde1e", name: "仅消费场景",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "原消费场景授权" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
-    async start() { return { kind: "app", action_scenes: [{ ...scene,
+    async start() { return { action_scenes: [{ ...scene,
       targets: () => [{ binding_id: "original-slot", title: "原审核位置", revision: null }], bindings: () => [], bind: () => {}, consume: () => ({}) }] }; } });
   // A test fixture, run in the project's partition (batch 109), installed holding what it declares.
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", pluginFixtures: { project: [plugin] } });
@@ -354,7 +354,7 @@ test("the Workbench's own call context, built from the permissions Feed declares
 });
 
 // S-15: a plugin the Plugin Runtime assembles reaches the person only through its running installation's grants, built in or not.
-// Todo is `kind: "native"` and ships with the Host, so before this the person's own permissions carried its writes past a revoked grant.
+// Todo ships with the Host, so before this the person's own permissions carried its writes past a revoked grant.
 test("S-15 with todo:write revoked from its installation, Todo's web route refuses a new item and the person's call context no longer offers Todo's writes", { timeout: 90_000 }, async t => {
   const { host, request, project, personal } = await serveHomeRuntime(t);
   const space = await personal([builtinPluginUuid("todo")]);
@@ -538,7 +538,7 @@ test("S-15 with cognia:read revoked from its installation, Cognia's read route i
   assert.deepEqual([refused.status, (await refused.json() as { code: string }).code], [403, "actions.forbidden"]);
 });
 
-// §10.29's reproduction for #744: Images (in each partition it is added to since batch 108) is a plugin whose Manifest says `kind: "native"`. With `images:read` revoked, its jobs
+// §10.29's reproduction for #744: Images (in each partition it is added to since batch 108) ships with the Host. With `images:read` revoked, its jobs
 // route is refused by the route's own gate (`actions.forbidden`), not first let through on the person's permissions and then refused
 // by the provider (`actions.plugin_permission`); the read it still holds keeps working.
 test("S-15 with images:read revoked from its installation, the Images jobs route is refused at the route layer", { timeout: 90_000 }, async t => {
@@ -560,9 +560,9 @@ test("S-15 RAC-651 the permissions a route names reach a Runtime plugin's action
   const definition = defineSubjectContextAction("capped.notes.context", "capped-note", "路由上限", ["capped:read"]);
   let reads = 0;
   const plugin = definePlugin({ manifest: { plugin_uuid: "c6327578-2ba9-4e06-83be-881b3638a26b", name: "路由上限",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "capped:read", reason: "读取" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
-    async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, input) => {
+    async start() { return { actions: [{ ...definition, handle: (_caller, input) => {
       reads++; return subjectContext({ subject: { kind: "capped-note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "t", content: "正文" });
     } }] }; } });
   // A test fixture, run in the project's partition (batch 109); install means grant, so it is first narrowed to nothing, as the Host would.
@@ -590,14 +590,14 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
   const hostTarget = { capability_id: "functions.invoke", provider_id: "system.functions" };
   const counts = { entry: 0, source: 0, other: 0, write: 0, metered: 0 };
   const sourceCallers: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionContext[] = [];
-  const manifest = (plugin_id: string, actions: ActionDefinition[]): PluginManifest => ({ plugin_uuid: plugin_id, name: plugin_id, kind: "app" as const,
+  const manifest = (plugin_id: string, actions: ActionDefinition[]): PluginManifest => ({ plugin_uuid: plugin_id, name: plugin_id,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
     permissions: ["stage-source:read", "actions:delegate"].map(permission => ({ permission, reason: "Read declared source" })), actions,
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const ownerManifest = manifest(ownerId, [entry]);
   ownerManifest.ui = { contributions: [`${ownerId}.main`], views: [{ view_id: "main", slot: "stage", title: "Stage", stage_data: { action: entry.capability_id } }] };
   let hold: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
-  const owner = definePlugin({ manifest: ownerManifest, async start(context) { return { kind: "app", views: [{ descriptor: {
+  const owner = definePlugin({ manifest: ownerManifest, async start(context) { return { views: [{ descriptor: {
     contribution_id: `${ownerId}.main`, kind: "primary-page", label: "Stage", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "html" }],
   }, render: () => "<section data-stage-authority-probe></section>" }], actions: [{ ...entry, handle: async (_caller, input) => {
@@ -607,7 +607,7 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
     if (mode === "write" || mode === "metered") return context.services!.actions!.directory!.invoke(mode === "write" ? write : metered, {});
     return context.services!.actions!.invokeQuery(mode === "undeclared" ? undeclared : source, {});
   } }] }; } });
-  const producer = definePlugin({ manifest: manifest(sourceId, [source, undeclared, write, metered, subjectReader]), async start() { return { kind: "app", actions: [source, undeclared, write, metered, subjectReader].map(action => ({ ...action,
+  const producer = definePlugin({ manifest: manifest(sourceId, [source, undeclared, write, metered, subjectReader]), async start() { return { actions: [source, undeclared, write, metered, subjectReader].map(action => ({ ...action,
     async handle(caller, input) {
       if (action === subjectReader) return subjectContext({ subject: { kind: "stage-note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "note", content: "正文" });
       if (action === source) sourceCallers.push(caller); counts[action === source ? "source" : action === undeclared ? "other" : action === write ? "write" : "metered"]++;

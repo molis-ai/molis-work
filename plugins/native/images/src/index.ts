@@ -1,4 +1,5 @@
 export * from "./contract.js";
+export type { ImageConnectionInput, ImageGenerateInput } from "./action-schema.js";
 export * from "./manifest.js";
 export * from "./service.js";
 export * from "./error.js";

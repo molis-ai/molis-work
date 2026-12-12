@@ -43,7 +43,7 @@ globalThis.molisWorkOpenAutomation = (project, trigger) => {
     const evidence = node("ul");
     for (const file of row.evidence) evidence.append(node("li", file.workspace + " / " + file.path));
     details.append(evidence);
-    if (row.requirements.length) details.append(node("p", text("requires", { items: row.requirements.join(globalThis.t.text("common.list.separator")) })));
+    if (row.requirements.length) details.append(node("p", globalThis.t.text("workbench.automation.requires", { items: globalThis.listArg(row.requirements) })));
     details.append(node("p", row.risk));
     const controls = node("div", "", "automation-actions");
     controls.append(nextOf(row.next));

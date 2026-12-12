@@ -28,11 +28,11 @@ async function scheduleSdk(t: Parameters<typeof openTestHome>[0], home: TestHome
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({ actions,
     project_id: project.project_id, actor_id: "schedule-sdk-owner", artifacts: owner.artifacts, processItems: owner.processItems,
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), { owners: ISOLATED_OWNERS, actions }));
-  const definition: PluginDefinition = { manifest: { plugin_uuid: "133dbe5c-6e23-4645-85f1-2a500d1ac090", name: "Schedule consumer", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "133dbe5c-6e23-4645-85f1-2a500d1ac090", name: "Schedule consumer",
     publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "schedule:read", reason: "Read the original task" }, { permission: "schedule:write", reason: "Save the authorized task" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
-    async start(context) { sdk = context.services?.actions; return { kind: "app" }; } };
+    async start(context) { sdk = context.services?.actions; return {}; } };
   runsOutsideSupervisors(home.host, project.project_id, runtime);
   const install = runtime.install({ definition, deployment: "local", grants: ["schedule:read", "schedule:write"] }).install;
   t.after(() => runtime.stop(install.install_id));
@@ -150,11 +150,11 @@ test("113 P3 C-05 C-11 S-15 no entry takes a handed-on mark from the caller: a p
 test("W3-09-1-01 T4: the Agent service records refusals, requires its original plugin identity and leaves successful reads unrecorded", { timeout: 60_000 }, async t => {
   let actions: BoundActionClient | undefined;
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: "dadb60f5-d9b1-46dd-b6d8-b54f3bfaa100", name: "Typed service fixture", kind: "app",
+    manifest: { plugin_uuid: "dadb60f5-d9b1-46dd-b6d8-b54f3bfaa100", name: "Typed service fixture",
       publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
-    async start(context) { actions = context.services?.actions; return { kind: "app", views: [], actions: [] }; }, async stop() {},
+    async start(context) { actions = context.services?.actions; return { views: [], actions: [] }; }, async stop() {},
   };
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } });
   const project = await home.createProject("Cross entry typed service", [builtinPluginUuid("schedule")]);

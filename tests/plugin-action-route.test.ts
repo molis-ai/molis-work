@@ -31,14 +31,14 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
   let calls = 0, failStart = false;
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: "19177f73-2653-4d3c-9098-00711674f6a0", name: "Unfamiliar", kind: "app",
+    manifest: { plugin_uuid: "19177f73-2653-4d3c-9098-00711674f6a0", name: "Unfamiliar",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/double" }] },
     async start(context) {
       contexts.push(context);
       if (failStart) throw new Error("start failure");
-      return { kind: "app", actions: [{ ...action, handle: (_caller, input) => { calls++; return { doubled: (input as { value: number }).value * 2 }; } }],
+      return { actions: [{ ...action, handle: (_caller, input) => { calls++; return { doubled: (input as { value: number }).value * 2 }; } }],
         routes: [bindPluginActionRoute(context, action, request => request.body as { value: number })] };
     },
   };
@@ -49,8 +49,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
     const installed = runtime.install({ definition, deployment: "local", grants: [] }).install;
     await runtime.start(installed.install_id);
     const contribution = runtime.contribution(installed.install_id)!;
-    assert.equal(contribution.kind, "app");
-    if (contribution.kind !== "app") throw new Error("Expected app contribution");
+    assert.ok(contribution);
     const route = contribution.routes![0]!;
     const request = (actor_id: string, body: unknown) => ({ actor_id, body, params: {}, query: {}, method: "POST" as const, pathname: "/api/plugins/19177f73-2653-4d3c-9098-00711674f6a0/double" });
     assert.deepEqual(await route.handle(request("owner", { value: 7 })), { status: 200, body: { doubled: 14 } });

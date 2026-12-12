@@ -168,7 +168,7 @@ for (const persistentCrash of [false, true]) {
       return start.call(this, { ...definition, start() {
         starts++;
         if (starts === 2 || persistentCrash && starts > 2) throw new Error("fixture startup failure");
-        return { kind: "app", views: [], actions: [
+        return { views: [], actions: [
           { capability_id: PACKAGE_ACTIONS.add, handle: () => { writes++; return true; } },
           { capability_id: PACKAGE_ACTIONS.list, handle: () => [] },
         ] };

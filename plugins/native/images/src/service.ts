@@ -1,12 +1,13 @@
-import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { IMAGES_PLUGIN_ID } from "./contract.js";
+import type { ImageConnectionInput, ImageGenerateInput } from "./action-schema.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { portableImageBytes } from "./portable-record.js";
+import { imageExtensions, pictureId, portableImageBytes } from "./portable-record.js";
 import { createHash, randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginExecutionControl, PluginOwnerFilesClient, PluginImageGenerationClient, PluginBackgroundClient, PluginDueClient, PluginDueOutcome, PluginSyncContext, PluginSyncClient, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { GeneratedImage, ImageConnection, ImageConnectionInput, ImageGenerateInput, ImageJob } from "./contract.js";
+import type { GeneratedImage, ImageConnection, ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
-import { normalizeImageBaseUrl } from "./providers.js";
+import { checkedImage, normalizeImageBaseUrl } from "./providers.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ImagesStore, INTERRUPTED, pageCursor, pagePosition } from "./store.js";
@@ -117,10 +118,9 @@ export class ImagesService {
       const previous = this.options.connections.get(id, true);
       if (input.id !== undefined && !previous) throw imagesErrors.not_found("找不到要修改的生图服务。");
       if (previous?.deleting) throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"));
-      if (!isImageModelApiFormat(input.api_format)) throw imagesErrors.invalid("请选择受支持的图片 API 协议。");
       const now = new Date().toISOString();
-      const connection: StoredConnection = { id, name: textField(input.name, "服务名称"), api_format: input.api_format,
-        base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: textField(input.model, "模型名称"),
+      const connection: StoredConnection = { id, name: input.name.trim(), api_format: input.api_format,
+        base_url: normalizeImageBaseUrl(textField(input.base_url, "API 基址", 2048)), model: input.model.trim(),
         created_at: previous?.created_at ?? now, updated_at: now };
       if (input.create_id && previous) {
         if (previous.name !== connection.name || previous.model !== connection.model || previous.base_url !== connection.base_url
@@ -203,8 +203,8 @@ export class ImagesService {
 
   async start(projectId: string, input: ImageGenerateInput, control: ImagesControl): Promise<ImageJob> {
     this.assertOpen();
-    const projectIdValue = this.partition(projectId), requestId = textField(input.request_id, "请求 ID", 128);
-    const normalized = { connection_id: textField(input.connection_id, "生图服务", 128), prompt: textField(input.prompt, "图片描述"),
+    const projectIdValue = this.partition(projectId), requestId = input.request_id.trim();
+    const normalized = { connection_id: textField(input.connection_id, "生图服务", 128), prompt: input.prompt.trim(),
       size: optionalText(input.size, "尺寸"), aspect_ratio: optionalText(input.aspect_ratio, "宽高比") };
     const inputHash = createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
     const existing = this.store.findRequest(requestId, inputHash);
@@ -274,9 +274,50 @@ export class ImagesService {
   readImage(projectId: string, jobId: string, imageId: string): { bytes: Buffer; mime: GeneratedImage["mime_type"]; filename: string } {
     const image = this.getJob(projectId, jobId).images.find(item => item.id === imageId);
     if (!image) throw imagesErrors.not_found("找不到这张图片。");
+    return this.readFile(image);
+  }
+
+  /** Resolve an owner subject, never a caller-supplied filename. */
+  picture(projectId: string, id: string) {
+    const job = this.getJob(projectId, id.split("/", 1)[0]!);
+    const image = job.images.find(item => pictureId(job, item) === id);
+    if (!image) throw imagesErrors.not_found("找不到这张图片。");
+    const file = this.readFile(image);
+    if (file.bytes.length !== image.byte_length) throw imagesErrors.invalid_image("图片文件不完整。");
+    return { ...checkedImage(file.bytes, file.mime), job, image };
+  }
+
+  private readFile(image: GeneratedImage) {
     const bytes = this.options.files.read(`${IMAGES_ASSETS}/${image.filename}`);
     if (!bytes) throw imagesErrors.not_found("图片文件已丢失，请重新生成。");
     return { bytes: Buffer.from(bytes), mime: image.mime_type, filename: image.filename };
+  }
+
+  saveRecipe(id: string, recipe: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, control: ImagesControl) {
+    return this.write(control, store => store.saveCopy(id, recipe));
+  }
+
+  savePicture(id: string, picture: ReturnType<typeof checkedImage>, control: ImagesControl) {
+    // One file for the winning insert. The writer and the database both recheck the original caller.
+    return this.options.files.write(async writer => {
+      let created: string | undefined;
+      try {
+        return await this.write(control, store => store.saveCopy(id, { prompt: "image", size: "", aspect_ratio: "" }, () => {
+          const imageId = randomUUID(), filename = imageId + "." + imageExtensions[picture.mime];
+          const path = IMAGES_ASSETS + "/" + filename;
+          writer.writeFile(path, picture.bytes, "create");
+          created = path;
+          return { id: imageId, filename, mime_type: picture.mime, byte_length: picture.bytes.length };
+        }));
+      } catch (error) {
+        if (created) try { writer.removeTree(created); } catch { /* After revocation only the next authorized start may reclaim it. */ }
+        throw error;
+      }
+    });
+  }
+
+  editCopy(id: string, prompt: string, control: ImagesControl) {
+    return this.write(control, store => store.editCopy(id, textField(prompt, "描述")));
   }
 
   /**
@@ -292,7 +333,7 @@ export class ImagesService {
       return {};
     }
     if (row.status === "running") await this.write(control, store => store.finish(id, "interrupted", [], INTERRUPTED));
-    return { reminder: { title: row.prompt, interrupted: true, open: { surface: "images", id } } };
+    return { reminder: { title: row.prompt, interrupted: true, open: { surface: IMAGES_PLUGIN_ID, id } } };
   }
 
   close(): void { this.closed = true; for (const controller of this.active.values()) controller.abort(); this.active.clear(); }
@@ -362,5 +403,5 @@ function textField(value: unknown, name: string, maximum?: number): string {
   if (maximum !== undefined && exceedsCharacters(text, maximum)) throw imagesErrors.invalid(`${name}最多 ${maximum} 个字符。`);
   return text;
 }
-function optionalText(value: unknown, name: string): string { return value === undefined || value === "" ? "" : textField(value, name); }
+function optionalText(value: string | undefined, name: string): string { return value === undefined || value === "" ? "" : textField(value, name); }
 function project(value: unknown): string { return textField(value, "当前项目", 256); }

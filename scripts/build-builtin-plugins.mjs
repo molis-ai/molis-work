@@ -3,6 +3,7 @@
 // `apps/local-host/dist/builtin-plugins/<plugin_uuid>/index.mjs` plus static pre-start metadata in
 // `meta.json` so every built-in runs in the same confined ExtensionHost process as installed plugins.
 import { build } from "esbuild";
+import { manifestSvgIconPaths, svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -120,10 +121,8 @@ for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
     entry_sha256: entrySha256,
     has_health: typeof definition.health === "function",
     has_event_types: Array.isArray(definition.event_types) && definition.event_types.length > 0,
-    ...(definition.agent_prompts !== undefined ? { agent_prompts: definition.agent_prompts } : {}),
-    ...(definition.agent_prompt_names !== undefined ? { agent_prompt_names: definition.agent_prompt_names } : {}),
+    ...(definition.prompt_bodies !== undefined ? { prompt_bodies: definition.prompt_bodies } : {}),
     ...(definition.agent_skills !== undefined ? { agent_skills: definition.agent_skills } : {}),
-    ...(definition.instructions !== undefined ? { instructions: definition.instructions } : {}),
     ...(definition.methods !== undefined ? { methods: definition.methods } : {}),
   };
 
@@ -207,6 +206,7 @@ const integrationPackageEntries = existsSync(integrationsSourceRoot)
       .sort()
   : [];
 
+const hostPackage = JSON.parse(await readFile(join(root, "apps/local-host/package.json"), "utf8"));
 const shippedIntegrationRecords = [];
 const hostDriverImports = [];
 const hostDriverNames = [];
@@ -254,7 +254,19 @@ for (const dirName of integrationPackageEntries) {
       const text = definition.connectionText?.readLocale(rel) ?? null;
       if (text !== null) locales[rel] = text;
     }
-    shippedIntegrationRecords.push({ plugin_uuid: uuid, manifest, locales });
+    const iconDataUris = {};
+    for (const path of manifestSvgIconPaths(manifest)) {
+      const uri = svgIconToDataUri(await readFile(join(pkgDir, path), "utf8"));
+      if (!uri) throw new Error(`${pkgJson.name}: invalid SVG icon ${path}`);
+      iconDataUris[path] = uri;
+    }
+    for (const service of manifest.connection_services ?? []) for (const method of service.auth.methods) {
+      // C-06: these launch declarations are the programs available at install, all pinned by the Host.
+      if (method.stdio && !/^\d+\.\d+\.\d+$/u.test(hostPackage.dependencies[method.stdio.package] ?? "")) {
+        throw new Error(`${pkgJson.name}: the Host must pin ${method.stdio.package} before it can run via stdio`);
+      }
+    }
+    shippedIntegrationRecords.push({ plugin_uuid: uuid, manifest, locales, iconDataUris });
 
     if (runtimeAlias) {
       runtimeCases.push(`  [${JSON.stringify(uuid)}, ${runtimeAlias}],`);

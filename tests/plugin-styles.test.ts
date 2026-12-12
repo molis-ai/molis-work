@@ -1,4 +1,4 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -34,7 +34,7 @@ test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand;
   const settingsSheet = renderMolisWorkSettingsStylesheet();
   let servedTotal = 0;
   for (const pack of packs.filter((one) => one.stylesheet)) {
-    const id = pack.project_plugin_id;
+    const id = pack.plugin_uuid;
     assert.ok(pack.clientFactory, `${id}: every plugin with a stylesheet runs in a frame with a clientFactory`);
     const own = pluginOnDemandStylesheet(id, packs);
     assert.equal(own, pack.stylesheet, `${id}: on-demand sheet is the plugin's full stylesheet`);
@@ -55,16 +55,16 @@ test("RAC-759 C-10 a frame's page links strictly its own plugin stylesheet (neve
     const wanted = pluginFrameServedStylesheet(client.id, packs) !== null ? [client.id] : [];
     assert.deepEqual([...client.styles], wanted, `${client.id}: links strictly its own sheet when present`);
   }
-  const coding = clients.find((client) => client.id === "coding")!;
-  assert.deepEqual([...coding.styles], ["coding"], "Coding links strictly its own sheet and never Git's (C-10 isolation)");
-  assert.ok(!clients.find((client) => client.id === "diff")!.styles.includes("diff"), "the Diff plugin's rules are all shared, so it has no sheet to link");
-  assert.deepEqual([...clients.find((client) => client.id === "shelf")!.styles], ["shelf"], "Shelf's page loads Shelf's own sheet");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "coding", "Coding")), `${link("coding")}<p>x</p>`);
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "diff", "Diff")), "<p>x</p>", "a plugin with no sheet of its own adds nothing");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "feed", "Feed")), `${link("feed")}<p>x</p>`, "the Feed owner loads its own sheet");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "a-copy", "t", false, false, "coding")), `${link("coding")}<p>x</p>`,
+  const coding = clients.find((client) => client.id === builtinPluginUuid("coding"))!;
+  assert.deepEqual([...coding.styles], [builtinPluginUuid("coding")], "Coding links strictly its own sheet and never Git's (C-10 isolation)");
+  assert.ok(!clients.find((client) => client.id === builtinPluginUuid("diff"))!.styles.includes(builtinPluginUuid("diff")), "the Diff plugin's rules are all shared, so it has no sheet to link");
+  assert.deepEqual([...clients.find((client) => client.id === SHELF_PLUGIN_ID)!.styles], [SHELF_PLUGIN_ID], "Shelf's page loads Shelf's own sheet");
+  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("coding"), "Coding")), `${link(builtinPluginUuid("coding"))}<p>x</p>`);
+  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("diff"), "Diff")), "<p>x</p>", "a plugin with no sheet of its own adds nothing");
+  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("feed"), "Feed")), `${link(builtinPluginUuid("feed"))}<p>x</p>`, "the Feed owner loads its own sheet");
+  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "a-copy", "t", false, false, builtinPluginUuid("coding"))), `${link(builtinPluginUuid("coding"))}<p>x</p>`,
     "a standalone view of a plugin's bundle takes strictly its own sheet");
-  assert.ok(!renderPluginFrameSurface("<p>x</p>", "coding", "Coding").includes("<link"), "the links travel inside the inert page data, never in the shell's own markup");
+  assert.ok(!renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("coding"), "Coding").includes("<link"), "the links travel inside the inert page data, never in the shell's own markup");
 });
 
 const serve = (assets: ReturnType<typeof createLocalWebAssets>, pathname: string): Promise<{ status: number; type: string; body: string }> => new Promise((resolve, reject) => {
@@ -82,14 +82,14 @@ const serve = (assets: ReturnType<typeof createLocalWebAssets>, pathname: string
 test("RAC-760 the host serves a plugin's own sheet at its address, and nothing at the address of a plugin that has none", async () => {
   const assets = createLocalWebAssets({ ptyClientFilePath: () => "/missing-pty-client.js", renderer: {
     renderMolisWorkWorkbenchClientScript: () => "", renderMolisWorkWorkbenchStylesheet: () => "", renderMolisWorkArrivalStylesheet: () => "", renderMolisWorkSettingsStylesheet: () => "" } });
-  const coding = await serve(assets, "/assets/molis-work-plugins/coding.css");
+  const coding = await serve(assets, `/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css`);
   assert.equal(coding.status, 200);
   assert.match(coding.type, /^text\/css/);
   assert.match(coding.body, /\.coding-/);
-  const shelf = await serve(assets, "/assets/molis-work-plugins/shelf.css");
+  const shelf = await serve(assets, `/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css`);
   assert.equal(shelf.status, 200);
   assert.match(shelf.body, /\.shelf-/, "Shelf's rules are served as its own sheet");
-  const feed = await serve(assets, "/assets/molis-work-plugins/feed.css");
+  const feed = await serve(assets, `/assets/molis-work-plugins/${builtinPluginUuid("feed")}.css`);
   assert.equal(feed.status, 200);
   assert.match(feed.type, /^text\/css/);
   assert.match(feed.body, /\.feed-workbench\b/, "the Feed owner's rules are served as its own sheet");
@@ -97,7 +97,7 @@ test("RAC-760 the host serves a plugin's own sheet at its address, and nothing a
   const feature = await serve(assets, "/assets/molis-work-plugins/feature-detail-reading.css");
   assert.equal(feature.status, 200, "installed & studio plugins can load manifest.ui.style_features sheets");
   assert.match(feature.body, /\.mw-detail\b/);
-  assert.equal((await serve(assets, "/assets/molis-work-plugins/coding.js")).status, 200, "the client bundle keeps its address");
+  assert.equal((await serve(assets, `/assets/molis-work-plugins/${builtinPluginUuid("coding")}.js`)).status, 200, "the client bundle keeps its address");
 });
 
 test("RAC-761 the plugin sheets come after the lightweight plugin base sheet in the frame's head, inside the sheet sources its policy already allows (102-1)", () => {
@@ -111,8 +111,8 @@ test("RAC-761 the plugin sheets come after the lightweight plugin base sheet in 
 test("RAC-762 the component board's plugin rows link the sheets of the plugins whose rows they draw", () => {
   const options = parseConditionFrame(new URLSearchParams("part=rows"));
   const page = renderMolisWorkConditionsSpecimen(options, { readText, htmlLang });
-  assert.match(page, /<link rel="stylesheet" href="\/assets\/molis-work-plugins\/coding\.css">/, "Coding's rows are drawn with Coding's sheet");
-  assert.ok(page.indexOf("molis-work-workbench.css") < page.indexOf("molis-work-plugins/coding.css"), "after the workbench sheet");
+  assert.match(page, new RegExp(String.raw`<link rel="stylesheet" href="\/assets\/molis-work-plugins\/${builtinPluginUuid("coding")}\.css">`), "Coding's rows are drawn with Coding's sheet");
+  assert.ok(page.indexOf("molis-work-workbench.css") < page.indexOf(`molis-work-plugins/${builtinPluginUuid("coding")}.css`), "after the workbench sheet");
   assert.doesNotMatch(renderMolisWorkConditionsSpecimen(parseConditionFrame(new URLSearchParams("part=reply")), { readText, htmlLang }),
     /molis-work-plugins\//, "the reply part draws no plugin row");
 });
@@ -120,12 +120,12 @@ test("RAC-762 the component board's plugin rows link the sheets of the plugins w
 const SHELF_SETTINGS_CONTRIBUTION = "io.molis.work.native.shelf.settings.v1";
 
 test("RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and by the settings page the shell draws", () => {
-  const own = pluginOnDemandStylesheet("shelf", packs);
+  const own = pluginOnDemandStylesheet(SHELF_PLUGIN_ID, packs);
   assert.ok(own?.includes(".shelf-"), "Shelf's rules leave the shared sheet for a sheet of its own");
-  assert.equal(pluginSettingsStyleLinks(SHELF_SETTINGS_CONTRIBUTION, packs), link("shelf"), "the settings page the shell draws links the same sheet");
+  assert.equal(pluginSettingsStyleLinks(SHELF_SETTINGS_CONTRIBUTION, packs), link(SHELF_PLUGIN_ID), "the settings page the shell draws links the same sheet");
   assert.equal(pluginSettingsStyleLinks("io.molis.work.native.diff.ui.v1", packs), "", "a page with no sheet of its own adds nothing");
   assert.equal(pluginSettingsStyleLinks("no.such.contribution", packs), "", "so does an unknown page");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "shelf", "Shelf")), `${link("shelf")}<p>x</p>`, "the frame links it first");
+  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", SHELF_PLUGIN_ID, "Shelf")), `${link(SHELF_PLUGIN_ID)}<p>x</p>`, "the frame links it first");
   // The host's own rules may name a Shelf class (the stage chrome craft draws); the Shelf sheet's rules must not be in either sheet.
   const shelfSheet = own!;
   for (const rule of ["[data-shelf-material-dialog]", "[data-shelf-back]", ".shelf-doc"]) {
@@ -135,24 +135,24 @@ test("RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and
   }
   // The shell-drawn settings page: the plugin sheet follows the settings sheet.
   const view: MolisWorkSettingsView = {
-    section: "shelf", plugin_settings_html: "<p>s</p>", runtimes: [], projects: [],
+    section: SHELF_PLUGIN_ID, plugin_settings_html: "<p>s</p>", runtimes: [], projects: [],
     web_service: { provider: "unsupported", state: "unsupported", supported: false, owned: false, running: false, label: "", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
     diagnostics: { home_directory: "/", installation_state: "ready", version: null, release_directory: null, project_count: 0, launchers: [] },
   };
   const page = renderMolisWorkSettings(view);
-  assert.ok(page.indexOf('href="/assets/molis-work-settings.css"') < page.indexOf('href="/assets/molis-work-plugins/shelf.css"'), "linked after the settings sheet");
+  assert.ok(page.indexOf('href="/assets/molis-work-settings.css"') < page.indexOf(`href="/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css"`), "linked after the settings sheet");
 });
 
 test("RAC-765 the diff view's classes belong to the host page, so the Diff plugin brings no sheet", () => {
-  const diff = packs.find((pack) => pack.project_plugin_id === "diff")!;
+  const diff = packs.find((pack) => pack.plugin_uuid === builtinPluginUuid("diff"))!;
   assert.equal(diff.stylesheet, undefined, "no stylesheet is registered");
-  assert.equal(pluginOnDemandStylesheet("diff", packs), null);
+  assert.equal(pluginOnDemandStylesheet(builtinPluginUuid("diff"), packs), null);
   const sheet = renderMolisWorkWorkbenchStylesheet();
   for (const token of ["mw-diff", "mw-diff-sides", "mw-diff-source", "mw-diff-rows", "mw-diff-split", "mw-diff-before", "mw-diff-after", "mw-diff-sign", "mw-diff-fold", "mw-diff-notices"]) {
     assert.match(sheet, new RegExp(`\\.${token}(?![\\w-])`, "u"), token);
   }
   assert.doesNotMatch(sheet, /\.diff \.diff-/u, "the old class names are gone");
-  assert.ok(!pluginSurfaceClients(packs).some((client) => client.id === "diff" && client.styles.length), "no frame links a Diff sheet");
+  assert.ok(!pluginSurfaceClients(packs).some((client) => client.id === builtinPluginUuid("diff") && client.styles.length), "no frame links a Diff sheet");
 });
 
 test("RAC-768 the workbench's settings panel loads a fetched page's plugin sheets before it shows it", () => {
@@ -164,8 +164,8 @@ test("RAC-768 the workbench's settings panel loads a fetched page's plugin sheet
   const statement = /const sources = [^\n]*;/u.exec(script)?.[0];
   assert.ok(statement, "the panel reads the links of a fetched page");
   const sheets = new Function("html", `${statement} return sources;`) as (html: string) => string[];
-  assert.deepEqual(sheets('<head><link rel="stylesheet" href="/assets/molis-work-settings.css"><link rel="stylesheet" href="/assets/molis-work-plugins/shelf.css"></head><p>x</p>'),
-    ["/assets/molis-work-plugins/shelf.css"], "only a plugin's own sheet is brought");
+  assert.deepEqual(sheets(`<head><link rel="stylesheet" href="/assets/molis-work-settings.css"><link rel="stylesheet" href="/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css"></head><p>x</p>`),
+    [`/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css`], "only a plugin's own sheet is brought");
 });
 
 const CODING_SETTINGS_CONTRIBUTION = "io.molis.work.native.coding.settings.v1";
@@ -174,7 +174,7 @@ const CODING_SETTINGS_CONTRIBUTION = "io.molis.work.native.coding.settings.v1";
 const CODING_OWN_MARKER = "[data-coding-method-list]";
 const CODING_SHARED_MARKERS = [".tok-keyword"] as const;
 const codingSettingsView = (): MolisWorkSettingsView => ({
-  section: "coding-settings", plugin_settings_html: "<p>s</p>", runtimes: [], projects: [],
+  section: builtinPluginUuid("coding"), plugin_settings_html: "<p>s</p>", runtimes: [], projects: [],
   web_service: { provider: "unsupported", state: "unsupported", supported: false, owned: false, running: false, label: "", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
   diagnostics: { home_directory: "/", installation_state: "ready", version: null, release_directory: null, project_count: 0, launchers: [] },
 });
@@ -184,7 +184,7 @@ const codingSettingsHtml = () => renderPluginSettingsContribution(CODING_SETTING
 });
 
 test("RAC-2590 the settings sheet carries none of Coding's styles: its settings page uses the registered .coding-settings rules", () => {
-  const coding = packs.find((pack) => pack.project_plugin_id === "coding")!;
+  const coding = packs.find((pack) => pack.plugin_uuid === builtinPluginUuid("coding"))!;
   const settings = renderMolisWorkSettingsStylesheet();
   assert.ok(coding.stylesheet!.length > 50_000, "Coding's sheet is served inside coding.css");
   assert.ok(!settings.includes(coding.stylesheet!.trim()), "none of Coding's sheet is in the settings sheet");
@@ -194,16 +194,16 @@ test("RAC-2590 the settings sheet carries none of Coding's styles: its settings 
 });
 
 test("RAC-2591 Coding's rules reach the pages that use them: its own from coding.css, .tok-* from design-system, and its settings page links coding.css", () => {
-  const own = pluginOnDemandStylesheet("coding", packs)!;
+  const own = pluginOnDemandStylesheet(builtinPluginUuid("coding"), packs)!;
   const workbench = renderMolisWorkWorkbenchStylesheet();
   const pluginBase = renderMolisWorkPluginBaseStylesheet();
   assert.ok(own.includes(CODING_OWN_MARKER) && !workbench.includes(CODING_OWN_MARKER), "Coding's own rules live in coding.css and not in the workbench sheet");
   for (const rule of CODING_SHARED_MARKERS) {
     assert.ok(workbench.includes(rule) && pluginBase.includes(rule) && !own.includes(rule), `${rule} lives in design-system (shared by workbench and plugin-base)`);
   }
-  assert.equal(pluginSettingsStyleLinks(CODING_SETTINGS_CONTRIBUTION, packs), link("coding"), "the settings page links strictly its own sheet (C-10 isolation)");
+  assert.equal(pluginSettingsStyleLinks(CODING_SETTINGS_CONTRIBUTION, packs), link(builtinPluginUuid("coding")), "the settings page links strictly its own sheet (C-10 isolation)");
   const page = renderMolisWorkSettings(codingSettingsView());
-  assert.ok(page.indexOf('href="/assets/molis-work-settings.css"') < page.indexOf('href="/assets/molis-work-plugins/coding.css"'), "linked after the settings sheet");
+  assert.ok(page.indexOf('href="/assets/molis-work-settings.css"') < page.indexOf(`href="/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css"`), "linked after the settings sheet");
 });
 
 test("RAC-2848 Coding owns its settings rules inside its registered settings section (three since its method library went, 09; one more for the fields of its own MCP form, POLISH-30)", () => {
@@ -248,7 +248,7 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand frame she
   const { renderMolisWorkArrivalStylesheet } = await import("./workbench-renderer-fixture.js");
   assert.equal(existsSync(new URL("../apps/workbench/src/styles/goal-canvas.ts", import.meta.url)), false, "PEQ-08: goal-canvas.ts stays deleted");
   assert.equal(existsSync(new URL("../packages/design-system/src/styles/momentum.ts", import.meta.url)), false, "PEQ-08: momentum.ts stays deleted");
-  const goalsSheet = pluginOnDemandStylesheet("goals", packs);
+  const goalsSheet = pluginOnDemandStylesheet(builtinPluginUuid("goals"), packs);
   assert.ok(goalsSheet && goalsSheet.includes(".goal-canvas-shell") && goalsSheet.includes(".goal-node-workspace"), "PEQ-08: goals.css holds Goals rules");
   for (const shared of [renderMolisWorkWorkbenchStylesheet(), renderMolisWorkSettingsStylesheet(), renderMolisWorkArrivalStylesheet()]) {
     assert.equal(shared.includes(".goal-canvas-shell"), false, "PEQ-08: shared sheets exclude Goals canvas rules");
@@ -258,9 +258,9 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand frame she
   const baseView = { project: { project_id: "p1", display_name: "Demo" }, projects: [], route_prefix: "/projects/p1", demo: false };
   const withoutGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: [builtinPluginUuid("schedule")] }, "tok");
   const withGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["goals", "schedule"].map(builtinPluginUuid) }, "tok");
-  assert.doesNotMatch(withoutGoals, /data-plugin-shell-style="goals"|molis-work-plugins\/goals\.css/, "PEQ-08: projects without Goals do not link goals.css");
-  assert.doesNotMatch(withGoals, /data-plugin-shell-style="goals"/, "PEQ-08: shell never links Goals styles directly once Goals runs in srcdoc");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "goals", "Goals")), `${link("goals")}<p>x</p>`, "PEQ-08: Goals frame document links goals.css on demand");
+  assert.doesNotMatch(withoutGoals, new RegExp(String.raw`data-plugin-shell-style="${builtinPluginUuid("goals")}"|molis-work-plugins\/${builtinPluginUuid("goals")}\.css`), "PEQ-08: projects without Goals do not link goals.css");
+  assert.doesNotMatch(withGoals, new RegExp(`data-plugin-shell-style="${builtinPluginUuid("goals")}"`), "PEQ-08: shell never links Goals styles directly once Goals runs in srcdoc");
+  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("goals"), "Goals")), `${link(builtinPluginUuid("goals"))}<p>x</p>`, "PEQ-08: Goals frame document links goals.css on demand");
 });
 
 test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-workbench serves feature sheets declaratively with zero hardcoded plugin IDs", () => {
@@ -278,7 +278,7 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   }
   assert.ok(pluginFrameServedStylesheet("feature-composer")?.includes(".mw-composer"), "113-B1: installed & studio plugins fetch individual feature-<name>.css sheets");
   const sharedOnlyPack: BuiltinPluginWorkbenchPack = {
-    project_plugin_id: "acme-shared-only",
+    plugin_uuid: "acme-shared-only",
     contributions: [],
     clientFactory: "() => {}",
     stylesheet: "@keyframes acme-spin { from { opacity: 0; } to { opacity: 1; } } .pc-acme-note { color: var(--ink); }",

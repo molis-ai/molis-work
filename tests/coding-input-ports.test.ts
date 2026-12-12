@@ -1,3 +1,4 @@
+import { instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -13,7 +14,7 @@ import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineInstructionPrompt, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import type { PluginDefinition, PluginManifest, PluginModelClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
@@ -40,11 +41,11 @@ const at = "2026-10-21T00:00:00Z";
 /** A plugin that only lists the models, to see the list any other plugin is given. */
 function modelReader() {
   let client: PluginModelClient | undefined;
-  const manifest: PluginManifest = { plugin_uuid: "a6614b03-0703-43bb-8337-eeb48f950815", name: "modelreader", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: "a6614b03-0703-43bb-8337-eeb48f950815", name: "modelreader",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "model:read", reason: "Lists the models" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] };
-  const definition: PluginDefinition = { manifest, async start(context) { client = context.services?.model; return { kind: "app", views: [], actions: [], routes: [] }; } };
+  const definition: PluginDefinition = { manifest, async start(context) { client = context.services?.model; return { views: [], actions: [], routes: [] }; } };
   return { definition, model: () => client ?? assert.fail("the plugin was given no services.model") };
 }
 
@@ -86,8 +87,8 @@ test("W5-01-CODING-24 Coding reads the model list and each model's availability 
   assert.equal(state.status, 200, JSON.stringify(state.body));
   assert.deepEqual(state.body.models.map(pick), client.choices().map(pick));
   // complete() is the one thing model:read does not give: it is refused before anything is sent, outside an action of Coding's own.
-  const summarize = defineInstructionPrompt({ owner_id: CODING_PLUGIN_ID, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: [{ literal: "测试" }], body: "把下面的材料压成一句话。" });
-  await assert.rejects(client.complete(instructed(summarize, "材料")), { code: "plugin.model_action_required" });
+  const summarize = instructionPrompt("summarize", "把下面的材料压成一句话。");
+  await assert.rejects(client.complete(promptCall(summarize, "材料")), { code: "plugin.model_action_required" });
 });
 
 test("W5-01-CODING-25 V-13 one model list only: what Coding lists is the list every other plugin with model:read is given, and a disabled model is in neither", { timeout: 60_000 }, async t => {
@@ -209,11 +210,11 @@ async function consumers() {
     servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID) });
   const contexts = new Map<string, PluginStartContext>();
   const plugin = (name: string): PluginDefinition => ({
-    manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name, kind: "app",
+    manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "artifact:read", reason: "Reads the Characters it is shown" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] },
-    async start(context) { contexts.set(name, context); return { kind: "app", actions: [], routes: [] }; } });
+    async start(context) { contexts.set(name, context); return { actions: [], routes: [] }; } });
   const start = async (name: string, grants: string[]) => {
     const installed = runtime.install({ definition: plugin(name), deployment: "local", grants }).install;
     await runtime.start(installed.install_id);

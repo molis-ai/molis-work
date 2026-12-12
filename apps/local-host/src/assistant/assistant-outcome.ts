@@ -9,7 +9,7 @@ const OUTCOME_STEPS = 2;
 /**
  * The outcome slot of the row above the input (specs/context-program §21.9, SLOT-01): what the latest finished thing came
  * to, placed after whatever waits on the person. One outcome at a time, the first that has something: the work's delivery
- * note (receipts 3e), then the result of the card that ran last (interaction AC-06), then what the latest round made, or
+ * note (receipts 3e), then the result of the card that ran last (interaction AC-06), then the work's results, or
  * its retry when it failed. Each owner adds its own branch here and draws its record in the conversation; nothing else
  * draws an outcome. A step leads to that record by `NEXT_STEP.record` or `NEXT_STEP.press`, so pressing it does only what
  * the record's own control does. A caller that has the view's delivery note already passes it (null for none).
@@ -34,12 +34,12 @@ function cardOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): Nex
   return cardOutcomeSteps(view.cards, last?.started_at ?? "", say);
 }
 
-/** What the latest round made, or the same words again when it failed. */
+/** Result edges belong to the work. A failed round offers a retry instead. */
 function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): NextStep<Word>[] {
   const last = view.rounds.at(-1);
   if (last?.phase === "failed") return [{ id: "retry", label: say("workbench.assistant-outcome.try-the-same-words-again"), source: last.text }];
   if (last?.phase !== "completed") return [];
   return view.objects.filter(object => object.relation === "result" && isOpenable(object)).slice(0, OUTCOME_STEPS)
-    .map((object, index) => ({ id: `open:${object.subject.kind}:${object.subject.id}`, label: say("workbench.assistant-outcome.open-title", { title: object.title }), source: say("workbench.assistant-outcome.what-this-turn-made"),
+    .map((object, index) => ({ id: `open:${object.subject.kind}:${object.subject.id}`, label: say("workbench.assistant-outcome.open-title", { title: object.title }), source: say("workbench.works-client.work-result"),
       ...(index ? { primary: false } : {}) }));
 }

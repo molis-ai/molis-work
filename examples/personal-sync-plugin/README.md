@@ -1,5 +1,7 @@
 # 个人同步独立插件样例
 
+同步和动作都由同一插件交付。[服务、来源和动作的组合示例](../plugin-sample/)。
+
 `plugin.ts` 只依赖公共 Plugin SDK（以及 Node 标准库），不导入 Host、Storage 或同步协调器。集合把笔记和附件作为一个完整资产；原子私有 KV 同次提交业务数据和日志，公共 codec 显式投影原始附件字节，不上传数据库、密钥或机器路径。
 
 真实 Host 仅在个人 Home 激活时注入 `context.sync`，本地空间和裸执行器没有这个上下文。Manifest 的 `private_document` 声明笔记所在的私有 KV 键和记录字典。动作和 Host 通过同一个 `openPrivateSyncDocument` 更新文档。插件只提供键与正文的校验和附件投影。样例不自行调用云接口，也不安装或执行其他插件。

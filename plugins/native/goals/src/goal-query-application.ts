@@ -1,3 +1,4 @@
+import type { GoalReadActionInput } from "./action-schema.js";
 import type { GoalsQueryApi } from "./contract/goals.js";
 
 import type { GoalContractView } from "./goal-entry-contract.js";
@@ -24,7 +25,7 @@ export class GoalReadApplication {
   listPolicyHistory(projectId: string) { return this.goals.listPolicyHistory(projectId); }
   listWorkEventGoalLinks() { return this.goals.listWorkEventGoalLinks(); }
 
-  getResolvedGoalPolicy(input: { project_id: string; goal_id: string }): GoalPolicy {
+  getResolvedGoalPolicy(input: { project_id: string } & GoalReadActionInput): GoalPolicy {
     return this.goals.resolvePolicy(input.project_id, input.goal_id);
   }
 

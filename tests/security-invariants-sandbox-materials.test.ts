@@ -14,7 +14,7 @@ const READ = serviceAction("example.sbx.read", { permissions: ["materials:read"]
 const TEXT = "# 标题\n正文";
 
 const manifest = {
-  plugin_uuid: SERVICES_PLUGIN_ID, name: "Materials probe", kind: "app",
+  plugin_uuid: SERVICES_PLUGIN_ID, name: "Materials probe",
   permissions: ["storage:private", "materials:read"].map(permission => ({ permission, reason: "probe" })),
 };
 

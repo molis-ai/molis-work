@@ -1,5 +1,5 @@
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { SHELF_PROJECT_PLUGIN_ID, shelfManifest } from "./manifest.js";
+import { shelfManifest } from "./manifest.js";
 import { shelfSyncDocument } from "./sync.js";
 import { shelfUiContribution } from "./ui.js";
 import { shelfSettingsUiContribution } from "./settings-ui.js";
@@ -14,7 +14,6 @@ import { SHELF_CLIENT_FACTORY_SCRIPT } from "./client.js";
  */
 export const shelfSurface: HostSurfaceRegistration = {
   syncDocuments: { copies: shelfSyncDocument },
-  project_plugin_id: SHELF_PROJECT_PLUGIN_ID,
   manifest: shelfManifest,
   workbench: {
     order: 8,

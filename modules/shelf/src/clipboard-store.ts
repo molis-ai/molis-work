@@ -1,3 +1,4 @@
+import type { ShelfClipboardOptions } from "./action-schema.js";
 import type { ShelfClipboardRecord, ShelfExecutionControl, ShelfItemRecord } from "./contract.js";
 import type { ShelfAdmissions } from "./admissions.js";
 import { now, type ShelfCatalogAccess } from "./catalog.js";
@@ -20,7 +21,7 @@ export class ShelfClipboard {
 
   async add(
     body: string,
-    options: { concealed?: boolean; types?: readonly string[] } = {},
+    options: ShelfClipboardOptions = {},
   ): Promise<ShelfClipboardRecord | null> {
     if (options.concealed || isConcealedClipboard(options.types ?? [])) {
       await this.access.update((catalog) => {

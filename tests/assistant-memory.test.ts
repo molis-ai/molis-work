@@ -190,10 +190,9 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     assert.ok(first.first.tools.some((tool: { name: string }) => tool.name === "remember"), "the round may remember");
     const frozen = (await adapter.readSession({ session_id: first.work.session_id!, runtime_id: adapter.descriptor.runtime_id })).latest_run!.frozen;
     const system = typeof first.first.system === "string" ? first.first.system : first.first.system.map((block: { text: string }) => block.text).join("\n");
-    for (const [promptId, version] of [["assistant-base", 7], ["assistant-work", 5]] as const) {
-      const registered = homeAgentDefinitions(home).prompt(`${ASSISTANT_PLUGIN_ID}/${promptId}`);
-      assert.equal(registered.default_version, version, "the public prompt registry declares the current version (phase one edits in place: docs/system/CONTRACT-CHANGES.md §3)");
-      assert.equal(frozen.prompts.find(prompt => prompt.prompt_id === promptId)!.version, version, "the Run freezes the current registered version");
+    for (const promptId of ["assistant-base", "assistant-work"] as const) {
+      const registered = homeAgentDefinitions(home).prompts.view(`${ASSISTANT_PLUGIN_ID}/${promptId}`);
+      assert.equal(frozen.prompts.find(prompt => prompt.prompt_id === promptId)!.hash, registered.default_hash, "the Run records exactly the registered text it ran with");
       assert.ok(system.includes(registered.default_body), "the dispatched request carries the complete registered body; this does not test model interpretation");
     }
     script.push(
@@ -1160,7 +1159,7 @@ test("a weekly report the person asked to have drafted is the reply's content: i
     const whole = JSON.stringify(body);
     const review = endingReviewAnswer(body, () => {
       reviews.push(whole);
-      return whole.includes("交给用户的正文") && whole.includes("帮我起草这周的周报") ? [] : ["kept", "changed"];
+      return whole.includes("is deliverable body text") && whole.includes("帮我起草这周的周报") ? [] : ["kept", "changed"];
     });
     if (review) return reply(undefined, review);
     requests.push(body);

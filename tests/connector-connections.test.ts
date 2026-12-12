@@ -1,3 +1,4 @@
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { ASSISTANT_STORE_NAME, AssistantStore, listConnectorConnectionViews, connectorAuthorizationStatus, raiseConnectionNotice } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -40,8 +41,8 @@ test("one service keeps two independent credentials and bindings never cross ser
     assert.equal(store.resolveToken(first.connection_id, "gmail"), "gmail-work-token");
     assert.equal(store.resolveToken(second.connection_id, "gmail"), "gmail-home-token");
     assert.throws(() => store.resolveToken(first.connection_id, "github"), { code: "connector.connection.service_mismatch", message: /不属于这个服务/ });
-    store.bind({ scopeId: "project-a", pluginId: "feed", slotId: "inbox", serviceId: "gmail", connectionId: second.connection_id });
-    assert.equal(store.binding("project-a", "feed", "inbox")?.connection_id, second.connection_id);
+    store.bind({ scopeId: "project-a", pluginId: builtinPluginUuid("feed"), slotId: "inbox", serviceId: "gmail", connectionId: second.connection_id });
+    assert.equal(store.binding("project-a", builtinPluginUuid("feed"), "inbox")?.connection_id, second.connection_id);
     // ASC-19: every mutation invalidates a captured revision even under a frozen clock.
     const paused = store.setEnabled(first.connection_id, false);
     const enabled = store.setEnabled(first.connection_id, true);
@@ -333,18 +334,18 @@ test("RAC-2421 a binding counts its usage and plugin ids in characters, not UTF-
     const connection = store.createToken({ serviceId: "gmail", displayName: "工作邮箱", token: "gmail-work-token" });
     const wide = "😀".repeat(100);
     assert.equal(wide.length, 200, "100 characters, 200 UTF-16 units");
-    store.bind({ scopeId: "project-a", pluginId: "feed", slotId: wide, serviceId: "gmail", connectionId: connection.connection_id });
-    assert.equal(store.binding("project-a", "feed", wide)?.connection_id, connection.connection_id, "the id the port admitted reads back");
-    store.unbind("project-a", "feed", wide);
-    assert.equal(store.binding("project-a", "feed", wide), null);
+    store.bind({ scopeId: "project-a", pluginId: builtinPluginUuid("feed"), slotId: wide, serviceId: "gmail", connectionId: connection.connection_id });
+    assert.equal(store.binding("project-a", builtinPluginUuid("feed"), wide)?.connection_id, connection.connection_id, "the id the port admitted reads back");
+    store.unbind("project-a", builtinPluginUuid("feed"), wide);
+    assert.equal(store.binding("project-a", builtinPluginUuid("feed"), wide), null);
     // The plugin id is counted the same way.
     store.bind({ scopeId: "project-a", pluginId: wide, slotId: "inbox", serviceId: "gmail", connectionId: connection.connection_id });
     assert.equal(store.binding("project-a", wide, "inbox")?.connection_id, connection.connection_id);
     // A 161st character is refused, and the old 160-unit boundary keeps working for ASCII ids.
-    assert.throws(() => store.bind({ scopeId: "project-a", pluginId: "feed", slotId: "😀".repeat(161), serviceId: "gmail", connectionId: connection.connection_id }), { code: "connector.connection.invalid" });
-    store.bind({ scopeId: "project-a", pluginId: "feed", slotId: "a".repeat(160), serviceId: "gmail", connectionId: connection.connection_id });
-    assert.equal(store.binding("project-a", "feed", "a".repeat(160))?.connection_id, connection.connection_id);
-    assert.throws(() => store.bind({ scopeId: "project-a", pluginId: "feed", slotId: "a".repeat(161), serviceId: "gmail", connectionId: connection.connection_id }), { code: "connector.connection.invalid" });
+    assert.throws(() => store.bind({ scopeId: "project-a", pluginId: builtinPluginUuid("feed"), slotId: "😀".repeat(161), serviceId: "gmail", connectionId: connection.connection_id }), { code: "connector.connection.invalid" });
+    store.bind({ scopeId: "project-a", pluginId: builtinPluginUuid("feed"), slotId: "a".repeat(160), serviceId: "gmail", connectionId: connection.connection_id });
+    assert.equal(store.binding("project-a", builtinPluginUuid("feed"), "a".repeat(160))?.connection_id, connection.connection_id);
+    assert.throws(() => store.bind({ scopeId: "project-a", pluginId: builtinPluginUuid("feed"), slotId: "a".repeat(161), serviceId: "gmail", connectionId: connection.connection_id }), { code: "connector.connection.invalid" });
   } finally { db.close(); }
 });
 

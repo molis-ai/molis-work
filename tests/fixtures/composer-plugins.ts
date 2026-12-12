@@ -15,7 +15,7 @@ import { testPluginUuid } from "./plugin-uuids.js";
  */
 
 const manifest = (id: string, name: string, actions: ActionDefinition[], routes: PluginManifest["routes"] = []): PluginManifest => ({
-  plugin_uuid: id, name, kind: "app",
+  plugin_uuid: id, name,
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions, ...(routes?.length ? { routes } : {}),
 });
@@ -39,7 +39,7 @@ export function composerSourcePlugin(prefix = "composernotes", words?: { name_te
   const availability = (): ActionAvailability => available ? { available: true } : { available: false, code: "composernotes.off", reason: "测试笔记已停用" };
   const declared = manifest(id, prefix, [pick, reader]);
   const definition: PluginDefinition = { manifest: words ? { ...declared, name_text: words.name_text, ui: { ...declared.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } } } : declared, async start() {
-    return { kind: "app", actions: [
+    return { actions: [
       { ...pick, availability, handle: async (caller, input) => {
         seen.push(structuredClone(input));
         if (gate) { held.push(caller.signal!); await Promise.race([gate, new Promise((resolve) => caller.signal?.addEventListener("abort", resolve, { once: true }))]); caller.signal?.throwIfAborted(); }
@@ -75,7 +75,7 @@ export function composerMountPlugin(reader: ActionDefinition) {
   };
   const definition: PluginDefinition = { manifest: manifest(id, "composermount", [submit], [{ route_id: "submit", method: "POST", path: "/submit" }]),
     async start(context) {
-      return { kind: "app", actions: [{ ...submit, async handle(caller, input) {
+      return { actions: [{ ...submit, async handle(caller, input) {
         const submission = input as MountSubmission;
         // The picked references are read again now, by their owner's reader (§4 item 4): one that cannot be read stops the send.
         const unreadable: { index: number; reason: string }[] = [];

@@ -8,6 +8,7 @@ import { openHomePluginStore } from "./home-plugin-store.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type {
   PluginDefinition,
+  PluginStartControl,
   PluginDueContext,
   PluginDueDelivery,
   PluginDueOutcome,
@@ -188,7 +189,7 @@ export interface PluginPlatform {
   readonly consents: PluginConsentLedger | null;
   /** Built after `start`, from the Manifests that actually activated. */
   router(): PluginRouteRouter;
-  start(entries: readonly PluginPlatformEntry[], control?: { assertCurrent?: () => void }): Promise<PluginSupervisorReport>;
+  start(entries: readonly PluginPlatformEntry[], control?: PluginStartControl): Promise<PluginSupervisorReport>;
   upgradeCandidates(): PluginUpgradeCandidate[];
   upgrade(pluginId: string, definition?: PluginDefinition, options?: Parameters<PluginSupervisor["upgrade"]>[2]): Promise<ReturnType<PluginSupervisor["state"]>>;
 }
@@ -208,7 +209,7 @@ async function startPlatformEntries(ctx: {
   wiring: PluginInputGraph;
   events: PluginEventBus;
   closed(): boolean;
-}, entries: readonly PluginPlatformEntry[], control?: { assertCurrent?: () => void }): Promise<PluginSupervisorReport> {
+}, entries: readonly PluginPlatformEntry[], control?: PluginStartControl): Promise<PluginSupervisorReport> {
   control?.assertCurrent?.();
   const listed = new Set<string>();
   for (const { definition } of entries) {
@@ -277,7 +278,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     changed,
     ...options.peerSources ? { peerSources: options.peerSources } : {},
   });
-  const view = options.managementOnly ? undefined : supervisedPluginManifests(supervisor, runtime, () => !closed && options.db.open !== false);
+  const view = options.managementOnly ? undefined : supervisedPluginManifests(supervisor, runtime, records, () => !closed && options.db.open !== false);
   const leaveDirectory = view ? watchPluginManifests(view, options.project_id, directoryHome) : () => {};
   // S-81: a known Home install with no active instance here cannot fall back to the shipped writer.
   const unbindArtifacts = view ? bindProjectArtifacts(options.db, { ...view,
@@ -338,7 +339,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       const installId = state?.install_id;
       const current = () => !closed && supervisor.state(pluginId)?.status === "running" && supervisor.state(pluginId)?.install_id === installId;
       if (!installId || !contribution || !current()) throw new ActionError("actions.plugin_unavailable", "这个插件在这里没有运行");
-      if (contribution.kind !== "app" || !contribution.onDue) return undefined;
+      if (!contribution.onDue) return undefined;
       const handler = contribution.onDue, controller = new AbortController();
       const beforeEffect = () => {
         if (controller.signal.aborted || !current()) throw new ActionError("actions.plugin_unavailable", "这个插件在这里已经停止");

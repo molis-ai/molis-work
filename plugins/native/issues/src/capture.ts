@@ -1,15 +1,12 @@
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { validateIssueImages, type IssueImage } from "./images.js";
+import type { IssueCapture, IssueDraft } from "./action-schema.js";
+import { validateIssueImages } from "./images.js";
 import { nameIssue } from "./naming.js";
-import type { CreatedIssue, Issue, IssueStore, IssueType } from "./store.js";
+import type { CreatedIssue, Issue, IssueStore } from "./store.js";
 import { issueError } from "./errors.js";
 
-/** Where the person was when they wrote it, as their page reported it (never proof of what was on screen). */
-interface IssuePage { url: string | null; title: string | null }
-export interface IssueDraft { draft_id: string; description: string; images?: IssueImage[]; page?: IssuePage }
-export interface IssueCapture { draft_id: string; title: string; type: IssueType }
 /** `needs_type`: the model gave a title but no type Issue knows; nothing is saved, and the person picks the type for that title. */
 export type IssueNamed = { status: "saved"; issue: CreatedIssue } | { status: "needs_input"; question: string } | { status: "needs_type"; title: string };
 interface HeldDraft { input: IssueDraft; expires: number; saved?: string; pending?: Promise<CreatedIssue>; naming?: Promise<IssueNamed> }
@@ -27,8 +24,7 @@ export class IssueCaptures {
   private readonly drafts = new Map<string, HeldDraft>();
   constructor(private readonly store: IssueStore) {}
   async prepare(input: IssueDraft, caller: ActionExecutionContext): Promise<{ draft_id: string }> {
-    if (!isUuid(input.draft_id) || typeof input.description !== "string"
-      || !input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
+    if (!isUuid(input.draft_id) || !input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
     if (input.page !== undefined && !(input.page && text(input.page.url, 500) && text(input.page.title, 200))) throw issueError("actions.input_invalid", "issues.error.page-invalid");
     validateIssueImages(input.images ?? []);
     await caller.beforeEffect();

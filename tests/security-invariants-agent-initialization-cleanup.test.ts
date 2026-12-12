@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -161,7 +162,7 @@ test("RAC-105-A-12: Host close retries rejected initialization before releasing 
   let host: MolisWorkLocalHost | undefined;
   const f = home(t, async () => { fault.state.cleanupFailures = 0; await host?.close(); });
   host = new MolisWorkLocalHost({ completeText: null });
-  const service = host.ensureAgentService(f.directory, owner => composeAgentHost({ localHost: host!, homeDirectory: f.directory, workspaceFor: () => null,
+  const service = host.ensureAgentService(f.directory, owner => composeAgentHost({ prompts: declaredPrompts, localHost: host!, homeDirectory: f.directory, workspaceFor: () => null,
     prologue: { boardPermission: sameProjectBoards, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, subscribeMcpConnections: fault.subscribeMcpConnections } }));
   fault.install(service.agentHost.reviews);
   const ready = service.ready; assert.equal(service.ready, ready);
@@ -177,7 +178,7 @@ test("RAC-105-A-12: Host close retries rejected initialization before releasing 
   const acquired = await peer.request("acquire");
   assert.equal(acquired.state, "held"); assert.equal(acquired.inode, inode); await peer.stop();
   host = new MolisWorkLocalHost({ completeText: null });
-  const next = host.ensureAgentService(f.directory, owner => composeAgentHost({ localHost: host!, homeDirectory: f.directory, workspaceFor: () => null,
+  const next = host.ensureAgentService(f.directory, owner => composeAgentHost({ prompts: declaredPrompts, localHost: host!, homeDirectory: f.directory, workspaceFor: () => null,
     prologue: { boardPermission: sameProjectBoards, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel } }));
   await next.ready; await host.close();
   const owner = f.resources.acquire(f.root); owner.release();
@@ -189,7 +190,7 @@ test("RAC-105-A-12: an explicit Host ready retry cleans the old instance before 
   const f = home(t, async () => { fault.state.cleanupFailures = 0; await service?.dispose(); await host?.close(); });
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
   host = new MolisWorkLocalHost({ completeText: null });
-  service = composeAgentHost({ localHost: host, homeDirectory: f.directory, workspaceFor: () => null,
+  service = composeAgentHost({ prompts: declaredPrompts, localHost: host, homeDirectory: f.directory, workspaceFor: () => null,
     prologue: { boardPermission: sameProjectBoards, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, subscribeMcpConnections: fault.subscribeMcpConnections } });
   fault.install(service.agentHost.reviews);
   await assert.rejects(service.ready, fault.initialError);
@@ -211,7 +212,7 @@ test("RAC-105-A-12: close during initialization waits for that instance and neve
   PrologueAgentAdapter.prototype.close = async function () { entered.resolve(); await allowed.promise; await original.call(this); };
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
   host = new MolisWorkLocalHost({ completeText: null });
-  service = composeAgentHost({ localHost: host, homeDirectory: f.directory, workspaceFor: () => null,
+  service = composeAgentHost({ prompts: declaredPrompts, localHost: host, homeDirectory: f.directory, workspaceFor: () => null,
     prologue: { boardPermission: sameProjectBoards, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel, subscribeMcpConnections: () => {
       subscriptions++; disposal = service!.dispose(); return () => { unsubscribes++; };
     } } });

@@ -131,10 +131,10 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const { definePlugin } = await import("@molis-ai/molis-work-plugin-sdk");
   const definition = (withState: boolean) => admit(definePlugin({ manifest: { plugin_uuid: "25122526-b655-4eb2-a8e2-357782206dd4", name: "A4 owner",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:read", reason: "读取资料" }], actions: [source, reader, ...(withState ? [state] : [])],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-    async start() { return { kind: "app", actions: [bindSearchEntriesHandler(source, () => listed ? [{ subject, title: "原始资料", revision: "1", summary: "", updated_at: null, content: "context", open: { surface: "a4", id: "one" } }] : []),
+    async start() { return { actions: [bindSearchEntriesHandler(source, () => listed ? [{ subject, title: "原始资料", revision: "1", summary: "", updated_at: null, content: "context", open: { surface: "a4", id: "one" } }] : []),
       { ...reader, handle: () => subjectContext({ subject, revision: "1", title: "原始资料", content: "ONLY_CURRENT_OWNER_BODY" }) },
       ...(withState ? [{ ...state, availability: () => available ? { available: true as const } : { available: false as const, code: "actions.forbidden", reason: "state grant withdrawn" }, handle: async (caller: ActionExecutionContext) => {
         if (hold && caller.audit_actor_id === "a4-held-read") {
@@ -204,9 +204,9 @@ test("A4-K a current legacy reader without a search source keeps the raw-subject
   const { defineSubjectContextAction, subjectContext } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const reader = defineSubjectContextAction("legacy.body", "legacy_document", "原资料", ["artifact:read"]), subject = { kind: "legacy_document", id: "direct" };
   const plugin = definePlugin({ manifest: { plugin_uuid: "7bf70eb8-3c43-4d64-9520-65a26ed39eff", name: "reader only",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:read", reason: "读取" }], actions: [reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-    async start() { return { kind: "app", actions: [{ ...reader, handle: () => subjectContext({ subject, revision: "1", title: "仅供引用", content: "legacy-body" }) }] }; } });
+    async start() { return { actions: [{ ...reader, handle: () => subjectContext({ subject, revision: "1", title: "仅供引用", content: "legacy-body" }) }] }; } });
   // The reader runs in the partition as the Host runs a plugin (a project fixture, batch 109-3), so the partition sees it running.
   const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [plugin] } } }), project = await home.createProject("reader only");
   const host: MolisWorkLocalHost = home.host;

@@ -5,22 +5,12 @@ import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRec
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoRawReply, TodoSourceInput } from "./contract.js";
 import { TODO_SUBJECT_KIND, todoSourceRef } from "./contract.js";
-import { isTodoDate, isTodoTime } from "./dates.js";
+import { isTodoDate } from "./dates.js";
 import { todoErrors } from "./error.js";
 import { normalizeForMatch, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
 import { todoRequestKey, type TodoAccess, type TodoFields, type TodoSql, type TodoStore } from "./store.js";
-
-/** What the person chose for one candidate in the review. */
-export interface TodoCandidateDecision {
-  readonly candidate_id: string;
-  readonly action: "add" | "merge" | "update" | "complete" | "reopen" | "ignore";
-  /** Their edits before adding: title, dates, notes. */
-  readonly edits?: { readonly title?: string; readonly due_date?: string | null; readonly due_time?: string | null; readonly planned_date?: string | null;
-    readonly notes?: string };
-  /** Protected fields the person chose to take from the material anyway. */
-  readonly accept_protected?: readonly string[];
-  readonly ignore_reason?: string;
-}
+import type { TodoCandidateDecision } from "./action-schema.js";
+export type { TodoCandidateDecision } from "./action-schema.js";
 
 export interface TodoApplyResult {
   readonly batch: TodoBatch;
@@ -242,7 +232,6 @@ export class TodoOrganizer {
     const row = this.visibleRow(batchId, access);
     const body = decodeBody(row);
     body.candidates = body.candidates.map(candidate => this.afterUndo(candidate));
-    if (!decisions.length) throw todoErrors.invalid("先选要怎么处理");
     const changeBatch = crypto.randomUUID();
     const at = this.store.clock().toISOString();
     const results: { candidate_id: string; action: string; item_id: string | null }[] = [];
@@ -426,6 +415,5 @@ function fromRow(row: BatchRow, body: BatchBody): TodoBatch {
 export function validEdits(edits: TodoCandidateDecision["edits"]): boolean {
   if (!edits) return true;
   return (edits.due_date === undefined || edits.due_date === null || isTodoDate(edits.due_date))
-    && (edits.planned_date === undefined || edits.planned_date === null || isTodoDate(edits.planned_date))
-    && (edits.due_time === undefined || edits.due_time === null || isTodoTime(edits.due_time));
+    && (edits.planned_date === undefined || edits.planned_date === null || isTodoDate(edits.planned_date));
 }

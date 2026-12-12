@@ -1,6 +1,4 @@
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ArtifactLineReference, PluginConsumableFilter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { arraySchema as array, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { id, version, text, record, processRecord, reference, origin, uuid } from "./plugin-action-schemas.js";
 
@@ -10,7 +8,8 @@ const versionProperties = { artifact_id: id, version, artifact_type_id: id, sche
     ["kind", "content_ref", "digest", "size_bytes"])] }, metadata: { type: "object" }, supersedes_version: nullable(version) } as const;
 const versionRequired = ["artifact_id", "version", "artifact_type_id", "schema_version", "content"] as const;
 // One of the plugin's own versions: by its UUID, or by line and number for a plugin that still numbers its own pins.
-const own = { anyOf: [reference, object({ artifact_id: id, version })] } as const;
+const line = object({ artifact_id: id, version });
+const own = { anyOf: [reference, line] } as const;
 const result = (artifact: unknown) => object({ artifact, observed_event_cursor: { type: "integer", minimum: 0 }, replayed: { type: "boolean" } });
 const publishInput = object({ ...versionProperties, origin, title: id, media_type: id, trace: array(reference) },
   [...versionRequired, "origin", "title", "media_type"]);
@@ -31,17 +30,18 @@ export const pluginArtifactContracts = {
 export type PluginArtifactActionInput<Operation extends keyof typeof pluginArtifactContracts> = InferActionInput<typeof pluginArtifactContracts[Operation]["input"]>;
 
 // Project before validating: Javascript callers cannot replace trusted identity or add authority.
-export const referenceInput = (value: ArtifactReference): ArtifactReference => ({ version_uuid: value.version_uuid });
-export const ownInput = (value: ArtifactReference | ArtifactLineReference) => "version_uuid" in value ? referenceInput(value) : lineInput(value);
-const lineInput = (value: { artifact_id: string; version: number }) => ({ artifact_id: value.artifact_id, version: value.version });
-const CONSUMABLE_FILTER_KEYS = new Set(["artifact_type_id", "producer_plugin_id"]);
+export const referenceInput = (value: PluginArtifactActionInput<"read">): PluginArtifactActionInput<"read"> => ({ version_uuid: value.version_uuid });
+export const ownInput = (value: PluginArtifactActionInput<"own">) => "version_uuid" in value ? referenceInput(value) : lineInput(value);
+const lineInput = (value: InferActionInput<typeof line>) => ({ artifact_id: value.artifact_id, version: value.version });
+const CONSUMABLE_FILTER_KEYS = new Set(Object.keys(pluginArtifactContracts.list.input.properties));
 
 /** Strips `undefined` values from declared optional filter keys before schema validation while keeping invalid or undeclared fields intact. */
 export function normalizeConsumableFilter(value: unknown): unknown {
   if (value === undefined) return {};
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   const normalized: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+  const entries: [string, unknown][] = Object.entries(value);
+  for (const [key, entry] of entries) {
     if (entry === undefined && CONSUMABLE_FILTER_KEYS.has(key)) continue;
     normalized[key] = entry;
   }
@@ -49,7 +49,7 @@ export function normalizeConsumableFilter(value: unknown): unknown {
 }
 
 // Copies only the filter's own declared fields after the schema has validated the input: an undeclared field is never read.
-export const filterInput = (value: PluginConsumableFilter = {}): PluginConsumableFilter => ({
+export const filterInput = (value: PluginArtifactActionInput<"list"> = {}): PluginArtifactActionInput<"list"> => ({
   ...(Object.hasOwn(value, "artifact_type_id") && value.artifact_type_id !== undefined ? { artifact_type_id: value.artifact_type_id } : {}),
   ...(Object.hasOwn(value, "producer_plugin_id") && value.producer_plugin_id !== undefined ? { producer_plugin_id: value.producer_plugin_id } : {}),
 });

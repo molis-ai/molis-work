@@ -1,8 +1,8 @@
 import { inboxErrors } from "./errors.js";
-import type { BoundActionClient, ActionSceneBinding, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, BoundActionClient, ActionSceneBinding, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { inboxActions, type InboxPagesInput, type InboxStatusInput } from "./actions.js";
-import type { InboxPluginRouteHandler } from "./routes.js";
+import { inboxActions } from "./actions.js";
+import type { InboxPluginRouteHandler, InboxPluginRouteRequest } from "./routes.js";
 
 export interface InboxJudgmentChoice { readonly function_key: string; readonly name: string }
 export interface InboxJudgmentSummary {
@@ -22,7 +22,7 @@ function pageRequest(query: URLSearchParams): PageRequest {
 
 /** HTTP adapts presentation and path parameters; validation and business work belong to actions. */
 export function createInboxRouteHandlers(options: InboxRouteHandlerPorts): Record<string, InboxPluginRouteHandler> {
-  const run = async <Input, Output>(definition: import("@molis-ai/molis-work-contracts/platform/actions").ActionDefinition<Input, Output>, input: Input) => {
+  const run = async <I, O>(definition: ActionDefinition<I, O>, input: I) => {
     const body = await options.actions.invoke(definition, input);
     return { status: 200, body };
   };
@@ -30,13 +30,14 @@ export function createInboxRouteHandlers(options: InboxRouteHandlerPorts): Recor
     "inbox.list": ({ request }) => run(inboxActions.list, pageRequest(request.query)),
     "inbox.entry.status": ({ params, request }) => {
       if (!params.entry_key) throw inboxErrors.entry_not_found("Inbox Entry 不存在");
-      return run(inboxActions.setStatus, { ...request.body, entry_key: params.entry_key } as InboxStatusInput);
+      const input: InboxPluginRouteRequest["body"] = { ...request.body, entry_key: params.entry_key };
+      return run(inboxActions.setStatus, input);
     },
     "inbox.pages.results": ({ request: { query } }) => run(inboxActions.pagesResults, { ...pageRequest(query),
       ...(query.has("entry_key") && { entry_keys: query.getAll("entry_key") }) }),
-    "inbox.pages.generate": ({ request }) => run(inboxActions.generatePages, request.body as unknown as InboxPagesInput),
+    "inbox.pages.generate": ({ request }) => run(inboxActions.generatePages, request.body),
     "inbox.judgment.read": () => run(inboxActions.readJudgment, {}),
-    "inbox.judgment.write": ({ request }) => run(inboxActions.writeJudgment, request.body as { function_key: string | null }),
-    "inbox.judgment.evaluate": ({ request }) => run(inboxActions.evaluateJudgment, request.body as { entry_keys: string[] }),
+    "inbox.judgment.write": ({ request }) => run(inboxActions.writeJudgment, request.body),
+    "inbox.judgment.evaluate": ({ request }) => run(inboxActions.evaluateJudgment, request.body),
   };
 }

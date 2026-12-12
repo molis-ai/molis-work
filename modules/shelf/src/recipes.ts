@@ -31,7 +31,7 @@ export interface ShelfRecipeSpec {
 
 const TEXTY: readonly ShelfItemKind[] = ["markdown", "text"];
 
-export const SHELF_RECIPES: readonly ShelfRecipeSpec[] = [
+export const SHELF_RECIPES = [
   {
     recipe: "summarize",
     label: "总结文件",
@@ -171,14 +171,14 @@ export const SHELF_RECIPES: readonly ShelfRecipeSpec[] = [
     ],
     default_choice: "full",
   },
-];
+] as const satisfies readonly ShelfRecipeSpec[];
 
 /**
  * A user's own action. It is not a bar recipe of its own: the name, the kinds
  * and the one-line instruction come from settings, and the output is named
  * after the material.
  */
-export const SHELF_SHORTCUT_RECIPE: ShelfRecipeSpec = {
+export const SHELF_SHORTCUT_RECIPE = {
   recipe: "shortcut",
   label: "快捷动作",
   short_title: "快捷",
@@ -193,7 +193,7 @@ export const SHELF_SHORTCUT_RECIPE: ShelfRecipeSpec = {
   choice_hint: "",
   choices: [],
   default_choice: "",
-};
+} as const satisfies ShelfRecipeSpec;
 
 /** Bar order, DropAgent `RecipeID.barRecipes`. */
 export const SHELF_RECIPE_ORDER: readonly ShelfRecipeId[] = SHELF_RECIPES.map((spec) => spec.recipe);

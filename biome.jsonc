@@ -17,11 +17,12 @@
     // configuration" before it lints anything, in `pnpm lint` and in the editor extension alike. The pattern is anchored (no
     // leading **/) on purpose: with **/ it also matches the .claude in the path of a checkout that itself lives below
     // .claude/worktrees/, and `pnpm lint` there would check 0 files (Biome 2.5.14).
+    // "!!tooling/gates/lint/ci" is there for the same reason: the blocking rules keep their own root configuration.
     "includes": [
       "apps/**/*.{ts,mts,mjs}", "horizontal/**/*.{ts,mts,mjs}", "modules/**/*.{ts,mts,mjs}", "packages/**/*.{ts,mts,mjs}",
       "plugins/**/*.{ts,mts,mjs}", "server/**/*.{ts,mts,mjs}", "tooling/**/*.{ts,mts,mjs}", "tests/**/*.{ts,mts,mjs}",
       "scripts/**/*.{ts,mts,mjs}", "examples/**/*.{ts,mts,mjs}",
-      "!**/*.d.ts", "!**/node_modules", "!**/dist", "!!.claude"
+      "!**/*.d.ts", "!**/node_modules", "!**/dist", "!!.claude", "!!tooling/gates/lint/ci"
     ],
     "maxSize": 4000000
   },
@@ -29,6 +30,7 @@
   "plugins": [
     "./tooling/gates/lint/no-empty-catch.grit",
     "./tooling/gates/lint/no-double-cast.grit",
+    "./tooling/gates/lint/no-handwritten-action-input.grit",
     "./tooling/gates/lint/no-window-dialog.grit",
     "./tooling/gates/lint/no-compat-name.grit",
     "./tooling/gates/lint/no-hardcoded-locale-format.grit"

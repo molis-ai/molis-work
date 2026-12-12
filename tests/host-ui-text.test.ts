@@ -128,12 +128,12 @@ function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord
   const read = createActionDefinition(`${id}.read`, "query", { title: "Read", description: "Read the installation’s title", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } });
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), tail = Promise.withResolvers<string>();
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Views probe", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Views probe",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
     capabilities: { provides: [read.capability_id] }, actions: [read], routes: [{ route_id: "words", method: "GET", path: "/words" }], artifacts: { produces: [], consumes: [] },
     ui: { contributions: [contribution_id], views: [{ view_id: "main", slot: "stage", title: "Probe", contribution_id }], locales: { default: "en", available: ["en", "zh"], text_prefix: "views-probe" } } },
   async start() {
-    return { kind: "app", views: [view], actions: [{ ...read, handle: () => later(() => t.text("views-probe.main.title")) }],
+    return { views: [view], actions: [{ ...read, handle: () => later(() => t.text("views-probe.main.title")) }],
       routes: [{ route_id: "words", async handle(request) {
         if (request.query.hold) {
           entered.resolve();
@@ -178,7 +178,7 @@ test("FSS-60 FSS-63 a plugin with stage views draws its own words through render
   const installId = runtime.install({ definition: probe.definition, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(installId);
   const stage = runtime.contribution(installId);
-  assert.ok(stage?.kind === "app");
+  assert.ok(stage);
   const draw = (locale: "zh" | "en") => runWithLocale(locale, () => renderStagePage(stage.views![0]!, {}, "views-probe", false).html);
   assert.match(draw("en"), /My own words/);
   assert.match(draw("zh"), /我自己的词/);
@@ -234,7 +234,7 @@ test("FSS-60 FSS-69 the same copied installation identifiers cannot mix readers;
   const caller = { actor_id: "user", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: DEMO_PROJECT_ID, permissions: [], locale: "en" as const };
   assert.deepEqual(await Promise.all([first.actions.client.invoke(caller, a.read, {}), second.actions.client.invoke(caller, b.read, {})]), ["First title", "Second title"]);
   const one = first.runtime.contribution(installId), two = second.runtime.contribution(installId);
-  assert.ok(one?.kind === "app" && two?.kind === "app");
+  assert.ok(one && two);
   const english = { method: "GET" as const, pathname: "/words", params: {}, query: {}, body: undefined, actor_id: "user",
     execution: { locale: "en" as const, beforeEffect: async () => undefined } };
   assert.equal((await one.routes![0]!.handle(english)).body, "First version only");
@@ -262,7 +262,7 @@ test("FSS-69 nested SDK actions inherit the verified language and a settled chil
     manifest: { ...probe.definition.manifest, actions: [probe.read, outer], capabilities: { provides: [probe.read.capability_id, outer.capability_id] } },
     async start(context) {
       const contribution = await probe.definition.start(context);
-      assert.equal(contribution.kind, "app");
+      assert.ok(contribution);
       let release: ReturnType<typeof Promise.withResolvers<void>>;
       let late: Promise<string>[];
       return { ...contribution, actions: [{ ...probe.read, handle() {

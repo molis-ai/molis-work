@@ -10,6 +10,7 @@
 | BL-goals-concern-cite-picker | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
 | BL-remove-standalone-worktree | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
 | BL-skill-import-project-directory | 已实现并删除 | 2026-12-09，产品收尾分支；行为、验证与未验证项见 [需求与证据](../specs/bl-product-followups/spec.md)。 |
+| BL-actions-definition-casts | 已实现并删除 | 2026-12-12，第 56-3 批：把定义强转或标成手写类型的写法清零，`tooling/gates/lint/no-handwritten-action-input.grit` 连同处理器输入上的强转一起拦，挡在 `pnpm lint:ci`。[执行方案](../specs/archive/action-input-contracts/spec.md#plan-56-3) |
 | BL-566 | 已落实并删除 | [#2950 的消费类型授权裁定](https://github.com/molis-ai/molis-work/pull/2950) 已落实到固定版本正文与安装确认。[授权与拒绝验证](../specs/plugin-recent-and-artifact-read/validation.md) |
 | BL-home-recent-coverage | 已落实并删除 | [#2950 的最近来源裁定](https://github.com/molis-ai/molis-work/pull/2950) 已落实到 Manifest 声明、首页聚合、简报与点击重读。[范围与验证](../specs/plugin-recent-and-artifact-read/validation.md) |
 | BL-rollback-acceptance | 随升级与回滚引擎删除关闭并删除 | 2026-12-06，第 113 批 113-8：「回到上一版」（`home rollback`、设置 › 更新的回退、说明卡的回退按钮）随休眠期 Home 升级、连续性与回滚引擎整体删除（零迁移，决定 70），没有可验收的对象。 |
@@ -250,6 +251,7 @@
 | BL-side-enable-browser-test | 已补浏览器回归 | 历史 Issues 侧窗用例 `tests/issue-global-navigation.e2e.test.ts`（已退役）覆盖确认前、失败重试和启用后的录入。 |
 | BL-task-report-plugin-added-later | 已修复 | 历史项目主对话实操 `tests/assistant-task-reports.e2e.test.ts`（已退役）覆盖先建对话再启用 Images 和相反次序。任务结束时按当前授权读表，两项结果合并一次汇报，项目间独立。 |
 | BL-g4-dormant-data-sample | 工程已验证，体验合并验收 | [20 项目实测](../tests/call-budget.test.ts)覆盖真实待办与全脏刷新，更新中界面进入[本人验收第八项](../specs/backlog/BL-b108-acceptance.md)。 |
+| BL-b44c-sandbox-integration-marks | 已实现并删除 | 2026-12-12，第 129 批 2.2：服务图标写在 `connection_services[].mark`，随应用带的和安装的插件同一种读法（`packages/plugin-sdk/src/ui/svg-sanitize.ts` 清洗，`tests/declared-connection-services.test.ts`）。 |
 | BL-b44c-psd01-remainder | 已按批准口径验证 | 从完整插件集合逐一拔除、冷启、投递新提醒并还原备份，分别验证移除 Git 图标及执行器不可用。两份旧 Attention 声明分别拒绝、随后实际同步。109-2 验证后续 Git 迁移。[44C 收尾](../specs/post-anticorruption-roadmap/reference/batches/44c.md#batch-44c-remediation) |
 | BL-b44c-g1-exception-kinds | 具名决定已落实 | 一骏于 2026-11-26 批准五处上游工具名和一处历史记忆键。后者已随决定 69 删除并退出名单。跨设备演示按能力发现操作，移除五行共八处命中。[具名决定](../specs/plugin-specials-demotion/spec.md#2026-11-26-整改决定) · [演示实现](../modules/local-collab/tooling/continuity-demo.mts) |
 | BL-b44-psd03-sample-plugin | 单包九项完成 | 一个固定签名的应用包安装一次，项目实例提供工作能力，Home 实例提供个人来源。真实收件、检索、场景采用与审查批准均有读回。[签包回归](../tests/plugin-sample-equal-standing.test.ts) · [助理交互](../tests/fixtures/signed-tool-review.ts) · [整改合同](../specs/post-anticorruption-roadmap/reference/batches/44c.md#batch-44c-remediation) |

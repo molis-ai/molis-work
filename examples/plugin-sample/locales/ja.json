@@ -14,7 +14,8 @@
         "other": "{count} 件の結果を保存しました"
       }
     },
-    "notes.main.source": "出典：{name}",
+    "notes.main.source": "出典：{names}",
+    "notes.error.result-missing": "このサンプル結果は見つかりません。もう一度保存してからお試しください。",
     "notes.main.title": "ローカルプラグインサンプル",
     "notes.permission.artifact-read.reason": "保存済みのサンプル結果バージョンを読み取ります。",
     "notes.permission.artifact-write.reason": "サンプルの結果を成果ライブラリに保存します。",

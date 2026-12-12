@@ -29,7 +29,8 @@ async function assistantHome(t: { after(fn: () => Promise<void> | void): void })
   store.update(ACTOR, archived.work_id, null, { archived: true });
   const personal = store.create({ actor_id: ACTOR, title: "个人工作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   for (const work of [gone, archived, kept, personal]) {
-    store.followUps.save(ACTOR, { followup_id: `fu-${work.work_id}`, work_id: work.work_id, label: "每周回看", text: "回看进度", repeat: "weekly", next_at: new Date(Date.now() + 86_400_000).toISOString(),
+    const due = new Date(Date.now() + 86_400_000).toISOString();
+    store.followUps.save(ACTOR, { followup_id: `fu-${work.work_id}`, work_id: work.work_id, label: "每周回看", text: "回看进度", repeat: "weekly", first_at: due, next_at: due,
       time_zone: "Asia/Shanghai", enabled: true, created_at: new Date().toISOString() });
     store.raiseNotice(ACTOR, { kind: "result", work_id: work.work_id, work_title: work.title, text: { original: "做完了" } }, `notice-${work.work_id}`);
     store.addRound(work.work_id, { run_id: `run-${work.work_id}`, text: "第一轮", materials: [], context: null, started_at: new Date().toISOString() });

@@ -52,13 +52,13 @@ function consentProbe() {
     audiences: ["user"], permissions: [run], subject_kinds: [], input_schema: { type: "object", required: ["mode", "action", "input"],
       properties: { mode: { enum: ["own", "invoke", "query", "delegate"] }, action: { enum: ["list", "revoke"] }, input: { type: "object" } } },
   } };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Consent entry probe", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Consent entry probe",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Exercise an authorized plugin's clients" })),
     capabilities: { provides: []},
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: run }],
-  }, async start(context) { return { kind: "app", routes: [bindPluginActionRoute(context, action, request => request.body as Directive, "run")],
+  }, async start(context) { return { routes: [bindPluginActionRoute(context, action, request => request.body as Directive, "run")],
     actions: [{ ...action, async handle(caller, raw) {
       seen.push(caller);
       const input = raw as Directive, target: ActionDefinition = pluginConsentActions[input.action];
@@ -103,12 +103,12 @@ test("RAC-393-PAGE RAC-393-DELEGATE S-77 a real plugin page with user_action and
 test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next project request and never rebinds it", async t => {
   // The default it reads is the platform's materials source, which every project has (the retired Files plugin was the one before).
   const id = "65771f2f-fbf1-4e38-8a07-a8403f0f8cea", source = { plugin_id: SYSTEM_MATERIALS_SOURCE.plugin_id, port: "before" };
-  const reader: PluginDefinition = { manifest: { plugin_uuid: id, name: "Consent reader", kind: "app",
+  const reader: PluginDefinition = { manifest: { plugin_uuid: id, name: "Consent reader",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:read", reason: "Read the explicitly agreed snapshot input" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
     ui: { contributions: [] }, ports: { outputs: [], inputs: [{ port: "text", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION, optional: true, default_source: source }] },
-  }, async start() { return { kind: "app", views: [], onUpstreamReady() {} }; } };
+  }, async start() { return { views: [], onUpstreamReady() {} }; } };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [reader] } });
   await f.host.shelf!.ready();
   const ledger = new HomeConsentLedger(f.home);

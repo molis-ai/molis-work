@@ -8,7 +8,7 @@ import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 
 const TOOLS = { tools: [{ tool_id: "alpha", binaries: ["alpha-cli", "alpha"] }], directories: ["~/.alpha/bin", "/opt/tools/bin"], custom_executables: true };
 const manifest = (local_tools: unknown, permissions = ["storage:private", "local-tools:read"]) => ({
-  plugin_uuid: "7666c891-51ca-4799-b220-61b7d8c30921", name: "Tools", kind: "native",
+  plugin_uuid: "7666c891-51ca-4799-b220-61b7d8c30921", name: "Tools",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: permissions.map(permission => ({ permission, reason: "找工具" })),
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

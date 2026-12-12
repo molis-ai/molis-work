@@ -1,22 +1,22 @@
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_PLUGIN_ID } from "./identity.js";
-import { retainActionAuthority, ActionError, WORK_ITEM_PROMOTION_PROTOCOL, defineSubjectOffersAction, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, retainActionAuthority, ActionError, WORK_ITEM_PROMOTION_PROTOCOL, defineSubjectOffersAction, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import { findGoalPromotionProvider, type FeedGoalPromotionInput, type promoteFeedItemToGoal } from "./goal-promotion.js";
 import { admitToInbox } from "./inbox-admission.js";
 import type { FeedItemRecord } from "./projection.js";
 
-const id = { type: "string", minLength: 1, maxLength: 200 };
+const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const item = { type: "object", properties: { item_id: { type: "string" }, revision: { type: "integer" }, disposition: { type: "string" } }, required: ["item_id", "revision"] };
 const itemResult: ActionSchema = { type: "object", properties: { item }, required: ["item"] };
 /** What an item action declares beyond the common shape: that it may run beside the queue, the actions it depends on, and that its records are a Session's. */
 interface ItemActionExtras { scheduling?: "concurrent"; required_actions?: ActionReference[]; required_roles?: readonly { readonly input_type: string; readonly output_type: string }[]; authorship?: "session" }
-function define<Input, Output>(suffix: string, title: string, description: string, input: ActionSchema, output: ActionSchema, permissions: string[], extras: ItemActionExtras = {}): ActionDefinition<Input, Output> {
+const define = <O>() => <const S extends ActionSchema>(suffix: string, title: string, description: string, input: S, output: ActionSchema, permissions: string[], extras: ItemActionExtras = {}) => {
   // An item's state also shows in its row on the project's Home, so the Home rereads Feed's slice after each item command.
-  return createActionDefinition<Input, Output>(`feed.items.${suffix}`, "local_write", { title, description, ...extras,
+  return createActionDefinition<InferActionInput<S>, O>(`feed.items.${suffix}`, "local_write", { title, description, ...extras,
     invalidates: ["self", "home"], audiences: ["user", "agent", "workflow", "mcp"], permissions,
     subject_kinds: ["feed_item"], input_schema: input, output_schema: output });
-}
+};
 
 export interface FeedItemResult { item: FeedItemRecord }
 export interface FeedPromoteResult { item: FeedItemRecord; goal_id: string; created: boolean }
@@ -29,14 +29,14 @@ export const feedItemActions = {
     { offer_id: "feed.archive", title: "忽略", action: { capability_id: "feed.items.disposition" } },
     { offer_id: "feed.restore", title: "恢复到 Feed", action: { capability_id: "feed.items.restore" } },
   ]),
-  read: define<{ item_id: string }, FeedItemResult>("read", "标为已读", "把一条 Feed 消息标为已读；不改变它的去向", closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
-  inbox: define<{ item_id: string }, FeedItemResult>("inbox", "加入 Inbox", "把这条消息加入 Inbox，并按当前 Inbox 规则判断下一步",
+  read: define<FeedItemResult>()("read", "标为已读", "把一条 Feed 消息标为已读；不改变它的去向", closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
+  inbox: define<FeedItemResult>()("inbox", "加入 Inbox", "把这条消息加入 Inbox，并按当前 Inbox 规则判断下一步",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write", "inbox:write"], { scheduling: "concurrent" }),
-  disposition: define<{ item_id: string; disposition: "saved" | "archived" }, FeedItemResult>("disposition", "保存或忽略", "把消息保存为资料（saved）或忽略（archived），以最后一次操作为准",
+  disposition: define<FeedItemResult>()("disposition", "保存或忽略", "把消息保存为资料（saved）或忽略（archived），以最后一次操作为准",
     closed({ item_id: id, disposition: { enum: ["saved", "archived"] } }, ["item_id", "disposition"]), itemResult, ["feed:read", "feed:write"]),
-  restore: define<{ item_id: string }, FeedItemResult>("restore", "恢复到 Feed", "把已忽略或已处理的消息放回 Feed",
+  restore: define<FeedItemResult>()("restore", "恢复到 Feed", "把已忽略或已处理的消息放回 Feed",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
-  promote: define<{ item_id: string }, FeedPromoteResult>("promote", "转为目标", "用这条消息新建一个目标并作为它的参考输入（由你本人操作时直接确认，由助理、AI、自动流程或外部工具操作时记为待你确认）；若已有有效关联目标则直接复用",
+  promote: define<FeedPromoteResult>()("promote", "转为目标", "用这条消息新建一个目标并作为它的参考输入（由你本人操作时直接确认，由助理、AI、自动流程或外部工具操作时记为待你确认）；若已有有效关联目标则直接复用",
     closed({ item_id: id }, ["item_id"]),
     { type: "object", properties: { item, goal_id: { type: "string" }, created: { type: "boolean" } }, required: ["item", "goal_id", "created"] },
     ["feed:read", "feed:write", "goals:read", "goals:write"], { authorship: "session", required_roles: Object.values(WORK_ITEM_PROMOTION_PROTOCOL) }),
@@ -58,14 +58,9 @@ export interface FeedItemActionPorts {
 }
 
 export function createFeedItemHandlers(feed: FeedApplication, board: string, ports: FeedItemActionPorts): ActionHandlerBinding[] {
-  const bind = <Input, Output>(definition: ActionDefinition<Input, Output>, handle: (input: Input, caller: ActionExecutionContext) => Output | Promise<Output>, enabled = true): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, 
-    ...(enabled ? {} : { availability: () => ({ available: false as const, code: "actions.connection_required", reason: "此项目尚未接通 Goal 服务" }) }),
-    handle: (caller, input) => handle(input as Input, caller),
-  });
   const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id });
   return [
-    bind(feedItemActions.offers, async (input, caller) => {
+    bindActionHandler(feedItemActions.offers, async (input, caller) => {
       if (input.subject.kind !== "feed_item") throw new ActionError("actions.subject_mismatch", "此查询只接受 Feed 消息");
       let current: FeedItemRecord;
       try { current = feed.getFeedItem(board, input.subject.id); } catch { throw new ActionError("actions.subject_unavailable", "Feed 消息已不存在"); }
@@ -79,9 +74,9 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
       offers.push({ offer_id: "feed.archive", title: "忽略", action: ref(feedItemActions.disposition), input: { ...at, disposition: "archived" } });
       return { offers };
     }),
-    bind(feedItemActions.read, input => ({ item: feed.markRead(board, input.item_id) })),
+    bindActionHandler(feedItemActions.read, input => ({ item: feed.markRead(board, input.item_id) })),
     // Not `async`: validation and admission run synchronously inside the Runtime's write transaction so any throw rolls back cleanly.
-    bind(feedItemActions.inbox, (input, caller) => {
+    bindActionHandler(feedItemActions.inbox, (input, caller) => {
       const item = feed.getFeedItem(board, input.item_id);
       const { entry } = admitToInbox(feed, board, item.item_id, "web_user");
       // Admission starts the Inbox next-step judgment with this caller's authority, as the Workbench route always did. The
@@ -89,11 +84,11 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
       return feed.flushPendingInboxJudgments(retainActionAuthority(caller, feedItemActions.inbox), [entry.entry_id])
         .then(() => ({ item }));
     }),
-    bind(feedItemActions.disposition, input => ({ item: feed.setDisposition(board, input.item_id, input.disposition) })),
-    bind(feedItemActions.restore, input => ({ item: feed.restoreToFeed(board, input.item_id) })),
-    bind(feedItemActions.promote, async (input, caller) => {
+    bindActionHandler(feedItemActions.disposition, input => ({ item: feed.setDisposition(board, input.item_id, input.disposition) })),
+    bindActionHandler(feedItemActions.restore, input => ({ item: feed.restoreToFeed(board, input.item_id) })),
+    bindActionHandler(feedItemActions.promote, async (input, caller) => {
       const { item, goal_id, created } = await ports.promote!({ projectId: board, routePrefix: "", itemId: input.item_id }, caller);
       return { item, goal_id, created };
-    }, !!ports.promote),
+    }, ports.promote ? undefined : { availability: () => ({ available: false, code: "actions.connection_required", reason: "此项目尚未接通 Goal 服务" }) }),
   ];
 }

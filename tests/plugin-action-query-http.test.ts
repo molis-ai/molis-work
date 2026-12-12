@@ -122,7 +122,7 @@ test("AQD-07 project HTTP disconnect before background acceptance creates no exe
   };
   const original = probe.definition.start;
   probe.definition.start = async context => {
-    const contribution = await original(context); assert.equal(contribution.kind, "app");
+    const contribution = await original(context);
     return { ...contribution, actions: contribution.actions!.map(binding => binding.capability_id !== probe.start.capability_id ? binding : { ...binding,
       handle: async (caller, input) => { try { return await binding.handle(caller, input); } finally { over.resolve(); } },
     }) };

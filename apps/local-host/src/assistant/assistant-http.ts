@@ -25,7 +25,6 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { readText, pageLocale, type WebLocale } from "../web-locale.js";
-import { modelRoundLocale } from "../reply-language.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
 import { existingPartitionPluginHost } from "../partition-plugin-host.js";
 import { bindLocalWebActions, localPersonCaller, localWebActionContext } from "../local-web-actions.js";
@@ -242,7 +241,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(),
           () => assistantErrors.invalid("这个角色已不再提供，请重新选择"));
       },
-      readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId, modelRoundLocale(ports.homeDirectory)),
+      readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId),
       recordRoleUse: (material, caller) => definitions().recordRoleUse(material, caller),
       recordSkillUse: use => definitions().skills.recordUse(use),
       skills: async project => (await skillReader(project, [])).invoke(skillCatalogActions.list, { applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
@@ -614,7 +613,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       if (method === "POST" && parts.length === 3 && parts[0] === "memory-candidates" && (parts[2] === "accept" || parts[2] === "discard")) {
         return { status: 200, body: await settleMemoryCandidate(ports, parts[1]!, parts[2], body, responseAbortSignal(response)) };
       }
-      if (method === "GET" && parts.length === 1 && parts[0] === "rules") return { status: 200, body: { rules: service.followUps.rules(), pages: pageChoices(await ports.pages()) } };
+      if (method === "GET" && parts.length === 1 && parts[0] === "rules") return { status: 200, body: { rules: service.followUps.rules(), pages: pageChoices(await ports.pages(), ports.homeDirectory) } };
       if (method === "POST" && parts.length === 1 && parts[0] === "rules") return { status: 200, body: { rules: await service.followUps.addRule(body.rule as never, typeof body.rule_id === "string" ? body.rule_id : undefined) } };
       if (method === "POST" && parts.length === 2 && parts[0] === "rules" && parts[1] === "remove") return { status: 200, body: { rules: service.followUps.removeRule(String(body.rule_id ?? "")) } };
       if (parts[0] !== "works" || !parts[1]) return null;

@@ -55,7 +55,7 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
     query: define(where, "query", "query", ["user"], declared), others: define(where, "others", "command", ["agent", "workflow", "mcp", "plugin"], declared) });
   const actions = Object.fromEntries(halves.map(where => [where, actionsOf(where)])) as Record<Where, ReturnType<typeof actionsOf>>;
   const required = options.ownerFiles ? ["storage:private", files.read, files.write] : [];
-  const manifest: PluginManifest = { plugin_uuid: id, name, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [...required.map(permission => ({ permission, reason: "启动终端探针" })),
       ...(options.terminal === false ? [] : [{ permission: TERMINAL, reason: "启动终端探针" }]), { permission: WORKSPACE, reason: "启动终端探针" }],
@@ -69,7 +69,7 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
   // Each action uses the services of the instance it runs in (the same plugin runs in more than one project).
   const half = (where: Where): PluginDefinition => ({ manifest, async start(context) {
     services[where] = context.services;
-    return { kind: "app", actions: Object.values(actions[where]).map(action => ({ ...action, handle: async (caller: ActionExecutionContext): Promise<Outcome> => {
+    return { actions: Object.values(actions[where]).map(action => ({ ...action, handle: async (caller: ActionExecutionContext): Promise<Outcome> => {
       const use = next; next = undefined;
       try { return { outcome: "ok", value: await use!(context.services!, caller) ?? null }; }
       catch (error) { return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) }; }
@@ -646,14 +646,14 @@ test("RAC-2557 S-103 an installed code package that asks for terminal:run starts
   const home = await mkdtemp(join(tmpdir(), "terminal-sandbox-"));
   // The same rule as a plugin of the Host's build (总规范 §5.9 item 69): the Manifest declares it, installing grants it, and the service's own
   // checks (this installation's user command, its grant at the call) are the only ones; no list of runtimes that may not have it.
-  const manifest = (id: string, home: boolean): PluginManifest => ({ plugin_uuid: id, name: "terminal probe", kind: "app",
+  const manifest = (id: string, home: boolean): PluginManifest => ({ plugin_uuid: id, name: "terminal probe",
     ...(home ? { runtime: { scope: "home" as const } } : {}),
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "probe" }, { permission: TERMINAL, reason: "probe" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const given = new Map<string, boolean>();
   const sandboxed = (id: string, home: boolean): PluginDefinition => ({ manifest: manifest(id, home), execution: "sandbox",
-    async start(context) { given.set(context.plugin_id, context.services?.terminal !== undefined); return { kind: "app" }; } });
+    async start(context) { given.set(context.plugin_id, context.services?.terminal !== undefined); return {}; } });
   // Install means grant: a package that declares terminal:run holds it from install.
   const asks = [["162a796d-11b8-4ce9-a09c-be2b5a74cf2c", ["storage:private", TERMINAL]]] as const;
 

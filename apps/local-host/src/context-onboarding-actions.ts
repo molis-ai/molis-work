@@ -1,4 +1,5 @@
 import type { Readable } from "node:stream";
+import { secretDecision } from "./context-onboarding-action-schema.js";
 import { withContextJourneys } from "./context-onboarding-store.js";
 import { adoptContextJourney, decideContextSecret, reopenContextJourney, selectContextSources, stageContextFile, startContextJourney, updateContextDraft,
   type ContextOnboardingPorts } from "./context-onboarding-service.js";
@@ -60,19 +61,8 @@ export const contextOnboardingActions = {
   (entry, input) => adoptContextJourney(entry.home, input.journey, { ...input.body }, entry.ports)),
   secret: door.define({ capability_id: "onboarding.context.secret", scope, effect: "local_write",
     title: "决定疑似密钥材料的发送方式", description: "首次引导：对默认拦截的疑似密钥材料选择只发变量名、原样发送或不发。",
-    input_schema: { type: "object", properties: {
-      journey,
-      body: {
-        type: "object",
-        required: ["key", "decision"],
-        properties: {
-          key: { type: "string", minLength: 1, maxLength: 500 },
-          decision: { enum: ["strip", "raw", "exclude"] },
-          reorganize: { type: "boolean" },
-        },
-      },
-    }, required: ["journey", "body"] } },
-  async (entry, input, caller) => structuredClone(await decideContextSecret(entry.home, input.journey, { ...input.body }, entry.ports, {
+    input_schema: { type: "object", properties: { journey, body: secretDecision }, required: ["journey", "body"] } },
+  async (entry, input, caller) => structuredClone(await decideContextSecret(entry.home, input.journey, input.body, entry.ports, {
     signal: caller.signal,
     beforeEffect: () => caller.beforeEffect(),
   }))),

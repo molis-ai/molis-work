@@ -4,7 +4,6 @@ import { inspectStateMachineDeclarations } from "@molis-ai/molis-work-plugin-sdk
 import { syncContributionProblems } from './sync-contribution.js';
 import { declaresOwner } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  type PluginAppContribution,
   type PluginContribution,
   type PluginManifest,
   type StateMachineDeclaration,
@@ -22,19 +21,28 @@ export function viewContributionId(manifest: PluginManifest, viewId: string): st
   return declared?.contribution_id ?? `${manifest.plugin_uuid}.${viewId}`;
 }
 
-function assertKind(manifest: PluginManifest, contribution: PluginContribution): void {
-  if (manifest.kind === "integration" && contribution.kind !== "integration") {
-    throw pluginErrors.contribution_kind_invalid("Integration Plugin 必须返回 Integration contribution");
+function integrationProblems(manifest: PluginManifest, contribution: PluginContribution): string[] {
+  const problems: string[] = [];
+  for (const kind of ["source", "web_search"] as const) {
+    const expected = new Set(manifest.integrations?.filter(entry => entry.kind === kind).map(entry => entry.integration_id));
+    const delivered = kind === "source" ? contribution.sources : contribution.web_search;
+    for (const id of Object.keys(delivered ?? {})) {
+      if (!expected.has(id)) problems.push(`${kind} ${id} 没有在 Manifest 里声明`);
+    }
+    for (const id of expected) {
+      const implementation = kind === "source" ? contribution.sources?.[id] : contribution.web_search?.[id]?.search;
+      if (!delivered || !Object.hasOwn(delivered, id) || typeof implementation !== "function") {
+        problems.push(`声明的 ${kind} ${id} 没有兑现`);
+      }
+    }
   }
-  if (contribution.kind === "integration" && typeof contribution.bind !== "function") {
-    throw pluginErrors.contribution_kind_invalid("Integration contribution 必须提供 bind(binding)");
+  if (Boolean(manifest.source_presentations?.length) !== (typeof contribution.presentSource === "function")) {
+    problems.push("source_presentations 声明与 presentSource 必须一同兑现");
   }
-  if (manifest.kind === "app" && contribution.kind !== "app") {
-    throw pluginErrors.contribution_kind_invalid("app Plugin 必须返回 app contribution");
-  }
+  return problems;
 }
 
-function assertViews(manifest: PluginManifest, contribution: PluginAppContribution): string[] {
+function assertViews(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
   const declared = manifest.ui.views ?? [];
   const expected = new Map(declared.map((view) => [viewContributionId(manifest, view.view_id), view.view_id]));
@@ -63,7 +71,7 @@ function assertViews(manifest: PluginManifest, contribution: PluginAppContributi
   return problems;
 }
 
-function assertRoutes(manifest: PluginManifest, contribution: PluginAppContribution): string[] {
+function assertRoutes(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
   const declared = new Set((manifest.routes ?? []).map((route) => route.route_id));
   const delivered = new Set<string>();
@@ -84,7 +92,7 @@ function assertRoutes(manifest: PluginManifest, contribution: PluginAppContribut
   return problems;
 }
 
-function assertHandlers(manifest: PluginManifest, contribution: PluginAppContribution): string[] {
+function assertHandlers(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
   const subscribes = manifest.events?.subscribes ?? [];
   if (contribution.onEvent && subscribes.length === 0) {
@@ -110,20 +118,18 @@ export function assertContributionMatchesManifest(
   manifest: PluginManifest,
   contribution: PluginContribution,
 ): void {
-  assertKind(manifest, contribution);
-  const problems = [...assertActions(manifest, contribution), ...assertStateMachines(manifest, contribution)];
-  if (manifest.overview_projection?.rolling_window && (contribution.kind !== "app" || typeof contribution.onDue !== "function")) {
-    problems.push("声明了滚动总览窗口但没有提供 onDue");
-  }
-  if (contribution.kind === "integration" && Boolean(manifest.source_presentations?.length) !== (typeof contribution.presentSource === "function")) {
-    problems.push("source_presentations 声明与 presentSource 必须一同兑现");
-  }
-  if (contribution.kind === "app") problems.push(
+  const problems = [
+    ...assertActions(manifest, contribution),
+    ...assertStateMachines(manifest, contribution),
+    ...integrationProblems(manifest, contribution),
     ...assertViews(manifest, contribution),
     ...assertRoutes(manifest, contribution),
     ...assertHandlers(manifest, contribution),
     ...syncContributionProblems(manifest, contribution),
-  );
+  ];
+  if (manifest.overview_projection?.rolling_window && typeof contribution.onDue !== "function") {
+    problems.push("声明了滚动总览窗口但没有提供 onDue");
+  }
   if (problems.length > 0) {
     throw pluginErrors.contribution_unredeemed(problems.join("；"));
   }

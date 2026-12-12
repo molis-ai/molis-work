@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
-import { openCharacters } from "@molis-ai/molis-work-module-characters";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { molisWorkHostProjectReference, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -52,7 +52,7 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
     scope: "project", commands: [], decisions: [], held_reviews: { session_id: agentSession, ids }, open: null,
   }] };
   const bundle = codeBundle(undefined, (files, manifest) => {
-    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { kind: "app", views: [], actions: [{
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { views: [], actions: [{
       capability_id: ${JSON.stringify(tasks.capability_id)}, version: 1, handle: () => (${JSON.stringify(collection)})
     }] }; } };`;
     return { ...manifest, permissions: [], actions: [{ ...tasks, action: { ...tasks.action, local_id: "quotes" } }] };
@@ -735,6 +735,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
     try {
       if (!window.__asks.length || !url.pathname.endsWith('/api/attention')) return response;
       const body = await response.clone().json();
+      for (const event of body.line?.events ?? []) if (event.subject.id === ${JSON.stringify(item.id)}) event.waiting = true;
       for (const task of body.tasks?.tasks ?? []) if (task.serves.some(one => one.id === ${JSON.stringify(item.id)})) Object.assign(task, { state: 'approval', waiting: true, decisions: window.__asks.map(id => ({ id, ask: id === 'q1' ? '把回电时间改到下午三点' : ${JSON.stringify(choice)},
         why: '这一步会改动内容，照你的设置先问你', changes: id === 'q1' ? [{ label: '计划时间', value: '上午十点 → 下午三点' }, { label: '提醒', value: '提前十分钟' }] : [],
         answers: ['approve', 'revise', 'reject'].map(role => ({ role, action: { capability_id: 'assistant.background.decide', version: 1, provider_id: task.source.provider_id }, input: {}, summary: role })) })) });
@@ -760,6 +761,15 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   const again = "document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))";
   await evaluate(`window.__asks = ['q1', 'q2']; ${again}`);
   await waitFor(`${CARD} && ${ASKS}.length === 2`, 15_000);
+  // The focused event leaves the stack while open. Closing the same event twice restores the same card twice.
+  const stackOpen = `[data-work-stack] [data-work-stack-open*="todo-planned:${item.id}"]`;
+  for (let turn = 0; turn < 2; turn++) {
+    await evaluate(press("[data-assistant-panel-close]"));
+    await waitFor("document.querySelector('[data-work-stack]').dataset.count === '1'");
+    assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(stackOpen)}))`), true);
+    await evaluate(press(stackOpen));
+    await waitFor(`!document.querySelector('[data-assistant-panel]').hidden && ${ASKS}.length === 2`);
+  }
   const tone = `${CARD}.querySelector('[data-card-ask]').dataset.tone`;
   assert.equal(await evaluate(tone), "approve");
   assert.deepEqual(await evaluate(`${ASKS}.map(part => ({ ask: part.querySelector('.work-decision-ask').textContent, why: part.querySelector('.work-decision-why').textContent,

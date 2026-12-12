@@ -39,7 +39,7 @@ const code = `const LIST = ${JSON.stringify(PACKAGE_ACTIONS.list)}, ADD = ${JSON
 const READS = ${JSON.stringify(READS)};
 export default {
   start() {
-    return { kind: "app", views: [], actions: [
+    return { views: [], actions: [
       { capability_id: LIST, handle: () => [] },
       { capability_id: ADD, handle: () => true },
       { capability_id: READS.context, handle: () => (${JSON.stringify(contextResult)}) },

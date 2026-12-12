@@ -15,7 +15,8 @@ export interface TextDateOptions { readonly time_zone?: string }
 export type TextArg =
   | { readonly name: string; readonly kind: "text"; readonly text: string }
   | { readonly name: string; readonly kind: "number"; readonly number: number; readonly style?: TextNumberStyle }
-  | ({ readonly name: string; readonly kind: "date"; readonly at: string; readonly style: TextDateStyle } & TextDateOptions);
+  | ({ readonly name: string; readonly kind: "date"; readonly at: string; readonly style: TextDateStyle } & TextDateOptions)
+  | { readonly name: string; readonly kind: "list"; readonly items: readonly string[] };
 
 /** What a declaration, an action output or a content pack writes. It has no owner: a trusted identity is never read from input. */
 export type TextRef =
@@ -49,14 +50,15 @@ const TEXT_ARG_SCHEMA = {
   type: "object", required: ["name", "kind"], additionalProperties: false,
   properties: {
     name: { type: "string", minLength: 1 },
-    kind: { type: "string", enum: ["text", "number", "date"] },
+    kind: { type: "string", enum: ["text", "number", "date", "list"] },
     text: { type: "string" },
+    items: { type: "array", items: { type: "string" } },
     number: { type: "number" },
     at: { type: "string" },
     time_zone: { type: "string", minLength: 1 },
     style: { type: "string", enum: [...TEXT_NUMBER_STYLES, ...TEXT_DATE_STYLES] },
   },
-} satisfies JsonSchema;
+} as const satisfies JsonSchema;
 
 /**
  * Flat fields, because `JsonSchema` has no union, no map and no least property count: which fields go together is checked in code.
@@ -70,20 +72,21 @@ export const TEXT_REF_SCHEMA = {
     fallback: { type: "string" },
     literal: { type: "string" },
   },
-} satisfies JsonSchema;
+} as const satisfies JsonSchema;
 
 /** `owner` is optional because a bound `literal` has none. */
 export const OWNED_TEXT_REF_SCHEMA = {
   ...TEXT_REF_SCHEMA,
   properties: { ...TEXT_REF_SCHEMA.properties, owner: { type: "string", minLength: 1 } },
-} satisfies JsonSchema;
+} as const satisfies JsonSchema;
 
 /** What business code writes as one argument. Spelled out by branch: `Omit<TextArg, "name">` flattens the union, and `{ kind: "number" }` without a value would pass. */
 export type TextArgValue =
   | string
   | number // a plain number, not grouped
   | { readonly kind: "number"; readonly number: number; readonly style?: TextNumberStyle }
-  | ({ readonly kind: "date"; readonly at: string; readonly style: TextDateStyle } & TextDateOptions);
+  | ({ readonly kind: "date"; readonly at: string; readonly style: TextDateStyle } & TextDateOptions)
+  | { readonly kind: "list"; readonly items: readonly string[] };
 export type TextArgs = Readonly<Record<string, TextArgValue>>;
 
 export interface UiTextTool {
@@ -108,6 +111,8 @@ export interface UiFormatTool {
   date(at: string, style: TextDateStyle, options?: TextDateOptions): string;
   /** No style means `decimal`, which groups digits. */
   number(value: number, style?: TextNumberStyle): string;
+  /** A list joined the way the language joins one ("A、B、C", "A, B, C"); `.text` joins without escaping, for plain text or parts that are already HTML. */
+  list: { (items: readonly string[]): string; text(items: readonly string[]): string };
 }
 
 /** One entry of a language pack. A plural has a sentence per form; `other` is required because every language can fall back to it. */

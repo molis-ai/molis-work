@@ -45,7 +45,7 @@ function probe(short: string, options: ProbeOptions = {}) {
       input_schema: { type: "object", required: ["step"], properties: { step: { type: "string" }, scene: { type: "string" }, version: { type: "integer" }, binding: { type: "string" }, project: { type: "string" }, provider: { type: "string" } } },
       output_schema: { type: "boolean" } } });
   const wait = define("wait", "command", "concurrent"), serial = define("serial", "command"), look = define("look", "query");
-  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: grants.map(permission => ({ permission, reason: "用自己的场景" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, serial, look],
@@ -79,7 +79,7 @@ function probe(short: string, options: ProbeOptions = {}) {
   }, availability: (caller: ActionCallContext) => { state.readViews.push(caller); state.duringAvailability?.(); return { available: true as const }; } });
   const definition: PluginDefinition = { manifest, async start(context) {
     state.services = context.services;
-    return { kind: "app", views: [], actions: [handler(wait), handler(serial), handler(look)],
+    return { views: [], actions: [handler(wait), handler(serial), handler(look)],
       ...(hasScene ? { action_scenes: [{ scene_id: scene.scene_id, version: 1, bindings: async (caller: ActionCallContext) => {
         state.readViews.push(caller); await state.beforeBindings?.(); return [...state.bindings.values()]; },
         availability: (caller: ActionCallContext) => { state.readViews.push(caller); state.duringAvailability?.(); return { available: true as const }; },

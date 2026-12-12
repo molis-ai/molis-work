@@ -29,7 +29,7 @@ export const PRODUCT_ENTRY = "apps/desktop";
 export const HEADER = ["包", "层", "源文件", "行数", "最大文件", "公开入口", "依赖内部包", "被依赖", "状态", "计划深度", "审查"];
 export const LAYERS = {
   app: "应用", foundation: "基础", module: "模块", horizontal: "横向",
-  "native-plugin": "内置插件", "integration-plugin": "官方接入", tooling: "工具",
+  plugin: "插件", tooling: "工具",
 };
 export const STATUSES = ["在用", "Runtime", "构建期", "非产品"];
 export const DEPTHS = ["深", "中", "浅"];
@@ -89,15 +89,15 @@ export function measurePackages(snapshot, registry) {
 
 /**
  * 在用    reached from the product entry (apps/desktop and its launchers) along shipped imports.
- * Runtime  a native plugin the Plugin Runtime supervisor starts (its registration declares its factory, or
+ * Runtime  a plugin the Plugin Runtime supervisor starts (its registration declares its factory, or
  *          its package name is in project-plugins.ts).
- * 构建期   a native plugin assembled by hand into the Host and the Workbench; the frozen list of
+ * 构建期   a plugin assembled by hand into the Host and the Workbench; the frozen list of
  *          tests/builtin-plugin-assembly-gate.test.ts, which may only shrink.
  * 非产品   not reached from the product entry: a launcher of its own, test support, or code nothing imports.
  */
 export function statusOf(fact, reached, supervisor, declared = false) {
   if (!reached) return "非产品";
-  if (fact.kind !== "native-plugin") return "在用";
+  if (fact.kind !== "plugin") return "在用";
   return declared || supervisor.includes(`"${fact.name}"`) ? "Runtime" : "构建期";
 }
 

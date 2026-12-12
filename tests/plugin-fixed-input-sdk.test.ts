@@ -27,7 +27,7 @@ const type = { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1 };
 
 function portPlugin(pluginId: string, outputs: boolean, library = true): PluginManifest {
   return {
-    plugin_uuid: pluginId, name: pluginId, kind: "app",
+    plugin_uuid: pluginId, name: pluginId,
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: outputs ? "artifact:write" : "artifact:read", reason: "Exchange exact inputs" }],
@@ -67,9 +67,9 @@ async function startPlugins(project: ReturnType<typeof openProject>) {
   let outputs!: PluginOutputsClient;
   const probe = (id: string, library: boolean): PluginDefinition => ({ manifest: portPlugin(id, false, library),
     async start(context) { assert.ok(context.services?.inputs); clients.set(id, context.services.inputs);
-      return { kind: "app", views: [], onUpstreamReady: () => {} }; } });
+      return { views: [], onUpstreamReady: () => {} }; } });
   const source: PluginDefinition = { manifest: portPlugin(SOURCE, true), async start(context) {
-    assert.ok(context.services?.outputs); outputs = context.services.outputs; return { kind: "app", views: [] }; } };
+    assert.ok(context.services?.outputs); outputs = context.services.outputs; return { views: [] }; } };
   const diff = createDiffPlugin();
   const report = await project.platform.start([
     { definition: source }, { definition: probe(PROBE, true), grants: ["artifact:read"] },

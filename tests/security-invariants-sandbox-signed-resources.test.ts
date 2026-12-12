@@ -71,7 +71,7 @@ async function execute(cmd, services, caller) {
 export default {
   start(context) {
     const services = context.services;
-    return { kind: "app", views: [], actions: [
+    return { views: [], actions: [
       { capability_id: LIST, version: 1, handle: async (caller, input) => [{ id: 'result',
         text: input.command ? JSON.stringify(await execute(JSON.parse(input.command), services, caller)) : (services.storage.get('result') ?? 'null') }] },
       { capability_id: ADD, version: 1, handle: async (caller, input) => { services.storage.set('result', JSON.stringify(await execute(JSON.parse(input.text), services, caller))); return true; } },
@@ -375,7 +375,7 @@ test("109-3 user decision (3): an integration package's sources belong to its in
 const FEED = "https://api.example-feed.com/feed";
 /** A source integration whose pull keeps the call's account and sends through it (cursor `"keep"`: only keeps it), and whose health check sends through the kept one. */
 const keepingIntegration = (pluginId: string) => `const PLUGIN = ${JSON.stringify(pluginId)}, FEED = ${JSON.stringify(FEED)};
-export default { start() { return { kind: "integration", bind(binding) { return {
+export default { start() { return { sources: { "example-feed"(binding) { return {
   connector_driver: { driver_id: PLUGIN + ":connector",
     async health() {
       const kept = globalThis.__keptAccount;
@@ -392,7 +392,7 @@ export default { start() { return { kind: "integration", bind(binding) { return 
   signal_adapter: { adapter: { plugin_id: PLUGIN }, toSignalDraft(event, source) {
     return { kind: "update", occurred_at: event.occurred_at, observed_at: event.observed_at, payload: event.payload, content_refs: [],
       provenance: { provider_plugin_id: PLUGIN, project_id: source.project_id, source_id: source.source_id } };
-  } } }; } }; } };
+  } } }; } } }; } };
 `;
 
 /** The installed keeping integration, its source bound by the person to a token account, and a pull port whose requests reach only a stand-in that answers when released. */

@@ -1,9 +1,9 @@
 import { ATTENTION_SYNC_COLLECTION, ATTENTION_TABLE_SQL, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
-import { PROBE_ACTIONS, PROBE_KEEP_JOB, PROBE_READ, PROBE_SUBJECT_KIND, PROBE_WRITE, probeActions, settings } from "./actions.js";
+import { PROBE_PLUGIN_ID, PROBE_ACTIONS, PROBE_KEEP_JOB, PROBE_READ, PROBE_SUBJECT_KIND, PROBE_WRITE, probeActions, settings } from "./actions.js";
 import { probeMethods, probePrompt } from "./methods.js";
 
-export const PROBE_PLUGIN_ID = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+export { PROBE_PLUGIN_ID };
 export const PAGE = PROBE_PLUGIN_ID + ".notes";
 export const CREATED = { event_type_id: PROBE_PLUGIN_ID + ".created", type_version: 1 };
 export const NOTE_TYPE = { artifact_type_id: "26793f64-d1a0-409f-b944-899415a9fc08", schema_version: 1 };
@@ -14,7 +14,6 @@ export const probeManifest: PluginManifest = {
   name: "Probe",
   name_text: { key: "probe.name" },
   summary: "在项目里记下、搜索和分享笔记。",
-  kind: "app",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   market: { category: "write" },
@@ -44,8 +43,8 @@ export const probeManifest: PluginManifest = {
     aggregates: [{ kind: PROBE_SUBJECT_KIND, table: "notes", columns: ["id", "title", "created_at", "updated_at"], children: [] }] }, ATTENTION_SYNC_COLLECTION] },
   attention,
   methods: probeMethods.map(({ body: _body, ...method }) => ({ ...method, body: `skills/${method.skill_id}/SKILL.md` })),
-  agent: { roles: [{ role_id: "reader", name: "读笔记", workspace: "none", prompts: [probePrompt.prompt_id] }],
-    prompts: [{ prompt_id: probePrompt.prompt_id, version: probePrompt.version }] },
+  agent: { roles: [{ role_id: "reader", name: "读笔记", workspace: "none", prompts: [probePrompt.prompt_id] }] },
+  prompts: [probePrompt],
   settings_entries: {
     entries: [{ key: "notebook", title: { key: "probe.notebook" }, layers: ["project", "personal"], schema: { type: "string" } }],
     read: { capability_id: settings.read.capability_id }, write: { capability_id: settings.write.capability_id },
@@ -53,5 +52,6 @@ export const probeManifest: PluginManifest = {
   ui: { contributions: [PAGE], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "probe" }, views: [
     { view_id: "directory", slot: "navigator", contribution_id: PAGE, title: "Probe", icon: "book" },
     { view_id: "notes", slot: "stage", contribution_id: PAGE, title: "Probe" },
+    { view_id: "aside", slot: "side", contribution_id: PAGE, title: "Probe" },
   ] },
 };

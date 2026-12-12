@@ -13,8 +13,7 @@ function terminalProbe(name: string, launch: () => string) {
   const probe = partitionProbe(name), start = probe.definition.start;
   probe.definition.start = async context => {
     const contribution = await start(context);
-    assert.equal(contribution.kind, "app");
-    if (contribution.kind !== "app") throw new Error("Expected app");
+    assert.ok(contribution);
     return { ...contribution, actions: contribution.actions!.map(binding => binding.capability_id !== probe.ask.capability_id ? binding : {
       ...binding, async handle(caller) { await caller.beforeEffect(); return launch(); },
     }) };

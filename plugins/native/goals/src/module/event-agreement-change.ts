@@ -1,9 +1,4 @@
-import { goalErrors, type GoalErrorCode } from "./errors.js";
-import {
-  goalEventDecisionPurposes,
-  type GoalEventAgreementChange,
-  type GoalEventDecisionPurpose,
-} from "../contract/goals.js";
+import type { GoalEventAgreementChange } from "../contract/goals.js";
 import { assertAllowedKeys, requiredText } from "./event-facts-validation.js";
 
 /*
@@ -17,29 +12,8 @@ export interface CanonicalAgreementChange {
   outcome: string | null;
 }
 
-export function requiredVersion(
-  value: unknown,
-  code: GoalErrorCode,
-  message: string,
-): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw goalErrors[code](message, { value });
-  }
-  return value;
-}
-
-export function requiredDecisionPurpose(value: unknown): GoalEventDecisionPurpose {
-  if (typeof value !== "string" || !(goalEventDecisionPurposes as readonly string[]).includes(value)) {
-    throw goalErrors["goals.event_decision.invalid_purpose"]("决定用途必须是 suggestion、action 或 agreement_change；认可要求在平台的逐项审阅里做");
-  }
-  return value as GoalEventDecisionPurpose;
-}
-
 export function normalizeAgreementChange(raw: GoalEventAgreementChange | undefined): CanonicalAgreementChange {
   const input = raw ?? {};
-  if (input == null || typeof input !== "object" || Array.isArray(input)) {
-    throw goalErrors["goals.event_agreement.invalid_change"]("约定变更必须是对象");
-  }
   assertAllowedKeys(input, CHANGE_KEYS, "约定变更");
   return { outcome: input.outcome == null ? null : requiredText(input.outcome, "goals.event_agreement.outcome_required", "结果说明不能是空文本").trim() };
 }

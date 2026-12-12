@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalsFailure, goalsRoute } from "./failure.js";
 import type { GoalsRoutePorts } from "./types.js";
 import { goalsActions } from "../actions.js";

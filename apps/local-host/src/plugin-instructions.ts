@@ -1,9 +1,11 @@
+import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definitionOrigin, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods, instructionRegistration } from "./agent-definitions/agent-definitions.js";
+import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { notRunning } from "./agent-definitions/agent-declarations.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import type { PluginPlatformHome } from "./home-side.js";
@@ -75,10 +77,10 @@ function activateHeld(home: PluginPlatformHome, installId: string, installation:
 
 /**
  * Registers what a definition carries for Agents for as long as the installation runs: the roles and Agent prompts of its Manifest's
- * `agent` block (with `PluginDefinition.agent_prompts`, so the person sees and edits them and a run uses the edit, PG-051), its instructions
- * (`PluginDefinition.instructions`), so the person sees and edits them in “Prompt 与 Character” like every other, and the methods
+ * `agent` block, its `prompts` with the bodies the package ships, so the person sees and edits them like every other and a call uses the edit,
+ * and the methods
  * its Manifest declares with their bodies (`PluginDefinition.methods`), so other Agents use them as they use a built-in Plugin's
- * (decision #18, W4-02). Only on a platform that reaches a Home. A sandboxed package registers its instructions the same way
+ * (decision #18, W4-02). Only on a platform that reaches a Home. A sandboxed package registers the same way
  * (PG-017 P1, V-20). Packaged text-only roles and methods are data for another Agent, never execution authority.
  * Returns what withdraws them, once.
  *
@@ -133,15 +135,22 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
 /** The Home's register with what ships in the Host already in it: the one plugins register into. */
 export const homeAgentDefinitions = (homeDirectory: string) => agentDefinitionsFor(homeDirectory, builtinRegistrations);
 
+/** The Manifest's prompts with the bodies the package ships: the one way a plugin's prompts are declared, whoever made the plugin. */
+export function pluginPrompts(definition: Pick<PluginDefinition, "manifest" | "prompt_bodies">): PromptDefinition[] {
+  return (definition.manifest.prompts ?? []).map(prompt => {
+    const body = definition.prompt_bodies?.[prompt.prompt_id];
+    if (body === undefined) throw new Error(`插件 ${definition.manifest.plugin_uuid} 声明了 Prompt ${prompt.prompt_id}，包里没有 prompts/${prompt.prompt_id}.md`);
+    return { ...prompt, body };
+  });
+}
+
 /** The one complete projection used by the executor and installed lifecycle callbacks. */
 export function pluginAgentRegistration(definition: PluginDefinition, source: AgentDefinitionSource = pluginDefinitionSource(definition)): AgentDefinitionRegistration | null {
   const { plugin_uuid: owner, agent } = definition.manifest;
-  const instructions = definition.instructions ?? [], bodies = definition.methods ?? [];
-  if (!agent && !instructions.length && !bodies.length) return null;
-  for (const item of instructions) if (item.owner_id !== owner) throw new Error(`插件 ${owner} 不能登记别人的指令`);
+  const bodies = definition.methods ?? [], prompts = pluginPrompts(definition);
+  if (!agent && !prompts.length && !bodies.length) return null;
   const { methods, notes } = declaredMethods(definition.manifest.methods ?? [], bodies);
-  const declared = agent ? agentRegistration(owner, source, agent, definition.agent_prompts ?? [], { prompts: definition.agent_prompt_names }) : { prompts: [], roles: [] };
-  const registration: AgentDefinitionRegistration = { owner_id: owner, source, prompts: [...declared.prompts, ...instructions.map(instructionRegistration)], roles: declared.roles,
+  const registration: AgentDefinitionRegistration = { ...agentRegistration(owner, source, agent, prompts),
     ...(methods.length ? { methods } : {}), ...(notes.length ? { notes } : {}) };
   assertInstructionRoles(registration);
   const reader = installedLocalePacks(definition) ?? registeredBuiltinText(definitionOrigin(definition).manifest);
@@ -180,7 +189,7 @@ export function updatePluginAgentDefinitions(home: PluginPlatformHome, definitio
 }
 
 /**
- * A plugin with only declarations (`kind: "content"`) runs no instance whose start and stop hold its Agent definitions (specs/skill-packs/
+ * A plugin without a code entrypoint runs no instance whose start and stop hold its Agent definitions (specs/skill-packs/
  * contract-design.md §3): while it is enabled on a Host, the Host holds them in the instance's place (`set`), and lets go when it is switched
  * off, taken off (`release`, before `forgetPluginAgentDefinitions`) or the Host closes (`releaseAll`). As with running instances, the
  * last hold let go leaves its Skills not running, so they are offered only while some Host has the plugin enabled and its package verified.
@@ -190,7 +199,7 @@ export function declaredOnlyHolds(home: PluginPlatformHome | null | undefined) {
   const release = (pluginId: string) => { const hold = held.get(pluginId); held.delete(pluginId); hold?.release(); };
   return {
     set(definition: PluginDefinition, installId: string, state: "enabled" | "disabled"): void {
-      const { plugin_uuid: pluginId, kind } = definition.manifest, holds = state === "enabled" && kind === "content";
+      const { plugin_uuid: pluginId } = definition.manifest, holds = state === "enabled" && declaresOnly(definition.manifest);
       const revision = contentOf(definition);
       const current = held.get(pluginId);
       if (holds && current?.revision === revision && current.installId === installId) return;

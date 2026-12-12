@@ -46,7 +46,11 @@ export const ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT = String.raw`({ readText, el,
     // A round's selection is what it saw of the page, the same as what was handed over; its page object is a material object.
     const seen = (round) => [...(round.materials || []).filter((material) => !material.object),
       ...(round.context && round.context.selection ? [{ kind: "selection", title: round.context.selection.text.replace(/\s+/g, " ").slice(0, 28) }] : [])];
-    rounds.forEach((round, index) => seen(round).forEach((material) => { const key = material.kind + ":" + material.title; used.delete(key); used.set(key, { material, round: index + 1, now: round === latest }); }));
+    rounds.forEach((round, index) => seen(round).forEach((material) => {
+      const key = material.material_id ? "material:" + material.material_id : "selection:" + round.run_id;
+      used.delete(key);
+      used.set(key, { material, round: index + 1, now: round === latest });
+    }));
     const at = new Map();
     rounds.forEach((r, i) => (r.materials || []).forEach((m) => m.object && at.set(m.object.kind + ":" + m.object.id, i + 1)));
     const roundOf = (o) => at.get(o.subject.kind + ":" + o.subject.id), usedNow = (o) => roundOf(o) ? roundOf(o) === rounds.length : Date.parse(o.recorded_at) >= since;
@@ -55,7 +59,7 @@ export const ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT = String.raw`({ readText, el,
     const before = [...objects.filter((o) => !usedNow(o)).map((o) => objectTile(o, roundOf(o))), ...[...used.values()].filter((one) => !one.now).map(materialTile)];
     const node = block();
     const signature = JSON.stringify([typeof document !== "undefined" ? document.documentElement?.lang : "", work && work.work_id, sidePanelHere(), waiting.map((one) => one.kind + ":" + one.title),
-      objects.map((o) => [o.subject.id, o.state, o.title, o.current_revision, o.recorded_at, roundOf(o)]), [...used.keys()], latest && latest.run_id]);
+      objects.map((o) => [o.subject.id, o.state, o.title, o.current_revision, o.recorded_at, roundOf(o)]), Array.from(used, ([key, { material, round }]) => [key, material.title, material.expired, round]), latest && latest.run_id]);
     if (!node || node.dataset.signature === signature) return;
     node.dataset.signature = signature;
     keepFocus(node, () => {

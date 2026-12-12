@@ -43,12 +43,12 @@ export function scheduledOwnerPlugin(options: OwnerOptions = {}) {
   } };
   const contexts: PluginStartContext[] = [];
   let calls = 0, execute: (caller: ActionExecutionContext, input: unknown) => Promise<unknown> = async (_caller, input) => input;
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: options.name ?? "定时笔记", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: options.name ?? "定时笔记",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: options.reschedule ? [{ permission: "schedule:write", reason: "Reschedule a skipped reminder" }] : [],
     capabilities: { provides: [] },
     actions: [action], artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-    async start(value) { contexts.push(value); return { kind: "app", actions: [{ ...action, handle: async (caller, input) => { calls++; return execute(caller, input); } }] }; } };
+    async start(value) { contexts.push(value); return { actions: [{ ...action, handle: async (caller, input) => { calls++; return execute(caller, input); } }] }; } };
   const context = (projectId?: string) => { const value = contexts.findLast(item => item.project_id === projectId); assert.ok(value); return value; };
   return { id, definition, context, actions: (projectId?: string) => context(projectId).services!.actions!, calls: () => calls, execute: (handler: typeof execute) => { execute = handler; } };
 }

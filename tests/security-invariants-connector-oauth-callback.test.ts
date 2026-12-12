@@ -23,7 +23,7 @@ import {
   type OAuthOwners,
   type OAuthServiceOwner,
 } from "@molis-ai/molis-work-app-local-host";
-import type { PluginInstanceRecord, PluginIntegrationContribution, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginContribution, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
@@ -394,13 +394,13 @@ describe("Decision 92 installed connector authorization", () => {
           deployment: "local", selected_entrypoint: "./index.mjs", grants: [], execution: "sandbox", state: "running",
           recovery_count: 0, last_error_code: null, installed_at: now, updated_at: now, uninstalled_at: null, retain_private_data: false } };
         row = next;
-        const contribution: PluginIntegrationContribution = { kind: "integration", bind(binding) {
+        const contribution: PluginContribution = { sources: { [manifest.integrations![0]!.integration_id](binding) {
           return {
             connector_driver: { driver_id: "fixture", async health() { return { ok: true, status: "connected", message: JSON.stringify(binding) }; },
               async poll() { return { ok: true, mode: "live", events: [], cursor_after: null }; } },
             signal_adapter: { adapter: { plugin_id: manifest.plugin_uuid }, toSignalDraft() { throw new Error("no events"); } },
           };
-        } };
+        } } };
         await registry.attach(manifest, install_id, () => contribution, () => row === next, null, project);
       },
     });

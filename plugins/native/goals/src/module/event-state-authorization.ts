@@ -2,12 +2,10 @@ import { canonicalJsonValue as canonicalizeValue } from "@molis-ai/molis-work-pl
 import { goalErrors, type GoalErrorCode } from "./errors.js";
 import {
   goalEventClosureKinds,
-  goalEventConcernActions,
   goalEventDecisionEffectKinds,
   type GoalEventAgreementChange,
   type GoalEventAppliedDecisionView,
   type GoalEventClosureKind,
-  type GoalEventConcernAction,
   type GoalEventDecisionCommitment,
   type GoalEventDecisionEffect,
   type GoalEventDecisionRequestView,
@@ -30,15 +28,6 @@ function requiredEnum<T extends string>(
   return value as T;
 }
 
-export function requiredConcernAction(value: unknown): GoalEventConcernAction {
-  return requiredEnum(
-    value,
-    goalEventConcernActions,
-    "goals.event_concern.invalid_action",
-    "Concern 动作只能是 open、resolve、accept 或 overturn",
-  );
-}
-
 export function requiredClosureKind(value: unknown): GoalEventClosureKind {
   return requiredEnum(
     value,
@@ -48,21 +37,23 @@ export function requiredClosureKind(value: unknown): GoalEventClosureKind {
   );
 }
 
+type DecisionEffects = NonNullable<RecordGoalUserDecisionInput["effects"]>;
+
 /**
  * A decision's effects: the ones it states, or, without any, a yes or no to the concerns and the action its scope names. A requirement
  * is accepted or returned on the platform's per-item review now (contract-design §10.3), so no decision recorded here has an effect on
  * one, and a decision whose scope names requirements and nothing else decides nothing.
  */
 function normalizeTrustedDecision(
-  input: { accepts_requirements?: boolean; effects?: GoalEventDecisionEffect[] },
+  input: Pick<RecordGoalUserDecisionInput, "accepts_requirements" | "effects">,
   scope: GoalEventScope,
-): { effects: GoalEventDecisionEffect[]; accepts_requirements: boolean } {
-  if (Array.isArray(input.effects) && input.effects.length > 0) {
+): { effects: DecisionEffects; accepts_requirements: boolean } {
+  if (input.effects?.length) {
     const effects = normalizeEffects(input.effects);
     assertEffectsMatchScope(effects, scope);
     return { effects, accepts_requirements: input.accepts_requirements === true };
   }
-  const effects: GoalEventDecisionEffect[] = [];
+  const effects: DecisionEffects = [];
   if (input.accepts_requirements === true) {
     if (scope.concern_ids.length) effects.push({ kind: "accept_concerns" });
     if (scope.action) effects.push({ kind: "authorize_action", action: scope.action });
@@ -280,13 +271,13 @@ export function resolveRecordedDecision(
   input: Pick<RecordGoalUserDecisionInput, "accepts_requirements" | "effects" | "authorized_change" | "scope">,
   request: GoalEventDecisionRequestView | null,
   scope: GoalEventScope,
-): { effects: GoalEventDecisionEffect[]; accepts_requirements: boolean; authorized_change: GoalEventAgreementChange | null; scope: GoalEventScope } {
+): { effects: DecisionEffects; accepts_requirements: boolean; authorized_change: GoalEventAgreementChange | null; scope: GoalEventScope } {
   if (request?.purpose === "agreement_change") {
     const proposed = request.proposed_change;
     if (!proposed) {
       throw goalErrors["goals.event_decision.missing_proposed_change"]("约定变更请求必须带有可审阅的具体变化");
     }
-    const callerEffects = Array.isArray(input.effects) ? input.effects : [];
+    const callerEffects = input.effects ?? [];
     const denyAction = request.scope.action || "set_agreement";
     const authorize = callerEffects.some((effect) => effect.kind === "authorize_agreement_change");
     const deny = callerEffects.some((effect) => effect.kind === "deny_action" && effect.action === denyAction);
@@ -342,8 +333,8 @@ export function resolveRecordedDecision(
   return { ...normalized, authorized_change: null, scope };
 }
 
-function normalizeEffects(effects: GoalEventDecisionEffect[]): GoalEventDecisionEffect[] {
-  const normalized: GoalEventDecisionEffect[] = [];
+function normalizeEffects(effects: DecisionEffects): DecisionEffects {
+  const normalized: DecisionEffects = [];
   const seen = new Set<string>();
   for (const raw of effects) {
     const kind = requiredEnum(
@@ -352,7 +343,7 @@ function normalizeEffects(effects: GoalEventDecisionEffect[]): GoalEventDecision
       "goals.event_decision.invalid_effect",
       "决定效果必须是有限的明确授权，不能从结论或选项猜测；认可或退回要求在平台的逐项审阅里做",
     );
-    const action = raw.action?.trim() || null;
+    const action = raw.action?.trim();
     if ((kind === "authorize_action" || kind === "deny_action") && !action) {
       throw goalErrors["goals.event_decision.invalid_effect"]("动作授权必须写明具体动作");
     }

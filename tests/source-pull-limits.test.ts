@@ -27,7 +27,7 @@ const budget = (request: ReturnType<typeof pull>, defaults?: PublicFeedPullLimit
   return { maxMaterials, maxBytes, deadlineMs };
 };
 const manifest = (extra: Record<string, unknown>) => ({
-  plugin_uuid: "5b0d3f8e-6a7c-4e1f-9d2b-3c4a5e6f7a8b", name: "Reader", kind: "app",
+  plugin_uuid: "5b0d3f8e-6a7c-4e1f-9d2b-3c4a5e6f7a8b", name: "Reader",
   publisher: { publisher_id: "someone-else" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: FEED, reason: "Pull feeds" }],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
@@ -83,7 +83,7 @@ async function platform(t: TestContext) {
     let work: (services: PluginHostServices) => Promise<unknown> = async () => null;
     const parsed = parsePluginManifest(manifest({ plugin_uuid: testPluginUuid(name), name, actions: [plan], ...(limits ? { limits } : {}) }));
     const definition: PluginDefinition = { manifest: parsed,
-      async start(value) { return { kind: "app", actions: [{ ...plan, handle: () => work(value.services!) }] }; } };
+      async start(value) { return { actions: [{ ...plan, handle: () => work(value.services!) }] }; } };
     const report = await plugins.start([{ definition: own ? registerHostCode(definition) : definition }]);
     assert.deepEqual(report.failed, []);
     // Running here is not membership: the person turns it on in the project, as for any plugin outside the build catalog.

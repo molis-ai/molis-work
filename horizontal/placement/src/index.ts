@@ -1,3 +1,5 @@
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import {
   ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, platformErrorKind,
@@ -44,7 +46,7 @@ export interface PlacementPorts {
   /** The presentation path follows only its original source partition and never records incidental reads. */
   surfaceSource?: PlacedObject;
   /** Reads a Workbench key in the caller's language. */
-  text?(key: string, vars?: Record<string, string | number>): string;
+  text?(key: string, vars?: TextArgs): string;
   /**
    * Takes the versions an owner keeps of a carried object along with it (batch 111): their records go to the owner's library at `to`,
    * their bytes count as `to`'s. Called once the object is only at `to`; the same call again finds them there and does nothing.
@@ -251,12 +253,12 @@ export class PlacementService {
     const from = object.project_id;
     const carried = await carryTools(this.ports, object, from, to);
     if (carried) {
-      const complete = await carryMove(this.ports, object, from, to, carried, text => placementText(this.ports, text));
+      const complete = await carryMove(this.ports, object, from, to, carried, placementText.bind(null, this.ports));
       await settleMove(this.ports, () => writeProjectLocation(this.ports, object, from, to),
         async () => {
           const back = await carryTools(this.ports, object, to, from, true);
           if (!back) throw notMovable(this.ports);
-          await carryMove(this.ports, object, to, from, back, text => placementText(this.ports, text), true);
+          await carryMove(this.ports, object, to, from, back, placementText.bind(null, this.ports), true);
         });
       // Its versions still to follow: the record stays, and the next pass (or the next move of it) brings them.
       if (complete) this.ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carried");
@@ -270,7 +272,7 @@ export class PlacementService {
     if (result.subject.kind !== object.kind || result.subject.id !== object.id || result.project_id !== to) {
       throw new ActionError("placement.result_mismatch", placementText(this.ports, "workbench.index.plugin-s-move-result-doesn-t-match-request"));
     }
-    await settleMove(this.ports, () => writeProjectLocation(this.ports, object, from, to), () => moveBack(this.ports, object, to, from, text => placementText(this.ports, text)));
+    await settleMove(this.ports, () => writeProjectLocation(this.ports, object, from, to), () => moveBack(this.ports, object, to, from, placementText.bind(null, this.ports)));
     const moved = { ...object, project_id: to };
     return { object: moved, location: placementLocation(this.ports, to, spaces), open: await this.openOf(moved) };
   }
@@ -317,7 +319,7 @@ export class PlacementService {
 
   /** Read one object from its owner in its own partition. Deleted and unreadable stay distinct. */
   private read(object: PlacedObject): Promise<Read> {
-    return readPlacementIn(this.ports, object, object.project_id, zh => placementText(this.ports, zh));
+    return readPlacementIn(this.ports, object, object.project_id, placementText.bind(null, this.ports));
   }
 
   private async openOf(object: PlacedObject): Promise<PlacementOpen | null> {
@@ -774,7 +776,7 @@ async function describePlacement(ports: PlacementPorts, self: PlacementInstanceA
   };
 }
 
-function placementText(ports: PlacementPorts, zh: string, vars: Record<string, string | number> = {}): string {
+function placementText(ports: PlacementPorts, zh: string, vars: TextArgs = {}): string {
   // Called as `text(…)`, the port's declared translator name, so the translation check reads the keys at every `placementText` call.
   const { text } = ports;
   if (text) return text(zh, vars);
@@ -858,9 +860,7 @@ async function attachRelationsOf(ports: PlacementPorts, scope: PlacementScope): 
   for (const view of views) byName.set(view.action.placement_relation!.relation, [...byName.get(view.action.placement_relation!.relation) ?? [], view]);
   const ambiguous = (relation: string, same: readonly ActionView[]) => {
     const providers = [...new Set(same.map(view => view.provider.provider_id))];
-    const { text } = ports;
-    const separator = text ? text("common.list.separator") : ", ";
-    return placementErrors.relation_ambiguous(placementText(ports, "workbench.index.more-than-one-plugin-keeps-relation-link-providers", { relation, providers: providers.join(separator) }), { relation, providers });
+    return placementErrors.relation_ambiguous(placementText(ports, "workbench.index.more-than-one-plugin-keeps-relation-link-providers", { relation, providers: listArg(providers) }), { relation, providers });
   };
   const all: AttachRelation[] = [];
   for (const [name, parts] of byName) {

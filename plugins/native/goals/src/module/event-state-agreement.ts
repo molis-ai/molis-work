@@ -11,7 +11,6 @@ import {
   isEmptyChange,
   isProtectedAgreementChange,
   normalizeAgreementChange,
-  requiredVersion,
   toWireChange,
   type CanonicalAgreementChange,
 } from "./event-agreement-change.js";
@@ -42,20 +41,6 @@ export class GoalEventStateAgreement {
     });
     return this.core.mutate(input, "set_goal_event_agreement", hash, (goal, actorKind) => {
       // D6: version fields are optional observation baselines only; local agreement saves use LWW and return previous_agreement for undo.
-      if (input.expected_agreement_version != null) {
-        requiredVersion(
-          input.expected_agreement_version,
-          "goals.event_agreement.expected_agreement_version_required",
-          "约定更新的 expected_agreement_version 必须是非负整数",
-        );
-      }
-      if (input.expected_config_version != null) {
-        requiredVersion(
-          input.expected_config_version,
-          "goals.event_agreement.expected_config_version_required",
-          "约定更新的 expected_config_version 必须是非负整数",
-        );
-      }
       const currentConfig = this.host.configVersion(goal.goal_id);
       const current = this.records.owner.latestAgreement(goal.goal_id);
       const requirementCount = this.host.requirementLinks(goal.goal_id).length;

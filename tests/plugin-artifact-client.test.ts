@@ -29,7 +29,7 @@ function artifactAuthor(name: string, schemaVersion = 1) {
   const pluginId = testPluginUuid(`com.example.${name}`);
   const preview = artifactPreview(pluginId);
   const manifest: PluginManifest = {
-    plugin_uuid: pluginId, name, kind: "app",
+    plugin_uuid: pluginId, name,
     publisher: { publisher_id: "fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
@@ -68,7 +68,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
         const hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID,
           actor_id: options.actor ?? "author", plugin_caller: sessionCaller(manifest, context, options.actor ?? "author"), assertCallerCurrent: () => assertPluginActionCurrent(context) });
         client = hosted.client; dispose = hosted.dispose;
-        return { kind: "app", actions: [handler] };
+        return { actions: [handler] };
       }, async stop() { dispose(); } };
       const installed = runtime.install({ definition, deployment: "local", grants: [
         "artifact:write", ...(options.read === false ? [] : ["artifact:read"]),
@@ -116,7 +116,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
       && error.code === "plugin.grant_denied");
     await runtime.recover(consumer.installId);
     assert.deepEqual(consumer.client.read({ version_uuid: first.artifact.version_uuid }), first.artifact);
-    assert.throws(() => oldConsumerClient.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"),
+    assert.throws(() => oldConsumerClient.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"),
       "recovery must not restore authority to stale pre-crash clients");
 
     const noRead = await author("denied", { read: false });
@@ -150,6 +150,39 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("the artifact provider exposes only the operations its installation declares", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-artifact-permissions-"));
+  const databasePath = join(directory, "board.db");
+  seedBoard(databasePath);
+  const store = new LocalProjectDatabase(databasePath);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const journal = { db: store.db, appendEvent: store.appendEvent.bind(store), eventCursor: store.eventCursor.bind(store) };
+  const api = new ArtifactsModule(journal), processItems = new ProcessItemsModule(journal);
+  const actions = pluginActions(store, DEMO_PROJECT_ID);
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS, actions });
+  for (const permission of [undefined, "artifact:read", "artifact:write"]) {
+    const grants = permission ? [permission] : [];
+    const manifest: PluginManifest = { ...artifactAuthor(permission ?? "none").manifest,
+      permissions: grants.map(permission => ({ permission, reason: "Test" })), artifacts: { produces: [], consumes: [] }, actions: [] };
+    let hosted!: ReturnType<typeof createPluginArtifactClient>;
+    const definition: PluginDefinition = { manifest, async start(context) {
+      hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, actions,
+        project_id: DEMO_PROJECT_ID, actor_id: "author", plugin_caller: sessionCaller(manifest, context, "author"),
+        assertCallerCurrent: () => assertPluginActionCurrent(context) });
+      return {};
+    }, async stop() { hosted.dispose(); } };
+    const { install } = runtime.install({ definition, deployment: "local", grants });
+    await runtime.start(install.install_id);
+    const offered = actions.registry.discover({ actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin",
+      principal: { kind: "plugin", plugin_uuid: manifest.plugin_uuid }, plugin_install_id: install.install_id,
+      permissions: ["artifact:read", "artifact:write"] }).filter(row => row.provider.provider_id === `sdk.artifacts.${install.install_id}`);
+    assert.deepEqual(new Set(offered.flatMap(row => row.action.permissions)), new Set(grants));
+    if (permission === "artifact:read") assert.deepEqual(hosted.client.listConsumable(), []);
+    else assert.throws(() => hosted.client.listConsumable(), { code: "artifacts.plugin_denied" });
+    await runtime.stop(install.install_id);
+  }
+});
+
 test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contracts and preserve real installation authority", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-process-read-"));
   const databasePath = join(directory, "board.db");
@@ -168,7 +201,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
       const definition: PluginDefinition = { manifest, async start(context) {
         hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: actor,
           plugin_caller: sessionCaller(manifest, context, actor), assertCallerCurrent: () => assertPluginActionCurrent(context) });
-        return { kind: "app", actions: [author.handler] };
+        return { actions: [author.handler] };
       }, async stop() { hosted.dispose(); } };
       const installed = runtime.install({ definition, deployment: "local", grants: ["artifact:write", ...(read ? ["artifact:read"] : [])] });
       await runtime.start(installed.install.install_id);

@@ -1,9 +1,10 @@
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
-import { earlierRunsInput, feedPageSchema, feedPageInput, routePage, stagePageFields, type FeedPageRequest } from "./page-input.js";
+import { earlierRunsInput, feedPageInput, routePage } from "./page-input.js";
+import { feedPageSchema, linkedContextInput, stageInput, stagePageFields, type FeedPageRequest, type LinkedContextInput } from "./action-schema.js";
 import { cursorSchema } from "./pagination.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler as bind, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import { INBOX_PLUGIN_ID, GOALS_PLUGIN_ID } from "./identity.js";
 import type { ConnectorAuthStatus } from "./connector-auth-status.js";
@@ -13,21 +14,19 @@ import type { FeedItemRecord, FeedSnapshot, FeedSourceCatalogView } from "./proj
 import type { FeedHydrate } from "./item-hydration.js";
 import type { SourcePresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 
-const empty = { type: "object", properties: {} };
+const empty = { type: "object", properties: {} } as const;
 const item = { type: "object", required: ["item_id", "revision", "materials", "title"] };
 const rows = (required: string[]) => ({ type: "array", items: { type: "object", required } });
-function define<I, O>(id: string, title: string, description: string, input: ActionSchema, output: ActionSchema, permissions: readonly string[] = ["feed:read"]): ActionDefinition<I, O> {
-  return createActionDefinition<I, O>(id, "query", { title, description,
+const define = <O>() => <const S extends ActionSchema>(id: string, title: string, description: string, input: S, output: ActionSchema, permissions: readonly string[] = ["feed:read"]) => {
+  return createActionDefinition<InferActionInput<S>, O>(id, "query", { title, description,
     // This is the existing local panel projection, including source configuration and receipt metadata.
     // Shared content consumers use feed.content.list/read, which expose their narrower content contract.
     audiences: ["user"], permissions: [...permissions], subject_kinds: ["feed_item"], input_schema: input, output_schema: output });
-}
+};
 
 /** `run_cursors`: where each listed source's earlier runs continue (`null` once its history is all shown). */
 export type FeedDirectorySnapshot = Pick<FeedSnapshot, "sources" | "runs" | "out_rules"> & Page<FeedItemRecord> & { facets: { source_id: string; label: string; count: number }[];
   run_cursors: Record<string, string | null> };
-/** `runs`: the page read with one listed source's earlier runs, from that source's run cursor (see `earlierRunsInput`). */
-type StageRequest = Omit<FeedPageRequest, "page_size"> & { page_size?: number | string; runs?: string };
 /** Data for Feed's own stage; Inbox's attention facts arrive through its public read. */
 export interface FeedStageData {
   readonly snapshot: FeedDirectorySnapshot;
@@ -56,13 +55,13 @@ const connectionsSchema = { type: "object", properties: {
   others: { type: "array", items: { type: "object", properties: { plugin_id: { type: "string" }, label_ref: OWNED_TEXT_REF_SCHEMA, service_id: { type: "string" }, integration_id: { type: "string" }, bound: { type: "boolean" } }, required: ["plugin_id", "label_ref", "service_id", "integration_id"] } } },
   required: ["github", "gmail"] };
 
-const linkedContext = define<{ goal_id: string; item_id?: string }, { source_context: string } | null>("feed.goals.context", "读取 Goal 关联材料",
+const linkedContext = define<{ source_context: string } | null>()("feed.goals.context", "读取 Goal 关联材料",
   "只读取 Context Ledger 中仍与指定 Goal 关联的 Feed 原文；不能通过材料 ID 注入未关联内容",
-  { ...empty, properties: { goal_id: { type: "string", minLength: 1 }, item_id: { type: "string", minLength: 1 } }, required: ["goal_id"] },
+  linkedContextInput,
   { anyOf: [{ type: "object", properties: { source_context: { type: "string" } }, required: ["source_context"] }, { type: "null" }] });
 
 export const feedQueryActions = {
-  stage: define<StageRequest, FeedStageData>("feed.stage.read", "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", { type: "object", properties: { ...feedPageSchema.properties, ...stagePageFields, runs: { type: "string", maxLength: 2000 } } },
+  stage: define<FeedStageData>()("feed.stage.read", "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", stageInput,
     { type: "object", properties: { snapshot: snapshotSchema, source_catalog: rows(["id", "name", "feed_url", "category", "category_label", "limitations"]),
       source_messages: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } }, connector_auth: connectionsSchema, attention_entries: rows(["entry_id", "subject_type", "subject_id", "status"]), source_presentations: { type: "object" },
       rule_authoring_here: { type: "boolean" } },
@@ -70,22 +69,22 @@ export const feedQueryActions = {
     // The stage only reads: whether an account is connected and the public-feed vocabulary are pure reads of the platform, asked as reads
     // (总规范 §5.9 统筹口径二十四), so it names no pull permission and opens even while the person has pulling turned off.
     ["feed:read", "inbox:read", "evidence:read"]),
-  reader: define<StageRequest & { object_id: string }, FeedReaderData>("feed.items.reader", "读取 Feed 阅读器", "读取一条消息的正文、材料页、有效捕捉建议及当前可用的处置",
+  reader: define<FeedReaderData>()("feed.items.reader", "读取 Feed 阅读器", "读取一条消息的正文、材料页、有效捕捉建议及当前可用的处置",
     { ...empty, properties: { ...stagePageFields, object_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["object_id"] },
     { type: "object", properties: { materials: { type: "object", properties: { items: rows(["material_id"]), next_cursor: cursorSchema }, required: ["items", "next_cursor"] },
       item: { type: "object", required: ["item_id", "revision", "title"] }, inbox_active: { type: "boolean" }, promote_available: { type: "boolean" } },
       required: ["item", "inbox_active", "promote_available", "materials"] }, ["feed:read", "inbox:read", "evidence:read"]),
   linkedContext: { ...linkedContext, action: { ...linkedContext.action, permissions: ["feed:read", "goals:read"],
     required_actions: [{ capability_id: "goals.contract.read", provider_id: GOALS_PLUGIN_ID }] } },
-  snapshot: define<FeedPageRequest, FeedDirectorySnapshot>("feed.snapshot", "读取 Feed 面板",
+  snapshot: define<FeedDirectorySnapshot>()("feed.snapshot", "读取 Feed 面板",
     "分页读取当前项目的消息元数据；正文与材料经单项读取，Inbox 事项由 Inbox 自己授权读取",
     feedPageSchema,
     snapshotSchema),
-  item: define<{ item_id: string }, { item: FeedItemRecord }>("feed.items.get", "读取 Feed 消息",
+  item: define<{ item: FeedItemRecord }>()("feed.items.get", "读取 Feed 消息",
     "读取一条消息的当前内容，包含仍可读取的原始材料正文",
     { ...empty, properties: { item_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["item_id"] },
     { type: "object", properties: { item }, required: ["item"] }),
-  connections: define<Record<string, never>, ConnectorAuthStatus>("feed.connections.status", "Feed 连接状态",
+  connections: define<ConnectorAuthStatus>()("feed.connections.status", "Feed 连接状态",
     "列出目录中的账号来源，以及本插件可见的连接状态", empty,
     connectionsSchema),
 } as const;
@@ -101,12 +100,12 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
     promoteAvailable(caller: ActionExecutionContext): Promise<boolean>;
   };
   authStatus(): ConnectorAuthStatus | Promise<ConnectorAuthStatus>;
-  linkedContext(input: { goal_id: string; item_id?: string }, caller: ActionExecutionContext): Promise<{ source_context: string } | null>;
+  linkedContext(input: LinkedContextInput, caller: ActionExecutionContext): Promise<{ source_context: string } | null>;
 }): ActionHandlerBinding[] {
   const snapshot = (input: FeedPageRequest, earlierRuns?: { source_id: string; cursor: string }): FeedDirectorySnapshot =>
     ({ ...feed.directory(projectId, feedPageInput(input), earlierRuns), facets: feed.reads.facets() });
   return [
-    bind(feedQueryActions.stage, async (input, caller) => {
+    bindActionHandler(feedQueryActions.stage, async (input, caller) => {
       const current = snapshot(routePage({ ...input, filter: input.filter ?? JSON.stringify({ status: "active" }) }), earlierRunsInput(input.runs));
       const [connector_auth, { recommendations }, attention_entries, source_presentations] = await Promise.all([
         ports.authStatus(),
@@ -123,7 +122,7 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
         source_messages,
         source_catalog: ports.stage.sourceCatalog(), connector_auth, attention_entries, source_presentations, rule_authoring_here: projectId === PERSONAL_SPACE_PROJECT_ID };
     }),
-    bind(feedQueryActions.reader, async (input, caller) => {
+    bindActionHandler(feedQueryActions.reader, async (input, caller) => {
       const detail = feed.reads.detail(projectId, input.object_id, routePage(input));
       const [hydrated, { recommendations }, entries, promote_available] = await Promise.all([
         ports.hydrate(detail.item), ports.stage.recommendations(caller, new Set([input.object_id])), ports.stage.inboxEntries(caller), ports.stage.promoteAvailable(caller),
@@ -133,9 +132,9 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
       return { materials: { items: materials, next_cursor: detail.next_cursor }, item: { ...item, suggested_behavior_ids: recommendations.find(row => row.item_id === item.item_id)?.suggested_behavior_ids ?? [] },
         inbox_active: entries.some(entry => entry.subject_type === "feed_item" && entry.subject_id === item.item_id && (entry.status === "open" || entry.status === "in_progress")), promote_available };
     }),
-    bind(feedQueryActions.linkedContext, (input, caller) => ports.linkedContext(input, caller)),
-    bind(feedQueryActions.snapshot, input => snapshot(input)),
-    bind(feedQueryActions.item, async input => ({ item: await ports.hydrate(feed.getFeedItem(projectId, input.item_id)) })),
-    bind(feedQueryActions.connections, () => ports.authStatus()),
+    bindActionHandler(feedQueryActions.linkedContext, (input, caller) => ports.linkedContext(input, caller)),
+    bindActionHandler(feedQueryActions.snapshot, input => snapshot(input)),
+    bindActionHandler(feedQueryActions.item, async input => ({ item: await ports.hydrate(feed.getFeedItem(projectId, input.item_id)) })),
+    bindActionHandler(feedQueryActions.connections, () => ports.authStatus()),
   ];
 }

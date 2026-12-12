@@ -39,7 +39,7 @@ Desktop 是 Molis Work 在 macOS 上的“外壳和控制台”。它负责开�
 - Private Work Context 拥有 Runtime workspace 关联与绑定映射（旧 Work Session 已下线，外部 AI 会话归 `horizontal/sessions`）；终端记录只保存终端到稳定 work context 的别名。
 - Runtime Host 拥有通用 Runtime stream、重连和中断；当前工作台终端的连接在 `apps/workbench/src/terminal/connection.ts`，接 `apps/local-host/src/pty-socket.ts`。Tauri 仍登记原生 PTY 命令，其消费用途与 IPC 可达范围另待实探，不能以登记代替现行动线。
 - Workbench 提供共享页面壳；Local Host 注入主题与语言。所有桌面原生界面文字（菜单栏与 tooltip、Drop Wheel、macOS 原生选目录面板、Shelf 通知、启动失败占位页与 launcher 错误）统一消费 `NativeLanguage` 词包投影与 Home 语言偏好（支持 `zh` / `en` / `ja` 并可扩展至 N 语种）；**严禁新增语言布尔开关（如已退役的 `ENGLISH: AtomicBool`）**，禁止向用户暴露 `宿主`、`Runtime payload`、`pnpm install:local` 等内部词或开发命令；`native_set_locale` 切换语言时同步更新菜单项、菜单栏状态标题与 tooltip。
-- Feed Native Plugin 拥有外部内容脱敏规则，Desktop 不复制业务或脱敏规则。
+- Feed 插件拥有外部内容脱敏规则，Desktop 不复制业务或脱敏规则。
 
 ## 4. 当前真实能力
 

@@ -47,11 +47,11 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     const json = root.querySelector("script[data-agent-display-model]")?.textContent || "{}";
     if (json !== displayJson) { displayJson = json; displayModel = JSON.parse(json); }
     const owner = displayModel[record.owner_id], row = owner?.[kind][kind === "roles" ? record.role_id : record.prompt_id];
-    return owner && row && (kind === "roles" || row.version === record.default_version) && JSON.stringify(owner.source) === JSON.stringify(record.source) ? row[field] : record[field];
+    return owner && row && (kind === "roles" || row.hash === record.default_hash) && JSON.stringify(owner.source) === JSON.stringify(record.source) ? row[field] : record[field];
   };
   const bindDisplay = (node, kind, record) => {
     Object.assign(node.dataset, { agentDisplayOwner: record.owner_id, agentDisplayKind: kind, agentDisplayId: kind === "roles" ? record.role_id : record.prompt_id,
-      ...(kind === "roles" ? {} : { agentDisplayVersion: String(record.default_version) }), agentDisplaySource: JSON.stringify(record.source) });
+      ...(kind === "roles" ? {} : { agentDisplayHash: record.default_hash }), agentDisplaySource: JSON.stringify(record.source) });
     return node;
   };
   const displayField = (tag, className, kind, record, field) => {
@@ -145,7 +145,19 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
       });
     });
     actions.append(reset, cancel, save);
-    box.append(area, error, actions);
+    box.append(area);
+    // The default moved on after this edit: shown beside it, so the person can take what they want from it or restore it whole.
+    if (prompt.default_updated) {
+      const more = el("details", "mw-collapsible");
+      more.dataset.slot = "collapsible"; more.dataset.promptNewDefault = "";
+      const latest = el("textarea", "mw-textarea prompt-editor-text");
+      latest.value = prompt.default_body; latest.readOnly = true; latest.rows = area.rows;
+      latest.setAttribute("aria-label", say("workbench.settings-prompts.new-default"));
+      const inside = el("div", "mw-collapsible__body"); inside.append(latest);
+      more.append(el("summary", "", say("workbench.settings-prompts.new-default")), inside);
+      box.append(more);
+    }
+    box.append(error, actions);
     return box;
   };
   const promptRow = (prompt) => {
@@ -155,7 +167,8 @@ globalThis.molisWorkBindPromptSettings = (container = document, context = null) 
     const hint = el("span", "prompt-row-hint");
     // Where it is used (a plugin's own name, or what the system prompt is for) · whether it is the default or the person's.
     const where = prompt.source.kind === "plugin" ? el("span", "prompt-row-where", prompt.source.title) : displayField("span", "prompt-row-where", "prompts", prompt, "purpose");
-    hint.append(where, el("span", "prompt-row-state", " · " + say(prompt.effective === "user" ? "workbench.settings-prompts.edited-by-you" : "workbench.settings-prompts.default")));
+    hint.append(where, el("span", "prompt-row-state", " · " + say(prompt.effective === "user" ? "workbench.settings-prompts.edited-by-you" : "workbench.settings-prompts.default")
+      + (prompt.default_updated ? " · " + say("workbench.settings-prompts.default-updated") : "")));
     copy.replaceChildren(displayField("strong", "", "prompts", prompt, "title"), hint);
     if (open === prompt.key) { row.append(editor(prompt)); return row; }
     const action = el("span", "mw-object-row__action");

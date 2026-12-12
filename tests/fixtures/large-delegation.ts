@@ -30,11 +30,11 @@ export async function largeDelegation(t: TestContext) {
     kind: "operation", permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { title: { type: "string" }, notes: { type: "string" } } },
   } };
   const plugin: PluginDefinition = {
-    manifest: { plugin_uuid: pluginId, name: "Document roles", kind: "app", publisher: { publisher_id: "fixture" },
+    manifest: { plugin_uuid: pluginId, name: "Document roles", publisher: { publisher_id: "fixture" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       permissions: [], ui: { contributions: [] }, actions: [definition, exact, names],
       presentation: { objects: [{ kind: "fixture_note", fields: [{ key: "title", role: "title" }], forms: { chip: { fields: ["title"] } } }] } },
-    async start() { return { kind: "app", actions: [...[definition, exact].map(action => ({ ...action, handle: () => assert.fail("granting a scope must not edit a document") })),
+    async start() { return { actions: [...[definition, exact].map(action => ({ ...action, handle: () => assert.fail("granting a scope must not edit a document") })),
       bindPresentationValuesHandler(names, input => ({ items: input.subjects.map(subject => ({
         subject, revision: "1", state: "ok", values: { title: "Reviewed " + subject.id },
       })) }))] }; },

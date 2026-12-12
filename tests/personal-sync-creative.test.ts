@@ -1,3 +1,4 @@
+import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -36,7 +37,7 @@ import {FEED_DATABASE, FEED_PLUGIN_ID, feedManifest,FeedOutRuleStore} from '@mol
 import {GOALS_PLUGIN_ID, goalsActions} from '@molis-ai/molis-work-plugin-goals';
 import { person } from './fixtures/home-runtime.js';
 import {SourcesModule,fromProjectConnection} from '@molis-ai/molis-work-plugin-feed/store';
-import {openCharacters} from '@molis-ai/molis-work-module-characters';
+import { openCharacters } from './fixtures/characters-store.js';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/characters';
 test('Host exposes and transfers all registered creative collections through the shared coordinator',{timeout:60000},async t=>{
@@ -164,7 +165,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     });
   });
   const definitions = homeAgentDefinitions(source.home);
-  definitions.save(promptKey, personalPrompt, owner);
+  definitions.prompts.save(promptKey, personalPrompt, allowedEditor(owner));
   const blueprints = new AdoptionStore(source.home);
   const scope = { actor_id: owner, project_id: null };
   const draft = blueprints.saveDraft(scope, { blueprint: configBlueprint, expected_revision: null }, 'en').draft;
@@ -184,7 +185,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
         createSurfaceCorrections(db, caller).read(configSlot).corrections.map(row => row.position),
         new AttentionDispositions(db).get(projectId, GOALS_PLUGIN_ID, 'persisted-attention')?.status ?? null,
       ] as const);
-      const prompt = homeAgentDefinitions(side.home).prompt(promptKey);
+      const prompt = homeAgentDefinitions(side.home).prompts.view(promptKey);
       const present = decisions.getByKey(rule.function_key);
       let blueprint = null;
       try { blueprint = new AdoptionStore(side.home).draft(scope, draftId).blueprint.title; }
@@ -195,10 +196,11 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
   async function editAll() {
     const selection = await appearance.client.invoke(appearanceSelectionActions.apply, { choice: { kind: 'restore' } });
     await pin(3, '1');
-    const prompt = definitions.prompt(promptKey).user;
+    const prompt = definitions.prompts.view(promptKey).user;
     assert.ok(prompt);
-    definitions.save(promptKey, 'Recheck the saved facts.', owner);
-    const title = { literal: 'Updated planning' };
+    definitions.prompts.save(promptKey, 'Recheck the saved facts.', allowedEditor(owner));
+    // A large valid blueprint travels through the production chunk codec, across a part boundary.
+    const title = { literal: 'Updated planning'.repeat(66_000) };
     blueprints.saveDraft(scope, { draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } }, 'en');
     const decisions = createFunctionsService({ home: source.home, credential: () => null });
     try { decisions.update(rule.id, { name: 'Updated personal rule' }); }
@@ -287,7 +289,11 @@ test('AC-M1-05 SLIM-08 all six adapters reject oversize, physical paths and susp
         (value.data as { blueprint: { title: { literal: string } } }).blueprint.title.literal = mark;
       } else (value.data as { instructions: string }).instructions = mark;
       const event = { ...mutation, value, revision: index + 1, operationId: 'invalid-config-' + index };
-      assert.throws(() => destination.withReplica(replica => replica.receive(event)), (error: unknown) => error instanceof Error && 'code' in error && (error.code === 'actions.input_invalid' || error.code === 'storage.sync_sections_invalid'), origin.title);
+      if (index === 0 && origin.selection.collection_id === 'blueprints') {
+        // The wire codec, not the decoded draft, owns the inline payload limit.
+        await assert.rejects(destination.content!.decode(event.key, value, async () => assert.fail('inline has no chunks')),
+          { code: 'plugin.sync_limit', details: { reason: 'sync.chunk_manifest_missing', sync_waiting: false } });
+      } else assert.throws(() => destination.withReplica(replica => replica.receive(event)), (error: unknown) => error instanceof Error && 'code' in error && (error.code === 'actions.input_invalid' || error.code === 'storage.sync_sections_invalid'), origin.title);
       assert.equal(destination.withReplica(replica => replica.counts().conflicts), 0, origin.title);
       assert.deepEqual(await read(target), original, origin.title);
     }

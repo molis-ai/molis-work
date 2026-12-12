@@ -383,7 +383,7 @@ test("SQLD-02 BL-home-library-second-statement a plugin's library in the Home is
   const pluginUuid = "5d0f4b52-8f8e-4c1a-9a43-1f0c2a7e6b31";
   const scope = partitionPluginScope(home, "personal", pluginUuid, "conformance-probe");
   const manifest: PluginManifest = {
-    plugin_uuid: pluginUuid, name: "Probe", kind: "app", publisher: { publisher_id: "test" },
+    plugin_uuid: pluginUuid, name: "Probe", publisher: { publisher_id: "test" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, routes: [],
     databases: { partition: { version: 1, read_permission: "probe:read", write_permission: "probe:write", schema: "CREATE TABLE t (v TEXT NOT NULL);" } },

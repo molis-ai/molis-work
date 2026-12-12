@@ -1,6 +1,8 @@
 # Molis Work 本地插件样例
 
-这个目录不在 production workspace，也不进入产品发布链。它是一个无版本号的 `kind: "app"` 插件样例，只导入公开 SDK，不读取仓库内部源码、用户文件或 Runtime 配置；不会请求网络或自动向 Team 分享。
+这个目录不在 production workspace，也不进入产品发布链。它是一个无版本号的插件样例，只导入公开 SDK，不读取仓库内部源码、用户文件或 Runtime 配置；不会请求网络或自动向 Team 分享。
+
+同一份 Manifest 用 `connection_services` 声明本地服务 `sample-notes`，用 `integrations` 声明 `sample-results` 来源。`start` 一起返回 `sources["sample-results"]` 和动作处理器。轮询时读取保存计数，无需账号。
 
 示例的 Manifest 注册四项核心动作：`health` 提供公开健康查询；`results.read` 读取本地用户的私人计数与最新个人 Artifact；`results.publish` 保存下一个版本；`results.preview` 把一个已保存的版本转成可读的文字，是产出的成果类型必须有的预览。处理器直接使用 Manifest 中的同一份合同，调用前后经过共同服务和安装权限校验。
 

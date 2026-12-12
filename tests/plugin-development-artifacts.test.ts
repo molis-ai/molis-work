@@ -21,8 +21,8 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // produced it (specs/artifact-positioning, 2026-10-07), so the run is told apart by the producing actor in `created_by`, not by owner.
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
-async function scaffoldIntegrationSample(sample: string): Promise<string> {
-  const created = await createPluginProject({ directory: sample, kind: "integration" });
+async function scaffoldSample(sample: string): Promise<string> {
+  const created = await createPluginProject({ directory: sample, source: "local-results" });
   mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
   symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
   symlinkSync(join(root, "packages/contracts"), join(sample, "node_modules/@molis-ai/molis-work-contracts"), "dir");
@@ -33,7 +33,7 @@ test("W3-07-6-01: plugin dev lists the 成果 versions the plugin published alth
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-dev-artifacts-"));
   try {
     const sample = join(directory, "sample");
-    await scaffoldIntegrationSample(sample);
+    await scaffoldSample(sample);
     const manifest = JSON.parse(readFileSync(join(sample, "manifest.json"), "utf8")) as { permissions: Array<{ permission: string }> };
     const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
       grants: manifest.permissions.map(value => value.permission) });
@@ -56,7 +56,7 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-dev-undeclared-"));
   try {
     const sample = join(directory, "sample");
-    const pluginId = await scaffoldIntegrationSample(sample);
+    const pluginId = await scaffoldSample(sample);
     const manifest = JSON.parse(readFileSync(join(sample, "manifest.json"), "utf8")) as { permissions: Array<{ permission: string }>; artifacts: { produces: Array<{ artifact_type_id: string; schema_version: number }> } };
     const produced = manifest.artifacts.produces[0]!;
     const source = readFileSync(join(sample, "index.mjs"), "utf8");
@@ -84,13 +84,13 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-// Public Host ports with real SQLite owners, ActionService, private storage and a real integration scaffold. No simulated declaration
+// Public Host ports with real SQLite owners, ActionService, private storage and a real polling source. No simulated declaration
 // view: every new test receives the view made by runPluginDevelopment for the installation it actually creates.
 async function developmentRig(directory: string, failure?: "start" | "stop") {
   let store: LocalProjectDatabase | undefined;
   try {
     const sample = join(directory, "sample");
-    await scaffoldIntegrationSample(sample);
+    await scaffoldSample(sample);
     if (failure) {
       const file = join(sample, "index.mjs"), source = readFileSync(file, "utf8");
       const needle = failure === "start" ? "async start(context) {" : "definePlugin({";

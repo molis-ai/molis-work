@@ -1,4 +1,4 @@
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiFileProblem, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectLocaleSet, parseLocalePack, type LocaleSetProblem } from "./locale-pack.js";
 import { directoryPackProblems, type DirectoryWordManifest } from "./directory-words.js";
@@ -10,7 +10,7 @@ import { pluginTextOwner, type TextOwner } from "./text-owner.js";
 
 /** What these rules read of a Manifest: an installed one or a package's, which have different shapes around these fields. */
 export interface PluginLocaleManifest extends DirectoryWordManifest {
-  readonly kind: string;
+  readonly entrypoints?: readonly unknown[];
 }
 
 /** Reads a file of the plugin. `null` when it is not there. */
@@ -24,11 +24,6 @@ export function pluginLocaleFilePaths(manifest: Pick<PluginLocaleManifest, "ui">
   return (manifest.ui?.locales?.available ?? []).map(pluginLocaleFilePath);
 }
 
-/**
- * Only a content pack's words may hold `<`, `>`, `&`, `"`, `'` (§5.3), and only its parsed Manifest says so: never the language file, never a caller.
- */
-const isContentPack = (manifest: PluginLocaleManifest): boolean => manifest.kind === "content";
-
 const fileProblem = ({ file, path, code, reason, fix, line, column }: UiFileProblem, locale: string): LocaleSetProblem => ({
   file, locale, code, fix, key: null, blocking: true,
   reason: `${path}${line === undefined ? "" : `（第 ${line} 行第 ${column} 列）`}：${reason}`,
@@ -40,7 +35,7 @@ function readLocaleFile(manifest: PluginLocaleManifest, owner: TextOwner, locale
   const blocked = (code: string, reason: string, fix: string): LocaleSetProblem => ({ file, code, locale, key: null, reason, fix, blocking: true });
   const source = read(file);
   if (source === null) return { pack: null, problems: [blocked("ui.locale_file_missing", `Manifest 声明了 ${locale}，包里没有 ${file}`, `加上 ${file}，或从 ui.locales.available 去掉 ${locale}`)] };
-  const parsed = parseLocalePack(source, { owner, file, contentPack: isContentPack(manifest) });
+  const parsed = parseLocalePack(source, { owner, file, contentPack: declaresOnly(manifest) });
   if (!parsed.ok) return { pack: null, problems: parsed.problems.map((problem) => fileProblem(problem, locale)) };
   const problems = [
     ...(parsed.value.locale === locale ? [] : [blocked("ui.locale_file_mismatch", `文件名是 ${locale}，文件里写的 locale 是 ${parsed.value.locale}`, `把 locale 改成 ${locale}`)]),
@@ -59,7 +54,7 @@ export function inspectPluginLocales(manifest: PluginLocaleManifest, read: Plugi
   const owner = pluginTextOwner(manifest);
   const files = declared.available.map((locale) => readLocaleFile(manifest, owner, locale, read));
   if (files.some(({ problems }) => problems.length > 0)) return files.flatMap(({ problems }) => problems);
-  return inspectLocaleSet(files.flatMap(({ pack }) => pack ?? []), { default: declared.default, contentPack: isContentPack(manifest) });
+  return inspectLocaleSet(files.flatMap(({ pack }) => pack ?? []), { default: declared.default, contentPack: declaresOnly(manifest) });
 }
 
 /** `inspectPluginLocales` as a refusal: says every file and what to do. Answers what is left to tell, which does not stop anything. */

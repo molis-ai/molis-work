@@ -5,7 +5,7 @@
 - `apps/workbench`：产品 Shell、导航、页面装配和 Host Client。
 - `packages/ui-host`：UI Contribution、Slot、Embed、隔离、权限桥接和生命周期。
 - `packages/design-system`：token、基础组件、图标、可访问性、主题和视觉基线。
-- Native/Integration Plugin UI：实际产品页面、Inspector、设置和嵌入内容。
+- 插件 UI：实际产品页面、Inspector、设置和嵌入内容。
 
 Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tauri command；用户操作转换为强类型 Capability 调用。
 
@@ -92,9 +92,9 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 ## 4. 迁移
 
-Goals 的结构提案（新建 Goal 与关系）与最近结果是 Goals Native Plugin 的正式 Contribution，Workbench 经 UiHost 挂载。`decision-groups.ts` / `decision-results.ts` 归 Goals Plugin（Workbench 里曾经把它们拼成独立「决定中心」页的 `decision-center.ts` 与 `/decisions` 页已随 2026-10-08 的死代码批删除；「最近处理结果」贡献仍在 Goals 注册，暂时没有挂载点）。客户端确认/退回归 `proposal-client.ts`，Workbench 保留跨 Feed/Goal 的刷新、receipt 和共享状态。提案 CSS 在原层叠位置与 media query 内插入，多语言文案按现行每主人 `locales/{zh,en,ja}.json` 词包提供（见第 5 节）。调用清单与 209 项验收见 `specs/molis-work-architecture-reorganization/dd2-caller-audit.md` 和 `dd2-validation.md`（当时的验收记录）。
+Goals 的结构提案（新建 Goal 与关系）与最近结果是 Goals 插件的正式 Contribution，Workbench 经 UiHost 挂载。`decision-groups.ts` / `decision-results.ts` 归 Goals Plugin（Workbench 里曾经把它们拼成独立「决定中心」页的 `decision-center.ts` 与 `/decisions` 页已随 2026-10-08 的死代码批删除；「最近处理结果」贡献仍在 Goals 注册，暂时没有挂载点）。客户端确认/退回归 `proposal-client.ts`，Workbench 保留跨 Feed/Goal 的刷新、receipt 和共享状态。提案 CSS 在原层叠位置与 media query 内插入，多语言文案按现行每主人 `locales/{zh,en,ja}.json` 词包提供（见第 5 节）。调用清单与 209 项验收见 `specs/molis-work-architecture-reorganization/dd2-caller-audit.md` 和 `dd2-validation.md`（当时的验收记录）。
 
-旧 `src/web/render.ts` 已删除，职责归 Workbench Shell、Design System、UI Host 和 Native Plugin UI；各产品内容由各 Native Plugin 提供。GW5 的 Goals 页面、交互、route descriptor 和就近文案已完成工程验收；Workbench 仅装配，GW4 的写入口边界保持不变。Cutover 已将跨 Decision/Feed 的具名 UI 组合归 Workbench，Native Goals 持有对应 Contribution，旧 renderer caller 清零。
+旧 `src/web/render.ts` 已删除，职责归 Workbench Shell、Design System、UI Host 和插件 UI；各产品内容由各插件提供。GW5 的 Goals 页面、交互、route descriptor 和就近文案已完成工程验收；Workbench 仅装配，GW4 的写入口边界保持不变。Cutover 已将跨 Decision/Feed 的具名 UI 组合归 Workbench，Native Goals 持有对应 Contribution，旧 renderer caller 清零。
 
 ### AP3 当前实现
 
@@ -103,7 +103,7 @@ Goals 的结构提案（新建 Goal 与关系）与最近结果是 Goals Native 
   - 一个插件在插件切换列表里归哪一组、在目标材料里能新建什么、在项目首页给什么起点、设置页用什么图标，由它的声明决定（W5-06 第 2b 片，2026-10-23；第 44 批起新建与起点改读动作的创建入口）：`navigator`/`island` 视图的 `group`，`settings` 视图的 `icon`，动作上 `accepts: []` 的内容站空白入口与带 `start` 的创建入口，都可选。宿主只管组名与组的顺序（`immersive-shell.ts` 的 `RAIL_GROUP_LABELS`，顺序是合同的 `UI_VIEW_GROUPS`）；没写分组的在「更多」，没写图标的设置页用 `settings`，没有空白入口或起点的插件不出现在新建和首页起点里。工作台经 `plugin-catalog.ts` 的 `creatableKinds` 读新建入口，项目首页起点由组合服务（`horizontal/surfaces/src/home.ts` 的 `startsFor`）从创建入口的 `start` 拼出，校验与拒绝在插件 SDK（`view-placement-declarations.ts`）。写法见 `skills/molis-plugin-dev/ui.md`。
   - 页面由项目里运行的插件渲染、又要作为设置页出现时，插件把工作台页面声明为 `stage` view（不进导航），在渲染出的根元素上标 `data-settings-page="<设置分类 id>"`，再另外声明一个 `settings` view；工作台的设置覆盖层会直接挂载这块已绑定的页面，独立设置页则由宿主转回带项目的工作台（`/projects/<id>/?settings=<id>`）。目前没有插件这样用：「角色」原来是这个例子，现在是宿主自己的一节设置（`settings-sections.ts` 的 `HOST_SECTIONS`，`order: 35`），页面由 `apps/workbench/src/characters/ui.ts` 渲染，根元素同样标 `data-settings-page="characters"`；Characters 不再是插件（CHR-1，2026-10-22）。
 - `packages/ui-host` 在 mount 时校验 contribution、surface、目标 Slot 与 format；Plugin 不能向未声明或不兼容的 Slot 插入内容。
-- Feed Native Plugin 已按 surface 显式声明可装载位置，Workbench 通过 UI Host mount，不直接调用 Plugin renderer。
+- Feed 插件已按 surface 显式声明可装载位置，Workbench 通过 UI Host mount，不直接调用 Plugin renderer。
 - `packages/design-system` 已接管主题、密度、browser bootstrap 和分层视觉样式；旧 `src/web/visual-foundation.ts` 已删除。
 - Workbench 浏览器 CSS/JS 按样式层和客户端职责拆分；旧的英文 compatibility catalog 与 `src/en.ts` 已随第 16 批三语/N 语种词包架构彻底移除，现行平台与各插件均由各自 `locales/<语言>.json` 词包提供文字（见第 5 节）。
 - AP3 只迁 Shell/UI 平台职责，不替 AR3、EX4、WK3、AP4 或已接受的 GW5 搬产品页面。Cutover 已完成其余 owner 迁移，旧 `src/web/render.ts` 已 retired。
@@ -162,9 +162,9 @@ A running installation publishes changes with `services.ui.invalidate(target)`. 
 
 界面用语见[设计指南](../design/DESIGN.md#copy)和[术语表](../system/GLOSSARY.md)。插件侧的 SDK 写法见[本地化指南](../../skills/molis-plugin-dev/text-and-appearance.md)。[字体、皮肤与语言设计稿](../../specs/font-and-skin-system/a-section-contract.md)第 5、8 节说明合同。
 
-**N 语种与文字归属生产者。** 工作台的语言目录由 [`languages.json`](../../apps/workbench/resources/languages.json) 驱动（并行支持简体中文 `zh`、英文 `en`、日语 `ja`，面向 N 语种扩展；严禁在壳层、组件或插件中写二元 `zh`/`en` 分支）。内置插件、开发插件与从包安装的插件各从自己的 `ui.locales` 和实际包文件取词；日期/数字格式化与文档语言统一经 SDK `format` / `dateArg` / `numberArg` / `dateTimeLocale()` 与 `htmlLang()`，不写死区域字符串或 `<html lang="zh-CN">`。SDK `t` 读当前作用域，`say` 读生产者的明确引用；存盘与异步通知一律使用 `OwnedTextRef`；宿主渲染时按准确的 Home、项目、激活或获准安装选择读表。失效或找不到键时显示规定的后备，不尝试同名的另一个安装。公共词与出口报错由平台投影为 `common.*` / `common.error.*`。
+**N 语种与文字归属生产者。** 工作台的语言目录由 [`languages.json`](../../apps/workbench/resources/languages.json) 驱动（并行支持简体中文 `zh`、英文 `en`、日语 `ja`，面向 N 语种扩展；严禁在壳层、组件或插件中写二元 `zh`/`en` 分支）。内置插件、开发插件与从包安装的插件各从自己的 `ui.locales` 和实际包文件取词；日期、数字、列表的格式化与文档语言统一经 SDK `format` / `dateArg` / `numberArg` / `listArg` / `dateTimeLocale()` 与 `htmlLang()`，不写死区域字符串或 `<html lang="zh-CN">`。SDK `t` 读当前作用域，`say` 读生产者的明确引用；存盘与异步通知一律使用 `OwnedTextRef`；宿主渲染时按准确的 Home、项目、激活或获准安装选择读表。失效或找不到键时显示规定的后备，不尝试同名的另一个安装。公共词与出口报错由平台投影为 `common.*` / `common.error.*`。平台句子需要插件名时只经 `{plugin}` 空位由插件自己的 `name_text` 提供（存量写死的句子随 `127-4a` 改完），见[代码质量规范第 9 节](../system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)。
 
-**页面、后台与报错各有统一边界。** 同源父文档按原页面证明一次批取所需的语言包（含按需加载的 `locales/scene/`）；Host 按实际获准挂载求交。沙箱 frame 不请求网络：由原始 srcdoc 一次握手领端口，在它的挂载生存期内收到必要词包和已有公共资源。后台工作开始时从自己的 Home 读取最近使用的语言；结束的页面不能给迟到的动作延续供语言。给模型的语言在轮次开始时经 `reply-language/<lang>.md`（含 `zh` / `en` / `ja`）冻结，本轮明确指定的语言优先。业务与模型错误在 Host HTTP/SSE/WS 及 Prologue 出口统一按请求语言转译为 `common.error.*` 温和文案，原始码与细节只进诊断日志与可复制的诊断编号（`call_id`）。
+**页面、后台与报错各有统一边界。** 同源父文档按原页面证明一次批取所需的语言包（场景文字已在工作台主包中）；Host 按实际获准挂载求交。沙箱 frame 不请求网络：由原始 srcdoc 一次握手领端口，在它的挂载生存期内收到必要词包和已有公共资源。后台工作开始时从自己的 Home 读取最近使用的语言；结束的页面不能给迟到的动作延续供语言。给模型的语言在轮次开始时经 `reply-language/<lang>.md`（含 `zh` / `en` / `ja`）冻结，本轮明确指定的语言优先。业务与模型错误在 Host HTTP/SSE/WS 及 Prologue 出口按请求语言给出人看的话：先用报错带的词条，再按错误码找 `common.error.*`，最后是通用句；报错里的英文说明只供开发者排错，排错靠错误码与可复制的诊断编号（`call_id`）。过渡：`104-2` 给存量报错补完词条之前，没有词条的旧报错仍可能原样显示。
 
 **页面离开前草稿刷新（`molis-work:draft-flush` / `saveOnDraftFlush`）与 10 秒未存草稿确认。** 切语言整页重载、用户主动切账号或退出登录前，[`language-entry.ts`](../../apps/workbench/src/browser/language-entry.ts) 与 `accountTransition().prepare()` 会在顶层 `document` 和每个插件 `srcdoc` 文档派发 `molis-work:draft-flush`（`UiDraftFlushDetail`）：普通表单接 `host.drafts` / `formDraft`，防抖编辑器接 SDK `/page-drafts` 的 `saveOnDraftFlush(document, save, signal)` 立即落盘并将写入交给 `event.detail.waitUntil(...)`。截止时间只在顶层 `account-transition.ts` 统一设为 **10 秒**（嵌套框不设）：超时仍未存完或未回话的框按未存下处理，弹窗由本人决定「丢弃并离开 / 留下」（切语言问一次，切账号/退出登录问一次；`host.drafts` 写失败或 `compareAndSwap` 冲突则停留在原处可重试）。**被迫退登（会话被主动撤回或设备移除）不阻断、不弹草稿确认**，立即离开账号空间并完整保留本机数据。切语言确认后写偏好并经 `BroadcastChannel("molis-work-ui-language")` 通知同源窗口（含 `/im` 页），按同一套草稿确认流程重载，没有就地重译或 `molis-work:language-changed` 事件；**严禁在闭包中缓存译文或裸拼接半句 `t()`**。
 

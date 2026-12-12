@@ -70,11 +70,11 @@ test("PW-6 PW-4 a Runtime plugin reaches another provider's action as the Host's
     const own: ActionDefinition = { capability_id: `${name}.list`, operation: "query", action: { title: name, description: "Lists through the workspace read", kind: "query", effect: "read", scope: "project",
       audiences: ["user"], permissions: ["workspace:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" },
       required_actions: [{ capability_id: readFile.capability_id }] } };
-    return { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name, kind: "app",
+    return { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), name,
         publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [{ permission: "workspace:read", reason: "Reads the linked folder" }], capabilities: { provides: [] },
         artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: ownAction ? [own] : [], routes: [] },
-      async start(context) { contexts.set(name, context); return { kind: "app", actions: ownAction ? [{ ...own, handle: () => ({}) }] : [], routes: [] }; } };
+      async start(context) { contexts.set(name, context); return { actions: ownAction ? [{ ...own, handle: () => ({}) }] : [], routes: [] }; } };
   };
   try {
     const start = async (name: string, grants: string[], ownAction = true) => {
@@ -325,9 +325,9 @@ test("a Home that installed Git and Coding before the read permission existed fo
     const records = new MemoryPluginRuntimeRepository();
     // Coding declares presentations (batch 15); a real Host checks them against its action directory, which is not what this test is about.
     const assertPresentation = () => undefined;
-    const installed = new PluginRuntime(records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation }).install({ definition: registerHostCode({ manifest: before, start: async () => ({ kind: "app" }) } as PluginDefinition), deployment: "local" }).install;
+    const installed = new PluginRuntime(records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation }).install({ definition: registerHostCode({ manifest: before, start: async () => ({}) } as PluginDefinition), deployment: "local" }).install;
     assert.ok(!installed.grants.includes("workspace:read"), manifest.plugin_uuid);
-    const followed = new PluginRuntime(records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation }).install({ definition: registerHostCode({ manifest, start: async () => ({ kind: "app" }) } as PluginDefinition), deployment: "local" }).install;
+    const followed = new PluginRuntime(records, undefined, { owners: HOST_CODE_OWNERS, assertPresentation }).install({ definition: registerHostCode({ manifest, start: async () => ({}) } as PluginDefinition), deployment: "local" }).install;
     assert.equal(followed.install_id, installed.install_id, "the same installation, so its private data stays attached");
     assert.ok(followed.grants.includes("workspace:read"), manifest.plugin_uuid);
     for (const permission of installed.grants) assert.ok(followed.grants.includes(permission), `${manifest.plugin_uuid} keeps ${permission}`);

@@ -22,7 +22,7 @@ import { capability, type CallPrincipal, type PermissionRevokedEvent, type Permi
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { mcpToolEffect } from "@molis-ai/molis-work-app-local-host";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
-import { CATALOG_LOCAL_MCP_SERVERS } from "@molis-ai/molis-work-integration-catalog";
+import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
 import { connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connectors/oauth.js";
 import { connectorProtocolSecrets, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
@@ -58,7 +58,7 @@ import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
 import { openTestHome } from "./fixtures/test-home.js";
 import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
@@ -77,7 +77,7 @@ async function waitFor(check: () => boolean) { const end = Date.now() + 5000; wh
 const callbackOrigin = "http://localhost:19357";
 
 // RAC2878: frozen T395 input, independently retained before the Host table was removed.
-const ORIGINAL_MCP_SERVERS: Readonly<Record<string, McpServerConfiguration>> = {
+const ORIGINAL_MCP_SERVERS: Readonly<Record<string, Omit<McpServerConfiguration, "stdio"> & { stdio?: true }>> = {
   gmail: { endpoint: "https://gmailmcp.googleapis.com/mcp/v1", auth: "either", registration: "manual" },
   "google-drive": { endpoint: "https://drivemcp.googleapis.com/mcp/v1", auth: "either", registration: "manual" },
   "google-calendar": { endpoint: "https://calendarmcp.googleapis.com/mcp/v1", auth: "either", registration: "manual" },
@@ -87,8 +87,8 @@ const ORIGINAL_MCP_SERVERS: Readonly<Record<string, McpServerConfiguration>> = {
   teams: { endpoint: "https://agent365.svc.cloud.microsoft/agents/tenants/{tenantId}/servers/mcp_TeamsServer", auth: "either", registration: "manual", endpointPattern: /^https:\/\/agent365\.svc\.cloud\.microsoft\/agents\/tenants\/[0-9a-f-]{36}\/servers\/mcp_TeamsServer$/iu },
   salesforce: { endpoint: "https://api.salesforce.com/platform/mcp/v1/{serverName}", auth: "either", registration: "manual", endpointPattern: /^https:\/\/api\.salesforce\.com\/platform\/mcp\/v1\/(?:sandbox\/)?[A-Za-z0-9_-]+$/u },
   canva: { endpoint: "https://mcp.canva.com/mcp", auth: "oauth", registration: "manual" },
-  feishu: { endpoint: "https://open.feishu.cn/", stdio: true, launch: input => stdioMcpLaunch(CATALOG_LOCAL_MCP_SERVERS.feishu!.stdio!, input) },
-  lark: { endpoint: "https://open.larksuite.com/", stdio: true, launch: input => stdioMcpLaunch(CATALOG_LOCAL_MCP_SERVERS.lark!.stdio!, input) },
+  feishu: { endpoint: "https://open.feishu.cn/", stdio: true },
+  lark: { endpoint: "https://open.larksuite.com/", stdio: true },
   notion: { endpoint: "https://mcp.notion.com/mcp", auth: "oauth" },
   github: { endpoint: "https://api.githubcopilot.com/mcp/", auth: "either", registration: "manual" },
   // Registration endpoint exists, but rejects non-partner clients (403).
@@ -885,12 +885,12 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
     const id = testPluginUuid(`com.example.${name}`);
     const action: ActionDefinition = { capability_id: `${name}.run`, operation: "command", action: { title: name, description: "Reach the MCP tool", kind: "operation",
       effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app", publisher: { publisher_id: "example" },
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Reach the tool" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
       // Declaring `connections:use` names an account slot of a registered service; the custom connection below is reached through the personal space's tick, not a slot.
       ...(permissions.includes("connections:use") ? { connections: { slots: [{ slot_id: "account", service_id: "figma", reason: "Reach the tool" }] } } : {}) },
-    async start(context) { return { kind: "app", actions: [{ ...action, handle: (caller: ActionExecutionContext) => handle(context, caller) }] }; } };
+    async start(context) { return { actions: [{ ...action, handle: (caller: ActionExecutionContext) => handle(context, caller) }] }; } };
     return { id, action, definition };
   };
   const target: { tool?: ActionReference } = {};
@@ -1124,7 +1124,9 @@ test("the Host starts the Feishu/Lark child with the launch it built, and the ch
   t.after(async () => { await host.closeMcpConnections(temp); rmSync(temp, { recursive: true, force: true }); });
   const connected = await host.startMcpConnection(temp, { serviceId: "feishu", displayName: "Tenant", clientId: "fixture-app", clientSecret: "fixture-secret", origin: callbackOrigin });
   const parameters = started.at(-1)!;
-  const expected = stdioMcpLaunch(CATALOG_LOCAL_MCP_SERVERS.feishu!.stdio!, { client_id: "fixture-app", client_secret: "fixture-secret", origin: "https://open.feishu.cn" });
+  const feishu = catalogIntegrationManifest("feishu").connection_services![0]!.auth.methods.find(method => "stdio" in method);
+  assert.ok(feishu && "stdio" in feishu);
+  const expected = stdioMcpLaunch(feishu.stdio, { client_id: "fixture-app", client_secret: "fixture-secret", origin: "https://open.feishu.cn" });
   expected.cleanup();
   assert.deepEqual(parameters.env, expected.env, "the transport gets the launch environment unchanged: not merged with the Host's process.env");
   assert.notEqual(parameters.cwd, expected.cwd, "and its own working directory, not one shared with another launch");
@@ -1769,14 +1771,14 @@ function declaredMcpPlugin(serviceId: string, method: PluginMcpMethodDeclaration
 } = {}): PluginDefinition {
   const manifest: PluginManifest = {
     plugin_uuid: identity.pluginId ?? testPluginUuid(serviceId),
-    name: identity.label ? `Declared MCP fixture ${identity.label}` : "Declared MCP fixture", kind: "integration",
+    name: identity.label ? `Declared MCP fixture ${identity.label}` : "Declared MCP fixture",
     publisher: { publisher_id: identity.publisherId ?? "5360f0b5-876e-497f-b1ad-48759200017e" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connection_services: [{ service_id: serviceId, title: "Declared MCP", group_id: "work", summary: "Controlled MCP service",
       auth_kind: "none", auth: { methods: [method] }, capabilities: [{ label: "MCP", fulfillment: "live" }] }],
   };
-  return definePollingIntegrationPlugin({ manifest, createProvider: () => { throw new Error("This MCP fixture has no Feed source"); } });
+  return definePlugin({ manifest, async start() { return {}; } });
 }
 
 function routeDeclaredMcp(t: TestContext, remote: Awaited<ReturnType<typeof fixture>>, allowedLocal: string[] = []) {
@@ -1929,13 +1931,12 @@ test("RAC2878 remote configurations and complete MCP method options preserve the
         mcp: { endpoint: original.endpoint, client_registration: original.registration ?? "dynamic",
           note: "默认地址的认证方式：" + authentication + "。client_registration 仅描述 OAuth 客户端注册要求；Bearer 令牌在受保护表单填写。" },
         note: [connectedNote, "在这里授权、发现工具并显式调用；服务商资格和许可仍需满足。"].filter(Boolean).join(" ") }, id);
-      if (original.stdio) {
-        assert.equal(registry.mcpOwner(id), undefined);
-        continue;
-      }
       const method = registry.mcpOwner(id)!.method;
-      if (id === "figma") {
-        assert.deepEqual(method, { kind: "mcp", endpoint: "https://mcp.figma.com/mcp", auth: "oauth", registration: "manual" });
+      if (original.stdio) {
+        assert.ok("stdio" in method);
+        assert.equal(method.endpoint, original.endpoint);
+      } else if (id === "figma") {
+        assert.deepEqual(method, { kind: "mcp", loopback: original.endpoint, endpoint: "https://mcp.figma.com/mcp", auth: "oauth", registration: "manual" });
       } else {
         assert.deepEqual(method, { kind: "mcp", endpoint: original.endpoint, auth: original.auth,
           ...(original.registration ? { registration: original.registration } : {}),
@@ -2249,7 +2250,7 @@ test("RAC2883 RAC2884 Figma keeps its local default and explicit HTTPS OAuth/man
         const connected = asConnected(await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Local Figma" }));
         assert.ok(connected.tools?.length);
         const config = withConnectorProtocols(temp, store => store.get<McpConfiguration>(connected.connectionId))!;
-        assert.equal(config.mode, "none"); assert.equal(config.source, undefined);
+        assert.equal(config.mode, "none"); assert.equal(config.source?.endpoint, option.mcp?.endpoint);
       } else {
         await assert.rejects(host.startMcpConnection(temp, { serviceId: "figma", displayName: "Remote Figma", endpoint: remote.endpoint, origin: callbackOrigin }),
           { code: "connector.mcp.configuration", message: /Client ID/ });

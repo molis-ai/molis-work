@@ -4,9 +4,9 @@ import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platfo
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 
-test("A4-K changing next intent invalidates the source atomically; a KV failure and a concurrent archive leave its original material", async t => {
+test("A4-K changing next intent invalidates the source atomically; a failed write and concurrent edits keep the saved inputs and source", async t => {
   let fail = false, hold = false;
-  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const f = await codingSdkRuntime(t, { wrapCoding: definition => ({ ...definition, start: context => {
     const services = context.services!;
     // Coding keeps the next-round settings in its own library (`services.database`): the fault comes after the transaction's SQL ran.
@@ -29,16 +29,32 @@ test("A4-K changing next intent invalidates the source atomically; a KV failure 
   assert.equal(failed!.status, 400); assert.match(JSON.stringify(failed!.body), /configuration write fault/); fail = false;
   assert.deepEqual(f.sessions.get(pid, "s1"), first, "the transaction's timestamp rolls back");
   assert.deepEqual(await read(), material, "the same actual SQLite transaction rolls back the private configuration write too");
+  const original = await f.sessions.inputs.write(noEffect, "s1", 0, { draft: "保留原稿" });
   hold = true;
-  const pending = f.call("/sessions/s1", { configuration: config("review") }, "PATCH");
+  const edit = { configuration: config("review"), expected_input_revision: original.revision, draft: "本次草稿" };
+  const saving = f.call("/sessions/s1", edit, "PATCH");
+  await started.promise;
+  await f.sessions.rename(noEffect, pid, "s1", "另一个窗口", new Date(Date.parse(first.updated_at) + 1).toISOString());
+  release.resolve();
+  assert.equal((await saving)!.status, 409);
+  assert.equal(f.sessions.get(pid, "s1").title, "另一个窗口");
+  assert.deepEqual(f.sessions.inputs.read("s1"), { draft: "保留原稿", question_drafts: {}, revision: original.revision });
+  assert.equal(JSON.parse(f.sessions.configuration("s1")!).intent, "discuss");
+  const retry = await f.call("/sessions/s1", edit, "PATCH");
+  assert.equal(retry!.status, 200);
+  assert.deepEqual(f.sessions.inputs.read("s1"), { draft: "本次草稿", question_drafts: {}, revision: original.revision + 1 });
+  assert.equal(JSON.parse(f.sessions.configuration("s1")!).intent, "review");
+  started = Promise.withResolvers<void>(); release = Promise.withResolvers<void>();
+  hold = true;
+  const pending = f.call("/sessions/s1", { configuration: config("execute") }, "PATCH");
   await started.promise; await f.sessions.archive(noEffect, pid, "s1", "2026-11-04T00:00:00Z"); release.resolve();
   const conflict = await pending;
   assert.equal(conflict!.status, 409);
   assert.equal(f.sessions.get(pid, "s1").archived, true);
   assert.deepEqual((await f.call("/sessions/s1/subject-state"))!.body, { subject: { kind: "coding_session", id: "s1" }, state: "archived" });
-  // Details still reveal the saved next-round configuration to the owner; no new review intent was committed.
+  // Details still reveal the saved next-round configuration to the owner; no new execute intent was committed.
   const detail = await f.call("/sessions/s1");
-  assert.equal(detail!.status, 200); assert.ok(JSON.stringify(detail!.body).includes('"intent":"discuss"'));
+  assert.equal(detail!.status, 200); assert.ok(JSON.stringify(detail!.body).includes('"intent":"review"'));
 });
 
 

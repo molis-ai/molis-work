@@ -28,7 +28,7 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   producer.definition.manifest.artifacts.produces = [preview.type];
   producer.definition.manifest.process_items = { produces: [{ artifact_type_id: ITEM, schema_version: 1 }], consumes: [] };
   producer.definition.manifest.actions = [preview.definition, document];
-  producer.definition.start = async context => { await start(context); return { kind: "app", actions: [preview.handler, { ...document, handle: async (caller, value) => {
+  producer.definition.start = async context => { await start(context); return { actions: [preview.handler, { ...document, handle: async (caller, value) => {
     assert.equal(Object.hasOwn(caller, "host_plugin"), false);
     assert.equal(Object.hasOwn(caller, "artifact_read_callers"), false);
     Reflect.set(caller, "artifact_read_callers", []);
@@ -48,7 +48,7 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   const forged = { ...document, capability_id: "example.forged" };
   const startGood = good.definition.start;
   good.definition.manifest.actions = [relay, delegated, queryRelay, dependencies, forged];
-  good.definition.start = async context => { await startGood(context); return { kind: "app", actions: [{ ...relay,
+  good.definition.start = async context => { await startGood(context); return { actions: [{ ...relay,
     handle: (_caller, input) => context.services!.actions!.invoke(document, input) },
     { ...delegated, handle: (_caller, input) => context.services!.actions!.directory!.invoke(document, input) },
     { ...queryRelay, handle: (_caller, input) => context.services!.actions!.invokeQuery(document, input) },

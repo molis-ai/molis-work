@@ -36,7 +36,7 @@ const CONNECTOR = "sources:pull_connector", SECRET_VALUE = "fixture-token-value-
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 const manifest = {
-  plugin_uuid: PLUGIN, name: "Connector source", kind: "app",
+  plugin_uuid: PLUGIN, name: "Connector source",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: CONNECTIONS, reason: "连接服务测试声明" }, { permission: CONNECTOR, reason: "账号来源测试声明" }],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -257,7 +257,7 @@ test("S-97 S-71 E2 Feed binds and pulls an installed catalog source only for the
     integrations: [...base.integrations!, { kind: "source" as const, service_id: service, integration_id: secondSource },
       { kind: "document_import" as const, service_id: nonSource, integration_id: nonSource, document_source: nonSource, connection_methods: ["token" as const] }] };
   // The installed driver asks its scoped account client which account the person selected. Only the resulting event goes to Feed.
-  const entry = `export default { start() { return { kind: "integration", bind({ source_id }) {
+  const entry = `export default { start() { function source({ source_id }) {
     return { connector_driver: { driver_id: "observations", async health() { return { ok: true, status: "connected" }; },
       async poll(_request, control) {
         const account = await control.account.describe(), at = new Date().toISOString();
@@ -267,7 +267,8 @@ test("S-97 S-71 E2 Feed binds and pulls an installed catalog source only for the
       signal_adapter: { adapter: { plugin_id: ${JSON.stringify(base.plugin_uuid)} }, toSignalDraft(event) {
         return { kind: "update", occurred_at: event.occurred_at, observed_at: event.observed_at, payload: event.payload, provenance: {} };
       } } };
-  } }; } };`;
+  }
+  return { sources: { "${integration_id}": source, "${secondSource}": source } }; } };`;
   const offers = async () => (await client.invoke(owner, feedQueryActions.connections, {})).others ?? [];
   assert.ok(!(await offers()).some(row => row.service_id === service));
   const { preview_id } = await client.invoke(installer, pluginInstallActions.preview, { bundle: { payload: payloadOf(provider, { "index.mjs": entry }) } });
@@ -543,12 +544,12 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
       scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions, scheduling: "concurrent", input_schema: { type: "object" }, output_schema: {} } };
     const contexts: Array<{ services: PluginHostServices | undefined }> = [];
     let work: (services: PluginHostServices, caller: ActionExecutionContext) => Promise<unknown> = async () => null;
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name,
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Pull an account source" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],
       connections: { slots: [{ slot_id: "github", service_id: "github", reason: "按来源取", binding: "per_record" }] } },
-    async start(value) { contexts.push({ services: value.services }); return { kind: "app", actions: [{ ...run, handle: (caller: ActionExecutionContext) => work(value.services!, caller) }] }; } };
+    async start(value) { contexts.push({ services: value.services }); return { actions: [{ ...run, handle: (caller: ActionExecutionContext) => work(value.services!, caller) }] }; } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
     await test_.withCatalog({ homeDirectory: test_.home }, catalog =>
       catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "owner" }));

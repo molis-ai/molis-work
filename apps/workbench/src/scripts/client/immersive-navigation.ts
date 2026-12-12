@@ -38,7 +38,7 @@ export const IMMERSIVE_NAVIGATION_FACTORY_SCRIPT = `(host) => {
     const labels = { home: document.body.dataset.projectId === "personal" ? globalThis.t.text("workbench.immersive-navigation.personal-home") : globalThis.t.text("workbench.immersive-navigation.project-home"),
       market: globalThis.t.text("workbench.immersive-navigation.plugin-market"), "project-settings": globalThis.t.text("workbench.immersive-navigation.project-settings") };
     const title = document.querySelector("[data-immersive-plugin-title]");
-    if (title) { title.hidden = true; title.textContent = label || labels[surface] || surface; }
+    if (title) { title.hidden = true; title.textContent = label || labels[surface] || globalThis.t.text("workbench.immersive-shell.plugin"); }
   };
   const sync = () => {
     const plugin = currentPlugin();

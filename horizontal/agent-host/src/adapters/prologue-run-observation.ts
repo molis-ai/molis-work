@@ -53,7 +53,7 @@ const SUBAGENT_END: Readonly<Record<string, ObservationOutcome>> = { completed: 
 export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, frozen: AgentRunView["frozen"], start: RunObservationStart, model: PrologueModelConfiguration | undefined): RoundObserver {
   const work = { run_id: ref.run_id }, subjects = [{ kind: "agent_session", id: ref.session_id }];
   const conditions = {
-    prompts: frozen.prompts.map(prompt => ({ key: prompt.prompt_id, version: prompt.user_revision === undefined ? prompt.version : `${prompt.version}+${prompt.user_revision}` })),
+    prompts: frozen.prompts.map(prompt => ({ key: prompt.prompt_id, version: prompt.user_revision === undefined ? prompt.hash : `${prompt.hash}+${prompt.user_revision}` })),
     skills: frozen.skills.map(skillSubject),
     model: { provider: model?.protocol ?? "unknown", model_id: frozen.model_id },
   };

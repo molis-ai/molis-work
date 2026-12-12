@@ -1,4 +1,4 @@
-import { format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentRunUsage, AgentSubagentBudgetView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, errorMessage } from "./dom.js";
@@ -92,7 +92,7 @@ const column = (panel: Panel, child: Child) => {
   box.className = "coding-compare-column";
   box.append(el("h4", heading(panel, child)), el("p", panel.stateText(child.state)));
   const files = edits(child);
-  box.append(el("p", files.length ? text("coding.sub.files", { files: files.join(text("common.list.separator")) }) : text("coding.sub.no-files")));
+  box.append(el("p", files.length ? text("coding.sub.files", { files: listArg(files) }) : text("coding.sub.no-files")));
   const tokens = child.usage?.tokens;
   if (tokens) box.append(el("p", text("coding.sub.usage", { tokens: format.number((tokens.input || 0) + (tokens.output || 0)) })));
   if (child.result) box.append(resultBox(child));
@@ -145,7 +145,7 @@ const assignment = (_panel: Panel, child: Child, opened: ReadonlySet<string | un
   box.className = "coding-material";
   box.dataset.child = child.subagent_id + ":assignment";
   box.open = opened.has(box.dataset.child);
-  box.append(el("summary", text("coding.sub.assignment")), el("p", subtaskDescription(child.task)), el("p", text("coding.sub.workspace", { path: child.workspace_path || text("coding.sub.unknown") })), el("p", text("coding.sub.tools", { tools: (child.host_tools || []).join(text("common.list.separator")) })));
+  box.append(el("summary", text("coding.sub.assignment")), el("p", subtaskDescription(child.task)), el("p", text("coding.sub.workspace", { path: child.workspace_path || text("coding.sub.unknown") })), el("p", text("coding.sub.tools", { tools: listArg((child.host_tools || [])) })));
   return box;
 };
 

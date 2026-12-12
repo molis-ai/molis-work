@@ -1,3 +1,4 @@
+import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -5,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
+import { bundlePluginProject } from "@molis-ai/molis-work-plugin-cli";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
@@ -66,9 +69,8 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     const folders = drafts.folders(build_uuid);
     // RAC-2637 / S-105: each ignored Agent field points the author to its own location.
     const agent = { execution: "custom", roles: [{ role_id: "review", name: "Review", grants: "all" }],
-      prompts: [{ prompt_id: "review", version: 1, body: "custom" }, { prompt_id: "check", version: 1 }],
       subagents: { parent_role_ids: ["review"], budget: 0, roles: [{ role_id: "check", name: "Check", sandbox: "off" }] } };
-    const manifest = { ...JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8")), agent, actions: [
+    const manifest = { ...JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8")), agent, prompts: [agentPrompt("review", "custom"), ...declarationsOf([agentPrompt("check", "")])], actions: [
       { capability_id: "sample.save", operation: "command", action: { invalidates: ["unlisted"] } },
     ] };
     writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest));
@@ -81,7 +83,7 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     assert.deepEqual(result.errors, []);
     const saved: StudioBuildResult = JSON.parse(readFileSync(join(folders.build, "build-result.json"), "utf8"));
     assert.deepEqual(saved.warnings.flatMap(item => "message" in item ? [[item.code, item.file, item.path]] : []), [
-      ...["agent.execution", "agent.roles[0].grants", "agent.prompts[0].body", "agent.subagents.budget", "agent.subagents.roles[0].sandbox"]
+      ...["prompts[0].body", "agent.execution", "agent.roles[0].grants", "agent.subagents.budget", "agent.subagents.roles[0].sandbox"]
         .map(path => ["unknown-agent-field", "manifest.json", path]),
       ["unknown-invalidate-topic", "manifest.json", "actions[0].action.invalidates[0]"],
       ["invalidate-without-receiver", "client.mjs", "client.mjs"],
@@ -105,9 +107,12 @@ test("3b one-click install: the latest build packages as a standard code package
     service.registerProvider(pluginStudioActionProvider(home, partition));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
     const pack = (build_uuid: string) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.package" }, { build_uuid }) as
-      Promise<{ bundle: { payload: { manifest: { plugin_uuid: string }; files: { path: string; content_base64: string }[] } }; build_ok: boolean }>;
+      Promise<{ bundle: PluginPackageBundle; build_ok: boolean }>;
     const draft = await drafts.create("Notes"), folders = drafts.folders(draft.build_uuid);
     await assert.rejects(pack(draft.build_uuid), { code: "plugin_builder.package_unbuilt" });
+    assert.equal((await drafts.build(draft.build_uuid, {})).ok, true);
+    const starter = readCodePackage((await pack(draft.build_uuid)).bundle.payload);
+    assert.equal(starter.manifest.entrypoints[0]?.entrypoint, "./index.mjs");
     // A finished Manifest, where the author typed another UUID: the package still carries the draft's, so installing the draft again
     // replaces the same plugin (decision 71).
     writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...packageManifest("studio-author"), actions: [], plugin_uuid: "00000000-0000-4000-8000-0000000000aa" }));
@@ -121,8 +126,26 @@ test("3b one-click install: the latest build packages as a standard code package
     assert.equal(JSON.parse(files.get("manifest.json")!).plugin_uuid, draft.plugin_uuid);
     assert.equal(files.has("build-result.json"), false, "the build's report is not part of the package");
     // The same reader every installed package goes through takes it as it is.
-    const read = readCodePackage(first.bundle.payload as never);
+    const read = readCodePackage(first.bundle.payload);
     assert.equal(read.manifest.plugin_uuid, draft.plugin_uuid);
+    // A draft may contain the author's notes next to the bodies it declares.
+    const prompt = instructionPrompt("review", "Check the report.");
+    const manifest = { ...first.bundle.payload.manifest, prompts: declarationsOf([prompt]) };
+    writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest));
+    mkdirSync(join(folders.draft, "prompts"), { recursive: true });
+    writeFileSync(join(folders.draft, "prompts/review.md"), prompt.body);
+    writeFileSync(join(folders.draft, "prompts/notes.md"), "Private draft notes");
+    const cli = await bundlePluginProject(folders.draft);
+    assert.equal((await drafts.build(draft.build_uuid, {})).ok, true);
+    const studio = (await pack(draft.build_uuid)).bundle;
+    for (const payload of [cli.payload, studio.payload]) {
+      assert.deepEqual(payload.files.map(file => file.path).sort(), ["index.mjs", "manifest.json", "prompts/review.md"]);
+      assert.equal(readCodePackage(payload).promptBodies.review, prompt.body);
+    }
+    assert.equal(readFileSync(join(folders.draft, "prompts/notes.md"), "utf8"), "Private draft notes");
+    const extra = { path: "prompts/notes.md", content_base64: Buffer.from("notes").toString("base64") };
+    assert.throws(() => readCodePackage({ ...studio.payload, files: [...studio.payload.files, extra] }), { code: "plugin.declaration_invalid" });
+
     // A build with errors is still packaged when it has a Manifest and an entry; the person's install sheet decides, the Studio says how the build went.
     writeFileSync(join(folders.draft, "src/client.ts"), "this is not typescript(");
     const broken = await drafts.build(draft.build_uuid, {});

@@ -3,7 +3,7 @@ import { inboxErrors } from "./errors.js";
 import { ActionError, type ActionCallContext, type ActionExecutionContext, type ActionReference, type SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { InboxPagesDocument, InboxPagesGeneration, InboxPagesInputSnapshot } from "./pages-shapes.js";
-import type { InboxPagesInput } from "./actions.js";
+import type { InboxPagesInput } from "./action-schema.js";
 
 interface InboxPagesPorts {
   resultsChanged(entryKeys: readonly string[]): void;

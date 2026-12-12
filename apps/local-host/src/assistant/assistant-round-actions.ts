@@ -1,3 +1,4 @@
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { workReference, workPartition } from "./assistant-service-shared.js";
 import { actionCancelledBeforeDispatch, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -354,5 +355,5 @@ export async function assistantProjectPrompts(localHost: Pick<MolisWorkLocalHost
   try { view = await readProjectGuidance(localHost.actionClient(reference), reference); }
   catch { return []; }
   if (view.entries.length === 0) return [];
-  return [{ prompt_id: "project-guidance", version: view.revisions.length, layer: "project", body: view.runtime_prompt_prefix }];
+  return [{ prompt_id: "project-guidance", hash: promptHash(view.runtime_prompt_prefix), layer: "project", body: view.runtime_prompt_prefix }];
 }

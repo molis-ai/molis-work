@@ -1,4 +1,4 @@
-import type { TodoActorKind, TodoLink, TodoSourceInput, TodoStatus, TodoWaiting } from "./contract.js";
+import type { TodoActorKind } from "./contract.js";
 
 /**
  * Who is asking. Which todos they see is not Todo's to judge: the library is one partition's, and the platform lets a call reach it only
@@ -15,33 +15,6 @@ export interface TodoRead {
   readonly title?: string;
   readonly notes?: string;
 }
-
-export interface TodoFields {
-  readonly title?: string;
-  readonly notes?: string;
-  readonly due_date?: string | null;
-  readonly due_time?: string | null;
-  readonly planned_date?: string | null;
-  readonly remind_at?: string | null;
-  readonly important?: boolean;
-  readonly waiting?: TodoWaiting | null;
-}
-
-export interface TodoCreateInput extends TodoFields {
-  readonly title: string;
-  readonly status?: TodoStatus;
-  readonly sources?: readonly TodoSourceInput[];
-  readonly request_id?: string;
-}
-
-export type TodoBatchChange =
-  | { readonly status: TodoStatus }
-  | { readonly planned_date: string | null }
-  | { readonly due_date: string | null }
-  | { readonly shift_days: number }
-  | { readonly archive: boolean };
-
-export type TodoLinkInput = Omit<TodoLink, "link_id" | "added_at">;
 
 /**
  * What makes two requests one: who asked and the id they chose. Callers choose their own ids, so the id alone would hand one caller

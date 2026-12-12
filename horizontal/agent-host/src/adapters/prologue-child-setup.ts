@@ -12,7 +12,7 @@ import { exactCharacterKey, type PrologueSubagentRoot } from "./prologue-subagen
 import { prologueToolName, sameRef, stageInstructions } from "./prologue-node-kit.js";
 import type { RunDeps } from "./prologue-run.js";
 import type { PrologueStartInput } from "./prologue.js";
-import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
+import { TASKBOARD_PROMPT_TEXT } from "../taskboard-prompt.js";
 type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
 
 /** What a parent that hands its children their own directories may hold: reading, dispatching, asking the person, the board (its plan included),
@@ -28,7 +28,7 @@ const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.ma
 });
 
 export function childPromptDelivery(role: ChildRole, windowTokens?: number, budgets = DEFAULT_ASSISTANT_BUDGETS) {
-  return rolePromptDelivery([...role.prompts.map(promptInstruction), TASKBOARD_PROMPT], windowTokens, [], false, budgets);
+  return rolePromptDelivery([...role.prompts.map(promptInstruction), TASKBOARD_PROMPT_TEXT], windowTokens, [], false, budgets);
 }
 
 async function registerChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets = DEFAULT_ASSISTANT_BUDGETS) {

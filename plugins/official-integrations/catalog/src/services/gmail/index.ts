@@ -2,11 +2,10 @@ import { providerLocale } from "../../provider-locale.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
-  PluginDefinition,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { definePollingIntegrationPlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { gmailAccountPresentation } from "./account-presentation.js";
 import { GMAIL_SCOPE_PRESETS } from "./scope.js";
 import { gmailSays } from "./words.js";
@@ -26,7 +25,6 @@ export {
 export const gmailIntegrationManifest = {
   plugin_uuid: "141b6974-4801-4c93-a485-4b4349aa2342",
   name: "Gmail",
-  kind: "integration",
   publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["gmail-scope"],
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
@@ -43,6 +41,7 @@ export const gmailIntegrationManifest = {
   connection_services: [{
     guides: connectionGuide,
     service_id: "gmail",
+    mark: { svg_path: "assets/marks/gmail.svg" },
     title: "Gmail",
     group_id: "mail",
     summary: { key: "gmail.connection.summary" },
@@ -53,6 +52,7 @@ export const gmailIntegrationManifest = {
     card: { purpose: { key: "gmail.connection.purpose" }, provider: "Google" },
     auth: { methods: [{
       kind: "oauth", grant: "authorization_code", authorize_url: "https://accounts.google.com/o/oauth2/v2/auth",
+      callback: { path: "/api/feed/connectors/gmail/oauth/callback", project: true },
       token_url: "https://oauth2.googleapis.com/token", scopes: ["openid", "email", "https://www.googleapis.com/auth/gmail.readonly"], pkce: "S256",
       parameters: { access_type: "offline", prompt: "consent" },
       identity: { url: "{account}/v1/userinfo", account_id: [["identity:/sub"]], label: ["identity:/email", "identity:/name", "identity:/sub"] },
@@ -76,19 +76,23 @@ export function createGmailIntegrationPlugin(input: {
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
 }) {
-  const definition: PluginDefinition = definePollingIntegrationPlugin({
-    manifest: gmailIntegrationManifest,
-    createProvider(context, binding) {
-      context.requireGrant("network:googleapis.com");
-      context.requireGrant("secret:gmail");
-      return input.providerFor(binding);
+  const manifest = gmailIntegrationManifest;
+  const definition = definePlugin({
+    manifest,
+    async start(context) {
+      return {
+        presentSource: gmailSourcePresentation,
+        sources: { gmail: pollingSource({
+          manifest, now: input.now,
+          createProvider(binding) {
+            context.requireGrant("network:googleapis.com");
+            context.requireGrant("secret:gmail");
+            return input.providerFor(binding);
+          },
+          presentAccount: (cursor, label, binding) => gmailAccountPresentation(cursor, label, binding.config.scope),
+        }) },
+      };
     },
-    presentAccount: (cursor, label, binding) => gmailAccountPresentation(cursor, label, binding.config.scope),
-    presentSource: gmailSourcePresentation,
-    now: input.now,
   });
   return { ...definition, connectionText: { readLocale: (path: string) => providerLocale("gmail", path) } };
 }
-
-/** The OAuth return address Gmail's client was registered under (W5-11 §3.1 R1), kept byte for byte; a project segment may lead it. */
-export const GMAIL_OAUTH_CALLBACK_ALIAS = Object.freeze({ service: "gmail", path: "/api/feed/connectors/gmail/oauth/callback", project: true });

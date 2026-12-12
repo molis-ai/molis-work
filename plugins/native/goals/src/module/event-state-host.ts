@@ -1,3 +1,4 @@
+import type { GoalEventWrite } from "../contract/goal-event-state.js";
 import type {
   GoalAcceptanceReading,
   GoalEventScope,
@@ -22,7 +23,7 @@ export interface GoalEventStateHost {
 
 export interface GoalEventStateCore {
   mutate<T extends { event_id: string; observed_event_cursor: number; recorded: true }>(
-    input: { project_id: string; goal_id: string; actor_id: string; actor_kind?: "user" | "runtime"; idempotency_key: string },
+    input: GoalEventWrite,
     operation: string,
     hash: string,
     write: (goal: GoalRecord, actorKind: "user" | "runtime" | null) => T,

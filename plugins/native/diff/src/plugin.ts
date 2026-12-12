@@ -1,5 +1,5 @@
 import type {
-  PluginAppContribution,
+  PluginContribution,
   PluginDefinition,
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -25,11 +25,10 @@ export interface DiffPluginPorts {
 export function createDiffPlugin(ports: DiffPluginPorts = {}): PluginDefinition {
   return {
     manifest: diffManifest,
-    async start(context: PluginStartContext): Promise<PluginAppContribution> {
+    async start(context: PluginStartContext): Promise<PluginContribution> {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       await ports.onGroupSelected?.(context.input_group);
       return {
-        kind: "app",
         views: [diffUiContribution],
         actions: diffActionHandlers(context),
         routes: [bindPluginActionRoute(context, diffActions.state, request => ({

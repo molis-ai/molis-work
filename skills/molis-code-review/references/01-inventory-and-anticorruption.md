@@ -40,7 +40,7 @@
   - 重点看默认分支、提前返回、异常处理、异步 `await` 后继续执行、事务提交前后与 `finally` 清理。**给每条重要约束举一个会使它失效的具体输入或执行顺序，再找本来应该挡住它的代码。**
   - 继续核查各模块自己承诺的**组合约束**：例如分页与权限过滤同时存在时，读清两者的先后顺序、跨空过滤页续读和计数口径；一个旧请求晚于新请求返回时，读清提交前复核（`beforeEffect`）与撤销语义如何配合。
 - **各语言易漏语义核查（定位到具体语句，结合 Biome/Grit 与 `native-checks`）**：
-  - **TypeScript**：Promise 是否被等待或处理（特别警惕跨包调用因缺构建后 `.d.ts` 逃过单包 `nursery/noFloatingPromises` 的盲区）；是否存在无注释空 `catch`（`no-empty-catch.grit`）、双重强转 `x as unknown as T`（`no-double-cast.grit`）、手写 `any`（`noExplicitAny`）、生产代码遗留 `console.*`/`debugger`；动作处理器入参是否用 `InferActionInput<typeof schema>` + `bindActionHandler` 而非 `input as X` 强转；合同把字段标成可选（`?`）是否纵容某个写入方漏填必填语义字段。
+  - **TypeScript**：Promise 是否被等待或处理（特别警惕跨包调用因缺构建后 `.d.ts` 逃过单包 `nursery/noFloatingPromises` 的盲区）；是否存在无注释空 `catch`（`no-empty-catch.grit`）、双重强转 `x as unknown as T`（`no-double-cast.grit`）、手写 `any`（`noExplicitAny`）、生产代码遗留 `console.*`/`debugger`；动作收什么是否只写在 schema 里——处理器入参用 `InferActionInput<typeof schema>` + `bindActionHandler` 而非 `input as X`，存储与路由用到的输入类型也从 schema 读、没有第二份同形接口；合同把字段标成可选（`?`）是否纵容某个写入方漏填必填语义字段。
   - **SQLite（`node:sqlite`）**：空值 `NULL` 参与比较和唯一约束的三值语义、`CHECK` 约束与 `UPDATE ... WHERE` 条件能否表达同一条规则；是否零 `better-sqlite3`、零 `ALTER TABLE` / `ensureSqliteColumn`。
   - **Rust / Swift**：桌面壳、Sync Worker 与 Swift Helper（`materials` / `computer`）跨进程传递错误时保留或剥离了哪些信息，环境变量净化是否严守白名单，是否零警告通过 `cargo clippy -D warnings` 与 `swiftc -typecheck`。
   - **Shell / Node / Python 脚本**：何时退出（缺工具退 `2` 不退 `0`）、输出是否刷盘写完、失败会留下什么残留目录或进程（停进程只按 `pid`，禁 `pkill`/`killall`），是否通过 `shellcheck --severity=warning` 与 `python3 -I` `ast.parse`。
@@ -56,7 +56,7 @@
 
 - **R1 平台不分插件出身（对齐 P1 / P1b，A 组）**：
   - 严查平台直接读 `shippedParts()`、`PLATFORM_PLUGIN_REGISTRATIONS`、`BUILTIN_PLUGIN_*`、`builtinPluginBy*` 决定行为（须统一走 `effectivePluginManifests(partition)` 并监听 `plugin.changed` 事件失效缓存，严禁首次读后缓存到重启！重点核查同步来的项目报第三方插件「未安装」、伙伴插件/页面路由/可达性只看自带插件等问题）。
-  - 严查 `manifest.kind === "native"` 特判、7 类「`builtinPluginByProjectKey(k) ?? builtinPluginByManifestId(k)` 短 key 或 UUID 双查链」（平台只认 `plugin_uuid`）、在提示词/JSON 预设/正则（如 `/coding/`）/合同枚举（如 `coding-basics`）点名具体插件或 UUID，以及向模型透传 `official` 字段。
+  - 严查按插件的种类、来源或是否内置区别对待的判断、从目录名推算插件身份或另设路由键（目录、页面、深链、侧栏、设置、看板与资源地址只认 `manifest.plugin_uuid`，界面显示名称）、在提示词/JSON 预设/正则（如 `/coding/`）/合同枚举（如 `coding-basics`）点名具体插件或 UUID，以及向模型透传 `official` 字段。
   - **唯一允许保留的两种自带差异**：① `C-10` 进程内同步绑定（前提是同一能力对所有外装插件均有声明式路径）；② 安装期确认（自带随构建视同已确认，外装在安装时确认一次，确认后本人权限与运行待遇 100% 相同，`Q3`）。新项目默认插件预设（如 Schedule / `Pages + Todo + Jelly`）须放在发行/蓝图配置而非平台源码写死 UUID（`Q5`）。
 - **R2 零无依据业务上限、零静默截断、零死墙钟（对齐 P3 / P4，C 组 & `A7` 唯一登记表）**：
   - **对照 `A7` 唯一合法硬保护表逐一验明正身**：平台仅允许保留 `C-01..C-12`、16 项物理/DoS 护栏 **`L5-01..L5-16`**（`L5-01` 压缩比 200；`L5-02` Office/包安装 64 MiB & 单文件 8 MiB & 4000/5000 条目 & 导入归档 20 MiB；`L5-03` gunzip 防爆；`L5-04/05` 清单与 OAuth 正则长 256/重复 100；`L5-06/07` JSON 深度 100/节点 100 万 & UI 令牌递归 12；`L5-08` LCS 步数 20 万仍返完整 diff；`L5-09/10` 路径 64 段/255 字/`PATH_MAX` 4096；`L5-11` Node 单块 Buffer 上限超走流式；`L5-12` 32 位 `MAX_TIMER_MS`；`L5-13` SQLite `busy_timeout = 5000`；`L5-14` `mutationKeys <= 4096` 环表 & DNS 64 KiB；`L5-15` 观测库 64 MiB & 90 天滚动清理［无每日条数顶］；`L5-16` 同步 JSON 请求体 256 KiB、VCS 单次缓冲 8 MiB 超抛 `vcs.output_too_large` 不截断、网页抓取 4 MiB & 5 跳重定向超抛 `material.too_large` 不截断）及 `A7` 明确登记的外部上下文/内存有界缓冲（模型流空闲保护 `assistant.model_idle_minutes` 默认 10 分钟、Skill 正文 2 万字、Sessions 归属建议预算、Shelf 18 万字/50 图/32-128 MB/请求体 3 MB/剪贴板环表 10 条——全部超出时结构化报错拒绝，从不静默截断）。
@@ -71,6 +71,7 @@
   - 严查 `lang === "zh"` 二元分支、三语内联表写死回落 `zh`（须用 `DEFAULT_WEB_LOCALE`）、硬编码 `Intl.*Format("zh-CN")`（`no-hardcoded-locale-format.grit`）、UTC `toISOString().slice(0, 10)` 冒充本地「今天」（涉及工作记录、Goals、Jelly、Pages、Workflows 等，统一改用 SDK `localDate(tz?)`）、时间示例写死 `+08:00`、写死周一开头（须用 `weekStart(locale)` / `firstDayOfWeek`，`ja` 跟随运行时为周日不写例外 `Q6`）、按地区写死搜索引擎或字幕语言、本地协作续接页无 `t()` 写死 `zh-CN`、工作流模板用中文占位符再剥 `标题：` 前缀。
   - **严查把「未命名文档 / 未命名文件夹 / 未命名演示稿」等翻译文案直接写进数据库（`R4` / `D6`）**：库里必须存空标题或 `untitled: true` 结构化标记，展示期再按当前界面语言 `t()`！
   - **环境变量边界（`R7` / `H` 组）**：`TYPESAFE_API_KEY`、`MINIMAX_API_KEY` 等仅允许在开发与测试档位生效，严禁在生产路径悄悄覆盖本人在界面选择的连接（`HOST_CREDENTIAL_NAMES` 作 `C-02` 子进程净化清单保留并标 `R8`）；Cloudflare Worker 等部署配置缺失档位时必须直接报错（fail-closed），严禁静默回落 `dev`。
+- **界面文字归属（决定 97，规范第 9 节）**：谁的话谁说。平台词典的句子写死插件名、拿插件显示名选目标或判权限、出口新增「原句直接给人看」或判断语言的分支，按平台零特例与决定 90 抓；取词编号要让语法树认得出（完整编号或对照表），删了引用要同删各语言词条。缺译与参数不一致已由翻译检查拦，评审不重复；第三方只提供一种语言、措辞风格不卡。
 - **R8 保留项逐处旁注**：凡合法保留项（守 `C-xx`、`L5-xx`、第三方固定格式兜底、单向否决、目录数据、有决定编号的产品预设、`C-10` 进程内绑定）旁边必须有一行注释写明依据；**缺注释的一并检出**。
 
 ### 门禁 2：词表与自然语言正则边界（决定 90 / R4）

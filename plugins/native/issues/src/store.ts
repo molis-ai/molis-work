@@ -1,14 +1,13 @@
 import { randomBytes } from "node:crypto";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDatabaseReader, PluginSqlRow, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { IssueCreate, IssueDelete, IssueDiscard, IssueList, IssueType, IssueUpdate } from "./action-schema.js";
 import { validateIssueImages, type IssueImage } from "./images.js";
 import { issueError } from "./errors.js";
 export { ISSUES_DATABASE } from "./database.js";
 export type { IssueImage } from "./images.js";
 
-export const ISSUE_TYPES = ["bug", "experience", "feature"] as const;
-export type IssueType = typeof ISSUE_TYPES[number];
 export interface IssueContext {
   recorded_at: string;
   page: { url: string | null; title: string | null; provenance: "host_snapshot" | "client_reported" } | null;
@@ -22,11 +21,6 @@ export interface IssueSummary {
 export interface Issue extends IssueSummary { images: IssueImage[] }
 /** Returned by creation paths (`issues.create`, `issues.capture`, `issues.name_draft`); `creation_token` is present only on fresh creation, never on replay/read/list. */
 export interface CreatedIssue extends Issue { creation_token?: string }
-export interface IssueCreate { title: string; type: IssueType; description: string; images?: IssueImage[] }
-export interface IssueUpdate { id: string; expected_version?: number; title?: string; type?: IssueType; description?: string; images?: IssueImage[] }
-export interface IssueDelete { id: string; expected_version?: number }
-export interface IssueDiscard { id: string; creation_token: string }
-export interface IssueList extends PageRequest { readonly type?: IssueType; readonly id?: string }
 export type IssueListResult = Page<IssueSummary>;
 
 function decode(row: PluginSqlRow): IssueSummary {
@@ -38,23 +32,12 @@ function text(value: unknown, key: "issues.error.issue-id-invalid" | "issues.err
   if (typeof value !== "string" || [...value].length > maximum || nonempty && !value.trim()) throw issueError("actions.input_invalid", key);
 }
 /** What the person writes is taken whole, however long; only a missing or (for a title) blank one is refused. */
-function words(value: unknown, key: "issues.error.title-invalid" | "issues.error.description-invalid", nonempty = false): asserts value is string {
-  if (typeof value !== "string" || nonempty && !value.trim()) throw issueError("actions.input_invalid", key);
-}
 function fields(input: Partial<IssueCreate>): void {
-  if (input.title !== undefined) words(input.title, "issues.error.title-invalid", true);
-  if (input.description !== undefined) words(input.description, "issues.error.description-invalid");
+  if (input.title !== undefined && !input.title.trim()) throw issueError("actions.input_invalid", "issues.error.title-invalid");
   if (input.images !== undefined) validateIssueImages(input.images);
-  if (input.type !== undefined && !ISSUE_TYPES.includes(input.type)) throw issueError("actions.input_invalid", "issues.error.type-required");
 }
 function expectedId(input: { id: string }): void {
   text(input.id, "issues.error.issue-id-invalid", 100, true);
-}
-function expectedDiscard(input: IssueDiscard): void {
-  expectedId(input);
-  if (typeof input.creation_token !== "string" || !input.creation_token.trim() || input.creation_token.length > 160) {
-    throw issueError("actions.input_invalid", "issues.error.undo-token-missing");
-  }
 }
 
 /** Business SQL stays with Issue; this object cannot select a Home or open a database. */
@@ -69,7 +52,6 @@ export class IssueStore {
     return { ...decode(row), images: JSON.parse(String(row.images_json)) as IssueImage[] };
   }
   list(input: IssueList): IssueListResult {
-    fields({ type: input.type });
     const limit = input.page_size ?? 50;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw issueError("actions.input_invalid", "issues.error.page-size");
     const clauses = ["submitter_id = ?"], parameters: PluginSqlValue[] = [this.owner];
@@ -90,8 +72,6 @@ export class IssueStore {
   }
   /** `capture.named`: the title and type came from Issue's own model call, so the list says it was named for the person. */
   async create(input: IssueCreate, caller: ActionExecutionContext, capture?: { id: string; validate: () => void; named?: boolean }): Promise<CreatedIssue> {
-    words(input.title, "issues.error.title-invalid", true); words(input.description, "issues.error.description-invalid");
-    if (!ISSUE_TYPES.includes(input.type)) throw issueError("actions.input_invalid", "issues.error.type-required");
     fields(input);
     return this.db.transaction(caller.beforeEffect, db => {
       capture?.validate();
@@ -121,7 +101,7 @@ export class IssueStore {
   }
   /** Takes back a record nobody has changed since it was made using its one-time creation token (C-08, Decision 88 / Ruling 28 D1). */
   async discard(input: IssueDiscard, caller: ActionExecutionContext): Promise<{ id: string; discarded: true }> {
-    expectedDiscard(input);
+    expectedId(input);
     return this.db.transaction(caller.beforeEffect, db => {
       const row = db.get("SELECT issue_id, submitter_id, created_version FROM issue_creations WHERE token = ?", [input.creation_token]);
       if (!row || String(row.issue_id) !== input.id || String(row.submitter_id) !== this.owner) {

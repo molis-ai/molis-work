@@ -8,7 +8,7 @@ const MIGRATIONS_DIR=new URL('../../server/migrations/',import.meta.url);
 /** Run one sync migration file as separate statements, in file order (D1's local binding takes one statement per prepare). */
 export async function applySql(db,file){
   const sql=readFileSync(new URL('../../server/migrations/'+file,import.meta.url),'utf8');
-  for(const [statement] of sql.matchAll(/CREATE TRIGGER[\s\S]*?\nEND;|CREATE (?:TABLE|INDEX|UNIQUE INDEX)[\s\S]*?;|DROP TRIGGER \w+;|INSERT INTO sync_schema[\s\S]*?;/g))await db.prepare(statement).run();
+  for(const [statement] of sql.matchAll(/CREATE TRIGGER[\s\S]*?\nEND;|CREATE (?:TABLE|VIEW|INDEX|UNIQUE INDEX)[\s\S]*?;|DROP TRIGGER \w+;|INSERT INTO sync_schema[\s\S]*?;/g))await db.prepare(statement).run();
 }
 
 /** Run every server D1 migration in filename order (`0001_sync.sql`, `0002_...`, ...). */

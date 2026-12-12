@@ -143,7 +143,7 @@ pub(super) async fn ensure(
     let sets = db.batch(vec![
         member.guard(db)?,
         db.prepare(format!("INSERT INTO im_rooms(id,tenant_id,project_id,catalog_space,title,created_by,created_at,updated_at)
-            SELECT lower(hex(randomblob(16))),?1,?2,?3,title,?5,unixepoch(),unixepoch() FROM ({}) WHERE true LIMIT 1
+            SELECT lower(hex(randomblob(16))),?1,?2,?3,title,?4,unixepoch(),unixepoch() FROM ({}) WHERE true LIMIT 1
             ON CONFLICT(tenant_id,project_id) DO NOTHING", access::PROJECT)).bind(&insert_args)?,
         read()?,
     ]).await.map_err(access::transaction_error)?;

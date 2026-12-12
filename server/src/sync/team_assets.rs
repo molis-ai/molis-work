@@ -7,7 +7,7 @@ use worker::D1Database;
 
 const DENIED: Failure = Failure(403, "TEAM_PERSONAL_ASSET");
 pub(crate) const CATALOG: &str = r#"["io.molis.work.module.projects.v1","projects"]"#;
-const GUIDANCE: &str = r#"["system.project-guidance","guidance"]"#;
+pub(super) const GUIDANCE: &str = r#"["system.project-guidance","guidance"]"#;
 
 pub(super) fn collection(namespace: &str) -> ApiResult<()> {
     require(matches!(namespace, CATALOG | GUIDANCE), DENIED.0, DENIED.1)

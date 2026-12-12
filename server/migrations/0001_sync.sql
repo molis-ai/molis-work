@@ -190,3 +190,18 @@ CREATE TRIGGER sync_events_release AFTER DELETE ON sync_events BEGIN
     WHERE space=OLD.space AND namespace=OLD.namespace AND operation=OLD.operation;
   UPDATE sync_usage SET used_bytes=used_bytes-OLD.content_bytes WHERE space=OLD.space;
 END;
+
+-- The current catalog head, shared by guidance, discussion, approvals and live rooms.
+CREATE VIEW team_live_projects AS
+  SELECT h.space,h.key AS project,e.value
+  FROM sync_heads h JOIN sync_events e ON e.revision=h.revision AND e.space=h.space AND e.namespace=h.namespace AND e.key=h.key
+  WHERE h.namespace='["io.molis.work.module.projects.v1","projects"]'
+    AND h.deleted_at IS NULL AND h.purged_at IS NULL;
+
+CREATE TABLE team_project_guard (space TEXT NOT NULL, project TEXT NOT NULL);
+CREATE TRIGGER check_team_project BEFORE INSERT ON team_project_guard BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM team_live_projects WHERE space=NEW.space AND project=NEW.project
+  ) THEN RAISE(ABORT,'TEAM_PROJECT_DENIED') END;
+  SELECT RAISE(IGNORE);
+END;

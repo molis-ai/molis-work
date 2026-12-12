@@ -171,7 +171,16 @@ test('tenant catalog and guidance use the personal two-field transport with live
   await deny(call('/v1/changes', removal), 403, 'TEAM_POLICY_DENIED');
   grants['work.project.delete'].OWNER = 'ALL';
   version++;
+  const late = {...guidanceChange,mutation:{...guidanceChange.mutation,base:batch.receipts[1].revision,operationId:'late-guidance'}};
+  const beforeDeletion = receiptCount();
+  await deny(call('/v1/changes',{changes:[removal,late]}),403,'TEAM_PROJECT_DENIED');
+  assert.equal(receiptCount(),beforeDeletion);
+  assert.equal((await ok(call(current('p')))).event.revision,pluginRevision);
   const deletion = await ok(call('/v1/changes', removal));
+  await deny(call('/v1/changes',late),403,'TEAM_PROJECT_DENIED');
+  await deny(call('/v1/changes',guidanceChange),403,'TEAM_PROJECT_DENIED');
+  assert.equal(receiptCount(),beforeDeletion+1);
+  assert.deepEqual(await ok(call(read(namespace(guidance)))),{events:[],more:false});
   const purge = {namespace: namespace(catalog), key: 'p', revision: deletion.revision, confirm: true};
   const paid = await ok(call('/v1/team/status'));
   assert.equal(paid.creditBalance, 7);

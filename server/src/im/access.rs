@@ -1,6 +1,6 @@
 use crate::auth::{Credentials, User};
 use crate::error::{ApiResult, Failure, require};
-use crate::sync::{CATALOG, Team, team_space_id};
+use crate::sync::{Team, team_space_id};
 use crate::team_access::{CHANGED, MEMBER, TeamAccess};
 use serde_json::Value;
 use wasm_bindgen::JsValue;
@@ -13,16 +13,14 @@ pub(super) const MANAGE: &str = "work.im.share.manage";
 /// Existing discussions keep the scope they were created under, including after a share is withdrawn.
 pub(super) const PROJECT: &str = "SELECT title FROM im_project_shares
     WHERE tenant_id=?1 AND project_id=?2 AND ?3 IS NULL
-    UNION ALL SELECT json_extract(e.value,'$.project.title') FROM sync_heads h
-    JOIN sync_events e ON e.revision=h.revision AND e.space=h.space AND e.namespace=h.namespace AND e.key=h.key
-    WHERE h.space=?3 AND h.namespace=?4 AND h.key=?2 AND h.deleted_at IS NULL AND h.purged_at IS NULL";
+    UNION ALL SELECT json_extract(value,'$.project.title') FROM team_live_projects
+    WHERE space=?3 AND project=?2";
 
-pub(super) fn project_args(tenant: &str, project: &str, space: Option<&str>) -> [JsValue; 4] {
+pub(super) fn project_args(tenant: &str, project: &str, space: Option<&str>) -> [JsValue; 3] {
     [
         tenant.into(),
         project.into(),
         space.map_or(JsValue::NULL, JsValue::from_str),
-        CATALOG.into(),
     ]
 }
 
@@ -217,8 +215,8 @@ pub(super) fn room_guards(
         member.guard(db)?,
         db.prepare(format!(
             "INSERT INTO im_transaction_guards(access_denied) SELECT 1 WHERE NOT EXISTS (
-            SELECT 1 FROM im_rooms r WHERE r.id=?5 AND r.tenant_id=?1 AND r.project_id=?2
-            AND r.catalog_space IS ?3 AND (?6=0 OR r.archived_at IS NULL) AND EXISTS ({PROJECT}))"
+            SELECT 1 FROM im_rooms r WHERE r.id=?4 AND r.tenant_id=?1 AND r.project_id=?2
+            AND r.catalog_space IS ?3 AND (?5=0 OR r.archived_at IS NULL) AND EXISTS ({PROJECT}))"
         ))
         .bind(&args)?,
     ])

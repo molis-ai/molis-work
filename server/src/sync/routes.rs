@@ -160,7 +160,7 @@ async fn serve(
                 return Err(Failure(400, "INVALID_CURSOR"));
             };
             trace.enter("changes.page");
-            changes::page(db, space, &namespace, after).await
+            changes::page(db, space, &namespace, after, team.is_some()).await
         }
         (Method::Post, "/v1/changes/check") => {
             let team = team.ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
@@ -218,7 +218,9 @@ async fn serve(
             let mut receipt = mutation.commit(db, space, limit, team).await?;
             if let Some(after) = cursor {
                 trace.enter("changes.followup");
-                match changes::followup(db, space, mutation.namespace, after, limit).await {
+                match changes::followup(db, space, mutation.namespace, after, team.is_some(), limit)
+                    .await
+                {
                     Ok(snapshot) => receipt["followup"] = snapshot,
                     // An old receipt can still be replayed after deselection. It
                     // confers no access to the now-disabled stream.

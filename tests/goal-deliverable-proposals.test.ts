@@ -64,15 +64,19 @@ test("deliverables from anyone but the person are proposals the person confirms 
   const target = { goal_id: "G1", reference: { version_uuid: secondId } };
   for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) {
     const visible = async () => (await actions.invoke(person, role.list, { goal_id: "G1" }) as Page<GoalDeliverable>).items
-      .filter(item => item.reference.version_uuid === secondId).map(item => item.proposed);
+      .filter(item => item.reference.version_uuid === secondId).map(({ proposed, reason }) => ({ proposed, reason }));
+    await actions.invoke(assistant, role.add, target);
+    assert.deepEqual(await visible(), [{ proposed: true, reason: null }]);
+    assert.deepEqual(await actions.invoke(assistant, role.remove, target), { removed: true });
+    assert.deepEqual(await visible(), []);
     await actions.invoke(assistant, role.add, { ...target, reason: "Check this version" });
-    assert.deepEqual(await visible(), [true]);
+    assert.deepEqual(await visible(), [{ proposed: true, reason: "Check this version" }]);
     assert.deepEqual(await actions.invoke(assistant, role.remove, target), { removed: true });
     assert.deepEqual(await visible(), []);
     await actions.invoke(person, role.add, target);
     await assert.rejects(actions.invoke(assistant, role.remove, target),
       { code: role === goalsDeliverableActions ? "goals.deliverable_confirmed" : "goals.artifact_input_confirmed" });
-    assert.deepEqual(await visible(), [false]);
+    assert.deepEqual(await visible(), [{ proposed: false, reason: null }]);
     assert.deepEqual(await actions.invoke(person, role.remove, target), { removed: true });
     assert.deepEqual(await visible(), []);
   }

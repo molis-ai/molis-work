@@ -54,7 +54,7 @@ const pinInput = object({ goal_id: identifier, subject, reason }, ["goal_id", "s
  * Only the person records deliverables; anyone else's call records a `goal.output.proposal` they confirm or turn down.
  */
 export const goalsDeliverableActions = {
-  add: linking(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.add", "记下目标的交付物", "Link an artifact version as a deliverable without copying or editing it. Repeats return the same record. Assistant, Coding, workflow and MCP callers must give a reason and only propose the link for the person's confirmation at closure.", "local_write",
+  add: linking(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.add", "记下目标的交付物", "Link an artifact version as a deliverable without copying or editing it. The person can confirm a proposal or link the version directly. Other callers can propose the link with an optional reason. Repeating a proposal returns the existing record.", "local_write",
     addInput, object({ deliverable, replayed: boolean }))),
   remove: linking(goalAction<{ removed: boolean }>()("goals.deliverables.remove", "移除目标的交付物", "Only the person can unlink a confirmed deliverable or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
     removeInput, object({ removed: boolean }))),
@@ -74,7 +74,7 @@ export function confirmedGoalDeliverables(ledger: ContextLedgerApi, projectId: s
 
 /** A version in the 成果库 a Goal takes as an input (A4b, 「作为 Goal 的输入」); same rules as deliverables. */
 export const goalsArtifactInputActions = {
-  add: linking(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.add", "把成果作为目标的输入", "Link an artifact version as input without copying or editing it. Repeats return the same record. Assistant, Coding, workflow and MCP callers must give a reason and only propose the link for the person's confirmation.", "local_write",
+  add: linking(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.add", "把成果作为目标的输入", "Link an artifact version as input without copying or editing it. The person can confirm a proposal or link the version directly. Other callers can propose the link with an optional reason. Repeating a proposal returns the existing record.", "local_write",
     addInput, object({ input: deliverable, replayed: boolean }))),
   remove: linking(goalAction<{ removed: boolean }>()("goals.artifact_inputs.remove", "移除目标的成果输入", "Only the person can unlink a confirmed artifact input or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
     removeInput, object({ removed: boolean }))),

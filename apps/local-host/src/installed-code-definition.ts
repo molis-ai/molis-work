@@ -247,8 +247,9 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     ...(spec.agent_prompts !== undefined ? { agent_prompts: spec.agent_prompts } : {}),
     ...(spec.agent_prompt_names !== undefined ? { agent_prompt_names: spec.agent_prompt_names } : {}),
     ...(spec.methods !== undefined ? { methods: spec.methods } : {}),
+    // The supervisor retains this contract across restarts. A worker's validator expires when it stops.
+    event_types: declaredEventTypes,
     // Static metadata (when shipped) is visible before `start()`; live code overrides after load.
-    get event_types() { return latest?.event_types ?? declaredEventTypes; },
     get instructions() { return latest?.instructions ?? spec.instructions; },
     get agent_skills() { return latest?.agent_skills ?? spec.agent_skills; },
 

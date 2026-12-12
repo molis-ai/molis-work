@@ -133,7 +133,7 @@ function definition<I, O>(name: string, title: string, description: string, oper
 }
 
 export const agentDelegationActions = {
-  prepare: definition<AgentDelegationProposal, AgentDelegationPreparation>("agent.delegations.prepare", "查看工作权限候选", "按当前工作范围与候选动作读取可授予的有限操作与目标摘要，不修改任何已存权限。", "query", inputSchemaFor<AgentDelegationProposal>()(object(proposal)), prepareOutput),
+  prepare: definition<AgentDelegationProposal, AgentDelegationPreparation>("agent.delegations.prepare", "查看工作权限候选", "List limited operations and target summaries that can be granted for this work and the proposed actions. Do not change existing permissions.", "query", inputSchemaFor<AgentDelegationProposal>()(object(proposal)), prepareOutput),
   grant: definition<AgentDelegationGrantInput, AgentDelegationProjection>("agent.delegations.grant", "保存工作权限", "确认候选摘要后保存本次工作或持续生效的有限委托选择，并返回最新权限投影。", "command", inputSchemaFor<AgentDelegationGrantInput>()(object(grant)), selectionOutput),
   narrow: definition<AgentDelegationNarrowInput, AgentDelegationProjection>("agent.delegations.narrow", "收窄现有权限", "收窄已保存的有限委托操作范围或收紧方式，并立即失效超出的在途许可；可选版本字段仅作观察信息。", "command", inputSchemaFor<AgentDelegationNarrowInput>()(object({ ...at, ...token, keep: DELEGATION_KEEP_SCHEMA, mode, expires_at: date }, ["work_id", "lifetime", "id", "keep", "mode", "expires_at"])), selectionOutput),
   revoke: definition<AgentDelegationUpdateInput, AgentDelegationProjection>("agent.delegations.revoke", "撤销现有权限", "立即撤销这条工作或持续委托，并拒绝尚未派出的受控操作；可选版本字段仅作观察信息。", "command", inputSchemaFor<AgentDelegationUpdateInput>()(object({ ...at, ...token }, ["work_id", "lifetime", "id"])), selectionOutput),

@@ -576,7 +576,7 @@ export const agentHostCapabilities = {
    */
   checkEvidence: {
     capability_id: "agent.evidence.check", operation: "query",
-    action: { title: "核对本会话的命令回执", description: "调用方自己会话里一轮跑过的几条命令：有没有回执、怎样结束、之后这一轮有没有再改文件。只给事实，不给输出，不会再跑它。", kind: "query", effect: "read",
+    action: { title: "核对本会话的命令回执", description: "Check command receipts in one round of the caller's own session. Report whether each command has a receipt, how it ended, and whether the round made further file changes. Never return command output or run a command again.", kind: "query", effect: "read",
       scope: "project", audiences: ["agent", "workflow"], permissions: [], subject_kinds: [], scheduling: "concurrent",
       input_schema: inputSchemaFor<AgentEvidenceCheckRequest>()({ type: "object", required: ["run_id", "command_call_ids"], properties: {
         run_id: entryId, command_call_ids: { type: "array", maxItems: 8, uniqueItems: true, items: entryId } } }),

@@ -547,7 +547,7 @@ export const observationActions = {
   recordsQuery: {
     capability_id: "observation.records.query",
     operation: "query",
-    action: { title: "查询工作记录", description: "按工作、对象、时间、版本或增量游标查询工作记录，遵守用途开关与跨项目边界",
+    action: { title: "查询工作记录", description: "Query work records by work, object, time, revision or incremental cursor. Respect purpose settings and cross-project access boundaries.",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationQueryInput>()(objectSchema({
         use: { enum: OBSERVATION_USES },
@@ -566,7 +566,7 @@ export const observationActions = {
   evidenceGet: {
     capability_id: "observation.evidence.get",
     operation: "query",
-    action: { title: "读取工作记录证据", description: "按记录编号读取证据快照或核对主人版本引用，遵守用途开关与跨项目边界",
+    action: { title: "读取工作记录证据", description: "Read an evidence snapshot or verify a reference to its owner's version by record ID. Purpose settings and cross-project access apply.",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationEvidenceGetInput>()(objectSchema({
         record_id: token,
@@ -583,7 +583,7 @@ export const observationActions = {
   evidenceList: {
     capability_id: "observation.evidence.list",
     operation: "query",
-    action: { title: "批量读取工作记录证据", description: "按一组记录编号一次读取各自的证据快照或核对主人版本引用，逐条遵守用途开关与跨项目边界，任一条越界整次拒绝",
+    action: { title: "批量读取工作记录证据", description: "Read evidence snapshots or verify owner version references for a batch of record IDs. Apply purpose and project access checks to each. Reject the whole batch if any record falls outside scope.",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationEvidenceListInput>()(objectSchema({
         record_ids: { type: "array", minItems: 1, maxItems: OBSERVATION_EVIDENCE_LIST_MAX_RECORDS, items: token },
@@ -599,7 +599,7 @@ export const observationActions = {
   coverageGet: {
     capability_id: "observation.coverage.get",
     operation: "query",
-    action: { title: "查看记录覆盖与缺口", description: "查看各入口、插件与后台任务的采集覆盖状态、截止时间与缺口，区分无活动与缺记录",
+    action: { title: "查看记录覆盖与缺口", description: "Inspect collection coverage, cutoffs and gaps by entry point, plugin and background task. Distinguish inactivity from missing records.",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<ObservationCoverageGetInput>()(objectSchema({
         use: { enum: OBSERVATION_USES },

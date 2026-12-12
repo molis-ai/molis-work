@@ -318,6 +318,7 @@ export interface ActionMetadata {
   readonly title: string;
   /** Localized display title (single-line, no arguments/plurals, max 80 chars). Falls back to `title` when omitted. */
   readonly title_text?: TextRef;
+  /** Stable action semantics for callers, including models. UI translations must only change the display fields. */
   readonly description: string;
   /** Localized display description (single-line, no arguments/plurals, max 400 chars). Falls back to `description` when omitted. */
   readonly description_text?: TextRef;

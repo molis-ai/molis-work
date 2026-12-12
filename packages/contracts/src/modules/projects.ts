@@ -406,7 +406,7 @@ export const projectSettingsCapabilities = {
   runtime: {
     capability_id: "projects.settings.runtime.read",
     operation: "query",
-    action: { title: "项目运行时", description: "读取当前项目选定的 Agent 运行时标识；没有选择时返回空值，表示用默认运行时", kind: "query", effect: "read", scope: "project",
+    action: { title: "项目运行时", description: "Read the selected agent runtime ID for this project. A null result means the default runtime applies.", kind: "query", effect: "read", scope: "project",
       audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<[]>()({ type: "array", maxItems: 0 }), output_schema: RUNTIME_PICK_SCHEMA, output_type: "project.runtime.optional" },
   } as ActionDefinition<[], string | null>,
@@ -466,7 +466,7 @@ export const projectDirectoryActions = {
   get: {
     capability_id: "projects.directories.get",
     operation: "query",
-    action: { title: "项目目录", description: "读取当前项目关联的文件夹：每个是只读还是可读写，哪个是默认工作目录；只读", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
+    action: { title: "项目目录", description: "List directories linked to the current project with read-only or read-write access and identify the default workspace. Do not change these settings.", kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
       permissions: [], subject_kinds: ["project"], input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
@@ -515,7 +515,7 @@ export const projectPluginActions = {
     operation: "query",
     action: {
       title: "项目插件成员",
-      description: "读取当前项目的插件成员和隐藏状态，返回供保存时核对的版本",
+      description: "Read the current project's plugin membership and visibility settings with a version to check when saving.",
       kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
@@ -555,7 +555,7 @@ export const partitionPluginActions = {
     operation: "query",
     action: {
       title: "分区插件成员",
-      description: "读取当前分区（个人空间或项目）启用了哪些插件，返回保存时要核对的版本",
+      description: "List enabled plugins in this personal or project partition and return the version to check when saving.",
       kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",

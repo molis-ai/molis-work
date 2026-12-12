@@ -80,7 +80,7 @@ function homeDockDefaultRule(manifests: readonly PluginManifest[]): ActionSceneD
     }
   }
   return { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY, name: "首页事项处理建议",
-    instructions: "根据事项原文，在当前可用动作中推荐完成或忽略，由用户决定是否执行。",
+    instructions: "Use the original event text and currently available actions to recommend completing or dismissing it. Leave execution to the person.",
     subject_kinds: [...kinds], options: [...options.values()] };
 }
 

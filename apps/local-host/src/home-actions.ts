@@ -55,17 +55,17 @@ const define = <O>() => <const S extends ActionSchema>(id: string, title: string
 export const homeActions = {
   ...homeEventActions,
   ...homeOfferActions,
-  readJudgment: define<HomeJudgmentState>()("home.judgment.read", "首页判断规则", "读取这个项目主页判断现在用的判断规则、可以选用的判断规则、可交给判断的能力和当前绑定；只读，不调用模型。", "query", empty, {
+  readJudgment: define<HomeJudgmentState>()("home.judgment.read", "首页判断规则", "Read the project home rule, selectable rules, eligible capabilities and current binding. No model call.", "query", empty, {
     type: "object", properties: { function_key: { type: ["string", "null"] }, functions: { type: "array", items: { type: "object", properties: { function_key: text, name: text }, required: ["function_key", "name"] } },
       capabilities: { type: "array", items: { type: "object" } }, binding: { type: ["object", "null"] } }, required: ["function_key", "functions", "capabilities", "binding"],
   }, ["home:read"]),
-  writeJudgment: define<{ function_key: string | null }>()("home.judgment.write", "设置首页判断", "为这个项目的首页选定一条判断规则；function_key 为空则停用首页判断。只改绑定，不会立刻重新判断事项。", "local_write", {
+  writeJudgment: define<{ function_key: string | null }>()("home.judgment.write", "设置首页判断", "Bind a rule to this project's home page. Clear function_key to disable judgment. Change the binding only, without reevaluating events.", "local_write", {
     type: "object", properties: { function_key: { type: ["string", "null"] } }, required: ["function_key"],
   }, { type: "object", properties: { function_key: { type: ["string", "null"] } }, required: ["function_key"] }, ["home:write"]),
-  evaluate: define<HomeRecommendations>()("home.judgment.evaluate", "重新判断首页事项", "对给定的 1 至 20 件首页事项逐件运行已启用的首页判断规则，记录并返回新的判断结果；会调用模型并可能产生费用，没有启用判断规则时不可用。", "local_write", {
+  evaluate: define<HomeRecommendations>()("home.judgment.evaluate", "重新判断首页事项", "Apply the enabled home rule to each of 1 to 20 supplied events. Save and return new judgments. Uses a model and may incur charges. Unavailable when home judgment is disabled.", "local_write", {
     type: "object", properties: { subjects: { type: "array", minItems: 1, maxItems: 20, items: subjectSchema } }, required: ["subjects"],
   }, resultSchema, [...homeDockScene.permissions], homeDockScene, { cost: "metered" }),
-  recommendations: define<HomeRecommendations>()("home.recommendations.read", "当前首页建议", "读取首页事项现有的判断结果（建议与可用动作），只含调用者有权读取的事项；没有启用判断规则时返回空。只读，不调用模型、不重新判断。", "query", empty, resultSchema, ["home:read"]),
+  recommendations: define<HomeRecommendations>()("home.recommendations.read", "当前首页建议", "Read existing recommendations and available actions for accessible home events. Return an empty list when no rule is active. No model call or reevaluation.", "query", empty, resultSchema, ["home:read"]),
 };
 /** All Home provider permissions (defined in `local-provider-permissions.ts` to keep `local-owner-permissions.ts` cycle-free). */
 export const homeDockBindingId = (project: string) => `${HOME_DOCK_SCENE_ID}:${project}`;

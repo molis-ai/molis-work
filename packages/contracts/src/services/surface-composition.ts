@@ -355,26 +355,26 @@ export const homeLayoutActions = {
   read: {
     capability_id: "surfaces.home-layout.read",
     operation: "query",
-    action: { title: "读首页排法", description: "读你在这个项目首页的排法：块的顺序、哪些隐藏、各显示几条；没排过就是默认排法",
+    action: { title: "读首页排法", description: "Read the person's home layout for the project, including block order, visibility and item counts. Return the default if no layout has been saved.",
       kind: "query", scope: "project", effect: "read", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }), output_schema: HOME_LAYOUT_STATE_SCHEMA },
   } as ActionDefinition<Record<string, never>, HomeLayoutState>,
   save: {
     capability_id: "surfaces.home-layout.save",
     operation: "command",
-    action: { ...homeLayoutAction("调整首页", "把你在这个项目首页的排法存成这一份，立即生效；原来那份留作撤销，只影响你自己"),
+    action: { ...homeLayoutAction("调整首页", "Save this person's home layout for the project and apply it immediately. Keep the prior layout for undo. Other people are unaffected."),
       input_schema: inputSchemaFor<{ layout: HomeLayout }>()({ type: "object", required: ["layout"], properties: { layout: HOME_LAYOUT_SCHEMA } }) },
   } as ActionDefinition<{ layout: HomeLayout }, HomeLayoutState>,
   undo: {
     capability_id: "surfaces.home-layout.undo",
     operation: "command",
-    action: { ...homeLayoutAction("撤销首页调整", "把首页退回上一次的排法；再撤销一次就回到刚才那份"),
+    action: { ...homeLayoutAction("撤销首页调整", "Restore the previous project home layout. Undoing again returns to the layout just replaced."),
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },
   } as ActionDefinition<Record<string, never>, HomeLayoutState>,
   reset: {
     capability_id: "surfaces.home-layout.reset",
     operation: "command",
-    action: { ...homeLayoutAction("首页恢复默认", "把首页恢复成默认排法；原来那份留作撤销"),
+    action: { ...homeLayoutAction("首页恢复默认", "Reset the project home layout to its default and keep the previous one for undo."),
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },
   } as ActionDefinition<Record<string, never>, HomeLayoutState>,
 };

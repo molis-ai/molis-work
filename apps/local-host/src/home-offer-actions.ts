@@ -17,15 +17,15 @@ export const homeOfferActions: {
   offers: ActionDefinition<InferActionInput<typeof SUBJECT_OFFERS_INPUT_SCHEMA>, HomeActionOffers>;
   execute: ActionDefinition<HomeOfferExecutionInput, { title: string; result: unknown }>;
 } = {
-  choices: { capability_id: "home.actions.choices", operation: "query", action: { ...metadata, title: "事项动作的规则选项", description: "从原插件声明发现可供规则选择的动作身份；实际事项输入仍须准备和检查。", kind: "query", effect: "read",
+  choices: { capability_id: "home.actions.choices", operation: "query", action: { ...metadata, title: "事项动作的规则选项", description: "Discover action identities a rule may choose from the source plugin's declarations. Prepare and validate the actual input for the event separately.", kind: "query", effect: "read",
     input_schema: choicesInput,
     output_schema: { type: "object", properties: { choices: { type: "array", items: { type: "object", properties: {
       key: recommendationKey, offer_id: { type: "string" }, title: { type: "string" }, source: ACTION_REFERENCE_SCHEMA, action: ACTION_REFERENCE_SCHEMA,
       provider_title: { type: "string" }, subject_kinds: { type: "array", items: { type: "string" } }, availability,
     }, required: ["key", "offer_id", "title", "source", "action", "provider_title", "subject_kinds", "availability"] } } }, required: ["choices"] } } },
-  offers: { capability_id: "home.actions.prepare", operation: "query", action: { ...metadata, title: "事项可用动作", description: "发现插件提供的当前事项动作，核对权限与完整输入；不会执行。", kind: "query", effect: "read",
+  offers: { capability_id: "home.actions.prepare", operation: "query", action: { ...metadata, title: "事项可用动作", description: "Discover actions currently offered for this event and check permissions and complete inputs without executing anything.", kind: "query", effect: "read",
     input_schema: SUBJECT_OFFERS_INPUT_SCHEMA, output_schema: { type: "object", properties: { offers: { type: "array", items: { ...preparedOffer, properties: { ...preparedOffer.properties, availability }, required: [...preparedOffer.required, "availability"] } }, issues: { type: "array", items: { type: "string" } }, sources: { type: "array", items: ACTION_REFERENCE_SCHEMA } }, required: ["offers", "issues", "sources"] } } },
-  execute: { capability_id: "home.actions.execute", operation: "command", action: { ...metadata, title: "执行事项动作", description: "重新核对原提供方、动作和输入，再通过共同执行服务调用；业务幂等与恢复由原动作负责。", kind: "operation", effect: "local_write",
+  execute: { capability_id: "home.actions.execute", operation: "command", action: { ...metadata, title: "执行事项动作", description: "Revalidate the original provider, action and input before invoking the shared execution service. The original action owns idempotency and recovery.", kind: "operation", effect: "local_write",
     input_schema: executeInput,
     output_schema: { type: "object", properties: { title: { type: "string" }, result: {} }, required: ["title", "result"] } } },
 };

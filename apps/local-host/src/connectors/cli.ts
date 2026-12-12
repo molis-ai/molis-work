@@ -381,12 +381,12 @@ export const connectorCliActions: {
   connect: ActionDefinition<InferActionInput<typeof authorizationInput>>;
 } = {
   prepare: { capability_id: "connectors.cli.prepare", operation: "command", action: { ...cliActionMetadata,
-    title: "准备官方 CLI 接入", description: "为本机已装好的官方客户端准备一次接入请求，返回本人完成登录的页面。客户端须由本人按官方说明自己安装；不要尝试替本人安装或下载。此动作不登录，也不接收凭据。",
+    title: "准备官方 CLI 接入", description: "Prepare a connection request for an installed official CLI and return the person's sign-in page. If missing, ask them to install it using official instructions. Never install or download it for them. This step cannot sign in or accept credentials.",
     input_schema: cliSetupInput,
     output_schema: { type: "object" }, result_view: { summary: "接入请求已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/settings/connections?setup={/authorization_id}" } },
   } },
   connect: { capability_id: "connectors.cli.connect", operation: "command", action: { ...cliActionMetadata, effect: "exec",
-    title: "验证 CLI 账号并完成接入", description: "本人在官方 CLI 登录后，按原请求检查真实账号并保存连接；不会在工具参数接收凭据。",
+    title: "验证 CLI 账号并完成接入", description: "After the person signs in through the official CLI, verify the real account against the original request and save the connection. Tool arguments cannot contain credentials.",
     scheduling: "concurrent", execution: { cost: "unknown" }, input_schema: authorizationInput, output_schema: { type: "object" },
   } },
 };
@@ -450,12 +450,12 @@ export const connectorLocalActions: {
   execute: ActionDefinition<InferActionInput<typeof authorizationInput>>;
 } = {
   prepare: { capability_id: "connectors.local.prepare", operation: "command", action: { ...localActionMetadata,
-    title: "准备本地 MCP 接入或更新", description: "为这台电脑上已装好的本地程序准备接入，executable 填它的绝对路径。程序须由本人按官方说明自己安装；找不到时请本人先装好，不要尝试替本人安装或下载。先查看已有连接。新建由系统分配连接 id：省略 connection_id；更新才传查询得到的已有连接 id。参数和环境变量名不得包含凭据，密钥仅由本人在受保护页面填写。返回程序、目录和本人步骤；此动作不运行程序。",
+    title: "准备本地 MCP 接入或更新", description: "Inspect existing connections first. Prepare an installed program using its absolute executable path. Have the person install missing software themselves via official guidance. Never download or install it. Omit connection_id when creating and use the exact existing ID when updating. Exclude credentials from arguments and environment names. Only the person may provide them on the protected page. Return program, directory and steps without starting it.",
     input_schema: localSetupInput,
     output_schema: { type: "object" }, result_view: { summary: "本地接入方案已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/settings/connections?setup={/authorization_id}" } },
   } },
   execute: { capability_id: "connectors.local.execute", operation: "command", action: { ...localActionMetadata, effect: "exec",
-    title: "验证并注册已准备的本地 MCP", description: "按已准备且明确获准的程序、参数与目录启动并验证 MCP，成功后注册到共同目录。只接受方案 id；程序已不在这台电脑上时请求保持待办，请本人先装好再用同一 id 检查；需要凭据时返回本人页面，不在工具参数收密钥。更新先验证候选，失败保留原连接。不会执行业务工具。",
+    title: "验证并注册已准备的本地 MCP", description: "Start and verify only the explicitly approved local MCP plan with its exact program, arguments and directory. Accept only the plan ID. If missing, keep pending until the person installs it and retry that ID. Return a protected page for credentials. Register only after validation. Keep the prior connection on failed updates. No business tools run.",
     scheduling: "concurrent", execution: { cost: "unknown" },
     input_schema: authorizationInput, output_schema: { type: "object" },
   } },

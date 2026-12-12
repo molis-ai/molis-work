@@ -102,6 +102,11 @@ export function resolveActionLibraryWords(
     }
     if (view.action.description_text !== undefined) {
       descriptions.set(view, resolveManifestText(owner, view.action.description, view.action.description_text, resolve));
+    } else if (useLibraryKeyTitles && reader && kind === "system") {
+      const scope = provider_id.replaceAll(".", "-") + "--";
+      const key = `${reader.textOwner.prefix}.capability-library.${scope}${view.capability_id.replaceAll(".", "-").replaceAll(":", "-")}.description`;
+      const message = (locale ? reader.pack(locale)?.messages[key] : undefined) ?? reader.pack(reader.default)?.messages[key];
+      if (typeof message === "string" && localeMessageArguments(message).length === 0) descriptions.set(view, message);
     }
     if (view.provider.title_text !== undefined) {
       providers.set(view, resolveActionProviderTitle(view.provider, { locale, readerForOwner }));

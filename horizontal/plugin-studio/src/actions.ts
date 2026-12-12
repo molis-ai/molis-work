@@ -69,20 +69,20 @@ const define = <Output>(audiences = EVERY_CALLER, scheduling?: ActionMetadata["s
 
 export const pluginStudioActions = {
   create: define<{ draft: StudioDraft }>()("plugin_builder.drafts.create", "local_write", "新建插件草稿",
-    "为本人新建一份插件草稿，草稿属于个人、不属于项目；插件的唯一 ID 在新建时确定。",
+    "Create a plugin draft in the person's own space outside any project. Assign its unique plugin ID at creation.",
     { type: "object", properties: { title: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["title"] },
     { type: "object", properties: { draft }, required: ["draft"] }),
   list: define<{ drafts: StudioDraft[] }>()("plugin_builder.drafts.list", "query", "列出插件草稿",
-    "列出本人的插件草稿，最近改动的在前。",
+    "List the person's plugin drafts with the most recently changed first.",
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }),
   get: define<{ draft: StudioDraft }>()("plugin_builder.drafts.get", "query", "读取插件草稿",
-    "按草稿 ID 读取一份插件草稿。", buildUuid, { type: "object", properties: { draft }, required: ["draft"] }),
+    "Read the specified plugin draft by its draft ID.", buildUuid, { type: "object", properties: { draft }, required: ["draft"] }),
   delete: define<{ removed: boolean }>(PERSON_ONLY)("plugin_builder.drafts.delete", "destructive", "删除插件草稿",
     "删除本人的一份插件草稿；已经不在的草稿返回 removed: false。",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
   // Building waits on esbuild; it runs beside other calls and commits its output only after `beforeEffect` (cancel, revoke: nothing is swapped in).
   build: define<StudioBuildResult>(EVERY_CALLER, "concurrent")("plugin_builder.build", "local_write", "构建插件草稿",
-    "用 esbuild 把草稿打包到草稿旁边的构建目录，返回产物与错误、提示；草稿里声明的脚本从不执行。",
+    "Bundle the draft with esbuild into its adjacent build directory and return outputs, errors and notices. Never execute scripts declared by the draft.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, outputs: { type: "array", items: { type: "string" } },
       errors: { type: "array", items: message }, warnings: { type: "array", items: warning },
@@ -90,12 +90,12 @@ export const pluginStudioActions = {
   // One-click install (3b): the latest build as the same package any other plugin installs from; the page hands it to the shell's install
   // sheet, where the person decides. Packaging writes nothing and installs nothing.
   package: define<{ bundle: unknown; build_ok: boolean }>()("plugin_builder.package", "query", "把草稿打成安装包",
-    "把这份草稿最近一次构建打成标准安装包（与其他插件的安装包同一格式，带草稿自己的插件 ID），交给安装单由本人确认安装；构建有错时照样打包，并标明构建没有通过。",
+    "Package the latest build as a standard installer under the draft's own plugin ID. Hand it to the installation sheet for the person's decision. If the build had errors, still package it and clearly mark the failed build. Packaging does not install or activate it.",
     buildUuid, { type: "object", properties: { bundle: { type: "object" }, build_ok: { type: "boolean" } }, required: ["bundle", "build_ok"] }),
   // Advanced Settings (pillar two): read with what they come to for a role and the prompt section they give, so nothing about the
   // guidance the Agent works by is hidden; saving takes any shape and takes effect on the next round, nothing is refused.
   settingsGet: define<StudioSettingsView>()("plugin_builder.settings.get", "query", "读取创作台高级设置",
-    "读取本人的创作台高级设置、对某个角色生效的开发标准，以及注入给创作助理的提示词段。",
+    "Read the person's advanced studio settings, the development standards effective for a role and instruction sections supplied to the creation assistant.",
     { type: "object", properties: { role_id: { type: "string" } } }, settingsView),
   // Saving and resetting are the person's alone: what they hold is a prompt section every builder round follows, and the person's own rules
   // in it come after the standards (C-05). An Agent, a workflow or an external tool could otherwise leave lasting instructions there.
@@ -112,7 +112,7 @@ export const pluginStudioActions = {
     { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, text: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["build_uuid", "text"] },
     { type: "object", properties: { session_id: { type: "string" }, run_id: { type: "string" } }, required: ["session_id", "run_id"] }),
   sessionGet: define<{ session: AgentSessionView | null }>()("plugin_builder.session.get", "query", "读取创作对话",
-    "读取这份草稿与创作助理的对话：每一轮的进展、提问与待审的改动；还没开始对话时为 null。",
+    "Read the draft's conversation with the creation assistant, including progress, questions and pending changes by round. Return null if no conversation has started.",
     buildUuid, { type: "object", properties: { session: { type: ["object", "null"] } }, required: ["session"] }),
   sessionControl: define<{ ok: true }>(STARTERS)("plugin_builder.session.control", "local_write", "控制创作助理这一轮",
     "暂停、继续、停止或取消创作助理正在进行的一轮，让它之后换用另一个已配置的模型，或（只由本人）回答它停下来问的问题。",
@@ -124,24 +124,24 @@ export const pluginStudioActions = {
   // The Isolated Test Sandbox (pillar three): the builder's checks, and the person's too. The sandbox is the Studio's own temporary space:
   // nothing in it is the person's, and what it reports never stops a trial install or an install.
   sandboxTest: define<StudioSandboxReport>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.test", "local_write", "在沙箱里启动插件",
-    "清空这份草稿的隔离沙箱，把最近一次构建装进去启动，返回它是否启动成功、注册了哪些动作和视图，以及完整的报错与栈。沙箱用自己的空库，不碰本人的任何数据。",
+    "Clear this draft's isolated sandbox, install its latest build there and start it. Return startup status, registered actions and views and full errors with stacks. The sandbox uses an empty database and has no access to the person's data.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, problems: { type: "array", items: problem }, actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
     }, required: ["ok", "problems", "actions", "views"] }),
   sandboxInvoke: define<StudioSandboxCall>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.invoke", "local_write", "在沙箱里调用插件动作",
-    "在这份草稿的隔离沙箱里调用插件自己的一个动作（还没启动就先启动），返回结果或报错，以及这次调用发出的刷新目标；读写的是沙箱自己的库。",
+    "Run one of the draft's own actions in its isolated sandbox, starting it first if needed. Return the result or error and refresh targets emitted by this call. Only the sandbox database is used.",
     { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, capability_id: { type: "string", minLength: 1 }, input: {} },
       required: ["build_uuid", "capability_id"] },
     { type: "object", properties: { ok: { type: "boolean" }, output: {}, error: problem, invalidated: { type: "array" } }, required: ["ok", "invalidated"] }),
   sandboxPreview: define<StudioSandboxPreview>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.preview", "local_write", "在沙箱里预览插件界面",
-    "确保这份草稿最近一次构建在隔离沙箱里运行，返回专供沙箱的 srcdoc 实时预览地址与签名脚本地址；预览里的动作只进沙箱，不碰正式数据。",
+    "Run the latest build in the draft's isolated sandbox and return the sandbox-only srcdoc preview URL and signed script URL. Route preview actions exclusively to the sandbox. Keep real data untouched.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, problems: { type: "array", items: problem }, build_uuid: { type: "string" }, plugin_uuid: { type: "string" },
       instance_id: { type: "string" }, has_client: { type: "boolean" }, preview_url: { type: "string" }, client_url: { type: "string" },
       actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
     }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views"] }),
   sandboxReset: define<{ ok: true }>()("plugin_builder.sandbox.reset", "local_write", "清空沙箱",
-    "停下这份草稿的隔离沙箱并清空它的库与文件；下次启动从空的开始。", buildUuid,
+    "Stop this draft's sandbox and clear its database and files. The next start begins empty.", buildUuid,
     { type: "object", properties: { ok: { const: true } }, required: ["ok"] }),
 } as const;
 

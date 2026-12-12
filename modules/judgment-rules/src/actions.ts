@@ -36,14 +36,14 @@ const define = <O>() => <const S extends ActionSchema>(id: string, title: string
 
 export const functionsActions = {
   connectionUsages: personOnly(defineConnectorUsagesAction("functions.connection.usages", "判断规则使用的连接", [], "home")),
-  list: define<{ functions: JudgmentRuleSummary[] }>()("functions.list", "判断规则", "列出已保存的判断规则及稳定身份；保存即生效，都在调用目录中。", empty,
+  list: define<{ functions: JudgmentRuleSummary[] }>()("functions.list", "判断规则", "List saved decision rules with stable identities. Each is available to call immediately after saving.", empty,
     { type: "object", properties: { functions: { type: "array", items: summary } }, required: ["functions"] }),
-  describe: define<{ function: JudgmentRuleDescribe }>()("functions.describe", "查看判断合同", "读取指定判断规则的输入与判断条件。", {
+  describe: define<{ function: JudgmentRuleDescribe }>()("functions.describe", "查看判断合同", "Read the selected decision rule's required inputs and decision criteria.", {
     type: "object", properties: { function_key: { type: "string", minLength: 1 } }, required: ["function_key"],
   }, { type: "object", properties: { function: { ...summary, properties: { ...summary.properties, instructions: text,
     input: { type: "object", properties: { content: { const: "string" } }, required: ["content"] }, criteria: { oneOf: [{ type: "array" }, { type: "object" }] } },
     required: [...summary.required, "instructions", "input", "criteria"] } }, required: ["function"] }),
-  invoke: define<JudgmentRuleInvokeResult>()("functions.invoke", "调用判断规则", "执行判断规则并保存判断记录；needs_review 表示需要人判断，结果不授予业务操作权限。", {
+  invoke: define<JudgmentRuleInvokeResult>()("functions.invoke", "调用判断规则", "Evaluate the rule and save a decision record. needs_review requires human judgment. A result never authorizes a business operation.", {
     type: "object", properties: { function_key: { type: "string", minLength: 1 }, input: { type: "string", minLength: 1 } },
     required: ["function_key", "input"],
   }, resultSchema, true),

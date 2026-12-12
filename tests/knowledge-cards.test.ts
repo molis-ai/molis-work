@@ -76,6 +76,21 @@ test("K01-01 indexed cards organize and update with exact usage across successiv
   assert.equal(f.cards.get("a", { kind: "page", id: "p1" }), null, "deletion after FTS writes succeeds too");
 });
 
+test("K1: the organizer distinguishes a partial set of section anchors from a complete outline", async t => {
+  const f = await fixture(t);
+  f.goals.clear();
+  const chapters = Array.from({ length: 64 }, (_, i) => "# Chapter " + (i + 1) + "\n" + "abc ".repeat(64));
+  const body = chapters.join("\n");
+  f.pages.set("p1", { id: "p1", title: "完整章节", body, version: 7 });
+  await f.indexAll();
+  await f.organizer.kick("a");
+  const sent = f.written.find(input => input.title === "完整章节")!;
+  assert.equal(sent.section_count, chapters.length);
+  assert.equal(sent.sections.at(-1)?.anchor, "h60");
+  assert.equal(sent.material?.length, body.length);
+  assert.equal(card(f, "p1").state, "ready");
+});
+
 test("Decision 91: the production organizer reads the end of a long source on demand and only its final answer becomes a card", { timeout: 30_000 }, async t => {
   let writer: KnowledgeWriter;
   const f = await fixture(t, { writer: (...args) => writer(...args) });

@@ -104,8 +104,9 @@ function round(run: CodingRunView, number: number, detailed: boolean, carried: b
   const lines = [`第 ${number} 轮（${phaseLabel}）`, `- 要求：${quote(asked.trim(), detailed ? 1500 : 300, carried)}`];
   if (answer.trim()) lines.push(`- 结论：${clip(answer, detailed ? 3000 : 600)}`);
   if (files.length) lines.push(`- 改动文件：${files.slice(0, 20).join("、")}${files.length > 20 ? ` 等 ${files.length} 个` : ""}`);
-  if (verify.failedCommands.length) lines.push(`- 失败命令：${verify.failedCommands.slice(0, 8).join(" | ")}`);
-  if (verify.unknownCommands.length) lines.push(`- 结果未知（待核对，不视作已完成）：${verify.unknownCommands.slice(0, 8).join(" | ")}`);
+  const commands = (items: string[]) => items.slice(0, 8).join(" | ") + (items.length > 8 ? `（另有 ${items.length - 8} 条未列出）` : "");
+  if (verify.failedCommands.length) lines.push(`- 失败命令：${commands(verify.failedCommands)}`);
+  if (verify.unknownCommands.length) lines.push(`- 结果未知（待核对，不视作已完成）：${commands(verify.unknownCommands)}`);
   if (verify.staleAfterEdit) lines.push(`- 验证提醒：最后一次通过的检查之后又改过文件，旧检查不算最新验证`);
   if (verify.unfinishedSteps.length) lines.push(`- 未完成计划步骤：${verify.unfinishedSteps.slice(0, 10).join(", ")}${verify.unfinishedSteps.length > 10 ? ` 等 ${verify.unfinishedSteps.length} 步` : ""}`);
   if (run.phase !== "completed" && run.stop_reason) lines.push(`- 结束原因：${clip(run.stop_reason, 200)}`);

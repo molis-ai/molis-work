@@ -1,4 +1,5 @@
-import { splitInstruction, splitStepsHandler } from "./split-steps.js";
+import { promptBodies } from "./native-markdown.js";
+import { splitStepsHandler } from "./split-steps.js";
 import { goalSections } from "./sync-sections.js";
 import { MATERIALS_PROVIDER_ID, materialsActions, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { setTimeout } from "node:timers/promises";
@@ -90,7 +91,7 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
  */
 export function createGoalsPlugin(): PluginDefinition {
   let problem: string | null = null;
-  return { manifest: goalsManifest, instructions: [splitInstruction],
+  return { manifest: goalsManifest, prompt_bodies: promptBodies,
     syncProjection(_id, scope) {
       const database = scope.database;
       if (!database) throw new ActionError("actions.unredeemed", "目标引用检查需要当前分区独立库");

@@ -2,6 +2,7 @@ import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plug
 import { isTerminalAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
+import { dispatchParts } from "../model-dispatch.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentImageMaterial, AgentRunHandle, AgentRunRef, AgentRunView, AgentRuntimeDescriptor, AgentStartExecution, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { STEP_TOOLS } from "../execution-plan.js";
@@ -166,13 +167,14 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
 
   // The pictures are taken in for this Run only and let go when it is over (or refused): their own copy is the caller's attachment.
   const images = await takeImagesIn(runtime, imageMaterials, execution);
-  const held = { ...execution, disposeDispatch: () => { execution?.disposeDispatch?.(); images.release(); } };
+  const { check, sent } = dispatchParts(execution?.beforeDispatch);
+  const held = { ...execution, beforeDispatch: check, disposeDispatch: () => { execution?.disposeDispatch?.(); images.release(); } };
   try {
     await execution?.beforeStart?.();
     requireSynchronous(execution?.assertBeforeStart?.(), "最终授权检查必须同步完成");
   } catch (error) { images.release(); throw error; }
-  const memoryBinding = new RunMemoryBinding(role.memory, execution?.beforeDispatch);
-  const input = { ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
+  const memoryBinding = new RunMemoryBinding(role.memory, check);
+  const input = { onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), model, mode, { text_materials: textMaterials, image_materials: images.materials },
     { frozen, started_at: at }, held), ...(taskMaterialId ? { task_material_id: taskMaterialId } : {}), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {

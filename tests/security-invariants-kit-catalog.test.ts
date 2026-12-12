@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction, KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { KitCatalog, PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
-import { agentMcpKitEntries, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
+import { agentMcpKitEntries, homeAgentDefinitions, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
@@ -217,27 +217,29 @@ test("S-kit-catalog 11: a third party's content package exports exactly as kept,
   assert.deepEqual(JSON.parse(file.content), bundle);
 });
 
-test("S-kit-catalog 12: a prompt edits preview is the maker's, in their project, once; a stale row is not applied; a long file is previewed whole", { timeout: 120_000 }, async t => {
+test("S-kit-catalog 12: a prompt edits preview is the maker's, in their project, once; a row that changes nothing is not applied; a long file is previewed whole", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
   const target = (await h.kit()).entries.find(entry => entry.kind === "prompt")!;
   if (target.kind !== "prompt") throw new Error("no prompt");
-  const fileOf = (rows: number, base_version = 9999): PromptOverridesFile => ({ format: "molis.prompt-overrides", format_version: 1, exported_at: new Date().toISOString(),
-    overrides: Array.from({ length: rows }, () => ({ ...target.ref, title: "x", base_version, body: "改过" })) });
-  type Preview = { preview_id: string; rows: Array<{ row_id: string; status: string; default_version: number | null }> };
-  const stale = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(1) });
-  await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: stale.preview_id, row_ids: [stale.rows[0]!.row_id] }), rejects("agent_definitions.overrides_row_not_applicable"));
-  const fresh = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(1, stale.rows[0]!.default_version!) });
+  const fileOf = (rows: number, base_hash = "0".repeat(64), body = "改过"): PromptOverridesFile => ({ format: "molis.prompt-overrides", format_version: 1, exported_at: new Date().toISOString(),
+    overrides: Array.from({ length: rows }, () => ({ ...target.ref, title: "x", base_hash, body })) });
+  type Preview = { preview_id: string; rows: Array<{ row_id: string; status: string }> };
+  const now = homeAgentDefinitions(h.f.home).prompts.view(`${target.ref.owner_id}/${target.ref.prompt_id}`);
+  const stale = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(1, now.default_hash, now.body) });
+  assert.equal(stale.rows[0]!.status, "same");
+  await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: stale.preview_id, row_ids: [stale.rows[0]!.row_id] }), rejects("prompts.overrides_row_not_applicable"));
+  const fresh = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(1, now.default_hash) });
   const confirm = (caller: ActionCallContext) => h.invoke(promptOverrideActions.confirm, { preview_id: fresh.preview_id, row_ids: [fresh.rows[0]!.row_id] }, caller);
-  await assert.rejects(confirm({ ...h.person, actor_id: "someone-else" }), rejects("agent_definitions.overrides_preview_unknown"));
-  await assert.rejects(confirm({ ...h.person, project_id: h.f.other.project_id }), error => rejects("agent_definitions.overrides_preview_unknown")(error) || refused(error) || rejects("actions.scope_mismatch")(error));
+  await assert.rejects(confirm({ ...h.person, actor_id: "someone-else" }), rejects("prompts.overrides_preview_unknown"));
+  await assert.rejects(confirm({ ...h.person, project_id: h.f.other.project_id }), error => rejects("prompts.overrides_preview_unknown")(error) || refused(error) || rejects("actions.scope_mismatch")(error));
   // A newer preview takes the place only of the same person's earlier one in the same project: someone else's preview here,
   // or this person's preview in another project, leaves this one held.
-  await h.invoke(promptOverrideActions.preview, { file: fileOf(1, stale.rows[0]!.default_version!) }, { ...h.person, actor_id: "someone-else" });
+  await h.invoke(promptOverrideActions.preview, { file: fileOf(1, now.default_hash) }, { ...h.person, actor_id: "someone-else" });
   const otherProject = h.f.host.actionClient(molisWorkHostProjectReference({ databasePath: h.f.other.database_path, projectId: h.f.other.project_id }));
   await otherProject.invoke({ ...h.person, project_id: h.f.other.project_id }, { capability_id: promptOverrideActions.preview.capability_id },
-    { file: fileOf(1, stale.rows[0]!.default_version!) });
+    { file: fileOf(1, now.default_hash) });
   await confirm(h.person);
-  await assert.rejects(confirm(h.person), rejects("agent_definitions.overrides_preview_unknown"), "used once");
+  await assert.rejects(confirm(h.person), rejects("prompts.overrides_preview_unknown"), "used once");
   // No row count is set on a file (decision 88 D8): every row is previewed, and a row's own title comes back whole.
   const many = fileOf(260), missing = { ...many.overrides[0]!, prompt_id: "not-registered-here", title: "标".repeat(300) };
   const whole = await h.invoke<{ rows: Array<{ title: string; status: string }> }>(promptOverrideActions.preview, { file: { ...many, overrides: [...many.overrides, missing] } });

@@ -11,14 +11,14 @@
 
 - **唯一执行入口**：列出全仓每一处生产 AI 调用点（多轮对话、单次补全、结构化抽取、生图、OCR、语音转写、子代理与定时任务），核实 100% 经 Local Host -> `horizontal/agent-host` -> `@prologue/sdk` 执行，单 Home 单常驻执行进程，无任何直连模型厂商或旧执行器旁路。
 - **运行中快照与下一轮更新**：追踪 Character / Skill / 提示词在跨两轮运行期间被修改时的行为——**正在运行的一轮必须保持启动时的定义快照不被中途悄悄改写**，下一轮独立推进或跨轮等待恢复时读取最新生效定义，但**停止与撤权（`C-09`）必须当场立即生效**。
-- **零版本号体系**：Skill、Character 与判断规则均无版本号、无草稿/发布双轨、无历史回滚锁（保存即最新生效）；修改权限统一经 `UnifiedPermissionService`（`asset:edit:<kind>:<id>`）裁决。
+- **零版本号体系**：Skill、Character、判断规则与提示词均无版本号、无草稿/发布双轨、无历史回滚锁（保存即最新生效）；修改权限统一经 `UnifiedPermissionService`（`asset:edit:<kind>:<id>`）裁决。
 
 ### 1.2 提示词治理（`horizontal/prompts`）与单语单点注入
 
 - **三分类全量登记（决定 74）**：所有指令、角色提示词、基础/辅助提示词、判断提示词与系统技能，必须登记在 `editable`、`internal`（不向用户展示、不导出，所有保存/重置/导入/同步路径一律硬拒覆盖并防磁盘篡改）、`user-owned` 三类之一；严禁在模块、宿主或插件中残留未登记的裸提示词字符串。
 - **英文单份 + 正文哈希**：平台与官方插件写给模型看的提示词与系统 Skill 正文只保留一份英文（严查 `.en.md` 双份对照或按 UI 语言分叉多套内联提示词），以正文内容哈希替代提示词版本号。
 - **回复语言单点注入与不可信数据围栏**：
-  - 平台仅在唯一位置（`reply-language/<lang>.md` / `AgentStartAuthority.reply_language`）将回复语言注入 `Dynamic system` 尾部。
+  - 平台仅在唯一位置（`horizontal/prompts` 的 `replyLanguageLine` / `AgentStartAuthority.reply_language`）将回复语言注入 `Dynamic system` 尾部。
   - 有界单次调用必须显式声明 `reply_language: "follow" | "none"`——给人看的正文用 `"follow"`，**结构化 JSON 抽取器必须用 `"none"`（严禁盲灌回复语言干扰抽取）**，且所有不可信外部/用户侧材料必须用 `fencedMaterials` 围栏隔离。
 
 ### 1.3 KV-Cache 双缓存域稳定与 Context over Control

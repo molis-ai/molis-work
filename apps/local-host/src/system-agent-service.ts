@@ -13,8 +13,7 @@ import { bindPrologueInference } from "./prologue-inference-host.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { agentDefinitionsFor } from "./agent-definitions/agent-definitions.js";
-import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
+import { homePrompts } from "./agent-definitions/instructions.js";
 import { recordMemoryUsage, registerMemoryHost } from "./memory/memory-host.js";
 import { registerAgentSessionsProjectDeletion } from "./agent-sessions-project-deletion.js";
 import { memoryRuntime } from "./memory/memory-runtime.js";
@@ -52,7 +51,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     const service: AgentHostComposition = composeAgentHost({
       localHost, homeDirectory: storageHome,
       projectReference,
-      prompts: agentDefinitionsFor(storageHome, builtinRegistrations),
+      prompts: homePrompts(storageHome),
       workspacesFor: projectId => owner.withCatalog
         ? owner.withCatalog({ homeDirectory: storageHome }, catalog => catalog.listWorkspaceDirectory(projectId))
         : workspaces.workspacesFor?.(projectId) ?? Promise.resolve(workspaces.workspaceFor?.(projectId)).then(row => row ? [row] : []),

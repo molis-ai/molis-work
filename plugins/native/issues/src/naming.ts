@@ -1,9 +1,8 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IssueImage } from "./images.js";
-import { ISSUES_NAME } from "./prompts.js";
 import { ISSUE_TYPES, type IssueNamingInput, type IssueType } from "./action-schema.js";
 
 export const issueNamingErrors = defineErrorCodes("issues", { model_reply_invalid: "upstream" });
@@ -42,7 +41,7 @@ export async function nameIssue(model: PluginModelClient | undefined, input: Iss
   if (state.vision === false && input.images?.length && !input.description.trim()) return { naming: { status: "needs_input", question: uiText.text("issues.naming.screenshots-unread") }, validate: () => {} };
   const images = state.vision !== false ? (input.images ?? []).map(bytes) : [];
   const data = { description: input.description, page: input.page?.title ?? null, screenshots: { count: input.images?.length ?? 0, attached: images.length > 0 } };
-  const result = await model.complete(instructed(ISSUES_NAME, fencedMaterials(data, "ISSUE_" + crypto.randomUUID().replaceAll("-", ""))),
+  const result = await model.complete({ prompt_id: "issues.name", data: fencedMaterials(data, "ISSUE_" + crypto.randomUUID().replaceAll("-", "")) },
     { output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, ...(images.length ? { images } : {}), ...(signal ? { signal } : {}), timeout_ms: TIMEOUT_MS, max_output_tokens: OUTPUT_TOKENS });
   if (!result.json_invalid) {
     const reply = result.value as NamingReply;

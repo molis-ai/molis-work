@@ -9,7 +9,7 @@ import {
   type ActionSceneExecutionContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
@@ -95,7 +95,7 @@ async function setup(t: TestContext) {
     if (state.nested) { await nested(); return; }
     if (state.model) {
       assert.ok(services!.model);
-      await services!.model.complete(instructed({ owner_id: ID, prompt_id: "sceneprobe.prompt", version: 1, title: "Scene probe", purpose: "test", used_by: [], body: "test" }, "{}"));
+      await services!.model.complete({ prompt_id: "sceneprobe.prompt", data: "{}" });
       return;
     }
     if (state.leave) {

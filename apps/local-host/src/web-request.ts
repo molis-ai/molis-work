@@ -99,7 +99,7 @@ export async function handleMolisWorkWebRequest(
     if (!resolved || redirectFunctionsPage(request.method, response, url, resolved)) return;
     // Every registered prompt and role, and the person's edits of them: one register per Home, whichever page asks.
     if (serverOptions.homeDirectory && url.pathname.startsWith("/api/agent-definitions/")
-      && await handleAgentDefinitionsHttp(request, response, url, agentDefinitionsFor(serverOptions.homeDirectory, builtinRegistrations), modelRoundLocale(serverOptions.homeDirectory))) return;
+      && await handleAgentDefinitionsHttp(request, response, url, agentDefinitionsFor(serverOptions.homeDirectory, builtinRegistrations), localHost.permissions?.service, modelRoundLocale(serverOptions.homeDirectory))) return;
     if (url.pathname.startsWith("/api/skills/") && await handleSkillSettingsHttp(request, response, url, localHost)) return;
     if (url.pathname.startsWith("/api/kit/") && await handleKitSettingsHttp(request, response, url, localHost)) return;
     if (resolved.kind === "catalog_index") {

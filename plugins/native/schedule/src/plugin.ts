@@ -4,7 +4,7 @@ import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-
 import { createScheduleRouteHandlers } from "./route-handlers.js";
 import { scheduleManifest } from "./manifest.js";
 import { scheduleUiContribution } from "./ui.js";
-import { schedulePrompts } from "./roles.js";
+import { promptBodies } from "./native-markdown.js";
 import { SCHEDULE_RECONCILE_JOB, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport, scheduleWakeupActions } from "./background-actions.js";
 import { scheduleRuntimeDatabase } from "./runtime-database.js";
 import { scheduleRuntimeActions, type ScheduleRuntime } from "./runtime-actions.js";
@@ -19,7 +19,7 @@ export function createSchedulePlugin(): PluginDefinition {
   return {
     manifest: scheduleManifest,
     syncProjection: (_id, scope) => ({ records: scheduleCollection(scope.projectId) }),
-    agent_prompts: schedulePrompts,
+    prompt_bodies: promptBodies,
     async start(context) {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       const projectId = context.project_id, services = context.services, actions = services?.actions;

@@ -2,14 +2,13 @@ import { randomBytes } from "node:crypto";
 import { objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, bindActionHandler, type ActionDefinition, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { FeedApplication } from "./application.js";
 import { FEED_PAGE_SIZE } from "./contract/feed-page.js";
 import { FEED_PLUGIN_ID } from "./identity.js";
-import { FEED_INFORMATION_PLAN } from "./prompts.js";
 import { FEED_STAGE_INBOX_READ } from "./query-actions.js";
 
 const ACTIVE = new Set(["open", "in_progress"]);
@@ -130,7 +129,7 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
       cursor = page.next_cursor;
     } while (cursor);
     const context = feedInformationPlanContext({ sources: feed.sources.list(projectId), items, attention_entries }, projectId, { ...input, prompt });
-    const reply = await model.complete(instructed(FEED_INFORMATION_PLAN, feedInformationPlanData(context, prompt)), {
+    const reply = await model.complete({ prompt_id: "feed.information-plan", data: feedInformationPlanData(context, prompt) }, {
       output: { schema: FEED_INFORMATION_PLAN_REPLY_SCHEMA, name: "feed_information_plan" }, signal: caller.signal,
     });
     await caller.beforeEffect();

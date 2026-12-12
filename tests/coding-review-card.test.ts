@@ -88,7 +88,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
   const { join } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServersFrom } = await import("@molis-ai/molis-work-service-agent-host");
-  const { codingAgentManifest, codingPrompts } = await import("@molis-ai/molis-work-plugin-coding");
+  const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding"), { codingPrompts } = await import("./fixtures/shipped-prompts.js");
   const root = mkdtempSync(join(tmpdir(), "molis-coding-index-review-"));
   const runtimeDir = mkdtempSync(join(tmpdir(), "molis-coding-index-runtime-"));
   const fakeLsp = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/fake-lsp-server.mjs");
@@ -226,7 +226,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } = await import("@molis-ai/molis-work-service-agent-host");
-  const { codingAgentManifest, codingPrompts } = await import("@molis-ai/molis-work-plugin-coding");
+  const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding"), { codingPrompts } = await import("./fixtures/shipped-prompts.js");
   const { kept } = await import("./fixtures/after-write-round.js");
 
   const exists = (path: string) => access(path).then(() => true, () => false);

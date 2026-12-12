@@ -135,9 +135,13 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   const prompts = homeAgentDefinitions(home);
   const [owner, prompt] = prompts.registrations().flatMap(entry => entry.prompts.map(one => [entry.owner_id, one] as const)).find(([, one]) => one.kind === "instruction")!;
   const db = new DatabaseSync(homeSqlitePath(home, "home"));
-  db.exec("DROP TABLE prompt_uses"); db.close();
-  const given = await captured(() => prompts.instructionForDeclaration(owner, prompt, "fixture"));
-  assert.equal(given.value.body, prompt.body);
+  db.exec("DROP TABLE prompt_calls"); db.close();
+  const given = await captured(() => {
+    const read = prompts.prompts.prepare({ owner_id: owner, prompt_id: prompt.prompt_id, data: "", caller: "fixture", language: "English" });
+    read.recordUse();
+    return read;
+  });
+  assert.ok(given.value.system.startsWith(prompt.body));
   assert.deepEqual(of(given.entries, "prompt_use_unrecorded").map(entry => [entry.area, entry.fields?.owner, entry.fields?.prompt]), [["agents", owner, prompt.prompt_id]],
     "the prompt is named by its owner and id, each a key");
 });

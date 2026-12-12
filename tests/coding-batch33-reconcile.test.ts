@@ -1,3 +1,4 @@
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import type { AgentRunRef, AgentStepBoard } from "@molis-ai/molis-work-contracts
 import { ensureSystemAgentService, ModelProviderStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { applyRunEvent, applyUnknownCommandOutcomes, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse, cogniaScriptedResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 

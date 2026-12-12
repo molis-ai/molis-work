@@ -1,3 +1,4 @@
+import { codingPrompts } from "./shipped-prompts.js";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ import { SqlitePluginPrivateStorage, installIdentity } from "@molis-ai/molis-wor
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
-import { createCodingPlugin, codingAgentManifest, codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { createCodingPlugin, codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingSessions, noEffect } from "./coding-sessions.js";
 import { seedConfiguredModels } from "./configured-models.js";
 import { sameProjectBoards } from "./board-permission.js";

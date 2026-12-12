@@ -1,7 +1,4 @@
-import readNativeMarkdown from "./native-markdown.js";
-import type { AgentManifest, AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-
-const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
+import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 /**
  * Every round runs this read-only role: project files through its host tools and, by the space's default, the project's read
@@ -19,22 +16,4 @@ export const scheduleAgentManifest: AgentManifest = {
       host_tools: ["read-file", "search"],
     },
   ],
-  prompts: [
-    { prompt_id: "schedule-base", version: 2, layer: "base" },
-    { prompt_id: "schedule-reader", version: 3 },
-  ],
 };
-
-export const schedulePrompts: readonly AgentPromptText[] = [
-  {
-    prompt_id: "schedule-base",
-    version: 2,
-    layer: "base",
-    ...promptBody("schedule-base"),
-  },
-  {
-    prompt_id: "schedule-reader",
-    version: 3,
-    ...promptBody("schedule-reader"),
-  },
-];

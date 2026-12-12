@@ -1,6 +1,7 @@
-import type { PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptDefinition, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { AgentDefinitionRegistration, AgentDefinitionSource, AgentPromptRegistration, AgentPromptView, AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { AgentDefinitionRegistration, AgentDefinitionSource, AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { createTextReader, localeMessageArguments, textArgs, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText, type AgentDisplayModel as DisplayModel } from "../ui-text-provider.js";
@@ -9,16 +10,22 @@ interface DisplaySource { reader: PluginTextReader; namespace: string; source: A
 
 // Only the current trusted construction binds these objects. JSON declarations and user edits carry no marker.
 const sources = new WeakMap<object, DisplaySource>();
-const compositions = new WeakMap<object, readonly string[]>();
 
-export function rememberComposedRoles(prompt: object, roleIds: readonly string[]): void {
-  compositions.set(prompt, roleIds);
-}
-
+/**
+ * Says whose words a declaration's rows are read in. Each prompt also takes its owner's default-language words along as the fallback of its
+ * keys: a declaration remembered for a plugin that is not running has no reader, and would otherwise be listed by its ids.
+ */
 export function bindAgentDisplayWords(registration: AgentDefinitionRegistration, reader: PluginTextReader, namespace = ""): AgentDefinitionRegistration {
   const source = { reader, namespace, source: registration.source };
-  for (const row of [...registration.roles, ...registration.prompts]) sources.set(row, source);
-  return registration;
+  const kept = <Ref extends PromptPlaceText>(ref: Ref): Ref => {
+    if (!("key" in ref) || ref.fallback !== undefined) return ref;
+    const [text] = resolvePromptPlaces(source, registration.source, [ref]);
+    return text === undefined ? ref : { ...ref, fallback: text };
+  };
+  const prompts = registration.prompts.map(prompt => ({ ...prompt, title: kept(prompt.title as PromptPlaceText) as TextRef,
+    ...(prompt.purpose ? { purpose: kept(prompt.purpose as PromptPlaceText) as TextRef } : {}), ...(prompt.used_by ? { used_by: prompt.used_by.map(kept) } : {}) }));
+  for (const row of [...registration.roles, ...prompts]) sources.set(row, source);
+  return { ...registration, prompts };
 }
 
 /** Keep the provenance of each selected object across the register's normal copies, without adding serialized fields. */
@@ -27,8 +34,6 @@ export function cloneAgentRegistration(registration: AgentDefinitionRegistration
   for (const field of ["roles", "prompts"] as const) registration[field].forEach((row, index) => {
     const source = sources.get(row);
     if (source) sources.set(clone[field][index]!, source);
-    const composition = compositions.get(row);
-    if (composition) compositions.set(clone[field][index]!, composition);
   });
   return clone;
 }
@@ -38,7 +43,7 @@ function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean
   return b.kind === "plugin" && a.plugin_id === b.plugin_id;
 }
 
-function words(source: DisplaySource, kind: "role" | "prompt", id: string, original: Record<string, string>, locale?: string): Record<string, string> {
+function words(source: DisplaySource, kind: "role", id: string, original: Record<string, string>, locale?: string): Record<string, string> {
   const { reader, namespace } = source, selected = locale ? reader.pack(locale) : null, fallback = reader.pack(reader.default);
   const prefix = reader.textOwner.prefix, group = namespace ? `agent-${namespace}-${kind}` : `agent-${kind}`;
   const result = { ...original };
@@ -88,7 +93,6 @@ function resolvePromptPlaces(source: DisplaySource | undefined, ownerSource: Age
 /** Only display fields, grouped by their actual current source; no prompt body or edited content leaves this projection. */
 export function agentDisplayModel(registrations: readonly AgentDefinitionRegistration[], locale?: string, kind?: "role" | "prompt"): DisplayModel {
   const result: DisplayModel = {};
-  let compose: ReturnType<typeof roleComposition> | undefined;
   for (const owner of registrations) {
     const roles: DisplayModel[string]["roles"] = {}, prompts: DisplayModel[string]["prompts"] = {};
     for (const role of owner.roles) {
@@ -99,13 +103,8 @@ export function agentDisplayModel(registrations: readonly AgentDefinitionRegistr
     }
     if (kind !== "role") for (const prompt of owner.prompts) {
       const source = sources.get(prompt);
-      if (!source || !sameSource(source.source, owner.source)) continue;
-      const names = compositions.get(prompt)?.map(id => roles[id]?.name);
-      const composedNames = names?.length && names.every((name): name is string => name !== undefined) ? names : undefined;
-      const purpose = composedNames ? (compose ??= roleComposition(locale))(composedNames) : undefined;
-      const shown = words(source, "prompt", prompt.prompt_id, { title: prompt.title, ...(purpose === undefined ? { purpose: prompt.purpose } : {}) }, locale);
-      const usedBy = composedNames ?? resolvePromptPlaces(source, owner.source, prompt.used_by, locale);
-      prompts[prompt.prompt_id] = { version: prompt.version, title: shown.title!, purpose: purpose ?? shown.purpose!, used_by: usedBy };
+      if (prompt.class === "internal" || !source || !sameSource(source.source, owner.source)) continue;
+      prompts[prompt.prompt_id] = { hash: promptHash(prompt.body), ...promptWords(owner, prompt, locale) };
     }
     if ((kind !== "prompt" && Object.keys(roles).length) || Object.keys(prompts).length) result[owner.owner_id] = {
       source: structuredClone(owner.source), roles: kind === "prompt" ? {} : roles, prompts,
@@ -114,21 +113,24 @@ export function agentDisplayModel(registrations: readonly AgentDefinitionRegistr
   return result;
 }
 
+/** The roles that name a prompt, by the names the reader sees. */
+function composedRoles(owner: AgentDefinitionRegistration, prompt: PromptDefinition, locale?: string): string[] {
+  return owner.roles.filter(role => role.prompt_ids.includes(prompt.prompt_id)).map(role => {
+    const source = sources.get(role);
+    return source && sameSource(source.source, owner.source) ? words(source, "role", role.role_id, { name: role.name }, locale).name! : role.name;
+  });
+}
+
 /**
- * Where one registered prompt is used, resolved in the reader's language: the roles it makes up by their shown names,
- * else each declared `PromptPlaceText` entry in `used_by` (falling back to its `literal` or `fallback` when no source matches).
+ * What settings call one prompt and where it is used, in the reader's language: its declared title, purpose and places, and for a role's
+ * prompt the roles it makes up. A key its owner has no words for shows the key's fallback, else the prompt's id.
  */
-export function promptPlaces(owner: AgentDefinitionRegistration, prompt: AgentPromptRegistration, locale?: string): string[] {
-  const source = sources.get(prompt);
-  const roleIds = compositions.get(prompt);
-  if (roleIds?.length && source && sameSource(source.source, owner.source)) {
-    const names = roleIds.map(id => {
-      const role = owner.roles.find(item => item.role_id === id);
-      return role ? words(source, "role", role.role_id, { name: role.name }, locale).name : undefined;
-    });
-    if (names.every((name): name is string => name !== undefined)) return names;
-  }
-  return resolvePromptPlaces(source, owner.source, prompt.used_by, locale);
+export function promptWords(owner: AgentDefinitionRegistration, prompt: PromptDefinition, locale?: string): { title: string; purpose: string; used_by: string[] } {
+  const source = sources.get(prompt), roles = prompt.kind === "agent" ? composedRoles(owner, prompt, locale) : [];
+  const [title] = resolvePromptPlaces(source, owner.source, [prompt.title], locale);
+  const [purpose] = prompt.purpose ? resolvePromptPlaces(source, owner.source, [prompt.purpose], locale) : [];
+  const places = resolvePromptPlaces(source, owner.source, prompt.used_by ?? [], locale);
+  return { title: title ?? prompt.prompt_id, purpose: purpose ?? (roles.length ? roleComposition(locale)(roles) : ""), used_by: places.length ? places : roles };
 }
 
 /** A platform owner's own name (`source.title`) in the reader's language: its `agent-<module>.source-title` words; a plugin's, or one without words, as registered. */
@@ -143,10 +145,4 @@ export function agentSourceTitle(owner: AgentDefinitionRegistration, locale?: st
 export function displayAgentRole(role: AgentRoleView, model: DisplayModel): AgentRoleView {
   const owner = model[role.owner_id], words = owner?.roles[role.role_id];
   return owner && words && sameSource(owner.source, role.source) ? { ...role, name: words.name, purpose: words.purpose } : role;
-}
-
-export function displayAgentPrompt(prompt: AgentPromptView, model: DisplayModel): AgentPromptView {
-  const owner = model[prompt.owner_id], words = owner?.prompts[prompt.prompt_id];
-  return owner && words?.version === prompt.default_version && sameSource(owner.source, prompt.source)
-    ? { ...prompt, title: words.title, purpose: words.purpose, ...(words.used_by ? { used_by: words.used_by } : {}) } : prompt;
 }

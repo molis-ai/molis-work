@@ -5,10 +5,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
-import { IssueStore, IssueCaptures, ISSUES_NAME, ISSUES_PLUGIN_ID,
+import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,
   createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelAvailability, PluginModelClient, PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -23,7 +23,7 @@ const ISSUE_ASK = "你在哪个页面做了什么，出现了什么问题？也�
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7x8AAAAASUVORK5CYII=";
 const shots = [{ name: "保存.png", data_url: png }, { name: "列表.png", data_url: png }];
 
-type Call = { prompt: InstructedPrompt; request: PluginModelRequest | undefined };
+type Call = { prompt: PromptCall; request: PluginModelRequest | undefined };
 /** A schema-checked Host answer. The display text is deliberately different from the structured value. */
 function model(answer: (call: Call) => unknown, state: PluginModelAvailability = { available: true, runtime_label: "测试模型", vision: false }) {
   const calls: Call[] = [];
@@ -67,7 +67,7 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   assert.deepEqual(order.slice(-2), ["beforeEffect", "validate:0"]); assert.equal(count(), 1);
   // Issue's own registered instruction, the words as fenced data, and a named schema for the reply.
   const [call] = fake.calls;
-  assert.equal(call!.prompt.instruction.prompt_id, ISSUES_NAME.prompt_id); assert.equal(call!.prompt.instruction.owner_id, ISSUES_PLUGIN_ID);
+  assert.equal(call!.prompt.prompt_id, "issues.name");
   assert.deepEqual(data(call!), { description: "  点保存没反应\n", page: "Goals · Molis", screenshots: { count: 2, attached: false } });
   const output = call!.request?.output;
   assert.ok(typeof output === "object" && output.name && output.schema);
@@ -188,7 +188,8 @@ test("ISSUE-52 ISSUE-53 Issues registers the naming instruction and the Assistan
   // Carried by Issue's own definition, registered while it runs, so the person can read and edit it in “Prompt 与 Character” (PG-051).
   const definition = createIssuesPlugin();
   assert.deepEqual(definition.methods, issuesSkills);
-  assert.deepEqual(definition.instructions, [ISSUES_NAME]);
+  assert.deepEqual(definition.manifest.prompts?.map(prompt => prompt.prompt_id), ["issues.name"]);
+  assert.ok(definition.prompt_bodies?.["issues.name"]?.trim());
   assert.equal("version" in method!, false, "Skills are versionless");
   for (const tool of method!.tools ?? []) assert.ok(!method!.body.includes(tool), tool);
   assert.ok(method!.body.includes(issuesActions.create.capability_id));

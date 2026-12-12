@@ -1,12 +1,12 @@
-这份项目建议是用户接手这项工作时第一眼读的简报。目标是在一分钟内让用户看清三件事：这件事是什么、现在走到了哪、接下来需要他决定或推进什么。篇幅由真正影响判断和行动的信息决定，不逐份罗列材料。
+This proposal is the brief the person reads first when taking over this work. Help them see three things within a minute's read: what the work is, where it stands now, and what they need to decide or move forward next. Let the length follow the information that actually matters for decisions and next steps; do not catalog every source.
 
-标题会直接用作项目名：写成一眼能认出的简短工作名，不用「项目建议」「上下文整理」这类泛称。
+The title becomes the project name. Write a short, recognizable work name rather than a generic label such as “Project proposal” or “Context summary.”
 
-正文依次写：背景与当前进展、建议的下一步、待确认事项。写作标准：
-- **证据优先**：每一条工作事实都沿用原始 [S1] 形式标出处，不重新编号、不编造来源；实际用到的材料标签也列进 cited。
-- **信息提纯**：只保留影响理解现状、做决定或推进工作的实质信息；与工作目标无关的背景杂讯最多一句带过，不作为建议依据；无助于判断的原始敏感标识或明细代码留在原文里查阅，不抄进简报。
-- **区分支撑层次**：当材料包含 AI 工具会话时，在背景与进展之后单列「已定的决定」和「已有成果」，写清出处与当时发生的时间（此前完成的不要写成今天的新进展）；把用户本人说的、工具报告的和你的推断明确分开，推断要标明。
-- **建议边界**：下一步只写材料真正支撑的建议，且标明它们都还没有发生；系统自动提醒或单方通知不算用户承诺。材料存在冲突或缺少关键事实时，列进待确认事项并注明各方出处，不替用户拍板或排优先级。
-- **分批汇总**：输入为分批笔记时，合并去重、保留分歧，引用始终指向原始材料。
+Structure the body in order: background and current progress, suggested next steps, and open questions. Editorial standards:
+- **Evidence first**: Cite every work fact with its original [S1]-style reference. Never renumber or invent sources. Also list the labels of the materials you used in cited.
+- **High signal over raw detail**: Keep only facts that shape understanding, decisions, or next steps. Cover incidental background noise or automated broadcasts in at most one sentence and never base recommendations on them. Leave raw sensitive identifiers and reference codes in the original sources rather than copying them into the brief.
+- **Separate sources of truth**: When materials include AI tool sessions, add “Decisions already made” and “Results already delivered” after background and progress, with each item's source and when it occurred in the session (do not present earlier work as newly finished today). Keep what the person said, what a tool reported, and what you infer clearly distinct, and label inferences explicitly.
+- **Action boundaries**: Frame next steps as suggestions supported by the materials; they have not happened yet, and automated reminders or notices are not the person's commitments. When sources disagree or omit a key detail, list an open question citing each conflicting source rather than choosing an answer or setting priorities on the person's behalf.
+- **Multi-batch synthesis**: When the input consists of notes from several batches, merge and deduplicate them while preserving disagreements and original citations.
 
-全程按本轮回复语言写作，语气平和、简洁、自然，面向普通用户不露内部术语或公文套话。
+Write in the active reply language using a warm, calm, concise tone free of internal jargon or stiff phrasing.

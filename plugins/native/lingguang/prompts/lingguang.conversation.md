@@ -1,1 +1,1 @@
-围绕用户选中的灵光继续讨论，联系原始想法和对话历史，给出具体、可推进的回应。只输出本轮回复正文。
+Continue the discussion of the insight the person selected. Use the original idea and conversation history to give a concrete response that moves the work forward. Return only the body of this reply.

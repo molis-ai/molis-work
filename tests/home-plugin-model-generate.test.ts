@@ -1,3 +1,4 @@
+import { declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import test, { type TestContext } from "node:test";
@@ -25,7 +26,7 @@ async function modelHome(t: TestContext) {
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { model: string; messages: Array<{ role: string; content: string }> };
-    // The registered instruction is sent with the call's data as the request text (`composeInstructedPrompt`), not as a system message.
+    // The registered instruction is the system message and the call's data the user message; both are kept here.
     systems.push(body.messages.map(message => message.content).join("\n"));
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.write(`data: ${JSON.stringify({ model: body.model, choices: [{ index: 0, delta: { content: "GENERATED" }, finish_reason: null }] })}\n\n`);
@@ -78,27 +79,22 @@ const prefixOf = (pluginId: string) => pluginId === PACKAGE_PLUGIN_ID ? "fixture
 const askOf = (pluginId: string) => prefixOf(pluginId) + "ask";
 
 /**
- * A signed code package whose `fixture.notes.ask` (a sibling's `fixture.sibling.ask`) asks the model with one of the instructions its code registered, as an author writes it:
- * the instruction it names, by id and owner, and the notes as data. An id it did not register is sent as the author would forge it.
+ * A code package whose `fixture.notes.ask` (a sibling's `fixture.sibling.ask`) asks the model with one of the prompts its Manifest declares, as an author writes it: by id,
+ * with the notes as data. It also sends what an author might try and the Host must not read: another owner, and a text of its own.
  */
 function askingPackage(pluginId: string, prompts = [{ id: "summary", body: "Summarize the notes." }]) {
-  const instructions = prompts.map(prompt => ({ owner_id: pluginId, prompt_id: prompt.id, version: 1, title: prompt.id, purpose: "Ask the model", used_by: [{ literal: "Ask" }], body: prompt.body }));
+  const declared = prompts.map(prompt => instructionPrompt(prompt.id, prompt.body));
   const ask = { capability_id: "fixture.notes.ask", operation: "command", action: { title: "Ask", description: "Ask the model about the notes.", scope: "project", kind: "operation",
     effect: "local_write", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private", "model:invoke"], subject_kinds: [],
     input_schema: { type: "object", properties: { prompt: { type: "string", maxLength: 40 }, owner: { type: "string" } }, required: ["prompt"] }, output_schema: { type: "string" } } };
   return codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!
-      .replace("export default {", `const INSTRUCTIONS = ${JSON.stringify(instructions)};
-export default {
-  instructions: INSTRUCTIONS,`)
       .replace("return { views: [], actions: [", `return { views: [], actions: [
       { capability_id: "fixture.notes.ask", version: 1, handle: async (_caller, input) => {
-        const owner = input.owner ?? ${JSON.stringify(pluginId)};
-        const instruction = INSTRUCTIONS.find(item => item.owner_id === owner && item.prompt_id === input.prompt)
-          ?? { ...INSTRUCTIONS[0], owner_id: owner, prompt_id: input.prompt, body: "FORGED" };
-        return (await context.services.model.complete({ instruction, data: "the notes" })).text;
+        return (await context.services.model.complete({ prompt_id: input.prompt, data: "the notes", body: "FORGED", ...(input.owner ? { owner_id: input.owner } : {}) })).text;
       } },`).replaceAll("fixture.notes.", prefixOf(pluginId));
-    const asking = { ...manifest, actions: [...manifest.actions!, ask], permissions: [...manifest.permissions, { permission: "model:invoke", reason: "Ask the model" }] };
+    for (const prompt of declared) files[`prompts/${prompt.prompt_id}.md`] = prompt.body;
+    const asking = { ...manifest, prompts: declarationsOf(declared), actions: [...manifest.actions!, ask], permissions: [...manifest.permissions, { permission: "model:invoke", reason: "Ask the model" }] };
     return JSON.parse(JSON.stringify(asking).replaceAll("fixture.notes.", prefixOf(pluginId))) as PluginManifest;
   }, { pluginId });
 }

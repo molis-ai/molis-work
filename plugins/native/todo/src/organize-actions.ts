@@ -12,7 +12,6 @@ import { todoErrors } from "./error.js";
 import { TODO_ORGANIZE_DATA_MAX_CHARS, organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft } from "./organize-model.js";
 import { TODO_ORGANIZE_REPLY_SCHEMA, type TodoModelCall, type TodoOrganizeReply } from "./model-replies.js";
 import { TodoOrganizer, validEdits, type TodoApplyResult } from "./organize.js";
-import { TODO_ORGANIZE_BASIC, TODO_ORGANIZE_ORGANIZER } from "./prompts.js";
 import type { TodoAccess, TodoStores } from "./store.js";
 
 export { TODO_BATCH_SUBJECT_KIND };
@@ -112,7 +111,8 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       const drafts: TodoCandidateDraft[] = [];
       const reference: TodoBatch["reference_only"][number][] = [];
       const rawReplies: TodoRawReply[] = [];
-      const method = input.method === "organizer" ? TODO_ORGANIZE_ORGANIZER : TODO_ORGANIZE_BASIC;
+      // The specialist works by the basic rules and then its own: the rules go first, in the person's version when they edited them.
+      const basic = "todo.organize.basic", organizer = input.method === "organizer", method = organizer ? "todo.organize.organizer" : basic;
       const parts = organizeParts(input.materials);
       // Materials of a part whose replies stayed unusable: the parts that worked are kept (paid for), these are marked, with why, to organize again (Q4).
       const unorganized = new Map<number, TodoMaterialFailure>();
@@ -130,7 +130,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
             : undefined;
           const reply = await ports.complete(material ? { ...prompt,
             data: `Read all of ${material.material_id} with read_text_material, following next_cursor until null. It contains the person's request, if given, followed by the fenced untrusted data.` } : prompt,
-            { signal: caller.signal, output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(material ? { text_materials: [material] } : {}) });
+            { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(material ? { text_materials: [material] } : {}) });
           if (reply.json_invalid) unread = reply.text;
           else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, byId, today);
         } catch (error) {
@@ -151,7 +151,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       // Nothing at all came back to keep (every model call failed): that is still a failure, with no batch.
       if (!rawReplies.length && unorganized.size && parts.every(pieces => pieces.every(piece => unorganized.has(piece.index)))) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
       const materials = input.materials.map((material, index) => unorganized.has(index) ? { ...material, read: "failed" as const, failure: unorganized.get(index)! } : material);
-      return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method: method.prompt_id,
+      return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method,
         materials, candidates: drafts, reference_only: reference, raw_replies: rawReplies, request_id: input.request_id }, access));
   };
   return [

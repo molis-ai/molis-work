@@ -256,7 +256,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
       head(artifactId) {
         const head = services.artifacts.head(artifactId);
         if (!head) return null;
-        const own = services.artifacts.readOwn({ artifact_id: artifactId, version: head.version });
+        const own = services.artifacts.readOwn({ version_uuid: head.version_uuid });
         const origin_revision = own?.origin.kind === "pinned" ? own.origin.revision : null;
         return { ...head, origin_revision };
       },

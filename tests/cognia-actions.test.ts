@@ -171,7 +171,12 @@ test("conflicting previews roll back all files, cancellation removes preview, an
   const { domain } = await f.bound.invoke(actions.createDomain, { name: "旧领域" });
   await f.bound.invoke(actions.updateDomain, { id: domain.id, name: "新领域" });
   const importInput = { kind: "markdown" as const, name: "Local", locator: "local:/test", domain_id: domain.id, files: [file("a.md", "original")] };
-  const first = await f.bound.invoke(actions.preview, importInput); const committed = await f.bound.invoke(actions.commit, { preview_id: first.preview.id });
+  const first = await f.bound.invoke(actions.preview, importInput);
+  const parallel = await f.bound.invoke(actions.preview, importInput);
+  const committed = await f.bound.invoke(actions.commit, { preview_id: first.preview.id });
+  const repeated = await f.bound.invoke(actions.commit, { preview_id: parallel.preview.id });
+  assert.equal(repeated.receipt.source_id, committed.receipt.source_id);
+  assert.deepEqual(repeated.receipt.material_ids, committed.receipt.material_ids);
   const stale = await f.bound.invoke(actions.preview, { ...importInput, files: [file("new.md", "must roll back"), file("a.md", "stale")] });
   const next = await f.bound.invoke(actions.preview, { ...importInput, files: [file("a.md", "latest")] });
   await f.bound.invoke(actions.commit, { preview_id: next.preview.id });
@@ -288,6 +293,15 @@ test("explicit material versions select what the user saw, including deleted cur
 
 test("published Cognia domains, upload sources, text and attachment bytes remain independent", async t => {
   const { personal, project, publish } = await publishingProject(t, createCogniaPlugin().manifest);
+  const { material } = await personal.invoke(actions.createMaterial, { title: "Private", body: "mine" });
+  await assert.rejects(publish("cognia_source", material.source_id), { code: "cognia.not_found" });
+  const folder = { kind: "markdown" as const, locator: "local:/private/library", name: "Books", files: [file("book.md", "Notes")] };
+  const local = await personal.invoke(actions.preview, folder);
+  const other = await project.invoke(actions.preview, folder);
+  assert.notEqual(local.preview.source.id, other.preview.source.id, "a local path is not a source identifier");
+  const imported = await personal.invoke(actions.commit, { preview_id: local.preview.id });
+  const published = await publish("cognia_source", imported.receipt.source_id);
+  assert.ok(!published.file.data.includes(folder.locator));
   const { domain } = await personal.invoke(actions.createDomain, { name: "Team" });
   const publishedDomain = await publish("cognia_domain", domain.id);
   const domainId = await publishedDomain.save();

@@ -31,8 +31,7 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Co
     }),
     ...source.bind(fixed, {
       snapshot: id => stores.read(store => {
-        const record = store.sources().find(item => item.id === id);
-        requireCognia(record, "来源不存在", cogniaErrors.not_found);
+        const record = store.userSource(id);
         return { title: record.name, kind: record.kind };
       }),
       preview: value => ({ media_type: "text/plain", text: value.title + "\n" + value.kind }),

@@ -65,8 +65,13 @@ export class CogniaStore {
   private domain(id: string | null | undefined): string | null { if (id === null || id === undefined || id === "") return null; requireCognia(this.domains().some(d => d.id === id), "领域不存在", cogniaErrors.not_found); return id; }
   private atPath(sourceId: string, path: string): Material | null { return parse<Material>(this.db.get("SELECT body FROM cognia_materials WHERE source_id=? AND path=?", [sourceId, path])); }
   sources(): Source[] { return this.db.all("SELECT body FROM cognia_sources ORDER BY rowid DESC").map(r => parse<Source>(r)!); }
-  renameSource(id: string, name: string): Source { const source = this.sources().find(s => s.id === id); requireCognia(source && !["manual", "knowledge"].includes(id), "来源不存在或由系统管理", cogniaErrors.not_found); const updated = { ...source, name: stringField(name, "请输入来源名称") }; this.db.run("UPDATE cognia_sources SET body=? WHERE id=?", [JSON.stringify(updated), id]); return updated; }
-  deleteSource(id: string): void { this.transaction(() => { const source = this.sources().find(s => s.id === id); requireCognia(source && !["manual", "knowledge"].includes(id), "来源不存在或由系统管理", cogniaErrors.not_found); this.removePreviewsFor(preview => preview.source.id === id); this.db.run("DELETE FROM cognia_materials WHERE source_id=?", [id]); this.db.run("DELETE FROM cognia_sources WHERE id=?", [id]); }); }
+  userSource(id: string): Source {
+    const source = this.sources().find(s => s.id === id);
+    requireCognia(source && !["manual", "knowledge"].includes(id), "来源不存在或由系统管理", cogniaErrors.not_found);
+    return source;
+  }
+  renameSource(id: string, name: string): Source { const source = this.userSource(id); const updated = { ...source, name: stringField(name, "请输入来源名称") }; this.db.run("UPDATE cognia_sources SET body=? WHERE id=?", [JSON.stringify(updated), id]); return updated; }
+  deleteSource(id: string): void { this.transaction(() => { this.userSource(id); this.removePreviewsFor(preview => preview.source.id === id); this.db.run("DELETE FROM cognia_materials WHERE source_id=?", [id]); this.db.run("DELETE FROM cognia_sources WHERE id=?", [id]); }); }
   private removePreviewsFor(matches: (preview: SavedPreview) => boolean): void {
     const rows = this.db.all("SELECT id,body FROM cognia_previews") as Array<{ id: string; body: string }>;
     for (const row of rows) if (matches(JSON.parse(row.body) as SavedPreview)) this.db.run("DELETE FROM cognia_previews WHERE id=?", [row.id]);
@@ -93,12 +98,13 @@ export class CogniaStore {
     return { material,etag:contentHash(JSON.stringify(material)), outgoing: linksFor(material, all), incoming: all.filter(m => m.id !== id && linksFor(m, all).some(l => l.material_id === id)), references: draft?.references ?? [] };
   }
   download(id: string, revision?: number): { material: Material; bytes: Buffer } { const material = this.read(id, revision); const row = this.db.get("SELECT data FROM cognia_versions WHERE material_id=? AND revision=?", [id, material.revision]) as { data: string }; return { material, bytes: Buffer.from(row.data, "base64") }; }
+  private directorySource(locator: string): Source | undefined {
+    return locator.startsWith("local:") ? this.sources().find(s => s.locator === locator) : undefined;
+  }
   preview(input: ImportInput & Required<Pick<ImportInput, "locator">>): Preview {
-    const sourceId = input.source_id ? stringField(input.source_id, "来源无效") : input.locator.startsWith("local:") ? contentHash(input.locator) : randomUUID();
-    const existing = this.sources().find(s => s.id === sourceId);
-    requireCognia(!input.source_id || existing, "来源不存在", cogniaErrors.not_found);
-    requireCognia(!existing || existing.locator === input.locator || existing.locator === "upload" && input.locator === "upload", "来源目录不一致");
-    const source: Source = existing ?? { id: sourceId, name: stringField(input.name, "请输入来源名称"), kind: input.kind, locator: input.locator, domain_id: this.domain(input.domain_id) };
+    const existing = input.source_id ? this.userSource(stringField(input.source_id, "来源无效")) : this.directorySource(input.locator);
+    requireCognia(!existing || existing.locator === input.locator, "来源目录不一致");
+    const source: Source = existing ?? { id: randomUUID(), name: stringField(input.name, "请输入来源名称"), kind: input.kind, locator: input.locator, domain_id: this.domain(input.domain_id) };
     const preview: SavedPreview = { id: randomUUID(), source, entries: [], files: [], expires_at: Date.now() + 30 * 60_000 };
     const seen = new Set<string>(); let total = 0;
     for (const file of input.files) {
@@ -130,15 +136,17 @@ export class CogniaStore {
       const row = this.db.get("SELECT body,receipt FROM cognia_previews WHERE id=?", [id]) as { body: string; receipt: string | null } | undefined; requireCognia(row, "预览不存在，请重新选择目录", cogniaErrors.not_found);
       if (row.receipt) return JSON.parse(row.receipt) as Receipt;
       const preview = JSON.parse(row.body) as SavedPreview; requireCognia(preview.files.length > 0, "没有可导入的内容，请查看跳过原因并选择 Markdown 导出目录。"); requireCognia(preview.expires_at > Date.now(), "预览已过期，请重新预览", cogniaErrors.conflict);
-      const receipt: Receipt = { id, source_id: preview.source.id, added: 0, updated: 0, unchanged: 0, kept: 0, skipped: preview.entries.filter(e => e.status === "skipped").length, material_ids: [], entries: structuredClone(preview.entries) };
-      this.db.run("INSERT OR IGNORE INTO cognia_sources VALUES (?,?)", [preview.source.id, JSON.stringify(preview.source)]);
+      // Another preview of the same new directory may already have committed.
+      const source = this.directorySource(preview.source.locator) ?? preview.source;
+      const receipt: Receipt = { id, source_id: source.id, added: 0, updated: 0, unchanged: 0, kept: 0, skipped: preview.entries.filter(e => e.status === "skipped").length, material_ids: [], entries: structuredClone(preview.entries) };
+      this.db.run("INSERT OR IGNORE INTO cognia_sources VALUES (?,?)", [source.id, JSON.stringify(source)]);
       for (const file of preview.files) {
-        const current = this.atPath(preview.source.id, file.path);
+        const current = this.atPath(source.id, file.path);
         if (current?.hash === file.material.hash) { receipt.unchanged++; receipt.material_ids.push(current.id); receipt.entries.find(e => e.path === file.path)!.status = "unchanged"; continue; }
         // A material the person changed here keeps their version; the receipt says so.
         if (current?.edited) { receipt.kept++; receipt.material_ids.push(current.id); receipt.entries.find(e => e.path === file.path)!.status = "kept"; continue; }
         requireCognia((current?.hash ?? null) === file.base_hash, "资料在预览后发生变化，请重新预览：" + file.path, cogniaErrors.conflict);
-        const material = { ...file.material, id: current?.id ?? file.material.id, revision: (current?.revision ?? 0) + 1 };
+        const material = { ...file.material, source_id: source.id, domain_id: source.domain_id, id: current?.id ?? file.material.id, revision: (current?.revision ?? 0) + 1 };
         this.put(material, file.data); receipt[current ? "updated" : "added"]++; receipt.material_ids.push(material.id);
       }
       this.db.run("UPDATE cognia_previews SET body=?,receipt=? WHERE id=?", [JSON.stringify({ ...preview, files: [] }), JSON.stringify(receipt), id]); return receipt; // the receipt replays a repeated commit; the staged bytes have done their job

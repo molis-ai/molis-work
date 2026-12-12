@@ -253,8 +253,8 @@ function renderGoalRefreshDirectory(view: GoalsTreeView, collection: GoalCollect
  * Each cell already says what it is to a screen reader (status words, the progress label, the date), so the line is decoration there.
  */
 function treeColumns(): string {
-  const names = ["goals.tree-ui.column-goal", "goals.tree-ui.status", "goals.tree-ui.column-progress", "goals.tree-ui.column-relations", "goals.tree-ui.column-created"] as const;
-  return renderListColumns(names.map(name => uiText.text(name)), { className: "tree-columns", attrs: "data-tree-columns" });
+  const names = [uiText.text("goals.tree-ui.column-goal"), uiText.text("goals.tree-ui.status"), uiText.text("goals.tree-ui.column-progress"), uiText.text("goals.tree-ui.column-relations"), uiText.text("goals.tree-ui.column-created")];
+  return renderListColumns(names, { className: "tree-columns", attrs: "data-tree-columns" });
 }
 
 export type GoalsTreeRenderer = ReturnType<typeof createTreeRenderer>;

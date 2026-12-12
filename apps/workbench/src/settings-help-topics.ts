@@ -1,45 +1,146 @@
 import type { UiHelpDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLATFORM_PROJECT_SETTINGS_REGISTRY, PLATFORM_SETTINGS_REGISTRY, platformSettingsHelp, settingsSectionPage } from "./platform-settings-registry.js";
+import type { PlatformSettingsHelpId } from "./platform-settings-registry.js";
 import { renderHelpButton, renderHelpDeclarationScript, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-const SETTINGS_HELP_IDS: ReadonlySet<string> = new Set([...PLATFORM_SETTINGS_REGISTRY.map(section => platformSettingsHelp(settingsSectionPage(section))),
-  ...PLATFORM_PROJECT_SETTINGS_REGISTRY.map(section => section.id), "judgment-rules"]);
+const SETTINGS_HELP = {
+  appearance: {
+    title: "workbench.settings-help.appearance.title", what: "workbench.settings-help.appearance.what",
+    how: "workbench.settings-help.appearance.how", scope: "workbench.settings-help.appearance.scope",
+  },
+  models: {
+    title: "workbench.settings-help.models.title", what: "workbench.settings-help.models.what",
+    how: "workbench.settings-help.models.how", scope: "workbench.settings-help.models.scope",
+  },
+  runtimes: {
+    title: "workbench.settings-help.runtimes.title", what: "workbench.settings-help.runtimes.what",
+    how: "workbench.settings-help.runtimes.how", scope: "workbench.settings-help.runtimes.scope",
+  },
+  assistant: {
+    title: "workbench.settings-help.assistant.title", what: "workbench.settings-help.assistant.what",
+    how: "workbench.settings-help.assistant.how", scope: "workbench.settings-help.assistant.scope",
+  },
+  authorizations: {
+    title: "workbench.settings-help.authorizations.title", what: "workbench.settings-help.authorizations.what",
+    how: "workbench.settings-help.authorizations.how", scope: "workbench.settings-help.authorizations.scope",
+  },
+  kit: {
+    title: "workbench.settings-help.kit.title", what: "workbench.settings-help.kit.what",
+    how: "workbench.settings-help.kit.how", scope: "workbench.settings-help.kit.scope",
+  },
+  prompts: {
+    title: "workbench.settings-help.prompts.title", what: "workbench.settings-help.prompts.what",
+    how: "workbench.settings-help.prompts.how", scope: "workbench.settings-help.prompts.scope",
+  },
+  memory: {
+    title: "workbench.settings-help.memory.title", what: "workbench.settings-help.memory.what",
+    how: "workbench.settings-help.memory.how", scope: "workbench.settings-help.memory.scope",
+  },
+  "work-records": {
+    title: "workbench.settings-help.work-records.title", what: "workbench.settings-help.work-records.what",
+    how: "workbench.settings-help.work-records.how", scope: "workbench.settings-help.work-records.scope",
+  },
+  connectors: {
+    title: "workbench.settings-help.connectors.title", what: "workbench.settings-help.connectors.what",
+    how: "workbench.settings-help.connectors.how", scope: "workbench.settings-help.connectors.scope",
+  },
+  projects: {
+    title: "workbench.settings-help.projects.title", what: "workbench.settings-help.projects.what",
+    how: "workbench.settings-help.projects.how", scope: "workbench.settings-help.projects.scope",
+  },
+  diagnostics: {
+    title: "workbench.settings-help.diagnostics.title", what: "workbench.settings-help.diagnostics.what",
+    how: "workbench.settings-help.diagnostics.how", scope: "workbench.settings-help.diagnostics.scope",
+  },
+  update: {
+    title: "workbench.settings-help.update.title", what: "workbench.settings-help.update.what",
+    how: "workbench.settings-help.update.how", scope: "workbench.settings-help.update.scope",
+  },
+  sync: {
+    title: "workbench.settings-help.sync.title", what: "workbench.settings-help.sync.what",
+    how: "workbench.settings-help.sync.how", scope: "workbench.settings-help.sync.scope",
+  },
+  capabilities: {
+    title: "workbench.settings-help.capabilities.title", what: "workbench.settings-help.capabilities.what",
+    how: "workbench.settings-help.capabilities.how", scope: "workbench.settings-help.capabilities.scope",
+  },
+  general: {
+    title: "workbench.settings-help.general.title", what: "workbench.settings-help.general.what",
+    how: "workbench.settings-help.general.how", scope: "workbench.settings-help.general.scope",
+  },
+  workspaces: {
+    title: "workbench.settings-help.workspaces.title", what: "workbench.settings-help.workspaces.what",
+    how: "workbench.settings-help.workspaces.how", scope: "workbench.settings-help.workspaces.scope",
+  },
+  guidance: {
+    title: "workbench.settings-help.guidance.title", what: "workbench.settings-help.guidance.what",
+    how: "workbench.settings-help.guidance.how", scope: "workbench.settings-help.guidance.scope",
+  },
+  knowledge: {
+    title: "workbench.settings-help.knowledge.title", what: "workbench.settings-help.knowledge.what",
+    how: "workbench.settings-help.knowledge.how", scope: "workbench.settings-help.knowledge.scope",
+  },
+  characters: {
+    title: "workbench.settings-help.characters.title", what: "workbench.settings-help.characters.what",
+    how: "workbench.settings-help.characters.how", scope: "workbench.settings-help.characters.scope",
+  },
+  plugins: {
+    title: "workbench.settings-help.plugins.title", what: "workbench.settings-help.plugins.what",
+    how: "workbench.settings-help.plugins.how", scope: "workbench.settings-help.plugins.scope",
+  },
+  rules: {
+    title: "workbench.settings-help.rules.title", what: "workbench.settings-help.rules.what",
+    how: "workbench.settings-help.rules.how", scope: "workbench.settings-help.rules.scope",
+  },
+  "judgment-rules": {
+    title: "workbench.settings-help.judgment-rules.title", what: "workbench.settings-help.judgment-rules.what",
+    how: "workbench.settings-help.judgment-rules.how", scope: "workbench.settings-help.judgment-rules.scope",
+  },
+  "call-history": {
+    title: "workbench.settings-help.call-history.title", what: "workbench.settings-help.call-history.what",
+    how: "workbench.settings-help.call-history.how", scope: "workbench.settings-help.call-history.scope",
+  },
+} as const satisfies Record<PlatformSettingsHelpId, HelpKeys>;
 
-/** Builds a live-translatable Scheme A declaration for a global or project settings section (VUX-55, VUX-58). */
-export function settingsHelpDeclaration(sectionId: string): UiHelpDeclaration | null {
-  if (!SETTINGS_HELP_IDS.has(sectionId)) return null;
-  const prefix = `workbench.settings-help.${sectionId}`;
-  const topicId = `settings-${sectionId}`;
+const SURFACE_HELP = {
+  home: {
+    title: "workbench.surface-help.home.title", what: "workbench.surface-help.home.what",
+    how: "workbench.surface-help.home.how", scope: "workbench.surface-help.home.scope",
+  },
+  artifacts: {
+    title: "workbench.surface-help.artifacts.title", what: "workbench.surface-help.artifacts.what",
+    how: "workbench.surface-help.artifacts.how", scope: "workbench.surface-help.artifacts.scope",
+  },
+  sessions: {
+    title: "workbench.surface-help.sessions.title", what: "workbench.surface-help.sessions.what",
+    how: "workbench.surface-help.sessions.how", scope: "workbench.surface-help.sessions.scope",
+  },
+} as const;
+
+type HelpKeys = Readonly<Record<"title" | "what" | "how" | "scope", string>>;
+
+function helpDeclaration(topicId: string, keys: HelpKeys): UiHelpDeclaration {
   return {
     default_topic: topicId,
     topics: [{
       id: topicId,
-      title: { key: `${prefix}.title` },
+      title: { key: keys.title },
       sections: [
-        { id: "what", heading: { key: "workbench.settings-help.heading-what" }, body: { key: `${prefix}.what` } },
-        { id: "how", heading: { key: "workbench.settings-help.heading-how" }, body: { key: `${prefix}.how` } },
-        { id: "scope", heading: { key: "workbench.settings-help.heading-scope" }, body: { key: `${prefix}.scope` } },
+        { id: "what", heading: { key: "workbench.settings-help.heading-what" }, body: { key: keys.what } },
+        { id: "how", heading: { key: "workbench.settings-help.heading-how" }, body: { key: keys.how } },
+        { id: "scope", heading: { key: "workbench.settings-help.heading-scope" }, body: { key: keys.scope } },
       ],
     }],
   };
 }
 
-/** Builds a live-translatable Scheme A declaration for a platform work surface (Project Home, Artifacts, Sessions). */
-export function workbenchSurfaceHelpDeclaration(surface: "home" | "artifacts" | "sessions"): UiHelpDeclaration {
-  const prefix = `workbench.surface-help.${surface}`;
-  const topicId = `workbench-${surface}`;
-  return {
-    default_topic: topicId,
-    topics: [{
-      id: topicId,
-      title: { key: `${prefix}.title` },
-      sections: [
-        { id: "what", heading: { key: "workbench.settings-help.heading-what" }, body: { key: `${prefix}.what` } },
-        { id: "how", heading: { key: "workbench.settings-help.heading-how" }, body: { key: `${prefix}.how` } },
-        { id: "scope", heading: { key: "workbench.settings-help.heading-scope" }, body: { key: `${prefix}.scope` } },
-      ],
-    }],
-  };
+/** Global and project settings may share a help topic. */
+export function settingsHelpDeclaration(sectionId: string): UiHelpDeclaration | null {
+  if (!Object.hasOwn(SETTINGS_HELP, sectionId)) return null;
+  return helpDeclaration(`settings-${sectionId}`, SETTINGS_HELP[sectionId as keyof typeof SETTINGS_HELP]);
+}
+
+export function workbenchSurfaceHelpDeclaration(surface: keyof typeof SURFACE_HELP): UiHelpDeclaration {
+  return helpDeclaration(`workbench-${surface}`, SURFACE_HELP[surface]);
 }
 
 /**

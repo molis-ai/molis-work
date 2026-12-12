@@ -10,10 +10,10 @@ const nextTask = () => new Promise<void>(resolve => {
   channel.port2.postMessage(null);
 });
 
-type Pending = { key: string; write: boolean; cas: boolean; value?: string | null;
+type Pending = { room: boolean; key: string; write: boolean; cas: boolean; value?: string | null;
   resolve(value: { value: string | null; swapped?: boolean }): void; reject(error: Error): void };
 
-export function childDrafts(port: MessagePort, scope: FrameScope, team = false): UiPageDrafts {
+export function childDrafts(port: MessagePort, scope: FrameScope, team = false, realtime = false): UiPageDrafts {
   // An opaque plugin payload cannot identify what a person typed. A raw draft that
   // exactly matches a locally edited field can carry that field's pre-edit value.
   const originals = new WeakMap<HTMLInputElement | HTMLTextAreaElement, string>();
@@ -67,16 +67,16 @@ export function childDrafts(port: MessagePort, scope: FrameScope, team = false):
     for (const entry of pending.values()) entry.reject(new Error("View closed"));
     pending.clear(); waiting.clear(); for (const resolve of emptied) resolve(); emptied.clear(); wake();
   });
-  const call = (key: string, value?: string | null, expected?: string | null, internal = false) => new Promise<{ value: string | null; swapped?: boolean }>((resolve, reject) => {
+  const call = (key: string, value?: string | null, expected?: string | null, internal = false, room = false) => new Promise<{ value: string | null; swapped?: boolean }>((resolve, reject) => {
     if (!scope.alive || closed) {
       if (scope.alive && closed && value !== undefined) refused.add(key);
       reject(new Error("View closed or account is switching")); return;
     }
     const id = ++sequence; if (!internal) issued++;
-    pending.set(id, { key, write: value !== undefined, cas: expected !== undefined, value, resolve, reject });
-    const typedBase = typeof value === "string" && typed?.value === value ? typed.base : undefined;
+    pending.set(id, { room, key, write: value !== undefined, cas: expected !== undefined, value, resolve, reject });
+    const typedBase = !room && typeof value === "string" && typed?.value === value ? typed.base : undefined;
     const typedFields: {name:string; base:string}[] = [];
-    if (edited.size && typeof value === "string" && key.startsWith('form-draft:')) {
+    if (!room && edited.size && typeof value === "string" && key.startsWith('form-draft:')) {
       try {
         const form = JSON.parse(value);
         for (const [name, current] of Object.entries(form?.fields ?? {})) {
@@ -87,7 +87,7 @@ export function childDrafts(port: MessagePort, scope: FrameScope, team = false):
         }
       } catch { /* A plugin can use an opaque draft format of its own. */ }
     }
-    port.postMessage({ type: "draft", id, key, ...(typedFields.length ? {typedFields} : {}), ...(typedBase === undefined ? {} : {typedBase}), ...(value === undefined ? {} : { value }), ...(expected === undefined ? {} : { expected }) } satisfies FrameUp);
+    port.postMessage({ type: "draft", id, key, ...(room ? { room: true as const } : {}), ...(typedFields.length ? {typedFields} : {}), ...(typedBase === undefined ? {} : {typedBase}), ...(value === undefined ? {} : { value }), ...(expected === undefined ? {} : { expected }) } satisfies FrameUp);
   });
   /** Whether a key this view wrote now holds something else, read back before the view answers; a read that fails counts as changed. */
   const overwritten = async (): Promise<boolean> => {
@@ -145,29 +145,33 @@ export function childDrafts(port: MessagePort, scope: FrameScope, team = false):
       const error = event.data.error !== undefined, swapped = event.data.swapped === true;
       // A write over another view's text was not made: it fails like a write that errs, until a later write of the key lands.
       if (error || entry.cas && !swapped && entry.value !== null) failures.add(entry.key); else { failures.delete(entry.key); refused.delete(entry.key); }
-      if (!error && (!entry.cas || swapped) && entry.value) written.set(entry.key, entry.value);
-      else if (!error && (entry.value === null || entry.value === "")) written.delete(entry.key);
+      if (!entry.room && !error && (!entry.cas || swapped) && entry.value) written.set(entry.key, entry.value);
+      else if (!entry.room && !error && (entry.value === null || entry.value === "")) written.delete(entry.key);
     }
     if (event.data.error) entry?.reject(new Error(event.data.error)); else entry?.resolve({ value: event.data.value ?? null, swapped: event.data.swapped });
     if (!pending.size) { for (const resolve of emptied) resolve(); emptied.clear(); }
   });
-  return { ...(team ? {teamRecovery: true as const} : {}), read: async key => (await call(key)).value, write: async (key, value) => { await call(key, value); },
+  const room: UiPageDrafts["room"] = async (key, change) => {
+    const result = await call(key, change && JSON.stringify(change), undefined, false, true);
+    return change ? [] : JSON.parse(result.value ?? "null");
+  };
+  return { ...(team ? {teamRecovery: true as const} : {}), ...(team && realtime ? {room} : {}), read: async key => (await call(key)).value, write: async (key, value) => { await call(key, value); },
     compareAndSwap: async (key, expected, value) => (await call(key, value, expected)).swapped === true };
 }
 
 /** Cache identity comes from the server's page authorization, never from a child-supplied name or URL. */
 export function pageDrafts(port: MessagePort, scope: FrameScope, storagePrefix: string,
-  teamRequest?: (body: {key: string; expected?: string|null; value?: string|null; typedBase?: string; typedFields?: {name:string; base:string}[]}) => Promise<{value?: string|null; swapped?: boolean}>) {
+  teamRequest?: (body: {room?: true; key: string; expected?: string|null; value?: string|null; typedBase?: string; typedFields?: {name:string; base:string}[]}) => Promise<{value?: string|null; swapped?: boolean}>) {
   const store = pageDraftStore(storagePrefix + "drafts", () => scope.assertCurrent());
   return async (message: Extract<FrameUp, { type: "draft" }>): Promise<void> => {
     try {
       scope.assertCurrent();
       if (typeof message.key !== "string" || message.expected !== undefined && message.value === undefined) throw new Error("Draft refused");
       if (teamRequest) {
-        const {id,key,value,expected,typedBase,typedFields} = message;
+        const {id,key,room,value,expected,typedBase,typedFields} = message;
         const result = await navigator.locks.request(storagePrefix + 'draft:' + key, () => {
           scope.assertCurrent();
-          return teamRequest({key, ...(value === undefined ? {} : {value}), ...(expected === undefined ? {} : {expected}),
+          return teamRequest({key, ...(room ? {room} : {}), ...(value === undefined ? {} : {value}), ...(expected === undefined ? {} : {expected}),
             ...(typedBase === undefined ? {} : {typedBase}), ...(typedFields ? {typedFields} : {})});
         });
         scope.assertCurrent();

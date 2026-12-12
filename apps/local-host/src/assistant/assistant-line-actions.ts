@@ -13,6 +13,19 @@ import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
+const STATE_WORD = {
+  idle: "workbench.assistant-line.state-idle",
+  running: "workbench.assistant-line.state-running",
+  "waiting-input": "workbench.assistant-line.state-waiting-input",
+  "waiting-review": "workbench.assistant-line.state-waiting-review",
+  paused: "workbench.assistant-line.state-paused",
+  completed: "workbench.assistant-line.state-completed",
+  failed: "workbench.assistant-line.state-failed",
+  stopped: "workbench.assistant-line.state-stopped",
+  "needs-check": "workbench.assistant-line.state-needs-check",
+  unreadable: "workbench.assistant-line.state-unreadable",
+} as const;
+
 /**
  * The Assistant on the work line (specs/work-line §5, §6; contract-design §2, §4, §5): it reports its works like any registrant
  * and any task provider, through actions found by their types. The Host has no branch for it.
@@ -105,7 +118,7 @@ export interface AssistantLineSource {
 const RING: Readonly<Record<AssistantWorkState, StateRingState>> = { idle: "idle", running: "running", "waiting-input": "answer", "waiting-review": "approval", paused: "paused",
   completed: "done", failed: "failed", stopped: "stopped", "needs-check": "verify", unreadable: "unavailable" };
 /** The state as one phrase, said in the reader's language when the line or the table is read (not kept). */
-const words = (state: AssistantWorkState) => uiText.text(`workbench.assistant-line.state-${state}`);
+const words = (state: AssistantWorkState) => uiText.text(STATE_WORD[state]);
 const nameOf = (work: StoredWork) => work.title || uiText.text("workbench.assistant-line.untitled");
 
 const subjectOf = (work: StoredWork): ActionSubject => ({ kind: ASSISTANT_WORK_KIND, id: work.work_id });

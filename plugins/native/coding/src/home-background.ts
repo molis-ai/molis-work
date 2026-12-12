@@ -21,6 +21,7 @@ export const codingBackgroundTasks = { ...rawCodingBackgroundTasks, action: { ..
 
 /** The standing of a session whose round is under way or waiting, in the words the page has translations for. */
 export const CODING_STANDING: Readonly<Record<string, string>> = { running: "coding.home-background.in-progress", paused: "coding.home-background.paused", "waiting-answer": "coding.home-background.waiting-for-your-answer", "waiting-approval": "coding.home-background.waiting-for-your-review", "reconcile-required": "coding.home-background.needs-checking", queued: "coding.home-background.queued" };
+export const codingStanding = (state: string) => CODING_STANDING[state] ? uiText.text(CODING_STANDING[state]!) : undefined;
 /** The standings in which the session waits on the person, not on the model. */
 const WAITING = new Set(["paused", "waiting-answer", "waiting-approval", "reconcile-required", "queued"]);
 /** The state ring's value for each standing; a round that ended with steps still held shows as ended. */
@@ -62,7 +63,7 @@ function codingBackgroundTasksOf(sessions: readonly CodingBackgroundSession[], s
     const title = sessionTitleFor(session);
     return { subject, title, state: mine && shown !== "running" ? "answer" : CODING_RING[shown] ?? "round-ended", updated_at: session.updated_at,
       waiting: !beforeRestart && (WAITING.has(session.state) || mine > 0),
-      step: { text: beforeRestart ? uiText.text("coding.home-background.this-did-not-finish-before-the-service") : CODING_STANDING[session.state] ? uiText.text(CODING_STANDING[session.state]!) : ended }, details: holders,
+      step: { text: beforeRestart ? uiText.text("coding.home-background.this-did-not-finish-before-the-service") : codingStanding(session.state) ?? ended }, details: holders,
       executor: { kind: "plugin", label: "Coding" }, serves: [subject], scope: "project",
       // Stopping one is the same reviewed stop the session's own panel offers, as Coding's own action.
       commands: (session.commands ?? []).map(command => ({ role: "stop", action: { capability_id: "coding.background.stop" },

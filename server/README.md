@@ -10,7 +10,7 @@ Keep D1 migrations in `migrations/`. Run formatting and WASM Clippy against `Car
 
 The desktop Host uses its active account token. Every discussion request checks the current user through Auth v1 and checks team membership before accessing the room. Active members can read and write explicitly shared projects. A disabled team's owners and administrators can read existing discussions.
 
-Publish a project with `POST /v1/im/shares` using `tenantId`, `localProjectId` and `title`. The response's project ID is scoped to the verified publisher. Team members discover projects through `GET /v1/im/shares?tenantId=…` and open a room with `POST /v1/im/rooms/ensure`. Only the publisher can withdraw the share through `POST /v1/im/shares/revoke`. Every write's own D1 transaction checks that the project is still shared and that the author is still a member: the Worker counts each refusal Auth gives an account for a team (`im_member_denials`), and a write commits only while that count is what it was before its own membership check began.
+Publish a project with `POST /v1/im/shares` using `tenantId`, `localProjectId` and `title`. The response's project ID is scoped to the verified publisher. Team members discover projects through `GET /v1/im/shares?tenantId=…` and open a room with `POST /v1/im/rooms/ensure`. Only the publisher can withdraw the share through `POST /v1/im/shares/revoke`. Every write's own D1 transaction checks that the project is still shared and that the author is still a member: all entry points share `team_revocations` keyed by trusted space, user and scope. Auth and Billing supply live permissions. A D1 batch rejects stale permits, including after re-admission.
 
 A project in a team catalog can open its own room using the same room endpoint and its catalog project ID. The room retains that catalog as its owner. Admission checks current Auth membership and the Billing seat. Opening an existing room requires `work.im.read`. Creating a room also requires `work.im.post` and a writable team. The existing D1 guard checks that the catalog project remains active when a write commits.
 
@@ -23,3 +23,13 @@ A project in a team catalog can open its own room using the same room endpoint a
 Discussion write bodies are read through the same streaming bound as sync batches: above 2 MiB they are refused with 413 `ITEM_TOO_LARGE` before being buffered. Both APIs return failures through `src/http.rs` as an HTTP status and a stable code in `{"error":code}`. The desktop Host presents the message in the current language.
 
 Under `/v1/im/rooms/{roomId}/`, use `bootstrap` to open, `changes?afterSequence=…` with `If-None-Match` to catch up, and `messages`, `threads`, `read` and `search` for discussion operations. `messages` and `search` read newest first a page at a time (`limit`, at most 100 a page) and continue from `beforeSequence`; `search` names where the next page starts as `nextBeforeSequence`, null on the last page. Messages and topic creation use a stable client ID per author and room. A client advances its cursor only through the messages it has consumed.
+
+### Live collaboration
+
+The Host supplies the installed plugin UUID, actual project and opaque room key. The Worker checks the authenticated space's live catalog and derives the routing identity. Retiring a project or removing a plugin changes its room epoch in the catalog transaction. A restored project needs a fresh connection. A rename preserves that epoch.
+
+The room Durable Object orders work, holds sockets and emits change hints. Only D1 stores operations and their replay bodies. The same batch checks membership, capabilities and room epoch, then assigns the sequence, deduplicates the operation and commits the payload. The 2 MiB frame envelope is unchanged. Frames can be compressed, and 256 KiB binary parts avoid one oversized row. Replay reads at most 16 operations per page and checks the recipient again before delivery. These records are separate from replicated catalog quota accounting.
+
+### Managed inference
+
+The invocation object binds the verified actor, original access versions and input digest to the request. D1 commits the result manifest, metering segments and all answer parts with the same access guard as room operations. The object holds only the control state for replay, expiry, cancellation and Billing reconciliation by reference. Failed and expired answers are removed. A completed request ID cannot trigger another paid run.

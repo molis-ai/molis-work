@@ -66,7 +66,7 @@ pub(super) async fn authorized(
         require(capability != access::MANAGE, 403, "FORBIDDEN")?;
         access::team(auth, db, user, tenant, capability != access::READ).await?
     } else {
-        access::catalog_member(env, auth, db, user, tenant, capability).await?
+        access::catalog_member(env, auth, user, tenant, capability).await?
     };
     require(
         row["catalog_space"].as_str() == member.catalog_space.as_deref(),
@@ -116,7 +116,7 @@ pub(super) async fn ensure(
         }
     };
     let member = if catalog {
-        access::catalog_member(env, auth, db, user, tenant, access::READ).await?
+        access::catalog_member(env, auth, user, tenant, access::READ).await?
     } else {
         write_mode::require_write(env)?;
         access::team(auth, db, user, tenant, true).await?
@@ -130,10 +130,11 @@ pub(super) async fn ensure(
     let read = || db.prepare(&read_sql).bind(&args);
     let member = if catalog {
         if let Some(room) = read()?.first::<Value>(None).await? {
+            member.access.verify(db).await?;
             return Ok(Response::from_json(&room)?);
         }
         // Opening a discussion can read an existing room. Allocating one is a write.
-        access::catalog_member(env, auth, db, user, tenant, access::POST).await?
+        access::catalog_member(env, auth, user, tenant, access::POST).await?
     } else {
         member
     };
@@ -142,7 +143,7 @@ pub(super) async fn ensure(
     let sets = db.batch(vec![
         member.guard(db)?,
         db.prepare(format!("INSERT INTO im_rooms(id,tenant_id,project_id,catalog_space,title,created_by,created_at,updated_at)
-            SELECT lower(hex(randomblob(16))),?1,?2,?3,title,?5,unixepoch(),unixepoch() FROM ({}) WHERE true LIMIT 1
+            SELECT lower(hex(randomblob(16))),?1,?2,?3,title,?4,unixepoch(),unixepoch() FROM ({}) WHERE true LIMIT 1
             ON CONFLICT(tenant_id,project_id) DO NOTHING", access::PROJECT)).bind(&insert_args)?,
         read()?,
     ]).await.map_err(access::transaction_error)?;

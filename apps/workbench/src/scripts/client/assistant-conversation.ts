@@ -184,7 +184,8 @@ ${ASSISTANT_REVIEW_PART}
     if (open) { chip.type = "button"; chip.addEventListener("click", open); chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-conversation.open-named", { title })); }
     const name = material.draft ? globalThis.t.text("workbench.assistant-conversation.draft", { title }) : title;
     chip.append(glyph(icon), el("span", "assistant-attachment-name", material.expired ? globalThis.t.text("workbench.assistant-conversation.no-longer-valid", { title: name }) : name));
-    if (MATERIAL_KIND[material.kind]) chip.title = globalThis.t.text(MATERIAL_KIND[material.kind]);
+    const kindLabel = sideContext.materialKindLabel(material.kind);
+    if (kindLabel) chip.title = kindLabel;
     if (material.expired) { chip.classList.add("is-expired"); chip.title = globalThis.t.text(EXPIRED_IMAGE); }
     return chip;
   };

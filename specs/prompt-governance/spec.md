@@ -236,7 +236,7 @@ flowchart TB
 - **4b**：宿主启动前后实际查看三语菜单、对话框与失败提示；故意加一条未引用的桌面词条，macOS 构建失败。
 - **4c**：在[翻译检查用例](../../tests/translation-check.test.ts)中分别故意新增未引用词条、拼编号调用、删一条译文、写错一个参数，各自失败，恢复后通过；`ui-text-*` 测试改验行为，不锁措辞、不用正则扫源码。
 - 各项按独立功能与插件拆小 PR，桌面和检查分开交付；全站切换语言的整体体验由 126-3 本人验收。误删词条时用同一个变更恢复各语言词条与读取路径。
-- **待核对**：保留附录 A 的 T-76、T-83。逐项复查 [BL-b16-language-hardcoding-residual](../backlog/BL-b16-language-hardcoding-residual.md) 后再更新状态；核实 `horizontal/blueprints` 里「草稿」的含义，本项不顺带改变产品行为。
+- **已核对（2026-12-12）**：T-76 逐项复查了 [BL-b16-language-hardcoding-residual](../backlog/BL-b16-language-hardcoding-residual.md)：日期、选择器语言回退、Pages／Jelly／表单填写页的导出与打印 `lang`、PPTX 的 `lang` 已按当前语言；仍在的按归属移交——人看得到的中文报错归 104-2，给模型的中文材料归 127-2，存下来的字符串（记忆来源与原因、Schedule 操作标题、助理工作标题）要改合同存词条引用，另立后续。T-83：场景小词包只有两条，已并回主包（#3127）；`horizontal/blueprints` 的「草稿」指保存下来、预览后再采用的场景草稿，与文案无关，本项不改产品行为。
 
 ### 3.9 存量删除与方案对齐：交给 113，本批不重复做
 
@@ -468,14 +468,14 @@ flowchart TB
 | T-73 | 翻译门禁只报死键；Risk、Work Brief 比例异常 | 三 B | 3.8 |
 | T-74 | `audit-ui-copy.mjs` 禁「子代理」「Characters」、写死插件专名 | 三 B | 3.8 |
 | T-75 | `ui-text-*` 测试锁字面量 | 三 B | 3.8 |
-| T-76 | `BL-b16-language-hardcoding-residual` 待办与现状漂移 | 三 B | 3.8 待确认 |
+| T-76 | `BL-b16-language-hardcoding-residual` 待办与现状漂移 | 三 B | 3.8（已核对） |
 | T-77 | GLOSSARY 十余个旧词条 | 三 C | 四.8 |
 | T-78 | `STATE-VOCABULARY.md` 的 `quarantined` 是否还在终态 | 三 C | 待确认，113-5 对账 |
 | T-79 | 报错转译用正则猜英文句 | 三 D | 3.8 |
 | T-80 | 约 25 个旧错误码 | 三 D | 113-8，三语词条同批删 |
 | T-81 | `error-owners.json` 写死插件名 | 三 D | 113-2 删门禁 |
 | T-82 | 设置帮助、上手引导文案点名插件 | 三 E | 3.8 |
-| T-83 | 场景包机制在、内容空，blueprint 草稿概念 | 三 E | 3.8 待确认 |
+| T-83 | 场景包机制在、内容空，blueprint 草稿概念 | 三 E | 3.8（已核对） |
 | T-84 | `PRODUCT.md` 创作台段是旧说法 | 三 F | 114 落地后改 |
 | T-85 | `README.zh.md` 无头注、写「版本不符即拒绝打开」 | 三 F | 四.8 |
 | T-86 | `SSOT-MATRIX.md:278` | 三 F | 四.2 |

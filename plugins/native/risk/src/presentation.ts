@@ -9,7 +9,7 @@ import type { RiskStore } from "./store.js";
 
 const values = definePresentationValuesAction("risk.presentation.values", [RISK_KIND], "风险显示字段", [...RISK_READ]);
 const overview = definePresentationOverviewAction("risk.presentation.overview", "风险首页概况", [...RISK_READ]);
-export const riskPresentationActions = [values, overview];
+export const riskPresentationActions = [values, overview] as const;
 
 /** How a risk shows in rows, cards and the home page (batch 15 presentation): its status on the state ring, its seriousness in words. */
 export const riskPresentation = {
@@ -25,6 +25,12 @@ export const riskPresentation = {
   overview: { capability_id: overview.capability_id },
 } as const satisfies PresentationDeclaration;
 
+const SEVERITY_KEYS = {
+  high: "risk.presentation.severity-high",
+  low: "risk.presentation.severity-low",
+  medium: "risk.presentation.severity-medium",
+} as const;
+
 /** Which open risks to look at first: the most serious, then the most recently changed. */
 const SEVERITY_ORDER = { high: 0, medium: 1, low: 2 } as const;
 const firstToSee = (a: RiskRecord, b: RiskRecord) => SEVERITY_ORDER[riskSeverity(a)] - SEVERITY_ORDER[riskSeverity(b)]
@@ -36,7 +42,7 @@ export function createRiskPresentationHandlers(read: <T>(run: (store: RiskStore)
       const risk = subject.kind === RISK_KIND ? store.find(subject.id) : null;
       if (!risk) return { subject, revision: "0", state: "deleted" };
       return { subject, revision: String(risk.revision), state: "ok", values: { title: risk.title, status: risk.status,
-        severity: { key: `risk.presentation.severity-${riskSeverity(risk)}` }, statement: risk.statement, updated_at: risk.updated_at } };
+        severity: { key: SEVERITY_KEYS[riskSeverity(risk)] }, statement: risk.statement, updated_at: risk.updated_at } };
     }) }))),
     bindPresentationOverviewHandler(overview, 50, () => read(store => {
       const open = store.all().filter(risk => risk.status !== "closed").sort(firstToSee);

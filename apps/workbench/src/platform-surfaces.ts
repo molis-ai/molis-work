@@ -17,10 +17,12 @@ export interface PlatformNavigation {
 }
 
 /** Where each of the platform's own pages stands in the shell (`PLATFORM_SURFACES`); null for one that is a settings page. */
+const LABEL_WORD = { artifacts: "workbench.artifacts.navigation-name", sessions: "workbench.sessions.navigation-name" } as const;
+const HINT_WORD = { artifacts: "workbench.artifacts.navigation-hint", sessions: "workbench.sessions.navigation-hint" } as const;
 const PLACES = {
-  artifacts: { glyph: "package", group: "make", order: 60, hue: "pink", label: "workbench.artifacts.navigation-name", hint: "workbench.artifacts.navigation-hint" },
+  artifacts: { glyph: "package", group: "make", order: 60, hue: "pink", label: LABEL_WORD.artifacts, hint: HINT_WORD.artifacts },
   characters: null,
-  sessions: { glyph: "history", group: "make", order: 65, hue: "indigo", label: "workbench.sessions.navigation-name", hint: "workbench.sessions.navigation-hint" },
+  sessions: { glyph: "history", group: "make", order: 65, hue: "indigo", label: LABEL_WORD.sessions, hint: HINT_WORD.sessions },
 } as const satisfies Readonly<Record<PlatformSurfaceId, Omit<PlatformNavigation, "id"> | null>>;
 
 /** The platform's own pages that have a place in the rail, in the registration's order. */
@@ -31,10 +33,11 @@ export const PLATFORM_NAVIGATION: readonly (PlatformNavigation & Pick<PlatformSu
 
 /** Its name in the page's language; the default language's where a page reads the placement before a Host gave it a language. */
 export function platformNavigationLabel(id: PlatformSurfaceId): string {
-  const key = PLACES[id]?.label;
-  if (!key) throw new Error(`platform surface ${id} has no place in the rail`);
-  return workbenchNavigationLabel(key, () => uiText.text(key));
+  if (id === "characters") throw new Error(`platform surface ${id} has no place in the rail`);
+  return workbenchNavigationLabel(LABEL_WORD[id], () => uiText.text(LABEL_WORD[id]));
 }
+
+export const platformNavigationHint = (id: PlatformSurfaceId) => id === "characters" ? "" : uiText.text(HINT_WORD[id]);
 
 /** Each served program, by the address the registration gives it. */
 const CLIENTS: Readonly<Record<PlatformSurfaceClientPath, () => string>> = {

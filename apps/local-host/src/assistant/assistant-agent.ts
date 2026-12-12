@@ -13,8 +13,17 @@ export const ASSISTANT_DELEGATED_ROLE_ID = "assistant-delegated";
 /** The one round of a conversation the system opened to report a task no conversation started (`reports_to: "assistant"`): it reads, nothing else. */
 export const ASSISTANT_REPORT_ROLE_ID = "assistant-report";
 
-const prompt = (prompt_id: string, extra: Partial<PromptDefinition> = {}): PromptDefinition => ({ prompt_id, kind: "agent", class: "editable", reply_language: "follow",
-  title: { key: `workbench.agent-assistant-prompt.${prompt_id}.title` }, body: promptBody(prompt_id), ...extra });
+const PROMPT_TITLES = {
+  "assistant-base": "workbench.agent-assistant-prompt.assistant-base.title",
+  "assistant-compaction": "workbench.agent-assistant-prompt.assistant-compaction.title",
+  "assistant-delegated": "workbench.agent-assistant-prompt.assistant-delegated.title",
+  "assistant-ending-review": "workbench.agent-assistant-prompt.assistant-ending-review.title",
+  "assistant-thread": "workbench.agent-assistant-prompt.assistant-thread.title",
+  "assistant-work": "workbench.agent-assistant-prompt.assistant-work.title",
+} as const;
+
+const prompt = (prompt_id: keyof typeof PROMPT_TITLES, extra: Partial<PromptDefinition> = {}): PromptDefinition => ({ prompt_id, kind: "agent", class: "editable", reply_language: "follow",
+  title: { key: PROMPT_TITLES[prompt_id] }, body: promptBody(prompt_id), ...extra });
 
 export const ASSISTANT_PROMPTS: readonly PromptDefinition[] = [
   prompt("assistant-thread", { layer: "base" }),

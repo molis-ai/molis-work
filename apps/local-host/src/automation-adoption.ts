@@ -145,9 +145,9 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
       if (prepared?.created) await client.invoke(caller, cancelSetupRef, { authorization_id: prepared.authorization_id, expected_status: "prepared" });
     } catch {
       if (needsSkillUndo) for (const skill of retained) recordSkillDecision(ports.home, caller, decision.work_id, adoptionId, skill, "adopted");
-      const key = needsSkillUndo ? "workbench.automation-adoption.reconcile-skills" : "workbench.automation-adoption.reconcile-connection";
+      const advice = uiText.text(needsSkillUndo ? "workbench.automation-adoption.reconcile-skills" : "workbench.automation-adoption.reconcile-connection");
       const message = error instanceof Error ? error.message : String(error);
-      throw new ActionError(error instanceof ActionError ? error.code : "actions.outcome_unknown", `${message} ${uiText.text(key)}`);
+      throw new ActionError(error instanceof ActionError ? error.code : "actions.outcome_unknown", `${message} ${advice}`);
     }
     throw error;
   }

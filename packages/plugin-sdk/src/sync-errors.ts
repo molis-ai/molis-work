@@ -22,11 +22,13 @@ export function syncFailureCode(error: unknown, fallback: string): string {
   return syncRefusalReason(error) ?? (error instanceof ActionError && ACTION_ERROR_CODE.test(error.code) ? error.code : fallback);
 }
 
-/** Each plugin keeps its error words under its own locale prefix. The reason is also safe to keep in a journal. */
-export function definePluginSyncErrors<Owner extends string>(owner: Owner) {
+/** The journal keeps the reason code. Each owner's table spells out the keys the journal reads through syncReasonTextKey. */
+export function definePluginSyncErrors<Owner extends string, Reason extends `${Owner}.error.${string}`>(
+  owner: Owner, words: Readonly<Record<Reason, `${Owner}.error.${string}`>>,
+) {
   const errors = defineErrorCodes(owner, kinds);
-  return (kind: SyncFailureReason, reason: `${Owner}.error.${string}`): ActionError =>
-    errors[`sync_${kind}`](reason, {reason, sync_waiting: kind === "dependencies"}, {key: syncReasonTextKey(reason)});
+  return (kind: SyncFailureReason, reason: Reason): ActionError =>
+    errors[`sync_${kind}`](reason, {reason, sync_waiting: kind === "dependencies"}, {key: words[reason]});
 }
 
 export function syncReasonTextKey(reason: string): string {

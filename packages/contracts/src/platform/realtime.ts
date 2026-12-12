@@ -30,3 +30,10 @@ export interface RealtimeBridge {
     close(): void;
   };
 }
+
+/** Plugin-owned text ranges. Positions never cross the network or determine authorization. */
+export interface RealtimeDraftSpan { field: string; from: number; text: string }
+export type RealtimeOperation = Extract<RealtimeMessage, { type: "op" }>;
+export interface RealtimeDraft { op: RealtimeOperation; spans: RealtimeDraftSpan[] }
+export interface RealtimeDraftEdit { id: string; spans: RealtimeDraftSpan[] }
+export type RealtimeDraftChange = { append: RealtimeOperation; edits: RealtimeDraftEdit[] } | { ack: string };

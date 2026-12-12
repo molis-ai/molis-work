@@ -92,8 +92,7 @@ function workResultRow(_page: TodoPage, result: WorkResult): HTMLElement {
   if (reachable && name instanceof HTMLButtonElement) { name.type = "button"; opener(name, reachable, result.title); }
   row.append(tag("draft", uiText.text("todo.work.output")), name);
   // Moved is not gone: say where it went, in the Assistant's words for the place.
-  const resultKey = result.state ? RESULT_STATE_KEYS[result.state] : undefined;
-  const note = result.state === "moved" && result.moved_to && result.moved_to.title ? uiText.text("todo.work.moved-to", { place: result.moved_to.title }) : resultKey ? uiText.text(resultKey) : "";
+  const note = result.state === "moved" && result.moved_to && result.moved_to.title ? uiText.text("todo.work.moved-to", { place: result.moved_to.title }) : result.state && RESULT_STATE_KEYS[result.state] ? uiText.text(RESULT_STATE_KEYS[result.state]!) : "";
   if (note) row.append(make("small", "todo-muted", note));
   return row;
 }
@@ -118,10 +117,9 @@ export function renderWorks(page: TodoPage): void {
     const go = make("button", `mw-btn mw-btn--sm mw-btn--${yours ? "primary" : "ghost"}`, uiText.text(work.state === "waiting-review" ? "todo.work.review" : work.state === "waiting-input" ? "todo.work.answer" : "todo.work.continue"));
     go.type = "button";
     go.dataset.todoContinueWork = work.work_id;
-    const stateKey = WORK_STATE_KEYS[work.state];
     const mark = make("span", `mw-status mw-status--${WORK_STATE_TONES[work.state] ?? "quiet"}`);
     mark.dataset.mwState = WORK_STATE_MARKS[work.state] || "idle";
-    mark.append(make("span", "", stateKey ? uiText.text(stateKey) : work.state));
+    mark.append(make("span", "", WORK_STATE_KEYS[work.state] ? uiText.text(WORK_STATE_KEYS[work.state]!) : work.state));
     line.append(mark, make("strong", "", work.title), go);
     block.append(line);
     for (const result of work.results || []) block.append(workResultRow(page, result));
@@ -184,7 +182,7 @@ function linkRow(page: TodoPage, entry: LinkRow): HTMLElement {
 export function renderLinks(page: TodoPage, item: TodoItem): void {
   const { state } = page;
   const linkDetail = (link: TodoLink) => {
-    if (link.kind === "todo") return link.relation ? uiText.text(RELATION_KEYS[link.relation] ?? "todo.relation.related") : "";
+    if (link.kind === "todo") return link.relation ? uiText.text(RELATION_KEYS[link.relation] ? RELATION_KEYS[link.relation]! : "todo.relation.related") : "";
     if (link.kind === "outcome") return link.outcome === "done" ? uiText.text("todo.link.outcome-done") : uiText.text("todo.link.outcome-draft");
     return link.kind === "goal" ? "Goal" : link.kind === "work" ? uiText.text("todo.link.work") : uiText.text("todo.source.material");
   };

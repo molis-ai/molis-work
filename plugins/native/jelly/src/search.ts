@@ -26,7 +26,10 @@ const noteTitle = (note: JellyNote) => note.title.trim() || note.body.trim().spl
 const open = (id: string) => ({ surface: JELLY_PLUGIN_ID, id });
 
 export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore) => T) => T): ActionHandlerBinding[] {
-  const missing = (kind: "item" | "note") => jellyErrors.not_found(`jelly.error.${kind}-deleted`, undefined, { key: `jelly.error.${kind}-deleted` });
+  const missing = (kind: "item" | "note") => {
+    const key = kind === "item" ? "jelly.error.item-deleted" : "jelly.error.note-deleted";
+    return jellyErrors.not_found(key, undefined, { key });
+  };
   return [
     bindActionHandler(jellySearchActions.entries, (input, caller) => withStore(store => {
       const keys = store.searchKeys().map(row => {

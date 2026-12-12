@@ -3,6 +3,7 @@ import { hasStoredPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
+import { readCatalogAccess } from "./team-catalog-access.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
 import type { CapabilitySection, DynamicPluginSettingsNavItem, ManifestSettingsViewDescriptor, MolisWorkSettingsView, PlatformSettingsPage, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { findPluginSettingsNavItem, INSTALLED_PLUGIN_BUNDLE, manifestSettingsViews, platformSettingsAt, pluginSettingsDataAction, renderCharacters, renderInstalledPluginBody, renderPluginFrameSurface, renderPluginSettingsContribution } from "@molis-ai/molis-work-app-workbench";
@@ -86,6 +87,9 @@ async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsPr
 export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPage, SettingsPageData>>> = {
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
+  projects: async ({ctx: {serverOptions: {homeDirectory}}}) => ({
+    can_create_project: !!homeDirectory && (await readCatalogAccess(homeDirectory)).allows("createProject"),
+  }),
   connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory }, url }, contextProject }) => ({
     plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject, homeDirectory), pagePluginDirectory(homeDirectory)),
     ...await connectorSettingsView(localHost, homeDirectory, url, contextProject

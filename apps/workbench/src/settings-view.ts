@@ -83,6 +83,7 @@ export interface MolisWorkSettingsView {
    * `tenant`: a service on each tenant's own origin (BL-595), which sends nothing without an account whose site is pinned.
    */
   plugin_slots?: ReadonlyArray<{ install_id: string; plugin_id: string; plugin_name: string; slot_id: string; service_id: string; reason: string; connection_id: string | null; tenant: boolean }>;
+  can_create_project?: boolean;
   projects: WebSettingsProject[];
   web_service: MolisWorkWebServiceDetection;
   diagnostics: WebInstallationDiagnostics;

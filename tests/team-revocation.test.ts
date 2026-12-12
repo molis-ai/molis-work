@@ -34,7 +34,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     async readStatus() {
       return { teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
         limitBytes: 0, usedBytes: 0, planCode: null, creditBalance: null,
-        abilities: { deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
+        abilities: { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
     },
   });
   t.after(unbindCatalogAuthority);

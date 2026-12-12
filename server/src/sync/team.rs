@@ -206,6 +206,7 @@ impl Team {
         json!({"teamId": self.id, "role": self.role, "active": self.entitlement.active,
             "seatAssigned": true, "syncEnabled": self.entitlement.sync_enabled, "readOnly": !writable || self.read_only(),
             "abilities": {
+                "createProject": self.allows("work.project.create"),
                 "deleteProject": self.allows("work.project.delete"),
                 "restoreProject": self.allows("work.sync.restore") && self.allows("work.project.create"),
                 "purgeProject": self.allows("work.sync.purge") && self.allows("work.project.delete"),

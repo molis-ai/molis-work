@@ -193,16 +193,16 @@ test('tenant catalog and guidance use the personal two-field transport with live
   const paid = await ok(call('/v1/team/status'));
   assert.equal(paid.creditBalance, 7);
   assert.equal(paid.readOnly, false);
-  assert.deepEqual(paid.abilities, {deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true});
+  assert.deepEqual(paid.abilities, {createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true});
   assert.deepEqual((await ok(call('/v1/team/status', undefined, {user: 'admin'}))).abilities,
-    {deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false});
+    {createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false});
   assert.deepEqual((await ok(call('/v1/team/status', undefined, {user: 'member'}))).abilities,
-    {deleteProject: false, restoreProject: false, purgeProject: false, manageProjectPlugins: false});
+    {createProject: true, deleteProject: false, restoreProject: false, purgeProject: false, manageProjectPlugins: false});
   grants['work.project.create'].OWNER = 'NONE';
   grants['work.sync.purge'].OWNER = 'NONE';
   version++;
   assert.deepEqual((await ok(call('/v1/team/status'))).abilities,
-    {deleteProject: true, restoreProject: false, purgeProject: false, manageProjectPlugins: true});
+    {createProject: false, deleteProject: true, restoreProject: false, purgeProject: false, manageProjectPlugins: true});
   grants['work.project.create'].OWNER = 'ALL';
   grants['work.sync.purge'].OWNER = 'ALL';
   version++;

@@ -1291,11 +1291,14 @@ test("S-plugin-network-forwarder every Linux bwrap tier hides where this machine
     assert.equal(args.some((arg, index) => arg === "--bind" && args[index + 1] === forwarderDir), false, `${tier}: never a writable socket mount`);
   }
 
-  // A code root that does not exist yet (no package installed so far) is made, so packages installed later are not hidden by the mask.
-  const notYet = join(tmpDir, "later-home", "plugin-packages");
+  // A code root that does not exist yet (no package installed so far): its nearest existing directory under the mask is shown again,
+  // so packages installed later are not hidden by it, and nothing is made on disk.
+  const laterHome = join(tmpDir, "later-home");
+  await mkdir(laterHome);
+  const notYet = join(laterHome, "plugin-packages");
   const later = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap, undefined, { roots: [notYet], temporaryDirectories: [tmpDir] });
-  assert.ok(findBwrapTuple(later.args, "--ro-bind", notYet, notYet) > findBwrapTuple(later.args, "--tmpfs", tmpDir));
-  assert.equal(existsSync(notYet), true, "made before it is shown again");
+  assert.ok(findBwrapTuple(later.args, "--ro-bind", laterHome, laterHome) > findBwrapTuple(later.args, "--tmpfs", tmpDir));
+  assert.equal(existsSync(notYet), false, "nothing made on disk");
 
   // The places this machine keeps sockets in: existing directories, each once, none inside another, this Host's temporary one among them.
   const runtime = linuxRuntimeDirectories(), temporary = linuxTemporaryDirectories();

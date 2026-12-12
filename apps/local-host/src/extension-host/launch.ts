@@ -14,7 +14,7 @@
  * or sits inside a place the Home keeps data or secrets in.
  */
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, promises as fs, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, promises as fs, readdirSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -379,14 +379,18 @@ export function linuxIsolatedLaunch(
     ? [...new Set((options?.workspaces ?? []).map(canonicalRoot))].filter(underMask).flatMap(path => ["--bind", path, path])
     : [];
   // A code root may not exist yet when the process starts: the confined tier starts with the Host for the built-in plugins, before any
-  // package is installed into `plugin-packages`. Under a mask it would then stay hidden for good, so it is made first; shown again as a
-  // bind, whatever is installed into it later is there too.
-  const codeBack = [...new Set([...(options?.roots ?? []), directory].map(canonicalRoot))]
-    .filter(root => socketDirs.some(dir => within(root, dir)))
-    .flatMap(root => {
-      mkdirSync(root, { recursive: true, mode: 0o700 });
-      return ["--ro-bind", root, root];
-    });
+  // package is installed into `plugin-packages`. Under a mask it would then stay hidden for good, so its nearest existing directory
+  // below the mask is shown again instead (the Home, where a test keeps one under the temporary directory); as a bind, whatever is
+  // installed later is there too. Nothing is made on disk, and Node's permission model still reads only the code roots.
+  const shownAgain = (root: string): string | undefined => {
+    const mask = socketDirs.find(dir => within(root, dir));
+    if (!mask) return undefined;
+    for (let path = root; path !== mask && within(path, mask); path = dirname(path)) if (isDirectory(path)) return path;
+    return undefined;
+  };
+  const codeBack = [...new Set([...new Set([...(options?.roots ?? []), directory].map(canonicalRoot))]
+    .map(shownAgain).filter((path): path is string => path !== undefined))]
+    .flatMap(path => ["--ro-bind", path, path]);
   return {
     command: sandbox.command,
     args: [

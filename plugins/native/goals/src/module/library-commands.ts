@@ -1,3 +1,4 @@
+import type { InitializeBoardInput, SetActiveGoalInput } from "../action-schema.js";
 import { goalErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import type { GoalsActorWrite as ActorWrite } from "../contract/goals.js";
@@ -5,11 +6,7 @@ import { GoalsCommandContext, requestHash } from "./command-support.js";
 /** Own Board creation and the current Goal pointer alongside Goal lifecycle facts. */
 export class MolisWorkCommands {
    constructor(private readonly context: GoalsCommandContext) {}
-  initializeBoard(input: {
-    project_id: string;
-    actor_id: string;
-    idempotency_key: string;
-  }): { project_id: string; replayed: boolean; observed_event_cursor: number } {
+  initializeBoard(input: InitializeBoardInput): { project_id: string; replayed: boolean; observed_event_cursor: number } {
     if (!input.project_id.trim()) {
       throw goalErrors["goals.request.invalid"]("目标资料库 ID 不能为空");
     }
@@ -58,7 +55,7 @@ export class MolisWorkCommands {
 
   setActiveGoal(
     projectId: string,
-    input: { goal_id: string; reason?: string },
+    input: SetActiveGoalInput,
     write: ActorWrite,
   ): { active_goal_id: string; replayed: boolean; observed_event_cursor: number } {
     const reasonText = input.reason?.trim() ?? "";

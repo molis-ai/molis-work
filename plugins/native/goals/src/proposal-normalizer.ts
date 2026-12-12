@@ -3,7 +3,7 @@ import { treeErrors, type TreeErrorCode } from "./goal-tree-errors.js";
 import { randomUUID } from "node:crypto";
 import type {
   GoalTreeProposalItemRecord,
-  GoalTreeProposalItemInput,
+  GoalTreeProposalSubmitInput,
   GoalTreeGoalCreatePayload,
   GoalTreeRelationCreatePayload,
   GoalTreeRelationDeactivatePayload,
@@ -12,6 +12,8 @@ import type {
   ProposalAffectedObject,
   GovernanceProvenanceApi,
 } from "./contract/governance-collaboration.js";
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 const GOAL_TREE_WRITE_AFFECTED_OBJECT_TYPES = new Set<ProposalAffectedObject["object_type"]>([
   "goal",
@@ -215,7 +217,7 @@ export class GoalTreeProposalNormalizer {
     if (!payload.title.trim()) {
       throw treeErrors["goals.goal_tree_proposal.goal_title_required"](`${location}需要标题`);
     }
-    const result: GoalTreeGoalCreatePayload = { title: payload.title };
+    const result: Mutable<GoalTreeGoalCreatePayload> = { title: payload.title };
     for (const field of ["outcome", "why", "business_logic"] as const) {
       if (!Object.prototype.hasOwnProperty.call(payload, field)) continue;
       if (typeof payload[field] !== "string") {
@@ -251,7 +253,7 @@ export class GoalTreeProposalNormalizer {
       if (typeof row.statement !== "string" || !row.statement.trim()) {
         throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的第 ${requirementIndex + 1} 条要求 statement 必须是非空字符串`);
       }
-      const parsed: NonNullable<GoalTreeGoalCreatePayload["requirements"]>[number] = { statement: row.statement };
+      const parsed: Mutable<NonNullable<GoalTreeGoalCreatePayload["requirements"]>[number]> = { statement: row.statement };
       if (Object.prototype.hasOwnProperty.call(row, "requirement_id")) {
         if (typeof row.requirement_id !== "string") {
           throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的 requirement_id 必须是字符串`);
@@ -343,7 +345,7 @@ export class GoalTreeProposalNormalizer {
   }
 
   normalizeGoalTreeProposalItems(
-    items: GoalTreeProposalItemInput[],
+    items: GoalTreeProposalSubmitInput["items"],
   ): NormalizedGoalTreeProposalItem[] {
     if (!Array.isArray(items) || items.length === 0) {
       throw treeErrors["goals.goal_tree_proposal.items_required"]("一份 Goal Tree 提案至少需要一个变更条目");

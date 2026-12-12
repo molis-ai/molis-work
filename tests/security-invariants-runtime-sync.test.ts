@@ -10,7 +10,7 @@ import { syncRoundResponse } from './fixtures/sync-round.js';
 import { createHash } from 'node:crypto';
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage, assertContributionMatchesManifest } from '@molis-ai/molis-work-plugin-runtime';
 import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
-import type { PluginAppContribution, PluginExecutor } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { PluginContribution, PluginExecutor } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createPersonalNotesSample } from '../examples/personal-sync-plugin/plugin.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,9 +33,9 @@ async function fixture(t: import('node:test').TestContext,maintain?:()=>void,spa
       const hosted = { ...context, sync: { spaceId, assertActive() { if (!account) throw new Error('ACCOUNT_REVOKED'); context.requireGrant('storage:private'); } },
         services: { storage: storage.forPlugin(context, definition.manifest), ui: { register() { throw new Error('UI_NOT_DECLARED'); }, unregister() {}, invalidate() {} } } };
       const started = await definition.start(hosted);
-      const contribution = started.kind === 'app' ? declaredActivationSync(definition, hosted, started) : started;
-      if(contribution.kind==='app')ownerContent=contribution.sync?.[0]?.content;
-      return { contribution:maintain&&contribution.kind==='app'?{...contribution,sync:contribution.sync?.map(binding=>({...binding,replica:{...binding.replica,maintain}}))}:contribution };
+      const contribution = declaredActivationSync(definition, hosted, started);
+      ownerContent=contribution.sync?.[0]?.content;
+      return { contribution:maintain?{...contribution,sync:contribution.sync?.map(binding=>({...binding,replica:{...binding.replica,maintain}}))}:contribution };
     },
     async stop(definition, context) { await definition.stop?.(context); },
   };
@@ -106,9 +106,9 @@ test('S-136 PCSYNC-06/25 late attachment reads refuse after account cancellation
 test('S-136 PCSYNC-25 undeclared, duplicate and malformed sync implementations fail activation validation', async t => {
   const f = await fixture(t), binding = (await f.bind())!, actions=f.manifest.actions!.map(definition=>({...definition,handle(){throw new Error('UNUSED_ACTION');}})), delivered = { collection_id: 'notes', replica: binding.replica };
   for (const sync of [[{ ...delivered, collection_id: 'foreign' }], [delivered, delivered], [{ collection_id: 'notes', replica: {} }]]) {
-    assert.throws(() => assertContributionMatchesManifest(f.manifest, { kind: 'app', actions, sync } as PluginAppContribution), { code: 'plugin.contribution_unredeemed' });
+    assert.throws(() => assertContributionMatchesManifest(f.manifest, { actions, sync } as PluginContribution), { code: 'plugin.contribution_unredeemed' });
   }
-  assert.doesNotThrow(() => assertContributionMatchesManifest(f.manifest, { kind: 'app',actions }), 'unimplemented declaration remains explicitly unavailable');
+  assert.doesNotThrow(() => assertContributionMatchesManifest(f.manifest, { actions }), 'unimplemented declaration remains explicitly unavailable');
   assert.equal(await bindRuntimeSyncCollection(f.supervisor, f.manifest.plugin_uuid, 'undeclared', { authorize() {}, record: id => f.runtime.get(id) }), null);
 });
 

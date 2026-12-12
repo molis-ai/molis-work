@@ -10,7 +10,7 @@ import type {
   ArtifactVersionRecord,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type {
-  PluginAppContribution,
+  PluginContribution,
   PluginDefinition,
   PluginEventRecord,
   PluginManifest,
@@ -43,7 +43,6 @@ function baseManifest(pluginId: string): PluginManifest {
   return {
     plugin_uuid: pluginId,
     name: pluginId,
-    kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
@@ -131,7 +130,7 @@ function process(file: string, options: {
       validate: (payload) => payload,
     }],
     async start() {
-      return { kind: "app", views: [view(PROJECTS)] } satisfies PluginAppContribution;
+      return { views: [view(PROJECTS)] } satisfies PluginContribution;
     },
     async stop() {},
   };
@@ -159,12 +158,11 @@ function process(file: string, options: {
     async start() {
       if (!options.codingStarts) throw new Error("Coding 启动失败");
       return {
-        kind: "app",
         views: [view(CODING)],
         onEvent: (event) => options.onEvent?.(event),
         onUpstreamReady: (inputs) => options.onReady?.(inputs),
         onUpstreamUnavailable: () => {},
-      } satisfies PluginAppContribution;
+      } satisfies PluginContribution;
     },
     async stop() {},
   };

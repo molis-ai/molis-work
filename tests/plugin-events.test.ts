@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eventCrashDefinition, EVENT_BOARD, EVENT_SOURCE, EVENT_SUBSCRIBER } from './fixtures/plugin-event-crash.js';
 import type {
-  PluginAppContribution,
+  PluginContribution,
   PluginDefinition,
   PluginEventDeliveryContext,
   PluginEventDeliveryFailure,
@@ -59,7 +59,6 @@ function eventPlugin(input: {
   const manifest: PluginManifest = {
     plugin_uuid: input.id,
     name: input.id,
-    kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
@@ -99,8 +98,7 @@ function eventPlugin(input: {
       if (input.failUntil !== undefined && starts <= input.failUntil) {
         throw new Error(`${input.id} 启动失败`);
       }
-      const contribution: PluginAppContribution = {
-        kind: "app",
+      const contribution: PluginContribution = {
         views: [view(input.id)],
         ...(subscribes.length > 0 ? { onEvent: input.onEvent ?? (() => {}) } : {}),
       };
@@ -282,7 +280,6 @@ test("a restart replays what the subscriber never acknowledged, exactly once", a
     async start() {
       if (flaky.fail) throw new Error("Files 启动失败");
       return {
-        kind: "app",
         views: [view(FILES)],
         onEvent: (event: PluginEventRecord) => {
           received.push(event.payload);

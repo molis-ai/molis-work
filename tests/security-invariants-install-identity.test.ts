@@ -13,11 +13,11 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 const caller = { actor_id: "identity-test", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: "p", permissions: [] };
 
 function manifest(pluginId: string, signature: string): PluginManifest {
-  return { plugin_uuid: pluginId, name: "Identity fixture", kind: "app",
+  return { plugin_uuid: pluginId, name: "Identity fixture",
     publisher: { publisher_id: signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 }
-const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} });
+const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { views: [] }; }, async stop() {} });
 const install = (runtime: PluginRuntime, pluginId: string, signature: string) =>
   runtime.install({ definition: definition(manifest(pluginId, signature)), deployment: "local", grants: [] });
 /** Installs a definition the test's Host build registers as its own before installing it. */
@@ -145,7 +145,7 @@ function actionable(id: string, signature: string, calls: string[]) {
     action: { title: "Read identity", description: "Read the running installation", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "string" } } };
   const plugin: PluginDefinition = { manifest: { ...manifest(id, signature), actions: [action] },
-    async start() { calls.push(`start:${id}`); return { kind: "app", actions: [{ ...action, handle: () => { calls.push(`handle:${id}`); return id; } }] }; } };
+    async start() { calls.push(`start:${id}`); return { actions: [{ ...action, handle: () => { calls.push(`handle:${id}`); return id; } }] }; } };
   return { plugin, action };
 }
 

@@ -31,7 +31,7 @@ export function createCogniaPlugin(): PluginDefinition {
         complete: (prompt, request) => service!.complete(prompt, { ...request, system: COGNIA_EVIDENCE }),
       } : { unavailableReason: state && !state.available ? state.reason : "请先在「模型设置」里连接文字模型" };
     };
-    return { kind: "app", views: [cogniaUiContribution], routes: cogniaRoutes(context),
+    return { views: [cogniaUiContribution], routes: cogniaRoutes(context),
       actions: createCogniaActionHandlers({ ...stores, model, ai: caller => ({ ...model(), retrieval: context.services?.retrieval, signal: caller.signal }), actions,
         scan: (grantId, path, signal) => scanCogniaDirectory(context.services?.directory, grantId, path, signal) }) };
   } };

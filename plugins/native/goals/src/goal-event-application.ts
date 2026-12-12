@@ -201,11 +201,8 @@ export class GoalEventApplication {
 
   listGoals(query: GoalEventDirectoryQuery): GoalEventDirectoryPage {
     const limit = query.limit ?? 20;
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-      throw new ActionError("goals.goal_list.invalid_limit", "列表数量必须是 1 到 100");
-    }
-    const workStatus = query.work_status as string | undefined;
-    if (workStatus != null && !(goalEventWorkStatuses as readonly string[]).includes(workStatus)) {
+    const workStatus = query.work_status;
+    if (workStatus != null && !goalEventWorkStatuses.includes(workStatus)) {
       throw new ActionError("goals.goal_list.invalid_status", "不支持的工作状态");
     }
     let cursor = query.after_cursor === undefined ? null : parseDirectoryCursor(query.after_cursor);

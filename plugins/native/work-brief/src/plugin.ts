@@ -46,7 +46,7 @@ export function createWorkBriefPlugin(): PluginDefinition {
         }
         context.services?.ui?.invalidate({ topics, subjects: [{ kind: BRIEF_KIND, id: brief.brief_id }] });
       } };
-    return { kind: "app", views: [workBriefUiContribution], actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports.read),
+    return { views: [workBriefUiContribution], actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports.read),
       ...(database ? createFixHandlers(ports, database, context.services?.artifacts, workBriefManifest.plugin_uuid) : [])] };
   } };
 }

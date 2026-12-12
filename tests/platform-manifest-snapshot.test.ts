@@ -20,7 +20,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 function probe(manifestTweak?: (manifest: PluginManifest) => void) {
   const manifest = {
-    plugin_uuid: ID, name: "Frozen probe", kind: "app",
+    plugin_uuid: ID, name: "Frozen probe",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
@@ -35,7 +35,7 @@ function probe(manifestTweak?: (manifest: PluginManifest) => void) {
     async start() {
       // A method runs with `this` as the object it was defined on, as when the Runtime called it on that object directly.
       seen.self = this; seen.starts++;
-      return { kind: "app", views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] },
+      return { views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] },
         render: () => "<p>stage</p>" }] };
     },
     async stop() {},

@@ -53,10 +53,10 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
       input_schema: { type: "object" }, output_schema: { type: "array", items: { type: "object" } } },
   }, c => db.prepare("SELECT id, body FROM notes WHERE project = ? ORDER BY id").all(c.project_id));
   const plugin = definePlugin({ manifest: { plugin_uuid: id, name: "测试笔记",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "notes:write", reason: "保存笔记" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write.definition, read.definition] },
-    async start() { return { kind: "app", actions: [write.handler, read.handler] }; },
+    async start() { return { actions: [write.handler, read.handler] }; },
   });
   const repository = new MemoryPluginRuntimeRepository();
   const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: context.project_id! } });
@@ -447,9 +447,9 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
   };
   const configurable = { ...scene, configuration_permissions: ["notes:write"] };
   const plugin = definePlugin({ manifest: { plugin_uuid: "dcf24956-c6d5-4e8f-8357-72dfa6477de4", name: "配置位置插件",
-    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, reason: "配置原业务规则" })), capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
-    ui: { contributions: [] }, actions: [], action_scenes: [configurable] }, async start() { return { kind: "app", action_scenes: [{ ...configurable,
+    ui: { contributions: [] }, actions: [], action_scenes: [configurable] }, async start() { return { action_scenes: [{ ...configurable,
       targets: () => [{ binding_id: "real-slot", title: "实际客户反馈规则", href: "/real-settings", revision: current()?.revision ?? null, activation_permissions: needsActivation ? ["notes:activate"] : [] }],
       bindings: () => { const value = current(); return value ? [value] : []; },
       bind: (_caller, value, options) => {

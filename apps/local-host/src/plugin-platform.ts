@@ -338,7 +338,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       const installId = state?.install_id;
       const current = () => !closed && supervisor.state(pluginId)?.status === "running" && supervisor.state(pluginId)?.install_id === installId;
       if (!installId || !contribution || !current()) throw new ActionError("actions.plugin_unavailable", "这个插件在这里没有运行");
-      if (contribution.kind !== "app" || !contribution.onDue) return undefined;
+      if (!contribution.onDue) return undefined;
       const handler = contribution.onDue, controller = new AbortController();
       const beforeEffect = () => {
         if (controller.signal.aborted || !current()) throw new ActionError("actions.plugin_unavailable", "这个插件在这里已经停止");

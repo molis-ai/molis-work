@@ -82,7 +82,7 @@ export default {
       await db.transaction(() => control.beforeEffect(), tx => tx.run("UPDATE jobs SET state='done' WHERE job_id=?", [input.job_id]));
       return true;
     }
-    return { kind: 'app', views: [], actions: [
+    return { views: [], actions: [
       { capability_id: A.list, version: 1, handle: () => db.all('SELECT * FROM jobs ORDER BY job_id') },
       { capability_id: A.launch, version: 1, async handle(caller, input) {
         const cmd = JSON.parse(input.text);

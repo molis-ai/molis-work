@@ -3,11 +3,11 @@ import { ActionError, bindActionHandler, type ActionHandlerBinding, type InferAc
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { goalEntryActions, type GoalDecisionActionInput } from "./contract/goal-actions.js";
-import type { GoalTreeProposalDecideInput, GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
+import { goalEntryActions, type treeDecideInputSchema } from "./contract/goal-actions.js";
+import type { GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
 import type { GoalEventDecisionRequestView, GoalEventStateView } from "./contract/goals.js";
 
-type TreeDraft = Omit<GoalTreeProposalDecideInput, "authority" | "project_id" | "runtime_actor_id">;
+type TreeDraft = InferActionInput<typeof treeDecideInputSchema>;
 type Request = InferActionInput<typeof import("@molis-ai/molis-work-contracts/services/project-approvals").TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA>;
 type Owner = ReviewTarget["owner"];
 type Choice = TrustedReviewOffer["request"]["choices"][number];
@@ -35,14 +35,16 @@ function option(id: string, label: Choice["label"], available: boolean, accepts:
  * A Goal decision accepts or returns no requirement: that is the platform's own review card (`acceptance.decide@1`, contract-design §10.3),
  * so Goals' card lists none. A scope's requirement ids are still checked for shape.
  */
-function draftReview(request: GoalEventDecisionRequestView | null, command: GoalDecisionActionInput) {
-  const ids = command.scope?.requirement_ids ?? request?.scope.requirement_ids ?? [];
-  if (!Array.isArray(ids) || ids.some(id => typeof id !== "string") || command.scope && !isRecord(command.scope)) throw missing();
+function draftReview(request: GoalEventDecisionRequestView | null, command: NonNullable<Request["draft"]>) {
+  const scope = command.scope || undefined;
+  if (scope !== undefined && !isRecord(scope)) throw missing();
+  const ids = scope?.requirement_ids ?? request?.scope.requirement_ids ?? [];
+  if (!Array.isArray(ids) || ids.some(id => typeof id !== "string")) throw missing();
   return { requirements: [], accepts: [], returns: [] };
 }
 
 function eventOffer(input: Request, readState: (id: string) => GoalEventStateView, goalForRequest: (id: string) => string | null): TrustedReviewOffer {
-  const draft = input.draft as (GoalDecisionActionInput & { observed_version?: string }) | undefined;
+  const draft = input.draft;
   const goalId = draft?.goal_id ?? goalForRequest(input.request_id);
   if (typeof goalId !== "string" || !goalId.trim()) throw missing();
   const state = readState(goalId);

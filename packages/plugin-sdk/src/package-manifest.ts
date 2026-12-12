@@ -1,3 +1,4 @@
+import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDeclarationProblem, PluginManifest, PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { refuseDeclarations } from "./declaration-problems.js";
 import { parsePluginManifest } from "./manifest.js";
@@ -17,13 +18,8 @@ function packageMethodProblems(manifest: PluginManifest): PluginDeclarationProbl
  * declaration), preserving the authored data for the manifest mirror and package digest.
  */
 export function parsePluginPackageManifest(input: unknown): PluginPackagePayload["manifest"] {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return parsePluginManifest(input);
-  const raw = input as Record<string, unknown>;
-  if (raw.kind === "integration" && raw.settings_entries !== undefined) {
-    refuseDeclarations([{ path: "settings_entries", reason: "集成插件包不支持设置声明" }]);
-  }
   const parsed = parsePluginManifest(input);
-  if (parsed.kind === "app") {
+  if (!declaresOnly(parsed)) {
     const problems = packageMethodProblems(parsed);
     if (problems.length) refuseDeclarations(problems);
   }

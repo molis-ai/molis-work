@@ -55,7 +55,7 @@ function probe(short: string, journal: boolean, peer?: () => PluginHostServices,
     permissions: [write], subject_kinds: [], scheduling: "concurrent", title: "写一项并记日志", description: "写一项并记日志", kind: "operation", effect: "local_write",
     input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" },
       method: { type: "string" }, actor: { type: "string" }, project: { type: "string" } } }, output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, name: id,
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, ...(journal ? [JOURNAL] : [])].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { partition: table },
@@ -63,7 +63,7 @@ function probe(short: string, journal: boolean, peer?: () => PluginHostServices,
   const insert = (tx: PluginDatabaseTransaction, name: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
   const definition: PluginDefinition = { manifest, async start(context) {
     services = context.services;
-    return { kind: "app", views: [], actions: [{ ...act, handle: async (caller, raw) => {
+    return { views: [], actions: [{ ...act, handle: async (caller, raw) => {
       const input = raw as ProbeInput, database = context.services!.database!, who = input.actor ?? caller.actor_id;
       const extra = input.project ? { projectId: input.project } : {};
       const held = () => { gate.entered.resolve(); return gate.release.promise; };
@@ -395,7 +395,7 @@ test("S-63 (113-4 own-library): partition DB journal enforces actor ownership, b
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const id = testPluginUuid("com.example.partjournal");
   const manifest: PluginManifest = {
-    plugin_uuid: id, name: "Partition Journal Probe", kind: "app",
+    plugin_uuid: id, name: "Partition Journal Probe",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "partjournal:read", "partjournal:write", JOURNAL].map(permission => ({ permission, reason: "测试" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

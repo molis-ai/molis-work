@@ -1,5 +1,5 @@
 import type {
-  PluginAppContribution,
+  PluginContribution,
   PluginManifest,
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -18,7 +18,7 @@ export interface PluginActiveInstance {
    * calling it again does nothing.
    */
   watch(stopped: () => void): () => void;
-  contribution: PluginAppContribution;
+  contribution: PluginContribution;
   /** The exact redeemed definition and activation, available only while this offer is current. */
   source?(): PluginContributionSource | undefined;
 }

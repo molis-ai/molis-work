@@ -67,12 +67,12 @@ test("rejects imports between Plugin implementations", () => {
   const target = boundaryPackage(
     "@molis-ai/molis-work-plugin-pages",
     "plugins/native/pages",
-    "native-plugin",
+    "plugin",
   );
   const importer = boundaryPackage(
     "@molis-ai/molis-work-plugin-goals",
     "plugins/native/goals",
-    "native-plugin",
+    "plugin",
     [target.name],
   );
 
@@ -87,7 +87,7 @@ test("rejects imports between Plugin implementations", () => {
 });
 
 test("rejects a Plugin's ./testing entry from production sources: another package's, or the Plugin's own modules", () => {
-  const target = boundaryPackage("@molis-ai/molis-work-plugin-pages", "plugins/native/pages", "native-plugin", [], [".", "./testing"]);
+  const target = boundaryPackage("@molis-ai/molis-work-plugin-pages", "plugins/native/pages", "plugin", [], [".", "./testing"]);
   const importer = boundaryPackage("@molis-ai/molis-work-app-local-host", "apps/local-host", "app", [target.name]);
 
   assert.ok(
@@ -308,7 +308,7 @@ test("rejects Contracts imports of databases, network clients, and implementatio
 
   const app = boundaryPackage("@molis-ai/molis-work-app-local-host", "apps/local-host", "app");
   const modulePackage = boundaryPackage("@molis-ai/molis-work-module-goals", "modules/goals", "module");
-  const plugin = boundaryPackage("@molis-ai/molis-work-plugin-goals", "plugins/native/goals", "native-plugin");
+  const plugin = boundaryPackage("@molis-ai/molis-work-plugin-goals", "plugins/native/goals", "plugin");
   const kernel = boundaryPackage("@molis-ai/molis-work-kernel", "packages/kernel", "foundation");
   const horizontal = boundaryPackage("@molis-ai/molis-work-service-scheduler", "horizontal/scheduler", "horizontal");
   for (const target of [app, modulePackage, plugin, kernel, horizontal]) {
@@ -328,7 +328,7 @@ test("rejects Contracts imports of databases, network clients, and implementatio
 test("rejects Horizontal and platform imports that point upward", () => {
   const app = boundaryPackage("@molis-ai/molis-work-app-workbench", "apps/workbench", "app");
   const modulePackage = boundaryPackage("@molis-ai/molis-work-module-goals", "modules/goals", "module");
-  const plugin = boundaryPackage("@molis-ai/molis-work-plugin-feed", "plugins/native/feed", "native-plugin");
+  const plugin = boundaryPackage("@molis-ai/molis-work-plugin-feed", "plugins/native/feed", "plugin");
   const horizontal = boundaryPackage("@molis-ai/molis-work-service-scheduler", "horizontal/scheduler", "horizontal");
   const kernel = boundaryPackage("@molis-ai/molis-work-kernel", "packages/kernel", "foundation");
 
@@ -410,7 +410,7 @@ test("allows Host composition, storage adapters, Contract subpaths, and colocate
     "horizontal",
     [contracts.name],
   );
-  const pages = boundaryPackage("@molis-ai/molis-work-plugin-pages", "plugins/native/pages", "native-plugin");
+  const pages = boundaryPackage("@molis-ai/molis-work-plugin-pages", "plugins/native/pages", "plugin");
   const localHostApp = boundaryPackage("@molis-ai/molis-work-app-local-host", "apps/local-host", "app", [
     "@molis-ai/molis-work-app-workbench",
   ]);
@@ -529,8 +529,8 @@ const layerPackages = () => ({
   app: boundaryPackage("@molis-ai/molis-work-app-workbench", "apps/workbench", "app"),
   modulePackage: boundaryPackage("@molis-ai/molis-work-module-goals", "modules/goals", "module"),
   otherModule: boundaryPackage("@molis-ai/molis-work-module-artifacts", "modules/artifacts", "module"),
-  nativePlugin: boundaryPackage("@molis-ai/molis-work-plugin-feed", "plugins/native/feed", "native-plugin"),
-  integration: boundaryPackage("@molis-ai/molis-work-integration-catalog", "plugins/official-integrations/catalog", "integration-plugin"),
+  nativePlugin: boundaryPackage("@molis-ai/molis-work-plugin-feed", "plugins/native/feed", "plugin"),
+  integration: boundaryPackage("@molis-ai/molis-work-integration-catalog", "plugins/official-integrations/catalog", "plugin"),
   horizontal: boundaryPackage("@molis-ai/molis-work-service-scheduler", "horizontal/scheduler", "horizontal"),
   kernel: boundaryPackage("@molis-ai/molis-work-kernel", "packages/kernel", "foundation"),
   sdk: boundaryPackage("@molis-ai/molis-work-plugin-sdk", "packages/plugin-sdk", "foundation"),
@@ -605,7 +605,7 @@ test("rejects a Plugin importing an App, a Horizontal Service or a Module, excep
     }
   }
   // The Goals plugin declared the Goals Module without importing it; the decision is that it declares nothing upward.
-  const goalsPlugin = boundaryPackage("@molis-ai/molis-work-plugin-goals", "plugins/native/goals", "native-plugin", [modulePackage.name]);
+  const goalsPlugin = boundaryPackage("@molis-ai/molis-work-plugin-goals", "plugins/native/goals", "plugin", [modulePackage.name]);
   assert.ok(violationCodes({
     importer: goalsPlugin,
     target: modulePackage,
@@ -614,7 +614,7 @@ test("rejects a Plugin importing an App, a Horizontal Service or a Module, excep
   }).has("plugin-upward-dependency"));
   // Nothing is listed since Shelf became a platform part (44B): a plugin importing the Shelf Module is rejected like any other.
   const shelfModule = boundaryPackage("@molis-ai/molis-work-module-shelf", "modules/shelf", "module");
-  const imagesPlugin = boundaryPackage("@molis-ai/molis-work-plugin-images", "plugins/native/images", "native-plugin", [shelfModule.name]);
+  const imagesPlugin = boundaryPackage("@molis-ai/molis-work-plugin-images", "plugins/native/images", "plugin", [shelfModule.name]);
   assert.ok(violationCodes({ importer: imagesPlugin, target: shelfModule, specifier: shelfModule.name, sourceFile: "plugins/native/images/src/index.ts" }).has("plugin-upward-dependency"));
 });
 
@@ -718,7 +718,7 @@ test("allows the Plugin SDK importing the contracts through a subpath", () => {
 test("rejects a Plugin importing a private UI package, and lets only Plugin Studio keep it", () => {
   const designSystem = boundaryPackage("@molis-ai/molis-work-design-system", "packages/design-system", "foundation");
   const importing = (path, name, target = designSystem) => ({
-    importer: boundaryPackage(name, path, "native-plugin", [target.name]),
+    importer: boundaryPackage(name, path, "plugin", [target.name]),
     target,
     specifier: target.name,
     sourceFile: `${path}/src/ui.ts`,
@@ -731,8 +731,8 @@ test("rejects a Plugin importing a private UI package, and lets only Plugin Stud
   }
   assert.deepEqual(PRIVATE_UI_EXEMPT_PLUGINS, ["horizontal/plugin-studio"]);
   assert.ok(!violationCodes(importing("horizontal/plugin-studio", "@molis-ai/molis-work-plugin-studio")).has("plugin-private-ui-dependency"));
-  // An integration plugin is held to it too, and an App or the design system's own users are not.
-  const integration = { ...importing("plugins/official-integrations/catalog", "@molis-ai/molis-work-integration-catalog"), importer: boundaryPackage("@molis-ai/molis-work-integration-catalog", "plugins/official-integrations/catalog", "integration-plugin", [designSystem.name]) };
+  // The service catalog is held to it too, and an App or the design system's own users are not.
+  const integration = { ...importing("plugins/official-integrations/catalog", "@molis-ai/molis-work-integration-catalog"), importer: boundaryPackage("@molis-ai/molis-work-integration-catalog", "plugins/official-integrations/catalog", "plugin", [designSystem.name]) };
   assert.ok(violationCodes(integration).has("plugin-private-ui-dependency"));
   const workbench = { importer: boundaryPackage("@molis-ai/molis-work-app-workbench", "apps/workbench", "app", [designSystem.name]), target: designSystem, specifier: designSystem.name, sourceFile: "apps/workbench/src/renderer.ts" };
   assert.ok(!violationCodes(workbench).has("plugin-private-ui-dependency"));
@@ -759,7 +759,7 @@ test("F-cf3-01 extracts imports and re-exports after regex literals with quotes 
 test("rejects @prologue/sdk imports outside horizontal/agent-host", () => {
   const agentHost = boundaryPackage("@molis-ai/molis-work-service-agent-host", "horizontal/agent-host", "horizontal");
   const localHost = boundaryPackage("@molis-ai/molis-work-app-local-host", "apps/local-host", "app");
-  const plugin = boundaryPackage("@molis-ai/molis-work-plugin-coding", "plugins/native/coding", "native-plugin");
+  const plugin = boundaryPackage("@molis-ai/molis-work-plugin-coding", "plugins/native/coding", "plugin");
   const otherHorizontal = boundaryPackage("@molis-ai/molis-work-service-memory", "horizontal/memory", "horizontal");
 
   assert.deepEqual(

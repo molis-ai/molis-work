@@ -35,8 +35,11 @@ export class CogniaStore {
     const domains = this.domains();
     const prior = copyId ? domains.find(d => d.id === copyId) : domains.find(d => d.name === clean);
     if (prior) return prior;
-    requireCognia(!domains.some(d => d.name === clean), "领域名称已存在", cogniaErrors.conflict);
     const domain = { id: copyId ?? randomUUID(), name: clean };
+    if (copyId) {
+      const names = new Set(domains.map(d => d.name));
+      for (let n = 2; names.has(domain.name); n++) domain.name = `${clean} (${n})`;
+    }
     this.db.run("INSERT INTO cognia_domains VALUES (?,?)", [domain.id, domain.name]);
     return domain;
   }

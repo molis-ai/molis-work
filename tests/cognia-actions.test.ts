@@ -289,7 +289,10 @@ test("explicit material versions select what the user saw, including deleted cur
 test("published Cognia domains, upload sources, text and attachment bytes remain independent", async t => {
   const { personal, project, publish } = await publishingProject(t, createCogniaPlugin().manifest);
   const { domain } = await personal.invoke(actions.createDomain, { name: "Team" });
-  const domainId = await (await publish("cognia_domain", domain.id)).save();
+  const publishedDomain = await publish("cognia_domain", domain.id);
+  const domainId = await publishedDomain.save();
+  const secondId = await publishedDomain.save();
+  assert.notEqual(secondId, domainId);
   await project.invoke(actions.updateDomain, { id: domainId, name: "New team" });
   const pdf = file("personal/bill.pdf", "%PDF-1.4\ncontent");
   const { preview } = await personal.invoke(actions.preview, { kind: "markdown", name: "Library", domain_id: domain.id,
@@ -298,6 +301,8 @@ test("published Cognia domains, upload sources, text and attachment bytes remain
   const source = await publish("cognia_source", receipt.source_id);
   const sourceId = await source.save();
   const workspace = await project.invoke(actions.workspace, {});
+  assert.equal(workspace.domains.find(d => d.id === domainId)?.name, "New team");
+  assert.equal(workspace.domains.find(d => d.id === secondId)?.name, "Team (2)");
   const copy = workspace.sources.find(s => s.id === sourceId)!;
   assert.deepEqual([copy.locator, copy.domain_id, copy.name], ["upload", null, "Library"]);
   assert.deepEqual(workspace.items, []);

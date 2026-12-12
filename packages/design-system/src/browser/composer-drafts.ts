@@ -32,12 +32,20 @@ export function composerDrafts(c: Composer, retained: ComposerRetained): Compose
   const refused = (now: boolean) => { if (!signal.aborted && c.unsaved !== now) { c.unsaved = now; kept((local || adapter) !== null && !now); c.paint(); } };
   // Capture the edit before the owner changes the field for another conversation. Leaving the page or mount flushes it too, and
   // so does the page asking before a reload (`molis-work:draft-flush`).
+  let writing: Promise<void> | undefined;
+  const persist = (send: () => Promise<void>) => {
+    // Invoke the first write immediately, before a transition locks requests. Later edits follow it in order.
+    const current = (writing ? writing.then(send) : send()).then(() => refused(false), () => refused(true));
+    writing = current;
+    void current.then(() => { if (writing === current) writing = undefined; });
+    return current;
+  };
   const flush = (): Promise<void> | undefined => {
     clearTimeout(timer);
-    if (pending === undefined) return;
+    if (pending === undefined) return writing;
     const text = pending; pending = undefined;
     if (local) { refused(!local.write(text)); return; }
-    return adapter?.write(text).then(() => refused(false), () => refused(true));
+    return adapter ? persist(() => adapter.write(text)) : undefined;
   };
   window.addEventListener("pagehide", () => { void flush(); }, { signal });
   field.ownerDocument.addEventListener("molis-work:draft-flush", (event) => {
@@ -48,7 +56,7 @@ export function composerDrafts(c: Composer, retained: ComposerRetained): Compose
   const clear = (sent = false) => {
     clearTimeout(timer); pending = undefined; edited = true; c.restored = ""; retained.edit();
     if (local) refused(!local.write(""));
-    else void (sent && adapter?.sent ? adapter.sent() : adapter?.write(""))?.catch(() => refused(true));
+    else if (adapter) void persist(() => sent && adapter.sent ? adapter.sent() : adapter.write(""));
   };
   return {
     load() {

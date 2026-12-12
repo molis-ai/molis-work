@@ -38,23 +38,13 @@ export function goalsAcceptanceWiring(deps: {
     goalIds.forEach((goalId, index) => { const view = read.views[index]; if (view) views.set(goalId, view); });
     return views;
   };
-  /**
-   * Hangs what a committed write hung on a new Goal: the platform's list as it stands, plus the ones it does not have yet. Before the first
-   * delivery the provider may still write the list; after it only the person can, so nothing is sent then. A failure or a cancelled call
-   * leaves the Goal as it was made: its page lists what is not hung (「要求未挂上」), and the same request again hangs it again.
-   */
+  // The owner tests for any requirement history inside the same transaction as the initial attachment.
   const hang = async (caller: ActionExecutionContext, goalId: string, hung: readonly GoalHungRequirement[]): Promise<void> => {
     try {
-      const view = (await readAcceptance(caller, [goalId])).get(goalId);
-      if (!view || view.round > 0) return;
-      const listed = new Set(view.requirements.map(requirement => requirement.id));
-      const missing = hung.filter(requirement => !listed.has(requirement.requirement_id));
-      if (!missing.length) return;
-      await actions.invoke(acceptanceActions.set, { subject: goalAcceptanceSubject(goalId), requirements: [
-        ...view.requirements.map(({ id, statement, expected, part, requires_person }) => ({ id, statement, requires_person,
-          ...(expected !== null ? { expected } : {}), ...(part !== null ? { part } : {}) })),
-        ...missing.map(requirement => ({ id: requirement.requirement_id, statement: requirement.statement, requires_person: requirement.human_decision_required })),
-      ] }, control(caller));
+      if (!hung.length) return;
+      await actions.invoke(acceptanceActions.set, { subject: goalAcceptanceSubject(goalId), initialize_only: true,
+        requirements: hung.map(requirement => ({ id: requirement.requirement_id, statement: requirement.statement,
+          requires_person: requirement.human_decision_required })) }, control(caller));
     } catch { /* The Goal stands; what is not hung shows on its page. */ }
   };
   const window: GoalsProjectWindow = {

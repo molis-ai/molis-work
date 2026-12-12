@@ -1,6 +1,6 @@
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -195,5 +195,21 @@ test("RAC-2457 deleting a project through the catalog removes the directory reco
 
     assert.deepEqual(named(), ["shared", "project-output:personal", `project-output:${kept}`], "the directory only the deleted project was in is gone with its own default location, the shared one stays");
     assert.deepEqual(catalog.listWorkspaceMemberships().map(membership => [membership.project_id, membership.default]).sort(), [["personal", true], [kept, false], [kept, true]]);
+  });
+});
+
+test("a retained library without an installation is named only in its own project", async () => {
+  const { projectDeletionLabels } = await import("../apps/local-host/dist/web-project-deletion.js");
+  const { partitionRoot } = await import("@molis-ai/molis-work-module-projects");
+  const { pluginLibraryFile } = await import("@molis-ai/molis-work-storage");
+  const { dirname } = await import("node:path");
+  installHostUiText();
+  await withHome(async ({ home, gone, kept }) => {
+    const id = crypto.randomUUID(), file = pluginLibraryFile(partitionRoot(home, gone), id);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "");
+    const list = (project: string) => runWithLocale("en", () => projectDeletionLabels(home, project));
+    assert.ok(list(gone).some(row => row.owner_id === id && row.label.includes(id)));
+    assert.ok(!list(kept).some(row => row.owner_id === id));
   });
 });

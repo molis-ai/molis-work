@@ -1,16 +1,26 @@
 import type { ImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
+import { checkLocalStructure, listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
 
-export { checkLocalStructure as checkPrologueLocalStructure } from "@prologue/sdk";
+/** Keep the SDK's whole-answer decoder even when the Host supplies the validator for a richer JSON Schema. */
+export function checkPrologueLocalStructure(text: string, schema: JsonSchema, accepts?: (value: unknown) => boolean) {
+  const result = checkLocalStructure(text, accepts ? {} : schema);
+  if (accepts && !accepts(result.value)) throw new Error("Invalid structured answer");
+  return result;
+}
 
 export type PrologueUsageReceipt = UsageReceipt;
 /**
  * A schema-shaped answer. How it is asked for is the Agent Host's, by what the protocol declares (decision Q7): native structured output,
  * else one required "submit answer" tool, else the text checked after the fact. `name` is the protocol's label for the schema.
  */
-export interface PrologueStructuredRequest { readonly schema: JsonSchema; readonly name?: string }
+export interface PrologueStructuredRequest {
+  readonly schema: JsonSchema;
+  readonly name?: string;
+  /** Host-only check. The provider always sees the original schema. */
+  readonly accepts?: (value: unknown) => boolean;
+}
 export type PrologueRunRef = ExactRef<"run">;
 export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
   | Extract<ModelEvent, { type: "text-delta" | "model-reported" | "usage-recorded" }>;

@@ -627,6 +627,11 @@ function evalEvaluatorRule(rule: EvaluationEvaluatorRule, stage: EvaluationExpec
       return { verdict: "failed", unknownReasons: [], rationale: `[${rule.evaluator_id}@${rule.evaluator_version}] 记录结局均不在可接受集合内`, pointers: pointersFor(ctx.records, ctx.evidenceByRecord) };
     }
   }
+  if (!textVerdict && !rule.required_facts?.length && !rule.forbidden_facts?.length && !rule.required_skill_ids?.length
+    && !rule.expected_posture && !rule.acceptable_outcomes?.length) {
+    return { verdict: "unknown", unknownReasons: ["awaiting_human_review"], pointers: pointersFor(ctx.records, ctx.evidenceByRecord),
+      rationale: "这条准则只有文字说明，需要人工核对" };
+  }
   const textRecordIds = new Set(textVerdict?.pointers.map(pointer => pointer.record_id));
   const variationNote = variations.length > 0 ? `（容许等价变化：${variations.join("、")}）` : "";
   return {

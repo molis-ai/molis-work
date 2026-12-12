@@ -169,12 +169,23 @@ export function createPrologueInference(runtime: Runtime,
           if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
           return kept("truncated");
         }
+        const accepts = input.structured?.accepts;
+        const checkedText = () => route && locallyChecked(value, route.schema, accepts);
         if (result.state !== "completed") {
           const error = result.terminal.type === "failed" ? safeError(result.terminal.error) : undefined;
           // Prologue checked a requested structure after the model finished and found it wanting: the answer is still the model's.
-          if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && value.trim()) return kept("structure_invalid");
+          if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && value.trim()) {
+            wait.current().throwIfAborted();
+            const checked = accepts && checkedText();
+            return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
+          }
           // The model called the answer tool, or another name, with arguments that do not fit: those arguments are its answer.
           if (error instanceof PrologueInferenceError && (error.code === "TOOL_ARGUMENTS_INVALID" || error.code === "TOOL_UNKNOWN") && result.toolCalls.length) {
+            if (error.code === "TOOL_ARGUMENTS_INVALID" && call && route?.kind === "tool" && result.toolCalls.length === 1 && accepts) {
+              wait.current().throwIfAborted();
+              const answer = route.answerOf(call);
+              if (accepts(answer)) return { ...execution, state: "completed", value: JSON.stringify(call.input), structured: answer };
+            }
             return kept("structure_invalid", JSON.stringify((call ?? result.toolCalls[0]!).input));
           }
           // A run stopped mid-stream after producing text keeps the paid partial output (Decision 88 / D8).
@@ -187,12 +198,16 @@ export function createPrologueInference(runtime: Runtime,
         }
         wait.current().throwIfAborted();
         // Prologue checked the submitted arguments against the schema before completing the run.
-        if (call && route?.kind === "tool") return { ...execution, state: "completed", value: JSON.stringify(call.input), structured: route.answerOf(call) };
+        if (call && route?.kind === "tool") {
+          const answer = route.answerOf(call);
+          if (accepts && !accepts(answer)) return kept("structure_invalid", JSON.stringify(call.input));
+          return { ...execution, state: "completed", value: JSON.stringify(call.input), structured: answer };
+        }
         if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
         if (!route) return { ...execution, state: "completed", value };
         // Native and local answers passed Prologue's check of the text; a provider that ignored the required tool answered in text, which
         // gets the same local check and nothing more.
-        const checked = locallyChecked(value, route.schema);
+        const checked = checkedText();
         return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
       } finally { await session.archive(); }
     });

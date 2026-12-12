@@ -32,8 +32,8 @@ export interface Elements {
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
   readonly statusEl: HTMLElement;
-  readonly titleInput: HTMLInputElement;
-  readonly descInput: HTMLInputElement;
+  readonly titleInput: HTMLTextAreaElement;
+  readonly descInput: HTMLTextAreaElement;
   readonly tableEl: HTMLTableElement;
   readonly tableEmpty: HTMLElement | null;
   readonly filterEmpty: HTMLElement | null;

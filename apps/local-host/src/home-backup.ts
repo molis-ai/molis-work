@@ -402,16 +402,38 @@ function swapIntoHome(home: string, stage: string, originals: string, manifest: 
   };
   visit("");
   mkdirSync(originals, { mode: 0o700 });
-  for (const { path, incoming } of units) {
-    moveAside(home, originals, path);
-    if (incoming) renameSync(join(stage, path), join(home, path));
-  }
-  for (const entry of manifest.entries) {
-    if (entry.kind === "directory" && holdsPreserved(entry.path) && lstatSync(join(home, entry.path), { throwIfNoEntry: false })?.isDirectory()) {
-      chmodSync(join(home, entry.path), entry.mode & 0o700);
+  const undo: Array<() => void> = [];
+  try {
+    for (const { path, incoming } of units) {
+      const current = join(home, path), saved = join(originals, path), next = join(stage, path);
+      if (lstatSync(current, { throwIfNoEntry: false })) {
+        moveAside(home, originals, path);
+        undo.push(() => renameSync(saved, current));
+      }
+      if (incoming) {
+        renameSync(next, current);
+        undo.push(() => renameSync(current, next));
+      }
     }
+    for (const entry of manifest.entries) {
+      if (entry.kind !== "directory" || !holdsPreserved(entry.path)) continue;
+      const path = join(home, entry.path), prior = lstatSync(path, { throwIfNoEntry: false });
+      if (!prior?.isDirectory()) continue;
+      chmodSync(path, entry.mode & 0o700);
+      undo.push(() => chmodSync(path, prior.mode & 0o777));
+    }
+    syncPath(home);
+  } catch (cause) {
+    // Unwind in reverse so the previous contents always have their original slot back.
+    const failures: unknown[] = [];
+    for (const revert of undo.reverse()) {
+      try { revert(); } catch (error) { failures.push(error); }
+    }
+    if (failures.length) throw new AggregateError([cause, ...failures], "恢复中断，部分原件仍在备份目录 " + originals);
+    rmSync(originals, { recursive: true, force: true });
+    syncPath(home);
+    throw cause;
   }
-  syncPath(home);
 }
 
 /** Offline restore (`C-12`): verifies space (`C-11`), partition integrity, sealed secrets (`C-02`), and SHA-256 hashes before swapping. */

@@ -260,3 +260,12 @@ test("W1-b review 6: tagged branches stay apart too: another kind's field is ref
     assert.deepEqual(assertActionInput(schema, { kind: "extend-budget", attempts: 2, x: 1 }), { kind: "extend-budget", attempts: 2 });
   }
 });
+
+test("conditional fields survive projection and nullable containers still check their contents", () => {
+  const input = { layout: "note", body: "the whole note" };
+  assert.deepEqual(assertActionInput({ type: "object", properties: { layout: { type: "string" } },
+    if: { properties: { layout: { const: "note" } } }, then: { required: ["body"], properties: { body: { type: "string" } } } }, input), input);
+  const array = (type: string) => ({ type: ["array", "null"], items: { type } });
+  assert.equal(actionSchemaAccepts(array("integer"), array("string")), false);
+  assert.equal(actionSchemaAccepts(array("number"), array("integer")), true);
+});

@@ -17,7 +17,10 @@ export async function ensureDirectory(directory: string): Promise<void> {
 
 export async function writeOwnedText(filePath: string, content: string, mutations: TextMutation[]): Promise<boolean> {
   const previous = await readTextOrNull(filePath);
-  if (previous === content) return false;
+  if (previous === content) {
+    const state = await lstatOrNull(filePath);
+    if (state?.isFile() && (process.platform === "win32" || (state.mode & 0o111) === 0o111)) return false;
+  }
   if (
     previous != null
     && !isOwnedLauncherText(previous)

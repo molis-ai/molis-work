@@ -37,6 +37,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
   const { read, write } = stores;
   const receive = notifyingWrite(stores);
   const reference = (form: FormRecord) => ({ subject: { kind: "form", id: form.id }, title: form.title });
+  const incomplete = (form: FormRecord) => formErrors.invalid("模型回复已保存到问卷草稿的说明中。请在问卷里编辑或生成题目，然后继续交接。", { draft_id: form.id });
   const draft = (async ({ title, body, request_id }, caller) => {
     if (!model) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
     const original = body.trim();
@@ -49,7 +50,18 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
       output: { schema: handoffSchema, name: "form_handoff" }, signal: caller.signal, ...(material ? { text_materials: [material] } : {}),
     });
     const result = answer.value as { description: string; questions: string[] } | undefined;
-    if (!result) throw formErrors.invalid("模型没有提交结构化的问卷，交接尚未保存");
+    if (!result) {
+      const reply = answer.text;
+      if (!reply?.trim()) throw formErrors.invalid("模型没有提交结构化的问卷，交接尚未保存");
+      caller.signal?.throwIfAborted();
+      const kept = await receive(caller, store => {
+        caller.signal?.throwIfAborted();
+        answer.validateResult();
+        return store.keepHandoffDraft(request_id, title, original, reply);
+      });
+      // Report incomplete only after the draft transaction has committed.
+      throw incomplete(kept);
+    }
     const questions = result.questions.map((title): FormQuestionInput => ({ type: "text", title: title.trim(), required: false }));
     caller.signal?.throwIfAborted();
     return receive(caller, store => {
@@ -73,6 +85,11 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
           lifetime.assertActive();
           const prior = read(store => store.received(id));
           if (prior) return reference(prior);
+          const kept = read(store => store.handoffDraft(id));
+          if (kept) {
+            if (!kept.questions.length) throw incomplete(kept);
+            return write(caller, store => reference(store.confirmHandoff(id)));
+          }
           const inProgress = pending.get(key);
           if (!inProgress) {
             // The model call uses its initiating caller's authority. Each live waiter can take over after it ends.

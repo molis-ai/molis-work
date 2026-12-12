@@ -175,12 +175,13 @@ export async function draftSkill(intent: string, complete: HostTextForCommit | u
     { ...authority, structured: SKILL_DRAFT_OUTPUT });
   await authority?.beforeDispatch?.();
   answer.validateResult();
+  const truncated = answer.kept === 'truncated';
   const fields = answer.structured as SkillFieldReply | undefined;
   const name = fields?.name?.trim().replace(/\s+/gu, ' ') ?? '', description = fields?.description?.trim() ?? '';
   const body = fields?.body?.trim().replace(/\r\n?/gu, '\n') ?? '';
-  if (!name && !description && !body) return { name: '', description: '', applies_to: 'assistant', body: answer.value, json_invalid: true };
+  if (!name && !description && !body) return { name: '', description: '', applies_to: 'assistant', body: answer.value, truncated, json_invalid: true };
   const whenNot = fields?.when_not_to_use?.trim(), audience = fields?.applies_to?.trim();
   // A well-formed name is not enough: the model may only pick someone this Home has (BL-b44-coding-scene-enum).
   const applies = audience && declared(audience) ? audience : 'assistant';
-  return { name, description, applies_to: applies, body, ...(whenNot ? { when_not_to_use: whenNot } : {}) };
+  return { name, description, applies_to: applies, body, truncated, ...(whenNot ? { when_not_to_use: whenNot } : {}) };
 }

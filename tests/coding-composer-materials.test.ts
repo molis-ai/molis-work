@@ -161,7 +161,7 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
   const stopped = await untilSetup(async () => { const view = await waiting.view(); return view.body.session.queued?.note ? view.body : undefined; }, "queued round reports its now-unreadable material");
   assert.equal(stopped.runs.length, 0);
   assert.equal(f.requests.length, 1, "revoked queued material starts no model, nor a title for the untitled session it never began");
-  assert.equal((await f.call(f.project.project_id, waiting.path + "/queued", { action: "cancel" })).status, 200);
+  assert.equal((await f.call(f.project.project_id, waiting.path + "/queued", { action: "cancel", wait_id: stopped.session.queued.wait_id })).status, 200);
 });
 
 test("QEA-43: unavailable materials leave no input, and a long personal supplement is saved whole and readable on demand", { timeout: 60_000 }, async t => {

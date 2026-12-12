@@ -93,7 +93,7 @@ test("RCPT-101/102 补充太多放不下时，最早的让位并写明条数和�
 test("摘要轮次和继续轮次互相嵌套时，原任务仍是用户说的那句", () => {
   // What the digest round was asked is its record's, kept when it started; the text is never searched for the heading.
   const digestRound: CodingRunView = { ...run(3, { task: codingHistoryDigest([run(1), run(2)], "修好 f3") }),
-    round: { request: "修好 f3", origin_task: "修好 f3", digest: { account: "前两轮的记录", by: "records", rounds: 2 } } };
+    round: { request: "修好 f3", origin_task: "修好 f3", digest: { account: "前两轮的记录", by: "records", truncated: false, rounds: 2 } } };
   assert.equal(roundTask(digestRound), "修好 f3");
   const inDigest = codingHistoryDigest([run(1), digestRound], "再看看");
   assert.equal((inDigest.match(new RegExp(HISTORY_DIGEST_MARKER, "g")) ?? []).length, 1, "a digest never nests another digest");

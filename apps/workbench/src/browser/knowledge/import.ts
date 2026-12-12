@@ -1,3 +1,4 @@
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ArtifactImportResult as Imported, ArtifactDocumentSourceOffer } from "@molis-ai/molis-work-module-artifacts";
 import type { DropMark } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -6,7 +7,7 @@ import { el, request } from "./common.js";
 const uiText = globalThis.t;
 
 /** What one request carries inline; larger files use the raw upload route to stay within the JSON request buffer. */
-const MAX_BYTES = 6 * 1024 * 1024;
+const MAX_BYTES = ARTIFACT_ORIGINAL_INLINE_MAX_BYTES;
 /** Words and web pages, which the import takes as the version's own text. */
 const textFile = (name: string) => { const type = materialTypeOf(name); return type === "text" || type === "html"; };
 /** Files the Host recognizes while the import waits (a scanned PDF too), which take seconds to minutes. */

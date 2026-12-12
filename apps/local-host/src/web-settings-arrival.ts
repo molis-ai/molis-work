@@ -53,6 +53,9 @@ export async function redirectSettingsAddress(request: IncomingMessage, response
     return true;
   }
   if (!homeDirectory || !isTopLevelNavigation(request) || !SETTINGS_PATH.test(url.pathname)) return false;
+  // The desktop's two OS switches require this exact top-level document (RES-11, S-14).
+  // The query only selects the existing page. The native bridge still checks the window, origin and path.
+  if (url.pathname === "/settings/update" && url.searchParams.get("desktop") === "running") return false;
   const known = await projects();
   const last = pruneProjectArrival(homeDirectory, new Set(known.map((project) => project.project_id))).last_project_id;
   // A named place or the one last opened may be the personal space; with neither, the first of the person's projects (batch 106: every

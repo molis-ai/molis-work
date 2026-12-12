@@ -45,7 +45,7 @@ test("PG062-05, PG062-06: Coding's routes answer its page with the model's words
     run("writers", "writers", [{ kind: "user", text: "分给两个子任务" }, { kind: "assistant", text: "正文里的 [retained assistant] 不算开头。" }]),
   ];
   // The talk round started from a digest: Coding's record of it, as Coding's read of the run carries it (rounds.ts).
-  Object.assign(runs[0]!, { round: { request: "请看 **这里**", origin_task: "请看 **这里**", digest: { account: "前 3 轮的 **摘要**", by: "records", rounds: 3 } } });
+  Object.assign(runs[0]!, { round: { request: "请看 **这里**", origin_task: "请看 **这里**", digest: { account: "前 3 轮的 **摘要**", by: "records", truncated: false, rounds: 3 } } });
   runs[0]!.turns.push({ turn_id: "peer", kind: "notice", text: "", notice: "peer-update", at: null },
     { turn_id: "input", kind: "notice", text: "", notice: "subagent-input", at: null });
   const children = [{ subagent_id: "done", role_id: "writer", role_name: "子任务", state: "completed", task: "写测试", result: "子任务 **写好了**<img src=x onerror=bad()>", workspace_path: home },

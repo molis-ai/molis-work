@@ -1,16 +1,14 @@
-import type { ScoreEndpoint } from "@molis-ai/molis-work-contracts/modules/functions";
+import { SCORE_LEVEL_SCHEMA } from "@molis-ai/molis-work-contracts/modules/functions";
 import { objectSchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_REFERENCE_SCHEMA, type DeepReadonly } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export const text = { type: "string" } as const;
 export const id = { type: "string", minLength: 1 } as const;
 export const nullableText = { type: ["string", "null"] } as const;
 export const primitive = { enum: ["choice", "noul", "score"] } as const;
 const strings = { type: "array", items: text } as const;
-const scoreLevel = { anyOf: [text, { type: "object", properties: { endpoint: { enum: ["low", "high"] satisfies ScoreEndpoint["endpoint"][] } },
-  required: ["endpoint"], additionalProperties: false }] } as const;
 const criteria = { oneOf: [
-  { type: "array", items: scoreLevel },
+  { type: "array", items: SCORE_LEVEL_SCHEMA },
   { type: "array", minItems: 1, items: { type: "object", properties: { key: text, description: text }, required: ["key", "description"] } },
   { type: "object", properties: { true_description: text, false_description: text }, required: ["true_description", "false_description"] },
 ] } as const;
@@ -29,7 +27,6 @@ const definitionSchema = { type: "object", properties: { ...patchSchema.properti
   required: ["name", "function_key", "primitive", "model", "instructions", "criteria", "scene_id", "scene_version", "scene_provider_id", "subject_kinds", "scene_map", "action_map"] } as const;
 export const samplesSchema = { type: "array", items: { type: "object", properties: { id, label: text, input: text }, required: ["id", "label", "input"] } } as const;
 export const createInput = objectSchema({ primitive, name: text, function_key: text, definition: definitionSchema, samples: samplesSchema }, []);
-type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
 type RuleCreate = DeepReadonly<InferActionInput<typeof createInput>>;
 export type FreshRule = Omit<RuleCreate, "definition" | "samples">;
 /** A rule created from its full content (undoing a delete saves it again this way): its definition and samples; the id, hash and times are the store's. */

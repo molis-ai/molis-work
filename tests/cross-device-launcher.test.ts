@@ -87,7 +87,7 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const bundle={format:'molis-work-assets',version:1,source_project_id:'headless-source',title:'Headless import',sections:[],notes:[],dependencies:[],artifacts:[{
       version_uuid:randomUUID(),artifact_id:'headless-artifact',version:1,artifact_type_id:'io.test.document',schema_version:1,owner_actor_id:'source-owner',
       producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'inline',payload:{content:'CLI restored body'}},metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
-      origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',supersedes_version:null,source_supersedes_version:null,
+      origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',supersedes_version:null,
     }]};
     const bundleFile=join(directory,'bundle.json');await writeFile(bundleFile,JSON.stringify(bundle));
     // D0002-05: the compiled CLI must not turn a bundle's team scope into sharing authority either.

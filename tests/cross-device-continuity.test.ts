@@ -100,6 +100,8 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
     const bundle=await desktop.get(path+'/assets');assert.doesNotMatch(JSON.stringify(bundle),/never-export|database_path/);
     assert.deepEqual(bundle.sections,[]);
     assert.equal(bundle.artifacts[0].version_uuid,artifact.version_uuid);
+    assert.equal(bundle.artifacts[0].supersedes_version,null);
+    assert.equal(Object.hasOwn(bundle.artifacts[0],"source_supersedes_version"),false);
     assert.equal(invokedCapabilities.every(id => id === "artifacts.read"), true, "continuity invokes only neutral artifacts.read");
     // D0002-04: exporting a shared version grants no authority to share it in a destination Home.
     await assert.rejects(()=>restoreWorkAssets(bundle,join(directory,'refused-team-device')),{code:'actions.forbidden'});

@@ -1,6 +1,15 @@
 /// <reference path="../packages/plugin-sdk/tooling/hosted-browser-text.d.ts" />
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { RealtimeDraftChange } from "@molis-ai/molis-work-contracts/platform/realtime";
+import { ensureStorageSpace, homeSqlitePath, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import "@molis-ai/molis-work-app-local-host";
+import { teamPageDraft, recoverPageDrafts } from "../apps/local-host/dist/team-page-drafts.js";
 import { DatabaseSync } from "node:sqlite";
 import { readSharedPage } from "../plugins/native/pages/src/realtime-join.js";
 import { PagesStore, PAGES_DATABASE } from "../plugins/native/pages/src/store.js";
@@ -272,4 +281,78 @@ test("Pages coalesces cursor updates, sends the latest selection, and skips dupl
   close();
   t.mock.timers.tick(150);
   assert.equal(presence().length, 2);
+});
+
+test("Pages reloads unconfirmed operations by id but takes only surviving human input to Shelf", async t => {
+  const home = mkdtempSync(join(tmpdir(),"room-reopen-"));
+  t.after(()=>{ releaseHeldHomeSqlite(home); rmSync(home,{recursive:true,force:true}); });
+  ensureStorageSpace(home,teamStorageSpace("https://auth.test","work","t"));
+  const owner = {actor_id:LOCAL_PERSON_ACTOR_ID,plugin_id:"external",install_id:"install",project_id:"p",realtime:true};
+  const draft = (change?: RealtimeDraftChange) => JSON.parse(String(teamPageDraft(home,owner,{
+    key:"doc",room:true,...(change ? {value:JSON.stringify(change)} : {}),
+  }).value ?? "[]"));
+  const recovery = () => readSqliteStore(homeSqlitePath(home,"home"),db=>recoverPageDrafts(db).map(d=>d.text).sort());
+  const base = page(["a","同段"]);
+  const seed: RealtimeEvent = {type:"op",seq:1,id:"seed",participant:alice,value:{seed:base.toJSON(),title:"公共标题"}};
+  async function mount(log: RealtimeEvent[]) {
+    let receive!: (e:RealtimeEvent)=>void, title = "公共标题";
+    const sent: Extract<RealtimeMessage,{type:"op"}>[] = [];
+    const host = {
+      realtime: {open(_id:string,_after:number,handler:typeof receive) {
+        receive=handler; return {send(frame:RealtimeMessage){if(frame.type==="op")sent.push(frame);},close(){}};
+      }},
+      drafts: {teamRecovery:true as const,async read(){return null;},async write(){},async compareAndSwap(){return false;},
+        async room(key:string,change?:RealtimeDraftChange){assert.equal(key,"doc");return draft(change);}},
+    };
+    const view = {isDestroyed:false,state:EditorState.create({doc:base}), dispatch(tr:Transaction) {
+      const before=view.state;
+      view.state=before.apply(tr);
+      editorRoom(view)?.updated(before.doc,view.state.doc,false,[tr],tr.getMeta("test-input"));
+    }};
+    const close=connectPageEditor(view,host,"doc",()=>{},"seed",{title:()=>title, receiveTitle(value){title=value;},rejected(){assert.fail();}});
+    t.after(close);
+    await setImmediate();
+    for(const event of log)receive(event);
+    receive({type:"ready",participant:alice,readOnly:false,aiAllowed:true});
+    await setImmediate();
+    return {view,close,sent,receive,session:editorRoom(view)!,title:()=>title};
+  }
+  const first=await mount([seed]);
+  first.receive({type:"disconnected"});
+  await tick();
+  const {view,session}=first;
+  view.dispatch(view.state.tr.insertText("候选",2).setMeta("test-input","候选"));
+  view.dispatch(view.state.tr.insertText("中文",2,4).setMeta("test-input","中文"));
+  view.dispatch(view.state.tr.insertText("粘贴",4).setMeta("test-input","粘贴"));
+  view.dispatch(view.state.tr.insertText("撤销",6).setMeta("test-input","撤销"));
+  view.dispatch(view.state.tr.delete(6,8));
+  session.setTitle("公共标题 🌿",{before:"公共标题",end:7,inserted:" 🌿"});
+  assert.equal(await session.confirm(),false);
+  assert.deepEqual(recovery(),["中文粘贴"," 🌿"].sort());
+  const pending=draft();
+  first.close();
+  releaseHeldHomeSqlite(home);
+  const remote:RealtimeEvent={type:"op",seq:2,id:"remote",participant:ai,value:{edits:pageEdits(base,page(["a","远同段"]))}};
+  const second=await mount([seed,remote]);
+  assert.equal(second.view.state.doc.textContent,"远同中文粘贴段");
+  assert.equal(second.title(),"公共标题 🌿");
+  assert.deepEqual(second.sent.map(op=>op.id),pending.map((row:{op:{id:string}})=>row.op.id));
+  const [old,newer]=second.sent;
+  second.receive({...old!,type:"op",seq:3,participant:alice});
+  await setImmediate();
+  assert.deepEqual(recovery(),["中文粘贴"," 🌿"].sort());
+  second.receive({...newer!,type:"op",seq:4,participant:alice});
+  await setImmediate();
+  assert.deepEqual(recovery(),["粘贴"," 🌿"].sort());
+  second.session.aiWriting=true;
+  second.view.dispatch(second.view.state.tr.insertText("AI生成",1).setMeta("test-input","AI生成"));
+  second.session.aiWriting=false;
+  await setImmediate();
+  assert.deepEqual(recovery(),["粘贴"," 🌿"].sort());
+  let seq=4;
+  for (const op of second.sent.slice(2)) second.receive({...op,type:"op",seq:++seq,participant:op.ai?ai:alice});
+  await setImmediate();
+  assert.equal(await second.session.confirm(),true);
+  assert.deepEqual(draft(),[]);
+  assert.deepEqual(recovery(),[]);
 });

@@ -16,23 +16,7 @@ import { watchTeamHints } from '../apps/local-host/dist/team-realtime-socket.js'
 import { roomNamespace } from '../apps/local-host/dist/plugin-realtime.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 
-// ws creates server-side sockets with null address and a third options argument.
-function roomSocket(onSend: (data: string) => void = () => {}) {
-  const socket: WebSocket = Reflect.construct(WebSocket, [null, [], {autoPong:true}]);
-  let readyState: number = WebSocket.OPEN;
-  Object.defineProperty(socket, 'readyState', {get: () => readyState});
-  socket.pause = socket.resume = () => {};
-  socket.terminate = () => {
-    if (readyState === WebSocket.CLOSED) return;
-    readyState = WebSocket.CLOSED;
-    socket.emit('close');
-  };
-  socket.send = (data, callback) => {
-    onSend(String(data));
-    if (typeof callback === 'function') callback();
-  };
-  return socket;
-}
+import { roomSocket } from './fixtures/room-socket.js';
 
 test('room names distinguish project, installed plugin identity, and arbitrary plugin document keys', () => {
   const names = [

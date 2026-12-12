@@ -1,6 +1,8 @@
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RealtimeEvent } from "@molis-ai/molis-work-contracts/platform/realtime";
 import { connectRealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/realtime-room";
+import { PendingWords, type TitleInput } from "./realtime-words.js";
+import type { Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { Node } from "prosemirror-model";
 import { applyPageEdits, pageEdits, patchRange, readSeed } from "./realtime-blocks.js";
@@ -65,6 +67,7 @@ type RoomFields = {
   title(): string;
   receiveTitle(value: string): void;
   rejected(): void;
+  storageFailed?(): void;
 };
 type PagesRoom = ReturnType<typeof joinRoom>;
 type RoomEditor = Pick<EditorView, "state" | "dispatch" | "isDestroyed">;
@@ -101,7 +104,15 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
   let online = false, closed = false, applying = false, readOnly = true, aiAllowed = false;
   setReadOnly(true);
   const renderPeers = () => view.dispatch(view.state.tr.setMeta(peerCursors, [...peers.values()]));
-  const room = connectRealtimeRoom(host, documentId, receive);
+  const words = new PendingWords();
+  const room = connectRealtimeRoom(host, documentId, receive, rows => {
+    for (const {op,spans} of rows) {
+      const title = roomTitle(op.value);
+      if (title !== undefined && !readSeed(op.value)) titles.set(op.id, title);
+      else replica.enqueue(op.id,op.value);
+      words.restore(op.id,spans);
+    }
+  });
 
   function recover() {
     if (readOnly) return;
@@ -161,7 +172,13 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
         if (aiActivities && aiAllowed) room.presence(selection(), true);
         break;
       case "op":
+        const prior = replica.pendingWrites ? replica.document() : undefined;
+        words.acknowledge(event.id);
         replica.receive(event.id, event.value);
+        if (prior && replica.pendingWrites) {
+          const diff = patchRange(prior, replica.document());
+          if (diff) words.rebase(diff.start,diff.fromEnd,diff.toEnd);
+        }
         titles.delete(event.id);
         confirmedTitle = roomTitle(event.value) ?? confirmedTitle;
         if (online) { recover(); render(); renderTitle(); settle(true); }
@@ -187,7 +204,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
         break;
       case "error":
         if (event.code === "TEAM_AI_DENIED" || event.code === "INVALID_REALTIME_FRAME") {
-          if (event.id) { replica.reject(event.id); titles.delete(event.id); }
+          if (event.id) { words.acknowledge(event.id); replica.reject(event.id); titles.delete(event.id); }
           render();
           renderTitle();
           if (event.code === "TEAM_AI_DENIED") aiAllowed = false;
@@ -198,6 +215,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
           aiAllowed = false;
           settle(false);
           setReadOnly(true);
+          if (event.code === "REALTIME_DRAFT_FAILED") fields?.storageFailed?.();
         }
         break;
     }
@@ -214,17 +232,22 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
     },
     get applying() { return applying; },
     aiWriting: false,
-    setTitle(title: string) {
-      if (!readOnly && !closed) titles.set(room.submit({ title }), title);
+    setTitle(title: string, input?: TitleInput) {
+      if (!readOnly && !closed) titles.set(room.submit({ title }, false, id => words.title(id,title,input)), title);
     },
     aiPresence(active: boolean) {
       aiActivities = Math.max(0, aiActivities + (active ? 1 : -1));
       if (!closed && online && aiAllowed) room.presence(aiActivities ? selection() : null, true);
     },
-    updated(before: Node, next: Node, selectionChanged: boolean) {
+    updated(before: Node, next: Node, selectionChanged: boolean, transactions: readonly Transaction[] = [], input?: string) {
       if (applying || closed) return;
       if (!before.eq(next) && !readOnly && (!this.aiWriting || aiAllowed)) {
-        for (const value of pageOperations(before, next, this.aiWriting)) replica.enqueue(room.submit(value, this.aiWriting), value);
+        const operations = pageOperations(before, next, this.aiWriting);
+        operations.forEach((value, index) => {
+          const record = index === 0 && transactions.length
+            ? (id: string) => words.body(id,transactions,this.aiWriting ? undefined : input) : undefined;
+          replica.enqueue(room.submit(value,this.aiWriting,record),value);
+        });
       }
       if (selectionChanged && online && cursorTimer === undefined) {
         cursorTimer = setTimeout(() => {

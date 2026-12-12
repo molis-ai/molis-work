@@ -91,7 +91,7 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
       (oldHeading === heading?.textContent ? same ?? heading : heading)?.focus();
     }
   }
-  return { values, frame, project, error, main, aside, bar, t, name, node, pageUrl, button, link, printable, titleOf, sceneContext, heading, field, chooseTarget, library, redraw };
+  return { words, values, frame, project, error, main, aside, bar, t, name, node, pageUrl, button, link, printable, titleOf, sceneContext, heading, field, chooseTarget, library, redraw };
 }
 
 interface Review {
@@ -193,7 +193,7 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
       if (step?.state === "failed") row.append(node("p", step.error.message));
       if (step?.state === "skipped") row.append(node("p", t(step.reason)));
       if (step?.state === "pending_verification" && step.current)
-        row.append(node("p", t(step.current === "owner_replaced" ? "pending-owner-replaced" : "pending-owner-unavailable")));
+        row.append(node("p", page.words(step.current === "owner_replaced" ? "workbench.scene.pending-owner-replaced" : "workbench.scene.pending-owner-unavailable")));
       if (part.proposal.kind === "setting") row.append(node("p", t("proposed") + " · " + page.values.describe(part.proposal.key, part.proposal.value)));
       main.append(row);
     }

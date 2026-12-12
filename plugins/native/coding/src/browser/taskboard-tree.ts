@@ -105,7 +105,7 @@ function stepState({ input: { words }, run, entry, board }: StepScope, node: Ste
 
 function stepHint(readText: Translate, acceptance: string, holderLabel: string, last: StepNode["reports"][number] | undefined): string {
   return (acceptance ? uiText.text("coding.board.acceptance", { acceptance }) : "") + (holderLabel ? "\n" + uiText.text("coding.board.holder", { holder: holderLabel }) : "")
-    + (last ? "\n" + uiText.text("coding.board.last-report", { report: (last.by ? stepActorText(readText, last.by) + uiText.text("coding.timeline.colon") : "") + last.note }) : "");
+    + (last ? "\n" + uiText.text("coding.board.last-report", { report: last.by ? uiText.text("coding.report.doc.step-report", { by: stepActorText(readText, last.by), note: last.note }) : last.note }) : "");
 }
 
 function stepRow(scope: StepScope, node: StepNode, position: number): BoardRow {

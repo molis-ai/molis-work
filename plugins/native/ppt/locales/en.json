@@ -39,6 +39,7 @@
     "ppt.dialog.cancel": "Cancel",
     "ppt.dialog.delete-confirm": "Delete this deck?",
     "ppt.dialog.reload-confirm": "Reloading discards unsaved edits. Continue?",
+    "ppt.directory.name": "PPT",
     "ppt.directory.summary": "Write an outline, present slides, or export to PowerPoint.",
     "ppt.editor.back": "Back to deck list",
     "ppt.empty.hint": "Create a deck, then add slides. When it’s ready, present it here or export a PowerPoint file.",

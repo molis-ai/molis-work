@@ -88,17 +88,17 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
     slots.append(el("strong", "", globalThis.t.text("workbench.settings-agent-diagnostics.assembly-slots")));
     const slotList = el("ul", "prompt-diagnostics-issues");
     runtime.slots.forEach((slot) => {
-      const words = slot.slot + globalThis.t.text("common.punctuation.label-separator") + globalThis.t.text(SLOT[slot.state] || slot.state) + (slot.implementation ? " · " + slot.implementation + (slot.version ? " " + slot.version : "") : "")
+      const words = globalThis.t.text("common.punctuation.label-value", { label: slot.slot, value: globalThis.t.text(SLOT[slot.state] || slot.state) }) + (slot.implementation ? " · " + slot.implementation + (slot.version ? " " + slot.version : "") : "")
         + (slot.fallback ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.using-fallback-implementation") : "") + (slot.why ? " · " + slot.why : "");
       const status = issue(words, slot.state === "ready" ? "info" : "warning"); status.dataset.mwState = slot.state; slotList.append(status);
     });
     slots.append(slotList);
     list.append(slots);
     const host = el("li", "prompt-diagnostics-owner");
-    host.append(el("strong", "", globalThis.t.text("workbench.settings-agent-diagnostics.local-capabilities")), line(globalThis.t.text("workbench.settings-agent-diagnostics.present") + globalThis.t.text("common.punctuation.label-separator") + (runtime.host.effective.join(globalThis.t.text("common.list.separator")) || globalThis.t.text("workbench.settings-agent-diagnostics.none"))));
+    host.append(el("strong", "", globalThis.t.text("workbench.settings-agent-diagnostics.local-capabilities")), line(globalThis.t.text("common.punctuation.label-value", { label: globalThis.t.text("workbench.settings-agent-diagnostics.present"), value: runtime.host.effective.join(globalThis.t.text("common.list.separator")) || globalThis.t.text("workbench.settings-agent-diagnostics.none") })));
     if (runtime.host.not_present.length) {
       const missing = el("ul", "prompt-diagnostics-issues");
-      runtime.host.not_present.forEach((item) => missing.append(issue(item.capability + globalThis.t.text("common.punctuation.label-separator") + globalThis.t.text(HOST[item.state] || item.state)
+      runtime.host.not_present.forEach((item) => missing.append(issue(globalThis.t.text("common.punctuation.label-value", { label: item.capability, value: globalThis.t.text(HOST[item.state] || item.state) })
         + (runtime.host.requested.includes(item.capability) ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.requested-app") : ""), runtime.host.requested.includes(item.capability) ? "warning" : "info")));
       host.append(missing);
     }
@@ -135,8 +135,12 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
       + (material.explicit ? globalThis.t.text("workbench.settings-agent-diagnostics.added") : globalThis.t.text("workbench.settings-agent-diagnostics.page")) + (material.draft ? globalThis.t.text("common.punctuation.clause-separator") + globalThis.t.text("workbench.settings-agent-diagnostics.unsaved-edits") : "")
       + (material.object ? globalThis.t.text("common.punctuation.clause-separator") + material.object.kind + ":" + material.object.id + (material.object.version !== undefined && material.object.version !== null ? "@" + material.object.version : "") : "")
       + (material.capability ? globalThis.t.text("common.punctuation.clause-separator") + material.capability.capability_id : "") + (material.method ? globalThis.t.text("common.punctuation.clause-separator") + (material.method.kind === "skill" ? material.method.ref.skill_id + " v" + material.method.ref.version : material.method.method_id) : "") })).join(globalThis.t.text("common.list.separator"))));
-    if (round.usage) item.append(line(globalThis.t.text("workbench.settings-agent-diagnostics.usage") + globalThis.t.text("common.punctuation.label-separator") + globalThis.t.text("workbench.settings-agent-diagnostics.inputs") + " " + globalThis.format.number(round.usage.input) + " · " + globalThis.t.text("workbench.settings-agent-diagnostics.output") + " " + globalThis.format.number(round.usage.output)
-      + (round.usage.cached_input ? " · " + globalThis.t.text("workbench.settings-agent-diagnostics.cached-reads") + " " + globalThis.format.number(round.usage.cached_input) : "")));
+    if (round.usage) {
+      const input = globalThis.format.number(round.usage.input), output = globalThis.format.number(round.usage.output);
+      item.append(line(round.usage.cached_input
+        ? globalThis.t.text("workbench.settings-agent-diagnostics.usage-cached", { input, output, cached: globalThis.format.number(round.usage.cached_input) })
+        : globalThis.t.text("workbench.settings-agent-diagnostics.usage", { input, output })));
+    }
     if (round.failures.length) {
       const failures = el("ul", "prompt-diagnostics-issues");
       // The runtime's summary often opens with the tool's name again: shown once. Its own words follow when the summary

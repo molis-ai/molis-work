@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { integrationDriverDirectory } from "../apps/local-host/src/builtin-drivers.js";
 import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import test from "node:test";
@@ -180,6 +181,15 @@ test("Batch 112: an XHS note with no declared type is a video only when a stream
   const picture = await readMaterialSource(url, { async fetch(target) { return target === url ? page(url, noteHTML("abc", { noteId: "abc", title: "图集", desc: "正文", video: { image: { thumbnailUrl: "https://cdn.example/cover.jpg" } }, imageList: [{ urlDefault: "https://cdn.example/1.png" }] })) : page(target, "image", "image/png"); }, async extractMaterial() { read++; return material("图上的字"); } });
   assert.equal(read, 1, "the picture is read"); assert.doesNotMatch(picture.coverage.issues.join(" "), /视频不转写/); assert.match(picture.text, /图上的字/);
 });
+test("public articles explain coverage in the language of the request", async () => {
+  for (const locale of ["zh", "en", "ja"]) {
+    const result = await runWithLocale(locale, () => readMaterialSource("https://example.com/article", {
+      fetch: async target => page(target, "<article>Public article</article>"),
+    }));
+    assert.deepEqual(result.coverage.issues, [pageText(locale)("workbench.material.article-text")]);
+  }
+});
+
 test("generic public articles retain readable body while omitting executable/page-navigation content", async () => {
   const result = await readMaterialSource("https://example.com/article", { async fetch(target) { return page(target, `<title>示例&amp;文章</title><nav>导航</nav><article><script>secret()</script><p>${"真实公开文章内容。".repeat(8)}</p></article>`); } });
   assert.equal(result.title, "示例&文章"); assert.doesNotMatch(result.text, /secret|导航/); assert.equal(result.coverage.status, "partial");

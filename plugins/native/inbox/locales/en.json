@@ -3,6 +3,7 @@
   "owner": "41df8c2c-f1c7-4cd6-8f20-e59848760bc1",
   "locale": "en",
   "messages": {
+    "inbox.directory.name": "Inbox",
     "inbox.directory.summary": "See only what needs your attention.",
     "inbox.judgment.capability-bound": "Judgment rule connected",
     "inbox.judgment.rule-unbound": "No rule connected yet",
@@ -17,7 +18,7 @@
     "inbox.client.open-pages": "Open in Pages",
     "inbox.client.research-draft": "Research draft",
     "inbox.client.resume": "Resume",
-    "inbox.client.return-material": "Return to material",
+    "inbox.client.return-material": "Return to material: {title}",
     "inbox.client.saved-pages-original-inbox-items-still-await-review": "Saved to Pages. The original Inbox items still wait for your decision.",
     "inbox.client.select-least-one-material": "Select at least one material",
     "inbox.client.suggestions-updated-review-each-item-choose-its-next": "Suggestions updated. Review each item and choose its next step.",

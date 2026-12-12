@@ -75,11 +75,13 @@ function drawContext({ ports, panel }: PanelParts, { data, run }: MeterView) {
     level.style.width = (context.share === null ? 0 : Math.min(100, context.share * 100)) + "%";
     bar.append(level);
     bar.dataset.tone = (context.share ?? 0) >= 0.85 ? "attention" : (context.share ?? 0) >= 0.6 ? "notice" : "";
-    const figure = (context.coverage === "reported" ? "" : uiText.text("coding.meter.about")) + n(context.used) + (context.windowTokens ? " / " + n(context.windowTokens) : "") + " tokens" + (context.share === null ? "" : " · " + Math.round(context.share * 100) + "%");
+    const count = n(context.used) + (context.windowTokens ? " / " + n(context.windowTokens) : "");
+    const figure = uiText.text(context.coverage === "reported" ? "coding.meter.tokens" : "coding.meter.about", { count })
+      + (context.share === null ? "" : " · " + Math.round(context.share * 100) + "%");
     const source = context.coverage === "reported" ? uiText.text("coding.meter.prompt-reported", { number: data.run_count })
       : context.coverage === "partial" ? uiText.text("coding.meter.prompt-partial", { number: data.run_count })
       : uiText.text("coding.meter.prompt-estimated", { number: data.run_count });
-    box.append(el("p", "coding-meter-figure", figure), bar, el("p", "coding-meter-note", source + (context.windowTokens ? "" : uiText.text("coding.meter.no-window"))));
+    box.append(el("p", "coding-meter-figure", figure), bar, el("p", "coding-meter-note", context.windowTokens ? source : uiText.text("coding.meter.no-window", { source })));
   }
   const next = data.next_history || { history: "session", reason: undefined };
   box.append(el("p", "", next.history === "digest" ? uiText.text("coding.meter.next-digest", { reason: next.reason ?? "" }) : uiText.text("coding.meter.next-full")));
@@ -255,7 +257,11 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
       quiet = !root.dataset.tone && !near;
       show();
       label.textContent = over ? uiText.text("coding.meter.over") : share === null ? uiText.text("coding.meter.context") : Math.round(share * 100) + "%";
-      toggle.setAttribute("aria-label", uiText.text("coding.meter.toggle", { state: share === null ? uiText.text("coding.meter.share-unknown") : uiText.text("coding.meter.share", { percent: Math.round(share * 100) }) }) + (data.next_history?.history === "digest" ? uiText.text("coding.meter.toggle-digest") : "") + (over ? uiText.text("coding.meter.toggle-over") : ""));
+      const state = share === null ? uiText.text("coding.meter.share-unknown") : uiText.text("coding.meter.share", { percent: Math.round(share * 100) });
+      const digest = data.next_history?.history === "digest";
+      const labelKey = digest ? (over ? "coding.meter.toggle-digest-over" : "coding.meter.toggle-digest")
+        : over ? "coding.meter.toggle-over" : "coding.meter.toggle";
+      toggle.setAttribute("aria-label", uiText.text(labelKey, { state }));
       // Crossing the budget is said once, where the person is looking; the round carries on.
       const mark = over ? "over" : near ? "near" : "";
       if (mark && warned !== mark) {

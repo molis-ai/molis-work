@@ -70,13 +70,13 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
         // Main already showed every unavailable source but `plugin_disabled`; the judgement only decides that ambiguous code.
         const judged = projectPlugins && caller.project_id && pluginId !== undefined ? await reachesOf(pluginId) : undefined;
         if (failure.code !== "actions.plugin_disabled" || judged === true) {
-          issue(source, source.action.title + uiText.text("common.punctuation.label-separator") + failure.reason);
+          issue(source, uiText.text("common.punctuation.label-value", { label: source.action.title, value: failure.reason }));
           reported.add(sourceKey(source));
         }
       } else if (failure) {
         if (pinned) throw failure.error;
-        issue(source, source.action.title + uiText.text("common.punctuation.label-separator")
-          + (failure.error instanceof ActionError ? failure.error.message : uiText.text("workbench.home-event-actions.could-not-read-items")));
+        issue(source, uiText.text("common.punctuation.label-value", { label: source.action.title,
+          value: failure.error instanceof ActionError ? failure.error.message : uiText.text("workbench.home-event-actions.could-not-read-items") }));
         reported.add(sourceKey(source));
       } else events.push(...(said ?? []).map(event => ({ ...event, recent: !!event.event_kind && source.action.recent_event_kinds?.includes(event.event_kind) === true
         && withinWorkEventWindow(event.occurred_at, window) && Date.parse(event.occurred_at) <= Date.parse(window.now), suggested_behavior_ids: [] })));
@@ -96,7 +96,7 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
     const withdrawn = sources.filter(source => source.availability.available && !current.some(view => view.capability_id === source.capability_id && view.provider.provider_id === source.provider.provider_id && view.availability.available));
     if (pinned && withdrawn.length) throw new ActionError("actions.event_source_changed", "事项提供方在读取期间已失效");
     for (const source of withdrawn) if (!reported.has(sourceKey(source))) {
-      issue(source, source.action.title + uiText.text("common.punctuation.label-separator") + uiText.text("workbench.home-event-actions.source-unavailable"));
+      issue(source, uiText.text("common.punctuation.label-value", { label: source.action.title, value: uiText.text("workbench.home-event-actions.source-unavailable") }));
     }
     return { events: events.filter(event => !withdrawn.some(source => same(event.source, { ...source, provider_id: source.provider.provider_id }))), issues };
   };

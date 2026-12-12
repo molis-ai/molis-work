@@ -76,9 +76,10 @@ export function installQuick(page: TodoPage): void {
     }
     for (const part of current.parts) {
       const chip = make("span", `todo-chip todo-chip--${part.field}`);
-      const label = part.field === "due_date" ? uiText.text("todo.quick.due") : part.field === "planned_date" ? uiText.text("todo.quick.planned") : uiText.text("todo.quick.remind");
-      chip.append(make("span", "", `${label} ${page.dayLabel(part.date)}${part.time && part.field !== "planned_date" ? ` ${part.time}` : ""}`));
-      chip.title = uiText.text("todo.quick.original") + part.phrase + (part.note ? `\n${part.note}` : "");
+      const key = part.field === "due_date" ? "todo.quick.due" : part.field === "planned_date" ? "todo.quick.planned" : "todo.quick.remind-at";
+      const date = page.dayLabel(part.date) + (part.time && part.field !== "planned_date" ? ` ${part.time}` : "");
+      chip.append(make("span", "", uiText.text(key, { date })));
+      chip.title = uiText.text("todo.quick.original", { phrase: part.phrase }) + (part.note ? `\n${part.note}` : "");
       const remove = make("button", "todo-chip-remove");
       remove.type = "button";
       remove.dataset.todoQuickDrop = part.phrase;
@@ -114,8 +115,9 @@ export function installQuick(page: TodoPage): void {
       page.renderQuick();
       await page.load();
       const shown = state.items.some((entry) => entry.id === payload.item.id);
-      const where = shown ? "" : uiText.text("todo.note.in-view", { view: viewNameFor(payload.item) });
-      page.showNote(uiText.text("todo.note.added", { title: payload.item.title }) + where, { undo: undoOf(payload), ...(shown ? {} : { view: { key: viewKeyFor(page, payload.item), id: payload.item.id } }) });
+      const title = payload.item.title;
+      const message = shown ? uiText.text("todo.note.added", { title }) : uiText.text("todo.note.added-in-view", { title, view: viewNameFor(payload.item) });
+      page.showNote(message, { undo: undoOf(payload), ...(shown ? {} : { view: { key: viewKeyFor(page, payload.item), id: payload.item.id } }) });
       arrive(el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${payload.item.id}"]`));
     } catch (error) {
       page.showNote((error as Error).message || uiText.text("todo.note.not-added"), { error: true });

@@ -9,7 +9,7 @@ import { JELLY_OVERVIEW } from "./overview.js";
 import { JELLY_DATABASE } from "./database.js";
 export const jellyManifest: PluginManifest = {
   summary: "日历和随手记，按天安排。", summary_text: { key: "jelly.directory.summary" },
-  plugin_uuid: JELLY_PLUGIN_ID, name: "Jelly",
+  plugin_uuid: JELLY_PLUGIN_ID, name: "Jelly", name_text: { key: "jelly.directory.name" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([

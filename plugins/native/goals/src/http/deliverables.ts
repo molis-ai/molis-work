@@ -28,7 +28,7 @@ export function goalDeliverableRoutes(ports: GoalsRoutePorts): PluginRouteBindin
       // A work object is pinned on the spot and its new version handed in; a version already in the 成果库 is recorded as is.
       const subject = body.subject as { kind?: unknown; id?: unknown } | undefined;
       const value = body.reference as { version_uuid?: unknown } | undefined;
-      const reference = { version_uuid: String(value?.version_uuid ?? "") };
+      const reference = { version_uuid: typeof value?.version_uuid === "string" ? value.version_uuid : "" };
       const result = subject && body.delivered
         ? await context.actions.invoke(goalsActions.deliverablesPin, { goal_id: goalId, subject: { kind: String(subject.kind ?? ""), id: String(subject.id ?? "") } })
         : body.delivered
@@ -61,7 +61,7 @@ function goalArtifactInputRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
       const body = context.body;
       if (typeof body.used !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "used 必须是 boolean"));
       const value = body.reference as { version_uuid?: unknown } | undefined;
-      const reference = { version_uuid: String(value?.version_uuid ?? "") };
+      const reference = { version_uuid: typeof value?.version_uuid === "string" ? value.version_uuid : "" };
       // A work object (not yet a version) taken as 「固定这一版」 is pinned through its owner first.
       const subject = body.subject as { kind?: unknown; id?: unknown } | undefined;
       const result = subject && body.used

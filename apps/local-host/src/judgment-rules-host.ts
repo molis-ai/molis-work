@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { preparePrompt } from "./agent-definitions/instructions.js";
+import { homePrompts, preparePrompt } from "./agent-definitions/instructions.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { createPrologueTypeSafeProvider } from "./typesafe-prologue.js";
 import { typeSafeSource } from "./typesafe-connection.js";
@@ -173,12 +174,26 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
     home: homeDirectory,
     credential, projectRule,
     provider: options.provider ?? createPrologueTypeSafeProvider(homeDirectory, {
-      resolveRule(record) {
-        const joined = isJoinedHomeDock(record);
-        const prompt = joined ? HOME_DOCK_INSTRUCTIONS : sceneRulePrompt(record.function_key, record.instructions);
-        // The declaration chooses a registered installation, never a fallback for a missing registration.
-        return preparePrompt(homeDirectory, { owner_id: joined ? HOME_DOCK_INSTRUCTIONS.owner_id : record.declared_by!,
-          prompt_id: prompt.prompt_id, declared: [prompt], caller: "judgment.evaluate", data: "" });
+      resolveRule(record, projectId) {
+        if (isJoinedHomeDock(record)) return preparePrompt(homeDirectory, { ...HOME_DOCK_INSTRUCTIONS,
+          declared: [HOME_DOCK_INSTRUCTIONS], caller: "judgment.evaluate", data: "" });
+        if (!record.declared_by || record.primitive !== "choice") return;
+        // The first declaration owns the library row, samples and action mappings. Its text does not
+        // identify a running version. Resolve that version in the caller's partition, never by name.
+        const owner_id = record.declared_by;
+        const activeRule = () => effectivePluginManifests(projectId, homeDirectory)
+          .find(manifest => manifest.plugin_uuid === owner_id)?.action_scenes
+          ?.find(scene => scene.scene_id === record.scene_id && scene.default_rule?.function_key === record.function_key)?.default_rule;
+        const rule = activeRule();
+        const keys = new Set(record.criteria.map(item => item.key));
+        if (!rule || rule.options.length !== keys.size || rule.options.some(item => !keys.has(item.key))) return;
+        const prompt = sceneRulePrompt(rule.function_key, rule.instructions);
+        const prepared = preparePrompt(homeDirectory, { owner_id, prompt_id: prompt.prompt_id,
+          declared: [prompt], caller: "judgment.evaluate", data: "" });
+        return { system: prepared.system, recordUse: prepared.recordUse, criteria: rule.options, assertCurrent() {
+          if (!isDeepStrictEqual(activeRule(), rule)) throw new Error("The calling installation's judgment rule changed.");
+          homePrompts(homeDirectory).inForce(owner_id, prompt.prompt_id, prompt);
+        } };
       },
       resolveCredential: () => credential()?.trim() ?? null,
       configuration: () => options.credential ? "custom" : selected().configuration,

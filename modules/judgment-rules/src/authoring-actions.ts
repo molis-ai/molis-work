@@ -109,7 +109,7 @@ export function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHa
       await caller.beforeEffect();
       return ports.read(service => ({ function: service.update(args.id, { ...args.patch, ...pinned(checked) }, stillChecked(checked && next)) }));
     }),
-    bindActionHandler(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect) })),
+    bindActionHandler(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect, caller.project_id ?? undefined) })),
       { availability: () => ports.credentialAvailable() ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先连接判断服务" } }),
     bindActionHandler(functionAuthoringActions.delete, (args, caller) => { mayChange(args.id, caller); return ports.read(service => ({ function: service.delete(args.id) })); }),
     bindActionHandler(functionAuthoringActions.addSample, (args, caller) => { mayEdit(args.id, caller);

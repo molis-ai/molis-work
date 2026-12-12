@@ -11,24 +11,32 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { functionsErrors } from "./errors.js";
 
 export const TYPESAFE_SYSTEMONE_URL = "https://api.typesafe.ai/v1/systemone";
+
+interface DeclaredQuestion {
+  readonly system: string;
+  readonly criteria?: readonly ChoiceCriterion[];
+  recordUse(): void;
+  assertCurrent?(): void;
+}
+
 /** The Host executes the native structured protocol through Prologue. */
 export type TypeSafeExecution = (input: {
   model: string; state: string; questions: Record<string, unknown>; api_key: string; signal?: AbortSignal;
-}, recordUse?: () => void) => Promise<unknown>;
+}, authority?: Pick<DeclaredQuestion, "recordUse" | "assertCurrent">) => Promise<unknown>;
 
 /** Only rules created from a scene carry an owner. Authored rules and copies use the person's exact text. */
 export function createTypeSafeProvider(execute: TypeSafeExecution,
-  resolve?: (record: JudgmentRuleRecord) => { system: string; recordUse(): void }): TypeSafeProvider {
+  resolve?: (record: JudgmentRuleRecord, projectId?: string) => DeclaredQuestion | undefined): TypeSafeProvider {
   return {
-    async evaluate(apiKey, record, state, signal) {
+    async evaluate(apiKey, record, state, signal, projectId) {
       signal?.throwIfAborted();
       let body: unknown;
       try {
-        const declared = record.declared_by ? resolve?.(record) : undefined;
+        const declared = record.declared_by ? resolve?.(record, projectId) : undefined;
         if (record.declared_by && !declared) throw functionsErrors.provider_failed("找不到已登记的场景指令");
-        const question = questionBody(declared ? { ...record, instructions: declared.system } : record);
+        const question = questionBody(record, declared);
         body = await execute({ model: record.model, state,
-          questions: { [record.function_key]: question }, api_key: apiKey, signal }, declared?.recordUse);
+          questions: { [record.function_key]: question }, api_key: apiKey, signal }, declared);
       } catch (error) {
         signal?.throwIfAborted();
         if (error instanceof ActionError && error.code.startsWith("functions.")) throw error;
@@ -100,7 +108,7 @@ export function readAnswer(
   };
 }
 
-function questionBody(record: JudgmentRuleRecord): Record<string, unknown> {
+function questionBody(record: JudgmentRuleRecord, declared?: DeclaredQuestion): Record<string, unknown> {
   if (record.primitive === "noul") {
     const criteria = record.criteria as NoulCriteria;
     const mapped: Record<string, string> = {};
@@ -121,8 +129,8 @@ function questionBody(record: JudgmentRuleRecord): Record<string, unknown> {
   }
   return {
     type: "choice",
-    instructions: record.instructions,
-    criteria: Object.fromEntries((record.criteria as readonly ChoiceCriterion[]).map((item) => [item.key, item.description])),
+    instructions: declared?.system ?? record.instructions,
+    criteria: Object.fromEntries((declared?.criteria ?? record.criteria).map(item => [item.key, item.description])),
   };
 }
 

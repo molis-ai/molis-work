@@ -4,7 +4,11 @@ import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/mo
 import { HOME_DOCK_INSTRUCTIONS } from "@molis-ai/molis-work-module-judgment-rules";
 import { inboxManifest, inboxNextScene } from "@molis-ai/molis-work-plugin-inbox";
 import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
-import { openFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { openFunctionsService, seedSceneRules } from "../apps/local-host/dist/judgment-rules-host.js";
+import { watchPluginManifests } from "../apps/local-host/dist/effective-plugin-manifests.js";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { declaredRule, declaredScene, declaredRegistration } from "./fixtures/declared-rules.js";
+import { declarationManifest, DECLARATION_PLUGIN_ID } from "./fixtures/declaration-manifest.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
@@ -617,4 +621,75 @@ test("Declared TypeSafe rules use the registered owner in all three locales. Per
     assert.equal(new Set(uses.map(use => use.call_id)).size, 4);
     assert.ok(!JSON.stringify(uses).includes("never store this material"));
   } finally { resource.close(); }
+});
+
+test("a scene keeps its library row but sends the calling installation's own registered judgment and choices", { timeout: 90_000 }, async t => {
+  const h = await installedPackageHost();
+  t.after(() => h.close());
+  const inference = await resolvePrologueInference(h.home);
+  const owner = DECLARATION_PLUGIN_ID, key = "example_classify", sceneId = "example.classify";
+  const asked: Array<{ instructions: string; criteria: Record<string, string> }> = [];
+  let onReady: (() => void) | undefined, onSent: (() => void) | undefined;
+  t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
+    await input.resolveCredential(input.credential_ref);
+    onReady?.();
+    input.assertDispatchCurrent?.();
+    await input.beforeDispatch?.();
+    const question = input.questions[key] as (typeof asked)[number];
+    asked.push(question);
+    onSent?.();
+    return { answers: { [key]: { choice: "fixture.first", probabilities: { "fixture.first": 1 }, confidence: 1 } } };
+  });
+  const definitions = homeAgentDefinitions(h.home);
+  const install = (project: string, version: string, second = "fixture.second") => {
+    const rule = declaredRule(key, { instructions: "Pick the matching action for " + version,
+      options: [{ key: "fixture.first", description: version + " option one" }, { key: second, description: version + " option two" }] });
+    const scene = declaredScene(sceneId, rule);
+    const manifest = parsePluginManifest(declarationManifest({ action_scenes: [scene],
+      permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "Choose an action" })) }));
+    const registration = pluginAgentRegistration({ manifest, async start() { throw new Error("declarations only"); } })!;
+    definitions.register(registration, project);
+    const unwatch = watchPluginManifests({ alive: () => true, knownPluginIds: () => [owner], effectiveManifests: () => [manifest] }, project, h.home);
+    seedSceneRules(h.home, declaredRegistration(owner, [scene]).provider, [scene]);
+    t.after(unwatch);
+    return { rule, unwatch };
+  };
+  const a = install("project-a", "alpha"), b = install("project-b", "beta");
+  const resource = openFunctionsService(h.home, { credential: () => "fixture" });
+  t.after(() => resource.close());
+  const { service } = resource;
+  const saved = service.getByKey(key)!;
+  const id = sceneRulePrompt(key, a.rule.instructions).prompt_id, prompt = `${owner}/${id}`;
+  const invoke = (project_id: string) => service.invoke(key, "保留原文", { project_id, config_hash: saved.config_hash });
+  for (const [project, rule] of [["project-a", a.rule], ["project-b", b.rule]] as const) {
+    await invoke(project);
+    assert.equal(asked.at(-1)?.instructions, rule.instructions);
+    assert.deepEqual(asked.at(-1)?.criteria, Object.fromEntries(rule.options.map(option => [option.key, option.description])));
+  }
+  assert.equal(service.getByKey(key)!.instructions, a.rule.instructions, "the first declaration remains the saved library definition");
+  assert.deepEqual(definitions.prompts.uses(prompt).map(row => row.hash).sort(), [a, b].map(({ rule }) => promptHash(rule.instructions)).sort());
+  a.unwatch();
+  definitions.unregister(owner, "project-a");
+  await service.preview(saved.id, "preview", undefined, undefined, "project-b");
+  assert.equal(asked.at(-1)?.instructions, b.rule.instructions);
+  assert.equal(asked.length, 3);
+  await assert.rejects(invoke("project-a"), { code: "functions.provider_failed" });
+  install("project-c", "different keys", "fixture.replaced");
+  await assert.rejects(invoke("project-c"), { code: "functions.provider_failed" });
+  definitions.unregister(owner, "project-b");
+  await assert.rejects(invoke("project-b"), { code: "functions.provider_failed" });
+  assert.equal(asked.length, 3, "no cross-project fallback, unregistered body or incompatible choice may be sent");
+  assert.equal(definitions.prompts.uses(prompt).length, 3);
+  const d = install("project-d", "withdraw before dispatch");
+  onReady = d.unwatch;
+  await assert.rejects(invoke("project-d"), { code: "functions.provider_failed" });
+  assert.equal(asked.length, 3);
+  onReady = undefined;
+  const e = install("project-e", "withdraw after dispatch");
+  onSent = e.unwatch;
+  const latest = service.getByKey(key)!.last_preview;
+  await assert.rejects(service.preview(saved.id, "not persisted", undefined, undefined, "project-e"), { code: "functions.provider_failed" });
+  assert.deepEqual(service.getByKey(key)!.last_preview, latest);
+  assert.equal(asked.length, 4);
+  assert.equal(definitions.prompts.uses(prompt).length, 4, "only the request that crossed dispatch is counted");
 });

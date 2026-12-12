@@ -15,7 +15,7 @@ interface TypeSafeInferenceAuthority {
  * call waits until its caller's `signal` ends it, the connection changes or the runtime closes.
  */
 export function createPrologueTypeSafeProvider(homeDirectory: string, authority: TypeSafeInferenceAuthority, resolveInference = resolvePrologueInference) {
-  return createTypeSafeProvider(async ({ api_key, signal, ...request }, recordUse) => {
+  return createTypeSafeProvider(async ({ api_key, signal, ...request }, declared) => {
     const configuration = JSON.stringify(authority.configuration?.());
     const current = async () => {
       signal?.throwIfAborted();
@@ -29,8 +29,10 @@ export function createPrologueTypeSafeProvider(homeDirectory: string, authority:
     const credential_ref = "typesafe:inference";
     const result = await inference.evaluateTypeSafe({ ...request, endpoint: authority.endpoint?.() || TYPESAFE_SYSTEMONE_URL,
       credential_ref, resolveCredential: ref => ref === credential_ref ? current() : null,
-      signal, ...(recordUse ? { beforeDispatch: modelDispatch(async () => { await current(); }, recordUse) } : {}) });
+      signal, ...(declared ? { beforeDispatch: modelDispatch(async () => { await current(); }, declared.recordUse),
+        assertDispatchCurrent: declared.assertCurrent } : {}) });
     await current();
+    declared?.assertCurrent?.();
     return result;
   }, authority.resolveRule);
 }

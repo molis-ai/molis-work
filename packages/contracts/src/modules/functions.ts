@@ -230,7 +230,8 @@ export interface TypeSafeEvaluateResult {
 }
 
 export interface TypeSafeProvider {
-  evaluate(apiKey: string, record: JudgmentRuleRecord, state: string, signal?: AbortSignal): Promise<TypeSafeEvaluateResult>;
+  /** A declared rule uses the calling project's active installation. Authored rules keep the stored text. */
+  evaluate(apiKey: string, record: JudgmentRuleRecord, state: string, signal?: AbortSignal, projectId?: string): Promise<TypeSafeEvaluateResult>;
 }
 
 export function filterSuggestedOptionIds(

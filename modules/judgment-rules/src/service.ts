@@ -147,9 +147,9 @@ export class FunctionsService {
     return this.store.delete(id);
   }
 
-  async preview(id: string, input: string, signal?: AbortSignal, beforeSave?: () => Promise<void>): Promise<JudgmentRuleRecord> {
+  async preview(id: string, input: string, signal?: AbortSignal, beforeSave?: () => Promise<void>, projectId?: string): Promise<JudgmentRuleRecord> {
     const current = this.store.require(id);
-    const result = await this.evaluate(current, input, signal);
+    const result = await this.evaluate(current, input, signal, projectId);
     const preview: JudgmentRulePreviewRecord = {
       input: input.trim(),
       outcome: outcomeOf(result),
@@ -176,7 +176,7 @@ export class FunctionsService {
       throw functionsErrors.version_conflict("判断规则版本已变化，请重新确认绑定");
     }
     await context.before_evaluate?.(current);
-    const result = await this.evaluate(current, input, context.signal);
+    const result = await this.evaluate(current, input, context.signal, context.project_id);
     const outcome = outcomeOf(result);
     // A rule returns its authored symbols; only the consumer can decide
     // whether a referenced business action is currently authorized and prepared.
@@ -236,14 +236,14 @@ export class FunctionsService {
     return this.store.latestJudgment(kind, id, projectId, sceneId);
   }
 
-  private async evaluate(record: JudgmentRuleRecord, input: string, signal?: AbortSignal): Promise<TypeSafeEvaluateResult> {
+  private async evaluate(record: JudgmentRuleRecord, input: string, signal?: AbortSignal, projectId?: string): Promise<TypeSafeEvaluateResult> {
     signal?.throwIfAborted();
     const state = input.trim();
     if (!state) throw functionsErrors.invalid("试跑输入不能为空");
     assertReadyToEvaluate(record);
     const key = this.credential()?.trim();
     if (!key) throw functionsErrors.provider_not_configured("还没有配置 TypeSafe API Key");
-    const result = await this.provider.evaluate(key, record, state, signal);
+    const result = await this.provider.evaluate(key, record, state, signal, projectId);
     signal?.throwIfAborted();
     return result;
   }

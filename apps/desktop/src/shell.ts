@@ -175,37 +175,6 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
   }
 })();`;
 
-/**
- * Stable `workbench.desktop-shelf.*` keys resolved by `molisWorkShelfNotice` when native Rust
- * commands send structured `ShelfNoticeCode` payloads. Mirrors the bootstrap script’s noticeKeys.
- */
-export const DESKTOP_SHELF_NOTICE_KEYS = [
-  "workbench.desktop-shelf.original-not-registered",
-  "workbench.desktop-shelf.batch-partial-failed",
-  "workbench.desktop-shelf.folder-too-large",
-  "workbench.desktop-shelf.no-items-to-process",
-  "workbench.desktop-shelf.action-failed",
-  "workbench.desktop-shelf.add-failed",
-  "workbench.desktop-shelf.service-unreachable",
-  "workbench.desktop-shelf.file-read-failed",
-  "workbench.desktop-shelf.folder-read-failed",
-  "workbench.desktop-shelf.invalid-filename",
-  "workbench.desktop-shelf.busy",
-  "workbench.desktop-shelf.no-browser",
-  "workbench.desktop-shelf.no-browser-hotkey",
-  "workbench.desktop-shelf.need-accessibility",
-  "workbench.desktop-shelf.need-accessibility-retry",
-  "workbench.desktop-shelf.need-browser-automation",
-  "workbench.desktop-shelf.browser-no-url",
-  "workbench.desktop-shelf.browser-show-address-bar",
-  "workbench.desktop-shelf.files-self",
-  "workbench.desktop-shelf.files-browser",
-  "workbench.desktop-shelf.files-need-accessibility",
-  "workbench.desktop-shelf.files-need-finder",
-  "workbench.desktop-shelf.files-empty-finder",
-  "workbench.desktop-shelf.files-empty",
-] as const;
-
 /** Shell ports consumed by the Host's Workbench renderer for both browser and native pages. */
 export const desktopWorkbenchRendererPorts = {
   bootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,

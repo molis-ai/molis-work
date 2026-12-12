@@ -29,7 +29,7 @@ const entry = (position: string, role: ExternalSessionEntry["role"], at: string 
   ({ position, role, at, text, truncated: false, ...(step ? { step } : {}) });
 
 /** What `sessions.list@1` and `sessions.history.read@1` answer the project's AI; `off` is the permit turned off. */
-function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number } = {}): BoundActionClient {
+function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number; onHistory?: () => void } = {}): BoundActionClient {
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: (async (definition: { capability_id: string }, input: { session_key?: string; limit?: number; cursor?: string; from?: { before: string } }) => {
@@ -45,6 +45,7 @@ function sessionsClient(sessions: readonly Session[], options: { off?: boolean; 
       const session = sessions.find(one => one.key === input.session_key)!;
       if (options.stopAfter !== undefined && options.reads?.length === options.stopAfter) throw sessionsErrors.scope_changed("读取范围已经变化");
       options.reads?.push(session.key);
+      options.onHistory?.();
       // Newest page first, two entries a page, so the reader goes back through older pages.
       const end = input.from ? session.entries.findIndex(one => one.position === input.from!.before) : session.entries.length;
       const page = session.entries.slice(Math.max(0, end - 2), end);
@@ -75,6 +76,17 @@ function existingRound(dir: string, projectId = "project-existing") {
   selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true }] });
   return id;
 }
+
+test("SRB-09 cancellation during the last history page discards the result and reads no other sessions", async () => {
+  const controller = new AbortController();
+  const reads: string[] = [];
+  const client = sessionsClient([DB_SESSION, { ...DB_SESSION, key: "another" }], {
+    reads,
+    onHistory() { if (reads.length === 2) controller.abort(); },
+  });
+  await assert.rejects(readOnboardingSessions(client, controller.signal), { name: "AbortError" });
+  assert.deepEqual(reads, [DB_SESSION.key, DB_SESSION.key]);
+});
 
 test("SRB-09 an interrupted session without available entries is accounted for", async () => {
   const read = await readOnboardingSessions(sessionsClient([{ key: "unread", title: "Partial", entries: [], partial: true }]));

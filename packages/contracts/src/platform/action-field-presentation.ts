@@ -60,8 +60,9 @@ export function actionFieldOptions(declared?: unknown, readText?: ActionFieldTex
   if (listed?.length === 1 && listed[0] && typeof listed[0] === "object" && (listed[0] as { const?: unknown }).const === undefined) return actionFieldOptions(listed[0], readText);
   if (listed?.length && listed.every(item => item && typeof item === "object" && typeof (item as { const?: unknown }).const === "string")) {
     return listed.map(item => {
-      const { const: value, title, title_key } = item as { const: string; title?: unknown; title_key?: unknown };
-      const translated = typeof title_key === "string" ? readText?.(title_key) : undefined;
+      // The explicit i18n annotation names a label. Other schema comments have no effect on presentation.
+      const { const: value, title, $comment } = item as { const: string; title?: unknown; $comment?: unknown };
+      const translated = typeof $comment === "string" && $comment.startsWith("i18n:") ? readText?.($comment.slice("i18n:".length)) : undefined;
       return { value, label: translated || (typeof title === "string" ? title : value) };
     });
   }

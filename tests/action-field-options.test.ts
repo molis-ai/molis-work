@@ -125,10 +125,35 @@ test("action field labels, booleans and list joiners localize via readText while
   assert.equal(actionCardView(baseCard).fields[0]?.label, "标题");
 });
 
-test("the actual repeat declaration presents the local title without changing the chosen value", async () => {
-  const { ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-rule-actions.js");
-  const schema = ASSISTANT_FOLLOW_UP_ACTIONS.add.input_schema as { properties: { repeat: unknown } };
-  const japanese = (key: string) => key === "workbench.assistant-choice.weekly" ? "毎週" : undefined;
-  assert.equal(actionFieldValue("repeat", "weekly", schema.properties.repeat, japanese), "毎週");
-  assert.deepEqual(actionFieldOptions(schema.properties.repeat, japanese)?.at(-1), { value: "weekly", label: "毎週" });
+test("Assistant rule and repeat choices compile under strict validation and show localized labels without changing values", async () => {
+  const { ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-rule-actions.js");
+  const { compileActionSchema } = await import("@molis-ai/molis-work-kernel");
+  const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
+  const rule = ASSISTANT_RULE_ACTIONS.add.action.input_schema;
+  const follow = ASSISTANT_FOLLOW_UP_ACTIONS.add.action.input_schema;
+  const checkRule = compileActionSchema(rule);
+  const checkFollow = compileActionSchema(follow);
+  const quiet = { kind: "quiet", surfaces: ["system.shelf"], except: ["failed"], label: "later" };
+  const reminder = { text: "review", at: "2026-10-01T09:05:00Z", repeat: "weekly", label: "review" };
+  assert.ok(checkRule(quiet));
+  assert.equal(checkRule({ ...quiet, except: ["unknown"] }), false);
+  assert.ok(checkFollow(reminder));
+  assert.equal(checkFollow({ ...reminder, repeat: "sometimes" }), false);
+  const { kind, except } = rule.properties as Record<string, unknown>;
+  const { repeat } = follow.properties as Record<string, unknown>;
+  for (const [locale, weekly, pause, failed, once] of [
+    ["zh", "每周", "暂停提醒", "一轮失败", "一次"],
+    ["en", "Weekly", "Pause notifications", "A turn failed", "Once"],
+    ["ja", "毎週", "通知を一時停止", "実行が失敗したとき", "1 回のみ"],
+  ] as const) {
+    const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    assert.equal(actionFieldValue("repeat", "weekly", repeat, read), weekly);
+    assert.equal(actionFieldValue("repeat", "none", repeat, read), once);
+    assert.equal(actionFieldValue("kind", "pause", kind, read), pause);
+    assert.equal(actionFieldValue("except", ["failed"], except, read), failed);
+    assert.deepEqual(actionFieldOptions(repeat, read)?.at(-1), { value: "weekly", label: weekly });
+  }
+  assert.equal(actionFieldValue("repeat", "weekly", repeat), "每周");
+  const other = { oneOf: [{ const: "one", title: "First", $comment: "implementation note" }] };
+  assert.deepEqual(actionFieldOptions(other, () => assert.fail("ordinary comments are not translation keys")), [{ value: "one", label: "First" }]);
 });

@@ -1,10 +1,15 @@
 import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import type { GeneratedImage } from "./contract.js";
+import type { GeneratedImage, ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import { checkedImage } from "./providers.js";
 
 export const portableColumns = ['id','project_id','connection_name','api_format','model','prompt','size','aspect_ratio','status','error','created_at','finished_at'] as const;
 export const imageExtensions = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
+
+/** The file tab and publishing use the same identity. A standalone picture opens directly by its own record. */
+export function pictureId(job: ImageJob, image: GeneratedImage): string {
+  return job.status === "saved" ? job.id : job.id + "/" + image.id;
+}
 
 export interface PortableImage {
   id: string;

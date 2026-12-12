@@ -1,8 +1,8 @@
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, fileContentOf, searchText, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHash } from "node:crypto";
-import { IMAGES_PROJECT_PLUGIN_ID, pictureId, type GeneratedImage, type ImageJob } from "./contract.js";
-import { imageExtensions } from "./portable-record.js";
+import { IMAGES_PROJECT_PLUGIN_ID, type GeneratedImage, type ImageJob } from "./contract.js";
+import { imageExtensions, pictureId } from "./portable-record.js";
 import { imagesErrors } from "./error.js";
 import type { ImagesService } from "./service.js";
 

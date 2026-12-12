@@ -53,8 +53,3 @@ export interface ImageJob {
   created_at: string;
   finished_at: string | null;
 }
-
-/** The file tab and publishing use the same identity. A standalone picture opens directly by its own record. */
-export function pictureId(job: ImageJob, image: GeneratedImage): string {
-  return job.status === "saved" ? job.id : job.id + "/" + image.id;
-}

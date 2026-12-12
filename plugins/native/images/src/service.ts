@@ -1,10 +1,10 @@
 import type { ImageConnectionInput, ImageGenerateInput } from "./action-schema.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { imageExtensions, portableImageBytes } from "./portable-record.js";
+import { imageExtensions, pictureId, portableImageBytes } from "./portable-record.js";
 import { createHash, randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginExecutionControl, PluginOwnerFilesClient, PluginImageGenerationClient, PluginBackgroundClient, PluginDueClient, PluginDueOutcome, PluginSyncContext, PluginSyncClient, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pictureId, type GeneratedImage, type ImageConnection, type ImageJob } from "./contract.js";
+import type { GeneratedImage, ImageConnection, ImageJob } from "./contract.js";
 import { imagesErrors } from "./error.js";
 import { checkedImage, normalizeImageBaseUrl } from "./providers.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";

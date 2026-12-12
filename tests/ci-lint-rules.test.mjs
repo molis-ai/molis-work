@@ -95,6 +95,11 @@ test("lint:ci catches a handler that asserts its input and a hand-written input 
     "const a: ActionDefinition<Read, Item> = { capability_id: id };",
     "const a: ActionDefinition<Read> = { capability_id: id };",
     "const a = { capability_id: id } as ActionDefinition<Read>;",
+    "const a = { capability_id: id } satisfies ActionDefinition<Read, Item>;",
+    "const a = definition as sdk.ActionDefinition<Read>;",
+    "const a = <ActionDefinition<Read>>definition;",
+    "const a = bindActionHandler(definition, input => run(<Read>input));",
+    "const a = bindActionHandler(definition, async (input: Read, caller) => run(input, caller));",
     "const a = sdk.createActionDefinition<Read, Item>(name, \"query\", metadata);",
   ]) {
     const res = runCiLintOn(snippet);
@@ -103,6 +108,7 @@ test("lint:ci catches a handler that asserts its input and a hand-written input 
   }
   for (const clean of [
     "const a = bindActionHandler(definition, (input, caller) => store.update(input, caller.actor_id as Actor));",
+    "const a = bindActionHandler(definition, async (_input, caller: Caller): Promise<Item> => store.read(caller));",
     "const a = { route_id: id, handle: request => list.map((row, index) => index as Place) };",
     "const a = createActionDefinition<InferActionInput<typeof readInput>, Item>(name, \"query\", metadata);",
     "const define = <O>() => <const S extends ActionSchema>(name: string, input_schema: S) => createActionDefinition<InferActionInput<S>, O>(name, \"query\", { input_schema });",

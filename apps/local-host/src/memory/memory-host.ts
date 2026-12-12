@@ -1,5 +1,4 @@
 import { memoryWorkEvents, memoryWorkEventsAction } from "./memory-work-events.js";
-import { type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -7,23 +6,14 @@ import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemorySourceRef, AgentMemoryUseReceipt, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readMemoryInputSource } from "./memory-source-identity.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { ActionError, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
   isMemorySessionBindingAction,
   MEMORY_PROVIDER_ID,
   memoryActions,
   memoryLearningActions,
-  type MemoryChangeRequest,
-  type MemoryCandidateDecision,
-  type MemoryListRequest,
-  type MemoryPageRequest,
   type MemoryPageResponse,
-  type MemoryPrefsWriteRequest,
-  type MemoryRecallRequest,
-  type MemoryScope,
-  type MemorySignalReport,
-  type MemoryWriteRequest,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { decodePreferenceSetting, MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memoryErrors,
   MemoryService, type MemoryCaller, type MemoryServicePorts, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
@@ -258,51 +248,50 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const forCall = (context: ActionExecutionContext) => memoryCallService(context, servicePorts, control => prologueMemoryBackend(store, control), businessAlive,
     memoryEditCheck(permissions, context));
   const caller = memoryCaller;
-  const input = <T>(value: unknown) => (value ?? {}) as T;
   const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness });
   const bindings: ActionHandlerBinding[] = [
     ...memorySettingHandlers(ledger, assertBusiness),
-    { ...memoryWorkEventsAction, handle: async (context, value) => {
+    bindActionHandler(memoryWorkEventsAction, async (input, context) => {
       const projectId = context.project_id!;
       assertBusiness();
-      if (!ports.agentHost.descriptors().some(runtime => runtime.runtime_id === RUNTIME)) return memoryWorkEvents([], projectId, value as WorkEventWindow);
+      if (!ports.agentHost.descriptors().some(runtime => runtime.runtime_id === RUNTIME)) return memoryWorkEvents([], projectId, input);
       const result = await forCall(context).list(caller(context), { scope: "project", states: ["active"] });
-      return memoryWorkEvents(result.items, projectId, value as WorkEventWindow);
-    } },
-    { ...memoryLearningActions.enqueue, handle: (context, value) => pluginLearning.enqueue(context, input(value)) },
-    { ...memoryLearningActions.form, handle: (context, value) => pluginLearning.form(context, input(value)) },
-    { ...memoryActions.recall, handle: (context, value) => forCall(context).recall(caller(context), input<MemoryRecallRequest>(value), { beforeEffect: () => context.beforeEffect(), readMode: context.memory_read_mode ?? "task" }) }, // concurrent: its receipts (最近用于) are its only effect, written after the call's own check
-    { ...memoryActions.page, handle: (context, value) => forCall(context).page(caller(context), input<MemoryPageRequest>(value)) },
-    { ...memoryActions.list, handle: (context, value) => forCall(context).list(caller(context), input<MemoryListRequest>(value)) },
-    { ...memoryActions.write, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).write(caller(context), input<MemoryWriteRequest>(value)); } },
-    { ...memoryActions.change, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).change(caller(context), input<MemoryChangeRequest>(value)); } },
-    { ...memoryActions.remove, handle: async (context, value) => { await context.beforeEffect();
-      return forCall(context).change(caller(context), { ...input<{ memory_id: string; expected_version: number }>(value), action: "remove" }); } },
-    { ...memoryActions.erase, handle: async (context, value) => { await context.beforeEffect();
-      return forCall(context).change(caller(context), { ...input<{ memory_id: string; expected_version?: number; passage: string }>(value), action: "erase" }); } },
-    { ...memoryActions.history, handle: (context, value) => forCall(context).history(caller(context), String(input<{ memory_id: string }>(value).memory_id)) },
-    { ...memoryActions.candidates, handle: async (context, value) => { return { candidates: await forCall(context).candidates(caller(context), input(value)) }; } },
-    { ...memoryActions.accept, handle: async (context, value) => { await context.beforeEffect(); const request = input<MemoryCandidateDecision>(value);
-      return forCall(context).accept(caller(context), request.candidate_id, request); } },
-    { ...memoryActions.discard, handle: async (context, value) => { await context.beforeEffect(); const request = input<MemoryCandidateDecision>(value);
-      return forCall(context).discard(caller(context), request.candidate_id, request.expected_version); } },
-    { ...memoryActions.changes, handle: async (context, value) => ({ changes: await forCall(context).changes(caller(context), input(value)) }) },
-    { ...memoryActions.undo, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).undo(caller(context), input<{ change_id: string }>(value).change_id); } },
-    { ...memoryActions.prefs, handle: (context, value) => forCall(context).prefs(caller(context), input<{ scope?: MemoryScope }>(value).scope) },
-    { ...memoryActions.savePrefs, handle: async (context, value) => { await context.beforeEffect(); const request = input<MemoryPrefsWriteRequest>(value);
-      return forCall(context).savePrefs(caller(context), request.scope, request.preset ?? request.prefs); } },
-    { ...memoryActions.signal, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).signal(caller(context), input<MemorySignalReport>(value)); } },
-    { ...memoryActions.pairs, handle: async (context, value) => { return { pairs: await forCall(context).pairs(caller(context), input(value)) }; } },
-    { ...memoryActions.resolvePair, handle: async (context, value) => { await context.beforeEffect(); const request = input<{ pair_id: string; keep: "a" | "b" | "both" }>(value);
-      return forCall(context).resolvePair(caller(context), request.pair_id, request.keep); } },
-    { ...memoryActions.upkeep, handle: async context => { if (context.audience !== "user") throw memoryErrors.forbidden("只有本人能立即整理"); await context.beforeEffect(); return upkeepNow(forCall(context)); } },
-    { ...memoryActions.batch, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).changeBatch(caller(context), input(value)); } },
-    { ...memoryActions.sessionClear, handle: async context => { await context.beforeEffect(); return forCall(context).sessionClear.clear(caller(context)); } },
-    { ...memoryActions.operations, handle: (context, value) => forCall(context).listOperations(caller(context), input(value)) },
-    { ...memoryActions.clear, handle: async (context, value) => { await context.beforeEffect(); return forCall(context).clearScope(caller(context), input<{ scope: MemoryScope }>(value).scope); } },
-    { ...memoryActions.export, handle: async (context, value) => { return { package: await forCall(context).exportScope(caller(context), input<{ scope: MemoryScope }>(value).scope) }; } },
-    { ...memoryActions.import, handle: async (context, value) => { await context.beforeEffect(); const request = input<{ scope: MemoryScope; package: unknown }>(value);
-      return forCall(context).importScope(caller(context), request.scope, request.package); } },
+      return memoryWorkEvents(result.items, projectId, input);
+    }),
+    bindActionHandler(memoryLearningActions.enqueue, (input, context) => pluginLearning.enqueue(context, input)),
+    bindActionHandler(memoryLearningActions.form, (input, context) => pluginLearning.form(context, input)),
+    bindActionHandler(memoryActions.recall, (input, context) => forCall(context).recall(caller(context), input, { beforeEffect: () => context.beforeEffect(), readMode: context.memory_read_mode ?? "task" })), // concurrent: its receipts (最近用于) are its only effect, written after the call's own check
+    bindActionHandler(memoryActions.page, (input, context) => forCall(context).page(caller(context), input)),
+    bindActionHandler(memoryActions.list, (input, context) => forCall(context).list(caller(context), input)),
+    bindActionHandler(memoryActions.write, async (input, context) => { await context.beforeEffect(); return forCall(context).write(caller(context), input); }),
+    bindActionHandler(memoryActions.change, async (input, context) => { await context.beforeEffect(); return forCall(context).change(caller(context), input); }),
+    bindActionHandler(memoryActions.remove, async (input, context) => { await context.beforeEffect();
+      return forCall(context).change(caller(context), { ...input, action: "remove" }); }),
+    bindActionHandler(memoryActions.erase, async (input, context) => { await context.beforeEffect();
+      return forCall(context).change(caller(context), { ...input, action: "erase" }); }),
+    bindActionHandler(memoryActions.history, (input, context) => forCall(context).history(caller(context), input.memory_id)),
+    bindActionHandler(memoryActions.candidates, async (input, context) => { return { candidates: await forCall(context).candidates(caller(context), input) }; }),
+    bindActionHandler(memoryActions.accept, async (input, context) => { await context.beforeEffect();
+      return forCall(context).accept(caller(context), input.candidate_id, input); }),
+    bindActionHandler(memoryActions.discard, async (input, context) => { await context.beforeEffect();
+      return forCall(context).discard(caller(context), input.candidate_id, input.expected_version); }),
+    bindActionHandler(memoryActions.changes, async (input, context) => ({ changes: await forCall(context).changes(caller(context), input) })),
+    bindActionHandler(memoryActions.undo, async (input, context) => { await context.beforeEffect(); return forCall(context).undo(caller(context), input.change_id); }),
+    bindActionHandler(memoryActions.prefs, (input, context) => forCall(context).prefs(caller(context), input.scope)),
+    bindActionHandler(memoryActions.savePrefs, async (input, context) => { await context.beforeEffect();
+      return forCall(context).savePrefs(caller(context), input.scope, input.preset ?? input.prefs); }),
+    bindActionHandler(memoryActions.signal, async (input, context) => { await context.beforeEffect(); return forCall(context).signal(caller(context), input); }),
+    bindActionHandler(memoryActions.pairs, async (input, context) => { return { pairs: await forCall(context).pairs(caller(context), input) }; }),
+    bindActionHandler(memoryActions.resolvePair, async (input, context) => { await context.beforeEffect();
+      return forCall(context).resolvePair(caller(context), input.pair_id, input.keep); }),
+    bindActionHandler(memoryActions.upkeep, async (_input, context) => { if (context.audience !== "user") throw memoryErrors.forbidden("只有本人能立即整理"); await context.beforeEffect(); return upkeepNow(forCall(context)); }),
+    bindActionHandler(memoryActions.batch, async (input, context) => { await context.beforeEffect(); return forCall(context).changeBatch(caller(context), input); }),
+    bindActionHandler(memoryActions.sessionClear, async (_input, context) => { await context.beforeEffect(); return forCall(context).sessionClear.clear(caller(context)); }),
+    bindActionHandler(memoryActions.operations, (input, context) => forCall(context).listOperations(caller(context), input)),
+    bindActionHandler(memoryActions.clear, async (input, context) => { await context.beforeEffect(); return forCall(context).clearScope(caller(context), input.scope); }),
+    bindActionHandler(memoryActions.export, async (input, context) => { return { package: await forCall(context).exportScope(caller(context), input.scope) }; }),
+    bindActionHandler(memoryActions.import, async (input, context) => { await context.beforeEffect();
+      return forCall(context).importScope(caller(context), input.scope, input.package); }),
   ];
   const dispose = ports.localHost.actionRegistry().registerProvider({ provider: { provider_id: MEMORY_PROVIDER_ID, title: "记忆", title_text: { owner: "workbench", key: "workbench.provider.memory" }, kind: "system" },
     definitions: [memoryWorkEventsAction, ...Object.values(memoryActions), ...Object.values(memorySettingActions), memoryLearningActions.enqueue, memoryLearningActions.form], handlers: bindings });

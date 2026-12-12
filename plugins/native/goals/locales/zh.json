@@ -1259,6 +1259,7 @@
     "goals.unmet.part.requirement": "至少一项有效结果要求",
     "goals.unmet.pending-decision": "还有针对完成动作的待决定：「{question}」",
     "goals.unmet.requirement-rejected": "你没有认可要求「{statement}」",
-    "goals.unmet.requirement-unsupported": "要求「{statement}」还没有核验通过，也没有你的认可"
+    "goals.unmet.requirement-unsupported": "要求「{statement}」还没有核验通过，也没有你的认可",
+    "goals.agent-prompt.goals-fragment-split.purpose": "从选中的内容拟定可跟踪的步骤，供本人确认"
   }
 }

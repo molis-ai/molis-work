@@ -1,3 +1,4 @@
+import { datasetPrompts } from "./prompts.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { datasetSync } from './replication.js';
 import {
@@ -17,6 +18,7 @@ import { DATASET_DATABASE } from "./database.js";
 export { DATASET_PLUGIN_ID, DATASET_PROJECT_PLUGIN_ID };
 
 export const datasetManifest: PluginManifest = {
+  prompts: datasetPrompts,
   plugin_uuid: DATASET_PLUGIN_ID,
   sync: datasetSync,
   name: "Dataset",

@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createCharactersActionHandlers, openCharacters } from "@molis-ai/molis-work-module-characters";
+import { openCharacters } from "./fixtures/characters-store.js";
+import { createCharactersActionHandlers } from "@molis-ai/molis-work-module-characters";
 import { parseCharacterContent, parseCharacterTools } from "@molis-ai/molis-work-contracts/modules/characters";
 
 const patch = { title: "核对者", instructions: "先核对证据，再给结论。\n保留未验证项。", host_tools: ["read-file", "search"] };

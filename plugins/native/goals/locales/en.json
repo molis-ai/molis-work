@@ -1331,6 +1331,7 @@
     "goals.unmet.part.requirement": "at least one standing requirement",
     "goals.unmet.pending-decision": "A decision about completing is still pending: “{question}”",
     "goals.unmet.requirement-rejected": "You did not accept the requirement “{statement}”",
-    "goals.unmet.requirement-unsupported": "The requirement “{statement}” has not passed a check and has no acceptance from you"
+    "goals.unmet.requirement-unsupported": "The requirement “{statement}” has not passed a check and has no acceptance from you",
+    "goals.agent-prompt.goals-fragment-split.purpose": "Propose trackable steps from the selection for you to confirm"
   }
 }

@@ -346,7 +346,7 @@ test("S-84 SCS-08 a project enable cancelled or replaced during real executor st
   const before = runtime.get((await h.plugins())[0]!.install_id), expected_installation = projectInstallation(before);
   const declarations = new DatabaseSync(homeSqlitePath(h.home, "home"), { readOnly: true });
   t.after(() => declarations.close());
-  const remembered = () => declarations.prepare("SELECT registration, updated_at FROM install_declarations WHERE install_id = ? AND owner_id = ?")
+  const remembered = () => declarations.prepare("SELECT registration, updated_at FROM agent_declarations WHERE install_id = ? AND owner_id = ?")
     .get(before.install_id, PACKAGE_PLUGIN_ID);
   const originalWords = remembered();
   assert.ok(originalWords, "the original signed method is remembered");
@@ -424,7 +424,7 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
   const selected = projectInstallation(await b.row());
   const db = new DatabaseSync(homeSqlitePath(f.home, "home"), { readOnly: true });
   t.after(() => db.close());
-  const stored = () => db.prepare("SELECT registration, updated_at FROM install_declarations WHERE install_id = ? AND owner_id = ?").get(selected.install_id, PACKAGE_PLUGIN_ID);
+  const stored = () => db.prepare("SELECT registration, updated_at FROM agent_declarations WHERE install_id = ? AND owner_id = ?").get(selected.install_id, PACKAGE_PLUGIN_ID);
   const registry = homeAgentDefinitions(f.home);
   // The confirmed declarations of the package, with the state the register holds them in: its method, as a code package ships no roles.
   const declared = () => registry.registrations().filter(row => row.owner_id === PACKAGE_PLUGIN_ID)

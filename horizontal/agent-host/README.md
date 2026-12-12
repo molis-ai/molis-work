@@ -78,7 +78,7 @@ pnpm --filter @molis-ai/molis-work-service-agent-host build
 - 负责：Agent Runtime 注册、能力矩阵、冻结启动授权、宿主审查队列、子代理协作与核销边界、以及唯一 `@prologue/sdk` 推理与记忆接线。
 - 不负责：编码与助理业务含义、业务角色与用户提示词正文（`prompts/taskboard.md` 除外）、模型选择与密钥存储、以及用户的批准决定本身。
 - 公开入口：`@molis-ai/molis-work-service-agent-host`（`src/index.ts`）与 `@molis-ai/molis-work-service-agent-host/testing`（`src/testing.ts`），均经 `dist` 导出，不深入 `src/` 导入；合同 `@molis-ai/molis-work-contracts/services/agent-host`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`；第三方依赖含唯一 `@prologue/sdk`（见 [package.json](package.json)）。方向见[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-service-prompts`、`@molis-ai/molis-work-storage`；第三方依赖含唯一 `@prologue/sdk`（见 [package.json](package.json)）。方向见[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节。
 - 不变量：
   - 仓库里唯一依赖 `@prologue/sdk` 的包；所有模型推理、Agent 循环、记忆底层桥接与会话清除只经本包适配层走单链，不建第二套执行核。
   - 启动授权与受理边界：开轮前同步校验角色、工具全集（`AGENT_TOOLS`）与两层目录权限（只读目录拒写禁进程），受理时刻同步调用 `AgentStartAuthority.handing`（受理后任何失联均按结果未知待核对，绝不自动重放）；`call_id` 与 `reply_language` 只取宿主冻结值，不读请求输入。

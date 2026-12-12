@@ -7,7 +7,7 @@ import { createFormActionHandlers, formActions, type FormActionPorts } from "./a
 import { createFormContentHandlers } from "./content-actions.js";
 import { FormStore, type FormStores } from "./store.js";
 import { formUiContribution } from "./ui.js";
-import { FORM_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 
 /**
  * Forms as a Plugin Runtime plugin, one instance per partition. Its library is that
@@ -16,7 +16,7 @@ import { FORM_INSTRUCTIONS } from "./prompts.js";
 export function createFormPlugin(): PluginDefinition {
   return { manifest: formManifest,
     syncProjection: () => ({ aggregates: formAggregates }),
-    instructions: FORM_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供问卷库");

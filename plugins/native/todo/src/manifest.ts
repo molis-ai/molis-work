@@ -1,4 +1,5 @@
 import { todoPublication } from "./publication.js";
+import { todoPrompts } from "./prompts.js";
 import { todoSync } from "./replication.js";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID } from "./contract.js";
@@ -15,6 +16,7 @@ export { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID };
 const TODO_BODY_BYTES = 1_000_000;
 
 export const todoManifest: PluginManifest = {
+  prompts: todoPrompts,
   plugin_uuid: TODO_PLUGIN_ID,
   name: "待办",
   name_text: { key: "todo.directory.name" },

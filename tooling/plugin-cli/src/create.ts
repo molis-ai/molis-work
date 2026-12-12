@@ -38,6 +38,7 @@ const SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string | { p
     "permission.artifact-write.reason": "Save sample results into the artifact library",
     "permission.storage-private.reason": "Save private counter data for this sample plugin",
     "permission.ui-register.reason": "Show the sample plugin page in the workbench",
+    "agent-prompt.helper.title": "Helper",
   },
   zh: {
     "main.saved": "已保存的结果：{count}",
@@ -49,6 +50,7 @@ const SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string | { p
     "permission.artifact-write.reason": "将示例结果保存到成果库",
     "permission.storage-private.reason": "在本地保存这个示例插件的计数数据",
     "permission.ui-register.reason": "在工作台中显示示例插件页面",
+    "agent-prompt.helper.title": "小助手",
   },
   ja: {
     "main.saved": "保存済みの結果：{count}",
@@ -60,6 +62,7 @@ const SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string | { p
     "permission.artifact-write.reason": "サンプルの結果を成果ライブラリに保存します。",
     "permission.storage-private.reason": "このサンプルプラグイン専用のカウントデータをローカルに保存します。",
     "permission.ui-register.reason": "ワークベンチにサンプルプラグインのページを表示します。",
+    "agent-prompt.helper.title": "ヘルパー",
   },
 };
 
@@ -97,8 +100,8 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
         write_permission: "storage:private",
       },
     },
+    prompts: [{ prompt_id: "helper", kind: "agent", class: "editable", reply_language: "follow", title: { key: owner + ".agent-prompt.helper.title" } }],
     agent: {
-      prompts: [{ prompt_id: "helper", version: 1 }],
       roles: [{ role_id: "helper", name: "Helper", prompts: ["helper"], execution: "read-only" }],
     },
     methods: [{

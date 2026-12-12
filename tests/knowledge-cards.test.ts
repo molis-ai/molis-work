@@ -102,7 +102,7 @@ test("Decision 91: the production organizer reads the end of a long source on de
   try {
     const generate = hostTextGeneration({ homeDirectory: f.home, env: { MOLIS_WORK_TEXT_API_KEY: "fixture-only", MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions",
       MOLIS_WORK_TEXT_BASE_URL: endpoint.replace(/\/chat\/completions$/u, ""), MOLIS_WORK_TEXT_MODEL: "local-reader" }, resolveInference: async () => adapter.inference });
-    writer = knowledgeModelWriter("", generate)!;
+    writer = knowledgeModelWriter(f.home, generate)!;
     await f.indexAll();
     await f.organizer.kick("a");
     const saved = card(f, "p1");
@@ -460,8 +460,8 @@ test("decision 70: a card the model wrote out of shape, cut off or in prose is k
     return { value: reply, kept: "truncated" as const, run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed" as const,
       configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
   };
-  // No Home here, so the instruction is the registered default (no person's edits to read).
-  const f = await fixture(t, { writer: input => knowledgeModelWriter("", generate as never)!(input) });
+  // A fresh Home, so the instruction is the registered default (no person's edits to read).
+  const f = await fixture(t, { writer: input => knowledgeModelWriter(f.home, generate as never)!(input) });
   await f.indexAll();
   reply = '{"title":"试用说明整理","brief":"十月内部试用的手册，每人一个账';
   await f.organizer.kick("a");

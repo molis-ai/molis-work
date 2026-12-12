@@ -1,3 +1,4 @@
+import { goalsPrompts } from "./prompts.js";
 import { goalApprovalOutcomes, goalSectionsDeclaration, goalSectionsTracking } from "./sync-sections.js";
 import { ATTENTION_SYNC_COLLECTION, PLUGIN_ATTENTION_READ_PERMISSION, PLUGIN_ATTENTION_WRITE_PERMISSION, PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, PROJECT_JOURNAL_PERMISSION, type PluginManifest, type PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GOALS_TREE_UI_CONTRIBUTION_ID } from "./tree-ui.js";
@@ -51,6 +52,7 @@ const GOALS_ROUTES: PluginRouteDeclaration[] = [
  * Declarative placement for the built-in Goals plugin (started by the Plugin Runtime from `registration` in src/registration.ts; its pages are the `workbench` export beside it).
  */
 export const goalsManifest: PluginManifest = {
+  prompts: goalsPrompts,
   plugin_uuid: GOALS_PLUGIN_ID,
   name: "Goals",
   summary: "确定目标，推进工作，留下结果。", summary_text: { key: "goals.directory.summary" },

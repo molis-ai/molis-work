@@ -3,7 +3,7 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import { overviewRows, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
 import { addressedDefinition, isHttpFeedSourceKind } from "./source-request.js";
-import { FEED_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 import { createFeedRunsHandlers, feedRunsActions, writeFeedRunRows } from "./missed-pulls.js";
 import { releaseHistoryPages } from "./history-pages.js";
 import { ActionError, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -83,7 +83,7 @@ const WAKE_SENSITIVE = new Set([
 export function createFeedPlugin(): PluginDefinition {
   return { manifest: feedManifest,
     syncProjection: feedSyncProjection,
-    instructions: FEED_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
     // so a pull the person has not allowed (or turned off) is refused on its own and the rest of Feed runs.
     const projectId = context.project_id, services = context.services;

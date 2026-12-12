@@ -2,9 +2,8 @@ import { date, text, time } from "./action-schema.js";
 import { TODO_DATES_REPLY_SCHEMA, type TodoDatesReply, type TodoModelCall } from "./model-replies.js";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, type ActionAvailability, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { anchorText, resolveTodoDate, todoDateExpression, wallClock } from "./date-reading.js";
-import { TODO_DATES_READ } from "./prompts.js";
 import type { TodoQuickPart, TodoQuickRead } from "./quick-entry.js";
 
 const part = object({ field: { enum: ["due_date", "planned_date", "remind_at"] }, phrase: text, date, time: nullable(time), note: nullable(text) });
@@ -25,8 +24,8 @@ export const todoDateActions = {
   }),
 };
 
-export function quickDatesPrompt(line: string, now: Date): InstructedPrompt {
-  return instructed(TODO_DATES_READ, JSON.stringify({ ...anchorText(now), text: line }));
+export function quickDatesPrompt(line: string, now: Date): PromptCall {
+  return { prompt_id: "todo.dates.read", data: JSON.stringify({ ...anchorText(now), text: line }) };
 }
 
 /**

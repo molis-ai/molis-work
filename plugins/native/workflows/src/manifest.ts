@@ -1,4 +1,5 @@
 import { workflowPublication } from "./publication.js";
+import { workflowsPrompts } from "./prompts.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_PLUGIN_ID } from "./model.js";
 import { WORKFLOWS_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -13,6 +14,7 @@ import { WORKFLOWS_DATABASE } from "./database.js";
 const WORKFLOWS_BODY_BYTES = 400_000;
 
 export const workflowsManifest: PluginManifest = {
+  prompts: workflowsPrompts,
   plugin_uuid: WORKFLOWS_PLUGIN_ID,
   sync: workflowsSync,
   name: "工作流程",

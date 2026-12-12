@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
@@ -20,7 +21,7 @@ test("BL221-REFUSAL-03 a malformed persisted checker is refused without rewritin
   let models = 0;
   const open = () => {
     const host = new MolisWorkLocalHost({ completeText: null });
-    const composition = composeAgentHost({ localHost: host, homeDirectory: home, workspaceFor: () => workspaces[0]!, workspacesFor: () => workspaces,
+    const composition = composeAgentHost({ prompts: declaredPrompts, localHost: host, homeDirectory: home, workspaceFor: () => workspaces[0]!, workspacesFor: () => workspaces,
       prologue: { boardPermission: sameProjectBoards, storageRoot, modelConfiguration: async () => { models++; throw new Error("this checker test never calls a model"); } } });
     return { host, composition, client: host.actionClient(reference) };
   };

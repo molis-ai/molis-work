@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
+import { promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
+import { modelDispatch, type ChildPromptDispatch } from "./model-dispatch.js";
+export { dispatchParts, modelDispatch } from "./model-dispatch.js";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
@@ -243,7 +247,7 @@ export interface AgentStartAuthority {
    * Prompt bodies shipped in the Plugin package. The Host composes the role's
    * prompts from these; an adapter never invents one.
    */
-  prompts?: readonly AgentPromptText[];
+  prompts?: readonly PromptDefinition[];
   /** The Plugin's own `agent.skills` bodies, registered with its installation; a round reads them without any I/O. */
   skills?: readonly AgentSkillDefinition[];
   /** The Plugin's own installation as a `SkillSelection` names it: a reference with these parts and a declared `agent.skills` entry is its own. */
@@ -259,11 +263,11 @@ export interface AgentStartAuthority {
    */
   project_prompts?: readonly AgentPromptText[];
   /**
-   * The language this round replies in, and the words the Host chose to say so. Only the Host gives it, like `call_id`: no start request
-   * carries a language, so a Plugin cannot set it. The words are composed with the role's prompts, and the language is written into the
-   * round's frozen record (`frozen.reply_locale`), so the record names both.
+   * The language this round replies in, with the language's own name. Only the Host gives it, like `call_id`: no start request carries a
+   * language, so a Plugin cannot set it. The Agent Host says it in its one fixed sentence (`replyLanguageLine`), and the language is
+   * written into the round's frozen record (`frozen.reply_locale`).
    */
-  reply_language?: { locale: UiLanguageTag; prompt: AgentPromptText };
+  reply_language?: { locale: UiLanguageTag; name: string };
   /**
    * The platform memory for this run, recalled by the Host for this consumer (the switches and scopes are the Host's).
    * Absent or null: the run is given no memory.
@@ -302,11 +306,11 @@ function wholeCharacterParts(text: string, size: number): string[] {
   return parts;
 }
 
-/** Looks up the text a registered prompt runs with now. Returns the prompt unchanged when the person has not edited it. */
+/** The Home's prompt register, as a round reads it: the text each prompt runs with now, the person's version when they edited it. */
 export interface AgentPromptResolver {
-  effective(ownerId: string, prompt: AgentPromptText, locale?: string): AgentPromptText;
-  /** Optional registered instruction resolver for materials declaring `instruction_prompt_id` within the calling plugin's owner namespace. */
-  instruction?(ownerId: string, promptId: string, caller: string, locale?: string, deferUse?: (record: () => void) => void): { body: string; version: number; user_revision: number | null };
+  /** `declared` is the calling installation's own declaration. A prompt its owner never registered is refused, declared or not. */
+  inForce(ownerId: string, promptId: string, declared?: PromptDefinition): { readonly body: string; readonly use: PromptUse };
+  recordUse(use: PromptUse, caller: string): void;
 }
 
 /**
@@ -331,7 +335,7 @@ export class AgentHost implements AgentHostApi {
   readonly #adapters = new Map<string, AgentRuntimeAdapter & { readonly delegations?: import("./delegations.js").WorkDelegationStore }>();
   readonly reviews: AgentReviewQueue;
 
-  /** The person's edits of registered prompts, looked up when a run starts. Absent means every prompt runs as shipped. */
+  /** The Home's prompt register, read when a run starts. The product's composition always has one; an Agent Host made without (a test's) runs the prompts its caller declares. */
   readonly #prompts: AgentPromptResolver | undefined;
 
   constructor(options:
@@ -347,11 +351,26 @@ export class AgentHost implements AgentHostApi {
     this.#prompts = options.prompts;
   }
 
-  register(adapter: AgentRuntimeAdapter & { readonly delegations?: import("./delegations.js").WorkDelegationStore }): void {
+  register(adapter: AgentRuntimeAdapter & {
+    readonly delegations?: import("./delegations.js").WorkDelegationStore;
+    bindChildPromptDispatch?(dispatch: ChildPromptDispatch): void;
+  }): void {
     const runtimeId = adapter.descriptor.runtime_id;
     if (this.#adapters.has(runtimeId)) {
       throw agentErrors.runtime_duplicate(`Agent Runtime ${runtimeId} 已注册`);
     }
+    // A child can continue after a restart, without starting its parent again. Keep the frozen version it actually sends.
+    const register = this.#prompts;
+    if (register) adapter.bindChildPromptDispatch?.((pluginId, role) => {
+      // The child shares the base and has its own role prompt. Project guidance and reply language aren't registered prompts.
+      const pending = new Set([role.role_id]);
+      for (const prompt of role.prompts) if (prompt.layer === "base") pending.add(prompt.prompt_id);
+      return () => {
+        for (const { prompt_id, hash, user_revision } of role.prompts) {
+          if (pending.delete(prompt_id)) register.recordUse({ key: promptKey(pluginId, prompt_id), hash, user_revision: user_revision ?? null }, `agent:${pluginId}`);
+        }
+      };
+    });
     this.#adapters.set(runtimeId, adapter);
   }
 
@@ -449,29 +468,31 @@ export class AgentHost implements AgentHostApi {
     try {
     request = { ...request, original_input: trustedOriginalInput(request, authority.original_input), continued_from: request.continued_from && structuredClone(request.continued_from), budget: parseAgentRunBudget(request.budget), execution_plan: freezeExecutionPlan(request) };
     // What runs is the registered prompt as the person left it: their version when they edited it, otherwise the
-    // default. Same id and version either way — the frozen record says which, and no text widens what the role may do.
-    const locale = authority.reply_language?.locale, resolve = this.#prompts;
-    const recordMaterialInstructionUses: Array<() => void> = [];
+    // default. Same id either way — the frozen record says which, and no text widens what the role may do.
+    const resolve = this.#prompts, promptCaller = `agent:${request.plugin_id}`;
+    const uses = new Map<string, PromptUse>(), roundPrompts = new Set<string>();
     const resolvedTextMaterials = request.text_materials?.flatMap(material => {
       if (!material.instruction_prompt_id) return [material];
       const { instruction_prompt_id, ...rest } = material;
-      if (!resolve?.instruction) {
+      if (!resolve) {
         throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务，无法解析材料指令");
       }
-      const resolved = resolve.instruction(
-        request.plugin_id,
-        instruction_prompt_id,
-        `agent:${request.plugin_id}`,
-        locale,
-        record => { recordMaterialInstructionUses.push(record); },
-      );
+      // The calling installation's own instruction: not a role's prompt, nor what another installation of the same plugin ships.
+      const declared = authority.prompts?.find(prompt => prompt.prompt_id === instruction_prompt_id && prompt.kind === "instruction");
+      if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${request.plugin_id}/${instruction_prompt_id}` });
+      const resolved = resolve.inForce(request.plugin_id, instruction_prompt_id, declared);
+      uses.set(instruction_prompt_id, resolved.use);
+      roundPrompts.add(instruction_prompt_id);
       if (rest.read_by_range) return [{ ...rest, text: resolved.body + "\n\n" + rest.text }];
       return instructionMaterials(rest, resolved.body);
     });
     const promptAuthority = { manifest: authority.manifest, project_prompts: authority.project_prompts,
-      reply_language: authority.reply_language, prompts: authority.prompts?.map(({ body_by_locale, ...prompt }) => {
-        const declaration = { ...prompt, ...(body_by_locale ? { body_by_locale } : {}) };
-        return resolve ? resolve.effective(request.plugin_id, declaration, locale) : { ...prompt, body: agentBodyIn(declaration, locale) };
+      reply_language: authority.reply_language, prompts: authority.prompts?.filter(prompt => prompt.kind === "agent").map((prompt): AgentPromptText => {
+        const layer = prompt.layer ? { layer: prompt.layer } : {};
+        if (!resolve) return { prompt_id: prompt.prompt_id, body: prompt.body, hash: promptHash(prompt.body), ...layer };
+        const { body, use } = resolve.inForce(request.plugin_id, prompt.prompt_id, prompt);
+        uses.set(prompt.prompt_id, use);
+        return { prompt_id: prompt.prompt_id, body, hash: use.hash, ...layer, ...(use.user_revision === null ? {} : { user_revision: use.user_revision }) };
       }) };
     const adapter = this.adapter(runtimeId);
     if (authority.delegation && !this.workDelegations(runtimeId)) throw agentErrors.capability_unavailable("当前运行时没有工作授权服务");
@@ -515,6 +536,15 @@ export class AgentHost implements AgentHostApi {
     const characterSkillIds = request.character_skill_ids === undefined ? undefined : [...request.character_skill_ids];
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw new Error("请先选择包含导入 Skills 的 Character");
     const prompts = composeRolePrompts(role, promptAuthority);
+    // Compaction and ending review have their own dispatch. A retry never spends a prompt twice.
+    for (const prompt of prompts) roundPrompts.add(prompt.prompt_id);
+    const recordUses = (sidePrompt?: string) => {
+      for (const id of sidePrompt ? [sidePrompt] : roundPrompts) {
+        const use = uses.get(id);
+        if (use) resolve?.recordUse(use, promptCaller);
+        uses.delete(id);
+      }
+    };
     const images = await attachedImages(request, authority);
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
     await beforeStart();
@@ -550,7 +580,7 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
+    }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, recordUses), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
@@ -559,7 +589,6 @@ export class AgentHost implements AgentHostApi {
       await adapter.control(handle.ref, { kind: "cancel" });
       throw agentErrors.role_execution_exceeded(`Runtime 返回的角色权限与 Manifest 冻结的不一致，已取消该 Run`);
     }
-    for (const record of recordMaterialInstructionUses) record();
     return handle;
     } catch (error) { disposeDispatch(); throw error; }
   }

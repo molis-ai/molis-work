@@ -1,3 +1,4 @@
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -24,7 +25,7 @@ const readRun = forUser(agentHostCapabilities.readRun), readSession = forUser(ag
 const run = (): AgentRunView => ({
   ref: { run_id: "run-1", session_id: "session-1" }, phase: "awaiting-input", started_at: "2026-10-25T10:00:00.000Z", ended_at: null,
   frozen: { role_id: "coder", execution: "workspace-write", model_id: "model-a", budget: null, directory: { canonical_path: "/work", realpath_verified: true },
-    prompts: [{ prompt_id: "base", version: 2, layer: "base" }], skills: [], mcp_tools: [], host_tools: ["suggest-action"],
+    prompts: [{ prompt_id: "base", hash: "h", layer: "base" }], skills: [], mcp_tools: [], host_tools: ["suggest-action"],
     text_materials: [{ material_id: "m1", source_version_uuid: "6ed74395-c4c5-4d26-97fa-3d0859780c39" }], model_context: { window_tokens: 200_000, prompt_includes_cache: true } },
   turns: [{ turn_id: "t1", kind: "user", text: "Fix it", at: null, sequence: 0, steer: { id: "i1", state: "read", key: "k1" } }],
   activity: [{ call_id: "c1", name: "read_file", target: "a.ts", state: "completed", summary: "Read a.ts", at: "2026-10-25T10:00:01.000Z", output: "…", output_truncated: false }],
@@ -105,7 +106,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   const localHost = new MolisWorkLocalHost({ completeText: null });
   const directory = { canonical_path: root, realpath_verified: true };
   const reference = molisWorkHostProjectReference({ databasePath: join(root, "project.db"), projectId: "project-one" });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => ({ ...directory, workspace_id: "work", display_name: "work" }) });
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => ({ ...directory, workspace_id: "work", display_name: "work" }) });
   const store = new LocalProjectDatabase(join(root, "plugins.sqlite"));
   t.after(async () => { composition.dispose(); await localHost.close(); store.close(); await rm(root, { recursive: true, force: true }); });
   const consumer = withReaderRole(callerPlugin("material-schema", {}));

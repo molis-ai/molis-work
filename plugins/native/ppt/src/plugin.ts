@@ -10,7 +10,7 @@ import { createPptActionHandlers, pptActions, type PptActionPorts } from "./acti
 import { createPptContentHandlers } from "./content-actions.js";
 import { PptStore, type PptStores } from "./store.js";
 import { pptUiContribution } from "./ui.js";
-import { PPT_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 
 /**
  * PPT as a Plugin Runtime plugin, one instance per partition. Its library is that partition's
@@ -19,7 +19,7 @@ import { PPT_INSTRUCTIONS } from "./prompts.js";
 export function createPptPlugin(): PluginDefinition {
   return { manifest: pptManifest,
     syncProjection: () => ({ aggregates: pptAggregates }),
-    instructions: PPT_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供演示稿库");

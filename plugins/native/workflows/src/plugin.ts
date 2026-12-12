@@ -9,7 +9,7 @@ import { createWorkflowsActionHandlers, workflowsActions, type WorkflowsActionPo
 import { createWorkflowContentPorts } from "./content-client.js";
 import { WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { workflowsUiContribution } from "./ui.js";
-import { WORKFLOWS_INSTRUCTIONS } from "./prompts.js";
+import { promptBodies } from "./native-markdown.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import type { WorkflowStepReport } from "./observation.js";
 
@@ -22,7 +22,7 @@ import type { WorkflowStepReport } from "./observation.js";
 export function createWorkflowsPlugin(): PluginDefinition {
   return { manifest: workflowsManifest,
     syncProjection: (_id, scope) => ({ records: workflowsCollection(scope.projectId) }),
-    instructions: WORKFLOWS_INSTRUCTIONS, async start(context) {
+    prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "工作流程只属于一个项目");

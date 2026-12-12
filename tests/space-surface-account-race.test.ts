@@ -59,7 +59,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     assert.equal((await (await status()).json()).teamSpace,true);
     const definitions = agentDefinitionsFor(directory,builtinRegistrations);
     const declarations = agentDeclarationsFor(directory);
-    assert.ok(definitions.prompts().length);
+    assert.ok(definitions.prompts.views().length);
     assert.deepEqual(declarations.all(),[]);
 
     const created = await f.request('/api/settings/projects','POST',proof(),{display_name:'Writable team project'});
@@ -96,7 +96,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     assert.ok(oldLease.signal.aborted,'the old scoped session is retired even though Auth is still signed in');
     assert.throws(oldLease.assertCurrent, {name:'AbortError'});
     assert.equal(openedAgentDefinitions(directory),undefined);
-    assert.throws(()=>definitions.prompts(),/not open/u);
+    assert.throws(()=>definitions.prompts.views(),/not open/u);
     assert.throws(()=>declarations.all(),/not open/u);
     assert.equal(existsSync(directory),false,"revocation removes the retired replica before regrant");
     assert.equal((await f.request('/api/settings/projects','GET',oldProof)).status,409);
@@ -109,7 +109,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     assert.equal((await f.request('/api/settings/projects','GET',newProof)).status,200);
     const reopened = agentDefinitionsFor(directory,builtinRegistrations);
     assert.notEqual(reopened,definitions);
-    assert.ok(reopened.prompts().length);
+    assert.ok(reopened.prompts.views().length);
     assert.notEqual(agentDeclarationsFor(directory),declarations);
 
     assert.equal((await status(newProof)).status,200);

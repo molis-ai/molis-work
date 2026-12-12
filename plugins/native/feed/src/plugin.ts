@@ -21,6 +21,7 @@ import type { FeedHydrate } from "./item-hydration.js";
 import { createFeedItemHandlers, promoteOffered } from "./item-actions.js";
 import { feedGoalsThroughDirectory, promoteFeedItemToGoal } from "./goal-promotion.js";
 import { feedManifest } from "./manifest.js";
+import { feedPublicationHandlers } from "./publication.js";
 import { FeedOutRuleStore } from "./out-rules.js";
 import { createFeedQueryHandlers, FEED_STAGE_INBOX_READ } from "./query-actions.js";
 import { createFeedRuleHandlers } from "./rule-actions.js";
@@ -297,6 +298,7 @@ export function createFeedPlugin(): PluginDefinition {
         return {};
       },
       onEvent: (_event, delivery) => { delivery.beforeEffect(); watch.changed(); }, actions: [
+      ...feedPublicationHandlers(projectId, feed, writer, services.fixedVersions!),
       ...writer.writing(FEED_PROJECT_ACTIONS.filter(definition => !own.has(idOf(definition))), mine.filter(binding => !own.has(idOf(binding))),
         capabilityId => { if (WAKE_SENSITIVE.has(capabilityId)) syncDue(); }),
       // These handlers use the same writer at each of their own commit points.

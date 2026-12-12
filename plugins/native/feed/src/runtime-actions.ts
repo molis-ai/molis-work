@@ -1,3 +1,4 @@
+import { sourcePublication, rulePublication } from "./publication.js";
 import { feedInformationPlanAction } from "./information-plan.js";
 import { feedRunsActions } from "./missed-pulls.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -101,7 +102,7 @@ export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
 ];
 
 /** Every action of Feed's Manifest: what each partition's instance answers. */
-export const FEED_ACTIONS: ActionDefinition[] = FEED_PROJECT_ACTIONS;
+export const FEED_ACTIONS: ActionDefinition[] = [...FEED_PROJECT_ACTIONS, ...sourcePublication.actions, ...rulePublication.actions];
 
 /** Every permission a caller needs to use all of Feed: its actions' (with what they ask of the platform) and the capture scene's. */
 export const FEED_ACTION_PERMISSIONS: string[] = [...new Set([...FEED_ACTIONS.flatMap(definition => definition.action.permissions), ...feedRuntimeCaptureScene.permissions])];

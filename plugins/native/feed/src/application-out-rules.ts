@@ -8,6 +8,10 @@ import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refres
 export class FeedOutRules {
   constructor(private readonly ports: Pick<FeedApplicationPorts, "outRules">) {}
 
+  get(projectId: string, ruleId: string): FeedOutRuleRecord {
+    return this.store().get(projectId, ruleId);
+  }
+
   list(projectId: string): FeedOutRuleRecord[] {
     return this.ports.outRules?.list(projectId) ?? [];
   }

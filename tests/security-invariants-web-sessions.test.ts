@@ -136,7 +136,9 @@ test("WAS-05 a page session in use outlives its lifetime; idle for a lifetime it
   now += 10_000; assert.equal((await write(next)).status, 200); const effectsBefore = effects;
   now += 30_000;
   assert.equal((await write(next, {})).status, 403, "a write without Origin");
-  assert.equal((await write({ cookie: next.cookie, proof: "x" + next.proof.slice(1) })).status, 403, "another proof");
+  // The proof begins with a random character, so the other one must differ from whatever it is.
+  const other = (next.proof.startsWith("x") ? "y" : "x") + next.proof.slice(1);
+  assert.equal((await write({ cookie: next.cookie, proof: other })).status, 403, "another proof");
   assert.equal((await fetch(origin + "/api/test", { method: "POST", headers: { origin, cookie: next.cookie, [HEADER]: next.proof } })).status, 400, "no one-time key");
   assert.equal((await fetch(origin + "/api/account", { headers: { cookie: next.cookie, [HEADER]: next.proof } })).status, 403, "an account read with neither Origin nor Referer");
   // Nor does a read let through that another local port or another site sent with the cookie: it is not the page in use.

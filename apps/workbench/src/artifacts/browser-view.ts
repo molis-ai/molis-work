@@ -1,4 +1,4 @@
-export { artifactVersionPath } from "@molis-ai/molis-work-module-artifacts";
+export { artifactVersionPath, isOwnerKeptVersion } from "@molis-ai/molis-work-module-artifacts";
 export type { ArtifactBrowserView, SubjectArtifactEmbed } from "@molis-ai/molis-work-module-artifacts";
 
 /**

@@ -99,10 +99,11 @@ test("Decision 91: the frame receives a confirmed material's full title after th
   const globals = globalThis as Record<string, unknown>;
   const document = Object.assign(new FakeEventTarget(), { documentElement: { dataset: { knowledgePicker: "1" } } });
   const title = "A page with  a descriptive title ".repeat(40) + "ending";
-  const item = { title, ref: { subject: { kind: "pages_document", id: "selected" }, pin: { mode: "current" as const } } };
+  const item = { title, ref: { subject: { kind: "pages_document", id: "selected" }, pin: { mode: "current" as const, read_revision: "1" } } };
   const reads: unknown[] = [];
-  const reply = Promise.withResolvers<FrameDown>();
-  const port = { postMessage: reply.resolve };
+  let postMessage!: (message: FrameDown) => void;
+  const reply = new Promise<FrameDown>(resolve => { postMessage = resolve; });
+  const port = { postMessage };
   globals.document = document;
   globals.molisWorkRequest = async (_path: string, options: { body: unknown }) => { reads.push(options.body); };
   const scope = makeFakeScope();
@@ -116,7 +117,7 @@ test("Decision 91: the frame receives a confirmed material's full title after th
   });
   const pick = pageMaterialsPicker(port as unknown as MessagePort, scope, "test-page", path => path, () => {}, () => true);
   pick({ type: "knowledge-pick", request_id: "choose", selected: [item] });
-  assert.deepEqual(await reply.promise, { type: "knowledge-picked", request_id: "choose", outcome: "confirmed", items: [item] });
+  assert.deepEqual(await reply, { type: "knowledge-picked", request_id: "choose", outcome: "confirmed", items: [item] });
   assert.deepEqual(reads, [{ reference: { capability_id: "knowledge.read" }, input: { subject: item.ref.subject, max_lines: 1 } }]);
 });
 

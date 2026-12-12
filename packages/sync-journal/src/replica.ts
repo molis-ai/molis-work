@@ -21,6 +21,10 @@ import type {ReplicaDatabase} from '@molis-ai/molis-work-contracts/platform/plug
 export function hasReplicaHistory(db:ReplicaDatabase,key:string):boolean {
  return ['replica_changes','replica_heads','replica_outbox','replica_conflicts','replica_resolutions'].some(table=>!!db.prepare(`SELECT 1 FROM ${table} WHERE key=? LIMIT 1`).get(key));
 }
+/** Whether this device has changed or removed the key and not yet had that accepted. */
+export function hasUnsentReplicaChange(db:ReplicaDatabase,key:string):boolean {
+ return ['replica_changes','replica_outbox'].some(table=>!!db.prepare(`SELECT 1 FROM ${table} WHERE key=? LIMIT 1`).get(key));
+}
 /** Only trusted composition code supplies this namespace, never wire data. */
 /** Complete body-presence predicate for a journal's frozen, conflict and recovery data. */
 export function hasReplicaBodies(db:ReplicaDatabase):boolean {

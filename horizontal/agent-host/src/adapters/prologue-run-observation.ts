@@ -77,7 +77,7 @@ export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, froz
   if (start.prompts.length) record("agent.instructions", "succeeded", { conditions: { prompts: conditions.prompts }, evidence: start.prompts.map(prompt => text(`prompt:${prompt.prompt_id}`, prompt.body)) });
   // The materials the Host put into the round: the very text the model could read, and where each came from at the version read.
   const sources = start.materials.flatMap((item): ObservationSubject[] => item.material_ref ? [{ kind: item.material_ref.subject.kind, id: item.material_ref.subject.id,
-    ...(item.read_revision !== undefined ? { version: item.read_revision } : {}) }] : item.source_artifact_id !== undefined ? [{ kind: "artifact", id: item.source_artifact_id, version: item.source_version }] : []);
+    ...(item.read_revision !== undefined ? { version: item.read_revision } : {}) }] : item.source_version_uuid !== undefined ? [{ kind: "artifact", id: item.source_version_uuid }] : []);
   const materials = [...start.materials.map(item => text(`material:${item.material_id}`, item.text)),
     ...(frozen.image_materials ?? []).map((item): ObservationEvidenceInput => ({ role: `image:${item.material_id}`, ref: { kind: "missing", reason: "not_obtained" } }))];
   if (materials.length) put({ fact: "agent.materials", outcome: "succeeded", work, subjects: [...subjects, ...sources], evidence: materials,

@@ -1,10 +1,11 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import type { Route } from "./types.js";
 
-interface VersionReference { readonly artifact_id: string; readonly version: number }
-interface RecordedDeliverable { readonly reference: VersionReference; readonly title: string; readonly proposed?: boolean; readonly reason?: string }
-interface LibraryVersion { readonly reference: VersionReference; readonly title: string; readonly type_title?: string }
+type VersionReference = ArtifactReference;
+interface RecordedDeliverable { readonly version: number | null; readonly reference: VersionReference; readonly title: string | null; readonly proposed?: boolean; readonly reason?: string }
+interface LibraryVersion { readonly reference: VersionReference; readonly title: string; readonly version?: number | null; readonly type_title?: string }
 interface PinCandidate { readonly subject: unknown; readonly title: string }
 
 /**
@@ -46,14 +47,15 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       const [library, recorded, candidates] = await Promise.all([read<{ versions?: LibraryVersion[] }>("/api/artifacts/versions"),
         readPages<RecordedDeliverable>("deliverables"), readPages<PinCandidate>("candidates")]);
       if (goalId() !== currentGoal || !form.isConnected) return;
-      const key = (reference: VersionReference) => reference.artifact_id + "@" + reference.version;
+      const key = (reference: VersionReference) => reference.version_uuid;
       const listed = new Set(recorded.map(item => key(item.reference)));
       const was = new Set(recorded.filter(item => !item.proposed).map(item => key(item.reference)));
       const chosen = new Set(was);
       edited.forEach(item => { if (item.checked) chosen.add(key(item.reference)); else chosen.delete(key(item.reference)); });
+      const named = (item: RecordedDeliverable) => item.title ?? globalThis.t.text("goals.inputs.version-can-t-be-found");
       // Proposals from the assistant, Coding or a workflow stay unticked: ticking one is the person's confirmation.
-      const rows: LibraryVersion[] = [...recorded.filter(item => item.proposed).map(item => ({ reference: item.reference, title: item.title, type_title: globalThis.t.text("goals.event-document-deliverables.proposed-assistant") + (item.reason ? globalThis.t.text("common.punctuation.label-separator") + item.reason : "") })),
-        ...recorded.filter(item => !item.proposed).map(item => ({ reference: item.reference, title: item.title, type_title: "" })),
+      const rows: LibraryVersion[] = [...recorded.filter(item => item.proposed).map(item => ({ reference: item.reference, version: item.version, title: named(item), type_title: globalThis.t.text("goals.event-document-deliverables.proposed-assistant") + (item.reason ? globalThis.t.text("common.punctuation.label-separator") + item.reason : "") })),
+        ...recorded.filter(item => !item.proposed).map(item => ({ reference: item.reference, version: item.version, title: named(item), type_title: "" })),
         ...(library.versions || []).filter(item => !listed.has(key(item.reference)))];
       const option = (fieldName: string, value: unknown, checked: boolean, title: string, meta: string) => {
         const label = document.createElement("label"), input = document.createElement("input"), name = document.createElement("span"), small = document.createElement("small");
@@ -75,7 +77,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
         return row.label;
       });
       const versions = rows.map(item => {
-        const row = option("deliverable", item.reference, chosen.has(key(item.reference)), item.title, [item.type_title, "v" + item.reference.version].filter(Boolean).join(" · "));
+        const row = option("deliverable", item.reference, chosen.has(key(item.reference)), item.title, [item.type_title, item.version == null ? "" : "v" + item.version].filter(Boolean).join(" · "));
         row.input.dataset.was = String(was.has(key(item.reference)));
         return row.label;
       });

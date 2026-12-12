@@ -190,7 +190,7 @@ test("plugins-07: startup recovery marks lease-expired running generations as fa
       },
       services: {
         database: adapter,
-        artifacts: {},
+        fixedVersions: {},
         actions: { invoke: async () => ({}) },
       },
     } as unknown as PluginStartContext;

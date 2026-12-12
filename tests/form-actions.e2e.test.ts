@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
@@ -309,7 +310,7 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
     finally { library.close(); }
   };
   const form = read(), artifactId = "form-" + form.id;
-  const versions = () => (store.db.prepare("SELECT version FROM artifact_versions WHERE visibility = 'library' AND artifact_id=? ORDER BY version").all(artifactId) as Array<{ version: number }>).map(row => row.version);
+  const versions = () => (store.db.prepare("SELECT version, version_uuid FROM artifact_versions WHERE visibility = 'library' AND artifact_id=? ORDER BY version").all(artifactId) as Array<{ version: number; version_uuid: string }>);
   assert.deepEqual(versions(), []);
   assert.equal(form.artifact_version, 0);
 
@@ -337,12 +338,15 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
   await idle();
   assert.match(await evaluate<string>("document.querySelector('[data-form-note].is-error:not([hidden])')?.textContent"), /fixed-version response lost/u);
   assert.equal(await evaluate("document.querySelector('[data-form-artifact-bar]').textContent"), "再存一个固定版本");
-  const ref = { artifact_id: artifactId, version: 1 };
-  assert.deepEqual(await evaluate("window.observedPin"), { posts: 1, committed: ref, reread: ref });
+  const stored = versions();
+  assert.deepEqual(stored.map(row => row.version), [1]);
+  const version_uuid = stored[0]!.version_uuid;
+  assert.ok(isUuid(version_uuid));
+  const line = { artifact_id: artifactId, version: 1 };
+  assert.deepEqual(await evaluate("window.observedPin"), { posts: 1, committed: { ...line, version_uuid }, reread: line });
   const fixed = read();
   assert.equal(fixed.artifact_id, artifactId);
   assert.equal(fixed.artifact_version, 1);
   assert.equal(fixed.version, form.version + 1);
   assert.equal(fixed.publication_pending, undefined);
-  assert.deepEqual(versions(), [1]);
 });

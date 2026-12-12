@@ -168,8 +168,9 @@
                 {
                   "type": "object",
                   "properties": {
-                    "artifact_id": {
-                      "type": "string"
+                    "version_uuid": {
+                      "type": "string",
+                      "format": "uuid"
                     },
                     "version": {
                       "type": "integer",
@@ -193,7 +194,7 @@
                     }
                   },
                   "required": [
-                    "artifact_id",
+                    "version_uuid",
                     "version",
                     "payload"
                   ]
@@ -237,8 +238,9 @@
         "output_schema": {
           "type": "object",
           "properties": {
-            "artifact_id": {
-              "type": "string"
+            "version_uuid": {
+              "type": "string",
+              "format": "uuid"
             },
             "version": {
               "type": "integer",
@@ -262,7 +264,7 @@
             }
           },
           "required": [
-            "artifact_id",
+            "version_uuid",
             "version",
             "payload"
           ]

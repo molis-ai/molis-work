@@ -662,7 +662,7 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
 
   // Seed one project artifact version and one Feed item.
   installProducers(browser.store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
-  openProjectVersionStores(browser.store).artifacts.commands.registerVersion({
+  const { artifact } = openProjectVersionStores(browser.store).artifacts.commands.registerVersion({
     ...pinnedArtifact("Secret frame artifact", undefined, "1"),
     project_id: projectId, actor_id: "security-test", artifact_id: "sec-artifact", version: 1,
     artifact_type_id: "example.note", schema_version: 1,
@@ -696,7 +696,7 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
   await cognia.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
 
   const cogniaArtifactRead = await cognia.evaluate<{ ok: boolean; error?: string }>(
-    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', artifactId: 'sec-artifact', version: '1' }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', version_uuid: '${artifact.version_uuid}' }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
   );
   assert.equal(cogniaArtifactRead.ok, false, "plugin without artifacts:read cannot read artifact frame-block");
 
@@ -708,7 +708,7 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
   await browser.surfaceReady("goals");
   await goals.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
 
-  const artifactHtml = await goals.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', artifactId: 'sec-artifact', version: '1' })`);
+  const artifactHtml = await goals.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', version_uuid: '${artifact.version_uuid}' })`);
   assert.match(artifactHtml, /example\.note|Secret frame artifact/, "Goals with active artifacts:read reads artifact block");
 
   const goalsFeedStageRead = await goals.evaluate<{ ok: boolean; error?: string }>(
@@ -728,7 +728,7 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
   });
 
   const revokedArtifactRead = await goals.evaluate<{ ok: boolean; error?: string }>(
-    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', artifactId: 'sec-artifact', version: '1' }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+    `globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', version_uuid: '${artifact.version_uuid}' }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
   );
   assert.equal(revokedArtifactRead.ok, false, "revoked artifacts:read immediately blocks artifact frame-block read (C-09)");
 

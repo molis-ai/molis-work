@@ -76,13 +76,13 @@ test("S-platform-identities a plugin cannot take a project platform identity bef
     assert.throws(() => impostor(host.actionRegistry(), "4b0b2d1c-5a43-4d43-9a7e-6f2c3c1e0a01"), reserved, "a Home plugin before any project opened");
     assert.throws(() => impostor(host.actionRegistry(project), "4b0b2d1c-5a43-4d43-9a7e-6f2c3c1e0a02", created.project_id), reserved,
       "a project plugin before its project's platform registered");
-    await assert.rejects(host.homeActionClient().invoke(home, { capability_id: read.capability_id }, { reference: { artifact_id: "none", version: 1 } }),
+    await assert.rejects(host.homeActionClient().invoke(home, { capability_id: read.capability_id }, { reference: { version_uuid: "cc364a5d-809c-466a-b940-69486daeff07" } }),
       { code: "actions.missing" }, "in the gap nobody answers");
     const rows = () => host.inspectActionMetadata(c, project).filter(row => row.capability_id === read.capability_id);
     assert.deepEqual(rows(), [], "nothing is registered under the reserved identity before the project opens");
     await host.withProject(project, () => undefined);
     assert.deepEqual(rows().map(row => [row.provider.provider_id, row.provider.kind]), [[ARTIFACTS_PROVIDER_ID, "system"]]);
-    const answered = await host.actionClient(project).invoke(c, { capability_id: read.capability_id }, { reference: { artifact_id: "none", version: 1 } });
+    const answered = await host.actionClient(project).invoke(c, { capability_id: read.capability_id }, { reference: { version_uuid: "cc364a5d-809c-466a-b940-69486daeff07" } });
     assert.equal(typeof answered, "object", "the unnamed call reaches the platform's handler");
     assert.notEqual(answered, null);
     assert.deepEqual(ran, [], "no plugin handler ever ran");

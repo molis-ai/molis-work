@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -37,13 +38,13 @@ function graphOver(versions: Map<string, ArtifactVersionRecord>) {
     manifest: id => id === DIFF ? manifest : undefined, contract: () => undefined, generation: id => id === DIFF ? 1 : undefined,
     installation: () => undefined, enabledPluginIds: () => [DIFF], ensureStarted: async () => undefined,
   };
-  const read = (reference: ArtifactReference) => versions.get(`${reference.artifact_id}@${reference.version}`) ?? null;
+  const read = (reference: ArtifactReference) => versions.get(reference.version_uuid) ?? null;
   return new PluginInputGraph({ projectId: PROJECT, lifecycle, repository: new MemoryPluginWiringRepository(), artifacts: { read },
     systemSources: SYSTEM_OUTPUT_SOURCES });
 }
 
 function snapshot(artifact_id: string, producer: string, signature: string): ArtifactVersionRecord {
-  return { artifact_id, version: 1, artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION, producer_plugin_id: producer,
+  return { version_uuid: randomUUID(), artifact_id, version: 1, artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION, producer_plugin_id: producer,
     producer_binding_signature: signature, availability: "available", lifecycle_state: "active" } as ArtifactVersionRecord;
 }
 
@@ -55,18 +56,20 @@ test("BSH-05 a binding reads system.materials; a version on its output that anot
   graph.bind({ project_id: PROJECT, actor_id: "owner", target_plugin_id: DIFF, target_port: "before", source_plugin_id: MATERIALS_PROVIDER_ID, source_port: "before", origin: "user" });
   assert.ok(graph.view().plugins[0]?.ports[0]?.candidates.some(candidate => candidate.source_plugin_id === MATERIALS_PROVIDER_ID && candidate.source_port === "before"));
 
-  versions.set("own@1", snapshot("own", MATERIALS_PROVIDER_ID, SYSTEM_MATERIALS_SOURCE.signature));
-  graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port: "before", reference: { artifact_id: "own", version: 1 } });
-  assert.deepEqual(graph.reference(DIFF, "before"), { artifact_id: "own", version: 1 });
+  const own = snapshot("own", MATERIALS_PROVIDER_ID, SYSTEM_MATERIALS_SOURCE.signature);
+  versions.set(own.version_uuid, own);
+  graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port: "before", reference: { version_uuid: own.version_uuid } });
+  assert.deepEqual(graph.reference(DIFF, "before"), { version_uuid: own.version_uuid });
 
   // BSH-07: after adoption the retired Files producer id/signature is not the platform's current registration; the same subject
   // (fixed version or snapshot) cannot be handed on or read back under the old identity.
   for (const [id, producer, signature] of [["forged", "4d58cf59-d69d-4fb8-8bfe-246a66520f93", SYSTEM_MATERIALS_SOURCE.signature], ["stale", MATERIALS_PROVIDER_ID, "an-old-signature"]] as const) {
-    versions.set(`${id}@1`, snapshot(id, producer, signature));
-    graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port: "before", reference: { artifact_id: id, version: 1 } });
+    const wrong = snapshot(id, producer, signature);
+    versions.set(wrong.version_uuid, wrong);
+    graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port: "before", reference: { version_uuid: wrong.version_uuid } });
     assert.equal(graph.reference(DIFF, "before"), null, `${id}: not the platform's current registration`);
   }
-  assert.throws(() => graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port: "diagram", reference: { artifact_id: "own", version: 1 } }),
+  assert.throws(() => graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port: "diagram", reference: { version_uuid: own.version_uuid } }),
     (error: unknown) => error instanceof PluginWiringError && error.code === "plugin.port_unknown");
 });
 

@@ -1,6 +1,6 @@
 export {refreshCodingSavedHistory} from './saved-history.js';
 export { codingPrompts } from "./prompts.js";
-export { goalContextReference } from "./goal-context.js";
+export { goalContextDigest } from "./goal-context.js";
 export { codingReportPreview } from "./report.js";
 export { codingChangeSetPreview, codingNetChange } from "./changeset.js";
 export { codingRoundTally, type ChangeTally as CodingRoundTally } from "./round-tally.js";

@@ -30,7 +30,7 @@ export function createFixedVersionReplication<R extends FixedVersionRecord>(db: 
       if (result.artifact.availability === 'unavailable' && version.availability !== 'unavailable') fail('不能通过同步覆盖不可用状态');
       if (result.artifact.availability === 'unavailable' && result.artifact.unavailable_reason !== version.unavailable_reason) fail('不可用原因冲突');
       if (result.artifact.lifecycle_state === 'archived' && (result.artifact.archived_at !== version.archived_at || result.artifact.archived_by !== version.archived_by)) fail('归档历史冲突');
-      const reference = { project_id: context.projectId, artifact_id: version.artifact_id, version: version.version, actor_id: version.owner_actor_id };
+      const reference = { project_id: context.projectId, version_uuid: result.artifact.version_uuid, actor_id: version.owner_actor_id };
       if (version.availability === 'unavailable') service(undefined, undefined, serviceOptions).markUnavailable({ ...reference, reason: version.unavailable_reason! });
       if (version.lifecycle_state === 'archived') {
         const archiver = version.archived_by!;

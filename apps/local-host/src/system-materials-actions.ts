@@ -114,7 +114,7 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
     const previous = ports.processItems.query.latestArtifactVersion(projectId, artifact_id)?.version ?? 0;
     const saved = ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: actorId, artifact_id, version: previous + 1, ...type,
       content: { kind: "inline", payload }, supersedes_version: previous === 0 ? null : previous, producer, scope: "personal" });
-    graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port, reference: { artifact_id, version: previous + 1 }, scope_key: projectId });
+    graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port, reference: { version_uuid: saved.artifact.version_uuid }, scope_key: projectId });
     return saved.artifact;
   }
   /** Reading another folder than the ports last carried withdraws what they hand on, in the same transaction as the read's own writes. */
@@ -181,7 +181,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
     });
     graph?.evaluateAll();
     const ref: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(folder.workspace_id, path) },
-      pin: { mode: "snapshot", version: { artifact_id: saved.artifact_id, version: saved.version } } };
+      pin: { mode: "snapshot", version: { version_uuid: saved.version_uuid } } };
     return { ref, port, snapshot: content };
   }
   return capture;

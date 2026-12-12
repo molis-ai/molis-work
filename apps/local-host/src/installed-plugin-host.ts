@@ -471,7 +471,7 @@ function standaloneActions(projectId: string): NonNullable<InstalledPluginHostOp
 }
 
 async function openInstalledRegistry(options: InstalledPluginHostOptions, actions: PluginPlatformOptions['actions'], storage: PartitionPrivateStorage): Promise<{ platform: PluginPlatform; actions: PluginPlatformOptions['actions'] }> {
-  const versions = openProjectVersionStores(options.store);
+  const versions = openProjectVersionStores(options.store, undefined, undefined, options.homeDirectory);
   const state = await ensureProjectPlugins({ store: options.store, ...versions, projectId: options.projectId, actorId: options.actorId ?? 'web-user',
     homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),
     ...(options.servicePermits ? { servicePermits: options.servicePermits } : {}), ...(options.routePrefix === undefined ? {} : { routePrefix: options.routePrefix }) });

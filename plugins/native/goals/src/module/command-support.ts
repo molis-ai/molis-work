@@ -1,3 +1,4 @@
+import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { goalErrors } from "./errors.js";
 import { createHash } from "node:crypto";
@@ -7,7 +8,7 @@ import { GoalsRepository } from "./repository.js";
 export interface GoalsCommandContextOptions {
   now?: () => Date;
   /** The Goal's confirmed deliverables, read where they are kept. Without it, a verified report meets nothing: only the person's acceptance does. */
-  deliverables?: (projectId: string, goalId: string) => ReadonlyArray<{ artifact_id: string; version: number }>;
+  deliverables?: (projectId: string, goalId: string) => ReadonlyArray<ArtifactReference>;
 }
 
 export class GoalsCommandContext {

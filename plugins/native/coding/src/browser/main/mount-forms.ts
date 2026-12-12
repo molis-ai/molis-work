@@ -22,7 +22,7 @@ async function saveGoal(page: Page) {
   s.goalSaving = true;
   button.disabled = true;
   try {
-    await api(page, sessionPath(id) + "/goal", "PUT", { goal_id: choice?.snapshot.goal.goal_id ?? null, expected_artifact_id: choice?.reference.artifact_id });
+    await api(page, sessionPath(id) + "/goal", "PUT", { goal_id: choice?.snapshot.goal.goal_id ?? null, expected_digest: choice?.digest });
     if (ticket === s.goalTicket && s.current === id) {
       q<HTMLDialogElement>("[data-coding-goal-dialog]").close();
       await readCurrent(page);

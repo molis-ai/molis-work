@@ -1,4 +1,5 @@
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -49,9 +50,9 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "0b779418-cc11-441a-8703-061d9144bbc4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "Plan", steps: [
+  const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [
     { id: "step-1", title: "读取样本", acceptance: "读到 EVIDENCE" }, { id: "step-2", title: "核对结论", acceptance: "记录结果" }, { id: "step-3", title: "整理说明", acceptance: "写出总结" }] };
-  const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
+  const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
     const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, directory, title: "Amend" });
@@ -127,8 +128,8 @@ test("a later round continues the same unfinished graph, keeping a person's chan
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "50e3cb52-9fdd-4600-86cc-c938b9e1b934", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "Plan", steps: [{ id: "step-1", title: "读取样本", acceptance: "读到" }, { id: "step-2", title: "收尾", acceptance: "完成" }] };
-  const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
+  const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [{ id: "step-1", title: "读取样本", acceptance: "读到" }, { id: "step-2", title: "收尾", acceptance: "完成" }] };
+  const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const finish = async (ref: any) => { const until = Date.now() + 20_000; for (;;) { const view = await adapter.read(ref); if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) return view; if (Date.now() > until) throw new Error("timeout " + JSON.stringify(view)); await new Promise(resolve => setTimeout(resolve, 10)); } };
   try {
@@ -191,9 +192,9 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion in version space 
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "38879fbd-9cda-4804-84f8-98ac50886e83", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "Plan", steps: [
+  const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [
     { id: "step-1", title: "第一步", acceptance: "完成第一步" }, { id: "step-2", title: "第二步", acceptance: "完成第二步" }] };
-  const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
+  const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
     const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const session = await adapter.createSession({ ...owner, directory, title: "ReconcileCAS" });

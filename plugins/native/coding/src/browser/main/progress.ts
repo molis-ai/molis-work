@@ -51,10 +51,10 @@ function drawFacts(page: Page, value: ProgressPreview) {
   const { readText, q } = page, region = q("[data-coding-progress-facts]");
   const add = (tag: "h3" | "p", text: string) => region.append(el(tag, text));
   add("h3", uiText.text("coding.progress.goal-title", { title: value.report_goal.title }));
-  add("p", uiText.text("coding.progress.artifact", { title: value.title, version: value.reference.version }));
+  add("p", uiText.text("coding.progress.artifact", { title: value.title, version: value.version }));
   drawCurrentGoal(page, add, value);
   const now = value.current ? "\n" + uiText.text("coding.progress.source-now", { version: codingGoalVersionLabel({ agreement_version: value.current.state.agreement.version }, readText), cursor: value.current.state.goal_event_cursor }) : "";
-  q("[data-coding-progress-source]").textContent = value.reference.artifact_id + " v" + value.reference.version + "\n" + uiText.text("coding.progress.source-goal", { goal: value.report_goal.goal_id }) + "\n"
+  q("[data-coding-progress-source]").textContent = uiText.text("coding.progress.source-goal", { goal: value.report_goal.goal_id }) + "\n"
     + uiText.text("coding.progress.source-basis", { version: codingGoalVersionLabel(value.report_goal, readText), cursor: value.report_goal.goal_event_cursor }) + now;
 }
 

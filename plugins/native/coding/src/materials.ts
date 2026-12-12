@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { materialsActions, type MaterialRef, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -8,6 +9,7 @@ import { AGENT_TEXT_MATERIAL_ID_CHARS, AGENT_INLINE_MATERIAL_TITLE_CHARS, agentT
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createHash } from "node:crypto";
+import { codingText } from "./words.js";
 
 const codingMaterialErrors = defineErrorCodes("coding", { material_unreadable: "invalid" });
 
@@ -36,7 +38,8 @@ export function materialSelection(value: unknown): CodingMaterial[] {
   const picks = value.map((item): CodingMaterial => {
     if (!item || typeof item !== "object" || typeof item.title !== "string") throw new Error("材料无效，请重新选择");
     try { assertMaterialRef(item.ref); } catch { throw new Error("材料无效，请重新选择"); }
-    return { ref: item.ref as MaterialRef, title: (item.title as string).trim() || (item.ref as MaterialRef).subject.id };
+    const ref: MaterialRef = item.ref;
+    return { ref, title: item.title.trim() || (ref.subject.kind === "artifact" ? codingText("coding.turn.material") : ref.subject.id) };
   });
   if (new Set(picks.map(materialKey)).size !== picks.length) throw new Error("材料选择重复");
   return picks;
@@ -44,10 +47,9 @@ export function materialSelection(value: unknown): CodingMaterial[] {
 
 /** An exact fixed version a request names (a change set's expected version). */
 export function artifactReferenceOf(value: unknown): ArtifactReference {
-  const item = value as { artifact_id?: unknown; version?: unknown } | null;
-  if (!item || typeof item !== "object" || typeof item.artifact_id !== "string" || !item.artifact_id.trim()
-    || item.artifact_id.length > 200 || !Number.isSafeInteger(item.version) || (item.version as number) < 1) throw new Error("材料版本无效");
-  return { artifact_id: item.artifact_id, version: item.version as number };
+  const item = value as Partial<ArtifactReference> | null;
+  if (!isUuid(item?.version_uuid)) throw new Error("材料版本无效");
+  return { version_uuid: item.version_uuid };
 }
 
 export function savedMaterials(context: PluginStartContext, sessionId: string): CodingMaterial[] {
@@ -71,7 +73,7 @@ export interface CodingFailedMaterial {
   reason: string;
   failure_kind?: "not_found" | "forbidden" | "unavailable";
   error_code?: string;
-  artifact_id?: string;
+  version_uuid?: string;
 }
 
 function classifyMaterialReadError(error: unknown): { failure_kind: "not_found" | "forbidden" | "unavailable"; error_code?: string; reason: string } {
@@ -152,7 +154,7 @@ async function resolveMaterialEntries(context: PluginStartContext, materials: re
         reason: classified.reason,
         failure_kind: classified.failure_kind,
         ...(classified.error_code ? { error_code: classified.error_code } : {}),
-        ...(fixed ? { artifact_id: fixed.artifact_id } : {}),
+        ...(fixed ? { version_uuid: fixed.version_uuid } : {}),
       });
     }
   }
@@ -219,7 +221,7 @@ function overflowFromMaterials(material: CodingPickedMaterial, read: MaterialsRe
     material_id: frozenMaterialId(material, read.read_revision),
     title: read.title || material.title,
     material_ref: readRef(material.ref, read.read_revision),
-    ...(fixed ? { source_artifact_id: fixed.artifact_id, source_version: fixed.version } : {}),
+    ...(fixed ? { source_version_uuid: fixed.version_uuid } : {}),
     read_revision: read.read_revision,
     delivery: "on-demand",
     pointer: `materials.read ${material.ref.subject.kind}:${material.ref.subject.id.slice(0, 60)}`,
@@ -233,7 +235,7 @@ function overflowFromKnowledge(material: CodingMaterial, read: KnowledgeReadResp
     material_id: frozenMaterialId(material, read.revision),
     title: read.title || material.title,
     material_ref: readRef(material.ref, read.revision),
-    ...(fixed ? { source_artifact_id: fixed.artifact_id, source_version: fixed.version } : {}),
+    ...(fixed ? { source_version_uuid: fixed.version_uuid } : {}),
     read_revision: read.revision,
     delivery: "on-demand",
     total_chars: totalChars,
@@ -264,7 +266,7 @@ function fromMaterials(material: CodingPickedMaterial, read: MaterialsReadResult
       title,
       ...(inline.subject ? { subject: inline.subject } : {}),
       material_ref: pinnedRef,
-      ...(inline.source_artifact_id !== undefined ? { source_artifact_id: inline.source_artifact_id, source_version: inline.source_version } : {}),
+      ...(inline.source_version_uuid !== undefined ? { source_version_uuid: inline.source_version_uuid } : {}),
       read_revision: read.read_revision,
       delivery: "on-demand",
       total_chars: text.length,
@@ -292,7 +294,7 @@ function fromKnowledge(material: CodingMaterial, read: KnowledgeReadResponse): {
       title,
       ...(inline.subject ? { subject: inline.subject } : {}),
       material_ref: readRef(material.ref, read.revision),
-      ...(inline.source_artifact_id !== undefined ? { source_artifact_id: inline.source_artifact_id, source_version: inline.source_version } : {}),
+      ...(inline.source_version_uuid !== undefined ? { source_version_uuid: inline.source_version_uuid } : {}),
       read_revision: read.revision,
       delivery: "on-demand",
       total_chars: totalChars,
@@ -329,7 +331,7 @@ function envelope(
       : meta),
     material_ref: readRef(material.ref, revision),
   };
-  const result: AgentTextMaterial = fixed ? { ...plain, source_artifact_id: fixed.artifact_id, source_version: fixed.version } : plain;
+  const result: AgentTextMaterial = fixed ? { ...plain, source_version_uuid: fixed.version_uuid } : plain;
   // Same envelope and bound as the model-facing adapter.
   agentTextMaterialContent(result);
   return result;

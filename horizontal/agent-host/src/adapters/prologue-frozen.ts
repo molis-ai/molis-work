@@ -2,9 +2,11 @@ import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/moli
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
+import { replyTokens } from "./prologue-run-params.js";
+import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
-import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, planTextMaterial, type AgentCreateSessionRequest, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, planTextMaterial, type AgentCreateSessionRequest, type AgentRunBudget, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { type PrologueModelConfiguration } from "./prologue.js";
 
@@ -32,11 +34,12 @@ export function effectiveContextWindow(
 
 /**
  * How long one reply may be on a model, from its context window (SUP-06): half the stated `context_tokens` (the runtime's default
- * window when the model states none), never under 1,024. One rule for every caller that sizes a reply by the model rather than
+ * window when the model states none), never under 1,024. A larger window does not mean longer replies: models with a 1M window take
+ * 128K of output or less and refuse a request for more, so the half of the default window is also the most asked for. One rule for every caller that sizes a reply by the model rather than
  * by a number of its own; the build agent narrows it further by role.
  */
 export function windowOutputCeiling(contextTokens: number | undefined): number {
-  return Math.max(1_024, Math.floor((contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS) / 2));
+  return Math.max(1_024, Math.floor(Math.min(contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS, DEFAULT_CONTEXT_WINDOW_TOKENS) / 2));
 }
 
 /** Estimate whether the input and reserved output fit the selected model's window. */
@@ -45,15 +48,23 @@ export function fitsModelInput(contextTokens: number | undefined, outputTokens: 
   return messages.reduce((tokens, text) => tokens + counter.count(text).tokens, outputTokens) < (contextTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS);
 }
 
+/**
+ * How much context a Run takes before its earlier part is compacted. The person's rate for the model comes first: that share of the
+ * window (the runtime's default one while the model states none), less when the reply needs the room. Otherwise the Agent's declared
+ * share of a known window, or its fixed line.
+ */
 export function effectiveCompactionAboveTokens(
   compaction: { above_tokens: number; window_ratio?: number },
-  windowTokens: number | undefined,
-  windowUnknown?: boolean,
+  context: Pick<NonNullable<AgentRunView["frozen"]["model_context"]>, "window_tokens" | "window_unknown" | "compact_at_percent"> | undefined,
+  reply?: { thinking?: ModelThinking; budget?: AgentRunBudget | null },
 ): number {
-  if (compaction.window_ratio !== undefined && windowTokens !== undefined && !windowUnknown) {
-    return Math.max(1, Math.floor(windowTokens * compaction.window_ratio));
+  if (!context) return compaction.above_tokens;
+  const { window_tokens: window, window_unknown, compact_at_percent: percent } = context;
+  if (percent !== undefined) {
+    const room = Math.min(replyTokens(reply ?? {}), Math.floor(window / 2));
+    return Math.max(1, Math.min(Math.floor(window * percent / 100), window - room));
   }
-  return compaction.above_tokens;
+  return compaction.window_ratio !== undefined && !window_unknown ? Math.max(1, Math.floor(window * compaction.window_ratio)) : compaction.above_tokens;
 }
 
 /**
@@ -71,8 +82,10 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
   const resolvedWindow = defaultWindow !== undefined || model.context_tokens !== undefined || request.budget?.context_window_tokens !== undefined
     ? effectiveContextWindow(model.context_tokens, defaultWindow, request.budget?.context_window_tokens)
     : undefined;
+  const modelContext = resolvedWindow && { ...resolvedWindow, prompt_includes_cache: promptIncludesCache(model.protocol),
+    ...(model.compact_at_percent === undefined ? {} : { compact_at_percent: model.compact_at_percent }) };
   const compactionAboveTokens = role.compaction
-    ? effectiveCompactionAboveTokens(role.compaction, resolvedWindow?.window_tokens, resolvedWindow?.window_unknown)
+    ? effectiveCompactionAboveTokens(role.compaction, modelContext, { thinking: model.thinking, budget: request.budget })
     : undefined;
   return {
     ...(role.subagent_workspaces ? { subagent_workspaces: structuredClone(role.subagent_workspaces) } : {}),
@@ -104,6 +117,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
       const item = {
         material_id: material.material_id,
         title: material.title,
+        ...(material.subject ? { subject: structuredClone(material.subject) } : {}),
         ...(material.material_ref ? { material_ref: structuredClone(material.material_ref) } : {}),
         ...(material.read_revision ? { read_revision: material.read_revision } : {}),
         ...(material.delivery ? { delivery: material.delivery } : {}),
@@ -111,7 +125,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
         ...(material.delivered_chars !== undefined ? { delivered_chars: material.delivered_chars } : {}),
         ...(material.overflow_materials?.length ? { overflow_materials: structuredClone(material.overflow_materials) } : {}),
       };
-      return material.source_artifact_id === undefined ? item : { ...item, source_artifact_id: material.source_artifact_id, source_version: material.source_version };
+      return material.source_version_uuid === undefined ? item : { ...item, source_version_uuid: material.source_version_uuid };
     }),
     ...(imageMaterials.length ? { image_materials: imageMaterials.map(({ material_id, title, media_type, attachment }) => ({ material_id, title, media_type, attachment: structuredClone(attachment) })) } : {}),
     ...(request.execution_plan ? { execution_plan: request.execution_plan } : {}),
@@ -119,10 +133,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     ...(request.history === "digest" ? { history: "digest" as const } : {}),
     ...(model.thinking ? { thinking: model.thinking } : {}),
     ...(request.reasoning_effort ? { reasoning_effort: request.reasoning_effort } : {}),
-    ...(resolvedWindow && (defaultWindow !== undefined || model.context_tokens !== undefined || request.budget?.context_window_tokens !== undefined) ? { model_context: {
-      ...resolvedWindow,
-      prompt_includes_cache: promptIncludesCache(model.protocol),
-    } } : {}),
+    ...(modelContext ? { model_context: modelContext } : {}),
     budget: request.execution_plan ? { ...request.budget, max_turns: request.budget?.max_turns ?? Math.min(Number.MAX_SAFE_INTEGER, budgets.planBaseTurns + request.execution_plan.steps.length * budgets.planTurnsPerStep) } : request.budget ?? null,
     ...(request.workspace === "none" ? { workspace: "none" } : request.workspace === "business" ? { workspace: "business" } : { directory: structuredClone(request.directory) }),
   };
@@ -143,8 +154,8 @@ export function addMaterialBytes(total: number, text: string): number {
 export function validateRunAttachments(request: AgentStartRequest, supportsImages: boolean, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   const pin = request.execution_plan?.source;
   const textMaterials = (request.text_materials ?? []).map(item => {
-    if (pin && item.source_artifact_id === pin.artifact_id && item.source_version === pin.version) return planTextMaterial(item, budgets.untrustedChars);
-    if (request.workspace !== "business" || item.read_by_range || item.source_artifact_id !== undefined) return item;
+    if (pin && item.source_version_uuid === pin.version_uuid) return planTextMaterial(item, budgets.untrustedChars);
+    if (request.workspace !== "business" || item.read_by_range || item.source_version_uuid !== undefined) return item;
     if (agentTextMaterialContent(item, Number.MAX_SAFE_INTEGER).length <= budgets.untrustedChars) return item;
     return { ...item, read_by_range: true as const, delivery: "on-demand" as const, total_chars: item.text.length, delivered_chars: 0 };
   });

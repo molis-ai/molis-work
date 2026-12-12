@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { shelfFolderDigest } from "./file-hash.js";
 import path from "node:path";
@@ -71,9 +72,9 @@ export class ShelfAdmissions {
       // can be explicitly received again; deleted copies are new admissions.
       if (input.artifact_source) {
         const source = input.artifact_source;
+        if (!isUuid(source.reference?.version_uuid)) throw shelfErrors.invalid("成果来源缺少有效的版本编号");
         const originalIndex = catalog.items.findIndex(item => item.artifact_source?.project_id === source.project_id
-          && item.artifact_source.reference.artifact_id === source.reference.artifact_id
-          && item.artifact_source.reference.version === source.reference.version);
+          && item.artifact_source.reference.version_uuid === source.reference.version_uuid);
         const original = originalIndex >= 0 ? catalog.items[originalIndex] : undefined;
         if (original) {
           if (original.artifact_source!.content_hash !== source.content_hash) throw shelfErrors.source_conflict("同一成果版本的内容不一致，未覆盖已有副本");

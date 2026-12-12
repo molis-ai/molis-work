@@ -2,17 +2,16 @@ import { pagesCollection } from "./replication.js";
 import { createPagesSyncContent } from "./sync-content.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginArtifactClient, PluginDefinition, PluginMaterialsClient, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginMaterialsClient, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pagesManifest } from "./manifest.js";
 import { createPagesActionHandlers, pagesActions, PAGES_SUBJECT_KIND, type PagesActionPorts } from "./actions.js";
 import { pagesCommentActions } from "./comment-actions.js";
 import { createPagesContentHandlers } from "./content-actions.js";
-import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID } from "./contract.js";
 import { pagesErrors } from "./error.js";
 import { preparePagesImport, type PagesImportFile, type PreparedPagesImport } from "./import-files.js";
 import { PagesStore, type PagesSql, type PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
-import { promotePagesDocument } from "./promote.js";
+import { promotePagesDocument, readPagesFixedVersion } from "./promote.js";
 import { pagesSkills } from "./skills.js";
 import { promptBodies } from "./native-markdown.js";
 import { PagesChanges } from "./refresh.js";
@@ -26,10 +25,10 @@ export function createPagesPlugin(): PluginDefinition {
     syncProjection: (_id, scope) => ({ records: pagesCollection(scope.projectId), content: createPagesSyncContent(scope) }),
     prompt_bodies: promptBodies, methods: pagesSkills, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
-    const database = context.services?.database, artifacts = context.services?.artifacts, actions = context.services?.actions, partition = context.project_id;
+    const database = context.services?.database, fixed = context.services?.fixedVersions, actions = context.services?.actions, partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "文档只在个人空间或项目里打开");
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供文档库");
-    if (!artifacts) throw new ActionError("actions.unredeemed", "宿主未提供成果服务");
+    if (!fixed) throw new ActionError("actions.unredeemed", "宿主未提供固定版本服务");
     if (!actions) throw new ActionError("actions.unredeemed", "宿主未提供动作服务");
     // The generation attempts this instance started (memory only); reads and writes of this instance share them.
     const attempts = new Map<string, boolean>();
@@ -47,21 +46,24 @@ export function createPagesPlugin(): PluginDefinition {
     }
     const readOnly: PagesSql = { get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
       run: () => { throw new ActionError("actions.execution_failed", "文档的读取不写入"); } };
+    const fixedOrdinals = (ids: readonly string[]) => new Map([...fixed.latest(PAGES_SUBJECT_KIND, ids)].map(([id, version]) => [id, version.ordinal] as const));
     const stores: PagesStores = {
-      read: run => run(new PagesStore(readOnly, partition, attempts)),
+      read: run => run(new PagesStore(readOnly, partition, attempts).withFixedVersions(fixedOrdinals)),
       async write(caller, run) {
         const changes = new PagesChanges();
         const result = await database.transaction(() => caller.beforeEffect(), transaction =>
-          run(new PagesStore(transaction, partition, attempts, undefined, undefined, changes.record)));
+          run(new PagesStore(transaction, partition, attempts, undefined, undefined, changes.record).withFixedVersions(fixedOrdinals)));
         changes.publish(context.services?.ui, caller);
         return result;
       },
     };
     const model = context.services?.model;
     const ports: PagesActionPorts = { ...stores,
-      readFixedVersion: (id, version) => readFixedVersion(artifacts, id, version),
+      readFixedVersion: (id, ordinal) => readPagesFixedVersion(fixed, id, ordinal),
+      fixedOrdinals: id => fixed.list(PAGES_SUBJECT_KIND, id).filter(version => version.withdrawn_at === null).map(version => version.ordinal),
+      kept: versionUuid => fixed.readJson(versionUuid),
       async promote(id, goalId, caller) {
-        const result = await promotePagesDocument(database, artifacts, partition, id, caller, goalId);
+        const result = await promotePagesDocument(stores, fixed, id, caller, goalId);
         const changes = new PagesChanges();
         changes.record("document", result.document.id);
         changes.publish(context.services?.ui, caller);
@@ -75,22 +77,6 @@ export function createPagesPlugin(): PluginDefinition {
       actions: [...createPagesActionHandlers(ports), ...createPagesContentHandlers(actions)],
       routes: pagesRoutes(context) };
   } };
-}
-
-function readFixedVersion(artifacts: PluginArtifactClient, id: string, version: number) {
-  let artifact: ReturnType<PluginArtifactClient["readOwn"]>;
-  try { artifact = artifacts.readOwn({ artifact_id: "pages-" + id, version }); }
-  catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "artifacts.plugin_denied") return null;
-    throw error;
-  }
-  if (!artifact || artifact.artifact_type_id !== PAGES_ARTIFACT_TYPE_ID || artifact.schema_version !== PAGES_ARTIFACT_SCHEMA_VERSION
-    || artifact.availability !== "available" || artifact.lifecycle_state === "archived" || artifact.content_kind !== "inline"
-    || artifact.origin.kind !== "pinned" || artifact.origin.subject.kind !== PAGES_SUBJECT_KIND || artifact.origin.subject.id !== id) return null;
-  const payload = artifact.payload;
-  if (!payload || typeof payload !== "object" || !("title" in payload) || typeof payload.title !== "string"
-    || !("page_id" in payload) || payload.page_id !== id || !("body" in payload) || !payload.body) return null;
-  return { title: payload.title, body: payload.body };
 }
 
 function versionFromQuery(value: string | undefined): number {

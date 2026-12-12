@@ -1683,7 +1683,7 @@ test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery che
   const requirements = Array.from({ length: 81 }, (_, i) => ({ statement: `Requirement ${i}`, expected: "expected ".repeat(150).trim() }));
   const start = { title: "Review", brief: "Verify each requirement", acceptance: "All reported", requirements };
   await executors["delegate-work"]!({ args: start } as never);
-  const artifacts = Array.from({ length: 9 }, (_, i) => ({ artifact_id: `a${i}`, version: 1 }));
+  const artifacts = Array.from({ length: 9 }, () => ({ version_uuid: crypto.randomUUID() }));
   const command_call_ids = Array.from({ length: 42 }, (_, i) => `call${i}`);
   const touched = requirements.map((_, i) => `r${i}`);
   const delivery = { summary: "reviewed", touched, checks: touched.map(requirement_id => ({
@@ -1897,8 +1897,7 @@ test("RAC-2921 Assistant.send keeps ordinary attachments and internal directorie
     const frozen = (await f.adapter.read({ session_id: work.session_id!, run_id: sent.run_id! })).frozen.text_materials;
     for (const id of ["situation", "capabilities", "material-web-1"]) assert.ok(frozen.some(item => item.material_id === id), `${id} comes from the production round assembler`);
     for (const item of frozen) {
-      assert.equal(Object.hasOwn(item, "source_artifact_id"), false);
-      assert.equal(Object.hasOwn(item, "source_version"), false);
+      assert.equal(Object.hasOwn(item, "source_version_uuid"), false);
     }
     const request = f.requests[0] as { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
     const texts = request.messages.flatMap(message => typeof message.content === "string" ? [message.content] : message.content.flatMap(part => part.type === "text" && part.text !== undefined ? [part.text] : []));

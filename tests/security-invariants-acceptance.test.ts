@@ -383,14 +383,14 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
     readCommandOutput: async (_session: unknown, output: { call_id: string }) =>
       ({ ref: output, command: "node --test", exit_code: output.call_id === "c-pass" ? 0 : 1, stdout: "", stderr: "", truncated: false }) as never,
   } as AgentRuntimeAdapter);
-  await host.withProject(a, ({ store }) => {
-    openProjectVersionStores(store).artifacts.commands.registerVersion({
+  const evidenceVersion = await host.withProject(a, ({ store }) => {
+    return openProjectVersionStores(store).artifacts.commands.registerVersion({
       project_id: a.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "art-evd", version: 1,
       artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
       producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
       content: { kind: "inline", payload: { title: "报告", body: { type: "doc", content: [] } } },
       ...pinnedArtifact("报告", { kind: "document", id: "art-evd" }),
-    });
+    }).artifact.version_uuid;
   });
 
   const worker = (extra: Partial<ActionCallContext> = {}) => agent(a.project_id, {
@@ -451,15 +451,15 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
   // EVD-42: unreadable artifact -> evidence_unreadable; readable artifact passes truthfully for any session.
   const unreadableArt = await call(reviewer(), acceptanceActions.report, {
     subject: SUBJECT,
-    reports: [{ requirement_id: "r-peer", verdict: "supports", checked: { version: "v1" }, method: "review", observed: "missing", evidence: [{ kind: "artifact_version", artifact_id: "art-nonexistent", version: 1 }] }],
+    reports: [{ requirement_id: "r-peer", verdict: "supports", checked: { version: "v1" }, method: "review", observed: "missing", evidence: [{ kind: "artifact_version", version_uuid: "c84b76d5-a434-41b0-84aa-619e5e33ed90" }] }],
   });
   assert.deepEqual([unreadableArt.requirements[1]!.check?.gap, unreadableArt.requirements[1]!.verified], ["evidence_unreadable", false]);
 
-  const artCheck = await host.actionClient(a).invoke(reviewer(), { capability_id: "artifacts.read" }, { reference: { artifact_id: "art-evd", version: 1 } }) as { selected: unknown };
+  const artCheck = await host.actionClient(a).invoke(reviewer(), { capability_id: "artifacts.read" }, { reference: { version_uuid: evidenceVersion } }) as { selected: unknown };
   assert.ok(artCheck.selected, "reviewer can read the registered artifact");
   const artOk = await call(reviewer(), acceptanceActions.report, {
     subject: SUBJECT,
-    reports: [{ requirement_id: "r-peer", verdict: "supports", checked: { version: "v1" }, method: "review", observed: "good", evidence: [{ kind: "artifact_version", artifact_id: "art-evd", version: 1 }] }],
+    reports: [{ requirement_id: "r-peer", verdict: "supports", checked: { version: "v1" }, method: "review", observed: "good", evidence: [{ kind: "artifact_version", version_uuid: evidenceVersion }] }],
   });
   assert.equal("tier" in (artOk.requirements[1]!.check ?? {}), false);
   assert.deepEqual([artOk.requirements[1]!.check?.gap, artOk.requirements[1]!.verified, artOk.requirements[1]!.satisfied], [null, true, true]);

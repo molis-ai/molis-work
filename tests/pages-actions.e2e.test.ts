@@ -22,6 +22,106 @@ const namesItself = (title: string, version?: number) => `(() => {
 // The workbench's fallback runs 250 ms after it opens an item; wait just past 250 ms + two animation frames.
 const pastFallback = () => new Promise(resolve => setTimeout(resolve, 320));
 
+test("T5 Pages cancels the actual writing request and clears the attributed cursor in both browser windows", { timeout: 90_000 }, async t => {
+  const started = Promise.withResolvers<AbortSignal>();
+  const answer = Promise.withResolvers<string>();
+  const answered = Promise.withResolvers<void>();
+  t.after(() => answer.resolve("late answer"));
+  const first = await openGoalBrowser(t, true, undefined, async (prompt, options) => {
+    if (!prompt.includes("fixture text shared by both editors")) return "";
+    assert.ok(options?.signal);
+    started.resolve(options.signal);
+    const late = await answer.promise;
+    answered.resolve();
+    return late;
+  }, undefined, undefined, { chrome });
+  if (!first) return;
+  const second = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!second) return;
+
+  const sharedText = "fixture text shared by both editors", sharedBlockId = crypto.randomUUID();
+  async function openDocument(browser: NonNullable<typeof first>, user: string) {
+    // The two otherwise unmodified Pages frames use a deterministic transport instead of a remote Worker.
+    await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
+      target[key]=host=>{if(key==='pages'&&!host.side){const editor=window.MolisWorkPagesEditor;
+        window.MolisWorkPagesEditor={...editor,mount(dom,options){
+          const handle=editor.mount(dom,options);
+          const participant={kind:'human', userId:${JSON.stringify(user)}, id:${JSON.stringify(user)}};
+          const relay=window.pagesCancelRelay={frames:[],snapshot:()=>({block:handle.view.state.doc.firstChild?.attrs.id,
+            peers:handle.view.state.plugins.find(plugin=>plugin.key.startsWith('pages-peer-cursors'))?.getState(handle.view.state),
+            markers:[...handle.view.dom.querySelectorAll('.pages-peer-caret')].map(element=>element.getAttribute('aria-label'))})};
+          editor.connectPageEditor(handle.view,{realtime:{open(_room,_after,receive){
+            relay.receive=receive;
+            queueMicrotask(()=>{
+              receive({type:'op',id:'seed',seq:1,participant,value:{seed:handle.view.state.doc.toJSON()}});
+              receive({type:'ready',readOnly:false,aiAllowed:true,participant});
+            });
+            return {send(frame){relay.frames.push(frame)}, close(){}};
+          }}},'shared-room',()=>{});
+          return handle;
+        }};}return factory(host);};return true;
+    }});`);
+    const pages = await pluginFrameBrowser(t, browser, "pages");
+    const store = openPagesStore(browser.homeDirectory, browser.projectId!);
+    const doc = (() => {
+      try {
+        return store.create({ title: "Cancellation test", body: { type: "doc", content: [
+          { type: "paragraph", attrs: { id: sharedBlockId }, content: [{ type: "text", text: sharedText }] },
+        ] } });
+      } finally { store.close(); }
+    })();
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=pages&openItem=${doc.id}` }, browser.sessionId));
+    await pages.waitFor(`window.pagesCancelRelay?.frames.some(frame=>frame.type==='presence'&&!frame.ai) && document.querySelector('.ProseMirror')?.textContent===${JSON.stringify(sharedText)}`);
+    return pages;
+  }
+  const owner = await openDocument(first, "alice");
+  const peer = await openDocument(second, "bob");
+  for (const frame of [owner, peer]) assert.equal(await frame.evaluate("pagesCancelRelay.snapshot().block"), sharedBlockId);
+  await first.command("Page.bringToFront", {}, first.sessionId);
+  await owner.click('[data-pages-editor] .ProseMirror');
+  await owner.evaluate(`(() => { const editor=document.querySelector('[data-pages-editor] .ProseMirror');
+    editor.focus();const range=document.createRange();range.selectNodeContents(editor.querySelector('p'));const selection=window.getSelection();
+    selection.removeAllRanges();selection.addRange(range);document.dispatchEvent(new Event('selectionchange')); })()`);
+  await first.waitFor("document.querySelectorAll('.mw-ctx:not([hidden]) .mw-btn[data-key]').length > 0");
+  await first.click('.mw-ctx:not([hidden]) [data-more]');
+  const summarize = "[...document.querySelectorAll('.mw-ctx-menu button')].find(button => button.querySelector('span')?.textContent.trim() === '总结')";
+  await first.waitFor(summarize);
+  await first.evaluate(`${summarize}.click()`);
+  await owner.waitFor("document.querySelector('[data-pages-ai-cancel]') && pagesCancelRelay.frames.some(frame=>frame.type==='presence'&&frame.ai&&frame.value)");
+  const signal = await started.promise;
+
+  const deliverPresence = async (value: unknown) => {
+    const event = { type: "presence", participant: { kind: "ai", userId: "alice", id: "ai:alice", initiator: "alice" }, value };
+    await Promise.all([owner, peer].map(frame => frame.evaluate(`pagesCancelRelay.receive(${JSON.stringify(event)})`)));
+  };
+  const cursor = await owner.evaluate<{ anchor: { block: string }; head: { block: string } }>(
+    "pagesCancelRelay.frames.find(frame=>frame.type==='presence'&&frame.ai&&frame.value).value");
+  assert.equal(cursor.anchor.block, sharedBlockId);
+  assert.equal(cursor.head.block, sharedBlockId);
+  await deliverPresence(cursor);
+  const badge = "document.querySelector('.pages-peer-caret[aria-label*=alice]')";
+  for (const frame of [owner, peer]) {
+    assert.equal(await frame.evaluate(`Boolean(${badge})`), true, JSON.stringify(await frame.evaluate("pagesCancelRelay.snapshot()")));
+  }
+
+  await owner.click("[data-pages-ai-cancel]");
+  await owner.waitFor("pagesCancelRelay.frames.some(frame=>frame.type==='presence'&&frame.ai&&frame.value===null)");
+  await deliverPresence(null);
+  await Promise.all([owner, peer].map(frame => frame.waitFor(`!(${badge})`)));
+  // The model is held open while the request abort and both cursor removals are observed.
+  if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+  assert.equal(signal.aborted, true);
+  answer.resolve("late answer");
+  await answered.promise;
+  await owner.waitFor("!document.querySelector('.pages-pop:not([hidden])')");
+  const store = openPagesStore(first.homeDirectory, first.projectId!);
+  try {
+    const page = store.list()[0];
+    assert.match(JSON.stringify(page?.body), /fixture text shared by both editors/);
+    assert.doesNotMatch(JSON.stringify(page?.body), /late answer/);
+  } finally { store.close(); }
+});
+
 test("PAGESCTX-05: real unsaved long drafts keep their context through the child observer and parent, then save and switch cleanly", { timeout: 120000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, origin, projectId, homeDirectory, web } = browser;

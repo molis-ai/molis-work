@@ -3,7 +3,7 @@
  * the person's own configuration journal. A foundation package so Horizontal Services (appearance, blueprints) and modules can
  * share it without depending on `modules/sync-replication`, which holds the sync engine itself.
  */
-export { hasReplicaBodies, hasReplicaHistory, replicaSchemaSql, initializeReplica, replicaMarkSql, replicaMarkRowsSql, queueReplicaChange, readReplicaExtras, writeReplicaExtras, replicaTransaction, createSqliteReplica, namespacedReplicaDatabase, retainLocalReplicaSnapshot, type ReplicaInputValue, type ReplicaOutputValue, type ReplicaDatabase, type SqliteReplica, type ReplicaReceiveDisposition } from './replica.js';
+export { hasReplicaBodies, hasReplicaHistory, hasUnsentReplicaChange, replicaSchemaSql, initializeReplica, replicaMarkSql, replicaMarkRowsSql, queueReplicaChange, readReplicaExtras, writeReplicaExtras, replicaTransaction, createSqliteReplica, namespacedReplicaDatabase, retainLocalReplicaSnapshot, type ReplicaInputValue, type ReplicaOutputValue, type ReplicaDatabase, type SqliteReplica, type ReplicaReceiveDisposition } from './replica.js';
 export { replicaSerialization as createSyncBodySerialization } from './replica-serialization.js';
 export { forwardConflictPages, stableScopeConflictPages, registerPartitionConflictPages, readReplicaConflictPage, type ReplicaConflictCursor, type ReplicaConflictPage } from './replica-conflict-page.js';
 export { syncError, syncFailureCode, syncActionError } from './project-replica-sync-errors.js';

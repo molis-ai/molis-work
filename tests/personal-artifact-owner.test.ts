@@ -69,21 +69,21 @@ test("a 成果 may name its owner apart from its producer, but in a Home only th
 test("an identity written before the Home named its owner is read as the person's: writable by them, nothing rewritten", () => {
   const h = harness();
   // Written the old way: the owner is whoever registered it.
-  h.open().commands.registerVersion(h.registration("workflow-events", 1));
+  const { version_uuid } = h.open().commands.registerVersion(h.registration("workflow-events", 1)).artifact;
   assert.deepEqual(h.stored(), [{ owner_actor_id: "workflow-events" }]);
 
   const artifacts = h.open(person);
-  assert.equal(artifacts.query.getArtifactVersion("p", { artifact_id: "report", version: 1 })!.owner_actor_id, person);
+  assert.equal(artifacts.query.getArtifactVersion("p", { version_uuid })!.owner_actor_id, person);
   assert.equal(artifacts.query.latestArtifactVersion("p", "report")!.created_by, "workflow-events");
   assert.deepEqual(artifacts.query.listArtifacts("p").map(version => version.owner_actor_id), [person]);
 
   const next = artifacts.commands.registerVersion(h.registration(person, 2, { owner_actor_id: person }));
   assert.deepEqual([next.artifact.owner_actor_id, next.artifact.created_by, next.artifact.supersedes_version], [person, person, null]);
   // The person also manages its state; the stored identity is untouched (no migration).
-  assert.equal(artifacts.commands.archiveVersion({ project_id: "p", artifact_id: "report", version: 1, actor_id: person }).artifact.lifecycle_state, "archived");
+  assert.equal(artifacts.commands.archiveVersion({ project_id: "p", version_uuid, actor_id: person }).artifact.lifecycle_state, "archived");
   assert.deepEqual(h.stored(), [{ owner_actor_id: "workflow-events" }]);
   // Without a Home owner the same rows still read as the producer's own.
-  assert.equal(h.open().query.getArtifactVersion("p", { artifact_id: "report", version: 1 })!.owner_actor_id, "workflow-events");
+  assert.equal(h.open().query.getArtifactVersion("p", { version_uuid })!.owner_actor_id, "workflow-events");
 });
 
 test("the team-shared rule is unchanged: a shared 成果 stays with the actor that shared it, and process items stay with their producer", () => {
@@ -155,8 +155,8 @@ test("subject.read, read and export answer the same for every actor of the Home:
   const artifacts = h.open(person);
   const note = (actor: string, id: string, text: string) => artifacts.commands.registerVersion({ ...h.registration(actor, 1, { artifact_id: id, artifact_type_id: "io.molis.work.document", title: id }),
     content: { kind: "inline", payload: { content: text, format: "markdown" } }, origin: { kind: "imported", file_name: `${id}.md` } });
-  note(person, "person-notes", "the person's private notes");
-  note("workflow-events", "workflow-import", "imported by a workflow");
+  const notes = [note(person, "person-notes", "the person's private notes"),
+    note("workflow-events", "workflow-import", "imported by a workflow")];
   const ledger = createContextLedger(h.db as unknown as Parameters<typeof createContextLedger>[0], { authorize: access => access.scope.kind === "personal" && access.scope.id === "p" });
   const actions = new ActionService();
   actions.registerProvider({ provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: "成果", kind: "plugin", project_id: "p" },
@@ -165,8 +165,8 @@ test("subject.read, read and export answer the same for every actor of the Home:
       importDocument: async () => { throw new Error("read-only fixture"); }, openProjectReference: async () => { throw new Error("must not fetch a file") } }) });
   const caller = (actor_id: string, audience: "user" | "mcp" | "workflow") => ({ actor_id, audience, principal: simulatedPrincipal(audience, actor_id), project_id: "p", permissions: ["artifacts:read"] });
   for (const who of [caller("claude-code", "mcp"), caller("workflow-events", "workflow"), caller(person, "user")]) {
-    for (const id of ["person-notes", "workflow-import"]) {
-      const reference = { artifact_id: id, version: 1 };
+    for (const { artifact: { artifact_id: id, version_uuid } } of notes) {
+      const reference = { version_uuid };
       const subject = await actions.invoke(who, artifactsActions.subject, { subject_id: artifactSubjectId(reference) }) as { title: string };
       assert.equal(subject.title, id, `${who.actor_id} reads ${id} by subject`);
       const read = await actions.invoke(who, artifactsActions.read, { reference }) as { selected: { owner_actor_id: string } };

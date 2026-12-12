@@ -89,6 +89,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   let failStart = false;
   let failStop = false;
   const contexts: PluginStartContext[] = [];
+  let firstVersion: string;
   const base = githubFixture();
   const id = "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22";
   // The 成果 type the plugin pins is named and has a preview of its own (specs/artifact-positioning A1/A7).
@@ -109,8 +110,9 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
       (descriptor as { label: string }).label = "changed-after-registration";
       if (failStart) throw new Error("start failed after UI registration");
       services.storage!.set("visits", String(count));
-      services.artifacts!.publish({ artifact_id: "hosted-note", version: count, artifact_type_id: "example.note",
+      const { artifact } = services.artifacts!.publish({ artifact_id: "hosted-note", version: count, artifact_type_id: "example.note",
         schema_version: 1, content: { kind: "inline", payload: { visits: count } }, ...pinnedArtifact("Visits", { kind: "counter", id: "visits" }, String(count)) });
+      if (count === 1) firstVersion = artifact.version_uuid;
       const contribution = await base.start(context);
       return { ...contribution, actions: [...(contribution.actions ?? []), preview.handler] };
     }, async stop(context) { assert.ok(context.services); if (failStop) throw new Error("stop failed"); } };
@@ -124,7 +126,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     assert.equal(ui.list()[0]!.label, "Notes", "what the plugin changes after registering is not what the registry holds");
     assert.equal(ui.mount({ slot: { slot_id: "main", accepts: ["html"] },
       contribution: { contribution_id: "example.notes", surface: "main", model: null } }).html, "<p>Visit 1</p>");
-    assert.deepEqual(old.artifacts!.read({ artifact_id: "hosted-note", version: 1 })!.payload, { visits: 1 });
+    assert.deepEqual(old.artifacts!.read({ version_uuid: firstVersion! })!.payload, { visits: 1 });
     // UIERR-01: an actual Plugin client cannot remove another owner or register undeclared content.
     assert.throws(() => old.ui.unregister("another-plugin"), (error: unknown) => error instanceof ActionError && error.code === "ui_host.plugin_denied" && error.kind === "forbidden");
     assert.throws(() => old.ui.register({ descriptor: { contribution_id: "undeclared",
@@ -141,8 +143,8 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     assert.equal(old.storage!.get("visits"), undefined, "BL-411: outside every call a crashed activation's handle is refused and answers nothing");
     await runtime.recover(installId);
     assert.equal(contexts[1]!.services!.storage!.get("visits"), "2");
-    assert.deepEqual(contexts[1]!.services!.artifacts!.read({ artifact_id: "hosted-note", version: 1 })!.payload, { visits: 1 });
-    assert.equal(old.artifacts!.read({ artifact_id: "hosted-note", version: 1 }), undefined, "nor after the recovery started another activation");
+    assert.deepEqual(contexts[1]!.services!.artifacts!.read({ version_uuid: firstVersion! })!.payload, { visits: 1 });
+    assert.equal(old.artifacts!.read({ version_uuid: firstVersion! }), undefined, "nor after the recovery started another activation");
 
     failStop = true;
     await assert.rejects(runtime.uninstall(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
@@ -182,6 +184,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
   const executor = () => new PluginHostExecutor({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: "author",
     artifacts, processItems, ui, privateStorageFor: (context, manifest) => privateOwner.forPlugin(context, manifest) });
   const contexts: PluginStartContext[] = [];
+  let firstVersion: string;
   let failStart = false;
   const base = githubFixture();
   const preview = artifactPreview(base.manifest.plugin_uuid);
@@ -203,8 +206,9 @@ test("a confirmed replacement keeps the installation's private data and Artifact
       context.services!.ui.register({ descriptor: { contribution_id: "example.compatible",
         kind: "primary-page", label: "Compatible", slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] },
         render: () => `<p>${version}</p>` });
-      context.services!.artifacts!.publish({ artifact_id: "compatible-note", version: count,
+      const { artifact } = context.services!.artifacts!.publish({ artifact_id: "compatible-note", version: count,
         artifact_type_id: "example.note", schema_version: 1, content: { kind: "inline", payload: { count } }, ...pinnedArtifact("Count", { kind: "counter", id: "count" }, String(count)) });
+      if (count === 1) firstVersion = artifact.version_uuid;
       const contribution = await base.start(context);
       return { ...contribution, actions: [...(contribution.actions ?? []), preview.handler] };
     },
@@ -222,7 +226,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     await runtime.upgrade({ install_id: installed.install_id, definition: next });
     await runtime.start(installed.install_id);
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "2");
-    assert.deepEqual(contexts.at(-1)!.services!.artifacts!.read({ artifact_id: "compatible-note", version: 1 })!.payload, { count: 1 });
+    assert.deepEqual(contexts.at(-1)!.services!.artifacts!.read({ version_uuid: firstVersion! })!.payload, { count: 1 });
     assert.equal(ui.mount({ slot: { slot_id: "main", accepts: ["html"] },
       contribution: { contribution_id: "example.compatible", surface: "main", model: null } }).html, "<p>2.0.0</p>");
     const previous = contexts.at(-1)!;

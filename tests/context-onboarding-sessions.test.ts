@@ -5,6 +5,7 @@ import { onboardingProposal } from "./fixtures/onboarding-model.js";
 // tools into a project. The round reads the sessions filed to an existing project as that project's AI, so the project's AI read permit
 // decides: off, the organizing does not run and says why, and only the person turns it on. What it reads becomes sourced material the
 // person can correct; a failed organizing keeps what was read; importing the same sessions again records them once.
+import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -227,8 +228,12 @@ test("SRB-09 B35-R3 adopting the same session and summary again reuses the origi
   assert.deepEqual(edited.ref.parts, first.ref.parts);
   assert.notDeepEqual(edited.summary_open, first.summary_open, "a new accepted text is a separate summary");
   const grown = await round({ ...DB_SESSION, entries: [...DB_SESSION.entries, entry("5", "tool", "2026-09-03T08:00:00.000Z", "Login page done.")] });
-  assert.equal(grown.ref.artifact!.artifact_id, first.ref.artifact!.artifact_id, "a session that went on is a newer version of its one material");
-  assert.equal(grown.ref.artifact!.version, first.ref.artifact!.version + 1);
+  assert.notEqual(grown.ref.artifact!.version_uuid, first.ref.artifact!.version_uuid);
+  const actions = await ports.actions(dir, project.project_id);
+  const original = (await actions.invoke(artifactsActions.read, { reference: first.ref.artifact! })).selected!;
+  const next = (await actions.invoke(artifactsActions.read, { reference: grown.ref.artifact! })).selected!;
+  assert.equal(next.artifact_id, original.artifact_id, "a session that went on is a newer version of its one material");
+  assert.equal(next.version, original.version + 1);
   assert.notDeepEqual(grown.summary_open, first.summary_open, "a new source version is a separate summary");
 });
 

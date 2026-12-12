@@ -348,8 +348,8 @@ test("a round whose early compaction fails goes on while its history still fits 
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture",
-      // Coding compacts at 40% of the stated window: the six files pass that line and still fit the window.
-      context_tokens: 64_000 }),
+      // The person's window and rate for this model: the six files pass that line and still fit the window.
+      context_tokens: 64_000, compact_at_percent: 40 }),
     resolveCredential: () => "test-only",
   });
   const host = new AgentHost({ reviews: queue });
@@ -363,6 +363,7 @@ test("a round whose early compaction fails goes on while its history still fits 
       if (Date.now() > deadline) throw new Error("timed out in " + view.phase);
       await new Promise(resolve => setTimeout(resolve, 20));
     }
+    assert.equal(view.frozen.compaction?.above_tokens, 25_600, "the round keeps the line the person's rate gives");
     assert.ok(compactions >= 1, "the compaction was tried");
     assert.equal(view.phase, "completed", view.stop_reason);
     assert.equal(calls, files.length + 1, "the round went on to its answer with the history it had");

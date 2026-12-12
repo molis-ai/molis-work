@@ -14,6 +14,9 @@ import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument } from "./artifact-document-import.js";
 import { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
+import { refreshKeptVersionIndex } from "./kept-version-index.js";
+import { openAssetBlob } from "./asset-reader.js";
+import { homePermissionServiceNow } from "./home-side.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./project-host.js";
 
@@ -101,6 +104,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
       ledger: mergedArtifactLedgerQuery(runtime, home),
       linkKinds: dynamicArtifactLinkKinds(runtime.project_id, options.homeDirectory),
       linkSubjects: artifactLinkSubjectsPort(client, () => artifactLinkSubjectActions(sources())),
+      refreshKeptVersions: () => refreshKeptVersionIndex(home, runtime.project_id, runtime.artifacts.commands),
       typeTitle: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.title ?? null,
       searchableFields: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.searchable_fields,
       // The owner's preview, with the caller's own authority; a version the caller may not read through it has no text here.
@@ -113,6 +117,8 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
           return content.encoding === "utf8" ? content.data : null;
         } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
       },
+      keptContent: async (artifact, caller) => JSON.parse(new TextDecoder().decode(await openAssetBlob(
+        { homeDirectory: home, permissions: () => homePermissionServiceNow(home) }, caller, artifact.version_uuid).bytes())) as unknown,
       // Plugin input ports that take a version's type (artifact-positioning, 2026-10-04); only a project whose plugins run has them.
       pluginInputs: async artifact => artifactPluginInputs(await runningProjectPluginPlatforms(runtime.store, runtime.project_id), artifact),
       bindPluginInput: async (artifact, input, caller) => {

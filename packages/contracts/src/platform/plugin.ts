@@ -13,7 +13,7 @@ import type { PluginEventRecord, PluginEventDeliveryContext, PluginEventType } f
 import type { PluginInputDeliveryContext, PluginUpstreamReadyInputs, PluginUpstreamUnavailableReason } from "./plugin-wiring.js";
 import type { AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
 export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialDocumentsRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "./plugin-materials.js";
-export type { PluginArtifactClient, PluginArtifactPublishInput, PluginArtifactWriter, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-artifacts.js";
+export type { ArtifactLineReference, PluginArtifactClient, PluginArtifactPublishInput, PluginArtifactWriter, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-artifacts.js";
 export type { PluginPackageFile, PluginAgentBody, PluginPackagePayload, PluginPackageBundle, ContentPackageDraft } from "./plugin-package.js";
 export { CONTENT_PACKAGE_FILES, PLUGIN_PACKAGE_FILES } from "./plugin-package.js";
 export * from "./plugin-events.js";

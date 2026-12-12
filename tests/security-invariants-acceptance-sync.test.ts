@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -163,7 +164,8 @@ test("D-35 EVD-43: replicated checks and deliveries have no tier constraints, to
     ["malformed evidence_json", v => { v.checks[0]!.evidence_json = "{not json"; }],
     ["non-array evidence_json", v => { v.checks[0]!.evidence_json = "null"; }],
     ["unknown evidence ref kind", v => { v.checks[0]!.evidence_json = JSON.stringify([{ kind: "file_change", path: "a.ts" }]); }],
-    ["artifact_version with version 0", v => { v.checks[0]!.evidence_json = JSON.stringify([{ kind: "artifact_version", artifact_id: "a1", version: 0 }]); }],
+    ["artifact_version without a valid UUID", v => { v.checks[0]!.evidence_json = JSON.stringify([{ kind: "artifact_version", version_uuid: "a1" }]); }],
+    ["artifact_version with a second identity", v => { v.checks[0]!.evidence_json = JSON.stringify([{ kind: "artifact_version", version_uuid: randomUUID(), artifact_id: "a1", version: 1 }]); }],
     ["malformed touches_json on delivery", v => { v.deliveries[0]!.touches_json = "{bad"; }],
     ["non-array touches_json on delivery", v => { v.deliveries[0]!.touches_json = "\"r1\""; }],
   ];
@@ -190,7 +192,7 @@ test("D-35 EVD-43: replicated checks and deliveries have no tier constraints, to
 
   // 113 SUP-08: how many evidence refs a check carries is the reporter's; a check with nine is taken whole, not refused.
   const nine = structuredClone(basePayload), e = device(t);
-  nine.checks[0]!.evidence_json = JSON.stringify(Array.from({ length: 9 }, (_, i) => ({ kind: "artifact_version", artifact_id: `a${i}`, version: 1 })));
+  nine.checks[0]!.evidence_json = JSON.stringify(Array.from({ length: 9 }, () => ({ kind: "artifact_version", version_uuid: randomUUID() })));
   e.replica.receive({ ...first, operationId: "evd43-nine", revision: 1, value: nine });
   assert.equal(e.replica.conflicts().length, 0);
   assert.equal(JSON.parse(JSON.parse(e.rows()[2]!)[0].evidence_json).length, 9);

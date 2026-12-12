@@ -173,7 +173,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const syncedSource = {
       project_id: "proj-1", project_path: "",
-      reference: { artifact_id: "art-1", version: 1 },
+      reference: { version_uuid: "fd42dcb3-8167-4a6a-bd98-2a4112b35eb0" },
       producer_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_hash: "a".repeat(64),
     };
     const first = await store.admit({ filename: "report.md", bytes: Buffer.from("body"), mime: "text/markdown", artifact_source: syncedSource });

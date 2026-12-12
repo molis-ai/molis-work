@@ -27,12 +27,12 @@ const versionIn = (messages: string) => Number([...messages.matchAll(/board (?:a
 const placeIn = (system: string) => ({ board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! });
 const esc = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const plan = { source: { artifact_id: "fixed-plan", version: 1 }, title: "三步", steps: [
+const plan = { source: { version_uuid: "80a5d96e-9e54-5628-b352-96209ebc51eb" }, title: "三步", steps: [
   { id: "step-1", title: "改 a.ts", acceptance: "a 的测试通过" },
   { id: "step-2", title: "改 b.ts", acceptance: "b 的测试通过", depends_on: [] },
   { id: "step-3", title: "合起来跑全部测试", acceptance: "npm test 全过", depends_on: ["step-1", "step-2"] },
 ] };
-const material = { material_id: "plan", source_artifact_id: plan.source.artifact_id, source_version: 1, title: plan.title, text: JSON.stringify(plan) };
+const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
 const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
 
 async function bench(t: { mock: { method: Function }; after(fn: () => unknown): void }, script: (side: "parent" | "child", body: any, turn: number) => Promise<Response> | Response) {

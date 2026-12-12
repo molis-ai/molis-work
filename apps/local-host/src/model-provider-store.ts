@@ -11,10 +11,12 @@ import type {
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import {
   ALL_MODEL_API_FORMATS,
+  COMPACT_AT_PERCENT,
   DEFAULT_PROMPT_CACHE_MODE,
   TEXT_MODEL_API_FORMATS,
   inspectPromptCacheChoice,
   inspectThinkingChoice,
+  isCompactAtPercent,
   isModelThinkingMode,
   providerHealth,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -208,9 +210,10 @@ export class ModelProviderStore {
     if (input.models !== undefined && (input.models.some((model) =>
       typeof model.model_id !== "string" || !model.model_id.trim()
       || typeof model.enabled !== "boolean"
-      || (model.context_tokens !== undefined && (!Number.isSafeInteger(model.context_tokens) || model.context_tokens <= 0)))
+      || (model.context_tokens !== undefined && (!Number.isSafeInteger(model.context_tokens) || model.context_tokens <= 0))
+      || (model.compact_at_percent !== undefined && !isCompactAtPercent(model.compact_at_percent)))
       || new Set(input.models.map((model) => model.model_id)).size !== input.models.length)) {
-      throw modelProviderErrors.invalid("模型 ID 必须非空且不重复，上下文长度必须是正整数");
+      throw modelProviderErrors.invalid(`模型 ID 必须非空且不重复，最大窗口必须是正整数，压缩率必须是 ${COMPACT_AT_PERCENT.minimum} 到 ${COMPACT_AT_PERCENT.maximum} 的整数`);
     }
     const at = this.#now().toISOString();
     const existing = this.get(input.provider_id);

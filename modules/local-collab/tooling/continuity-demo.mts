@@ -58,10 +58,11 @@ function exactlyOne<T>(items: readonly T[], role: string): T {
 }
 const permitted = CONTINUITY_BASE_ACTIONS;
 const memberPermissions = [...new Set(directoryActions.filter(view => permitted.some(action => action.capability_id === view.capability_id && action.provider_id === view.provider.provider_id)).flatMap(view => view.action.permissions))];
-const guide = { artifact_id: "handoff-guide", version: 2 };
-await host.withProject(ref, async ({ artifacts }) => {
+const guide = await host.withProject(ref, async ({ artifacts }) => {
   // Reopening the QA Home keeps the version already shared with its devices.
-  if (artifacts.query.getArtifactVersion(projectId, guide)) return;
+  const line = "handoff-guide", version = 2;
+  const existing = artifacts.query.listArtifactVersions(projectId, line).find(record => record.version === version);
+  if (existing) return { version_uuid: existing.version_uuid };
   // Document providers can live in a partition. Their declarations describe the artifact pinned into the demo project.
   const candidates = PLATFORM_PLUGIN_REGISTRATIONS.filter(({ manifest }) => manifest.actions?.some(action => documentGenerationRoleOf(action.action) === "document.get")).flatMap(({ manifest }) =>
     manifest.artifacts.produces.flatMap(declaration => {
@@ -72,15 +73,16 @@ await host.withProject(ref, async ({ artifacts }) => {
     }));
   const { producer, declaration, subjectKind } = exactlyOne(candidates, "pinnable document type");
   const title = "跨设备接续 · 操作说明";
-  artifacts.commands.registerVersion({
-    ...guide, project_id: projectId, actor_id: "desktop",
+  const { artifact } = artifacts.commands.registerVersion({
+    artifact_id: line, version, project_id: projectId, actor_id: "desktop",
     artifact_type_id: declaration.artifact_type_id, schema_version: declaration.schema_version,
-    origin: { kind: "pinned", subject: { kind: subjectKind, id: guide.artifact_id }, revision: "2" },
+    origin: { kind: "pinned", subject: { kind: subjectKind, id: line }, revision: "2" },
     title, media_type: "text/markdown",
     producer: { plugin_id: producer.plugin_uuid, binding_signature: producer.plugin_uuid },
     content: { kind: "inline", payload: "跨设备接续操作说明\n\n桌面整理固定成果 → 手机认证读取 → 桌面继续。\n\n这是隔离项目中的真实保存，不读取私人账号。" },
     metadata: { title }, scope: "team_project", team_share_authorized: true,
   });
+  return { version_uuid: artifact.version_uuid };
 });
 // The server calls with its shared id; the caller is in the local catalog project it shares.
 const factory: ActionFactory = ({ memberId, validate, signal }) => {

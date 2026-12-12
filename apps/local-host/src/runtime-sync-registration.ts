@@ -1,3 +1,5 @@
+import { fixedVersionsCollection } from './plugin-sync-database.js';
+import { keptVersionsChanged } from './plugin-refresh.js';
 import type { PluginTextReader } from '@molis-ai/molis-work-ui-host';
 import { pagedPartitionedReplica } from './sync-partition-pages.js';
 import { ActionError, isSearchEntriesSource } from '@molis-ai/molis-work-contracts/platform/actions';
@@ -77,6 +79,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
           const pages = pluginPagesFor(home);
           const live = pages.refreshOwner(selection.plugin_uuid, current.projectId);
           if (live && current.binding.available()) pages.events.invalidate(live.owner, { topics: syncedTopics(live.manifest) });
+          if (selection.collection_id === fixedVersionsCollection.id && current.projectId !== null) keptVersionsChanged(pages, current.projectId);
         }));
       },
     });return run(Object.assign(replica,{authorizeKey(key: string,value?: unknown){const current=scope(key);if(!current.binding.replica.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');current.binding.replica.authorizeKey(current.key,value===undefined?undefined:readRuntimeSyncValue(current,value));},hasProjectChanges(projectId: string){

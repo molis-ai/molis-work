@@ -4,6 +4,7 @@ import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ASSUMED_MODEL_WINDOW_TOKENS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { isValidStoryPoints, type AgentRunRef, type AgentRunView, type AgentStepBoard, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ensureSystemAgentService, ModelProviderStore, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -40,6 +41,7 @@ import {
   assertPinnedMaterialResult,
   computeWeightedStepBoardProgress,
   effectiveCompactionAboveTokens,
+  windowOutputCeiling,
   effectiveContextWindow,
   pinnedMaterialRevisions,
   SUBAGENT_DEFAULT_MAX_ATTEMPTS,
@@ -51,8 +53,8 @@ import { withPageText } from "./fixtures/page-text.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const CODING_PREFIX = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
-const fixedRef = (reference: { artifact_id: string; version: number }, title = "notes") => ({
-  ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { artifact_id: reference.artifact_id, version: reference.version } } },
+const fixedRef = (reference: { version_uuid: string }, title = "notes") => ({
+  ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { version_uuid: reference.version_uuid } } },
   title,
 });
 
@@ -155,9 +157,16 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   assert.deepEqual(effectiveContextWindow(64_000, 200_000), { window_tokens: 64_000 });
   assert.deepEqual(effectiveContextWindow(1_000_000, 200_000, 128_000), { window_tokens: 128_000, stated_window_tokens: 1_000_000 });
   assert.deepEqual(effectiveContextWindow(undefined, 200_000), { window_tokens: 200_000, window_unknown: true });
-  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000, window_ratio: 0.75 }, 1_000_000), 750_000);
-  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000, window_ratio: 0.75 }, 64_000), 48_000);
-  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000 }, 1_000_000), 150_000);
+  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000, window_ratio: 0.75 }, { window_tokens: 1_000_000 }), 750_000);
+  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000, window_ratio: 0.75 }, { window_tokens: 64_000 }), 48_000);
+  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000 }, { window_tokens: 1_000_000 }), 150_000);
+  // The person's rate for the model wins over the Agent's line, whether or not its window is known, and leaves the reply its room.
+  const declared = { above_tokens: 48_000, window_ratio: 0.4 };
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 1_000_000, compact_at_percent: 80 }), 800_000);
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true, compact_at_percent: 80 }), 96_000);
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true }), 48_000);
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 64_000, compact_at_percent: 95 }, { thinking: "adaptive" }), 32_000);
+  assert.equal(Math.floor(ASSUMED_MODEL_WINDOW_TOKENS / 2), windowOutputCeiling(undefined), "the settings name the window the runtime assumes");
 
   const fakeRun: AgentRunView = {
     ref: { session_id: "s1", run_id: "r1" },
@@ -257,14 +266,14 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
 test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress formatting, open env checklist, and live round materials continuation", () => {
   const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
   const pinnedMap = pinnedMaterialRevisions([
-    { material_id: "m1", title: "spec.md", text: "body", source_artifact_id: "art-1", source_version: 1, read_revision: "rev-initial" },
+    { material_id: "m1", title: "spec.md", text: "body", source_version_uuid: "b1db2bb1-af00-53b0-a431-0691b8718bf8", read_revision: "rev-initial" },
   ]);
-  const injected = withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: "art-1@1" } }, pinnedMap) as { expected_revision?: string };
+  const injected = withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: "b1db2bb1-af00-53b0-a431-0691b8718bf8" } }, pinnedMap) as { expected_revision?: string };
   assert.equal(injected.expected_revision, "rev-initial", "injects pinned expected_revision onto knowledge.read@1");
-  const sameOk = withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: "art-1@1" }, expected_revision: "rev-initial" }, pinnedMap) as { expected_revision?: string };
+  const sameOk = withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: "b1db2bb1-af00-53b0-a431-0691b8718bf8" }, expected_revision: "rev-initial" }, pinnedMap) as { expected_revision?: string };
   assert.equal(sameOk.expected_revision, "rev-initial");
   assert.throws(
-    () => withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: "art-1@1" }, expected_revision: "rev-other" }, pinnedMap),
+    () => withPinnedKnowledgeRevision(knowledgeReadRef, { subject: { kind: "artifact", id: "b1db2bb1-af00-53b0-a431-0691b8718bf8" }, expected_revision: "rev-other" }, pinnedMap),
     (err: { code?: string }) => err.code === "agent.pinned_revision_mismatch",
   );
 
@@ -313,7 +322,7 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
       text_materials: [{
         material_id: "mat-pdf",
         title: "architecture.pdf",
-        source_artifact_id: "art-pdf",
+        source_version_uuid: "76b4cc95-960f-5842-814d-51bb7d4c7074",
         read_revision: "r1",
         delivery: "clipped" as const,
       }],
@@ -328,7 +337,7 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
     assert.match(afterHtml, /已接着读/);
     const unrelatedToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
-      activity: [{ name: "molis-action-gateway-0123456789ab", target: "art-pdf", state: "completed" }],
+      activity: [{ name: "molis-action-gateway-0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" }],
     });
     assert.equal(unrelatedToolHtml, beforeHtml, "mentioning an artifact without a completed material read leaves it unread");
   });
@@ -564,14 +573,14 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
     expected_revision: 0, run_id: planRun.body.run.ref.run_id,
   });
   assert.equal(savedPlan.status, 200, JSON.stringify(savedPlan.body));
-  const confirmed = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
+  const confirmed = await call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
     expected_revision: savedPlan.body.plan.revision,
   });
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
 
   mode = "exec";
   const execRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-    task: "按计划执行", intent: "execute", plan_revision: confirmed.body.plan.revision,
+    task: "按计划执行", intent: "execute", plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
     workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   const execEnded = await ended(execRun.body.run.ref);
@@ -679,7 +688,7 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
 
   const session = await call<{ session: { session_id: string } }>(project.project_id, `${CODING_PREFIX}/sessions`, {});
   const sid = session.body.session.session_id;
-  const missingRef = { artifact_id: "missing-artifact-id-404", version: 1 };
+  const missingRef = { version_uuid: "71fb0226-9be3-5470-a455-01cc436db7ab" };
 
   // C12: unreadable materials return structured failed_materials distinguishing forbidden vs not_found without losing healthy picks.
   const failedStart = await call<{ code?: string; details?: { failed_materials?: Array<{ title: string; failure_kind: string }> } }>(

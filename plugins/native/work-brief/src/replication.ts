@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -47,8 +48,8 @@ function portableRoot(value: unknown, key: BriefKey) {
     && (row.artifact_id === "" || id(row.artifact_id)) && version(row.artifact_version, 0)
     && (row.artifact_id === "") === (row.artifact_version === 0));
   const fixed = Object.entries(object(parse(row.fixed_json))).map(([fixedVersion, mark]) => {
-    const entry = object(mark, ["artifact_id", "artifact_version", "at"], []);
-    requireBriefSync(/^[1-9]\d*$/u.test(fixedVersion) && version(Number(fixedVersion)) && id(entry.artifact_id) && version(entry.artifact_version) && stamp(entry.at));
+    const entry = object(mark, ["version_uuid", "artifact_id", "artifact_version", "at"], []);
+    requireBriefSync(/^[1-9]\d*$/u.test(fixedVersion) && version(Number(fixedVersion)) && isUuid(entry.version_uuid) && id(entry.artifact_id) && version(entry.artifact_version) && stamp(entry.at));
     return { version: Number(fixedVersion), id: String(entry.artifact_id), artifactVersion: Number(entry.artifact_version) };
   });
   return { row: row as SyncPortableRow, fixed };

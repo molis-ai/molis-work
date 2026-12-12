@@ -16,7 +16,8 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import { pluginErrors, type PluginDatabase, type PluginDefinition, type PluginManifest, type PluginModelClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { createPluginArtifactClient } from "@molis-ai/molis-work-module-artifacts";
+import { createPluginArtifactClient, ownerVersionRegistration } from "@molis-ai/molis-work-module-artifacts";
+import { pluginFixedVersionsFor } from "./plugin-fixed-versions.js";
 import {
   assertPluginActionCurrent,
   createPluginInputsClient,
@@ -139,7 +140,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const artifactService = createPluginArtifactClient({ assertInput: assertActionInput, api: options.artifacts, process: options.processItems, manifest, context, actions: options.actions, plugin_caller: pluginCaller,
       project_id: options.project_id, actor_id: options.actor_id, assertCallerCurrent: () => assertPluginActionCurrent(context),
       // A version pinned inside one of this installation's actions is the caller's (an Agent, a workflow, an MCP client, the person).
-      author: () => { const scope = currentPluginInvocation(); return inPluginInstance(scope, context) ? (scope!.caller.audit_actor_id ?? scope!.caller.actor_id) : undefined; } });
+      author: () => fixedVersionAuthor(context) });
     disposeArtifacts = artifactService.dispose;
     library = openDeclaredLibrary(options, definition, context, assertActive);
     const ownerFiles = pluginOwnerFilesFor(options, definition, context, assertActive);
@@ -174,7 +175,14 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const syncLibrary = library?.sync;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
       agents: agents?.client, sync: syncLibrary && { retain: syncLibrary.retain },
-      database: library?.client, contextLedger: library?.contextLedger, ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
+      database: library?.client, contextLedger: library?.contextLedger,
+      fixedVersions: options.home && options.project_id && library?.fixedVersions && library.client ? pluginFixedVersionsFor({ homeDirectory: options.home.directory,
+        partitionId: options.project_id, manifest, context, connections: library.fixedVersions, database: library.client,
+        permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null,
+        // The 成果库 indexes the version right away; one it misses it picks up from this library when it next rebuilds.
+        registered: (partitionId, _ref, version) => { if (partitionId === options.project_id) options.artifacts.commands.registerVersion(ownerVersionRegistration({ project_id: partitionId,
+          owner_plugin_id: manifest.plugin_uuid, owner_binding_signature: manifest.plugin_uuid, version })); } }) : undefined,
+      ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
       imageGeneration,
       // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
       localTools: pluginLocalToolsFor(definition, context, assertActive),
@@ -325,6 +333,8 @@ interface SessionParts {
   /** The library the Host's start list declared for this plugin, if any (`openDeclaredLibrary`). */
   readonly database: PluginDatabase | undefined;
   readonly contextLedger: OpenedPluginDatabase["contextLedger"];
+  /** Versions the plugin keeps itself (`pluginFixedVersionsFor`, batch 111), for a partition instance that produces 成果. */
+  readonly fixedVersions: import("@molis-ai/molis-work-contracts/platform/plugin-fixed-versions").PluginFixedVersionsClient | undefined;
   readonly sync: import('@molis-ai/molis-work-contracts/platform/plugin-sync').PluginSyncClient | undefined;
   /** The plugin's declared files, in the directory of the partition its instance runs in (`pluginOwnerFilesFor`, S-64). */
   readonly ownerFiles: import("@molis-ai/molis-work-contracts/platform/plugin").PluginOwnerFilesClient | undefined;
@@ -392,6 +402,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       storage: options.privateStorageFor(context, manifest),
       artifacts,
       ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: artifactService.process } : {}),
+      ...(parts.fixedVersions === undefined ? {} : { fixedVersions: parts.fixedVersions }),
       ui: ui.client,
       interaction: pluginInteraction,
       retrieval: { rank(query: string, candidates: readonly string[]) { assertActive(); return rankTextCandidates(query, candidates); } },
@@ -473,4 +484,10 @@ function coordinationServices(options: PluginHostExecutorOptions, manifest: Plug
       ? { outputs: createPluginOutputsClient(wiringInput, pluginCaller.assertActive) }
       : {}),
   };
+}
+
+/** A version pinned inside one of this installation's actions is the caller's (an Agent, a workflow, an MCP client, the person). */
+function fixedVersionAuthor(context: PluginStartContext): string | undefined {
+  const scope = currentPluginInvocation();
+  return inPluginInstance(scope, context) ? (scope!.caller.audit_actor_id ?? scope!.caller.actor_id) : undefined;
 }

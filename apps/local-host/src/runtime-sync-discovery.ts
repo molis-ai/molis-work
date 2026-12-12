@@ -5,10 +5,13 @@ import { cachedSyncCatalog } from './project-sync-catalog.js';
 import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { needsOwnerProjection, servesSyncCollection } from "./declared-plugin-sync.js";
 import { passivePartitionSync } from "./passive-partition-sync.js";
+import { fixedVersionsCollection, keepsFixedVersions } from "./plugin-sync-database.js";
+import { readHomePluginInstallations } from "./effective-plugin-manifests.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
 import { serviceSwitchedOff } from "./permission-host.js";
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { type PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
+import { installIdentity, type PluginHostLifecycle } from '@molis-ai/molis-work-plugin-runtime';
 import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { ensureStorageSpace } from '@molis-ai/molis-work-storage';
@@ -82,6 +85,9 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
   const projects = await withCatalog({ homeDirectory: home }, activeProjects);
   authorize();
   const partitions = existingPartitionPluginHost(home);
+  // These records need no plugin projection. In particular an active-only document adapter need not start to restore its pins.
+  const installed = new Map(partitions ? readHomePluginInstallations(home, { availableOnly: true })
+    .map(({ manifest }) => [manifest.plugin_uuid, manifest] as const) : []);
   for (const project of [...projects.values()].sort((a,b)=>a.project_id.localeCompare(b.project_id))) {
     await isolate(project.project_id, null, async () => {
       authorize();
@@ -95,7 +101,25 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
       for (const pluginId of partitions.plugins()) {
         await isolate(current.project_id, pluginId, async () => {
           const owner = partitions.syncOwner(pluginId);
-          if (!owner || !host.partitionSyncMember(current.project_id, pluginId)) return;
+          const manifest = installed.get(pluginId) ?? partitions.fixtureManifest(pluginId);
+          const producer = manifest && keepsFixedVersions(manifest);
+          const member = () => host.partitionSyncMember(current.project_id, pluginId);
+          if ((!owner && !producer) || !member()) return;
+          const off = (permission: string) => serviceSwitchedOff(() => host.permissions?.service, pluginId, current.project_id, permission);
+          if (producer) {
+            const installId = installIdentity(manifest);
+            const binding = passivePartitionSync(home, spaceId, current.project_id, {
+              manifest, installId,
+              record: () => partitions.closed ? null : pluginInstallRecords(partitions.installDb()).get(installId),
+            }, fixedVersionsCollection, authorize, member, off);
+            if (binding) {
+              const key = syncNamespace({ plugin_uuid: pluginId, collection_id: fixedVersionsCollection.id });
+              const rows = grouped.get(key) ?? [];
+              rows.push({ projectId: current.project_id, binding });
+              grouped.set(key, rows);
+            }
+          }
+          if (!owner) return;
           const missing = (owner.definition.manifest.sync?.collections ?? []).filter(collection => {
             if (!servesSyncCollection(collection, "passive")) return false;
             const key = syncNamespace({ plugin_uuid: owner.definition.manifest.plugin_uuid, collection_id: collection.id });
@@ -105,9 +129,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
           if (missing.some(needsOwnerProjection)) await owner.preparePartitionSync();
           authorize();
           for (const collection of missing) {
-            const binding = passivePartitionSync(home, spaceId, current.project_id, owner, collection, authorize,
-              () => host.partitionSyncMember(current.project_id, pluginId),
-              permission => serviceSwitchedOff(() => host.permissions?.service, pluginId, current.project_id, permission));
+            const binding = passivePartitionSync(home, spaceId, current.project_id, owner, collection, authorize, member, off);
             if (!binding) continue;
             const key = syncNamespace({ plugin_uuid: binding.plugin_uuid, collection_id: collection.id });
             const rows = grouped.get(key) ?? [];

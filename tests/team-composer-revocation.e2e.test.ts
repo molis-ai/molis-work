@@ -81,7 +81,12 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     }
     browser = await ChromeHarness.start(installation, { executable });
     const page = await browser.page();
-    const frames = { command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: page.evaluate.bind(page), sessionId: page.sessionId };
+    const frames = {
+      command: browser.command.bind(browser),
+      on: browser.on.bind(browser),
+      evaluate: <T>(expression: string) => page.evaluate<T>(expression),
+      sessionId: page.sessionId,
+    };
     const commentsTab = `plugin:${PAGES_PROJECT_PLUGIN_ID}/comments`;
     const commentsOwner = `iframe[data-side-frame][src*="/side/${PAGES_PROJECT_PLUGIN_ID}/comments"]`;
     const documentFrame = await pluginFrameBrowser(t, frames, PAGES_PROJECT_PLUGIN_ID);

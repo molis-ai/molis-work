@@ -142,7 +142,7 @@ function syncButtons(page: ShelfPage): void {
   const basePath = source ? (source.project_path || (source.project_id ? "/projects/" + encodeURIComponent(source.project_id) : "")) : "";
   if (original) {
     original.hidden = !source || !basePath || deleted || Boolean(selClip);
-    if (source && basePath) (original as HTMLAnchorElement).href = basePath + "/artifacts/" + encodeURIComponent(source.reference.artifact_id) + "/versions/" + source.reference.version;
+    if (source && basePath) (original as HTMLAnchorElement).href = basePath + "/artifacts/versions/" + encodeURIComponent(source.reference.version_uuid);
   }
   if (gone) gone.hidden = !source || !deleted || Boolean(selClip);
   const editBtn = on("[data-shelf-edit]");

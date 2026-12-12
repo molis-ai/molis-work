@@ -330,9 +330,10 @@ test("publishing on an output port feeds a bound consumer a real Artifact versio
     assert.deepEqual(inputs.read("payload")?.payload, { note: "第一版" });
 
     // A second publish advances the same Artifact identity, so the port has a history.
-    outputs.publish({ port: "payload", content: { kind: "inline", payload: { note: "第二版" } } });
+    const second = outputs.publish({ port: "payload", content: { kind: "inline", payload: { note: "第二版" } } });
     await rig.wiring.drain();
-    assert.equal(inputs.reference("payload")?.version, 2);
+    assert.equal(second.artifact.version, 2);
+    assert.deepEqual(inputs.reference("payload"), { version_uuid: second.artifact.version_uuid });
     assert.deepEqual(rig.delivered, [["payload"], ["payload"]]);
   } finally {
     rig.close();
@@ -414,8 +415,8 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
     await rig.supervisor.start([{ definition: definitionFor(rig, producer, [reportPreview.handler, otherPreview.handler]) }, { definition: definitionFor(rig, consumer, [consumerPreview.handler]) }]);
     rig.wiring.bind({ project_id: DEMO_PROJECT_ID, target_plugin_id: CONSUMER, target_port: "report", source_plugin_id: PRODUCER, source_port: "report", origin: "user", actor_id: "tester" });
     const services = rig.services[PRODUCER]!, outputs = services.outputs!;
-    const fixed = { artifact_id: "fixed-report-one", version: 1 };
-    const original = services.artifacts!.publish({ ...fixed, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "不可改写的原报告" } }, ...pinnedArtifact("原报告") });
+    const original = services.artifacts!.publish({ artifact_id: "fixed-report-one", version: 1, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "不可改写的原报告" } }, ...pinnedArtifact("原报告") });
+    const fixed = { version_uuid: original.artifact.version_uuid };
     const count = rig.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length;
     assert.deepEqual(outputs.select({ port: "report", reference: fixed, expected_reference: null }), fixed);
     await rig.wiring.drain();
@@ -452,8 +453,9 @@ test("W4-04-01 a plugin reads the head of its own line of 成果; another produc
       artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { version } }, supersedes_version: version > 1 ? version - 1 : null,
       ...pinnedArtifact("报告", { kind: "report", id: artifact_id }, revision) });
     assert.equal(own.head("report-a"), null, "a line the project does not hold yet");
-    pin(own, "report-a", 1, "3"); pin(own, "report-a", 2, "7");
-    assert.deepEqual(own.head("report-a"), { version: 2, source_revision: 7 });
+    pin(own, "report-a", 1, "3");
+    const second = pin(own, "report-a", 2, "7");
+    assert.deepEqual(own.head("report-a"), { version_uuid: second.artifact.version_uuid, version: 2, source_revision: 7 });
     pin(other, "report-b", 1, "1");
     assert.throws(() => own.head("report-b"), (error: { code?: string }) => error.code === "artifacts.plugin_denied", "another producer's line");
     assert.throws(() => other.head("report-b"), /未声明/u, "a plugin that does not declare artifact:read");
@@ -475,12 +477,12 @@ test("W4-04-02 a plugin reads back a version it pinned itself, archived and not 
       artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: artifact_id } }, supersedes_version: null,
       ...pinnedArtifact("报告", { kind: "report", id: artifact_id }, "1") });
     assert.equal(own.readOwn({ artifact_id: "report-a", version: 1 }), null, "a version the project does not hold");
-    pin(own, "report-a"); pin(other, "report-b");
-    rig.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, artifact_id: "report-a", version: 1, actor_id: "tester" });
+    const reportA = pin(own, "report-a").artifact; pin(other, "report-b");
+    rig.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, version_uuid: reportA.version_uuid, actor_id: "tester" });
     const back = own.readOwn({ artifact_id: "report-a", version: 1 });
     assert.equal(back?.lifecycle_state, "archived");
     assert.deepEqual(back?.payload, { note: "report-a" });
-    assert.throws(() => own.read({ artifact_id: "report-a", version: 1 }), (error: { code?: string }) => error.code === "artifacts.plugin_incompatible",
+    assert.throws(() => own.read({ version_uuid: reportA.version_uuid }), (error: { code?: string }) => error.code === "artifacts.plugin_incompatible",
       "read answers only what the plugin consumes and can still use");
     assert.throws(() => own.readOwn({ artifact_id: "report-b", version: 1 }), (error: { code?: string }) => error.code === "artifacts.plugin_denied", "another producer's version");
     assert.throws(() => other.readOwn({ artifact_id: "report-b", version: 1 }), /未声明/u, "a plugin that does not declare artifact:read");
@@ -507,24 +509,24 @@ test("W5-01-D1-06: a process item port keeps its own version sequence: selecting
     assert.throws(() => outputs.select({ port: "payload", reference: first, expected_reference: first }), /已变化/);
     outputs.select({ port: "payload", reference: first, expected_reference: second });
     await rig.wiring.drain();
-    assert.deepEqual(rig.services[CONSUMER]!.inputs!.reference("payload"), { artifact_id: first.artifact_id, version: 1 });
+    assert.deepEqual(rig.services[CONSUMER]!.inputs!.reference("payload"), { version_uuid: first.version_uuid });
     const third = outputs.publish({ port: "payload", content: { kind: "inline", payload: { note: "第三版" } } }).artifact;
     assert.equal(third.version, 3, "selecting an old version must not rewind generation");
     const process = rig.services[PRODUCER]!.processItems!;
-    assert.deepEqual(process.head(first.artifact_id), { version: 3 });
+    assert.deepEqual(process.head(first.artifact_id), { version_uuid: third.version_uuid, version: 3 });
     assert.deepEqual(process.readOwn(first), first);
     assert.deepEqual(process.readOwn(third), third);
     const unbound = process.record({ artifact_id: "unbound-process", version: 1, artifact_type_id: TYPE, schema_version: 1,
       content: { kind: "inline", payload: { note: "未连端口也能读取" } }, metadata: { title: "独立过程项" } }).artifact;
     const catalogue = rig.services[CONSUMER]!.artifacts!.listConsumable();
-    assert.deepEqual(catalogue.map(row => [row.artifact_id, row.version]), rig.processItems.query.listArtifacts(DEMO_PROJECT_ID).map(row => [row.artifact_id, row.version]));
-    assert.equal(catalogue.find(row => row.artifact_id === unbound.artifact_id)?.title, "独立过程项");
+    assert.deepEqual(catalogue.map(row => [row.version_uuid, row.artifact_id, row.version]), rig.processItems.query.listArtifacts(DEMO_PROJECT_ID).map(row => [row.version_uuid, row.artifact_id, row.version]));
+    assert.equal(catalogue.find(row => row.version_uuid === unbound.version_uuid)?.title, "独立过程项");
     const foreign = rig.services[CONSUMER]!.outputs!.publish({ port: "other", content: { kind: "inline", payload: { note: "另一个生产者" } } }).artifact;
     assert.throws(() => outputs.select({ port: "payload", reference: foreign, expected_reference: outputs.reference("payload") }), /自己的/);
     assert.throws(() => outputs.select({ port: "undeclared", reference: first, expected_reference: null }), /没有输出/);
     await rig.runtime.stop(rig.supervisor.state(PRODUCER)!.install_id!);
     assert.deepEqual(rig.services[CONSUMER]!.artifacts!.read(first), first, "producer stop does not invalidate a fixed consumable version");
-    assert.ok(rig.services[CONSUMER]!.artifacts!.listConsumable().some(row => row.artifact_id === unbound.artifact_id));
+    assert.ok(rig.services[CONSUMER]!.artifacts!.listConsumable().some(row => row.version_uuid === unbound.version_uuid));
     // BL-411: outside every call the stopped producer's handles are refused and answer nothing (they answered both above).
     assert.equal(process.readOwn(first), undefined);
     assert.equal(process.head(first.artifact_id), undefined);
@@ -555,9 +557,10 @@ test("W5-01-D1-04 W5-01-D1-06: Host services retain the current action author an
     } }];
     await rig.supervisor.start([{ definition: definitionFor(rig, producer, handlers) }]);
     await rig.actions.client.invoke({ actor_id: "actual-caller", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:write"] }, record, {});
-    const report = rig.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "host-authored-report", version: 1 });
-    const process = rig.processItems.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: "host-authored-process", version: 1 });
+    const report = rig.artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, "host-authored-report");
+    const process = rig.processItems.query.latestArtifactVersion(DEMO_PROJECT_ID, "host-authored-process");
     assert.ok(report && process);
+    assert.deepEqual([report.version, process.version], [1, 1]);
     assert.equal(report.created_by, "actual-caller");
     assert.equal(report.owner_actor_id, "actual-caller", "without Home owner, the Module keeps its existing author default");
     assert.equal(process.created_by, "actual-caller");
@@ -566,7 +569,7 @@ test("W5-01-D1-04 W5-01-D1-06: Host services retain the current action author an
     assert.deepEqual(services.artifacts!.readOwn(report), report, "artifact own is not tightened to the installation actor");
     assert.throws(() => services.processItems!.head(process.artifact_id), { code: "artifacts.plugin_denied" });
     assert.throws(() => services.processItems!.readOwn(process), { code: "artifacts.plugin_denied" });
-    assert.equal(services.artifacts!.listConsumable().some(row => row.artifact_id === process.artifact_id), false);
+    assert.equal(services.artifacts!.listConsumable().some(row => row.version_uuid === process.version_uuid), false);
   } finally { rig.close(); }
 });
 

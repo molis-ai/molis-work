@@ -34,7 +34,7 @@ export const REPORT_CLICKS: readonly ClickRule[] = [
   ["[data-coding-artifact-refresh]", page => loadArtifacts(page)],
   ["[data-coding-artifact]", (page, target, event) => {
     event.preventDefault();
-    page.host.openItem("coding", target.dataset.codingArtifact || "", target.querySelector("strong")?.textContent || "");
+    page.host.openItem("coding", "/artifacts/versions/" + target.dataset.codingArtifact, target.querySelector("strong")?.textContent || "");
   }],
   ["[data-coding-report-open]", async (page, target) => {
     const { s } = page;

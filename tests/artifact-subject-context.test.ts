@@ -16,7 +16,8 @@ import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js"
 import { openTestHome } from "./fixtures/test-home.js";
 
 const projectId = "canonical-project";
-const reference = { artifact_id: 'report/季度@2:["draft"]', version: 1 };
+const reference = { version_uuid: "5536ca3c-46f9-4543-af15-00060c2bdf11" };
+const line = { artifact_id: 'report/季度@2:["draft"]', version: 1 };
 const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read"] };
 /** A plugin enabled in the same partition, reading with the permissions its Manifest holds. */
 const pluginCaller: ActionCallContext = { ...caller, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "7d1f6a2e-3c4b-4e5f-8a9b-0c1d2e3f4a5b" }, permissions: ["artifact:read", "artifacts:read"] };
@@ -33,8 +34,8 @@ function fixture(t: test.TestContext) {
     appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   // As the Host authorizes it: by the project's personal scope, not by who is asking.
   const ledger = createContextLedger(db, { authorize: access => access.scope.kind === "personal" && access.scope.id === projectId });
-  const publish = (override: Partial<RegisterArtifactVersionInput> = {}) => artifacts.commands.registerVersion({
-    project_id: projectId, actor_id: caller.actor_id, ...reference, artifact_type_id: "5b6d4ada-8f56-47ab-956e-67c31a7a37c4", schema_version: 7,
+  const publish = (override: Partial<RegisterArtifactVersionInput> = reference) => artifacts.commands.registerVersion({
+    project_id: projectId, actor_id: caller.actor_id, ...line, artifact_type_id: "5b6d4ada-8f56-47ab-956e-67c31a7a37c4", schema_version: 7,
     producer: { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", binding_signature: "original-binding" },
     content: { kind: "inline", payload: { title: "第一版原文", content: "仍需核验的旧判断", goal_id: "not-a-relation", session_id: "not-a-session" } },
     metadata: { producer: { plugin_id: "forged-metadata" } }, ...pinnedArtifact("第一版原文"), ...override,
@@ -53,18 +54,18 @@ function fixture(t: test.TestContext) {
   return { db, artifacts, ledger, actions, publish, unregister, reads: () => reads, disable: () => { enabled = false; } };
 }
 
-test("Artifact subject IDs retain exact versions and delimiter-containing IDs, rejecting latest and aliases", () => {
+test("Artifact subject IDs name only the version UUID, rejecting line IDs, latest and aliases", () => {
   assert.deepEqual(parseArtifactSubjectId(artifactSubjectId(reference)), reference);
-  for (const value of [reference.artifact_id, '["id"]', '["id","latest"]', '["id",0]', '["id",-1]', '["id",1.5]',
+  for (const value of [line.artifact_id, JSON.stringify([line.artifact_id, line.version]), '["id"]', '["id","latest"]', '["id",0]', '["id",-1]', '["id",1.5]',
     '["id",9007199254740992]', '["",1]', '[" ",1]', '["id","1"]', '["id",1,null]', '[ "id", 1 ]', '{"artifact_id":"id","version":1}']) {
     assert.equal(parseArtifactSubjectId(value), null, value);
   }
-  assert.throws(() => artifactSubjectId({ artifact_id: "id", version: Number.MAX_SAFE_INTEGER + 1 }), TypeError);
+  assert.throws(() => artifactSubjectId({ version_uuid: "not-a-uuid" }), TypeError);
 });
 
 test("resolveActionSubject discovers the original provider and reads an exact inline version with original provenance", async t => {
   const f = fixture(t), first = f.publish();
-  f.publish({ version: 2, producer: { plugin_id: first.producer_plugin_id, binding_signature: first.producer_binding_signature },
+  const second = f.publish({ version: 2, producer: { plugin_id: first.producer_plugin_id, binding_signature: first.producer_binding_signature },
     content: { kind: "inline", payload: { title: "第二版", content: "不能替换第一版" } } });
   const before = f.artifacts.query.listArtifacts(projectId);
   assert.equal(f.reads(), 0);
@@ -84,9 +85,9 @@ test("resolveActionSubject discovers the original provider and reads an exact in
   assert.deepEqual(body.producer, { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", binding_signature: "original-binding" });
   assert.deepEqual(body.metadata, first.metadata);
   assert.equal(body.created_at, first.created_at);
-  const current = await resolveActionSubject(f.actions, caller, subject({ ...reference, version: 2 }));
+  const current = await resolveActionSubject(f.actions, caller, subject(second));
   assert.notEqual(context.revision, current.context.revision);
-  await assert.rejects(resolveActionSubject(f.actions, caller, subject({ ...reference, version: 3 })), { code: "actions.subject_unavailable" });
+  await assert.rejects(resolveActionSubject(f.actions, caller, subject({ version_uuid: crypto.randomUUID() })), { code: "actions.subject_unavailable" });
   assert.deepEqual(f.artifacts.query.listArtifacts(projectId), before, "context reads must not register or rewrite artifacts");
 });
 
@@ -96,7 +97,7 @@ test("Artifact analysis rejects a project mismatch, withdrawn versions and file 
   // is held to the Action gate's permissions, not to being the actor that registered the version.
   assert.equal((await resolveActionSubject(f.actions, { ...caller, actor_id: "other-user" }, subject())).context.title, "第一版原文");
   assert.throws(() => requireArtifactAnalysisRecord(first, { project_id: "foreign-board", reference }), { code: "actions.subject_unavailable" });
-  assert.throws(() => requireArtifactAnalysisRecord({ ...first, version: 2 }, { project_id: projectId, reference }), { code: "actions.subject_unavailable" });
+  assert.throws(() => requireArtifactAnalysisRecord({ ...first, version_uuid: crypto.randomUUID() }, { project_id: projectId, reference }), { code: "actions.subject_unavailable" });
   const foreign = f.publish({ project_id: "foreign-board", artifact_id: "foreign-result" });
   await assert.rejects(resolveActionSubject(f.actions, caller, subject(foreign)), { code: "actions.subject_unavailable" });
   const archived = f.publish({ artifact_id: "archived" });
@@ -151,18 +152,18 @@ test("Artifact subject reads reach an enabled plugin of the same partition on th
 
 test("Artifact subject uses only exact explicit Goal relations and returns the complete stored projection", async t => {
   const f = fixture(t), first = f.publish();
-  f.publish({ version: 2 });
+  const second = f.publish({ version: 2 });
   const scope = { kind: "personal" as const, id: projectId };
   const access = { actor_id: caller.actor_id, scope };
   // Goals' edges come from its own objects (batch 44 C6): the plugin, and the kind of object a Goal is.
   const goal = { module: "plugins", plugin_id: GOALS_PLUGIN_ID, object_type: "goal" } as const;
-  const edge = (key: string, version: number, type = "goal.input") => f.ledger.commands.put(access, { key, type, cause: "explicit test relation",
-    source: { ...goal, id: key, version: null, scope }, target: { module: "artifacts", id: first.artifact_id, version, scope } });
-  edge("related-goal", 1); edge("later-version-goal", 2); edge("unrelated-edge-type", 1, "context.reference");
-  edge("removed-goal", 1); f.ledger.commands.remove(access, "removed-goal", "removed");
+  const edge = (key: string, version: ArtifactVersionRecord, type = "goal.input") => f.ledger.commands.put(access, { key, type, cause: "explicit test relation",
+    source: { ...goal, id: key, version: null, scope }, target: { module: "artifacts", id: version.version_uuid, version: null, scope } });
+  edge("related-goal", first); edge("later-version-goal", second); edge("unrelated-edge-type", first, "context.reference");
+  edge("removed-goal", first); f.ledger.commands.remove(access, "removed-goal", "removed");
   for (const namespace of [projectId, "foreign-project"]) f.ledger.commands.put(access, { key: namespace, type: "goal.output", cause: "explicit namespaced relation",
     source: { ...goal, id: namespace, version: null, scope, project_id: namespace },
-    target: { module: "artifacts", id: first.artifact_id, version: first.version, scope, project_id: namespace } });
+    target: { module: "artifacts", id: first.version_uuid, version: null, scope, project_id: namespace } });
   const result = await resolveActionSubject(f.actions, caller, subject());
   assert.deepEqual(result.context.attached_to, [projectId, "related-goal"].map(id => ({ kind: "goal", id })));
   f.ledger.commands.remove(access, "related-goal", "removed");
@@ -170,6 +171,7 @@ test("Artifact subject uses only exact explicit Goal relations and returns the c
   const long = f.publish({ artifact_id: "long", content: { kind: "inline", payload: "x".repeat(40000) } });
   const context = (await resolveActionSubject(f.actions, caller, subject(long))).context;
   const projection = JSON.parse(context.content!);
+  assert.equal(projection.version_uuid, long.version_uuid);
   assert.deepEqual([projection.artifact_id, projection.version, projection.payload], ["long", 1, "x".repeat(40000)]);
   assert.equal(context.truncated, false);
   const stored: ArtifactVersionRecord = f.artifacts.query.getArtifactVersion(projectId, long)!;

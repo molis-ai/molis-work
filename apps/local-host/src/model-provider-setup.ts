@@ -21,7 +21,7 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 function modelProviderDraft(templateId: string | null | undefined): { provider: ModelProviderRecord; template_id: string | null } {
   const template = modelProviderTemplate(templateId);
   // A template whose model name is not one we can promise still shows the empty row, so what is missing is visible.
-  const models = (template?.model_ids ?? []).map((model_id) => ({ model_id, enabled: true }));
+  const models = (template?.models ?? []).map((model) => ({ ...model, enabled: true }));
   return {
     template_id: template?.template_id ?? null,
     provider: {

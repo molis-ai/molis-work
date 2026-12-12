@@ -43,6 +43,11 @@ export interface PlacementPorts {
   surfaceSource?: PlacedObject;
   /** Reads a Workbench key in the caller's language. */
   text?(key: string, vars?: Record<string, string | number>): string;
+  /**
+   * Takes the versions an owner keeps of a carried object along with it (batch 111): their records go to the owner's library at `to`,
+   * their bytes count as `to`'s. Called once the object is only at `to`; the same call again finds them there and does nothing.
+   */
+  carryKeptVersions?(object: PlacedObject, ownerPluginId: string, from: string, to: string): Promise<void>;
 }
 
 const ACCESS: ContextAccess = { actor_id: "module:placement", scope: { kind: "personal", id: "placement" } };
@@ -230,21 +235,29 @@ export class PlacementService {
   private async moveHeld(input: PlacedObject, to: string, spaces: readonly PlacementSpaceView[]): Promise<PlacementMoveResponse> {
     // A carry an earlier move of this object left half done (cut between its put and its remove) is finished or taken back first.
     const pending = this.ports.ledger.query.get(ACCESS, carryingKey(input.kind, input.id));
-    if (pending && await settleCarry(this.ports, pending) !== "settled") throw carryUnsettled(this.ports);
+    if (pending) {
+      // Versions still to follow cannot now: moving on would leave them behind, so the person is asked to try again, not to compare copies.
+      const settled = await settleCarry(this.ports, pending).catch(error => {
+        if (!pending.cause.startsWith(VERSIONS_LEFT)) throw error;
+        throw placementErrors.carry_in_progress(placementText(this.ports, "workbench.index.item-is-being-moved"), { cause: error });
+      });
+      if (settled !== "settled") throw carryUnsettled(this.ports);
+    }
     const object = this.locate(input).object;
     if (!spaces.some(space => space.project_id === to)) throw new ActionError("placement.project_missing", placementText(this.ports, "workbench.index.couldn-t-find-where-move"));
     if (object.project_id === to) throw new ActionError("placement.same_location", placementText(this.ports, "workbench.index.s-already-here"));
     const from = object.project_id;
     const carried = await carryTools(this.ports, object, from, to);
     if (carried) {
-      await carryMove(this.ports, object, from, to, carried, text => placementText(this.ports, text));
+      const complete = await carryMove(this.ports, object, from, to, carried, text => placementText(this.ports, text));
       await settleMove(this.ports, () => writeProjectLocation(this.ports, object, from, to),
         async () => {
           const back = await carryTools(this.ports, object, to, from, true);
           if (!back) throw notMovable(this.ports);
           await carryMove(this.ports, object, to, from, back, text => placementText(this.ports, text), true);
         });
-      this.ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carried");
+      // Its versions still to follow: the record stays, and the next pass (or the next move of it) brings them.
+      if (complete) this.ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carried");
       const moved = { ...object, project_id: to };
       return { object: moved, location: placementLocation(this.ports, to, spaces), open: await this.openOf(moved) };
     }
@@ -419,9 +432,10 @@ async function carryExport(tools: CarryTools, object: PlacedObject, t: (zh: stri
 /**
  * Export where it is, put it at the target under the same id, then remove it where it was while it is still the exported revision. A remove
  * that is refused (it changed meanwhile) takes back what was put, so the object is in exactly one partition either way. The same request
- * (object, revision, target) puts the same thing again, so a retry after a cut finds it rather than making a second one.
+ * (object, revision, target) puts the same thing again, so a retry after a cut finds it rather than making a second one. Answers whether
+ * everything came along: false when the object moved but the versions its owner keeps did not yet, and the carry record is left to bring them.
  */
-async function carryMove(ports: PlacementPorts, object: PlacedObject, from: string, to: string, tools: CarryTools, t: (zh: string) => string, back = false): Promise<void> {
+async function carryMove(ports: PlacementPorts, object: PlacedObject, from: string, to: string, tools: CarryTools, t: (zh: string) => string, back = false): Promise<boolean> {
   if (!tools.remover) throw notMovable(ports);
   const exported = await carryExport(tools, object, t);
   const request = "move:" + createHash("sha256").update(JSON.stringify([object.kind, object.id, exported.revision, from, to])).digest("hex");
@@ -459,8 +473,12 @@ async function carryMove(ports: PlacementPorts, object: PlacedObject, from: stri
     } catch (failure) { if (error instanceof Error && error.cause === undefined) error.cause = failure; }
     throw error;
   }
+  // The object is only at `to` now, so nothing from here on may take it back. The versions its owner keeps go with it (a move taken back
+  // brings them back the same way); when they cannot now (a library busy or not readable), that much stays recorded and is brought later.
+  try { await carryVersions(ports, object, tools.putter.provider_id, from, to); } catch { return false; }
   // Carried back after its location was refused: no location is written for it, so it is settled here.
   if (back) ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carried_back");
+  return true;
 }
 
 const carryingKey = (kind: string, id: string) => key("carrying", kind, id);
@@ -480,6 +498,21 @@ const carryUnsettled = (ports: PlacementPorts) => placementErrors.carry_unsettle
 function noteCarrying(ports: PlacementPorts, object: PlacedObject, from: string, to: string, revision: string): void {
   ports.ledger.commands.put(ACCESS, { key: carryingKey(object.kind, object.id), type: TYPES.carrying, source: identity(object.kind, object.id),
     target: projectRef(to), cause: "placement.carry:" + JSON.stringify([from, revision]) });
+}
+
+const VERSIONS_LEFT = "placement.carry_versions:";
+
+/**
+ * The object has moved; only the versions its owner keeps are still to follow. Recorded in place of the carry before they are brought, so
+ * what is left after a cut or a busy library is just that: finishing it asks neither partition for the object, and can undo nothing.
+ */
+async function carryVersions(ports: PlacementPorts, object: PlacedObject, owner: string | undefined, from: string, to: string): Promise<void> {
+  if (!owner || !ports.carryKeptVersions) return;
+  const key = carryingKey(object.kind, object.id);
+  // The ledger answers an active record to the same target as it is, so the carry's own is closed first.
+  ports.ledger.commands.remove(ACCESS, key, "placement.carried");
+  ports.ledger.commands.put(ACCESS, { key, type: TYPES.carrying, source: identity(object.kind, object.id), target: projectRef(to), cause: VERSIONS_LEFT + JSON.stringify([from, owner]) });
+  await ports.carryKeptVersions(object, owner, from, to);
 }
 
 /** The object as its owner exports it in this partition (`exported: null` when the owner says it is not there), or null when the owner cannot be reached. */
@@ -502,6 +535,13 @@ async function exportedAt(ports: PlacementPorts, object: PlacedObject, at: strin
  */
 async function settleCarry(ports: PlacementPorts, edge: ContextEdge): Promise<"settled" | "unsettled"> {
   const kind = edge.source.object_type ?? "", id = edge.source.id, to = edge.target.id;
+  if (edge.cause.startsWith(VERSIONS_LEFT)) {
+    const [from, owner] = JSON.parse(edge.cause.slice(VERSIONS_LEFT.length)) as [string, string];
+    await ports.beforeEffect?.();
+    await ports.carryKeptVersions?.({ kind, id, project_id: from }, owner, from, to);
+    ports.ledger.commands.remove(ACCESS, edge.key, "placement.carried");
+    return "settled";
+  }
   let from: string, revision: string;
   try { [from, revision] = JSON.parse(edge.cause.slice("placement.carry:".length)) as [string, string]; } catch { return "unsettled"; }
   if (typeof from !== "string" || typeof revision !== "string") return "unsettled";
@@ -533,6 +573,7 @@ async function settleCarry(ports: PlacementPorts, edge: ContextEdge): Promise<"s
   }
   const location = ports.ledger.query.get(ACCESS, key("location", kind, id));
   if (location?.target.id !== to) writeProjectLocation(ports, object, from, to);
+  await carryVersions(ports, object, target.tools.putter.provider_id, from, to);
   return done("placement.carried");
 }
 

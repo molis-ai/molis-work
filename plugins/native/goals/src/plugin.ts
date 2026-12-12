@@ -159,7 +159,7 @@ export function createGoalsPlugin(): PluginDefinition {
       readGoal: goalId => application.goalQueries.getGoal(projectId, goalId),
       readContract: goalId => application.goalQueries.readGoalContract(projectId, goalId),
       deliverables: { ledger: ledgerApi, ...window, invalidate: target => services.ui.invalidate(target),
-        readArtifact: async (caller, reference) => (await directory.invoke<{ selected: { title: string; artifact_type_id: string; availability: string; lifecycle_state: string } | null }>(READ_ARTIFACT, { reference }, controlOf(caller))).selected,
+        readArtifact: async (caller, reference) => (await directory.invoke<{ selected: { title: string; version: number; artifact_type_id: string; availability: string; lifecycle_state: string } | null }>(READ_ARTIFACT, { reference }, controlOf(caller))).selected,
         pin: async (caller, subject) => (await pinActionSubject(clientFor(caller), caller, subject)).artifact,
         pinnableKinds: caller => pinnableSubjectKinds(clientFor(caller), caller) },
       materials,

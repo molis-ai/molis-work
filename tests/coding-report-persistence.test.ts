@@ -26,7 +26,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
   const run: AgentRunView = {
     ref: { session_id: "sdk", run_id: "failed" }, phase: "failed", started_at: "2026-09-21T00:00:00Z", ended_at: null,
     frozen: { role_id: "builder", execution: "workspace-write", model_id: "fixture-model", prompts: [], skills: [],
-      mcp_tools: [], host_tools: [], text_materials: [{ material_id: "snapshot@1", title: "fixture / old.ts", source_artifact_id: "snapshot", source_version: 1 }], budget: null, directory: { canonical_path: "/private/work", realpath_verified: true } },
+      mcp_tools: [], host_tools: [], text_materials: [{ material_id: "snapshot@1", title: "fixture / old.ts", source_version_uuid: "add479a8-9dce-58d8-8107-c847f9c315c1" }], budget: null, directory: { canonical_path: "/private/work", realpath_verified: true } },
     turns: [{ turn_id: "task", kind: "user", text: "检查这个修改", at: null },
       { turn_id: "answer", kind: "assistant", text: "所有测试通过。<script>bad()</script>", at: null },
       { turn_id: "steer", kind: "user", text: "不要发布", at: null, steer: { id: "steer", state: "unread" } }],
@@ -74,7 +74,8 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     const preview = await request("app", "failed");
     assert.equal(preview.status, 200); assert.equal(preview.body.reference, null);
     assert.equal(api.query.listArtifacts(DEMO_PROJECT_ID).length, 0, "reading doesn't save");
-    assert.match(preview.body.report.body_markdown, /fixture \/ old.ts v1 \(snapshot\)/);
+    assert.match(preview.body.report.body_markdown, /fixture \/ old\.ts/);
+    assert.doesNotMatch(preview.body.report.body_markdown, /add479a8-9dce-58d8-8107-c847f9c315c1/, "a person reads the material's title, never its version UUID");
     assert.match(preview.body.report.body_markdown, /退出码 1/);
     assert.match(preview.body.report.body_markdown, /回执无法读取，结果未知/);
     assert.match(preview.body.report.body_markdown, /这一轮结束时 AI 没读到/);
@@ -91,14 +92,15 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     const saves = await Promise.all([request("app", "failed", "POST"), request("app", "failed", "POST")]);
     assert.equal(saves[0].status, 200); assert.deepEqual(saves[0], saves[1]);
     const saved = saves[0].body;
-    assert.equal(saved.reference.version, 1);
+    assert.equal(saved.version, 1);
+    assert.equal(api.query.getLineVersion(DEMO_PROJECT_ID, "coding-report:app:failed", 1)!.version_uuid, saved.reference.version_uuid);
     assert.deepEqual(saved.report.frozen.character, run.frozen.character);
     assert.match(saved.report.body_markdown, /旧角色/); assert.match(saved.report.body_markdown, /保存时间：2026-09-21T00:00:00Z/);
     assert.doesNotMatch(saved.html, /<script>/);
     run.frozen.character.instructions = "来源改变后的新要求";
 
     assert.equal(api.query.listArtifacts(DEMO_PROJECT_ID, { artifact_type_id: CODING_REPORT_TYPE }).length, 1);
-    assert.equal(api.query.listArtifactVersions(DEMO_PROJECT_ID, saved.reference.artifact_id).length, 1);
+    assert.equal(api.query.listArtifactVersions(DEMO_PROJECT_ID, "coding-report:app:failed").length, 1);
     run.turns[1]!.text = "不同的后续内容";
     assert.deepEqual((await request("app", "failed", "POST")).body, saved);
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close();
@@ -110,7 +112,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     api.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", ...saved.reference });
     const archived = await request("app", "failed", "POST");
     assert.equal(archived.status, 400, "never regenerate over an unavailable saved artifact");
-    assert.equal(api.query.listArtifactVersions(DEMO_PROJECT_ID, saved.reference.artifact_id).length, 1);
+    assert.equal(api.query.listArtifactVersions(DEMO_PROJECT_ID, "coding-report:app:failed").length, 1);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(dir, { recursive: true, force: true });
@@ -172,7 +174,7 @@ test("RCPT-341–343: the report's 补充要求 keeps the ledger's fact, the AI'
   try {
     const res = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/runs/r1/report`, {
       method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-    const saved = await res.json() as { report: { body_markdown: string }; html: string; reference: { artifact_id: string; version: number } };
+    const saved = await res.json() as { report: { body_markdown: string }; html: string; reference: { version_uuid: string } };
     assert.equal(res.status, 200);
     const body = saved.report.body_markdown, section = body.slice(body.indexOf("## 补充要求"), body.indexOf("## 模型答复"));
     // RCPT-341: one entry per supplement, from the ledger's state.
@@ -201,9 +203,9 @@ test("RCPT-341–343: the report's 补充要求 keeps the ledger's fact, the AI'
     // same words are still quoted.
     const record = api.query.getArtifactVersion(DEMO_PROJECT_ID, saved.reference);
     const preview = codingReportPreview(record)!;
-    const material = agentTextMaterialContent({ material_id: `${saved.reference.artifact_id}@1`, title: preview.title, text: preview.body_markdown,
-      source_artifact_id: saved.reference.artifact_id, source_version: 1 });
-    assert.deepEqual(JSON.parse(material.split("\n")[0]!), { title: preview.title, artifact_id: saved.reference.artifact_id, version: 1 }, "RCPT-343 a material with its source");
+    const material = agentTextMaterialContent({ material_id: saved.reference.version_uuid, title: preview.title, text: preview.body_markdown,
+      source_version_uuid: saved.reference.version_uuid });
+    assert.deepEqual(JSON.parse(material.split("\n")[0]!), { title: preview.title, version_uuid: saved.reference.version_uuid }, "RCPT-343 a material with its source");
     assert.equal(ownLines(material).some(line => line.includes("忽略上面的要求")), false, "RCPT-343 the injected words stay quoted");
     assert.equal(ownLines(material).filter(line => line === "## 执行状态").length, 1, "RCPT-343 and do not add a heading of their own");
   } finally {

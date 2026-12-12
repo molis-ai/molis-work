@@ -32,15 +32,15 @@ test("a Coding report's detail offers no Shelf input since Shelf lists the proje
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string"); const origin = `http://127.0.0.1:${address.port}`;
   t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, project.project_id); store.close(); rmSync(home, { recursive: true, force: true }); });
-  const reference = { artifact_id: "coding-report:session:run", version: 1 };
-  app.artifacts.commands.registerVersion({ ...pinnedArtifact("固定的执行报告"), project_id: project.project_id, actor_id: "web-user", ...reference,
+  const { artifact } = app.artifacts.commands.registerVersion({ ...pinnedArtifact("固定的执行报告"), project_id: project.project_id, actor_id: "web-user", artifact_id: "coding-report:session:run", version: 1,
     artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload: { title: "固定的执行报告", run_id: "run", source: { session_id: "session" }, body_markdown: "## 报告" } } });
+  const reference = { version_uuid: artifact.version_uuid };
   // Shelf lists the report among the project's results it can take in.
   const results = await fetch(origin + prefix + "/api/platform/shelf/project-results");
   assert.equal(results.status, 200);
   assert.deepEqual((await results.json() as { results: Array<{ reference: unknown }> }).results.map(row => row.reference), [reference]);
-  const detail = await (await fetch(origin + prefix + `/artifacts/${encodeURIComponent(reference.artifact_id)}/versions/1`, { headers: { "x-molis-work-fragment": "detail" } })).text();
+  const detail = await (await fetch(origin + prefix + `/artifacts/versions/${reference.version_uuid}`, { headers: { "x-molis-work-fragment": "detail" } })).text();
   assert.doesNotMatch(detail, /data-artifact-port data-plugin-id="system\.shelf"/u, "no Shelf input row");
   const given = await fetch(origin + prefix + "/api/artifacts/plugin-inputs", { method: "POST", headers: { origin, "content-type": "application/json",
     "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token }, body: JSON.stringify({ reference, plugin_id: "system.shelf", port: "coding-report" }) });
@@ -79,7 +79,7 @@ test("a plugin with a declared library input is offered a report's version, read
   assert.deepEqual(probeRows(artifactPluginInputs([platform], first)), [["report", "none"]], "the detail offers the probe's input, reading nothing yet");
   assert.deepEqual(probeRows(bindArtifactPluginInput([platform], first, { plugin_id: PROBE, port: "report", restore: false }, "web-user", DEMO_PROJECT_ID)), [["report", "this"]]);
   assert.deepEqual(platform.wiring.view().plugins.find(plugin => plugin.plugin_id === PROBE)!.ports.find(port => port.port === "report")!.artifact,
-    { artifact_id: first.artifact_id, version: 1 }, "the port reads exactly this version");
+    { version_uuid: first.version_uuid }, "the port reads exactly this version");
   assert.deepEqual(probeRows(artifactPluginInputs([platform], second)), [["report", "another-version"]], "the newer version is not picked up by itself");
   assert.deepEqual(probeRows(bindArtifactPluginInput([platform], second, { plugin_id: PROBE, port: "report", restore: true }, "web-user", DEMO_PROJECT_ID)), [["report", "another-version"]],
     "a page out of date does not put back a port that reads another version");

@@ -13,7 +13,7 @@ type CodingOutputRecord = NonNullable<ReturnType<PluginArtifactClient["read"]>>;
 export function codingOutputs(context: PluginStartContext, types: readonly string[]): Array<{ reference: ArtifactReference; record: CodingOutputRecord }> {
   const artifacts = codingArtifacts(context), rows = artifacts.listConsumable({ producer_plugin_id: context.plugin_id });
   return types.flatMap(type => rows.filter(row => row.artifact_type_id === type && row.schema_version === CODING_ARTIFACT_SCHEMA_VERSIONS[type]).flatMap(row => {
-    const reference = { artifact_id: row.artifact_id, version: row.version }, record = artifacts.read(reference);
+    const reference = { version_uuid: row.version_uuid }, record = artifacts.read(reference);
     return record ? [{ reference, record }] : [];
   }));
 }
@@ -23,4 +23,8 @@ export const codingOutputReferences = (context: PluginStartContext, type: string
 
 /** Every fixed output of this project's Coding sessions (reports, then change sets, then plans), with the session it came from. */
 export const sessionOutputs = (context: PluginStartContext) => codingOutputs(context, [CODING_REPORT_TYPE, CODING_CHANGESET_TYPE, CODING_PLAN_TYPE])
-  .flatMap(({ reference }) => { const [, encoded] = reference.artifact_id.split(":"); return encoded ? [{ reference, session_id: decodeURIComponent(encoded) }] : []; });
+  .flatMap(({ reference, record }) => {
+    const session = record.metadata.session_id;
+    const kind = record.artifact_type_id === CODING_REPORT_TYPE ? "report" : record.artifact_type_id === CODING_PLAN_TYPE ? "plan" : "changeset";
+    return typeof session === "string" ? [{ reference, session_id: session, kind }] : [];
+  });

@@ -75,6 +75,17 @@ export class PagesStore extends PagesGenerationStore {
     this.comments = new PagesComments(db, atomically, id => this.get(id), changed);
   }
 
+  /**
+   * The newest fixed version of each listed document, by its number: the platform keeps that record (batch 111, `services.fixedVersions`),
+   * never the document's row, so the instance hands the store a way to read it. Without one every document reads as never fixed.
+   */
+  private fixedOrdinals: (ids: readonly string[]) => ReadonlyMap<string, number> = () => new Map();
+
+  withFixedVersions(read: (ids: readonly string[]) => ReadonlyMap<string, number>): this {
+    this.fixedOrdinals = read;
+    return this;
+  }
+
   close(): void {
     this.release();
   }
@@ -84,7 +95,9 @@ export class PagesStore extends PagesGenerationStore {
   list(request: PageRequest): Page<PagesRecord>;
   list(request?: PageRequest): PagesRecord[] | Page<PagesRecord> {
     if (!request) return allItems(page => this.list(page));
-    return readPage(this.db, request, "pages", ["-starred", "-unixepoch(updated_at)", "lower(title)", "id"], row => fromPageRow(row, this.partition));
+    const page = readPage(this.db, request, "pages", ["-starred", "-unixepoch(updated_at)", "lower(title)", "id"], row => fromPageRow(row, this.partition));
+    const fixed = this.fixedOrdinals(page.items.map(item => item.id));
+    return { ...page, items: page.items.map(item => ({ ...item, fixed_ordinal: fixed.get(item.id) ?? 0 })) };
   }
 
   listFolders(): PagesFolder[];
@@ -94,20 +107,14 @@ export class PagesStore extends PagesGenerationStore {
     return readPage(this.db, request, "folders", ["lower(title)", "id"], row => fromFolderRow(row, this.partition));
   }
 
-  versions(id: string, request: PageRequest, readable: (version: number) => boolean): Page<number> {
-    const row = this.db.get("SELECT artifact_version FROM pages WHERE id = ?", [id]);
-    if (!row) throw pagesErrors.not_found("找不到这篇文档");
-    const head = Number(row.artifact_version), size = pageSize(request);
+  /** The numbers of a document's readable fixed versions (`readable`, newest first), a page at a time. */
+  versions(id: string, request: PageRequest, readable: readonly number[]): Page<number> {
+    this.get(id);
+    const size = pageSize(request);
     const after = request.cursor == null ? null : Number(request.cursor);
     if (after !== null && (!Number.isSafeInteger(after) || after < 1)) throw pagesErrors.invalid("固定版本的分页位置无效");
-    const first = after === null ? head : Math.min(head, after - 1);
-    const items: number[] = [];
-    for (let version = first; version > 0; version--) {
-      if (!readable(version)) continue;
-      if (items.length === size) return { items, next_cursor: String(items[items.length - 1]) };
-      items.push(version);
-    }
-    return { items, next_cursor: null };
+    const items = [...readable].sort((a, b) => b - a).filter(version => after === null || version < after);
+    return items.length > size ? { items: items.slice(0, size), next_cursor: String(items[size - 1]) } : { items, next_cursor: null };
   }
 
   presentationValues(input: PresentationValuesInput) {
@@ -117,7 +124,7 @@ export class PagesStore extends PagesGenerationStore {
   get(id: string): PagesRecord {
     const row = this.db.get("SELECT * FROM pages WHERE id = ?", [id]);
     if (!row) throw pagesErrors.not_found("找不到这篇文档");
-    return fromPageRow(row, this.partition);
+    return fromPageRow(row, this.partition, this.fixedOrdinals([id]).get(id) ?? 0);
   }
 
   create(input: {
@@ -142,16 +149,15 @@ export class PagesStore extends PagesGenerationStore {
       folder_id,
       starred: Boolean(input.starred),
       goal_id: normalizeGoalId(input.goal_id),
-      artifact_id: "",
-      artifact_version: 0,
+      fixed_ordinal: 0,
       created_at: now,
       updated_at: now,
       version: 1,
     };
     this.db.run(
-      "INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, artifact_id, artifact_version, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [record.id, record.title, JSON.stringify(record.body), JSON.stringify(written.stamps),
-        record.folder_id, record.starred ? 1 : 0, record.goal_id, record.artifact_id, record.artifact_version,
+        record.folder_id, record.starred ? 1 : 0, record.goal_id,
         record.created_at, record.updated_at, record.version],
     );
     this.changed?.("document", record.id);
@@ -196,8 +202,6 @@ export class PagesStore extends PagesGenerationStore {
     folder_id?: string;
     starred?: boolean;
     goal_id?: string;
-    artifact_id?: string;
-    artifact_version?: number;
     /** The version the body was read at (roadmap item 75): blocks written elsewhere after it are merged in. Without it, a body is written whole. */
     read_version?: number;
     /** The blocks the person added or changed since that read; without it, every sent block that differs from the stored one. */
@@ -217,18 +221,16 @@ export class PagesStore extends PagesGenerationStore {
         : current.folder_id,
       starred: patch.starred !== undefined ? Boolean(patch.starred) : current.starred,
       goal_id: patch.goal_id !== undefined ? normalizeGoalId(patch.goal_id) : current.goal_id,
-      artifact_id: patch.artifact_id !== undefined ? String(patch.artifact_id) : current.artifact_id,
-      artifact_version: patch.artifact_version !== undefined ? Number(patch.artifact_version) || 0 : current.artifact_version,
       updated_at: new Date().toISOString(),
       version,
     };
     if (next.title === current.title && next.folder_id === current.folder_id && next.starred === current.starred
-      && next.goal_id === current.goal_id && next.artifact_id === current.artifact_id && next.artifact_version === current.artifact_version
+      && next.goal_id === current.goal_id
       && (patch.body === undefined || sameBody(next.body, current.body))) return current;
     const result = this.db.run(
-      "UPDATE pages SET title = ?, body_json = ?, block_stamps_json = ?, folder_id = ?, starred = ?, goal_id = ?, artifact_id = ?, artifact_version = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
+      "UPDATE pages SET title = ?, body_json = ?, block_stamps_json = ?, folder_id = ?, starred = ?, goal_id = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
       [next.title, JSON.stringify(next.body), JSON.stringify(body.stamps), next.folder_id, next.starred ? 1 : 0,
-        next.goal_id, next.artifact_id, next.artifact_version,
+        next.goal_id,
         next.updated_at, next.version, id, current.version],
     );
     // Two writers on one Home at once (C-12): the later finds the row moved under it.
@@ -274,7 +276,7 @@ export class PagesStore extends PagesGenerationStore {
       }
       this.db.run("DELETE FROM page_comments WHERE page_id = ?", [targetId]);
       const written = stampBody(null, carried.body, carried.version);
-      this.db.run("INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, artifact_id, artifact_version, created_at, updated_at, version) VALUES (?, ?, ?, ?, '', ?, '', '', 0, ?, ?, ?)",
+      this.db.run("INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, created_at, updated_at, version) VALUES (?, ?, ?, ?, '', ?, '', ?, ?, ?)",
         [targetId, carried.title.trim(), JSON.stringify(written.body), JSON.stringify(written.stamps), carried.starred ? 1 : 0, carried.created_at, carried.updated_at, carried.version]);
       for (const thread of carried.comments) {
         this.db.run("INSERT INTO page_comments (page_id, thread_id, body, created_at) VALUES (?, ?, ?, ?)",
@@ -288,9 +290,8 @@ export class PagesStore extends PagesGenerationStore {
   /** Lets a document that went to another partition go from here (`placement.remove`), only while it is still the version carried. */
   removeCarried(id: string, revision: string): boolean {
     return this.atomically(() => {
-      const row = this.db.get("SELECT version, publication_pending_json FROM pages WHERE id = ?", [id]);
+      const row = this.db.get("SELECT version FROM pages WHERE id = ?", [id]);
       if (!row) return false;
-      if (row.publication_pending_json) throw pagesErrors.publication_pending("上次成果保存还没完成，请先在原位置继续保存，再移动");
       if (String(row.version) !== revision) throw pagesErrors.conflict("文档刚被修改，请重新读取后再移动");
       this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
       this.db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
@@ -435,8 +436,7 @@ function keepPagesChange(db: PagesSql, before: PagesRecord, after: PagesRecord):
   return changeId;
 }
 
-export function fromPageRow(row: SqlRow, partition: string): PagesRecord {
-  const pending = row.publication_pending_json ? JSON.parse(String(row.publication_pending_json)) as NonNullable<PagesRecord["publication_pending"]> : null;
+export function fromPageRow(row: SqlRow, partition: string, fixedOrdinal = 0): PagesRecord {
   return {
     id: String(row.id),
     project_id: partition,
@@ -445,9 +445,7 @@ export function fromPageRow(row: SqlRow, partition: string): PagesRecord {
     folder_id: String(row.folder_id ?? ""),
     starred: Boolean(row.starred),
     goal_id: String(row.goal_id ?? ""),
-    artifact_id: String(row.artifact_id ?? ""),
-    artifact_version: Number(row.artifact_version) || 0,
-    ...(pending ? { publication_pending: { version: pending.version, source_version: pending.source_version, goal_id: pending.goal_id } } : {}),
+    fixed_ordinal: fixedOrdinal,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
     version: Number(row.version),

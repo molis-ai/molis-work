@@ -1,4 +1,5 @@
 import { isRecord, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { shelfPreferenceKey, type ShelfPreferenceKey } from "./preference-keys.js";
 import type { ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobRecord } from './contract.js';
 import { defaultShelfDeviceSettings, isCurrentShelfSettings } from './settings.js';
@@ -56,6 +57,7 @@ export function readCurrentCatalog(value: unknown): CatalogFile {
       || typeof item.relative_path!=='string' || typeof item.copy_hash!=='string' || !/^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
       || !(item.origin_realpath===null||typeof item.origin_realpath==='string')
       || !(item.sensitive === undefined || typeof item.sensitive === 'boolean')
+      || (item.artifact_source !== undefined && !isUuid(item.artifact_source?.reference?.version_uuid))
       || !(item.reference_only === undefined || typeof item.reference_only === 'boolean'))
     || new Set(raw.items.map(item=>item.item_id)).size!==raw.items.length
     || raw.jobs.some(job => !job || !Array.isArray(job.item_ids) || !(job.option_id === null || typeof job.option_id === 'string') || typeof job.runtime !== 'string')

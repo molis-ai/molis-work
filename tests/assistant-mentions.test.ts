@@ -135,7 +135,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
     // Files retirement S5: a quote of a project-folder file (the side panel's 「加入任务」) is read back through the platform's
     // materials service before the round; a current pin reads the latest file content without single-user CAS refusal.
     const quote = { material_id: "mat-1", kind: "object" as const, title: "plan.md · 第 2 行", explicit: true,
-      reference: { material: { subject: { kind: "workspace_file", id: "ws-1:plan.md" }, pin: { mode: "snapshot" as const, version: { artifact_id: "system.materials:capture:1", version: 1 } } } },
+      reference: { material: { subject: { kind: "workspace_file", id: "ws-1:plan.md" }, pin: { mode: "snapshot" as const, version: { version_uuid: crypto.randomUUID() } } } },
       object: { kind: "workspace_file", id: "ws-1:plan.md", title: "plan.md · 第 2 行" } };
     const beforeQuote = requests.length;
     await service.send({ text: "按这段改", request_id: "mention-quote-1", work_id: sent.work.work_id, materials: [quote] }, {});

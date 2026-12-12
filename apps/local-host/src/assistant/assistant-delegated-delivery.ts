@@ -89,7 +89,7 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
     await port.invoke(acceptanceActions.deliver, { subject, version, summary: [input.summary, made.length ? `产出的对象：${made.join(", ")}` : ""].filter(Boolean).join("\n"),
       ...(before.round ? { touches: [...touched] } : {}), ...(latest ? { made_in: { run_id: latest.ref.run_id } } : {}) });
     const view = await port.invoke(acceptanceActions.report, { subject, reports: checks.map(check => {
-      const evidence = [...(check.artifacts ?? []).map(one => ({ kind: "artifact_version" as const, artifact_id: one.artifact_id, version: one.version })),
+      const evidence = [...(check.artifacts ?? []).map(one => ({ kind: "artifact_version" as const, version_uuid: one.version_uuid })),
         ...(latest ? (check.command_call_ids ?? []).map(call_id => ({ kind: "command_receipt" as const, run_id: latest.ref.run_id, call_id })) : [])];
       return { requirement_id: check.requirement_id, verdict: check.verdict, kind: check.hands_on ? "hands_on" as const : "engineering" as const, checked: { version }, method: check.method, observed: check.observed,
         ...(evidence.length ? { evidence } : {}) };

@@ -1,5 +1,6 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
@@ -286,10 +287,10 @@ const material = object({ title: text, text, content_hash: text, source: { type:
 export const shelfProjectActions = {
   previewMaterial: defineProject<{ item_id: string }, ShelfMaterialPreview>("material.preview", "预览要存到项目资料的文字",
     "预览将从 Shelf 存到当前项目资料的完整文字与指纹", "query", itemId, object({ payload: material, fingerprint: text }), read),
-  saveMaterial: defineProject<{ item_id: string; expected_fingerprint: string }, { reference: { artifact_id: string; version: number }; title: string }>("material.save", "存到项目资料",
+  saveMaterial: defineProject<{ item_id: string; expected_fingerprint: string }, { reference: ArtifactReference; version: number; title: string }>("material.save", "存到项目资料",
     "按已预览的指纹把 Shelf 文字存进当前项目的资料（成果库里的一份导入文档，项目里的 Agent 都能找到）；内容变化时拒绝", "local_write",
     object({ item_id: id, expected_fingerprint: { type: "string", minLength: 1 } }),
-    object({ reference: object({ artifact_id: id, version: { type: "integer", minimum: 1 } }), title: text }), [...read, "artifacts:read", "artifacts:write", "actions:invoke"]),
+    object({ reference: ARTIFACT_REFERENCE_SCHEMA, version: { type: "integer", minimum: 1 }, title: text }), [...read, "artifacts:read", "artifacts:write", "actions:invoke"]),
 };
 export const SHELF_PROJECT_ACTIONS: readonly ActionDefinition[] = Object.values(shelfProjectActions);
 export const SHELF_PROJECT_ACTION_PERMISSIONS = [...new Set(SHELF_PROJECT_ACTIONS.flatMap(definition => definition.action.permissions))];
@@ -297,7 +298,7 @@ export const SHELF_PROJECT_ACTION_PERMISSIONS = [...new Set(SHELF_PROJECT_ACTION
 export interface ShelfProjectActionPorts {
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
   /** Saves the text into the project's knowledge as the caller; the same text saved again keeps its version. */
-  publish(payload: ShelfMaterialPreview["payload"], caller: ActionExecutionContext): Promise<{ artifact_id: string; version: number }>;
+  publish(payload: ShelfMaterialPreview["payload"], caller: ActionExecutionContext): Promise<ArtifactReference & { version: number }>;
 }
 
 export function createShelfProjectActionHandlers(projectId: string, ports: ShelfProjectActionPorts): ActionHandlerBinding[] {
@@ -314,7 +315,8 @@ export function createShelfProjectActionHandlers(projectId: string, ports: Shelf
       const value = current(caller, item_id);
       if (value.fingerprint !== expected_fingerprint) throw shelfErrors.conflict("材料已变化，请重新预览后保存");
       await caller.beforeEffect();
-      return { reference: await ports.publish(value.payload, caller), title: value.payload.title };
+      const { version_uuid, version } = await ports.publish(value.payload, caller);
+      return { reference: { version_uuid }, version, title: value.payload.title };
     } },
   ];
 }

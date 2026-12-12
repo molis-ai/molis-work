@@ -36,7 +36,7 @@ export async function readTeamPage(page: SharedPage, id: string): Promise<PagesR
   if (!project || project !== page.host.projectId()) throw new Error(globalThis.t.text("pages.realtime.unavailable"));
   const time = new Date().toISOString();
   const record: PagesRecord = { id, project_id: project, title: result.title || globalThis.t.text("pages.doc.untitled"), body: result.body,
-    created_at: time, updated_at: time, version: 1, folder_id: "", goal_id: "", artifact_id: "", artifact_version: 0, starred: false };
+    created_at: time, updated_at: time, version: 1, folder_id: "", goal_id: "", fixed_ordinal: 0, starred: false };
   if (result.readOnly) {
     page.sharedPreview = record;
     return record;

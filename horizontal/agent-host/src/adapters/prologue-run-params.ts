@@ -36,3 +36,8 @@ export function runModelParams(
     ...(output !== undefined ? { maxOutputTokens: output } : thinking ? { maxOutputTokens: ceiling } : {}),
   };
 }
+
+/** Tokens one reply of a round may take: the limit its calls are sent with, or the SDK's default when none is. */
+export function replyTokens(input: { thinking?: ModelThinking; budget?: AgentRunBudget | null }): number {
+  return runModelParams({ thinking: input.thinking }, input.budget).maxOutputTokens ?? ANSWER_TOKENS;
+}

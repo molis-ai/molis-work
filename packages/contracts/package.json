@@ -118,6 +118,10 @@
       "types": "./dist/platform/asset-ref.d.ts",
       "import": "./dist/platform/asset-ref.js"
     },
+    "./platform/plugin-fixed-versions": {
+      "types": "./dist/platform/plugin-fixed-versions.d.ts",
+      "import": "./dist/platform/plugin-fixed-versions.js"
+    },
     "./platform/loopback": {
       "types": "./dist/platform/loopback.d.ts",
       "import": "./dist/platform/loopback.js"

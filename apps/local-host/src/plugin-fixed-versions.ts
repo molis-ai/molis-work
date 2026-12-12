@@ -1,0 +1,132 @@
+import { createHash, randomUUID } from "node:crypto";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AssetRef, AssetUuid, BlobHandle } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginDatabase, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { FixedVersionRecord, PluginFixedVersionsClient, PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-plugin-runtime";
+import { fixedVersionRows, openAssetBlobStore, type FixedVersionsDatabase } from "@molis-ai/molis-work-storage";
+import { openAssetBlob } from "./asset-reader.js";
+import { gateFor } from "./plugin-attention-service.js";
+import { joinPluginTransaction } from "./plugin-transaction.js";
+
+export const FIXED_VERSION_WRITE_PERMISSION = "artifact:write";
+const JSON_MEDIA_TYPE = "application/json";
+
+/** The library connections the record is written and read through; the plugin is never given them. */
+export interface FixedVersionsConnections {
+  readonly reader: FixedVersionsDatabase;
+  /** The connection the plugin's own transactions run on: the record is written inside one, so it commits with the library. */
+  readonly writer: FixedVersionsDatabase;
+}
+
+export interface PluginFixedVersionsPorts {
+  readonly homeDirectory: string;
+  readonly partitionId: string;
+  readonly manifest: PluginManifest;
+  readonly context: PluginStartContext;
+  readonly connections: FixedVersionsConnections;
+  /** The plugin's own library client, whose transaction the record joins. */
+  readonly database: PluginDatabase;
+  readonly permissions: () => Pick<UnifiedPermissionService, "check"> | undefined;
+  readonly assertActive: () => void;
+  readonly record: () => PluginInstanceRecord | null;
+  /** Tells the partition's 成果库 a version was kept, after it is committed. Missing it only delays the entry until the library rebuilds. */
+  readonly registered?: (partitionId: string, ref: AssetRef, version: FixedVersionRecord) => void;
+}
+
+/** JSON with its object keys sorted: the same content always gives the same bytes, so an unchanged object pins as the same version. */
+export function canonicalJsonBytes(value: unknown): Uint8Array {
+  const canonical = (item: unknown): unknown => Array.isArray(item) ? item.map(canonical)
+    : item && typeof item === "object" ? Object.fromEntries(Object.keys(item).sort().map(key => [key, canonical((item as Record<string, unknown>)[key])])) : item;
+  const text = JSON.stringify(canonical(value));
+  if (text === undefined) throw new ActionError("actions.input_invalid", "固定的内容不能为空");
+  return new TextEncoder().encode(text);
+}
+
+export function assetRefOf(owner: string, version: FixedVersionRecord): AssetRef {
+  return { owner: owner as AssetRef["owner"], asset_uuid: version.version_uuid,
+    snapshot: { title: version.title, type: version.artifact_type_id, at: version.fixed_at, ordinal: version.ordinal, sha256: version.sha256,
+      ...(version.source_revision === null ? {} : { revision: version.source_revision }) } };
+}
+
+/**
+ * `services.fixedVersions` of one partition instance (batch 111 PR 2). A pin works out the digest of what the plugin read; when the newest
+ * version left unwithdrawn has the same digest it is that version again. Otherwise the bytes are kept first under a new UUID (written once)
+ * and the record second, in one commit of the plugin's own library; between the two only disk space is spent, never a version naming no
+ * bytes. Owner, partition and UUID come from the Host, never from the plugin (C-05). The type must be one the Manifest produces.
+ */
+export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginFixedVersionsClient | undefined {
+  const produces = ports.manifest.artifacts?.produces ?? [];
+  if (produces.length === 0) return undefined;
+  const owner = ports.manifest.plugin_uuid, partition = ports.partitionId;
+  const gate = gateFor(ports.context, partition, ports.assertActive, ports.record);
+  const reader = fixedVersionRows(ports.connections.reader), writer = fixedVersionRows(ports.connections.writer);
+  const blobs = openAssetBlobStore(ports.homeDirectory);
+  const readScope = () => {
+    const scope = gate.read("storage:private");
+    if (!scope) throw new ActionError("actions.forbidden", "读取固定版本需要当前项目中的插件调用");
+    return scope;
+  };
+  const own = (versionUuid: AssetUuid) => {
+    const version = reader.get(versionUuid);
+    if (!version) throw new ActionError("actions.not_found", "找不到这个固定版本");
+    return version;
+  };
+  const open = (versionUuid: AssetUuid): BlobHandle => {
+    const scope = readScope();
+    own(versionUuid);
+    return openAssetBlob({ homeDirectory: ports.homeDirectory, permissions: ports.permissions }, scope.caller, versionUuid);
+  };
+  return Object.freeze<PluginFixedVersionsClient>({
+    async fix(input: PluginFixVersionInput) {
+      const scope = gate.write(FIXED_VERSION_WRITE_PERMISSION)!;
+      const declared = produces.find(type => type.artifact_type_id === input.artifact_type_id && type.schema_version === input.schema_version);
+      if (!declared) throw new ActionError("actions.forbidden", "这个类型不在插件申报的成果类型里");
+      if (!input.object_kind || !input.object_id) throw new ActionError("actions.input_invalid", "要说明固定的是哪个对象");
+      const json = "json" in input.content;
+      const bytes = "json" in input.content ? canonicalJsonBytes(input.content.json) : input.content.bytes;
+      const mediaType = "json" in input.content ? JSON_MEDIA_TYPE : input.content.media_type;
+      if (!json && !mediaType) throw new ActionError("actions.input_invalid", "要说明内容的类型");
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const unchanged = (newest: FixedVersionRecord | null) => newest && newest.sha256 === sha256 && newest.media_type === mediaType
+        && newest.artifact_type_id === input.artifact_type_id && newest.schema_version === input.schema_version ? newest : null;
+      const already = unchanged(reader.newestOpen(input.object_kind, input.object_id));
+      if (already) return { version: already, ref: assetRefOf(owner, already), created: false };
+      const versionUuid = randomUUID();
+      await blobs.put({ asset_uuid: versionUuid, owner, object_id: input.object_id, partition_id: partition, media_type: mediaType, content: bytes },
+        { ...(scope.signal ? { signal: scope.signal } : {}), beforeEffect: () => scope.caller.beforeEffect() });
+      const outcome = ports.database.transaction(() => scope.caller.beforeEffect(), tx => joinPluginTransaction(ports.database, tx, (_afterCommit, check) => {
+        check();
+        gate.write(FIXED_VERSION_WRITE_PERMISSION);
+        // Another pin of the same content may have committed while these bytes were being kept.
+        const raced = unchanged(writer.newestOpen(input.object_kind, input.object_id));
+        if (raced) return { version: raced, created: false };
+        const version: FixedVersionRecord = { version_uuid: versionUuid, object_kind: input.object_kind, object_id: input.object_id,
+          ordinal: writer.nextOrdinal(input.object_kind, input.object_id), source_revision: input.source_revision ?? null,
+          artifact_type_id: input.artifact_type_id, schema_version: input.schema_version, title: input.title, media_type: mediaType,
+          sha256, size: bytes.byteLength, fixed_at: new Date().toISOString(), withdrawn_at: null };
+        writer.insert(version);
+        return { version, created: true };
+      }));
+      if (!outcome.created) { blobs.release(owner, [versionUuid]); return { ...outcome, ref: assetRefOf(owner, outcome.version) }; }
+      const ref = assetRefOf(owner, outcome.version);
+      try { ports.registered?.(partition, ref, outcome.version); } catch { /* the 成果库 picks it up when it next rebuilds */ }
+      return { version: outcome.version, ref, created: true };
+    },
+    get(versionUuid) { readScope(); return reader.get(versionUuid); },
+    list(objectKind, objectId) { readScope(); return reader.list(objectKind, objectId); },
+    latest(objectKind, objectIds) {
+      readScope();
+      const found = new Map<string, FixedVersionRecord>();
+      for (const id of new Set(objectIds)) { const newest = reader.list(objectKind, id)[0]; if (newest) found.set(id, newest); }
+      return found;
+    },
+    open,
+    async readJson(versionUuid) {
+      const version = own(versionUuid);
+      if (version.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "这个固定版本不是 JSON 内容");
+      return JSON.parse(new TextDecoder().decode(await open(versionUuid).bytes())) as unknown;
+    },
+  });
+}

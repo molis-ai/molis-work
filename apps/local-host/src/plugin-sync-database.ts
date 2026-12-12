@@ -6,7 +6,7 @@ import type { PluginManifest, PluginDatabaseDeclaration } from '@molis-ai/molis-
 import { CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
 import { type PluginProjectDatabaseRecord } from '@molis-ai/molis-work-plugin-runtime';
 import { assertPluginSyncDeclarations } from '@molis-ai/molis-work-module-sync-replication';
-import { PLUGIN_JOURNAL_SCHEMA_SQL, describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers } from '@molis-ai/molis-work-storage';
+import { FIXED_VERSIONS_SCHEMA_SQL, PLUGIN_JOURNAL_SCHEMA_SQL, describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers } from '@molis-ai/molis-work-storage';
 import { replicaSchemaSql, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { compileSyncTrackingSql, compileAggregateTrackingSql } from '@molis-ai/molis-work-module-sync-replication';
 import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from './project-review-commit.js';
@@ -42,6 +42,8 @@ export function pluginSyncDatabaseDeclaration<T extends PluginDatabaseDeclaratio
   const platformTables = [
     ...(isPartition ? [PLUGIN_JOURNAL_SCHEMA_SQL, CONTEXT_LEDGER_SCHEMA.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS ")] : []),
     ...(needsConsumedDecisions ? [PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL] : []),
+    // A partition plugin that produces 成果 keeps its fixed versions' record here, written only by the Host (batch 111 PR 2).
+    ...(isPartition && (manifest.artifacts?.produces?.length ?? 0) > 0 ? [FIXED_VERSIONS_SCHEMA_SQL] : []),
   ];
   const technical = [...platformTables, ...(manifest.sync?.collections ?? []).map(collection => {
     const namespace = pluginSyncNamespace(manifest, collection.id);
@@ -73,7 +75,7 @@ export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration)
   const shape = businessShape(declaration);
   // R8 C-11: an author's DDL cannot turn the platform's journal, ledger or approval records into portable business rows.
   platformTables ??= new Set(Object.keys(describeSqliteBaseline({version: declaration.version,
-    schema: [PLUGIN_JOURNAL_SCHEMA_SQL, CONTEXT_LEDGER_SCHEMA, PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL].join('\n')}).tables));
+    schema: [PLUGIN_JOURNAL_SCHEMA_SQL, CONTEXT_LEDGER_SCHEMA, PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL, FIXED_VERSIONS_SCHEMA_SQL].join('\n')}).tables));
   if (Object.keys(shape.tables).some(name => platformTables!.has(name.toLowerCase())))
     throw new ActionError('actions.forbidden', '同步集合不能声明平台自有的数据表');
   // C-11: names remapped by the replica connection cannot also be portable business tables.

@@ -1,9 +1,19 @@
 import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PUSH_POINTER_PATTERN } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PUSH_POINTER_PATTERN, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PushLocalRefDeclaration } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { lineageIdOf } from "@molis-ai/molis-work-service-placement";
+
+/** Resolving a local link must select the same publisher as publishing that subject. */
+export function publisherOf(manifests: readonly PluginManifest[], kind: string) {
+  for (const { plugin_uuid, push, artifacts } of manifests) {
+    const declared = push?.kinds.find(item => item.kind === kind);
+    if (declared) return { plugin_uuid, preview_action: declared.preview_action, continue_action: declared.continue_action,
+      compare_action: artifacts?.produces?.find(type => type.pin?.capability_id === declared.pin_action)?.compare?.capability_id ?? null };
+  }
+  return null;
+}
 
 interface Correspondence {
   path: string;
@@ -43,16 +53,16 @@ export function restoreLocalSubjects(value: unknown, json: string): unknown {
 }
 
 export function portableContent(content: unknown, declarations: readonly PushLocalRefDeclaration[],
-  owners: () => { spaceId: string; byKind: Map<string, string> }) {
+  owners: () => { spaceId: string; manifests: readonly PluginManifest[] }) {
   const mapping: Correspondence[] = [];
   let context: ReturnType<typeof owners> | undefined;
   const json = declarations.reduce((data, ref) => at(data, ref.path.slice(1).split("/"), items => {
     if (ref.on_push === "strip") return undefined;
     if (!Array.isArray(items) || !items.every(subject)) throw new ActionError("actions.input_invalid", "Expected related subjects at " + ref.path);
     context ??= owners();
-    const { spaceId, byKind } = context;
+    const { spaceId, manifests } = context;
     const lineages = items.map(({ kind, id }) => {
-      const owner = byKind.get(kind);
+      const owner = publisherOf(manifests, kind)?.plugin_uuid;
       return owner ? lineageIdOf(spaceId, { owner, kind, id }) : null;
     });
     mapping.push({ path: ref.path, subjects: items, lineages });

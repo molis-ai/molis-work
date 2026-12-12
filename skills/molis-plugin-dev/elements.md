@@ -50,16 +50,18 @@ const publishing = {
 };
 
 // Inside start(context), return these bindings with your other actions.
-const bindings = note.bind(context.services.fixedVersions, {
+const { fixedVersions, database } = context.services ?? {};
+if (!fixedVersions || !database) throw new Error("Notes requires partition storage and fixed versions");
+const bindings = note.bind(fixedVersions, {
   snapshot(id) {
     const { title, body } = notes.get(id);
     return { title, body };
   },
   preview: ({ body }) => ({ media_type: "text/plain", text: body }),
   async save({ title, body }, caller, copyId) {
-    const saved = await context.services.database.transaction(() => caller.beforeEffect(), tx => {
-      tx.run("INSERT OR IGNORE INTO notes (id, title, body) VALUES (?, ?, ?)", [copyId, title, body]);
-      return tx.get("SELECT title FROM notes WHERE id = ?", [copyId]);
+    const saved = await database.transaction(() => caller.beforeEffect(), tx => {
+      tx.run("INSERT INTO notes (id, title, body) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING", [copyId, title, body]);
+      return tx.get("SELECT title FROM notes WHERE id = ?", [copyId])!;
     });
     return { surface: "notebook", id: copyId, title: String(saved.title) };
   },

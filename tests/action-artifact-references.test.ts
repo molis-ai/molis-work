@@ -70,7 +70,7 @@ test("a type with every action it can name, produced and consumed, parses", () =
 
 test("a plugin can offer separate continue actions for the kinds it owns", () => {
   const types = [TYPE_ID, "notes.calendar"].map(artifact_type_id => ({ artifact_type_id, schema_version: 1 }));
-  const calendar = defineArtifactContinueAction("notes.calendar.continue", "Calendar", [], { item_kind: "event", artifact_types: [types[1]!] });
+  const calendar = defineArtifactContinueAction("11111111-1111-4111-8111-111111111112.calendar.continue", "Calendar", [], { item_kind: "event", artifact_types: [types[1]!] });
   assert.equal(manifestProblems(declarationManifest({ actions: [resume, calendar], artifacts: { produces: [], consumes: types } })), "");
 });
 

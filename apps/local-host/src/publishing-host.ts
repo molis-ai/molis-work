@@ -10,6 +10,7 @@ import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { openAssetBlob } from "./asset-reader.js";
 import { effectivePluginManifests, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { keptVersionIn, withdrawKeptVersion } from "./kept-version-index.js";
+import { publisherOf } from "./fixed-local-refs.js";
 import { assetRefOf } from "./plugin-fixed-versions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { keptVersionsChanged } from "./plugin-refresh.js";
@@ -39,14 +40,7 @@ export function createPublishing(ports: PublishingHostPorts): PublishingService 
     read: (partitionId, work) => withPartitionLibrary(home, partitionId, false, work),
     spaceId: () => ensureStorageSpace(home).spaceId,
     scope: ports.scope,
-    publisher: kind => {
-      for (const { plugin_uuid, push, artifacts } of effectivePluginManifests(undefined, home)) {
-        const declared = push?.kinds.find(item => item.kind === kind);
-        if (declared) return { plugin_uuid, preview_action: declared.preview_action, continue_action: declared.continue_action,
-          compare_action: artifacts?.produces?.find(type => type.pin?.capability_id === declared.pin_action)?.compare?.capability_id ?? null };
-      }
-      return null;
-    },
+    publisher: kind => publisherOf(effectivePluginManifests(undefined, home), kind),
     version: (partitionId, owner, versionUuid) => {
       const version = keptVersionIn(home, partitionId, owner, versionUuid);
       return version && { ref: assetRefOf(owner, version), object: { kind: version.object_kind, id: version.object_id }, withdrawn_at: version.withdrawn_at };

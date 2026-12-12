@@ -98,8 +98,7 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       if (local.length && !("json" in input.content)) throw new ActionError("actions.input_invalid", "声明了 local_refs 的对象要固定 JSON 内容");
       const portable = "json" in input.content ? portableContent(input.content.json, local, () => ({
         spaceId: ensureStorageSpace(ports.homeDirectory).spaceId,
-        byKind: new Map(effectivePluginManifests(undefined, ports.homeDirectory).flatMap(manifest =>
-          manifest.push?.kinds.map(({ kind }) => [kind, manifest.plugin_uuid] as const) ?? [])),
+        manifests: effectivePluginManifests(undefined, ports.homeDirectory),
       })) : null;
       const bytes = "json" in input.content ? canonicalJsonBytes(portable!.json) : input.content.bytes;
       const mediaType = "json" in input.content ? JSON_MEDIA_TYPE : input.content.media_type;

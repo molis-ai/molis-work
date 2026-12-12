@@ -69,8 +69,10 @@ export function changeMcpClientCredential(home: string, clientId: string, action
   if (action === "connect" && before || action === "remove" && !before) return { changed: false, rollback: () => true };
   const after: ClientCredential | null = action === "connect" ? { schema_version: CREDENTIAL_VERSION, home_id: actionGatewayHomeId(home), client_id: clientId,
     key_id: randomBytes(16).toString("hex"), secret: randomBytes(32).toString("hex") } : null;
-  assertCurrent();
   const store = secrets(home);
+  // Unlock the store (a Keychain read, or the first key) before the last check, so a withdrawal during that wait writes nothing (C-09).
+  store.backend();
+  assertCurrent();
   // Create-if-absent and delete-if-present: a registration that changed since `before` was read is never overwritten.
   const changed = after ? store.createIfAbsent(ref, JSON.stringify(after)) : store.deleteIfPresent(ref);
   if (!changed) throw refused();
@@ -78,6 +80,7 @@ export function changeMcpClientCredential(home: string, clientId: string, action
     try {
       const current = readCredential(home, clientId);
       if (!sameCredential(current, after)) return false;
+      assertCurrent();
       return before ? store.createIfAbsent(ref, JSON.stringify(before)) : store.deleteIfPresent(ref);
     } catch { return false; }
   } };

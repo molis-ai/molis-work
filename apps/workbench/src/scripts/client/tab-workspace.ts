@@ -332,16 +332,18 @@ ${TAB_WORKSPACE_DRAG_PART}
       shareTabStrip(node.matches("[data-tab-scroll]") ? node : node.querySelector("[data-tab-scroll]"));
     }
   });
-  // The titlebar strip's own width is what sharing writes (--tabs-hug), so it is not the box watched, which would loop its
-  // observer: the titlebar is (sharing cannot change its width), and so is what arrives in it (the side's glyphs).
-  // Either way sharing runs before the frame paints, so a page that loads does not first lay the bar out another way (VUX-31).
+  // Dragging the side panel changes the space reserved in the bar without resizing the window. Watch both independent
+  // boxes before paint, never the strip whose width sharing writes (--tabs-hug), which would feed back into this observer.
   const titlebarWatched = new WeakSet();
   const shareTitlebar = (bar) => { const scroll = bar.querySelector(":scope > [data-titlebar-tabs] [data-tab-scroll]"); if (scroll) shareTabStrip(scroll); };
-  const titlebarShare = new ResizeObserver((entries) => { for (const entry of entries) shareTitlebar(entry.target); });
   const watchTitlebar = (strip) => {
     const bar = strip.parentElement;
     if (!bar || titlebarWatched.has(bar)) return;
-    titlebarWatched.add(bar); titlebarShare.observe(bar);
+    titlebarWatched.add(bar);
+    const sizes = new ResizeObserver(() => shareTitlebar(bar));
+    sizes.observe(bar);
+    const side = document.querySelector("[data-side-panel]");
+    if (side) sizes.observe(side);
     new MutationObserver(() => shareTitlebar(bar)).observe(bar, { childList: true, subtree: true });
   };
   const titlebarStrip = document.querySelector("[data-titlebar-tabs]");

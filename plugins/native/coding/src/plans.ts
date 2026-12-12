@@ -1,3 +1,4 @@
+import { codingData } from "./model-data.js";
 import { codingArtifacts } from "./artifacts.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { roundRequest, roundTask, type CodingRunView } from "./rounds.js";
@@ -31,7 +32,7 @@ export function portableCodingPlan(draft: CodingPlanDraft): Omit<CodingFixedPlan
 export function planTask(chain: readonly CodingRunView[]): string {
   const [root, ...later] = chain;
   const notes = later.filter(run => !run.round?.continues).map(run => roundRequest(run).trim()).filter(Boolean);
-  return roundTask(root!).trim() + (notes.length ? "\n\n规划时补充的意见（没有逐条核对是否已写进计划；以确认的计划为准）：\n" + notes.map(text => "- " + text).join("\n") : "");
+  return roundTask(root!).trim() + (notes.length ? "\n\n" + codingData("planning_notes", notes) : "");
 }
 export function planFromRun(sessionId: string, run: CodingRunView, earlier: readonly CodingRunView[] = []): Omit<CodingPlanDraft, "revision" | "confirmed"> {
   if (run.phase !== "completed" || run.frozen.role_id !== "planner") throw codingLocalFailure("coding.server.plan-wait-turn", "请等待规划轮次完成，再查看提案");
@@ -73,7 +74,7 @@ export function planMaterial(plan: CodingPlanDraft | CodingFixedPlan): AgentText
   if (!plan.confirmed) throw codingLocalFailure("coding.server.plan-confirm-version", "请先确认这个计划版本");
   const ref = plan.confirmed;
   const material = { material_id: ref.version_uuid, source_version_uuid: ref.version_uuid,
-    subject: { kind: "coding_plan", id: plan.source.session_id }, read_revision: String(plan.revision), title: `确认计划 / ${plan.content.title} / 修订 ${plan.revision}`,
-    text: `以下是用户确认的固定计划。按有序步骤核对实际完成条件；如发现阻塞或需要实质变更，说明证据并等待调整计划，不自行扩大范围。确认不批准任何文件修改或命令，不代表步骤已完成；执行、检查与用户验收分别报告。${plan.content.steps.some(step => step.after) ? "步骤里的 after 是它等待的更早步骤编号：没写就等上一步，[] 表示不等任何步骤。" : ""}\n\n${JSON.stringify({ revision: plan.revision, ...plan.content }, null, 2)}` };
+    subject: { kind: "coding_plan", id: plan.source.session_id }, read_revision: String(plan.revision), title: plan.content.title,
+    text: codingData("confirmed_plan", { revision: plan.revision, ...plan.content, grants_permissions: false, steps_verified: false }) };
   return planTextMaterial(material);
 }

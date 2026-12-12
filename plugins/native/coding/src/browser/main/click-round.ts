@@ -1,4 +1,5 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
+import { codingData } from "../../model-data.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundRequest, roundTask } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
@@ -32,7 +33,7 @@ async function nudge(page: Page, target: HTMLButtonElement) {
   s.sending = true;
   controls(page);
   try {
-    await startRound(page, id, uiText.text("coding.round.nudge-prompt", { said, task: asked }), intent, modelValue, currentSelection(page, id), { continued_from: run.ref });
+    await startRound(page, id, asked + "\n\n" + codingData("resume_event", { event: "nudge", previous_reply: said }), intent, modelValue, currentSelection(page, id), { continued_from: run.ref, continuation_line: uiText.text("coding.round.nudge") });
     status(page, uiText.text("coding.run.nudged"));
     s.follow.resume();
     await refreshState(page);
@@ -51,13 +52,13 @@ async function rerunChecks(page: Page, target: HTMLButtonElement) {
   const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingRerunChecks);
   if (!run || run.light) return;
   const lastCmd = [...run.activity].reverse().find(item => (item.name === "run-command" || item.name === "start-command") && item.target);
-  const command = lastCmd?.target || "npm test";
+  if (!lastCmd) return;
   const intent = INTENT_BY_ROLE[run.frozen.role_id] || s.intent;
   const id = s.current, modelValue = page.refs.composerModels.value();
   s.sending = true;
   controls(page);
   try {
-    await startRound(page, id, uiText.text("coding.round.rerun-prompt", { command }), intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref });
+    await startRound(page, id, "rerun_checks\n\n" + codingData("previous_check", { command: lastCmd.target }), intent === "discuss" ? "execute" : intent, modelValue, currentSelection(page, id), { continued_from: run.ref, continuation_line: uiText.text("coding.round.card.rerun-check") });
     s.follow.resume();
     await refreshState(page);
     await readCurrent(page);

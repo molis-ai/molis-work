@@ -1,5 +1,7 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { codingData } from "./model-data.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import type { AgentCommandOutput, AgentReviewReceipt, AgentReviewRequest, AgentRunView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCommandOutput, AgentReviewReceipt, AgentReviewRequest, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeLeafSteps } from "./recovery-parts.js";
 import { codingLocalFailure } from "./words.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
@@ -12,12 +14,10 @@ import { roundTask, type CodingRunView } from "./rounds.js";
  * as someone else's. The continuation states the Host's own facts instead:
  * which writes landed, which were refused, which commands ran and how they
  * exited, what never finished. Nothing is replayed; the next round starts
- * fresh and every write or command it proposes goes through review again.
+ * fresh and the host checks current permissions for every new proposal.
  */
 
-export const CONTINUATION_MARKER = "【继续上一轮】";
-const ORIGINAL_HEAD = "原任务：\n";
-const FACTS_HEAD = "\n\n宿主核实的事实";
+export const CONTINUATION_MARKER = "[resume]\n";
 const LIMIT = 40;
 
 /** The intent a role was started with; parallel rounds carry assignments a continuation cannot re-derive. */
@@ -50,7 +50,16 @@ export const HISTORY_DIGEST_MARKER = "【前面的对话摘要】";
 export const HISTORY_DIGEST_TASK_HEAD = "\n\n【本轮任务】\n";
 
 /** Files a person named with @ travel after their words, as they were when sent. */
-export const MENTIONS_MARKER = "\n\n【你提到的文件（发送时的内容）】\n";
+export const MENTIONS_MARKER = "\n\n[workspace_mentions]\n";
+
+/** A live parent gets only the Host's verified assignment. The historical opening remains display-only. */
+type RetryChild = Pick<AgentSubagentView, "subagent_id" | "role_id" | "continuation_task" | "error"> & { state: string };
+export function codingRetryRequest(child: RetryChild): string {
+  return codingData("retry_subagent", {
+    subagent_id: child.subagent_id, role_id: child.role_id, state: child.state, error: child.error,
+    task: child.continuation_task?.status === "available" ? child.continuation_task.text : null,
+  });
+}
 
 export function codingContinuation(input: ContinuationInput): { task: string; intent: string; line: string } {
   const { run } = input;
@@ -65,105 +74,65 @@ export function codingContinuation(input: ContinuationInput): { task: string; in
   const task = roundTask(run).trim();
   if (!task) throw codingLocalFailure("coding.server.continue-missing-task", "读不到这一轮的原任务，不能拼出继续说明");
 
-  const reason = (run.stop_reason ?? "").trim().replace(/[。.]+$/, "");
-  const why = run.phase === "completed" ? `这一轮结束了，但计划还有 ${left} 步没完成` : run.phase === "stopped" ? "你停止了这一轮" : run.phase === "cancelled" ? "这一轮被取消"
-    : run.stop_category === "interrupted" ? "服务中断，中断前已发生的操作已核对"
-    : reason ? `这一轮出错结束：${clip(reason, 400)}` : "这一轮出错结束";
-
-  const writes: string[] = [], commands: string[] = [];
+  const writes: object[] = [], commands: object[] = [];
   const outputs = new Map(input.commands.map(entry => [entry.call_id, entry.output]));
-  for (const { request, receipt } of input.reviews) {
-    const document = request.document;
-    const note = receipt?.note?.trim() ? `（意见：${receipt.note.trim()}）` : "";
-    const settled = receipt?.effect_settled === true, uncertain = Boolean(receipt?.effect_uncertain || receipt?.delivery_error);
-    if (document.kind === "text-edit") {
-      writes.push(uncertain ? `结果未知，请先核对：${document.target_path}`
-        : settled ? `已写入：${document.target_path}`
-        : receipt?.status === "rejected" ? `被拒绝，未写入：${document.target_path}${note}`
-        : receipt?.status === "approved" ? `已批准但未确认写入，请先核对：${document.target_path}`
-        : `未执行：${document.target_path}`);
-    } else if (document.kind === "command") {
-      // What ran is stated once, from its receipt below; reviews add only what did not run or is unknown.
-      const line = clip(shell(document.command, document.args), 200);
-      if (uncertain) commands.push(`结果未知，请先核对：${line}`);
-      else if (receipt?.status === "rejected") commands.push(`被拒绝，未运行：${line}${note}`);
-      else if (!settled && receipt?.status !== "approved") commands.push(`未运行：${line}`);
+  for (const { request: { document }, receipt } of input.reviews) {
+    const status = receipt?.effect_uncertain || receipt?.delivery_error ? "unknown" : receipt?.effect_settled ? "applied"
+      : receipt?.status === "rejected" ? "rejected" : receipt?.status === "approved" ? "unverified" : "not_run";
+    const note = status === "rejected" ? receipt?.note : undefined;
+    if (document.kind === "text-edit") writes.push({ path: document.target_path, status, note });
+    // A settled command appears only once, with the result below.
+    if (document.kind === "command" && status !== "applied" && status !== "unverified") {
+      commands.push({ command: clip(shell(document.command, document.args), 200), status, note });
     }
   }
   let lastEditIndex = -1, lastPassedCommandIndex = -1;
   run.activity.forEach((entry, idx) => {
-    if (["edit", "write"].includes(entry.name) && entry.state === "completed") lastEditIndex = idx;
-    const output = (entry.name === "run-command" || entry.name === "start-command") ? outputs.get(entry.call_id) : undefined;
-    if (output === null) commands.push(`回执无法读取，结果未知：${clip(entry.target, 200)}`);
+    if (["edit", "write", "edit-file"].includes(entry.name) && entry.state === "completed") lastEditIndex = idx;
+    if (entry.name !== "run-command" && entry.name !== "start-command") return;
+    const output = outputs.get(entry.call_id);
     if (output) {
-      const state = output.timed_out ? "超时" : output.cancelled ? "已取消" : output.exit_code === null ? "退出码未知" : `exit ${output.exit_code}`;
-      if (!output.timed_out && !output.cancelled && output.exit_code === 0) lastPassedCommandIndex = idx;
-      commands.push(`已运行：${clip(output.command, 200)} → ${state}`);
-    } else if ((entry.name === "run-command" || entry.name === "start-command") && entry.state === "completed" && output === undefined) {
-      if (entry.command_end === 0) lastPassedCommandIndex = idx;
-      else if (entry.command_end === undefined || entry.command_end === "signal") commands.push(`退出状态未知，请先核对：${clip(entry.target, 200)}`);
+      const status = output.timed_out ? "timed_out" : output.cancelled ? "cancelled" : output.exit_code === null ? "unknown" : "exited";
+      if (status === "exited" && output.exit_code === 0) lastPassedCommandIndex = idx;
+      commands.push({ command: clip(output.command, 200), status, exit_code: output.exit_code });
+    } else if (output === null || entry.state === "completed") {
+      const exit_code = output === null || typeof entry.command_end !== "number" ? null : entry.command_end;
+      if (exit_code === 0) lastPassedCommandIndex = idx;
+      commands.push({ command: clip(entry.target, 200), status: exit_code === null ? "unknown" : "exited", exit_code });
     }
   });
-  if (lastEditIndex >= 0 && lastPassedCommandIndex >= 0 && lastEditIndex > lastPassedCommandIndex) {
-    commands.push("注意：最后一次通过的检查之后又改动过文件，该检查只代表改动前的旧状态，继续时需重新验证");
-  }
   const reads = [...new Set(run.activity.filter(entry => ["read", "read-file"].includes(entry.name) && entry.state === "completed" && entry.target).map(entry => entry.target))];
   const unfinished = run.activity.filter(entry => entry.state === "started" || entry.state === "unknown")
-    .map(entry => `${entry.name}${entry.target ? " " + clip(entry.target, 160) : ""}`);
-  // What the person put on the graph between rounds (a decision, a skip, an added step) travels with the step: a
-  // step reading only "可开始" after being blocked leaves the model guessing, and it stalls rather than act.
-  type BoardNode = NonNullable<AgentRunView["step_board"]>["nodes"][number];
-  const personReport = (node: BoardNode) => [...(node.reports ?? [])].reverse().find(report => report.by?.kind === "person");
-  const personNote = (node: BoardNode) => personReport(node)?.note;
-  const boardNodes = run.step_board?.nodes ?? [];
-  const parentIds = new Set(boardNodes.map(node => node.parent_id).filter(Boolean));
-  const steps = boardNodes.filter(node => !parentIds.has(node.id)).map((node, index) => {
-    const note = personNote(node);
-    const label = node.unknown_outcome ? "需核对（结果未知）"
-      : { "not-started": "未开始", ready: "可开始", running: "进行中", waiting: "在等", succeeded: "已回报完成", failed: "已回报失败", cancelled: "已取消", blocked: "受阻", "needs-reconciliation": "需核对" }[node.state];
-    return `${node.title ? `「${node.title}」` : `步骤 ${index + 1}`}（${node.id}）：${label}${note ? `；${note}` : ""}`;
+    .map(({ name, target }) => ({ name, target }));
+  const nodes = run.step_board?.nodes ?? [];
+  const parents = new Set(nodes.map(node => node.parent_id).filter(Boolean));
+  const steps = nodes.filter(node => !parents.has(node.id)).map(node => {
+    // Only the board can identify a personal decision. A session note with the same wording has no such status.
+    const report = [...(node.reports ?? [])].reverse().find(item => item.by?.kind === "person");
+    return { id: node.id, title: node.title, state: node.unknown_outcome ? "unknown" : node.state,
+      person_note: report?.note, decision: report?.decision };
   });
-  // A round that only announced its next step and ended did nothing; replayed as it was, the model tends to do the
-  // same again. The continuation says so plainly and asks for the first tool call straight away.
-  const said = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() ?? "";
-  const stallNote = run.phase === "completed" && said && !run.activity.some(entry => entry.name !== "reasoning")
-    ? `\n\n上一轮你只说了「${clip(said, 120)}」就结束了，没有调用任何工具，所以什么都还没做。这一轮不要先宣布打算，直接调用工具开始（例如先 board-read）。` : "";
-  // The person let a blocked step go on with a decision: the Host's own record of it, not the note's wording.
-  const decided = boardNodes.some(node => (node.unknown_outcome || node.state !== "succeeded") && personReport(node)?.decision === "unblock");
-  const planNote = input.plan_unfinished ? "\n\n这一轮沿用同一张任务图继续：先 board-read，从第一个没完成的步骤接着做，已完成的步骤不要重报。全部完成或遇到需要我决定的阻塞时，再说明做了什么。"
-    + (decided ? "写着「用户决定」的步骤，我已经给出决定：按这个决定直接做，不要再把它报告为受阻或再问我。" : "") : "";
-
-  const closing = run.frozen.role_id === "planner" ? "把已读到的内容写进步骤或 blockers，调用 submit-result 提交完整计划。"
-    : input.plan_unfinished ? "" : "完成后说明这一轮实际做了什么、还剩什么。";
-  // Blank lines keep each section its own Markdown list when the turn is rendered.
-  const section = (title: string, lines: readonly string[]) => lines.length
-    ? `\n\n${title}\n${lines.slice(0, LIMIT).map(line => "- " + line).join("\n")}${lines.length > LIMIT ? `\n- 另有 ${lines.length - LIMIT} 项未列出` : ""}` : "";
-  // A subtask's work lives in its own directory until the person integrates it; the next round must not redo it.
-  const SUBTASK_STATE: Record<string, string> = { running: "还在运行（上一轮结束时没有收回）", completed: "已完成", failed: "失败", cancelled: "已停止", "reconcile-required": "结果需要核对" };
-  const subtasks = input.subagents === null ? ["子任务状态不可读取：先让用户在结果区核对，不要凭记忆重派"]
-    : (input.subagents ?? []).map(child => {
-      const changed = [...new Set((child.activity ?? []).filter(entry => ["edit", "write", "edit-file"].includes(entry.name) && entry.state === "completed" && entry.target).map(entry => entry.target))];
-      const where = child.workspace_path ? `（独立目录 ${clip(child.workspace_path.split("/").at(-1) ?? child.workspace_path, 60)}）` : "";
-      return `「${clip(child.role_name ?? child.role_id, 40)}」${where}：${SUBTASK_STATE[child.state] ?? child.state}；任务：${child.continuation_task?.status === "available"
-          ? child.continuation_task.text
-          : "旧子任务开场无法核验，任务说明没有带入；请查看原记录并补充背景"}`
-        + (changed.length ? `；改动：${changed.map(path => clip(path, 120)).join("、")}` : "")
-        + (child.result ? `；结论：${clip(child.result.replace(/\s+/g, " "), 240)}` : child.error ? `；错误：${clip(child.error, 200)}` : "");
-    });
-  const subtaskNote = subtasks.length ? "\n\n上一轮派出的子任务以上面列出的状态为准：已完成的不要重派，它们的改动留在各自目录里，等用户经审查整合；只派还没完成或失败的部分。" : "";
-  const facts = [
-    section("文件写入：", writes),
-    section("命令：", commands),
-    section("已读取的文件：", reads.map(path => clip(path, 200))),
-    section("没有结束的操作（不要当作已完成）：", unfinished),
-    section("计划步骤：", steps),
-    section("子任务：", subtasks),
-  ].join("");
-
-  const line = `第 ${input.number} 轮没有完成：${why}`;
-  return {
-    intent,
-    line,
-    task: `${CONTINUATION_MARKER}${line}。请从断点继续完成原任务。\n\n${ORIGINAL_HEAD}${task}${FACTS_HEAD}（以此为准，不要凭对话记忆推断）：${facts || "\n\n- 这一轮没有经过审查的写入或命令"}\n\n继续时：先读取相关文件的当前内容核对状态；已写入的内容和已运行的命令不要重复，确需重新验证时说明原因；被拒绝的修改按意见调整后再提出；结果未知的操作先核对再决定。${closing}${planNote}${subtaskNote}${stallNote}`,
-  };
+  const subtasks = input.subagents === null ? null : (input.subagents ?? []).map(child => ({
+    id: child.subagent_id, state: child.state, directory: child.workspace_path?.split("/").at(-1),
+    task: child.continuation_task?.status === "available" ? child.continuation_task.text : null,
+    changed: [...new Set((child.activity ?? []).filter(entry => ["edit", "write", "edit-file"].includes(entry.name)
+      && entry.state === "completed" && entry.target).map(entry => entry.target))],
+    result: child.result ? clip(child.result, 240) : undefined, error: child.error ? clip(child.error, 200) : undefined,
+  }));
+  const announced = run.phase === "completed" && !run.activity.some(entry => entry.name !== "reasoning")
+    ? [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() : undefined;
+  const section = (items: readonly unknown[]) => ({ items: items.slice(0, LIMIT), omitted: Math.max(0, items.length - LIMIT) });
+  const facts = codingData("continuation", {
+    round: input.number, phase: run.phase, stop_category: run.stop_category, stop_reason: run.phase === "failed" ? run.stop_reason : undefined,
+    writes: section(writes), commands: section(commands), reads: section(reads), unfinished: section(unfinished),
+    edits_after_check: lastPassedCommandIndex >= 0 && lastEditIndex > lastPassedCommandIndex,
+    steps: section(steps), plan_unfinished: Boolean(input.plan_unfinished), subtasks: subtasks && section(subtasks),
+    announcement_without_tools: announced ? clip(announced, 120) : undefined,
+    ...(run.frozen.role_id === "planner" ? { result_tool: "submit-result" } : {}),
+  });
+  const state = run.phase === "completed" ? tryUiText("coding.round.plan-left", { count: left })
+    : run.phase === "stopped" ? tryUiText("coding.round.stopped") : run.phase === "cancelled" ? tryUiText("coding.resume.cancelled")
+    : run.stop_category === "interrupted" ? tryUiText("coding.resume.interrupted") : tryUiText("coding.round.failed");
+  const line = tryUiText("coding.resume.line", { number: input.number, state: state ?? run.phase }) ?? `#${input.number} · ${run.phase}`;
+  return { intent, line, task: CONTINUATION_MARKER + task + "\n\n" + facts };
 }

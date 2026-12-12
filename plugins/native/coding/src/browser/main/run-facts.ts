@@ -1,3 +1,4 @@
+import { materialLabel, methodLabel } from "../../material-labels.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, listArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../usage.js";
@@ -14,7 +15,7 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   const { readText } = page, f: FrozenSetup = run.frozen, values: Fact[] = [[readText("coding.facts.model"), f.model_id], [readText("coding.facts.usage"), codingUsageSummary(run.usage, readText)], [readText("coding.facts.scope"), f.directory?.canonical_path || readText("coding.facts.no-directory"), true]], unused: string[] = [];
   if (f.subagent_workspaces?.length) values.push([readText("coding.facts.subagent-dirs"), format.list.text(f.subagent_workspaces.map(item => item.directory.canonical_path)), true]);
   values.push([readText("coding.facts.role"), f.role_id]);
-  if (f.skills.length) values.push([readText("coding.facts.methods"), format.list.text(f.skills.map(skill => skill.name))]);
+  if (f.skills.length) values.push([readText("coding.facts.methods"), format.list.text(f.skills.map(methodLabel))]);
   else unused.push(readText("coding.attach.method"));
   if ((f.action_tools || []).length) values.push([readText("coding.facts.actions"), format.list.text((f.action_tools || []).map(ref => ref.capability_id + " · " + ref.provider_id))]);
   else unused.push(readText("coding.attach.actions"));
@@ -27,7 +28,7 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   // Each piece with the version this round read; a round from before that was kept says so rather than guessing from the file now.
   if (f.text_materials.length) values.push([uiText.text("coding.facts.materials"), format.list.text(f.text_materials.map(material => {
     if (material.source_version_uuid !== undefined) return material.title || uiText.text("coding.turn.material");
-    const name = material.title || material.material_id;
+    const name = materialLabel(material) || material.material_id;
     return material.read_revision ? uiText.text("coding.facts.material-read", { name, version: material.read_revision.startsWith("size:") ? material.read_revision : material.read_revision.slice(0, 12) })
       : uiText.text("coding.facts.material-unrecorded", { name });
   }))]);

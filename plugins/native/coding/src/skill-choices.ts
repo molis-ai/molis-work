@@ -4,6 +4,7 @@ import { SKILL_EXCERPT_CHARS, skillCatalogActions, type SkillUnavailableReason }
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingActivation } from "./route-activation.js";
 import { unlessMissing } from "./route-selections.js";
+import { methodLabel } from "./material-labels.js";
 import { codingSkills } from "./skills.js";
 
 /** One Skill the method menu offers: Coding's own, or one of the shared catalog (`skills.catalog.list@1`); never its body. */
@@ -38,7 +39,7 @@ export function ownSkillRefs(context: Pick<PluginStartContext, "plugin_id" | "in
 export async function codingSkillChoices(a: CodingActivation, actions: PluginActionClient): Promise<CodingSkillChoice[]> {
   const own = ownSkillRefs(a.context).map(({ ref, skill }) => ({
     ref,
-    name: tryUiText(`coding.skill.${skill.skill_id}.name`) ?? skill.name,
+    name: methodLabel({ origin: "own", ref, name: skill.name }),
     description: tryUiText(`coding.skill.${skill.skill_id}.description`) ?? skill.summary,
     excerpt: [...skill.body].slice(0, SKILL_EXCERPT_CHARS).join(""),
     available: true,

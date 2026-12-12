@@ -3,13 +3,13 @@ import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { codingText } from "./words.js";
+import english from "../locales/en.json" with { type: "json" };
+import { autoCatalog } from "./material-labels.js";
+import { codingData } from "./model-data.js";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 
 const key = (ref: ExactActionReference) => JSON.stringify([ref.capability_id, ref.provider_id]);
 const readBodies = skillCatalogActions.readBodies;
-/** Below the 20,000-character material budget, so the instruction always fits beside the list. */
-const LISTED_MAX_CHARS = 18_000;
 
 /**
  * The read tool a round carries when it has automatic Skills to offer (SKP-10): `skills.body.read@1`, offered as the exact catalog action. It is
@@ -57,18 +57,15 @@ export async function autoSkillsOf(actions: Pick<PluginActionClient, "invoke"> |
  */
 export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: readonly ExactActionReference[], selected: readonly SkillSelection[]): AgentTextMaterial | null {
   if (!tools.some(tool => key(tool) === key({ capability_id: readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID }))) return null;
-  const chosen = new Set(selected.map(skillSelectionKey)), listed: object[] = [];
-  for (const entry of entries) {
-    if (chosen.has(skillSelectionKey(entry.ref))) continue;
-    const row = skillChoiceRow(entry);
-    if (JSON.stringify([...listed, row]).length > LISTED_MAX_CHARS) break;
-    listed.push(row);
-  }
+  const chosen = new Set(selected.map(skillSelectionKey));
+  // Agent Host carries large instruction materials as ordered parts. Never drop the tail of the catalog.
+  const listed = entries.filter(entry => !chosen.has(skillSelectionKey(entry.ref))).map(skillChoiceRow);
   if (!listed.length) return null;
   return {
-    material_id: "coding-auto-skills",
-    title: codingText("coding.auto-skills.title"),
-    text: JSON.stringify(listed),
-    instruction_prompt_id: "coding.auto-skill-catalog",
+    material_id: autoCatalog.material_id,
+    // A model resource uses the registered English title even when the caller's UI uses another language.
+    title: english.messages[autoCatalog.title.key],
+    text: codingData("automatic_skills", listed),
+    instruction_prompt_id: autoCatalog.prompt_id,
   };
 }

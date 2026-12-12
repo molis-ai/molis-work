@@ -1,6 +1,6 @@
 Write a Git commit message for the supplied code changes.
 
-Give the change a concise title. Follow the round’s reply-language instruction for the title and bullets. The language used in the material does not decide it.
+Give the change a concise title.
 
 Summarize the main changes and why they were made in the bullets.
 

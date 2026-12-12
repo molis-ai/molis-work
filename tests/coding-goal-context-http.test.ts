@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
@@ -160,7 +161,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal((await request(sessionPath)).body.session.goal_title, "目标 original", "title is available before the first runtime session");
     { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); }
     assert.equal(starts[0].text_materials?.length, 1);
-    assert.equal(starts[0].text_materials?.[0]?.text, original.material.text);
+    assert.deepEqual(requestData(starts[0].text_materials?.[0]?.text!, "goal_snapshot"), original.snapshot);
     assert.match(starts[0].text_materials![0]!.text, /用户确认评审结果/);
     assert.doesNotMatch(starts[0].text_materials![0]!.text, /伪造/);
     const first = structuredClone(starts[0]);
@@ -177,7 +178,8 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     });
     const changed = (await request("/goals/original")).body;
     assert.equal(changed.snapshot.state.agreement.version, 2);
-    assert.match(changed.material.title, /工作约定 v2$/);
+    assert.equal(changed.material.title, changed.snapshot.goal.title);
+    assert.equal(requestData(changed.material.text, "goal_snapshot").state.agreement.version, 2);
     assert.match(changed.material.text, /用户确认新安装说明清楚/);
     assert.match(changed.material.text, /只评审更新后的安装说明/);
     assert.equal((await pick(original)).status, 400, "stale preview rejected at confirmation");
@@ -281,7 +283,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     const latestPick = await pick(latest);
     assert.equal(latestPick.status, 200);
     { const started = await start(); assert.equal(started.status, 200, JSON.stringify(started.body)); }
-    assert.equal(starts.at(-1)?.text_materials?.[0]?.text, latest.material.text);
+    assert.deepEqual(requestData(starts.at(-1)?.text_materials?.[0]?.text!, "goal_snapshot"), latest.snapshot);
     const revisedReport = (await request(`${sessionPath}/runs/run-5/report`, "POST")).body;
     assert.equal(revisedReport.report.goal.agreement_version, 4);
     assert.deepEqual(revisedReport.report.goal.reference, latestPick.body.selected.reference);

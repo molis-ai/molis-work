@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -52,8 +53,11 @@ test("a wait that is over goes on to the next round with how things stand and th
   const woke = wakeBodyOf(view({}, {}), { actor_id: "web-user", origin_task: "修复登录", model: "m" });
   assert.equal((woke as Record<string, unknown>).model, "m");
   assert.equal((woke as Record<string, unknown>).actor_id, undefined);
-  assert.match(String((woke as Record<string, unknown>).task), /后台命令 构建结束已经有了结果[\s\S]*请接着完成原来的任务：修复登录/);
-  assert.match(String((wakeBodyOf(view({ state: "waiting" }), {}, true) as Record<string, unknown>).task), /你决定不再等后台命令 构建结束/);
+  const task = String((woke as Record<string, unknown>).task);
+  assert.ok(task.startsWith("修复登录\n\n"));
+  assert.deepEqual(requestData(task, "resume_event").conditions, [{ kind: "command", ref: "task-1", status: "satisfied" }]);
+  const early = String((wakeBodyOf(view({ state: "waiting" }), {}, true) as Record<string, unknown>).task);
+  assert.equal(requestData(early, "resume_event").continued_by_person, true);
   // A round the person queued behind another goes on as they sent it, taking over its queued wait.
   const app = wakeBodyOf(view({ by: "app" }, {}), {}, false, { body: { task: "下一件" } });
   assert.deepEqual(app, { task: "下一件", queued_wait_id: "w1" });

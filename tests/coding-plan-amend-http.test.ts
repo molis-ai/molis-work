@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -57,8 +58,9 @@ test("plan changes are checked, applied through the Host's revise action, and to
     const inserted = await post({ amendment: { kind: "insert", after: "step-1", title: " 补闰年测试 ", acceptance: "覆盖 2024-02-29" }, expected_version: 4 });
     assert.equal(inserted.status, 200, JSON.stringify(inserted.body)); assert.equal(inserted.body.steered, true); assert.equal(inserted.body.board.version, 6);
     assert.deepEqual(amendments[1], { amendment: { kind: "insert", after: "step-1", title: "补闰年测试", acceptance: "覆盖 2024-02-29" }, version: 4 });
-    assert.match(steers[1]!, /在「读取代码」之后插入新步骤「补闰年测试」，完成条件：覆盖 2024-02-29/);
-    assert.match(steers[1]!, /board-read/, "the round is told to reread the graph before continuing");
+    const update = requestData(steers[1]!, "plan_amendment");
+    assert.deepEqual(update.amendment, { kind: "insert", after: "step-1", title: "补闰年测试", acceptance: "覆盖 2024-02-29" });
+    assert.deepEqual([update.affected_title, update.version, update.refresh], ["读取代码", 6, "board-read"]);
     const sourced = await post({ amendment: { kind: "insert", after: "step-1", title: "覆盖注册", acceptance: "注册测试通过", origin: "in-1" }, expected_version: 6 });
     assert.equal(sourced.status, 200, JSON.stringify(sourced.body));
     assert.deepEqual(amendments[2], { amendment: { kind: "insert", after: "step-1", title: "覆盖注册", acceptance: "注册测试通过", origin: "in-1" }, version: 6 }, "RCPT-349 the supplement's id goes on to the Host, which checks it");
@@ -66,8 +68,10 @@ test("plan changes are checked, applied through the Host's revise action, and to
     steerFails = true;
     const skipped = await post({ amendment: { kind: "skip", node: "step-2", reason: "这次不做" }, expected_version: 6 });
     assert.equal(skipped.status, 200); assert.equal(skipped.body.steered, false); assert.match(skipped.body.steer_error, /not accepting input/, "a graph change stands even when the round could not be told; the person is told so");
+    steerFails = false;
     const skippedNoReason = await post({ amendment: { kind: "skip", node: "step-2", reason: "  " }, expected_version: 6 });
     assert.equal(skippedNoReason.status, 200, "a skip reason is optional (Decision 70)");
+    assert.deepEqual(requestData(steers.at(-1)!, "plan_amendment").amendment, { kind: "skip", node: "step-2" });
     assert.deepEqual(amendments[4], { amendment: { kind: "skip", node: "step-2", reason: "用户跳过" }, version: 6 });
     // Optional notes still reject wrong types without changing the board.
     assert.equal((await post({ amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: 3 }, expected_version: 6 })).status, 400);
@@ -87,6 +91,7 @@ test("plan changes are checked, applied through the Host's revise action, and to
     const long = "本次确认🟢".repeat(300);
     const full = await post({ amendment: { kind: "unblock", node: "step-1", note: long }, expected_version: 6 });
     assert.equal(full.status, 200);
+    assert.equal(requestData(steers.at(-1)!, "plan_amendment").amendment.note, long);
     assert.deepEqual(amendments.at(-1), { amendment: { kind: "unblock", node: "step-1", note: long }, version: 6 });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

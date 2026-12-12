@@ -1,4 +1,5 @@
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { materialLabel } from "../../material-labels.js";
 import type { CodingRound } from "../../rounds.js";
 import { el } from "../dom.js";
 import type { Page } from "./page.js";
@@ -51,7 +52,8 @@ function foldMaterial(_page: Page, node: HTMLElement, text: string) {
   let name = uiText.text("coding.turn.material");
   try {
     const outer = JSON.parse(text.slice(text.indexOf("{")));
-    name = JSON.parse(String(outer.text).split("\n")[0]).title || name;
+    const header = JSON.parse(String(outer.text).split("\n")[0]);
+    name = (typeof header.material_id === "string" ? materialLabel(header) : header.title) || name;
   } catch {
     // The wrapped text is not a titled material: the line keeps the plain name.
   }

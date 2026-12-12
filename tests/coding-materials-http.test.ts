@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -116,11 +117,16 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
       [`artifact:${REPORT}@2`, "执行报告", REPORT],
       ["page:long@1", "长文", undefined],
     ], "a fixed version keeps its identity; a live object is named by its subject and revision");
-    assert.match(materials[0]!.text, /已向它的主人读取（版本 4）[\s\S]*试用期两周。/u);
+    assert.deepEqual(requestData(materials[0]!.text, "knowledge.read"), {
+      subject: { kind: "page", id: "p1" }, revision: "4", text: "试用期两周。",
+    });
     for (const item of [materials[0]!, materials[2]!]) {
       assert.equal(Object.hasOwn(item, "source_version_uuid"), false);
     }
-    assert.match(materials[2]!.text, /后面还有没放进来的部分；需要时用 knowledge\.read/u, "a long piece goes as its opening part, said as such");
+    const partial = requestData(materials[2]!.text, "knowledge.read");
+    assert.deepEqual(partial.next, { subject: { kind: "page", id: "long" }, expected_revision: "1", offset: partial.text.length });
+    assert.equal(partial.text + "长".repeat(partial.remaining), "长".repeat(20_000));
+    assert.ok(partial.remaining > 0);
     const summary = codingRunSummary(latest!);
     assert.deepEqual(summary.frozen.text_materials, materials.map(({ text: _text, ...metadata }) => metadata), "ordinary material ids and titles survive the lightweight projection");
     const taskboard = await request("/taskboard");

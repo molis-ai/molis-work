@@ -24,6 +24,12 @@
 让模型直接吐 SVG 意味着模型输出变成应用自己 DOM 里的标记，中间只隔着一个消毒器——
 那种白名单是会被绕过的。现在标签一律作为文本节点进入，注入面不存在。
 
+**模型所见和界面所见。** 角色规则、方法和动作说明使用登记的英文原文，回复语言、任务板和工作策略由宿主统一装配。界面和报告按当前语言显示本插件的方法名与目录标题。自动技能目录的标题取自 `coding.auto-skill-catalog` 的登记词条，改写说明的首行不改目录名。选中的技能随本轮提供，不重复列入目录。按需读取只用本轮已有的工具和权限，停用的技能、未经点名的手动技能和不适用的技能仍然不可读。
+
+以自动技能目录为例，`src/prompts.ts` 和 `src/material-labels.ts` 共用 `autoCatalog.title`。服务端 `src/skill-tools.ts` 用 `english.messages[autoCatalog.title.key]` 取模型目录标题，静态导入的 `locales/en.json` 随内置插件打包，离线运行不另读源码或界面语言。界面按 `material_id` 找回同一词条，使用当前界面语言，切换语言不改变本轮可用工具。`tests/coding-auto-skills.test.ts` 检查模型收到的内容，`tests/coding-timeline-symbol-words.test.ts` 检查同一记录在三种语言的显示。
+
+代码、项目资料、目标、计划、分工和恢复记录按来源作为数据传入。目录只给索引，引用原文要用记录中的精确引用。继续时根据原任务解析 `@` 引用，收据和旧答复不能追加文件。固定计划、历史回执和审查意见不能授予新权限，宿主按当前权限执行必要的审查。重试子任务时，仍在运行的父任务收到子任务标识、角色标识、状态、错误和有来源证明的分工。父任务结束后，仍由宿主控制尝试额度。额度用尽时需先增加额度。没有额度记录时，界面预填的草稿由本人决定是否发送。
+
 **本轮材料是项目资料。** 用户在统一的资料选择器里为下一轮选资料（成果、导入的文档、Pages、工作目录里的文件、别的会话的报告……，`specs/archive/project-knowledge` PMAT-18）；
 一轮最多带 200 份材料：开始时 Coding 逐份经 `knowledge.read` 读取此刻的正文与版本，前 30 份随本轮内联（超 12,000 字只放开头并提示怎样接着读），第 31–200 份生成结构化按需目录，全部钉住本轮开始时的 `read_revision`（续读经 `knowledge.read` 或 `materials.read` 均强制校验同一版本，不混读中途改版）；任一份读不到时这一轮不开始，保留草稿与其余材料并给出结构化恢复动作。
 Coding 不按类型解析材料，也没有输入端口。运行中的这一轮保持开始时读到的内容。无材料可以直接执行。
@@ -58,11 +64,11 @@ Coding 不按类型解析材料，也没有输入端口。运行中的这一轮�
 
 「独立工作树」可准备并审查从默认工作目录的仓库提交创建的新目录/分支，批准后由宿主记下，按它自己的 `worktree_id` 认，不算项目的目录，也不进项目目录簿；之后可把它选为这个会话以后各轮的执行位置（「用于下一轮」，项目的默认工作目录不变）。准备和选用本身不启动模型；Git 注册保存目录与原始提交，原 SDK Effect 保存审查及执行回执。主仓库未提交内容、活动内容过滤器、已改变的提交起点或未知执行结果会明确阻止继续。失败时保留已创建目录与分支，旧批准不会重复执行；可勾选 1–4 个已建好的独立工作树，填写任务与完成条件并保存，再选择并行写入发送。工作树与分工在发送时固定；关闭/刷新保留未保存的本窗口分工草稿，保存后沿用原会话配置。下一轮改分工不改本轮权限或历史。成果整合：写手的子任务成果，以及会话在选中的工作树里跑出的改动（那一行的「整合回主工作区」），都逐个文件审查，批准后整合回默认工作目录。
 
-Coding 每次发送明确冻结 60 轮执行预算；固定计划按步骤计算若需更多轮次，保留较大值。达到上限会停止，可在原会话开始下一轮继续；这不替代逐笔操作审查。
+Coding 每次发送明确冻结 60 轮执行预算；固定计划按步骤计算若需更多轮次，保留较大值。达到上限会停止，可在原会话开始下一轮继续；宿主仍逐笔检查当前权限和需要的审查。
 
 The project's folders come from the [current-project settings protocol](../../../docs/platform/PROJECT-SETTINGS.md): Coding, Files and Git read them through `projects.directories.get`, each with its `access` (`read` or `read_write`) and `default`. A round runs in one of the project's read-write folders; one that names no folder runs in the default working directory, and a read-only folder is never written in or run in (`projects.directory_read_only`); reading it is always allowed. The round's folders are frozen when it starts (`RunDirectories`: `default`, `read_write[]`, `read[]`, `execution` `{ kind: "folder", workspace_id }` or `{ kind: "worktree", worktree_id }`). Repository instruction files (AGENTS.md and the like) are read only for a round in the default working directory or one of its Host worktrees. The project keeps no browsing choice. A session may instead run its rounds in a worktree the Host made for it, named by `worktree_id`; that is not one of the project's directories. Manage the folders in Project Settings → Folders.
 
-短草稿（提交说明、会话标题、接续摘要）的固定指令归 `src/prompts.ts`，由 Coding 的插件定义（`PluginDefinition.instructions`）携带，Coding 运行时登记，支持用户覆盖（PG-051）。`agent.draft-text` 传 `prompt` id、材料和所选模型。提交说明和会话标题另外传 `output.schema`，读取宿主校验后的 `value`。提交说明由标题和要点拼成，校验失败时把完整原文交给用户编辑。接续摘要直接使用回复原文，保留代码围栏。三处都读取 `truncated`，在提交说明提示、标题原答或接续摘要旁标明截断。Host 使用原调用插件身份解析，不能在业务输入声明 owner。材料裁剪、摘要降级及提交前的用户审阅仍由 Coding 负责。相关回归：`tests/coding-commit-draft.test.ts`、`tests/coding-history-summary-http.test.ts`、`tests/prompt-registration.test.ts`。
+短草稿（提交说明、会话标题、接续摘要）与角色指令一样，在 `src/prompts.ts` 声明到 `manifest.prompts`，正文只写在 `prompts/<prompt_id>.md`。构建时生成 `PluginDefinition.prompt_bodies`，宿主在 Coding 运行时登记，支持用户覆盖（PG-051）。`agent.draft-text` 传 `prompt` id、材料和所选模型。提交说明和会话标题另外传 `output.schema`，读取宿主校验后的 `value`。提交说明由标题和要点拼成，校验失败时把完整原文交给用户编辑。接续摘要直接使用回复原文，保留代码围栏。三处都读取 `truncated`，在提交说明提示、标题原答或接续摘要旁标明截断。Host 使用原调用插件身份解析，不能在业务输入声明 owner。材料裁剪、摘要降级及提交前的用户审阅仍由 Coding 负责。相关回归：`tests/coding-commit-draft.test.ts`、`tests/coding-history-summary-http.test.ts`、`tests/prompt-registration.test.ts`。
 
 ## 初始输入原件
 

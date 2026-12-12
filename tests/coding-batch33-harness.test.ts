@@ -1,3 +1,4 @@
+import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
@@ -430,9 +431,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
 
   const cont = codingContinuation({ number: 1, run: sampleRun, reviews: [], commands: [] });
   assert.ok(cont, "stopped run produces continuation");
-  assert.match(cont.task, /「未知结果叶步」（step-2）：需核对（结果未知）/, "continuation treats unknown_outcome leaf as needing reconciliation");
-  assert.doesNotMatch(cont.task, /父分组/, "continuation excludes parent container steps");
-  assert.match(cont.task, /「用户跳过步」（step-3）：已取消/, "continuation preserves skipped step cancellation notice so model does not redo it");
+  const resumedSteps = requestData(cont.task, "continuation").steps.items as Array<{ id: string; state: string; title: string }>;
+  assert.deepEqual(resumedSteps.find(step => step.id === "step-2"), { id: "step-2", title: "未知结果叶步", state: "unknown" });
+  assert.ok(!resumedSteps.some(step => step.id === "epic-1"), "continuation excludes parent container steps");
+  assert.deepEqual(resumedSteps.find(step => step.id === "step-3"), { id: "step-3", title: "用户跳过步", state: "cancelled" });
 
   // CodingRecordedMaterial (material_id = kind:id@rev, material_ref = undefined) pins both inline and overflow subjects.
   const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };

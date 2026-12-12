@@ -59,7 +59,7 @@ export const goalsDeliverableActions = {
   remove: linking(goalAction<{ removed: boolean }>()("goals.deliverables.remove", "移除目标的交付物", "Only the person can unlink a confirmed deliverable or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
     removeInput, object({ removed: boolean }))),
   list: reading(goalAction<Page<GoalDeliverable>>()("goals.deliverables.list", "目标的交付物", "Lists confirmed artifact deliverables and pending proposals for a goal.", "query", goalPage, pageSchema(deliverable))),
-  pin: pinning(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.pin", "固定并交付", "Pin the current material as a new artifact version and link it as a goal deliverable. The source remains editable. Calls on the person's behalf create a proposal for confirmation.", "local_write",
+  pin: pinning(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.pin", "固定并交付", "Ask the owner to pin the current material and link the returned version as a goal deliverable. The owner may reuse a matching version. The source stays editable. Other callers propose the link for the person's confirmation.", "local_write",
     pinInput, object({ deliverable, replayed: boolean }))),
   candidates: goalAction<Page<PinCandidate>>()("goals.deliverables.candidates", "可以当场固定的资料", "Lists bound goal materials that can be pinned directly into the artifact library.", "query", goalPage, pageSchema(object({ subject, title: text }))),
 } as const;
@@ -80,7 +80,7 @@ export const goalsArtifactInputActions = {
     removeInput, object({ removed: boolean }))),
   list: reading(goalAction<Page<GoalDeliverable>>()("goals.artifact_inputs.list", "目标的成果输入", "Lists confirmed artifact inputs and pending proposals for a goal.", "query", goalPage, pageSchema(deliverable))),
   /** 「固定这一版」 when a Goal takes an object as input (one entry for both kinds, artifact-positioning 五.1). */
-  pin: pinning(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.pin", "固定这一版作为输入", "Pin the current material as a new artifact version and link that version as a goal input. The source remains editable. Calls on the person's behalf create a proposal for confirmation.", "local_write",
+  pin: pinning(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.pin", "固定这一版作为输入", "Ask the owner to pin the current material and link the returned version as a goal input. The owner may reuse a matching version. The source stays editable. Other callers propose the link for the person's confirmation.", "local_write",
     pinInput, object({ input: deliverable, replayed: boolean }))),
 } as const;
 

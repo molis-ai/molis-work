@@ -17,7 +17,43 @@ import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assi
 interface AssistantTaskOpen { interaction(root: HTMLElement, host: InteractionClientHost): InteractionClient; reviews: AssistantWorkReviewMount; base: string; signal: AbortSignal; focus: HTMLElement | null; work_id: string; parent_run_id?: string; child_id?: string }
 const sdkPath = (target: string) => { const [, work, run, child] = JSON.parse(target) as string[]; return `/works/${encodeURIComponent(work!)}/sdk-subtasks/${encodeURIComponent(run!)}/${encodeURIComponent(child!)}`; };
 const kind = (target: string) => (JSON.parse(target) as string[])[0];
-const say: typeof t.text = (key, values) => t.text(`workbench.subtask-conversation.${key === "unavailable" ? "not-available" : key}`, values);
+const SUBTASK_WORD: Record<string, string> = {
+  "draft-unsaved": "workbench.subtask-conversation.draft-unsaved",
+  "answer-needed": "workbench.subtask-conversation.answer-needed",
+  "action-failed": "workbench.subtask-conversation.action-failed",
+  "answer-accepted": "workbench.subtask-conversation.answer-accepted",
+  "budget-exhausted": "workbench.subtask-conversation.budget-exhausted",
+  check: "workbench.subtask-conversation.check",
+  continue: "workbench.subtask-conversation.continue",
+  "continue-note": "workbench.subtask-conversation.continue-note",
+  "extend-budget": "workbench.subtask-conversation.extend-budget",
+  process: "workbench.subtask-conversation.process",
+  reconcile: "workbench.subtask-conversation.reconcile",
+  stop: "workbench.subtask-conversation.stop",
+  unknown: "workbench.subtask-conversation.unknown",
+  "phase.awaiting-input": "workbench.subtask-conversation.phase.awaiting-input",
+  "phase.awaiting-review": "workbench.subtask-conversation.phase.awaiting-review",
+  "phase.cancelled": "workbench.subtask-conversation.phase.cancelled",
+  "phase.compacting": "workbench.subtask-conversation.phase.compacting",
+  "phase.completed": "workbench.subtask-conversation.phase.completed",
+  "phase.failed": "workbench.subtask-conversation.phase.failed",
+  "phase.paused": "workbench.subtask-conversation.phase.paused",
+  "phase.pausing": "workbench.subtask-conversation.phase.pausing",
+  "phase.reconcile-required": "workbench.subtask-conversation.phase.reconcile-required",
+  "phase.running": "workbench.subtask-conversation.phase.running",
+  "phase.starting": "workbench.subtask-conversation.phase.starting",
+  "phase.stopped": "workbench.subtask-conversation.phase.stopped",
+  "receipt.applied": "workbench.subtask-conversation.receipt.applied",
+  "receipt.read": "workbench.subtask-conversation.receipt.read",
+  "receipt.received": "workbench.subtask-conversation.receipt.received",
+  "receipt.unread": "workbench.subtask-conversation.receipt.unread",
+  "receipt.withdrawn": "workbench.subtask-conversation.receipt.withdrawn",
+  "notice.peer-update": "workbench.subtask-conversation.notice.peer-update",
+  "notice.task-unavailable": "workbench.subtask-conversation.notice.task-unavailable",
+  "notice.subagent-input": "workbench.subtask-conversation.notice.subagent-input",
+  unavailable: "workbench.subtask-conversation.not-available",
+};
+const subtaskText: typeof t.text = (key, values) => t.text(SUBTASK_WORD[key]!, values);
 
 /** The native Assistant borrows the task panel's same float; it never changes the conversation in front or its input receiver. */
 export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactories): void {
@@ -43,7 +79,7 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
       const assert = () => { if (!alive || !root.isConnected) throw new DOMException("View closed", "AbortError"); };
       const drafts = pageDraftStore("molis-plugin-page:native-assistant:" + base + ":drafts", assert);
       const reviews = assistantSubtaskReviews({ ...factories, api, sdkPath, work: input.reviews, refresh: () => { void handle.refresh(); } });
-      const questions = createSubtaskQuestions({ drafts, text: say, draft: (target, _binding, question) => kind(target) === "work" ? assistantWorkQuestionDraft(api, target, question.pending_id) : undefined,
+      const questions = createSubtaskQuestions({ drafts, text: subtaskText, draft: (target, _binding, question) => kind(target) === "work" ? assistantWorkQuestionDraft(api, target, question.pending_id) : undefined,
         interaction: (root, options) => input.interaction(root, { references: async (source, query) => {
         const found = await molisWorkRequest<{ candidates: Array<{ kind: string; id: string; label: string; plugin_title: string }> }>(base.replace(/\/assistant$/, "/search/references"), { body: { kinds: source.split(","), query, limit: 8 } });
         return { items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) };
@@ -72,7 +108,7 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
         signal.addEventListener("abort", stop, { once: true });
         return stop;
       };
-      const sdk = createAgentSubtaskSource({ drafts, labels: assistantComposerLabels(t.text, /Mac/i.test(navigator.platform)), text: say,
+      const sdk = createAgentSubtaskSource({ drafts, labels: assistantComposerLabels(t.text, /Mac/i.test(navigator.platform)), text: subtaskText,
         read: async (target, signal) => present(target, await api<SdkView>(sdkPath(target), undefined, signal)),
         subscribe: subscribeAssistantEvents,
         command: (target, command, signal) => api<AgentSubagentRequestResult>(sdkPath(target), command, signal),

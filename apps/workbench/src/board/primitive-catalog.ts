@@ -52,7 +52,7 @@ function iconInventoryPlugins(say: CatalogSay): CatalogPluginIcon[] {
   const directory = [...builtinPluginDirectory(), ...hostSurfaceDirectory()];
   const icons = new Map(clientPluginDirectory(directory).map(({ id, icon }) => [id, icon]));
   icons.set("characters", "user");
-  const surfaces = Object.entries(SURFACE_NAMES).map(([id, key]) => ({ id, name: say(key) }));
+  const surfaces = (Object.keys(SURFACE_NAMES) as (keyof typeof SURFACE_NAMES)[]).map(id => ({ id, name: say(SURFACE_NAMES[id]) }));
   return [...surfaces, ...directory.map(({ plugin_id: id, name }) => ({ id, name }))].map(({ id, name }) => ({ id, name, icon: icons.get(id)! }));
 }
 

@@ -4,6 +4,13 @@ import type { AgentPendingQuestion, AgentQuestion, AgentQuestionProblem, AgentQu
 import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { dateTimeLocale } from "./web-locale.js";
 
+const QUESTION_UNAVAILABLE = {
+  loading: "common.agent.question.loading",
+  unreadable: "common.agent.question.unreadable",
+  closed: "common.agent.question.closed",
+  offline: "common.agent.question.offline",
+} as const;
+
 /**
  * An Agent's waiting question as the person sees it, wherever a run is shown (specs/ai-interaction-experience A1, A2): the
  * Host draws it with the design system's shared question card, so a surface (the Assistant's island, Coding's page) only
@@ -96,7 +103,7 @@ export function agentQuestionHtml(question: AgentPendingQuestion, say: Say, draf
   const closed = question.answerable === false;
   return renderInteractionQuestion({
     id: `q-${question.pending_id}`, kicker: say("workbench.agent-question-card.needs-your-answer"), state: closed ? "unavailable" : "answer", title: question.prompt, fields, optionalLabel: say("workbench.agent-question-card.optional"), clearLabel: say("workbench.agent-question-card.clear-choice"),
-    ...(closed ? { banner: { text: question.unavailable_code ? say("common.agent.question." + question.unavailable_code) : question.unavailable_reason || say("workbench.agent-question-card.this-question-cannot-be-answered-right-now"), tone: "quiet" as const, actions: reask ? [{ id: "reask", label: say("workbench.agent-question-card.ask-again") }] : [] } } : {}),
+    ...(closed ? { banner: { text: question.unavailable_code ? say(QUESTION_UNAVAILABLE[question.unavailable_code]) : question.unavailable_reason || say("workbench.agent-question-card.this-question-cannot-be-answered-right-now"), tone: "quiet" as const, actions: reask ? [{ id: "reask", label: say("workbench.agent-question-card.ask-again") }] : [] } } : {}),
     footer: { note, keys: "⌘↵", actions: closed ? [] : [{ id: "answer", label: say("workbench.agent-question-card.submit-answer"), variant: "primary", type: "submit" }] },
   });
 }
@@ -128,7 +135,7 @@ function problemLine(problem: AgentQuestionProblem, item: AgentQuestion | undefi
   if (reason === "too-early" && low) return say("workbench.agent-question-card.must-not-be-before-limit", { limit: low });
   if (reason === "too-late" && high) return say("workbench.agent-question-card.must-not-be-after-limit", { limit: high });
   if (reason === "too-many" && item?.max_count) return say("workbench.agent-question-card.pick-at-most-limit", { limit: item.max_count });
-  return say(REASONS[reason] ?? "workbench.agent-question-card.this-answer-cannot-be-sent-please-change-it");
+  return say(REASONS[reason] ? REASONS[reason] : "workbench.agent-question-card.this-answer-cannot-be-sent-please-change-it");
 }
 
 /** The field a question's answer is read from on the card, as `typedField` names it. */

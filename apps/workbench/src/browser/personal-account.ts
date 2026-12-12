@@ -56,14 +56,13 @@ function observeAccountNavigation(cohort: Pick<ReturnType<typeof accountCohort>,
 }
 
 /** What the question says and what its button does, per account change: the button names the step, the title asks, the body says why. */
-const ACCOUNT_QUESTION = {
-  switch: { title: 'workbench.personal-account.switch-accounts-question', confirm: 'workbench.personal-account.switch-accounts-confirm', unsaved: 'workbench.personal-account.switch-unsaved-or-running' },
-  logout: { title: 'workbench.personal-account.sign-out-question', confirm: 'workbench.personal-account.sign-out-confirm', unsaved: 'workbench.personal-account.sign-out-unsaved-or-running' },
-} as const;
+const accountQuestions = () => ({
+  switch: { title: uiText.text('workbench.personal-account.switch-accounts-question'), confirm: uiText.text('workbench.personal-account.switch-accounts-confirm'), unsaved: uiText.text('workbench.personal-account.switch-unsaved-or-running') },
+  logout: { title: uiText.text('workbench.personal-account.sign-out-question'), confirm: uiText.text('workbench.personal-account.sign-out-confirm'), unsaved: uiText.text('workbench.personal-account.sign-out-unsaved-or-running') },
+});
 
 async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparation['intent'], beforeAsk: () => void, signal?: AbortSignal): Promise<boolean> {
   requiredElement(notice, '[data-account-transition-message]').textContent = uiText.text('workbench.personal-account.switching-accounts-please-wait');
-  const question = ACCOUNT_QUESTION[intent];
   let waiting: HTMLElement[] = [];
   // Shares the exact unsaved-text / draft-flush prompt gate with language reload so unkept view text (`true`),
   // deadline timeouts (`'late'`), typed shell inputs, declared unsaved state, and browser-only drafts all ask once (ui-01, Decision 102, ASR-04).
@@ -84,10 +83,11 @@ async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparat
       if (transition.preparing) for (const node of waiting) node.hidden = !ok;
     },
     prompt(state) {
-      const bodyKey = state.declaredUnsaved || state.editedInputs || state.drafts || state.tasks
+      const question = accountQuestions()[intent];
+      const body = state.declaredUnsaved || state.editedInputs || state.drafts || state.tasks
         ? question.unsaved
-        : 'workbench.personal-account.text-not-saved-lost-on-leaving';
-      return { title: uiText.text(question.title), body: uiText.text(bodyKey), confirmLabel: uiText.text(question.confirm) };
+        : uiText.text('workbench.personal-account.text-not-saved-lost-on-leaving');
+      return { title: question.title, body, confirmLabel: question.confirm };
     },
   });
   if (!confirmed) { signal?.throwIfAborted(); transition.resume(); return false; }

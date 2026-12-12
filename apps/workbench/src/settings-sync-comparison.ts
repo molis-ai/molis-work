@@ -20,9 +20,9 @@ export const SYNC_COMPARISON_SCRIPT=String.raw`
         changes.push({path:path.join(' › ')||readText("workbench.settings-sync-comparison.entire-item"),a,b,images});
       };walk(view.local,view.remote,[]);
       body.append(node('p','settings-muted',collection.title+' · '+readText("workbench.settings-sync-comparison.changed-fields")+' '+changes.length+(limited?' · '+readText("workbench.settings-sync-comparison.some-changes-not-expanded"):'')));
-      const localLabel="workbench.settings-sync-comparison.local-version",cloudLabel="workbench.settings-sync-comparison.cloud-version";
+      const localLabel=readText("workbench.settings-sync-comparison.local-version"),cloudLabel=readText("workbench.settings-sync-comparison.cloud-version");
       const table=node('table',''),head=node('tr','');
-      for(const l of ["workbench.settings-sync-comparison.field",localLabel,cloudLabel])head.append(node('th','',readText(l)));
+      for(const l of [readText("workbench.settings-sync-comparison.field"),localLabel,cloudLabel])head.append(node('th','',l));
       table.append(head);table.style.cssText='width:100%;table-layout:fixed';
       let diffBudget=1e5;
       const comparisonLines=(a,b)=>{
@@ -40,7 +40,7 @@ export const SYNC_COMPARISON_SCRIPT=String.raw`
         const row=node('tr','');row.append(node('th','',c.path));const diff=comparisonLines(c.a,c.b);
         for(const [side,value] of [c.a,c.b].entries()){
           const cell=node('td',''),image=c.images[side];
-          if(image){const img=node('img','');img.src=image;img.alt=readText(side?cloudLabel:localLabel);img.style.cssText='max-width:100%;max-height:240px;object-fit:contain';cell.append(img);row.append(cell);continue;}
+          if(image){const img=node('img','');img.src=image;img.alt=side?cloudLabel:localLabel;img.style.cssText='max-width:100%;max-height:240px;object-fit:contain';cell.append(img);row.append(cell);continue;}
           const text=scalar(value),pre=node('pre','settings-connection-output',diff?'':text.length>2000?text.slice(0,2000)+'\n…':text);
           pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';if(diff)pre.append(...diff[side]);cell.append(pre);
           if(!diff&&text.length>2000)cell.append(button("workbench.settings-sync-comparison.expand-full-content",()=>{pre.textContent=text;}));
@@ -49,7 +49,7 @@ export const SYNC_COMPARISON_SCRIPT=String.raw`
       }body.append(table);
       const raw=node('details','settings-data-disclosure');raw.append(node('summary','',readText("workbench.settings-sync-comparison.complete-versions")));
       for(const [side,label] of [['local',localLabel],['remote',cloudLabel]]){
-        const text=JSON.stringify(view[side],null,2)||'null';raw.append(node('h3','',readText(label)));
+        const text=JSON.stringify(view[side],null,2)||'null';raw.append(node('h3','',label));
         appendVersion(raw,text,"workbench.settings-sync-comparison.long-content-shortened-preview");
         raw.append(button("workbench.settings-sync-comparison.export-complete-version",()=>{const url=URL.createObjectURL(new Blob([text],{type:'application/json'})),link=node('a','');link.href=url;link.download='sync-'+side+'-'+view.revision+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}));
       }body.append(raw);

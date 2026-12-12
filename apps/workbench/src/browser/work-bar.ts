@@ -1,3 +1,5 @@
+const LIST_HINT = { now: "workbench.work-line.list-now-hint", next: "workbench.work-line.list-next-hint", done: "workbench.work-line.list-done-hint" } as const;
+
 /**
  * The foot of the workbench and the information column's lists (specs/screen-polish §4「底栏第十三版」; specs/work-line §2, §4):
  * from what the page's one attention read (`molis-work:attention`, scripts/client/attention.ts) says is on this project's line it
@@ -17,7 +19,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { format, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { EARLIER_AFTER, WORK_LISTS, renderLineChecking, renderLineEvent, renderLineUnreadable, renderListEarlier, glyphOfEvent, renderListGroup, renderParkedList, renderStateGlyph, renderPlaceCard, renderReplyPlaced, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderStackOtherItems, type LineEventState, type LineEventView, type LineOwnerView, type WorkListId } from "../work-line-parts.js";
+import { EARLIER_AFTER, WORK_LISTS, workListName, renderLineChecking, renderLineEvent, renderLineUnreadable, renderListEarlier, glyphOfEvent, renderListGroup, renderParkedList, renderStateGlyph, renderPlaceCard, renderReplyPlaced, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderStackOtherItems, type LineEventState, type LineEventView, type LineOwnerView, type WorkListId } from "../work-line-parts.js";
 import { installAcceptance } from "./work-acceptance.js";
 import { installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-event-card.js";
 import { ASKS, FAILED, installTasks, type SubtaskRef } from "./work-tasks.js";
@@ -235,7 +237,7 @@ function installLists({ line, counts, column, tabs, lists, body, sources, headin
     }
     const handed = read.wing("now").some(fresh);
     for (const key of [...counts.querySelectorAll<HTMLElement>("[data-work-list]"), ...tabs.querySelectorAll<HTMLElement>("[data-info-tab]:not([data-info-tab=info])")]) {
-      const id = (key.dataset.workList ?? key.dataset.infoTab) as WorkListId, n = read.wing(id).length, name = uiText.text(`workbench.work-line.list-${id}`);
+      const id = (key.dataset.workList ?? key.dataset.infoTab) as WorkListId, n = read.wing(id).length, name = workListName(id);
       key.querySelector("[data-n]")!.textContent = String(n);
       key.toggleAttribute("data-zero", n === 0);
       key.setAttribute("aria-label", uiText.text("workbench.work-line.list-count", { name, n }));
@@ -274,7 +276,7 @@ function installLists({ line, counts, column, tabs, lists, body, sources, headin
     lists.hidden = open === "info";
     if (open !== "info") {
       lists.setAttribute("aria-labelledby", `info-tab-${open}`);
-      foot.textContent = uiText.text(`workbench.work-line.list-${open}-hint`);
+      foot.textContent = uiText.text(LIST_HINT[open]);
     }
     titled();
     for (const rows of body.querySelectorAll<HTMLElement>("[data-work-list-rows]")) rows.hidden = rows.dataset.workListRows !== open;
@@ -671,7 +673,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     // Who registered it, then how it stands: the owner's own line about it, or that it waits for the person.
     parts: event => {
       const said = view(event, false), group = groupOf(event);
-      return { owner: event.origin.title, state: said.stateLabel || said.note || uiText.text(group === "you" ? "workbench.work-line.waiting-for-you" : `workbench.work-line.list-${group}`), glyph: glyphOfEvent(said) };
+      return { owner: event.origin.title, state: said.stateLabel || said.note || (group === "you" ? uiText.text("workbench.work-line.waiting-for-you") : workListName(group)), glyph: glyphOfEvent(said) };
     },
     facts: event => { const { stateLabel, note } = view(event, false); return [uiText.text("workbench.work-line.registered-by", { plugin: event.origin.title }), stateLabel || note].filter(Boolean).join(" · "); } });
 

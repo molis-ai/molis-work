@@ -1,7 +1,7 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AccountView, Invitation, OwnershipTransfer, TenantView, TenantCreationPolicyView } from "@molis-ai/molis-work-contracts/services/account";
 import type { AccountUi } from "./account-management.js";
-import { createTenantPanel, tenantRoleLabels } from "./account-tenant-panel.js";
+import { createTenantPanel, tenantRoleLabel } from "./account-tenant-panel.js";
 import { renderTenantMembers } from "./account-tenant-members.js";
 import { renderPlatformTenants } from "./account-tenant-platform.js";
 import { renderAccountAudit } from "./account-audit.js";
@@ -19,7 +19,7 @@ export function openAccountTenants(ui: AccountUi, account: Extract<AccountView, 
       const [tenants, invitations, transfers, policy] = await Promise.all([panel.list<TenantView>('/tenants'), panel.list<Invitation>('/invitations'), panel.list<OwnershipTransfer>('/ownership-transfers'), ui.request<TenantCreationPolicyView>('/tenant-creation-policy')]);
       if (!current()) return;
       form.replaceChildren(node('h3', uiText.text("workbench.account-tenants.personal-tenant-spaces")));
-      const select = panel.select('workbench.account.current-space', 'accountScope', [['', uiText.text("workbench.account-tenants.personal-space")], ...tenants.map(t => [t.tenantId, t.name + ' · ' + uiText.text(t.status === 'DISABLED' ? "workbench.account-tenants.switched-off" : tenantRoleLabels[t.myRole])] as [string, string])]); select.required = false;
+      const select = panel.select('workbench.account.current-space', 'accountScope', [['', uiText.text("workbench.account-tenants.personal-space")], ...tenants.map(t => [t.tenantId, t.name + ' · ' + (t.status === 'DISABLED' ? uiText.text("workbench.account-tenants.switched-off") : tenantRoleLabel(t.myRole))] as [string, string])]); select.required = false;
       select.onchange = () => { const tenant = tenants.find(t => t.tenantId === select.value); if (tenant) void perform(() => renderTenantMembers(panel, tenant, account.user.userId)); };
       if(policy.mode==='SELF_SERVICE')button('workbench.account-tenants.create',()=>{
         panel.begin('workbench.account-tenants.create');const name=ui.field('workbench.account.tenant-name','name','text','organization');

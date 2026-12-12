@@ -83,7 +83,7 @@
 | L25 | `plugins/native/form/src/content-actions.ts:51-52` | 工作流交给 Form 时 `json_invalid` 直接报错，草稿路径却保留全文 已修。先保留原回复和来源，补齐题目后重试复用同一份问卷。 |
 | L26 | `apps/local-host/src/character-import-scan.ts:77-78,87,171` | 扫描提示与原因写死中文 |
 | L27 | `apps/local-host/src/drafting/draft-data.ts:46-47` | 新增给模型的读材料说明是中文（127 同类） |
-| L28 | `plugins/native/cognia/src/browser/wire.ts:8` | 上传上限另抄一份 |
+| L28 | `plugins/native/cognia/src/import-file-type.ts` | 上传上限另抄一份。本分支让上传预检、目录扫描与解码共用文件类型和导入上限。 |
 | L29 | `apps/workbench/src/browser/knowledge/import.ts:9` | 6 MiB 门槛没有从服务端常量推出 |
 | L30 | `prologue-mcp.ts:53` 等 3 处 | C-02 凭证参数正则写了三份 |
 | L31 | `network-forwarder-process.ts:20-31` | 系统 DNS 回落另写一份 |

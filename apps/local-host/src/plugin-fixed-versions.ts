@@ -77,7 +77,9 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
     // A version of this plugin's kept in another space is read only where it was published, and asked for as the plugin, never as whoever
     // pressed: a reference that came with the project could otherwise have the person open, and save here, what they never published (C-11).
     if (blobs.record(versionUuid)?.owner !== owner) throw missing();
-    return openAssetBlob(access, { ...caller, principal: { kind: "plugin", plugin_uuid: owner }, audience: "plugin" }, versionUuid);
+    try { return openAssetBlob(access, { ...caller, principal: { kind: "plugin", plugin_uuid: owner }, audience: "plugin" }, versionUuid); }
+    // Not published here: the same answer as for a version that does not exist, so a UUID tells nothing.
+    catch (error) { throw error instanceof ActionError && error.code === "actions.forbidden" ? missing() : error; }
   };
   return Object.freeze<PluginFixedVersionsClient>({
     async fix(input: PluginFixVersionInput) {

@@ -6,3 +6,5 @@ export const probeMethods: readonly PluginMethodDefinition[] = [{
   tools: ["find-capabilities", "read-capability"], description: "只为测试：用户要看探针插件记下的笔记时使用。", applies_to: "assistant",
   body: "找到 probe.notes.list，读出当前项目的探针笔记，原样告诉用户。",
 }];
+
+export const probePrompt = { prompt_id: "read-notes", version: 1, body: "Read the project's notes and preserve the author's wording." };

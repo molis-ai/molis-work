@@ -1,0 +1,18 @@
+{
+  "format_version": 1,
+  "owner": "5e20f0a3-18e4-472d-bdea-d804c0e6c437",
+  "locale": "en",
+  "messages": {
+    "probe.name": "Probe notes",
+    "probe.notebook": "Default notebook",
+    "probe.notes.list": "List notes",
+    "probe.notes.create": "Add a note",
+    "probe.notes.remove": "Undo a note",
+    "probe.notes.share": "Share a note",
+    "probe.notes.preview": "Preview a note",
+    "probe.search.entries": "Search notes",
+    "probe.files.entries": "List note files",
+    "probe.settings.read": "Read note settings",
+    "probe.settings.write": "Save note settings"
+  }
+}

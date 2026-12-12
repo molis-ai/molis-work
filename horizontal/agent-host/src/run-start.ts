@@ -32,6 +32,7 @@ import type {
   AgentSubagentWorkspace,
   AgentWorkingDirectory,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentStartAuthority } from "./index.js";
 
@@ -510,9 +511,7 @@ export interface StartFrozen {
  */
 export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boolean {
   const { request, role, execution, workspace, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale } = expected;
-  const expectedAboveTokens = compaction && (compaction.window_ratio !== undefined && handle.frozen.model_context !== undefined && !handle.frozen.model_context.window_unknown
-    ? Math.max(1, Math.floor(handle.frozen.model_context.window_tokens * compaction.window_ratio))
-    : compaction.above_tokens);
+  const expectedAboveTokens = compaction && effectiveCompactionAboveTokens(compaction, handle.frozen.model_context, { thinking: handle.frozen.thinking, budget: request.budget });
   return (handle.frozen.workspace ?? "required") !== workspace
     || JSON.stringify(handle.frozen.directory) !== JSON.stringify(request.directory)
     || workspace === "none" && handle.frozen.host_tools.length !== 0

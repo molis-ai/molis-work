@@ -148,21 +148,19 @@ test("两种 API 格式都在下拉里，当前的被选中", () => {
   assert.match(html, /OpenAI Chat Completions/);
 });
 
-test("上下文徽标只在知道的时候出现，不猜", () => {
-  const known = renderModelSettingsDocument({
+test("最大窗口和压缩率各有输入框：填过的照样显示，没填的留空，不猜", () => {
+  const row = (model: Partial<ReturnType<typeof provider>["models"][number]>) => renderModelSettingsDocument({
     templates: [],
-    providers: [provider()],
+    providers: [provider({ models: [{ model_id: "x", enabled: true, ...model }] })],
     health: [providerHealth(provider(), true)], selected_provider_id: "minimax", primitives: p,
-  });
-  assert.match(known, /class="model-badge">1M</);
-  assert.match(known, /视觉/);
-
-  const unknown = renderModelSettingsDocument({
-    templates: [],
-    providers: [provider({ models: [{ model_id: "x", enabled: true }] })],
-    health: [providerHealth(provider(), true)], selected_provider_id: "minimax", primitives: p,
-  });
-  assert.doesNotMatch(unknown, /class="model-badge"/, "不知道上下文就不画徽标");
+  }).split("<template")[0]!;
+  const filled = row({ context_tokens: 1_000_000, compact_at_percent: 80, vision: true });
+  assert.match(filled, /data-model-window value="1M"/);
+  assert.match(filled, /data-model-compact value="80"/);
+  assert.match(filled, /class="model-badge">视觉</);
+  const empty = row({});
+  assert.match(empty, /data-model-window value="" placeholder="120K"/);
+  assert.match(empty, /data-model-compact value=""/);
 });
 
 test("上下文数字的写法", () => {
@@ -170,6 +168,8 @@ test("上下文数字的写法", () => {
   assert.equal(formatContext(200_000), "200K");
   assert.equal(formatContext(128_000), "128K");
   assert.equal(formatContext(512), "512");
+  assert.equal(formatContext(1_050_000), "1.05M");
+  assert.equal(formatContext(131_072), "131072", "写短了会变成另一个数的，按原数显示");
 });
 
 test("供应商名字里的标记被转义", () => {

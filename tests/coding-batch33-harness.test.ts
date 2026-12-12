@@ -4,6 +4,7 @@ import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ASSUMED_MODEL_WINDOW_TOKENS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { isValidStoryPoints, type AgentRunRef, type AgentRunView, type AgentStepBoard, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ensureSystemAgentService, ModelProviderStore, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -40,6 +41,7 @@ import {
   assertPinnedMaterialResult,
   computeWeightedStepBoardProgress,
   effectiveCompactionAboveTokens,
+  windowOutputCeiling,
   effectiveContextWindow,
   pinnedMaterialRevisions,
   SUBAGENT_DEFAULT_MAX_ATTEMPTS,
@@ -155,9 +157,16 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   assert.deepEqual(effectiveContextWindow(64_000, 200_000), { window_tokens: 64_000 });
   assert.deepEqual(effectiveContextWindow(1_000_000, 200_000, 128_000), { window_tokens: 128_000, stated_window_tokens: 1_000_000 });
   assert.deepEqual(effectiveContextWindow(undefined, 200_000), { window_tokens: 200_000, window_unknown: true });
-  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000, window_ratio: 0.75 }, 1_000_000), 750_000);
-  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000, window_ratio: 0.75 }, 64_000), 48_000);
-  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000 }, 1_000_000), 150_000);
+  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000, window_ratio: 0.75 }, { window_tokens: 1_000_000 }), 750_000);
+  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000, window_ratio: 0.75 }, { window_tokens: 64_000 }), 48_000);
+  assert.equal(effectiveCompactionAboveTokens({ above_tokens: 150_000 }, { window_tokens: 1_000_000 }), 150_000);
+  // The person's rate for the model wins over the Agent's line, whether or not its window is known, and leaves the reply its room.
+  const declared = { above_tokens: 48_000, window_ratio: 0.4 };
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 1_000_000, compact_at_percent: 80 }), 800_000);
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true, compact_at_percent: 80 }), 96_000);
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true }), 48_000);
+  assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 64_000, compact_at_percent: 95 }, { thinking: "adaptive" }), 32_000);
+  assert.equal(Math.floor(ASSUMED_MODEL_WINDOW_TOKENS / 2), windowOutputCeiling(undefined), "the settings name the window the runtime assumes");
 
   const fakeRun: AgentRunView = {
     ref: { session_id: "s1", run_id: "r1" },

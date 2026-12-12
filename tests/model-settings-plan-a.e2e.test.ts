@@ -73,11 +73,28 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   assert.deepEqual(await providers(), []);
   await scheme("dark"); await shot("3-rate-limited-1440-dark-zh"); await scheme("light");
 
-  // The right key: saved after the check; the provider then reads as its four rows, checked just now.
+  // The template fills in the window the provider documents; the person changes it and sets when a conversation is compacted. What is
+  // not a number of tokens is said and nothing is sent.
+  const field = (name: string) => `[data-model-rows] [data-model-${name}]`;
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field("window"))}).value`), "1M");
+  await setValue(field("window"), "many");
   await setValue("[data-model-api-key]", good);
+  await click("[data-model-save-check]");
+  await waitFor("/最大窗口要填 token 数/.test(document.querySelector('[data-model-status]').textContent)");
+  assert.equal(await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(field("window"))})`), true);
+  assert.deepEqual(await providers(), []);
+  await setValue(field("window"), "256k"); await setValue(field("compact"), "96");
+  await click("[data-model-save-check]");
+  await waitFor("/压缩率要填 1 到 95/.test(document.querySelector('[data-model-status]').textContent)");
+  await setValue(field("compact"), "80");
+
+  // The right key: saved after the check; the provider then reads as its four rows, checked just now.
   await click("[data-model-save-check]");
   await waitFor("/连接检查通过/.test(document.querySelector('[data-model-status]')?.textContent || '')", 20_000);
   const id = ((await providers())[0] as { provider_id: string }).provider_id;
+  const [model] = ((await providers())[0] as { models: { context_tokens?: number; compact_at_percent?: number }[] }).models;
+  assert.deepEqual([model!.context_tokens, model!.compact_at_percent], [256_000, 80]);
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field("window"))}).value`), "256K", "shown back as it was typed");
   for (const [width, lang, mode] of [[1440, "zh", "light"], [1024, "en", "light"], [390, "zh", "dark"], [390, "en", "light"]] as const) {
     await size(width); await scheme(mode);
     await open(`?provider=${encodeURIComponent(id)}`, lang);
@@ -103,6 +120,8 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     assert.ok(Math.max(...row.tops) - Math.min(...row.tops) <= 2, `ID, test and delete share their top edge at ${width} (${lang}): ${row.tops}`);
     assert.ok(row.flagsTop >= row.firstBottom - 1, `the secondary settings sit under the first line at ${width} (${lang})`);
     await shot(`4-saved-${width}-${mode}-${lang}`);
+    await evaluate("document.querySelector('.model-list').scrollIntoView({ block: 'start' })");
+    await shot(`4-saved-models-${width}-${mode}-${lang}`);
   }
   await size(1440); await scheme("light"); await open(`?provider=${encodeURIComponent(id)}`);
   await click(".model-advanced > summary");

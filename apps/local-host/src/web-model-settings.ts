@@ -78,11 +78,13 @@ export async function handleModelSettingsHttp(
           || !("enabled" in entry) || typeof entry.enabled !== "boolean") throw refuse("settings_invalid", "workbench.model-settings-http.model-list-invalid");
         if (("display_name" in entry && typeof entry.display_name !== "string")
           || ("context_tokens" in entry && typeof entry.context_tokens !== "number")
+          || ("compact_at_percent" in entry && typeof entry.compact_at_percent !== "number")
           || ("vision" in entry && typeof entry.vision !== "boolean")
           || ("reasoning_effort" in entry && typeof entry.reasoning_effort !== "boolean")) throw refuse("settings_invalid", "workbench.model-settings-http.model-details-invalid");
         return { model_id: entry.model_id.trim(), enabled: entry.enabled,
           ...("display_name" in entry ? { display_name: entry.display_name as string } : {}),
           ...("context_tokens" in entry ? { context_tokens: entry.context_tokens as number } : {}),
+          ...("compact_at_percent" in entry ? { compact_at_percent: entry.compact_at_percent as number } : {}),
           ...("vision" in entry ? { vision: entry.vision as boolean } : {}),
           ...("reasoning_effort" in entry && entry.reasoning_effort === true ? { reasoning_effort: true } : {}),
         };

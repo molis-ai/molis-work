@@ -12,7 +12,7 @@ import { scheduleRuntimeWakeup, tellOpenPages } from "./runtime-wakeups.js";
 import { reconcileSchedule } from "./runtime-reconcile.js";
 import { reconcileScheduledOperations } from "./operations.js";
 import { rescheduleEnabledConversationTasks } from "./wakeup.js";
-import type { ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
+import type { ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 export function createSchedulePlugin(): PluginDefinition {
   let problem: string | null = null;
@@ -60,7 +60,8 @@ export function createSchedulePlugin(): PluginDefinition {
             return new Date(Number.isFinite(dueMs) && dueMs > current ? dueMs : current);
           };
           try {
-            let reply: { status?: string } | undefined;
+            const started_at = wakeNow().toISOString();
+            let reply: ScheduleWakeupReply | undefined;
             try {
               reply = await actions.invoke(action, {
                 job_id: job.job_id,
@@ -72,12 +73,13 @@ export function createSchedulePlugin(): PluginDefinition {
                 signal: exec.signal,
                 beforeEffect: assertCurrent,
                 assert_authority_current: () => { exec.signal.throwIfAborted(); delivery.beforeEffect(); },
-              }) as { status?: string } | undefined;
+              }) as ScheduleWakeupReply | undefined;
             } catch (error) {
               if (delivery.signal.aborted) throw error;
               try { delivery.beforeEffect(); } catch { throw error; }
               // Job paused/deleted/replaced while running: leave new state intact and settle the stale entry.
               if (exec.signal.aborted) return {};
+              reply = { status: "failed" };
             }
             if (exec.signal.aborted) return {};
             if (reply?.status === "plugin_unavailable") {
@@ -86,7 +88,7 @@ export function createSchedulePlugin(): PluginDefinition {
             }
             await runtime.write(assertCurrent, () => {
               const at = wakeNow();
-              runtime.schedule.advanceAfterWake(job.job_id, entry.due_at, at);
+              runtime.schedule.advanceAfterWake(job.job_id, entry.due_at, at, { ...reply, started_at });
               reconcileScheduledOperations(runtime.db, runtime.schedule);
               rescheduleEnabledConversationTasks(runtime.db, runtime.schedule, () => at);
             });

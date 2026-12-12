@@ -39,12 +39,12 @@ export function splitAttachmentChunks(text: string, chunkSize = ATTACHMENT_CHUNK
   });
 }
 
-export type ChunkedAssistantMaterial = AssistantMaterial & {
-  pages?: number;
-  truncated?: boolean;
-  chunks?: number;
-  total_chars?: number;
-};
+function documentContent(text: string, meta: AttachmentReadResult["attachment"]["text"]) {
+  const chunks = materialParts(text).length;
+  return { text, ...(meta?.pages ? { pages: meta.pages } : {}),
+    ...(chunks > 1 ? { chunks, total_chars: text.length } : {}),
+    ...(meta?.truncated ? { truncated: true } : {}) };
+}
 
 /**
  * The Assistant's files, kept by the platform's material service like any plugin's (platform capability audit §6): the Assistant is a
@@ -101,7 +101,7 @@ export class AssistantMaterialAccess {
    * is read once by the platform's readers (PDF, Word, Excel, PowerPoint, text, a picture's words). Long documents are kept whole and
    * delivered by reference. What cannot be read says why; nothing is guessed.
    */
-  async readAttachment(input: { name: string; data: string }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<ChunkedAssistantMaterial> {
+  async readAttachment(input: { name: string; data: string }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<AssistantMaterial> {
     // The person's file name as they gave it (decision 91); the platform's attachment owner checks it.
     const name = typeof input?.name === "string" ? input.name.trim() : "";
     if (!name || typeof input.data !== "string" || !input.data) throw assistantErrors.invalid("没有收到文件");
@@ -117,7 +117,7 @@ export class AssistantMaterialAccess {
   }
 
   /** A kept attachment as this Send's material; one this call kept but cannot use is let go. */
-  private async useAttachment(name: string, kept: KeptAttachment, signal?: AbortSignal): Promise<ChunkedAssistantMaterial> {
+  private async useAttachment(name: string, kept: KeptAttachment, signal?: AbortSignal): Promise<AssistantMaterial> {
     const attachments = this.attachments!, attached = kept.attachment;
     if (attached.kind === "image") {
       return { material_id: `image-${randomUUID()}`, kind: "image", title: name, explicit: true,
@@ -140,25 +140,8 @@ export class AssistantMaterialAccess {
       const title = uiText.text("common.punctuation.quoted", { value: name });
       throw assistantErrors.invalid(`${title}里没有读到文字${details}`);
     }
-    const chunks = splitAttachmentChunks(whole);
-    const chunked = chunks.length > 1;
-    const upstreamTruncated = attached.text?.truncated === true;
-    const pages = attached.text?.pages ?? undefined;
-    const noteParts: string[] = [];
-    if (pages) noteParts.push(uiText.text("workbench.assistant-attachments.pages", { count: pages }));
-    if (chunked) noteParts.push(uiText.text("workbench.assistant-attachments.chunks", { count: chunks.length }));
-    if (upstreamTruncated) noteParts.push(uiText.text("workbench.assistant-attachments.partial"));
-    return {
-      material_id: `file-${randomUUID()}`,
-      kind: "file",
-      title: noteParts.length ? uiText.text("workbench.assistant-attachments.title", { name, notes: listArg(noteParts) }) : name,
-      text: whole,
-      file_attachment: attached.ref,
-      explicit: true,
-      ...(pages ? { pages } : {}),
-      ...(chunked ? { chunks: chunks.length, total_chars: whole.length } : {}),
-      ...(upstreamTruncated ? { truncated: true } : {}),
-    };
+    return { material_id: `file-${randomUUID()}`, kind: "file", title: name, explicit: true,
+      file_attachment: attached.ref, ...documentContent(whole, attached.text) };
   }
 
   /** Reads a kept document attachment as ordered chunks (or one 1-based chunk) without cutting off the tail. */
@@ -194,10 +177,10 @@ export class AssistantMaterialAccess {
    * The composer supplies references. Get the text from their owner, once for each original in this Send.
    * Each original remains one material so the receiving round can read it by reference.
    */
-  async documentInputs(materials: AssistantMaterial[]): Promise<ChunkedAssistantMaterial[]> {
+  async documentInputs(materials: AssistantMaterial[]): Promise<AssistantMaterial[]> {
     if (!materials.some(item => item.file_attachment)) return materials;
-    const textById = new Map<string, { text: string; truncated: boolean }>();
-    const resolved: ChunkedAssistantMaterial[] = [];
+    const textById = new Map<string, ReturnType<typeof documentContent>>();
+    const resolved: AssistantMaterial[] = [];
     for (const item of materials) {
       if (item.file_attachment) {
         const ref = item.file_attachment;
@@ -206,10 +189,10 @@ export class AssistantMaterialAccess {
         if (!stored) {
           const read = await this.attachments?.read(ref, { as: "text" }).catch(() => null);
           if (read?.attachment.kind !== "document" || !read.text?.trim()) throw assistantErrors.invalid(`文件「${item.title}」已读不到，请重新添加`);
-          stored = { text: read.text, truncated: read.attachment.text?.truncated === true };
+          stored = documentContent(read.text, read.attachment.text);
           textById.set(key, stored);
         }
-        resolved.push({ ...item, text: stored.text, ...(stored.truncated ? { truncated: true as const } : {}) });
+        resolved.push({ ...item, ...stored });
         continue;
       }
       resolved.push(item);

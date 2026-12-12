@@ -240,6 +240,10 @@ export interface AssistantMaterial {
   /** For `image`: the picture the person added, kept by the platform's material service as a conversation attachment (only its reference here). */
   image?: { attachment: MaterialRef; media_type: string; byte_length: number };
   file_attachment?: MaterialRef;
+  pages?: number;
+  chunks?: number;
+  total_chars?: number;
+  truncated?: boolean;
   /** In a work's view: an image whose bytes are no longer kept (removed, or brought before attachments were kept); it cannot be shown or sent again. */
   expired?: boolean;
   /** True when the person added it themselves; false when it came from the current page and they left it in. */

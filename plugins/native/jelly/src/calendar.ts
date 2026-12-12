@@ -1,4 +1,5 @@
 import { isTimeZone } from "@molis-ai/molis-work-plugin-sdk";
+import type { JellySeriesPatch } from "./action-schema.js";
 import type { JellyItem, JellyOccurrence, JellyOccurrencePatch, JellySchedule, JellySeries } from "./contract.js";
 import { jellyAssert } from "./error.js";
 
@@ -107,11 +108,11 @@ export function jellyOccurrences(items: readonly JellyItem[], series: readonly J
 }
 
 export type JellySeriesScope = "onlyThis" | "thisAndFuture" | "all";
-export interface JellySeriesPatch extends JellyOccurrencePatch { weekdays?: number[]; until?: string | null; completed?: boolean }
 /** What a change to a series leaves: the series as it is now (`null` when nothing of it is left) and, for "this and following", the new series split off. */
 export interface JellySeriesChange { series: JellySeries | null; created: JellySeries | null }
 const OCCURRENCE_FIELDS = ["title", "kind", "category_id", "notes", "start_date", "end_date", "start_time", "end_time", "reminder_minutes"] as const;
-function pick(patch: JellySeriesPatch): JellyOccurrencePatch {
+/** What a change says about one occurrence, field by field: the title trimmed, a field left out still left out. */
+export function pickOccurrence(patch: Pick<JellySeriesPatch, (typeof OCCURRENCE_FIELDS)[number]>): JellyOccurrencePatch {
   return Object.fromEntries(OCCURRENCE_FIELDS.filter(key => patch[key] !== undefined).map(key => [key, key === "title" ? patch.title!.trim() : patch[key]]));
 }
 /** Ends the series before `boundary`; `null` when no occurrence is left before it. */
@@ -143,7 +144,7 @@ function shiftExceptions(exceptions: JellySeries["exceptions"], days: number): J
 export function changeJellySeries(series: JellySeries, date: string, scope: JellySeriesScope, patch: JellySeriesPatch | null, now: string, newId: string): JellySeriesChange {
   jellyAssert(jellyOccurs(series, jellyDate(date)), "jelly.error.occurrence-missing");
   const touched = (value: JellySeries): JellySeries => ({ ...value, revision: value.revision + 1, updated_at: now });
-  const fields = patch ? pick(patch) : {};
+  const fields = patch ? pickOccurrence(patch) : {};
   const current = occurrenceOf(series, date);
   // Moving only the start moves the end along, as `jelly.item.update` does.
   const moved = fields.start_date === undefined ? 0 : jellyDaysBetween(current.start_date, fields.start_date);

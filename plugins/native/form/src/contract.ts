@@ -1,3 +1,6 @@
+import type { DeepReadonly } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { FormUpdate } from "./action-schema.js";
+
 export const FORM_PLUGIN_ID = "320281a5-951e-4d88-8059-982a0578e75e";
 export const FORM_PROJECT_PLUGIN_ID = "form";
 export const FORM_ARTIFACT_TYPE_ID = "io.molis.work.form.questionnaire";
@@ -42,7 +45,8 @@ export function formContent<T extends { readonly questions: readonly FormQuestio
 }
 
 
-export type FormQuestionInput = Partial<Omit<FormQuestion, "options">> & { readonly options?: readonly Partial<FormOption>[] };
+/** A question as a save sends it; one read back from storage or a carried form also has the store's stamps and copy marker. */
+export type FormQuestionInput = NonNullable<DeepReadonly<FormUpdate>["questions"]>[number] & Partial<Pick<FormQuestion, "added_at_version" | "changed_at_version" | "copy_of">>;
 
 export interface FormRecord {
   readonly id: string;

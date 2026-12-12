@@ -3,10 +3,7 @@ import { realpath } from "node:fs/promises";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, objectLink, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
-import {
-  type OnboardingCodeRootTake, type OnboardingDocumentsInput, type OnboardingDocumentsResult,
-  type OnboardingDraftBatch, type OnboardingDraftGetInput, type OnboardingDraftKeepInput, type OnboardingTakeResult,
-} from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
+import type { OnboardingDocumentsInput, OnboardingDraftBatch, OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { withContextJourneys, type ContextJourney } from "./context-onboarding-store.js";
@@ -25,10 +22,10 @@ export async function importAdoptedMaterialsAndSummary(options: {
   readonly journey: ContextJourney;
   readonly actions: BoundActionClient & { forOriginal(path: string): Promise<BoundActionClient> };
   /** The `documents` taker's action, and the person's client bound to it alone. */
-  readonly documents: { readonly client: BoundActionClient; readonly action: ActionDefinition };
+  readonly documents: { readonly client: BoundActionClient; readonly action: OnboardingTaker<"documents">["take"] };
 }): Promise<{ version: ArtifactReference; title: string }[]> {
   const { home, id, journey, actions } = options;
-  const keepDocuments = (input: OnboardingDocumentsInput) => options.documents.client.invoke(options.documents.action as ActionDefinition<OnboardingDocumentsInput, OnboardingDocumentsResult>, input);
+  const keepDocuments = (input: OnboardingDocumentsInput) => options.documents.client.invoke(options.documents.action, input);
   const handed: { version: ArtifactReference; title: string }[] = [];
   const refs = journey.adoption!.blank
     ? []
@@ -115,7 +112,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
 
 export interface OnboardingHandoffPorts {
   withCatalog: LocalWebCatalogRunner;
-  takers?: (kind: OnboardingMaterialKind) => readonly OnboardingTaker[];
+  takers?: <K extends OnboardingMaterialKind>(kind: K) => readonly OnboardingTaker<K>[];
   take?: (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal) => Promise<BoundActionClient>;
   /** The person's `placement.move` of one object to another partition: the platform carries it through its owner's own actions. */
   move?: (home: string, object: PlacedObject, to: string) => Promise<void>;
@@ -149,7 +146,7 @@ export async function handToTaker(home: string, journey: ContextJourney, handed:
   let answered: OnboardingTakeResult;
   try {
     const client = await ports.take(home, journey.project_id, taker.take);
-    answered = await client.invoke(taker.take as ActionDefinition<OnboardingCodeRootTake, OnboardingTakeResult>,
+    answered = await client.invoke(taker.take,
       { request_id: `onboarding:${journey.id}:take`, code_root: { workspace_id: output.workspace_id }, materials });
   } catch (error) {
     // A plugin's own refusal is final; a temporary failure or cancellation can be retried and is not called a refusal.
@@ -179,8 +176,7 @@ export async function keepDrafts(home: string, journey: ContextJourney, ports: O
         .catch(error => { if (!(error instanceof ActionError && error.code === "placement.same_location")) throw error; });
     }
   }
-  const get = taker.drafts.get as ActionDefinition<OnboardingDraftGetInput, { batches: OnboardingDraftBatch[] }>;
-  const keeper = taker.drafts.keep as ActionDefinition<OnboardingDraftKeepInput, { batch: OnboardingDraftBatch }>;
+  const { get, keep: keeper } = taker.drafts;
   const reading = await ports.take(home, journey.project_id, get), keeping = await ports.take(home, journey.project_id, keeper);
   const ids = drafts.batches.map(batch => batch.batch_id), latest: OnboardingDraftBatch[] = [];
   const batchSize = 50;

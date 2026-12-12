@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type PluginDatabaseTransaction, type PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { JellyNotesRequest } from "./action-schema.js";
 import type { JellyCategory, JellyItem, JellyNote, JellyOccurrence, JellySeries } from "./contract.js";
 import { JELLY_UNCATEGORIZED_ID, assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, jellyDate, jellyOccurrences, occurrenceOrder, validateJellyEntry, validateJellySeries, type JellyCategoryIds, type OccurrenceOrder } from "./calendar.js";
 import { cursorFields, JELLY_PAGE_SIZE, pageOf, pageSize } from "./pagination.js";
@@ -162,7 +163,7 @@ export class JellyStore {
     if (filter.limit !== undefined) parameters.push(filter.limit);
     return this.many("note", `SELECT * FROM jelly_notes${filter.after ? " WHERE (updated_at < ? OR (updated_at = ? AND id > ?))" : ""} ORDER BY updated_at DESC, id${filter.limit === undefined ? "" : " LIMIT ?"}`, parameters);
   }
-  notesPage(filter: PageRequest & { day?: string | null; query?: string }): Page<JellyNote> {
+  notesPage(filter: JellyNotesRequest): Page<JellyNote> {
     const where: string[] = [], parameters: unknown[] = [];
     if (filter.day !== undefined) { where.push(filter.day === null ? "day IS NULL" : "day = ?"); if (filter.day !== null) parameters.push(filter.day); }
     if (filter.query?.trim()) { where.push("(instr(lower(title), ?) > 0 OR instr(lower(body), ?) > 0)"); const needle = filter.query.trim().toLowerCase(); parameters.push(needle, needle); }

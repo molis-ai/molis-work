@@ -3,16 +3,16 @@
  * step's content, and the handoff made by rule, template, model or the person. `createWorkflowsActionHandlers` binds `prepareHandoff` to
  * `workflows.instances.continue`; nothing here keeps state.
  */
-import type { ActionDefinition, ActionExecutionContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionExecutionContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { aiHandoffPrompt, applyFunctionRule, handoffKey, holdInstance, linkReadiness,
   type WorkflowHandoff, type WorkflowInstance, type WorkflowLink, type WorkflowPayload, type WorkflowVerdict } from "./model.js";
-import type { WorkflowContentPorts, WorkflowsActionPorts, workflowsActions } from "./actions.js";
+import type { ContinueInput } from "./action-schema.js";
+import type { WorkflowContentPorts, WorkflowsActionPorts } from "./actions.js";
 import { withPending } from "./continuation.js";
 import { workflowsErrors } from "./error.js";
 import type { WorkflowsStore } from "./store.js";
 import { labelOf, readStep, resolveStation, type Pending, type Reach, type RunScope } from "./step-runner.js";
 
-type ContinueInput = (typeof workflowsActions.continue) extends ActionDefinition<infer I, unknown> ? I : never;
 const AI_HANDOFF_OUTPUT = {
   name: "workflow_handoff",
   schema: {

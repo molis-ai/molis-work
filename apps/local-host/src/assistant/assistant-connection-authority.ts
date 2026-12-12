@@ -13,7 +13,7 @@ import { activePermissionService } from "../permission-host.js";
 import { ASSISTANT_STORE_NAME, AssistantStore, type StoredWork } from "./assistant-store.js";
 
 /** Restores only permission to read this session's own setup state, never an old round's general action grant. */
-async function withConnectionActions<T>(home: string, localHost: MolisWorkLocalHost, scope: ConnectorSetupCheckScope, required: typeof connectorManagementActions.authorization, read: (actions: AgentActionClient, work: StoredWork) => Promise<T>): Promise<T> {
+async function withConnectionActions<T>(home: string, localHost: MolisWorkLocalHost, scope: ConnectorSetupCheckScope, required: typeof connectorManagementActions.authorization | typeof connectorManagementActions.list, read: (actions: AgentActionClient, work: StoredWork) => Promise<T>): Promise<T> {
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   try {
     const store = new AssistantStore(db, undefined, () => activePermissionService(home));

@@ -4,7 +4,7 @@ import { comparePageKeys, pageFields, pageResult, pageWindow, finishPage } from 
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { randomUUID } from "node:crypto";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, retainActionAuthority, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -111,7 +111,6 @@ function applyOutline(store: PptStore, input: OutlineInput, asked: number, outli
 }
 
 export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBinding[] {
-  const project = (caller: ActionCallContext) => { if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目"); return caller.project_id; };
   // The text an outline is made from: what was pasted, or a Pages document as Markdown with its title as the deck title.
   const outlineSource = async (input: OutlineInput, caller: ActionCallContext): Promise<string> => {
     if ((input.text === undefined) === (input.page_id === undefined)) throw pptErrors.invalid("请给出一段文字，或选一篇文档");
@@ -126,7 +125,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller,
       { capability_id: definition.capability_id, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), availability ? { availability } : undefined);
   const promote = (id: string, caller: ActionExecutionContext) => {
-    project(caller);
+    callerProject(caller);
     if (!ports.promote) throw pptErrors.unavailable("当前环境不能发出成果");
     return ports.promote(id, caller);
   };

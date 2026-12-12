@@ -3,8 +3,7 @@ import type { JsonSchema } from "./json.js";
 
 /**
  * Connect a definition and its handler. The Kernel has checked the input against the definition's schema before `handle` runs, so the
- * input is taken as its declared type here and a new handler writes no `input as X` of its own. Handlers written earlier keep theirs until
- * the N22 slices migrate them (specs/action-input-contracts §4.3, §8.2).
+ * input is taken as its declared type here and no handler writes an `input as X` of its own.
  */
 export function bindActionHandler<I, O>(definition: ActionDefinition<I, O>, run: (input: I, caller: ActionExecutionContext) => O | Promise<O>,
   extra?: Pick<ActionHandlerBinding, "execution" | "availability" | "owner_only">): ActionHandlerBinding {
@@ -12,10 +11,10 @@ export function bindActionHandler<I, O>(definition: ActionDefinition<I, O>, run:
   return { ...extra, capability_id: definition.capability_id, handle: (caller, input) => run(input as I, caller) };
 }
 
-// Action input types, read from a schema written as a literal (specs/action-input-contracts §4.2). Types only: an author installs
-// contracts and the SDK and nothing else (§4.1). What cannot be read ($ref, conditions without `type`) stays `unknown`, never `any`.
+// Action input types, read from a schema written as a literal. Types only: an author installs
+// contracts and the SDK and nothing else. What cannot be read ($ref, conditions without `type`) stays `unknown`, never `any`.
 // A tuple without `minItems` is accepted short at run time, so its elements are optional: handlers will drop their own checks on these types.
-// `properties` is read before `oneOf` and `anyOf`: keywords at one level must all hold, so the fields alone never claim more than the run-time check (§4.2).
+// `properties` is read before `oneOf` and `anyOf`: keywords at one level must all hold, so the fields alone never claim more than the run-time check.
 // A length is fixed only when both bounds are literals: `maxItems: LIMITS.x` with a plain number says nothing about how many there are.
 type Simple<T> = T extends "string" ? string : T extends "integer" | "number" ? number : T extends "boolean" ? boolean
   : T extends "null" ? null : T extends "object" ? Record<string, unknown> : T extends "array" ? unknown[] : unknown;
@@ -44,7 +43,7 @@ type OptionalFrom<T extends readonly unknown[], Min extends number, Head extends
 type RepeatTuple<T, N extends number, Acc extends unknown[] = []> =
   Acc["length"] extends N ? Acc : Acc["length"] extends 8 ? T[] : RepeatTuple<T, N, [...Acc, T]>;
 
-// `inputSchemaFor` holds a handwritten public interface and its schema to one shape (§4.3). A bare `I extends InferActionInput<S>` reports
+// `inputSchemaFor` holds a handwritten public interface and its schema to one shape. A bare `I extends InferActionInput<S>` reports
 // read-only arrays and open objects that are not wrong, so the strict direction is computed from the schema's side: the schema, not the
 // interface, decides how deep it goes (an interface-driven recursion hits TS2589 on `ArtifactVersionRecord`). Assignability cannot see an
 // extra key, so keys are walked separately, both ways, position by position through tuples, stopping at a union branch.
@@ -83,3 +82,6 @@ type IsRequired<U, K extends PropertyKey> = [U] extends [U extends unknown ? (K 
  */
 export type FlatUnion<U> = Expand<{ [K in AllKeys<U> as IsRequired<U, K> extends true ? K : never]: ValueOf<U, K> }
   & { [K in AllKeys<U> as IsRequired<U, K> extends true ? never : K]?: Exclude<ValueOf<U, K>, undefined> }>;
+
+/** The same fields with every array read-only too: what a store takes from callers that hold the value read-only. */
+export type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };

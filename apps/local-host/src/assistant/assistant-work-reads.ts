@@ -1,3 +1,4 @@
+import type { RelatedInput } from "./assistant-action-schema.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -274,7 +275,7 @@ export class AssistantWorkReads {
   }
 
   /** The works that relate to an object in a project (or in the person's own scope), for that object's page. */
-  async related(projectId: string, subject: { kind: string; id: string }): Promise<AssistantRelatedWork[]> {
+  async related(projectId: string, subject: RelatedInput): Promise<AssistantRelatedWork[]> {
     const rows = this.store.relations.forObject(projectId, subject);
     const out: AssistantRelatedWork[] = [];
     for (const row of rows) {

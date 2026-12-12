@@ -11,6 +11,7 @@ import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManif
 import { hostLog } from "./host-log.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
+import type { PluginInstallConfirmInput, PluginInstallPreviewInput } from './plugin-install-action-schema.js';
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, pluginPackageDigest, parsePluginPackage, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from '@molis-ai/molis-work-storage';
@@ -100,9 +101,6 @@ export interface BundledPluginList {
   refused: Array<{ file: string; code: string; message: string }>;
 }
 
-/** What a preview checks: a package handed in whole, or one this release ships, named by the UUID and digest the person saw. */
-export type PluginInstallPreviewInput = { bundle: unknown } | { bundled: { plugin_id: string; package_digest: string } };
-
 export interface PluginInstallPreviewResult {
   already_installed: boolean;
   already_installed_here: boolean;
@@ -166,12 +164,6 @@ interface Held extends PreviewOwner {
 
 /** What confirming answers: the installed plugin. */
 export interface PluginInstallConfirmResult { plugin_id: string }
-export interface PluginInstallConfirmInput {
-  preview_id: string;
-  consent: boolean;
-  /** Opt-in: copy lasting grants from `manifest.supersedes` intersected with this package's declared capabilities (default `false`, S14/C-11). */
-  inherit_predecessor_grants?: boolean;
-}
 
 export function assertInstallAuthority(caller?: InstallAuthority): void {
   const signal = caller?.signal;
@@ -228,7 +220,7 @@ export class PluginInstallService {
 
   /** Checks a package and says what installing it means. Writes nothing durable: the preview is held in memory for the confirmation. */
   async preview(input: PluginInstallPreviewInput, who: PreviewOwner, caller?: InstallAuthority): Promise<PluginInstallPreviewResult> {
-    const bundle = parsePluginPackage('bundled' in input ? await this.bundledBundle(input.bundled) : structuredClone(input.bundle));
+    const bundle = parsePluginPackage(input.bundled ? await this.bundledBundle(input.bundled) : structuredClone(input.bundle));
     assertSafeManifestPatterns(bundle.payload.manifest);
     const pkg = readKeptPackage(bundle.payload);
     const { manifest } = pkg, runtime_scope = scopeOf(manifest);

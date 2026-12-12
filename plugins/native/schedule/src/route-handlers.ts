@@ -1,6 +1,7 @@
 import { type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SchedulePluginRouteHandler, SchedulePluginRouteResponse } from "./routes.js";
-import { scheduleActions, type ScheduleTaskInput } from "./actions.js";
+import type { ScheduleTaskInput } from "./action-schema.js";
+import { scheduleActions } from "./actions.js";
 import { scheduleErrors } from "./error.js";
 
 export interface ScheduleRouteHandlerPorts {
@@ -32,7 +33,7 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
     }),
     "schedule.reminder.delete": ({ params }) => run(scheduleActions.deleteReminder, { job_id: params.job_id ?? "" }),
     "schedule.operation.recover": ({ params, request }) => run(scheduleActions.recoverOperation, {
-      operation_id: params.operation_id ?? "", decision: request.body.decision as "retry" | "skip",
+      operation_id: params.operation_id ?? "", decision: request.body.decision,
       ...typeof request.body.occurrence_due_at === "string" ? { occurrence_due_at: request.body.occurrence_due_at } : {},
     }),
     "schedule.task.create": ({ request }) => run(scheduleActions.createTask, task(request.body), 201),

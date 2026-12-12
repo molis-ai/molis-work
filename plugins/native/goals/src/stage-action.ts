@@ -1,4 +1,4 @@
-import type { ActionHandlerBinding, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPreparedGoalAction, goalAction } from "./action-contract.js";
 import { goalsCollectionAction } from "./collection-action.js";
 import { goalDocumentAction, type GoalAcceptanceViews } from "./document-action.js";
@@ -16,7 +16,6 @@ const stageInput = object({
   projection: enumeration(["collection"]),
   route_kind: enumeration(["refresh", "momentum", "document"]),
 }, []);
-export type GoalsStageInput = InferActionInput<typeof stageInput>;
 
 export interface GoalsStageArtifactContext {
   readonly subject_id: string;

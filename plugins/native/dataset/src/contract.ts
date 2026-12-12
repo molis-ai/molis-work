@@ -1,3 +1,5 @@
+import type { DatasetUpdate } from "./action-schema.js";
+
 export const DATASET_PLUGIN_ID = "2c190cf4-acdf-4090-b805-ddfbc6327da3";
 export const DATASET_PROJECT_PLUGIN_ID = "dataset";
 export const DATASET_ARTIFACT_TYPE_ID = "io.molis.work.dataset.table";
@@ -40,11 +42,7 @@ export interface DatasetRow extends DatasetStamps {
   readonly cells: Readonly<Record<string, string>>;
 }
 
-/** One cell the person changed since the page read the table: a save keeps every other cell of that row as stored. */
-export interface DatasetEditedCell {
-  readonly row_id: string;
-  readonly column_id: string;
-}
+export type { DatasetEditedCell } from "./action-schema.js";
 
 /** The table without the store's stamps: what a pinned version and an export hold, and a comparison looks at. */
 export function datasetContent<T extends { readonly columns: readonly DatasetColumn[]; readonly rows: readonly DatasetRow[] }>(table: T): T {
@@ -53,8 +51,8 @@ export function datasetContent<T extends { readonly columns: readonly DatasetCol
 }
 
 
-export type DatasetColumnInput = Partial<DatasetColumn>;
-export type DatasetRowInput = Partial<DatasetRow>;
+export type DatasetColumnInput = NonNullable<DatasetUpdate["columns"]>[number];
+export type DatasetRowInput = NonNullable<DatasetUpdate["rows"]>[number];
 
 export interface DatasetRecord {
   readonly id: string;

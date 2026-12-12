@@ -1,28 +1,25 @@
 import { createActionDefinition, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreads } from "./assistant-threads.js";
-import type { StartThreadReply } from "./assistant-thread-types.js";
+import { startThreadInput, threadId as id, threadTarget as target } from "./assistant-action-schema.js";
 
-const id = { type: "string", minLength: 1, maxLength: 160 };
-const target = object({ provider_id: id, subject_kind: id, subject_id: id, thread_id: id });
-const define = (name: string, title: string, input: ActionSchema, model = false, query = false): ActionDefinition => ({ ...createActionDefinition(`assistant.threads.${name}`, query ? "query" : "local_write", { title, description: title, kind: query ? "query" : "operation", scope: "project", audiences: ["user"],
+const define = <const S extends ActionSchema>(name: string, title: string, input: S, model = false, query = false) => ({ ...createActionDefinition<InferActionInput<S>>(`assistant.threads.${name}`, query ? "query" : "local_write", { title, description: title, kind: query ? "query" : "operation", scope: "project", audiences: ["user"],
     scheduling: "concurrent", permissions: model ? ["model:invoke"] : [], subject_kinds: [], input_schema: input, output_schema: { type: ["object", "null"] },
     execution: { cost: model ? "metered" : "none", timeout_ms: 120000 } }), provider_id: "system.assistant.rules" });
 export const assistantThreadActions = {
-  start: define("start", "请助理回复原评论", object({ target, message_id: id,
-    draft: object({ text: { type: "string" }, revision: id }) }, ["target", "message_id"]), true),
+  start: define("start", "请助理回复原评论", startThreadInput, true),
   status: define("status", "查看原评论的助理状态", object({ target }), false, true),
   retry: define("retry", "重试原评论的助理回复", object({ work_id: id, revision: { type: "integer", minimum: 1 } }), true),
   stop: define("stop", "停止原评论的助理回复", object({ work_id: id })),
 };
 export function assistantThreadRegistration(threads: AssistantThreads): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   return { definitions: Object.values(assistantThreadActions), handlers: [
-    { ...assistantThreadActions.start, handle: (caller, input) => threads.start(input as StartThreadReply, caller) },
-    { ...assistantThreadActions.status, handle: (caller, input) => {
+    bindActionHandler(assistantThreadActions.start, (input, caller) => threads.start(input, caller)),
+    bindActionHandler(assistantThreadActions.status, (input, caller) => {
       if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
-      return threads.list((input as { target: StartThreadReply["target"] }).target, caller.project_id);
-    } },
-    { ...assistantThreadActions.retry, handle: (caller, input) => { const value = input as { work_id: string; revision: number };return threads.retry(value.work_id, value.revision, caller); } },
-    { ...assistantThreadActions.stop, handle: (caller, input) => threads.stop((input as { work_id: string }).work_id, caller) },
+      return threads.list(input.target, caller.project_id);
+    }),
+    bindActionHandler(assistantThreadActions.retry, (input, caller) => threads.retry(input.work_id, input.revision, caller)),
+    bindActionHandler(assistantThreadActions.stop, (input, caller) => threads.stop(input.work_id, caller)),
   ] };
 }

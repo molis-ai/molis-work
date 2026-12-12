@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROMPT_HASH_PATTERN, promptErrors, type PromptOverridesFile, type PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { compareChange, type DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -20,6 +20,9 @@ const file = { type: "object", required: ["format", "format_version", "exported_
   format: { const: "molis.prompt-overrides" }, format_version: { const: FORMAT_VERSION }, exported_at: { type: "string", maxLength: 64 },
   overrides: { type: "array", items: { type: "object", required: ["owner_id", "prompt_id", "title", "base_hash", "body"], properties: {
     owner_id: id, prompt_id: id, title: { type: "string" }, base_hash: { type: "string", pattern: PROMPT_HASH_PATTERN }, body: { type: "string", minLength: 1 } } } } } } as const;
+const exportInput = { type: "object", properties: { keys: { type: "array", items: { type: "string", minLength: 1, maxLength: 420 } } } } as const;
+const previewInput = { type: "object", required: ["file"], properties: { file } } as const;
+const confirmInput = { type: "object", required: ["preview_id", "row_ids"], properties: { preview_id: id, row_ids: { type: "array", minItems: 1, items: id } } } as const;
 const meta = { audiences: ["user"], subject_kinds: [], scope: "project", permissions: [] } as const;
 
 export const promptOverrideActions = {
@@ -27,26 +30,26 @@ export const promptOverrideActions = {
     action: { ...meta, kind: "query", effect: "read", title: "导出提示词改写", title_text: { key: "workbench.prompt-overrides.export.title" },
       description: "把本人改过的提示词写成一份文件：每条是哪个主人的哪段提示词、基于哪份默认正文（哈希）、改后的正文。不给 keys 就是全部改过的。只给本人。",
       description_text: { key: "workbench.prompt-overrides.export.description" },
-      input_schema: { type: "object", properties: { keys: { type: "array", items: { type: "string", minLength: 1, maxLength: 420 } } } },
-      output_schema: file } } as ActionDefinition<{ keys?: string[] }, PromptOverridesFile>,
+      input_schema: exportInput,
+      output_schema: file } } as ActionDefinition<InferActionInput<typeof exportInput>, PromptOverridesFile>,
   preview: { capability_id: "agent-definitions.prompt-overrides.import.preview", operation: "command",
     action: { ...meta, kind: "operation", effect: "read", title: "预览导回提示词改写", title_text: { key: "workbench.prompt-overrides.import-preview.title" },
       description: "读一份提示词改写文件，逐条和现在的提示词比：能套用、能套用但基于的默认正文已变、提示词已不在、和现在一样；给出差异。不写任何东西；预览只给发起的本人在这个项目里用一次。",
       description_text: { key: "workbench.prompt-overrides.import-preview.description" },
-      input_schema: { type: "object", required: ["file"], properties: { file } },
+      input_schema: previewInput,
       output_schema: { type: "object", required: ["preview_id", "rows"], properties: { preview_id: id, rows: { type: "array", items: {
         type: "object", required: ["row_id", "owner_id", "prompt_id", "title", "status", "diff"], properties: {
           row_id: id, owner_id: id, prompt_id: id, title: { type: "string" },
-          status: { enum: ["applicable", "default_changed", "prompt_missing", "same"] }, diff: { type: "object" } } } } } } } } as ActionDefinition<{ file: PromptOverridesFile }, { preview_id: string; rows: PreviewRow[] }>,
+          status: { enum: ["applicable", "default_changed", "prompt_missing", "same"] }, diff: { type: "object" } } } } } } } } as ActionDefinition<InferActionInput<typeof previewInput>, { preview_id: string; rows: PreviewRow[] }>,
   confirm: { capability_id: "agent-definitions.prompt-overrides.import.confirm", operation: "command",
     action: { ...meta, kind: "operation", effect: "local_write", title: "确认导回提示词改写", title_text: { key: "workbench.prompt-overrides.import-confirm.title" },
       description: "把一次预览里选中的、能套用的行存成本人的改写，与在「提示词」编辑页保存同一条路；其余行不套用。只接受本人在界面上的操作。",
       description_text: { key: "workbench.prompt-overrides.import-confirm.description" },
-      input_schema: { type: "object", required: ["preview_id", "row_ids"], properties: { preview_id: id, row_ids: { type: "array", minItems: 1, items: id } } },
+      input_schema: confirmInput,
       output_schema: { type: "object", required: ["applied", "skipped"], properties: {
         applied: { type: "array", items: { type: "object", required: ["key", "revision"], properties: { key: { type: "string" }, revision: { type: "integer" } } } },
         skipped: { type: "array", items: { type: "object", required: ["row_id", "reason"], properties: { row_id: id, reason: id } } } } } } } as ActionDefinition<
-    { preview_id: string; row_ids: string[] }, { applied: Array<{ key: string; revision: number }>; skipped: Array<{ row_id: string; reason: string }> }>,
+    InferActionInput<typeof confirmInput>, { applied: Array<{ key: string; revision: number }>; skipped: Array<{ row_id: string; reason: string }> }>,
 };
 
 /**

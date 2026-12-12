@@ -1,4 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalsFailure, goalsRoute } from "./failure.js";
 import type { GoalsRoutePorts } from "./types.js";
@@ -15,7 +16,7 @@ export function goalInputRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
     // A version the platform's materials service fixed for the person (「加输入」 → 固定一版): bound by its exact reference, checked by Goals.
     if (body.action === "bind") {
       const title = typeof body.title === "string" && body.title ? { title: body.title } : {};
-      return { status: 200, body: await context.actions.invoke(goalsActions.inputsBind, { goal_id: goalId, ref: body.ref, ...title }) };
+      return { status: 200, body: await context.actions.invoke(goalsActions.inputsBind, { goal_id: goalId, ref: body.ref as MaterialRef, ...title }) };
     }
     if (typeof body.binding_id !== "string" || !body.binding_id || (body.action !== "accept" && body.action !== "remove")) {
       return goalsFailure(new ActionError("actions.input_invalid", "binding_id 必须是输入的编号，action 必须是 accept 或 remove"));

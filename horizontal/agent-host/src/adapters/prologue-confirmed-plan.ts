@@ -496,8 +496,8 @@ async function amendPlan(
   if (amendment.kind !== "reconcile" && finished(board, place, stepFacts, unknownStepIds)) {
     throw new Error("任务图已经结束，不能再调整；请调整计划后开始新一轮");
   }
-  const text = (value: string, label: string) => {
-    const trimmed = value.trim();
+  const text = (value: string | undefined, label: string) => {
+    const trimmed = value?.trim();
     if (!trimmed) throw new Error(`${label}不能为空`);
     return trimmed;
   };

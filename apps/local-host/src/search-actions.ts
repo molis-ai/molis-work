@@ -1,8 +1,8 @@
-import { ActionError, isSearchEntriesSource, isSubjectReader, type ActionCallContext, type ActionSubject, type ActionClient, type ActionHandlerBinding, type ActionProvider, type ActionRegistryPort, type ActionView, type FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, isSearchEntriesSource, isSubjectReader, type ActionCallContext, type ActionSubject, type ActionClient, type ActionHandlerBinding, type ActionProvider, type ActionRegistryPort, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callerSees, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { selectedActionClient, type HostActionClient } from "./local-host-types.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { SEARCH_PROVIDER_ID, prepareSearchFragmentOffers, searchActions, type SearchOpenRequest, type SearchQueryRequest, type SearchRebuildRequest, type SearchReferencesRequest, type SearchScope } from "@molis-ai/molis-work-contracts/services/search";
+import { SEARCH_PROVIDER_ID, prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { SearchService, findReferenceCandidates, readReferences, type SearchAccess, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
@@ -103,12 +103,12 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
   });
   const access = (caller: ActionCallContext): SearchAccess => ({ client: searchClient(clientFor(caller)), caller });
   const handlers: ActionHandlerBinding[] = [
-    { ...searchActions.fragmentOffers, handle: (_caller, input) => ({ offers: prepareSearchFragmentOffers(input as FragmentOffersInput) }) },
-    { ...searchActions.query, handle: (caller, input) => service.query(access(caller), input as SearchQueryRequest) },
-    { ...searchActions.references, handle: (caller, input) => findReferenceCandidates(service, access(caller), input as SearchReferencesRequest) },
-    { ...searchActions.open, handle: (caller, input) => service.open(access(caller), input as SearchOpenRequest) },
-    { ...searchActions.status, handle: (caller, input) => service.status(access(caller), input as { scope?: SearchScope }) },
-    { ...searchActions.rebuild, handle: (caller, input) => service.rebuild(access(caller), input as SearchRebuildRequest) },
+    bindActionHandler(searchActions.fragmentOffers, input => ({ offers: prepareSearchFragmentOffers(input) })),
+    bindActionHandler(searchActions.query, (input, caller) => service.query(access(caller), input)),
+    bindActionHandler(searchActions.references, (input, caller) => findReferenceCandidates(service, access(caller), input)),
+    bindActionHandler(searchActions.open, (input, caller) => service.open(access(caller), input)),
+    bindActionHandler(searchActions.status, (input, caller) => service.status(access(caller), input)),
+    bindActionHandler(searchActions.rebuild, (input, caller) => service.rebuild(access(caller), input)),
   ];
   // Project knowledge reads through this search, so it is registered and withdrawn with it (specs/project-knowledge).
   const ownerContext = async (projectId: string) => {

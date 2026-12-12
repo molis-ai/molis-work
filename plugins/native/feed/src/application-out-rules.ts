@@ -1,7 +1,8 @@
+import type { FeedOutRulePatch } from "./out-rules.js";
 import { feedErrors } from "./contract/feed.js";
 import type { FeedOutRuleRecord } from "./projection.js";
 import type { FeedApplicationPorts } from "./application-ports.js";
-import type { FeedOutRuleWrite } from "./out-rules.js";
+import type { FeedOutRuleWrite } from "./action-schema.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 /** The capture rules a person keeps for this project's Feed; a host without the rule store lists none and refuses writes. */
@@ -32,7 +33,7 @@ export class FeedOutRules {
     return this.saveCreate(this.prepareCreate(projectId, input));
   }
 
-  prepareUpdate(projectId: string, ruleId: string, patch: Partial<FeedOutRuleWrite>): FeedOutRuleRecord {
+  prepareUpdate(projectId: string, ruleId: string, patch: FeedOutRulePatch): FeedOutRuleRecord {
     return this.store().prepareUpdate(projectId, ruleId, patch);
   }
 
@@ -40,7 +41,7 @@ export class FeedOutRules {
     return this.store().saveUpdate(rule, expectedRevision);
   }
 
-  update(projectId: string, ruleId: string, patch: Partial<FeedOutRuleWrite>): FeedOutRuleRecord {
+  update(projectId: string, ruleId: string, patch: FeedOutRulePatch): FeedOutRuleRecord {
     return this.saveUpdate(this.prepareUpdate(projectId, ruleId, patch));
   }
 

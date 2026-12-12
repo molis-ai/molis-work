@@ -1,10 +1,11 @@
+import type { ScheduleRoundReport } from "./action-schema.js";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentClient, PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ScheduleWakeupControl, ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { scheduleInstallations } from "./runtime-installations.js";
 import type { ScheduleRuntime } from "./runtime-actions.js";
-import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport, type ScheduleRoundReport } from "./background-actions.js";
+import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport } from "./background-actions.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
 import { SCHEDULE_READER_ROLE } from "./roles.js";

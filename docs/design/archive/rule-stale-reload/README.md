@@ -87,7 +87,7 @@ python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 
 ## 实现时要动的
 
-合同以 `specs/action-input-contracts/spec.md`（[#1868](https://github.com/molis-ai/molis-work/pull/1868)）为准：§2.4 版本只代表定义内容，§2.6 每种情况得到什么，§2.7 页面怎样判断、握住哪些数据。下面只写它和这份样的对应，以及样里多出来的要求。
+合同以 `specs/archive/action-input-contracts/spec.md`（[#1868](https://github.com/molis-ai/molis-work/pull/1868)）为准：§2.4 版本只代表定义内容，§2.6 每种情况得到什么，§2.7 页面怎样判断、握住哪些数据。下面只写它和这份样的对应，以及样里多出来的要求。
 
 1. **状态怎么判断：** 按 §2.7 的表，编辑器和 Feed 同一套。过期得 `functions.draft_stale`，再 `functions.authoring.get`：读不到进「已被删除」；`status === "published"` 进「已在别处发布」；定义字段和基准版不同进「发生冲突」。页面拿到过期不自动覆盖表单。样例没了（`functions.sample_not_found`）不提示，只刷新样例列表。
 2. **「别处改了又改回」：** 试跑、加删样例、发布、无变化的保存都不再推 `updated_at`（§2.4），所以别处只试跑一次，这边保存照常成功，页面不用为此写任何逻辑。只有定义字段真的被改过、又改回和基准版相同时才走到这个状态：接上新的 `updated_at` 静默重存，不打扰（§2.7）。

@@ -1,9 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type ActionDefinition, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
-import {
-  ONBOARDING_DRAFT_PART_CHARS,
-  type OnboardingDraftBatch, type OnboardingDraftInput,
-} from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
+import type { SecretDecision } from "./context-onboarding-action-schema.js";
+import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { Readable } from "node:stream";
 import { fencedMaterials, type OwnedPrompt, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ONBOARDING_NOTES, ONBOARDING_PROPOSAL } from "./agent-definitions/system-prompts.js";
@@ -67,7 +65,7 @@ export interface ContextOnboardingPorts {
    */
   sessions?: (home: string, projectId: string, signal: AbortSignal) => Promise<BoundActionClient>;
   /** The plugins that declare they take a kind of onboarding material (`onboardingTakers`, contract-design §2.5); none offered without it. */
-  takers?: (kind: OnboardingMaterialKind) => readonly OnboardingTaker[];
+  takers?: <K extends OnboardingMaterialKind>(kind: K) => readonly OnboardingTaker<K>[];
   /**
    * The person's call of one taker's own declared action in one partition, with that action's permissions only (§7.7 C1): the new project
    * once it is made, and the personal space for the drafts made before it is (`draftPartition`).
@@ -176,14 +174,13 @@ export function selectContextSources(home: string, id: string, input: Record<str
 export async function decideContextSecret(
   home: string,
   id: string,
-  input: Record<string, unknown>,
+  input: SecretDecision,
   ports: ContextOnboardingPorts,
   guard?: { readonly signal?: AbortSignal; readonly beforeEffect?: () => Promise<void> | void },
 ): Promise<ContextJourney> {
   guard?.signal?.throwIfAborted();
-  const sKey = typeof input.key === "string" && isStagedDigest(input.key) ? input.key : "";
-  const decision = input.decision === "strip" || input.decision === "raw" || input.decision === "exclude" ? input.decision : null;
-  if (!sKey || !decision) throw new Error("密钥处理选项无效");
+  const { key: sKey, decision } = input;
+  if (!isStagedDigest(sKey)) throw new Error("密钥处理选项无效");
   const snapshot = readContextJourney(home, id);
   if (snapshot.requires_reselection) throw new Error(snapshot.error!);
   if (snapshot.adoption || snapshot.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");
@@ -545,7 +542,7 @@ async function summarizeContext(
  * The taker of `kind` this round uses (contract-design §2.5): the only one, or the one the person chose among several. Undefined when
  * there is none, or several and no choice.
  */
-export function chosenTaker(ports: Pick<ContextOnboardingPorts, "takers">, kind: OnboardingMaterialKind, chosen: string | undefined): OnboardingTaker | undefined {
+export function chosenTaker<K extends OnboardingMaterialKind>(ports: Pick<ContextOnboardingPorts, "takers">, kind: K, chosen: string | undefined): OnboardingTaker<K> | undefined {
   const takers = ports.takers?.(kind) ?? [];
   return takers.length === 1 ? takers[0] : takers.find(one => one.plugin_id === chosen);
 }
@@ -607,7 +604,7 @@ async function draftFromMaterials(
         const client = await ports.take(home, draftPartition(journey), taker.take, signal);
         // The journey id and the batch number make a retried pass return the same drafts instead of drafting twice.
         const { batch } = await timedCall(drafts.timing, () => client.invoke(
-          taker.take as ActionDefinition<OnboardingDraftInput, { batch: OnboardingDraftBatch }>,
+          taker.take,
           { origin: "onboarding",
             title: total > 1 ? uiText.text("workbench.context-onboarding-service.todos-found-while-getting-started-batch-k-n", { k: index, n: total }) : uiText.text("workbench.context-onboarding-service.todos-found-while-getting-started"),
             request_id: `onboarding:${journey.id}:${bKey}:${index}`, materials },

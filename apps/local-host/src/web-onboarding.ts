@@ -34,7 +34,7 @@ function refusedBeforeMaking(response: ServerResponse, homeDirectory: string | u
 /** Who takes a code folder is what Manifests declare; each is called with its own declared action's permissions only (batch12-design §7.7 C1). */
 function takePorts(ports: OnboardingHttpPorts, localHost: MolisWorkLocalHost, home: string) {
   return {
-    takers: (kind: OnboardingMaterialKind) => onboardingTakers(kind, { home }),
+    takers: <K extends OnboardingMaterialKind>(kind: K) => onboardingTakers(kind, { home }),
     take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal) => {
       const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
       return bindLocalWebAction(localHost, molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), definition, signal ? { signal } : {});

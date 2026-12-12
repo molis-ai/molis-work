@@ -8,3 +8,5 @@
 - 历史文档与旧架构材料另见 [文档归档](../../docs/archive/README.md)。
 
 2026-11-13 新增归档：daily-quality-d0002、d0071、d0039、d0244、d0038。
+
+2026-12-12 新增归档：action-input-contracts。

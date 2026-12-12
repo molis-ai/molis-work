@@ -1,6 +1,6 @@
 import { feedDisplayTitle } from "./display-title.js";
 import { DEFAULT_CONNECTION_SERVICE_CATEGORY } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow, type WorkEvent, type WorkEventWindow, type ActionCallContext, type ActionSubject, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow, type WorkEvent, bindActionHandler, type ActionCallContext, type ActionSubject, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { categoryForSource, type ServiceCategoryMap } from "./integration-key.js";
 import type { FeedApplication } from "./application.js";
@@ -10,8 +10,8 @@ export const feedWorkEventsAction = defineWorkEventsAction("feed.events", ["feed
 export type SourceCategories = () => Promise<ServiceCategoryMap>;
 export function createFeedHomeEventsHandler(feed: FeedApplication, board: string, hydrate: FeedHydrate,
   categories: SourceCategories, readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>) {
-  return { ...feedWorkEventsAction, handle: async (caller: ActionCallContext, value: unknown) => {
-    const window = value as WorkEventWindow; assertWorkEventWindow(window);
+  return bindActionHandler(feedWorkEventsAction, async (window, caller) => {
+    assertWorkEventWindow(window);
     const byService = await categories();
     const inbox = feed.listInboxEntries(board);
     const inboxed = new Set(inbox.filter(entry => entry.subject_type === "feed_item").map(entry => entry.subject_id));
@@ -51,5 +51,5 @@ export function createFeedHomeEventsHandler(feed: FeedApplication, board: string
         open: { kind: "item", surface: "feed", id: item.item_id, title: feedDisplayTitle(item), label: uiText.text("feed.work-event.open-item") } });
     }
     return { source: { surface: "feed", title: "Feed", icon: "rss" }, events };
-  } };
+  });
 }

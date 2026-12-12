@@ -1,5 +1,5 @@
 import { scheduleCollection } from "./replication.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createScheduleRouteHandlers } from "./route-handlers.js";
 import { scheduleManifest } from "./manifest.js";
@@ -12,7 +12,7 @@ import { scheduleRuntimeWakeup, tellOpenPages } from "./runtime-wakeups.js";
 import { reconcileSchedule } from "./runtime-reconcile.js";
 import { reconcileScheduledOperations } from "./operations.js";
 import { rescheduleEnabledConversationTasks } from "./wakeup.js";
-import type { ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
+import type { ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 export function createSchedulePlugin(): PluginDefinition {
   let problem: string | null = null;
@@ -32,7 +32,7 @@ export function createSchedulePlugin(): PluginDefinition {
       runtime.syncDue();
       services.background.keep(SCHEDULE_RECONCILE_JOB, control => reconcileSchedule(runtime, services.installations!, control, value => { problem = value; },
         () => services.ui.invalidate({ topics: ["self", "search", "overview"] })));
-      const wakeups = new Set(Object.values(scheduleWakeupActions).map(item => item.capability_id));
+      const wakeups = new Map(Object.values(scheduleWakeupActions).map(item => [item.capability_id, item]));
       return {
 
         views: [scheduleUiContribution],
@@ -96,21 +96,22 @@ export function createSchedulePlugin(): PluginDefinition {
           }
           return {};
         },
-        actions: scheduleManifest.actions!.map(definition => ({
-          ...definition,
-          handle: async (caller, input) => {
-            if (definition.capability_id === scheduleRoundReport.capability_id) {
+        actions: scheduleManifest.actions!.map(definition => {
+          if (definition.capability_id === scheduleRoundReport.capability_id) {
+            return bindActionHandler(scheduleRoundReport, async (input, caller) => {
               // The Host returns this receipt to the waiting wakeup, which saves it atomically with this round's reply.
               if (caller.audience !== "agent" || !caller.runtime_session_id || caller.principal.kind !== "plugin" || caller.principal.plugin_uuid !== context.plugin_id) {
                 throw new ActionError("actions.forbidden", "报告只接受本插件的 Agent 回合");
               }
               await caller.beforeEffect();
               return input;
-            }
-            // The Host tells a command's `invalidates` only after it succeeds. A round that failed
-            // still wrote why, so a wakeup that throws tells the same topics itself, naming its task when it ran one.
-            if (wakeups.has(definition.capability_id)) {
-              const wakeup = input as ScheduleWakeupInput;
+            });
+          }
+          // The Host tells a command's `invalidates` only after it succeeds. A round that failed
+          // still wrote why, so a wakeup that throws tells the same topics itself, naming its task when it ran one.
+          const wake = wakeups.get(definition.capability_id);
+          if (wake) {
+            return bindActionHandler(wake, async (wakeup, caller) => {
               try {
                 return await scheduleRuntimeWakeup(services, runtime, context.install_id, caller, wakeup);
               } catch (error) {
@@ -118,11 +119,13 @@ export function createSchedulePlugin(): PluginDefinition {
                   ...definition.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY ? { subjects: [{ kind: "schedule_task", id: wakeup.object_ref }] } : {} });
                 throw error;
               }
-            }
+            });
+          }
+          return bindActionHandler(definition, async (input, caller) => {
             const bindings = await scheduleRuntimeActions(projectId, services, runtime, caller, definition.capability_id);
             return bindings.find(binding => binding.capability_id === definition.capability_id)!.handle(caller, input);
-          },
-        })),
+          });
+        }),
         routes: scheduleManifest.routes!.map(({ route_id }) => ({
           route_id,
           async handle(request: PluginRouteRequest) {

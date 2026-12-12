@@ -75,7 +75,7 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 | `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases; empty today), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
 | `page-asset-budgets.json` | Reference sizes for routes, total payloads and the four first-screen routes' cold and warm ceilings, read by the on-demand tools `pnpm page-assets:check` and `node scripts/gates/first-screen.mjs`. Not a CI gate; raising a ceiling or moving an asset off a route is explained in the PR | People, in review |
 | `first-screen.json` | The fixed project and requests the first-screen sampler measures (`scripts/first-screen/manifest.mjs`) | With the change that needs it |
-| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit` remind; `no-window-dialog.grit`, `no-compat-name.grit`, `no-hardcoded-locale-format.grit` also block through `lint/ci/biome.jsonc`), see "Static checks" | People, in review |
+| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit` remind; `no-window-dialog.grit`, `no-compat-name.grit`, `no-hardcoded-locale-format.grit`, `no-handwritten-action-input.grit` also block through `lint/ci/biome.jsonc`), see "Static checks" | People, in review |
 
 ## On-demand tools
 
@@ -158,14 +158,14 @@ text. A Biome version cannot select one plugin with `--only`, which is why the s
 | `no-window-dialog` (`lint/no-window-dialog.grit`) | `window` / `globalThis` / `self` `.confirm` / `.alert` / `.prompt` calls; use `pageConfirm()` in workbench pages, `host.confirm` / `host.prompt` in plugin pages |
 | `no-compat-name` (`lint/no-compat-name.grit`) | A declared name (binding, property, private member) starting `legacy`, `compat` or `backfill` in either case; pre-1.0 changes a contract or store in place and keeps no compatibility path (`AGENTS.md`) |
 | `no-hardcoded-locale-format` (`lint/no-hardcoded-locale-format.grit`) | An `Intl.*Format` / `Intl.Collator` given a hardcoded `zh` / `ja` / `ko` locale literal, or `.toLocale*String()` given a hardcoded BCP-47 literal; format with the active locale or the SDK locale helpers instead |
+| `no-handwritten-action-input` (`lint/no-handwritten-action-input.grit`) | An action handler that asserts its input parameter, an input type written by hand at `createActionDefinition`, a definition asserted or annotated as `ActionDefinition<X, …>`; read the type from the schema with `InferActionInput`. Public contracts (`packages/contracts`) and tests are out of scope. |
 
-The reminder rule set of the root `biome.jsonc` (it also lists the three blocking rules, so the editor shows them):
+The reminder rule set of the root `biome.jsonc` (it also lists the four blocking rules, so the editor shows them):
 
 | Rule | What it flags |
 | --- | --- |
 | plugin `no-empty-catch` (`lint/no-empty-catch.grit`) | A `catch` clause with neither a statement nor a comment. Write why the error is dropped, or handle it |
 | plugin `no-double-cast` (`lint/no-double-cast.grit`) | `x as unknown as T` and its bracket and angle-bracket variants |
-| plugin `no-handwritten-action-input` (`lint/no-handwritten-action-input.grit`) | An action handler that asserts its input parameter, an input type written by hand at `createActionDefinition`, a definition asserted or annotated as `ActionDefinition<X, …>`; read the type from the schema with `InferActionInput`. Public contracts (`packages/contracts`) and tests are out of scope. Batch 56-3 clears the existing hits, then moves it to the blocking set |
 | `nursery/noFloatingPromises` | A promise neither awaited, returned, handled nor marked `void`. Cross-package calls imported by package name require built `.d.ts` / `node_modules` type resolution (in-place `pnpm lint` after `pnpm build`; closing this cross-package blind spot is tracked in the post-113 backlog) |
 | `suspicious/noExplicitAny` | A written `any`; use `unknown` and narrow |
 | `suspicious/noConsole` | Leftover `console.*`; switched off for `scripts/**`, `apps/cli/**`, `apps/desktop/launchers/**`, `tooling/plugin-cli/**` |

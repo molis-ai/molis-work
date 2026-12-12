@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, assertWorkEventWindow, withinWorkEventWindow, ACTION_REFERENCE_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, OPEN_TARGET_SCHEMA,
-  type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionView, type WorkEventView, type WorkEventWindow, type OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, assertWorkEventWindow, withinWorkEventWindow, ACTION_REFERENCE_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, OPEN_TARGET_SCHEMA,
+  type ActionCallContext, type ActionDefinition, type InferActionInput, type ActionHandlerBinding, type ActionReference, type ActionView, type WorkEventView, type WorkEventWindow, type OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostLog } from "./host-log.js";
@@ -9,15 +9,19 @@ import { matchingActions, type HostActionClient } from "./local-host-types.js";
 export type { WorkEventView } from "@molis-ai/molis-work-contracts/platform/actions";
 export interface HomeEventView extends WorkEventView { recent: boolean }
 export interface HomeEventsResult { events: HomeEventView[]; issues: string[] }
-export interface HomeEventOpenInput { window: WorkEventWindow; source: ActionReference; event_id: string; target: OpenTarget }
+const openEventInput = { type: "object", properties: { window: WORK_EVENT_WINDOW_SCHEMA, source: ACTION_REFERENCE_SCHEMA, event_id: { type: "string", minLength: 1 }, target: OPEN_TARGET_SCHEMA }, required: ["window", "source", "event_id", "target"] } as const;
+export type HomeEventOpenInput = InferActionInput<typeof openEventInput>;
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, audiences: ["user", "agent", "workflow", "mcp"] as const, permissions: ["home:read"], subject_kinds: [] };
 const eventSchema = { ...WORK_EVENT_SCHEMA, properties: { ...WORK_EVENT_SCHEMA.properties, id: { type: "string" }, recent: { type: "boolean" }, source: ACTION_REFERENCE_SCHEMA, origin: WORK_EVENT_SOURCE_SCHEMA, suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: [...WORK_EVENT_SCHEMA.required, "id", "recent", "source", "origin", "suggested_behavior_ids"] };
-export const homeEventActions = {
+export const homeEventActions: {
+  events: ActionDefinition<InferActionInput<typeof WORK_EVENT_WINDOW_SCHEMA>, HomeEventsResult>;
+  openEvent: ActionDefinition<HomeEventOpenInput, { target: OpenTarget }>;
+} = {
   events: { capability_id: "home.events.read", operation: "query", action: { ...metadata, title: "首页事项", description: "从已授权插件查询当前窗口的事项，保留各自对象与提供方身份。", kind: "query", effect: "read", input_schema: WORK_EVENT_WINDOW_SCHEMA,
-    output_schema: { type: "object", properties: { events: { type: "array", items: eventSchema }, issues: { type: "array", items: { type: "string" } } }, required: ["events", "issues"] } } } as ActionDefinition<WorkEventWindow, HomeEventsResult>,
+    output_schema: { type: "object", properties: { events: { type: "array", items: eventSchema }, issues: { type: "array", items: { type: "string" } } }, required: ["events", "issues"] } } },
   openEvent: { capability_id: "home.events.open", operation: "query", action: { ...metadata, title: "打开首页事项", description: "重新读取原提供方并核对显示的目标，返回可由界面打开的当前对象或分组；不修改业务数据。", kind: "query", effect: "read",
-    input_schema: { type: "object", properties: { window: WORK_EVENT_WINDOW_SCHEMA, source: ACTION_REFERENCE_SCHEMA, event_id: { type: "string", minLength: 1 }, target: OPEN_TARGET_SCHEMA }, required: ["window", "source", "event_id", "target"] },
-    output_schema: { type: "object", properties: { target: OPEN_TARGET_SCHEMA }, required: ["target"] } } } as ActionDefinition<HomeEventOpenInput, { target: OpenTarget }>,
+    input_schema: openEventInput,
+    output_schema: { type: "object", properties: { target: OPEN_TARGET_SCHEMA }, required: ["target"] } } },
 };
 /** Home and the project chooser share the same recent/history window. */
 export function homeEventWindow(now: Date): WorkEventWindow {
@@ -106,9 +110,8 @@ export function createHomeEventHandlers(client: HostActionClient, recommendation
   const collect = createHomeEventReader(client, recommendations, projectPlugins);
   const isSource = ({ action }: Pick<ActionView, "action">) => action.input_type === WORK_EVENTS_INPUT_TYPE && action.output_type === WORK_EVENTS_OUTPUT_TYPE;
   return [
-    { ...homeEventActions.events, handle: (caller, input) => collect(caller, input as WorkEventWindow) },
-    { ...homeEventActions.openEvent, handle: async (caller, value) => {
-      const input = value as HomeEventOpenInput;
+    bindActionHandler(homeEventActions.events, (input, caller) => collect(caller, input)),
+    bindActionHandler(homeEventActions.openEvent, async (input, caller) => {
       const event = (await collect(caller, input.window, input.source)).events.find(event => event.event_id === input.event_id);
       if (!event?.open || !isDeepStrictEqual(event.open, input.target)) throw new ActionError("actions.event_changed", "事项或打开目标已变化，请重新读取后选择");
       await caller.validate_authority?.(input.source);
@@ -116,6 +119,6 @@ export function createHomeEventHandlers(client: HostActionClient, recommendation
         throw new ActionError("actions.event_source_changed", "原事项提供方已失效，请重新读取首页");
       }
       return { target: event.open };
-    } },
+    }),
   ];
 }

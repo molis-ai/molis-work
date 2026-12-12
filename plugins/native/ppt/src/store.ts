@@ -2,14 +2,13 @@ import type { PptCreate, PptUpdate } from "./action-schema.js";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, pageWindow } from "./pagination.js";
-import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sameCarriedRecord, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { PPT_SUBJECT_KIND, type PptRecord, type PptSlide, type PptSlideInput } from "./contract.js";
 import { pptErrors } from "./error.js";
 import { PPT_DATABASE } from "./database.js";
 export { PPT_DATABASE };
 
-type ReadonlyFields<T> = { readonly [K in keyof T]: ReadonlyFields<T[K]> };
 
 type PptRow = {
   id: string;
@@ -101,7 +100,7 @@ export class PptStore {
     return record;
   }
 
-  update(id: string, patch: ReadonlyFields<Omit<PptUpdate, "id">>): PptRecord {
+  update(id: string, patch: DeepReadonly<Omit<PptUpdate, "id">>): PptRecord {
     const current = this.get(id);
     const version = current.version + 1;
     const next: PptRecord = {
@@ -275,9 +274,9 @@ const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) =
 function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
   if (!Array.isArray(value)) throw pptErrors.invalid("幻灯片须是列表");
   if (value.length === 0) throw pptErrors.invalid("至少保留一页");
-  const identities = value.map(slide => slide.id).filter(Boolean);
+  const identities = value.map((slide: PptSlideInput) => slide.id).filter(Boolean);
   if (new Set(identities).size !== identities.length) throw pptErrors.invalid("幻灯片标识不能重复");
-  return value.map((slide, index) => ({
+  return value.map((slide: PptSlideInput, index) => ({
     id: slide.id || crypto.randomUUID(),
     title: String(slide.title ?? "").trim(),
     bullets: normalizeBullets(slide.bullets),

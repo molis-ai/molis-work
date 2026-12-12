@@ -1,3 +1,4 @@
+import { inputSchemaFor } from "../platform/action-input.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import { isPluginSceneName, PLATFORM_SCENE_NAMES, SCENE_NAME_PATTERN } from "../platform/plugin-agent.js";
 import type { AgentSessionRef } from "./agent-host.js";
@@ -103,7 +104,7 @@ const base = { scope: "home", audiences: ["user"], permissions: ["memory:configu
 export const memorySessionActions = {
   sessionClear: { capability_id: "memory.session.clear", operation: "command", action: { ...base,
     title: "只清除本会话记忆", description: "继续原固定清理计划；保留对话和未选长期记忆，逐项报告确定结果。", kind: "operation", effect: "destructive",
-    input_schema: { type: "object", properties: {} },
+    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
     output_schema: { type: "object", properties: { complete: { type: "boolean" }, items: { type: "array", items: item } },
       required: ["complete", "items"] } } } as ActionDefinition<Record<string, never>, MemorySessionClearResult>,
 } as const;

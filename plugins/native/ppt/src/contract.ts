@@ -1,3 +1,6 @@
+import type { DeepReadonly } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PptUpdate } from "./action-schema.js";
+
 export const PPT_PLUGIN_ID = "a1be8c16-c50b-45ea-9235-3bc9a4df9e89";
 export const PPT_PROJECT_PLUGIN_ID = "ppt";
 /** The one kind name of a 演示稿 everywhere it is named: its actions, search, placement, the side panel and its 成果 origin. */
@@ -29,7 +32,8 @@ export function deckContent<T extends { readonly slides: readonly PptSlide[] }>(
 }
 
 
-export type PptSlideInput = Partial<PptSlide>;
+/** A slide as a save sends it; one read back from storage or a carried deck also has the store's stamps and copy marker. */
+export type PptSlideInput = NonNullable<DeepReadonly<PptUpdate>["slides"]>[number] & Partial<Pick<PptSlide, "added_at_version" | "changed_at_version" | "copy_of">>;
 
 export interface PptOutline {
   readonly title: string;

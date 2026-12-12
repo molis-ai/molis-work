@@ -1,5 +1,6 @@
-import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { WorkflowContentPorts, workflowsActions } from "./actions.js";
+import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ContinueInput } from "./action-schema.js";
+import type { WorkflowContentPorts } from "./actions.js";
 import { advanceInstance, handoffKey, isActionStation, nextUpdatedAt, type WorkflowArrival, type WorkflowInstance, type WorkflowStepItem, type WorkflowStation } from "./model.js";
 import { recordStoppedDelivery, type WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { workflowRequestId } from "./content-client.js";
@@ -7,7 +8,6 @@ import { workflowsErrors } from "./error.js";
 import type { PreparedHandoff } from "./handoff.js";
 import { workflowStepFact, type WorkflowStepReport } from "./observation.js";
 
-type Input = typeof workflowsActions.continue extends ActionDefinition<infer I, unknown> ? I : never;
 type Pending = NonNullable<WorkflowInstance["steps"][number]["pending"]>;
 type Arrival = WorkflowArrival;
 interface Dependencies<Reach> {
@@ -19,14 +19,14 @@ interface Dependencies<Reach> {
   /** Tells open pages that a run of this workflow changed, for writes a failed call made (`announce` in actions.ts). */
   announce(caller: ActionExecutionContext, workflowId: string): void;
   report?: WorkflowStepReport;
-  prepareHandoff(caller: ActionExecutionContext, content: WorkflowContentPorts, reach: Reach, current: WorkflowInstance, from: number, input: Input): Promise<PreparedHandoff>;
+  prepareHandoff(caller: ActionExecutionContext, content: WorkflowContentPorts, reach: Reach, current: WorkflowInstance, from: number, input: ContinueInput): Promise<PreparedHandoff>;
   runActionStep(caller: ActionExecutionContext, reach: Reach, current: WorkflowInstance, from: number, pending: Pending,
     target: WorkflowStation & { action: NonNullable<WorkflowStation["action"]> }, retry: boolean): Promise<{ instance: WorkflowInstance; arrived: WorkflowStepItem; arrival: Arrival }>;
 }
 
 /** One continuation owns its fixed handoff and attempt; the store's CAS, rather than a process queue, settles concurrent calls. */
 export function createWorkflowContinuation<Reach>(d: Dependencies<Reach>) {
-  return async (input: Input, content: WorkflowContentPorts, caller: ActionExecutionContext, reach: Reach, original: ActionExecutionContext) => {
+  return async (input: ContinueInput, content: WorkflowContentPorts, caller: ActionExecutionContext, reach: Reach, original: ActionExecutionContext) => {
     let current = d.read(store => { store.assertExecutableInstance(input.id); return d.live(store, input.id); });
     const readAt = current.updated_at;
     if (input.updated_at !== undefined && input.updated_at !== current.updated_at) throw workflowsErrors.conflict("这一次刚被推进过，已载入最新进度");
@@ -105,7 +105,7 @@ function storedRun<Reach>(d: Dependencies<Reach>, instanceId: string): WorkflowI
 export const withPending = (instance: WorkflowInstance, from: number, pending: Pending): WorkflowInstance => ({ ...instance,
   steps: instance.steps.map((step, index) => index === from ? { ...step, pending } : step), updated_at: new Date().toISOString() });
 
-export function handoffIndex(current: WorkflowInstance, raw: unknown): number {
+export function handoffIndex(current: WorkflowInstance, raw: ContinueInput["from"]): number {
   const from = Number(raw ?? current.current);
   if (!Number.isInteger(from) || from < 0 || from >= current.chain.links.length) throw workflowsErrors.invalid("这一步后面没有下一站");
   if (current.status !== "active") throw workflowsErrors.invalid(current.status === "done" ? "这一次已经走完" : "这一次已经结束");

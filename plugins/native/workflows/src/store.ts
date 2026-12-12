@@ -1,3 +1,4 @@
+import type { WorkflowUpdate } from "./action-schema.js";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   type Workflow,
@@ -128,7 +129,7 @@ export class WorkflowsStore {
   }
 
   /** Every edit is saved in a local transaction; an explicit `revision` guards C-12 sync / multi-window writes against stale overwrites. */
-  update(workflowId: string, patch: { title?: string; chain?: WorkflowChain; revision?: number }): Workflow {
+  update(workflowId: string, patch: WorkflowUpdate & { chain?: WorkflowChain }): Workflow {
     const current = this.get(workflowId);
     if (patch.revision !== undefined && patch.revision !== current.revision) throw workflowsErrors.conflict("这条流程在别处改过了，已载入最新的样子");
     const next: Workflow = {

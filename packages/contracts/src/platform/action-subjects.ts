@@ -23,8 +23,8 @@ export interface SubjectStateCapture {
   source: ExactActionReference;
   accept(control: RetainedSubjectState): void;
 }
-const stateId = { type: "string", minLength: 1, maxLength: 200 };
-export const SUBJECT_STATE_INPUT_SCHEMA = { type: "object", properties: { subject_id: stateId }, required: ["subject_id"] };
+const stateId = { type: "string", minLength: 1, maxLength: 200 } as const;
+export const SUBJECT_STATE_INPUT_SCHEMA = { type: "object", properties: { subject_id: stateId }, required: ["subject_id"] } as const;
 export const SUBJECT_STATE_OUTPUT_SCHEMA = { type: "object", properties: {
   subject: { type: "object", properties: { kind: stateId, id: stateId }, required: ["kind", "id"] },
   state: { enum: ["active", "archived", "deleted"] },

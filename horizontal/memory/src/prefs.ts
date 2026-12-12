@@ -1,4 +1,4 @@
-import { MEMORY_CONSUMERS, MEMORY_KINDS, isMemoryClassRestrictions, type MemoryConsumer, type MemoryKind, type MemoryPrefs, type MemoryPreset, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_CONSUMERS, MEMORY_KINDS, isMemoryClassRestrictions, type MemoryConsumer, type MemoryKind, type MemoryPrefs, type MemoryPrefsChange, type MemoryPreset, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryErrors } from "./errors.js";
 
 /**
@@ -32,7 +32,7 @@ export const projectPrefsKey = (projectId: string) => `project:${projectId}`;
 export { isCompleteMemoryPrefs as isCompletePrefs } from "@molis-ai/molis-work-contracts/services/memory";
 
 /** Merge current preference layers; startup owns validation of stored profile completeness. */
-export function completePrefs(scope: MemoryScope, ...layers: Array<Partial<MemoryPrefs> | null | undefined>): MemoryPrefs {
+export function completePrefs(scope: MemoryScope, ...layers: Array<MemoryPrefsChange | null | undefined>): MemoryPrefs {
   const out = defaultPrefs(scope);
   for (const layer of layers) {
     if (!layer) continue;

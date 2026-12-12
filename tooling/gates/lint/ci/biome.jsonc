@@ -1,6 +1,7 @@
 {
   // The lint rules that fail CI (`pnpm lint:ci`, job `checks`). The user decided on 2026-12-08 (specs/agent-text-audit, decisions.md):
-  // only the rules added for the agent-text audit block a merge, each absolute (no baseline, no count, no per-file exception);
+  // only the rules added for the agent-text audit block a merge, each absolute (no baseline, no count, no per-file exception); the one
+  // about action inputs joined them on 2026-12-12 (decision 96), once batch 56-3 had cleared the existing hits;
   // the root biome.jsonc stays an editor and `pnpm lint` reminder. Paths are given on the command line (package.json "lint:ci").
   // Shipping code only: a test may build an old shape to prove it is refused. A rule lands here only with the code already clean.
   "$schema": "../../../../node_modules/@biomejs/biome/configuration_schema.json",
@@ -9,6 +10,6 @@
   "formatter": { "enabled": false },
   "assist": { "enabled": false },
   "files": { "includes": ["**/*.{ts,mts,mjs}", "!**/*.d.ts", "!**/node_modules", "!**/dist", "!!**/gates/lint/ci", "!**/tests", "!**/*.test.*", "!**/fixtures"], "maxSize": 4000000 },
-  "plugins": ["../no-window-dialog.grit", "../no-compat-name.grit", "../no-hardcoded-locale-format.grit"],
+  "plugins": ["../no-window-dialog.grit", "../no-compat-name.grit", "../no-hardcoded-locale-format.grit", "../no-handwritten-action-input.grit"],
   "linter": { "enabled": true, "rules": { "preset": "none" } }
 }

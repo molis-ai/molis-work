@@ -1,4 +1,8 @@
 export const ACTION_TEXT = {
+  "todo.item.pin": ["todo.item.artifact.pin.title", "todo.item.artifact.pin.description"],
+  "todo.item.preview": ["todo.item.artifact.preview.title", "todo.item.artifact.preview.description"],
+  "todo.item.compare": ["todo.item.artifact.compare.title", "todo.item.artifact.compare.description"],
+  "todo.item.continue": ["todo.item.artifact.continue.title", "todo.item.artifact.continue.description"],
   "todo.items.list": ["todo.actions.items-list.title", "todo.actions.items-list.description"],
   "todo.items.get": ["todo.actions.items-get.title", "todo.actions.items-get.description"],
   "todo.items.create": ["todo.actions.items-create.title", "todo.actions.items-create.description"],

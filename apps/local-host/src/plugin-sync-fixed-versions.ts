@@ -7,6 +7,7 @@ import { blobReference } from '@molis-ai/molis-work-module-sync-replication';
 import { FIXED_VERSIONS_TABLE, fixedVersionRows, openAssetBlobStore, readDatabaseSpace, type FixedVersionsDatabase } from '@molis-ai/molis-work-storage';
 import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, syncError, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type { PartitionPluginScope } from './partition-plugin-assembly.js';
+import { validCorrespondence } from './fixed-local-refs.js';
 import { FIXED_VERSION_WRITE_PERMISSION } from './plugin-fixed-versions.js';
 import { keptVersionHeld } from './kept-version-index.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
@@ -21,7 +22,7 @@ const fields = {
   version_uuid: isAssetUuid, object_kind: nonempty, object_id: nonempty, ordinal: positive,
   source_revision: value => value === null || text(value), artifact_type_id: nonempty, schema_version: positive,
   title: text, media_type: nonempty, sha256: text, size: positive,
-  fixed_at: instant, fixed_by: nonempty, withdrawn_at: value => value === null || instant(value),
+  local_refs_json: validCorrespondence, fixed_at: instant, fixed_by: nonempty, withdrawn_at: value => value === null || instant(value),
 } satisfies Record<keyof PluginFixedVersion, (value: unknown) => boolean>;
 const columns = Object.keys(fields) as (keyof PluginFixedVersion)[];
 const invalid = () => syncError('invalid', 'sync.asset_version_invalid');

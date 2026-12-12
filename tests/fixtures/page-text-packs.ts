@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { createTextReader, installTextForTest, parseLocalePack, projectedLocalePack, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedTextOwner } from "./shipped-language-file.js";
-import type { UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { TextArgs, UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const ROOT = new URL("../../", import.meta.url);
 const cache = new Map<string, UiProjectedLocalePack>();
@@ -38,7 +38,7 @@ export const chinesePagePacks = (...plugins: string[]) => ["workbench", ...plugi
 
 export function pageTextForPacks(locale: string, packs: readonly UiProjectedLocalePack[]) {
   const read = createTextReader({ locale, packs });
-  return (key: string, args?: Record<string, string | number>) => {
+  return (key: string, args?: TextArgs) => {
     const prefix = key.split(".")[0];
     const owner = prefix === "common" ? "workbench" : packs.find(pack => pack.prefix === prefix)?.owner ?? "workbench";
     return read.text({ owner, key, ...(args ? { args: textArgs(args) } : {}) });
@@ -53,7 +53,7 @@ export function withPagePacks<T>(locale: string, packs: readonly UiProjectedLoca
 let browserText: string | undefined;
 function browserTextScript(): string {
   browserText ??= buildSync({ stdin: { contents: `
-    import { createTextReader, textArgs, installTextForTest, t, say, format } from "@molis-ai/molis-work-plugin-sdk/ui";
+    import { createTextReader, textArgs, installTextForTest, t, say, format, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
     globalThis.fixtureTextReader = options => {
       const reader = createTextReader(options);
       return (key, args) => {
@@ -65,7 +65,7 @@ function browserTextScript(): string {
     globalThis.fixturePageText = options => {
       globalThis.restoreFixtureWords?.();
       globalThis.restoreFixtureWords = installTextForTest(options);
-      Object.assign(globalThis, { t, say, format });
+      Object.assign(globalThis, { t, say, format, listArg });
       document.documentElement.lang = options.locale;
     };`, resolveDir: fileURLToPath(ROOT) }, bundle: true, format: "iife", platform: "browser", write: false, logLevel: "silent" }).outputFiles[0]!.text;
   return browserText;
@@ -76,9 +76,9 @@ export function pageTextScriptForPacks(locale: string, packs: readonly UiProject
 /** A fake browser uses the real SDK globals in its own realm, so it can coexist with a Host provider. */
 export function installPageClientText(locale: string, packs: readonly UiProjectedLocalePack[]): () => void {
   const context = { document: { documentElement: {} } };
-  const words = runInNewContext(pageTextScriptForPacks(locale, packs) + "\n({ t, say, format })", context) as
-    Pick<typeof import("@molis-ai/molis-work-plugin-sdk/ui"), "t" | "say" | "format">;
-  const saved = (["t", "say", "format"] as const).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+  const words = runInNewContext(pageTextScriptForPacks(locale, packs) + "\n({ t, say, format, listArg })", context) as
+    Pick<typeof import("@molis-ai/molis-work-plugin-sdk/ui"), "t" | "say" | "format" | "listArg">;
+  const saved = (["t", "say", "format", "listArg"] as const).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
   Object.assign(globalThis, words);
   return () => {
     for (const [key, prior] of saved) {

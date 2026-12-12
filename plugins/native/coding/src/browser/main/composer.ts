@@ -1,4 +1,4 @@
-import { format, renderCodingRoundMaterials, type MwCodingRoundMaterialItem, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, renderCodingRoundMaterials, type MwCodingRoundMaterialItem, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, errorMessage } from "../dom.js";
 import { refreshState } from "./configuration.js";
 import { controls, openMaterials } from "./controls.js";
@@ -202,7 +202,8 @@ export async function recoverAndContinue(page: Page, runId: string) {
       root.dataset.codingResults = "true";
       s.recoveryKey = "";
       void readRecovery(page);
-      status(page, uiText.text("coding.run.blocked", { reason: report.blockers.length ? report.blockers.join(uiText.text("common.punctuation.semicolon")) : (blocked || entry)?.blockers?.join(uiText.text("common.punctuation.semicolon")) || uiText.text("coding.run.unknown-operations") }), true);
+      const blockers = report.blockers.length ? report.blockers : (blocked || entry)?.blockers;
+      status(page, uiText.text("coding.run.blocked", { reason: blockers?.length ? listArg(blockers) : uiText.text("coding.run.unknown-operations") }), true);
       return;
     }
     for (const run of [...report.runs.filter(item => item.subagent), entry]) {

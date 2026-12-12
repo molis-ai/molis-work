@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el } from "../dom.js";
 import type { Page } from "./page.js";
 import type { Overlap } from "./shapes.js";
@@ -8,7 +8,7 @@ export type OverlapChoice = "cancel" | "parallel" | "wait";
 
 /** What an overlapping piece of work is doing, in words. */
 function overlapLine(_page: Page, overlap: Overlap): string {
-  const values = { task: (overlap.task || "").split("\n")[0]!.slice(0, 80), paths: overlap.paths.join(uiText.text("coding.list.joiner")) };
+  const values = { task: (overlap.task || "").split("\n")[0]!.slice(0, 80), paths: listArg(overlap.paths) };
   return overlap.state === "running" ? uiText.text("coding.overlap.running", values) : uiText.text("coding.overlap.waiting", values);
 }
 

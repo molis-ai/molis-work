@@ -97,7 +97,7 @@
       }
     },
     "shelf.panes.editing-a-copy-the-original": "Editing a copy. The original stays unchanged.",
-    "shelf.panes.material-coverage": "Material coverage",
+    "shelf.panes.material-coverage": "Material coverage · {items}",
     "shelf.panes.preview-here-then-use-the": "Preview here, then use the commands below on the copy.",
     "shelf.panes.put-materials-in-take-results": "Put materials in. Take results out.",
     "shelf.panes.reading-this-file": "Reading this file…",

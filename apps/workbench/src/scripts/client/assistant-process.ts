@@ -80,8 +80,9 @@ export const ASSISTANT_PROCESS_FACTORY_SCRIPT = String.raw`(input) => {
     const live = [...run].reverse().find((item) => item.state === "started");
     if (live) return activityLine(live);
     const said = [...new Set(run.map(phrase))], unfinished = run.filter((item) => item.state === "failed" || item.state === "unknown").length;
-    let what = said.slice(0, 2).join(globalThis.t.text("common.list.separator")); if (said.length > 2) what = globalThis.t.text("workbench.assistant-process.what-more", { what });
-    return globalThis.t.text("workbench.assistant-process.what-n-n", { what: capital(what), n: run.length })
+    const parts = globalThis.listArg(said.slice(0, 2).map((part, index) => index ? part : capital(part)));
+    const what = said.length > 2 ? globalThis.t.text("workbench.assistant-process.what-more", { what: parts }) : parts;
+    return globalThis.t.text("workbench.assistant-process.what-n-n", { what, n: run.length })
       + (unfinished ? " · " + globalThis.t.text("workbench.assistant-process.did-not-finish", { n: unfinished }) : "");
   };
   // A refusal the platform classified is said in the person's words (its sort, then each field and the rule it broke); the

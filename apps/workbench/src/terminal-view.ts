@@ -1,14 +1,9 @@
-import * as xterm from "@xterm/xterm";
-import * as xtermFit from "@xterm/addon-fit";
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
 import xtermCss from "@xterm/xterm/css/xterm.css";
 import type { UiPageTerminal, UiTerminalMountOptions, UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
 import { terminalPalette } from "./terminal-theme.js";
 import { terminalTypography } from "./terminal-type.js";
-
-type Xterm = typeof import("@xterm/xterm");
-const { Terminal } = ((xterm as { default?: Xterm }).default ?? xterm) as Xterm;
-type Fit = typeof import("@xterm/addon-fit");
-const { FitAddon } = ((xtermFit as { default?: Fit }).default ?? xtermFit) as Fit;
 
 /** Shared terminal presentation. Process creation and panel ownership stay on the server. */
 export async function mountTerminalView(element: HTMLElement, options: UiTerminalMountOptions,

@@ -12,19 +12,19 @@ import type { PagesStores } from "./store.js";
  */
 type LandingOutput = { document: PagesRecord; change_id?: string };
 
-const define = <O>() => <const S extends ActionSchema>(document: ActionSchema, mode: PagesLanding["mode"], input: S, verb: string, describe: string, positions: readonly ItemAttachPosition[]) =>
+const define = <O>() => <const S extends ActionSchema>(document: ActionSchema, mode: PagesLanding["mode"], input: S, verb: string, verbKey: string, describe: string, positions: readonly ItemAttachPosition[]) =>
   createActionDefinition<InferActionInput<S>, O>(`pages.landing.${mode}`, "local_write", { title: verb, description: describe,
     audiences: ["user", "workflow", "agent", "mcp"], permissions: ["pages:write"], subject_kinds: ["pages_document"],
     input_schema: input, output_schema: object({ document, change_id: id }, ["document"]),
     invalidates: [], result_subject: { id: "document.id", revision: "document.version" },
-    attach: { attach_id: mode, item_kind: "pages_document", positions, title: "文档", verb, describe, material_field: "text" },
+    attach: { attach_id: mode, item_kind: "pages_document", positions, title: "文档", verb, verb_text: { key: verbKey }, describe, material_field: "text" },
     undo: { capability_id: "pages.revert", input: { change_id: "change_id" } } });
 
 /** `document` is the schema of a Pages document, the same one every Pages action returns. */
 export const definePagesLandingActions = (document: ActionSchema) => ({
-  insert: define<LandingOutput>()(document, "insert", landingInput, "插入到光标处", "把文字原样插入到打开的文档里光标所在处，没有光标就放在文末；不改动已有的文字", ["cursor", "end"]),
-  replace: define<LandingOutput>()(document, "replace", landingInput, "替换选中的文字", "用这段文字替换打开的文档里选中的那段文字", ["selection"]),
-  quote: define<LandingOutput>()(document, "quote", quoteInput, "作为引用插入", "把文字作为引用块插入到打开的文档里光标处或文末，下方写明出处；适合别人的原话", ["cursor", "end"]),
+  insert: define<LandingOutput>()(document, "insert", landingInput, "插入到光标处", "pages.attach.insert.verb", "把文字原样插入到打开的文档里光标所在处，没有光标就放在文末；不改动已有的文字", ["cursor", "end"]),
+  replace: define<LandingOutput>()(document, "replace", landingInput, "替换选中的文字", "pages.attach.replace.verb", "用这段文字替换打开的文档里选中的那段文字", ["selection"]),
+  quote: define<LandingOutput>()(document, "quote", quoteInput, "作为引用插入", "pages.attach.quote.verb", "把文字作为引用块插入到打开的文档里光标处或文末，下方写明出处；适合别人的原话", ["cursor", "end"]),
 });
 
 export function createPagesLandingHandlers(actions: ReturnType<typeof definePagesLandingActions>, stores: PagesStores): ActionHandlerBinding[] {

@@ -1,3 +1,4 @@
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { pagesCollection } from "./replication.js";
 import { createPagesSyncContent } from "./sync-content.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
@@ -60,8 +61,9 @@ export function createPagesPlugin(): PluginDefinition {
     };
     const model = context.services?.model;
     const ports: PagesActionPorts = { ...stores,
-      readFixedVersion: (id, ordinal) => readPagesFixedVersion(fixed, id, ordinal),
-      fixedOrdinals: id => fixed.list(PAGES_SUBJECT_KIND, id).filter(version => version.withdrawn_at === null).map(version => version.ordinal),
+      readFixedVersion: (id, versionUuid) => readPagesFixedVersion(fixed, id, versionUuid),
+      versionChoices: id => fixed.list(PAGES_SUBJECT_KIND, id).filter(version => version.withdrawn_at === null)
+        .map(({ version_uuid, ordinal }) => ({ version_uuid, ordinal })),
       kept: versionUuid => fixed.readJson(versionUuid),
       async promote(id, goalId, caller) {
         const result = await promotePagesDocument(stores, fixed, id, caller, goalId);
@@ -80,10 +82,9 @@ export function createPagesPlugin(): PluginDefinition {
   } };
 }
 
-function versionFromQuery(value: string | undefined): number {
-  const version = Number(value);
-  if (!value || !/^[1-9][0-9]*$/u.test(value) || !Number.isSafeInteger(version)) throw pagesErrors.invalid("请选择有效的固定版本");
-  return version;
+function versionFromQuery(value: string | undefined): string {
+  if (!isUuid(value)) throw pagesErrors.invalid("请选择有效的固定版本");
+  return value;
 }
 
 /** The platform's reader of uploaded files; whatever it refuses is the person's file, said the way Pages says it. */

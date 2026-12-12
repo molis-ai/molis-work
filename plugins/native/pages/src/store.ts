@@ -1,4 +1,5 @@
 import { PAGES_IMPORT_MAX_DOCUMENTS, type NewDocument, type PagesCreateFolder, type PagesImportDocuments, type PagesUpdate, type PagesUpdateFolder } from "./action-schema.js";
+import type { PagesVersionChoice } from "./version-diff.js";
 import { PagesComments } from "./comments-store.js";
 import { extractFromPagesBody, unpublishedKnowledgePages } from "./extract.js";
 import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -105,14 +106,14 @@ export class PagesStore extends PagesGenerationStore {
     return readPage(this.db, request, "folders", ["lower(title)", "id"], row => fromFolderRow(row, this.partition));
   }
 
-  /** The numbers of a document's readable fixed versions (`readable`, newest first), a page at a time. */
-  versions(id: string, request: PageRequest, readable: readonly number[]): Page<number> {
+  /** The cursor follows the version when a newly synced version changes every display ordinal. */
+  versions(id: string, request: PageRequest, readable: readonly PagesVersionChoice[]): Page<PagesVersionChoice> {
     this.get(id);
     const size = pageSize(request);
-    const after = request.cursor == null ? null : Number(request.cursor);
-    if (after !== null && (!Number.isSafeInteger(after) || after < 1)) throw pagesErrors.invalid("固定版本的分页位置无效");
-    const items = [...readable].sort((a, b) => b - a).filter(version => after === null || version < after);
-    return items.length > size ? { items: items.slice(0, size), next_cursor: String(items[size - 1]) } : { items, next_cursor: null };
+    const start = request.cursor == null ? 0 : readable.findIndex(row => row.version_uuid === request.cursor) + 1;
+    if (request.cursor != null && start === 0) throw pagesErrors.invalid("固定版本的分页位置无效");
+    const items = readable.slice(start, start + size);
+    return { items, next_cursor: start + size < readable.length ? items.at(-1)!.version_uuid : null };
   }
 
   presentationValues(input: PresentationValuesInput) {

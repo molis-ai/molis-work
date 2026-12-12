@@ -4,7 +4,7 @@
 
 > **松紧度校准**：
 > - **死卡到底**：运行笼特权后门、Linux 沙箱 `null` 未 fail-closed、跨库直查他人 `.db`、`srcdoc` 越界访问 `window.top.document`、`ui.icon` SVG 未做 `C-05` 消毒、启动期急切循环 `requireGrant`、残留签名/版本号锁、Manifest 顶层或安全块放过未知键、SSE 回放跨账号/撤权泄漏。
-> - **留足弹性**：`S01..S22` 全是 **Opt-In 按需声明**——插件没有对应业务场景就完全不必接入，绝不按“没接满 22 块”挑刺；创作台与外部插件完全允许在 `srcdoc` 内自绘业务界面（平台只经软指引提醒，绝不在运行期或构建期硬拒自绘）；已登记在 `tooling/gates/platform-plugin-names.json` 或归属后续批次（如 `111`/`114`，以及排在 `110` 之后的第 `129` 批四项迁移：`129-1` 内置连接器与同步驱动迁入 `ExtensionHost`、`129-2` 内置插件页面统一进浏览器隔离框并删宿主静态渲染、`129-3` MCP 客户端凭据移入密钥库、`129-4` 获授 `local:network` 的扩展进程唯一走宿主转发口守 `C-04`［决定 94，合入前属已登记已知缺口］）的计划收口项按真实台账对账，不重报假警。
+> - **留足弹性**：`S01..S22` 全是 **Opt-In 按需声明**——插件没有对应业务场景就完全不必接入，绝不按“没接满 22 块”挑刺；创作台与外部插件完全允许在 `srcdoc` 内自绘业务界面（平台只经软指引提醒，绝不在运行期或构建期硬拒自绘）。依据[平台名称登记表](../../../tooling/gates/platform-plugin-names.json)、[交付台账](../../../specs/post-anticorruption-roadmap/reference/delivery-status.json)和[安全不变量](../../../docs/system/SECURITY-INVARIANTS.md)核对当前代码。已登记且仍在计划内的缺口标明归属，已交付项出现回退则按实际影响报告。
 
 ## 1. 唯一 `plugin_uuid` 身份、去版本去签名与生命周期
 

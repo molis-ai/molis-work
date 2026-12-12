@@ -5,7 +5,7 @@ import { adoptSaved, draftOf, enqueueSave, fillEditor, remember, storeDocument }
 import { loadList, readDocuments } from "./library.js";
 import { readTeamPage } from "./shared.js";
 import { noteFailure, showNote } from "./notes.js";
-import type { PagesVersionDiffResult } from "../version-diff.js";
+import type { PagesVersionChoice, PagesVersionDiffResult } from "../version-diff.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PagesPage } from "./page.js";
 import { pageTail } from "./request.js";
@@ -236,6 +236,10 @@ export function openVersionDiff(page: PagesPage) {
     const current = () => active() && requested === sequence && !signal?.aborted;
     if (!current()) return;
     result.replaceChildren();
+    if (!before.value || !after.value) {
+      status.textContent = uiText.text("pages.version.missing");
+      return;
+    }
     if (before.value === after.value) {
       status.textContent = uiText.text("pages.version.different");
       return;
@@ -253,41 +257,42 @@ export function openVersionDiff(page: PagesPage) {
       }
     }
   };
-  let oldest = 0, cursor: string | null = null, loading = 0;
+  let cursor: string | null = null, loading = 0;
   const versions = async (append: boolean, signal?: AbortSignal) => {
     if (!active() || signal?.aborted) return;
     const seq = ++loading;
     const current = () => active() && seq === loading && !signal?.aborted;
     let next = append ? cursor : null;
-    let size: number | undefined;
-    const values: number[] = [];
+    const values: PagesVersionChoice[] = [];
+    const seen = new Set<string>();
     more.disabled = true;
     try {
+      // Restore the visible window and both selections by identity, even across a page boundary.
       do {
-        const rows: Page<number> = await page.api("GET", withCursor(pageTail(sel.id, "/versions"), next, size), undefined, signal);
+        const rows: Page<PagesVersionChoice> = await page.api("GET", withCursor(pageTail(sel.id, "/versions"), next), undefined, signal);
         if (!current()) return;
-        for (const value of rows.items) values.push(value);
+        for (const row of rows.items) {
+          if (!seen.has(row.version_uuid)) values.push(row);
+          seen.add(row.version_uuid);
+        }
         next = rows.next_cursor;
-        // On a refresh, request just enough additional rows to reach the previous window.
-        if (!append && oldest) size = Math.min(rows.items.length, (values.at(-1) ?? oldest) - oldest);
-      } while (!append && next !== null && oldest && values.at(-1)! > oldest);
+      } while (!append && next !== null && (values.length < before.options.length ||
+        (before.value && !seen.has(before.value)) || (after.value && !seen.has(after.value))));
       const left = before.value, right = after.value;
+      const initial = !before.options.length;
       if (!append) { before.replaceChildren(); after.replaceChildren(); }
-      for (const version of values) {
+      for (const { version_uuid, ordinal } of values) {
         const option = dialog.ownerDocument.createElement("option");
-        option.value = String(version);
-        option.textContent = uiText.text("pages.version.number", { version });
+        option.value = version_uuid;
+        option.textContent = uiText.text("pages.version.number", { version: ordinal });
         before.append(option); after.append(option.cloneNode(true));
       }
-      before.value = left; after.value = right;
-      if (before.selectedIndex < 0) before.value = String(values[1] ?? values[0] ?? "");
-      if (after.selectedIndex < 0) after.value = String(values[0] ?? "");
-      oldest = values.at(-1) ?? oldest;
+      // An unavailable selection must not silently become a different version.
+      before.value = initial ? (values[1] ?? values[0])?.version_uuid ?? "" : left;
+      after.value = initial ? values[0]?.version_uuid ?? "" : right;
       cursor = next;
       more.hidden = cursor === null;
-      if (!values.length && !append) {
-        result.replaceChildren(); status.textContent = uiText.text("pages.version.missing");
-      } else if (before.value !== left || after.value !== right || !append && result.childElementCount === 0) await update(signal);
+      if (!append || initial) await update(signal);
     } catch (error) {
       if (current()) { status.textContent = said(error, uiText.text("pages.error.request")); more.hidden = false; }
     } finally { if (current()) more.disabled = false; }

@@ -30,6 +30,7 @@
 | --- | --- | --- |
 | Shelf 资料、任务 | `size_bytes: 0`；任务可不带材料 | 只引用的文件要正数；必须选材料 |
 | 成果外部导入 | `connection_id` 不限长 | 最多 100 |
+| 角色导入三个动作（`characters.imports.file`、`imports.import`、`source.file`） | 只写了哪几个字段必填，没写类型 | 按文字和选择范围读取，编译器也核对不到 |
 | 角色、Coding 会话标题 | 可以全是空白 | 拒绝 |
 | Cognia 正文 | 按字符限长 | 另按字节限长，中文会更早到上限 |
 | PPT 大纲 | `text`、`page_id` 都可省 | 必须给其中一个 |

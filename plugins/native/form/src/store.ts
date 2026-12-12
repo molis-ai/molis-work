@@ -6,7 +6,6 @@ import { finishPage, pageWindow, type ResultAnalysis } from "./pagination.js";
 import { ActionError, sameCarriedRecord, type ActionExecutionContext, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   questionContent,
-  type FormOption,
   type FormQuestion,
   type FormQuestionInput,
   type FormQuestionType,
@@ -504,7 +503,7 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
     const type = question.type && QUESTION_TYPES.includes(question.type) ? question.type : "text";
     const title = String(question.title ?? "").trim() || `问题 ${index + 1}`;
     const options = usesOptions(type)
-      ? (question.options ?? []).map((option: Partial<FormOption>, optionIndex: number) => ({
+      ? (question.options ?? []).map((option, optionIndex) => ({
         id: option.id || crypto.randomUUID(),
         label: String(option.label ?? "").trim() || `选项 ${optionIndex + 1}`,
       }))

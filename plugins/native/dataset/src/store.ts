@@ -467,7 +467,7 @@ const stamps = (item: DatasetColumnInput | DatasetRowInput) => ({ ...stamp("adde
 
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
   if (!Array.isArray(value)) throw datasetErrors.invalid("列须是列表");
-  return value.map((column, index) => ({
+  return value.map((column: DatasetColumnInput, index) => ({
     id: column.id || crypto.randomUUID(),
     name: normalizeColumnName(column.name, index),
     type: column.type && COLUMN_TYPES.includes(column.type) ? column.type : "text",
@@ -508,7 +508,7 @@ function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInp
   let rows: readonly DatasetRow[] = current;
   if (input !== undefined) {
     if (!Array.isArray(input)) throw datasetErrors.invalid("行须是列表");
-    const body = input.map(row => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row) }));
+    const body = input.map((row: DatasetRowInput) => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row) }));
     const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
     const cellsOf = new Map<string, string[]>();
     for (const cell of editedCells ?? []) cellsOf.set(cell.row_id, [...cellsOf.get(cell.row_id) ?? [], cell.column_id]);
@@ -524,13 +524,13 @@ function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInp
   return stampItems(current, fitted, version, sameRow);
 }
 
-function normalizeColumnName(value: string, index: number): string {
+function normalizeColumnName(value: string | undefined, index: number): string {
   return String(value ?? "").trim() || `列 ${index + 1}`;
 }
 
 function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly DatasetColumn[]): DatasetRow[] {
   if (!Array.isArray(rows)) throw datasetErrors.invalid("行须是列表");
-  return rows.map((row) => ({
+  return rows.map((row: DatasetRowInput) => ({
     id: row.id || crypto.randomUUID(),
     cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
     ...stamps(row),

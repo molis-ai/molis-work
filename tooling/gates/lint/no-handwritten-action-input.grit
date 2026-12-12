@@ -29,6 +29,11 @@ or {
     $params <: or { JsParameters(items = [JsFormalParameter(binding = $input), ...]), $input },
     $fn <: asserts($input)
   },
+  JsCallExpression(callee = r"(?:[\w.]+\.)?defineAction", arguments = JsCallArguments(args = $args)) where {
+    $args <: some or { JsArrowFunctionExpression(parameters = $params), JsFunctionExpression(parameters = $params) } as $fn,
+    $params <: JsParameters(items = [$_, JsFormalParameter(binding = $input), ...]),
+    $fn <: asserts($input)
+  },
   or {
     JsCallExpression(callee = `createActionDefinition`, type_arguments = TsTypeArguments(ts_type_argument_list = [$type, ...])),
     TsAsExpression(ty = `ActionDefinition<$type, $_>`),

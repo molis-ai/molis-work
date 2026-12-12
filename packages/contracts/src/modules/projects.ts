@@ -450,6 +450,13 @@ const directoryCommand = <Input>(id: string, title: string, description: string,
 });
 
 const directoryAccess = { enum: ["read", "read_write"] } as const;
+// What each change names, written once: the definition's type and the schema's check both read it.
+type DirectoryRef = { workspace_id: string };
+type AddDirectory = { workspace_path: string; access?: DirectoryAccess };
+type DirectoryAccessChange = DirectoryRef & { access: DirectoryAccess };
+type DirectoryRepair = DirectoryRef & { workspace_path: string };
+type SourceRef = { source_workspace_id: string };
+type InstructionsSwitch = { off: boolean };
 
 /**
  * A project's folders, each 只读 or 可读写, one of them the default working directory (batch 113 D-10, the two-layer model). Reads and writes
@@ -463,34 +470,34 @@ export const projectDirectoryActions = {
       permissions: [], subject_kinds: ["project"], input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
-  add: directoryCommand<{ workspace_path: string; access?: DirectoryAccess }>("projects.directories.add", "添加目录",
+  add: directoryCommand<AddDirectory>("projects.directories.add", "添加目录",
     "把本机一个文件夹关联到当前项目，默认可读写，也可以选只读；同一个文件夹可以同时关联到几个项目；路径核实不了时拒绝",
-    inputSchemaFor<Revised<{ workspace_path: string; access?: DirectoryAccess }>>()({ type: "object", properties: { workspace_path: folderPath, access: directoryAccess, expected_revision: expectedRevision }, required: ["workspace_path"] })),
+    inputSchemaFor<Revised<AddDirectory>>()({ type: "object", properties: { workspace_path: folderPath, access: directoryAccess, expected_revision: expectedRevision }, required: ["workspace_path"] })),
   // The folder stays on disk and can be added again, so the `remove` in the id does not make this irreversible.
-  remove: directoryCommand<{ workspace_id: string }>("projects.directories.remove", "移除目录", "让一个文件夹不再关联到当前项目；磁盘上的文件不动。默认工作目录要先换掉才能移除",
-    inputSchemaFor<Revised<{ workspace_id: string }>>()(closedInput({ workspace_id: folderId }))),
-  setAccess: directoryCommand<{ workspace_id: string; access: DirectoryAccess }>("projects.directories.set_access", "设为只读或可读写",
+  remove: directoryCommand<DirectoryRef>("projects.directories.remove", "移除目录", "让一个文件夹不再关联到当前项目；磁盘上的文件不动。默认工作目录要先换掉才能移除",
+    inputSchemaFor<Revised<DirectoryRef>>()(closedInput({ workspace_id: folderId }))),
+  setAccess: directoryCommand<DirectoryAccessChange>("projects.directories.set_access", "设为只读或可读写",
     "把当前项目的一个文件夹设为只读或可读写；只读的文件夹里不写入、不起进程。默认工作目录总是可读写",
-    inputSchemaFor<Revised<{ workspace_id: string; access: DirectoryAccess }>>()(closedInput({ workspace_id: folderId, access: directoryAccess }))),
+    inputSchemaFor<Revised<DirectoryAccessChange>>()(closedInput({ workspace_id: folderId, access: directoryAccess }))),
   setDefault: directoryCommand<DirectoryTarget>("projects.directories.set_default", "设为默认工作目录",
     "选当前项目的默认工作目录：没有指定文件夹的一轮、终端和写入都去这里。可以选一个可读写的文件夹、关联一个新文件夹，或设回默认位置；旧文件不搬移、不删除、不覆盖",
     inputSchemaFor<Revised<FlatUnion<DirectoryTarget>>>()({ ...closedInput({ workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
       required: [],
       oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] })),
-  repair: directoryCommand<{ workspace_id: string; workspace_path: string }>("projects.directories.repair", "修复目录路径", "文件夹换了位置以后重新找到它：只在它失效时允许，目录的身份不变，关联它的每个项目一起跟着走",
-    inputSchemaFor<Revised<{ workspace_id: string; workspace_path: string }>>()(closedInput({ workspace_id: folderId, workspace_path: folderPath }))),
-  mapSource: directoryCommand<{ source_workspace_id: string } & DirectoryTarget>("projects.directories.map_source", "指定对应的文件夹",
+  repair: directoryCommand<DirectoryRepair>("projects.directories.repair", "修复目录路径", "文件夹换了位置以后重新找到它：只在它失效时允许，目录的身份不变，关联它的每个项目一起跟着走",
+    inputSchemaFor<Revised<DirectoryRepair>>()(closedInput({ workspace_id: folderId, workspace_path: folderPath }))),
+  mapSource: directoryCommand<SourceRef & DirectoryTarget>("projects.directories.map_source", "指定对应的文件夹",
     "把另一台设备或已换走的一个目录对应到当前项目的文件夹；已有对应就换掉；读的时候换算，引用不变",
-    inputSchemaFor<Revised<{ source_workspace_id: string } & FlatUnion<DirectoryTarget>>>()({ ...closedInput({ source_workspace_id: folderId, workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
+    inputSchemaFor<Revised<SourceRef & FlatUnion<DirectoryTarget>>>()({ ...closedInput({ source_workspace_id: folderId, workspace_id: folderId, workspace_path: folderPath, default_output: { const: true } }),
       required: ["source_workspace_id"],
       oneOf: [{ required: ["workspace_id"] }, { required: ["workspace_path"] }, { required: ["default_output"] }] })),
   // The person's own switch: audiences ["user"] (directoryCommand), so no Agent, MCP client, workflow or plugin turns reading on.
-  setInstructions: directoryCommand<{ off: boolean }>("projects.directories.set_instructions", "读取仓库说明文件",
+  setInstructions: directoryCommand<InstructionsSwitch>("projects.directories.set_instructions", "读取仓库说明文件",
     "开或关：每一轮是否读默认工作目录里的说明文件（AGENTS.md 等）。打开即确认当前默认工作目录是你选的；只决定读不读，不加任何权限",
-    inputSchemaFor<Revised<{ off: boolean }>>()(closedInput({ off: { type: "boolean" } }))),
-  unmapSource: directoryCommand<{ source_workspace_id: string }>("projects.directories.unmap_source", "取消对应的文件夹",
+    inputSchemaFor<Revised<InstructionsSwitch>>()(closedInput({ off: { type: "boolean" } }))),
+  unmapSource: directoryCommand<SourceRef>("projects.directories.unmap_source", "取消对应的文件夹",
     "取消对应；文件夹还是当前项目的目录，磁盘上的文件不动",
-    inputSchemaFor<Revised<{ source_workspace_id: string }>>()(closedInput({ source_workspace_id: folderId }))),
+    inputSchemaFor<Revised<SourceRef>>()(closedInput({ source_workspace_id: folderId }))),
 };
 
 const pluginUuid = { type: "string", pattern: UUID_PATTERN } as const;

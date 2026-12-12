@@ -18,6 +18,14 @@ test("BFP-04 scene compatibility reads a mutable property of a shallow-frozen sc
   assert.equal(actionSchemaAccepts(target, source), false);
 });
 
+test("a number in a schema is a finite one: what JSON reads from 1e400 is neither an integer nor a number", () => {
+  for (const type of ["integer", "number"]) {
+    const validate = createActionSchemaCompiler()({ type: "object", properties: { version: { type, minimum: 0 } }, required: ["version"] });
+    assert.equal(validate(JSON.parse('{"version":3}')), true);
+    assert.equal(validate(JSON.parse('{"version":1e400}')), false);
+  }
+});
+
 test("the built-in default meta alias survives registration cleanup and cannot be claimed by business schemas", () => {
   const compile = createActionSchemaCompiler(), alias = "http://json-schema.org/schema";
   compile({ type: "string" });

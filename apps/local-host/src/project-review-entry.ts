@@ -105,7 +105,7 @@ const projectRuleEntries = {
     description: "本人按已阅版本修改项目默认要求或撤回现有规则，保留原因及历史。", input_schema: PROJECT_APPROVAL_RULE_CHANGE_SCHEMA },
     ({ host, project }, input, caller) => host.withProject(project, async runtime => {
       const owner = projectApprovalRules(runtime.store.db, project.project_id);
-      // The schema's `oneOf` has checked which fields come with which `kind`; the type read from it only lists the fields.
+      // The type read from the schema lists every field; which come with which `kind` its `oneOf` has checked, and this type says it.
       await owner.change(input as ProjectApprovalRuleChange, caller.actor_id, new Date().toISOString(), {
         beforeEffect: () => caller.beforeEffect(), assertCurrent: () => requireSynchronous(caller.assert_authority_current?.()),
       });

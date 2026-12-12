@@ -547,7 +547,7 @@ const prefsSchema = { type: "object", properties: {
   required: ["enabled", "task_recall", "form", "auto", "auto_merge", "learn_from_work", "learn_from_ui", "consumers", "plugins", "class_restrictions"] };
 const prefsInputSchema = { type: "object", properties: {
   enabled: { type: "boolean" }, task_recall: { type: "boolean" }, form: { type: "boolean" }, auto: { type: "boolean" }, auto_merge: { type: "boolean" }, learn_from_work: { type: "boolean" }, learn_from_ui: { type: "boolean" },
-  consumers: { type: "object", properties: Object.fromEntries(MEMORY_CONSUMERS.map(key => [key, { type: "boolean" } as const])) },
+  consumers: { type: "object", properties: Object.fromEntries(MEMORY_CONSUMERS.map(key => [key, { type: "boolean" }])) as Record<MemoryConsumer, { readonly type: "boolean" }> },
   plugins: { type: "object", additionalProperties: { type: "object", properties: { allowed: { type: "boolean" }, kinds: { type: "array", maxItems: 4, items: kindSchema } }, required: ["allowed"] } }, class_restrictions: memoryClassRestrictionsSchema },
   } as const;
 const prefsViewSchema = { type: "object", properties: { scope: scopeSchema, project_id: nullableText, prefs: prefsSchema }, required: ["scope", "project_id", "prefs"] };

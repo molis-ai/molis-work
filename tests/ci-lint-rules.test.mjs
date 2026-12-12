@@ -104,6 +104,7 @@ test("no-handwritten-action-input catches a handler that asserts its input and a
     "const a = bindActionHandler(definition, async (input, caller) => run(input as unknown as Read, caller), { availability });",
     "const a = sdk.bindActionHandler(definition, function (input) { return run((input) as Read); });",
     "const a = bindOwnerPluginAction(context, definition, (input: unknown) => { const { id } = input as Read; return id; }, [dependency]);",
+    "const a = defineAction(definition, async (context, input) => run(input as Read, context));",
     "const a = createActionDefinition<{ id: string }, Item>(name, \"query\", metadata);",
     "const define = <I, O>(name: string, metadata: Metadata) => createActionDefinition<I, O>(name, \"query\", metadata);",
     "const a = { capability_id: id } as ActionDefinition<Read, Item>;",

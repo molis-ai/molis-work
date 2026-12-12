@@ -1,3 +1,5 @@
+import type { DatasetUpdate } from "./action-schema.js";
+
 export const DATASET_PLUGIN_ID = "2c190cf4-acdf-4090-b805-ddfbc6327da3";
 export const DATASET_PROJECT_PLUGIN_ID = "dataset";
 export const DATASET_ARTIFACT_TYPE_ID = "io.molis.work.dataset.table";
@@ -49,8 +51,8 @@ export function datasetContent<T extends { readonly columns: readonly DatasetCol
 }
 
 
-export type DatasetColumnInput = Partial<DatasetColumn>;
-export type DatasetRowInput = Partial<DatasetRow>;
+export type DatasetColumnInput = NonNullable<DatasetUpdate["columns"]>[number];
+export type DatasetRowInput = NonNullable<DatasetUpdate["rows"]>[number];
 
 export interface DatasetRecord {
   readonly id: string;

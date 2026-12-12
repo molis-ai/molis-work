@@ -16,7 +16,6 @@ const stageInput = object({
   projection: enumeration(["collection"]),
   route_kind: enumeration(["refresh", "momentum", "document"]),
 }, []);
-export type GoalsStageInput = InferActionInput<typeof stageInput>;
 
 export interface GoalsStageArtifactContext {
   readonly subject_id: string;

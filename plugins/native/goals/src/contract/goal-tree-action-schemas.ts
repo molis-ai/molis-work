@@ -21,6 +21,7 @@ export const treeItemInputSchema = { oneOf: [
     { required: ["relation_id"] }, { required: ["from_goal_id", "to_goal_id", "type"] },
   ] }),
 ] } as const;
+/** `reason` is optional: the person's reason or revision note. */
 export const treeItemDecisionSchema = object({ item_id: text, decision: enumeration(["confirm", "reject", "revise"]), reason: text,
   revised_item: treeItemInputSchema }, ["item_id", "decision"]);
 const decision = object({ decision_id: text, project_id: text, proposal_id: text, item_id: text,

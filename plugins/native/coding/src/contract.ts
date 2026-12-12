@@ -3,7 +3,6 @@ import { ARTIFACT_REFERENCE_SCHEMA as versionReference, type ArtifactReference }
 
 /** The input of `coding.results.document`: which fixed Coding report or change set to turn into text. */
 const documentInput = { type: "object", properties: { reference: versionReference }, required: ["reference"] } as const;
-export type CodingResultDocumentInput = InferActionInput<typeof documentInput>;
 /** One fixed Coding result as text a consumer can copy: the reader adds its own heading, source and fingerprint. */
 export interface CodingResultDocument {
   reference: ArtifactReference;

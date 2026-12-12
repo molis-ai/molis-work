@@ -289,8 +289,7 @@ function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
       return { items, next_cursor };
     }),
     bindActionHandler(materialRecentActions.record, async (input, caller) => {
-      const given = input?.refs;
-      if (!Array.isArray(given)) throw new ActionError("actions.input_invalid", "引用无效");
+      const given = input.refs;
       for (const ref of given) assertMaterialRef(ref);
       const who = recentCaller(caller);
       // Read without comparing: what the caller cannot read now is dropped without saying so, so a call here cannot probe for an object.

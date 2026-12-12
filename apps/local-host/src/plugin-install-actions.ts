@@ -69,7 +69,7 @@ export const pluginInstallActions = {
   bundled: { capability_id: "plugins.bundled.list", operation: "query", action: { ...metadata, scope: "home",
     title: "查看随安装包带上的插件", description: "列出这个安装包随带的插件包（如官方技能包）：ID、版本、名称、说明、装到个人空间还是项目，以及它的发布者。每次都重新读、重新核对；读不了或核对不过的单列出原因。只读：不安装、不登记技能、不留设置；要装，就把 ID 和内容摘要交给 plugins.install.preview 的 bundled，和别的包同一条预览、确认的路。装没装看 plugins.installed.list 与 plugins.home.installed.list。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
-    input_schema: { type: "object", properties: {} },
+    input_schema: noInput,
     output_schema: { type: "object", required: ["plugins", "refused"], properties: {
       plugins: { type: "array", items: { type: "object", required: ["plugin_id", "package_digest", "name", "summary", "runtime_scope", "publisher"], properties: {
         plugin_id: text, package_digest: text, name: text, summary: { type: ["string", "null"] }, runtime_scope: { enum: ["home", "project"] },
@@ -83,12 +83,12 @@ export const pluginInstallActions = {
   homeInstalled: { capability_id: "plugins.home.installed.list", operation: "query", action: { ...metadata, scope: "home",
     title: "查看个人空间里的插件", description: "列出运行在个人空间（所有项目共用）的插件：包里写的作者、它要了哪些权限（装上即全部生效）、它在后台常做的事和本人给过的同意，以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
-    input_schema: { type: "object", properties: {} },
+    input_schema: noInput,
     output_schema: { type: "object", required: ["plugins"], properties: { plugins: { type: "array", items: installedView } } } } } as ActionDefinition<InferActionInput<typeof noInput>, { plugins: PluginInstalledView[] }>,
   installed: { capability_id: "plugins.installed.list", operation: "query", action: { ...metadata, scope: "project",
     title: "查看项目里装的插件", description: "列出这个项目里装着的插件：包里写的作者、它要了哪些权限（含插件自己写的理由和平台对权限的说明）、它在后台常做的事，以及本人给过它的同意（含已撤回的），以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
-    input_schema: { type: "object", properties: {} },
+    input_schema: noInput,
     output_schema: { type: "object", required: ["plugins"], properties: { plugins: { type: "array", items: {
       ...installedView, required: [...installedView.required, "installation_generation", "manifest_digest"],
       properties: { ...installedView.properties, installation_generation: text, manifest_digest: text },

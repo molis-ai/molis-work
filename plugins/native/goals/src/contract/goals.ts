@@ -241,6 +241,7 @@ export interface GoalArchiveResult {
 
 export type { AddGoalRelationInput } from "../action-schema.js";
 
+/** A Goal's rules. Only the user's acceptance at closure is a rule; quality checks belong to Coding (specs/coding-quality-assurance). */
 export interface GoalPolicy {
   human_approval: boolean;
 }

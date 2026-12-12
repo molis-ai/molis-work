@@ -98,17 +98,17 @@ export function toRiskReview(task: ScheduleTask, now = Date.now()): RiskReview {
 }
 
 /**
- * After a risk is closed: its reviews are deleted, so nothing wakes about a closed risk. Runs after the close has committed; what did
- * not go through is returned for the caller to say (`review_left`), never undoing the close. A project without Schedule has none.
+ * Try to delete reviews after committing a close. The caller can see a failed deletion in `review_left`.
+ * A missing Schedule action can also mean it is inaccessible, so an omitted warning cannot prove deletion.
  */
 export function deleteRiskReviews(ports: RiskReviewPorts, riskId: string): Promise<{ task_id: string | null } | undefined> {
   // Shares the review write lock: a schedule that read the risk just before the close either goes first (then this deletes its task)
-  // or sees the close in its own risk read and refuses. Either way no review is left behind for a closed risk.
+  // or sees the close in its own risk read and refuses.
   return oneAtATime(riskId, async () => {
     let tasks: ScheduleTask[];
     try { tasks = (await ask<{ tasks: ScheduleTask[] }>(ports, SCHEDULE_TASKS.list, { subject: { kind: RISK_KIND, id: riskId } })).tasks; }
     catch (error) {
-      // No Schedule in the project: there is no review to leave behind.
+      // Unavailable includes an invisible Schedule directory. No task can be identified here.
       if (error instanceof ActionError && error.code === "risk.review_unavailable") return undefined;
       return { task_id: null };
     }

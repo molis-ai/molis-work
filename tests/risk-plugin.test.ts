@@ -336,6 +336,20 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null }, "closing a risk deletes its review");
   assert.equal(await code(as(scheduleActions.subject, { subject_id: rescheduled.review.task_id })), "schedule.task_not_found", "closing a risk permanently deletes the Schedule task");
   assert.equal(await code(as(riskReviewActions.schedule, { risk_id: risk.risk_id, at })), "risk.closed");
+
+  // Risk write access alone cannot see or delete a Schedule task. Check both callers after the close.
+  const other = await as<{ risk: RiskRecord }>(riskActions.create, { title: "Unverified review", statement: "Check delivery", impact: "low", likelihood: "medium" });
+  const target = { risk_id: other.risk.risk_id };
+  const scheduled = await as<{ review: RiskReview }>(riskReviewActions.schedule, { ...target, at });
+  const restricted = await call<{ risk: RiskRecord; review_left?: unknown }>(riskActions.setStatus, { ...target, status: "closed" });
+  assert.equal(restricted.risk.status, "closed");
+  assert.equal(restricted.review_left, undefined, "no task was visible to the closing caller");
+  assert.equal((await call<{ risk: RiskRecord }>(riskActions.get, target)).risk.status, "closed");
+  assert.deepEqual(await call(riskReviewActions.get, target), { state: "unavailable", review: null });
+  assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: scheduled.review });
+  assert.equal(await code(call(riskReviewActions.cancel, target)), "risk.review_unavailable");
+  assert.deepEqual(await as(riskReviewActions.cancel, target), { ...target, cancelled: true });
+  assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: null });
 });
 
 test("RISK-07 two concurrent schedule calls keep one task for the risk", { timeout: 60_000 }, async t => {

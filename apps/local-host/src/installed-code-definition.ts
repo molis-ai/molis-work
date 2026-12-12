@@ -107,7 +107,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   const about = { plugin_uuid: manifest.plugin_uuid, name: manifest.name };
   // One definition object per release: two releases of one plugin briefly running side by side (an upgrade) are two instances.
   const own = `${manifest.plugin_uuid}/${++serial}`;
-  const keyOf = (context: Pick<PluginStartContext, 'project_id'>) => `${own}/${context.project_id ?? 'home'}`;
+  const keyOf = (projectId?: string) => `${own}/${projectId ?? 'home'}`;
   const instances = new Map<string, Instance>();
   /** What each running instance holds of the Agent declarations, withdrawn when it stops. */
   const held = new WeakMap<Instance, (() => void) | undefined>();
@@ -298,13 +298,15 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   }
 
   // Pre-start event_types proxies allow `buildEventContract` to pass before the worker loads; `verifyEventTypes` rechecks the worker's
-  // real validators on load, and every `validate(payload)` call delegates to the live worker's validator.
+  // real validators on load. One definition can run in several projects, each with its own worker and lifetime.
   const declaredEventTypes: readonly PluginEventType[] | undefined = manifest.events?.publishes?.length
     ? manifest.events.publishes.map(declared => ({
         event_type_id: declared.event_type_id,
         type_version: declared.type_version,
-        validate(payload: unknown) {
-          const validator = latest?.event_types?.find(item => item.event_type_id === declared.event_type_id && item.type_version === declared.type_version);
+        validate(payload: unknown, projectId?: string) {
+          const instance = instances.get(keyOf(projectId));
+          if (!instance || !live(instance)) throw pluginStopped(manifest.plugin_uuid);
+          const validator = instance.loaded?.event_types?.find(item => item.event_type_id === declared.event_type_id && item.type_version === declared.type_version);
           if (!validator) throw pluginErrors.event_type_missing(`发布事件 ${declared.event_type_id}@${declared.type_version} 没有对应的类型校验器`);
           return validator.validate(payload);
         },
@@ -312,7 +314,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     : undefined;
 
   async function start(context: PluginStartContext, deferred: boolean): Promise<PluginContribution> {
-    const key = keyOf(context);
+    const key = keyOf(context.project_id);
     if (instances.has(key)) throw pluginErrors.state_invalid('这个插件在这里已经在运行');
     const instance: Instance = { key: `${key}/${++serial}`, context, deferred, stopped: false };
     instances.set(key, instance);
@@ -342,8 +344,9 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     // Always the package's own files, never what its running code says: the code cannot change the instructions a person reads and edits.
     ...(spec.prompt_bodies !== undefined ? { prompt_bodies: spec.prompt_bodies } : {}),
     ...(spec.methods !== undefined ? { methods: spec.methods } : {}),
+    // The supervisor retains this contract across restarts. A worker's validator expires when it stops.
+    event_types: declaredEventTypes,
     // An idle worker can go away without withdrawing its package declarations.
-    get event_types() { return canDefer ? declaredEventTypes : latest?.event_types ?? declaredEventTypes; },
     get agent_skills() { return canDefer ? spec.agent_skills : latest?.agent_skills ?? spec.agent_skills; },
 
     async preparePartitionSync() {
@@ -364,7 +367,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
     ...(spec.hasHealth ? {
       async health(context: PluginStartContext) {
-        const instance = instances.get(keyOf(context));
+        const instance = instances.get(keyOf(context.project_id));
         if (!instance || instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         if (!live(instance)) await restarted(instance);
         assertWorkerLive(instance);
@@ -377,7 +380,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     ...(canDefer ? { startOnFirstUse: (context: PluginStartContext) => start(context, true) } : {}),
 
     async stop(context) {
-      const key = keyOf(context);
+      const key = keyOf(context.project_id);
       const instance = instances.get(key);
       if (!instance) return;
       instances.delete(key);

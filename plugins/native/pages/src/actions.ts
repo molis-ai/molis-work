@@ -1,3 +1,4 @@
+import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pagesDisplayTitle } from "./presentation.js";
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
@@ -32,7 +33,7 @@ import { createPagesDocument, type CreatedPagesDocument } from "./create-documen
 import { bindPresentationValuesHandler } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { pagesPresentationValues, PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./presentation.js";
 import { pagesDelegations } from "./delegation.js";
-import { comparePagesFixedVersions, type PagesFixedVersion, type PagesVersionDiffResult } from "./version-diff.js";
+import { comparePagesFixedVersions, type PagesFixedVersion, type PagesVersionChoice, type PagesVersionDiffResult } from "./version-diff.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageOutput, pageSize } from "./pagination.js";
 import { PAGES_GENERATION_KIND } from "./refresh.js";
@@ -59,7 +60,8 @@ const writeFields = { ...fields,
 const files = { ...array(object({ name: text, data: text })), minItems: 1, maxItems: 100 };
 const prepared = object({ documents: array(object({ key: id, name: text, title: text, body, warnings: array(text) })), warnings: array(text) });
 const version = { type: "integer", minimum: 1 };
-const fixedVersion = { ...version, maximum: Number.MAX_SAFE_INTEGER, type: "integer" } as const;
+const fixedVersion = { type: "string", pattern: UUID_PATTERN } as const;
+const versionChoice = object({ version_uuid: fixedVersion, ordinal: version });
 const pageInput = object(pageFields, [] as const);
 const versionsInput = object({ id: { ...id, type: "string" } as const, ...pageFields }, ["id"] as const);
 const artifactDiffInput = object({ id: { ...id, type: "string" } as const, before_version: fixedVersion, after_version: fixedVersion },
@@ -100,7 +102,7 @@ const readOnly = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I,
  * `pages.discard` while no one has changed the document. The query below computes its whole input from the passage without a model;
  * it shows nothing on the bar by itself. Selecting inside Pages offers it too: pulling a passage out into a document of its own.
  */
-const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", verb: "存为文档", material_field: "markdown",
+const PAGES_INTAKE = { intake_id: PAGES_DOCUMENT_INTAKE, item_kind: PAGES_SUBJECT_KIND, title: "文档", verb: "存为文档", verb_text: { key: "pages.intake.document.verb" }, material_field: "markdown",
   describe: "能独立成篇、以后还要改的内容：一段完整的说明、方案或纪要；一句话的事、要跟进的事、一闪而过的想法不放这里",
   examples: ["把这段整理成一篇文档", "把这份会议纪要存成文档", "这个方案单独写成一篇"], prepare: { capability_id: "pages.intake.offers" },
   // The project home's starting point (contract-design §2.4), on the same entry.
@@ -128,7 +130,7 @@ export const pagesActions = {
   /** Whether a pinned version still matches the pages object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("pages.artifacts.compare", "文档", [...read]),
   artifactDiff: define<InferActionInput<typeof artifactDiffInput>, PagesVersionDiffResult>("artifacts.diff",
-    "对比文档固定版本", "逐段读取同一篇文档的两个固定版本，查看改动前后的文字",
+    "对比文档固定版本", "用固定版本列表中的两个 version_uuid 逐段比较同一篇文档的改动",
     "query", artifactDiffInput, artifactDiffOutput, [...read, "artifact:read"]),
   /** 「从这一版继续」 (A4b): a new document from a version of a document, or from an imported text file Pages can read. */
   // Continuing from an imported file parses it, which is a material read inside the action itself.
@@ -148,7 +150,7 @@ export const pagesActions = {
   list: define<InferActionInput<typeof pageInput>, Page<PagesRecord>>("list", "文档列表", "按游标分页读取当前项目的文档，含正文、所在文件夹与版本", "query", pageInput, pageOutput(page), read),
   folders: withAction(define<InferActionInput<typeof pageInput>, Page<PagesFolder>>("folders.list", "文件夹列表", "按名称分页读取当前项目的文档文件夹，不含其中的文档", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
   templates: define<InferActionInput<typeof pageInput>, Page<ReturnType<typeof pagesTemplateSummaries>[number]>>("templates", "文档模板", "分页查看可以用于创建文档的内置模板", "query", pageInput, pageOutput(object({ id, title: text, summary: text })), read),
-  versions: define<InferActionInput<typeof versionsInput>, Page<number>>("versions.list", "固定版本列表", "从新到旧分页列出可读取的文档固定版本号", "query", versionsInput, pageOutput(fixedVersion), [...read, "artifact:read"]),
+  versions: define<InferActionInput<typeof versionsInput>, Page<PagesVersionChoice>>("versions.list", "固定版本列表", "从新到旧分页列出固定版本。比较时用 version_uuid，ordinal 只供显示", "query", versionsInput, pageOutput(versionChoice), [...read, "artifact:read"]),
   get: withAction(define<{ id: string }, { document: PagesRecord }>("get", "读取文档", "读取当前项目里的一篇文档（标题、正文、所在文件夹和版本号）；只读。之后修改它时要带这里的 version", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
   // A new document can be taken back while no one has changed it using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
   // Only the call that made it receives `creation_token`: a retry under the same request id returns the document as it is now (maybe edited
@@ -211,10 +213,10 @@ export interface PagesActionPorts extends PagesStores {
   complete?(prompt: PromptCall, options: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }): Promise<PluginModelResult>;
   modelAvailability(): ActionAvailability;
   prepareImport(files: readonly PagesImportFile[], caller: ActionExecutionContext): Promise<PreparedPagesImport>;
-  /** A fixed version of a document by its number, read back from Pages' own record (batch 111); null when there is none readable. */
-  readFixedVersion?(id: string, ordinal: number): Promise<PagesFixedVersion | null>;
-  /** The numbers of a document's fixed versions that can still be read. */
-  fixedOrdinals?(id: string): number[];
+  /** A fixed version of a document by its UUID, read back from Pages' own record (batch 111); null when there is none readable. */
+  readFixedVersion?(id: string, versionUuid: string): Promise<PagesFixedVersion | null>;
+  /** Readable versions, newest first. Only the label depends on the ordinal. */
+  versionChoices?(id: string): PagesVersionChoice[];
   /** A version Pages keeps itself, read whole: what the 成果库's preview, compare and continue hand over by UUID. */
   kept?: KeptVersionReader;
   promote?(id: string, goalId: string | undefined, caller: ActionExecutionContext): Promise<PagesPinResult>;
@@ -333,7 +335,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const size = pageSize(input);
       return { items: items.slice(0, size), next_cursor: items.length > size ? items[size - 1]!.id : null };
     }),
-    bind(pagesActions.versions, input => ports.read(store => store.versions(input.id, input, ports.fixedOrdinals?.(input.id) ?? []))),
+    bind(pagesActions.versions, input => ports.read(store => store.versions(input.id, input, ports.versionChoices?.(input.id) ?? []))),
     bind(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
     bind(pagesActions.create, ({ request_id, ...rest }, caller) => ports.write(caller, store => createPagesDocument(store, written(rest, caller, true), request_id))),
     bind(pagesActions.update, (input, caller) => ports.write(caller, store => {

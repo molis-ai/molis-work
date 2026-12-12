@@ -241,14 +241,30 @@ async function walk() {
   out.reenabled = { notes: titles((await request(notes)).body), state: (await installation()).state };
 
   const running = await platform(), { install_id } = upgraded;
-  const toggle = enabled => host.permissions.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
-    { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${id}`, capability: "service:probe:write", enabled });
+  const toggle = (permission, enabled) => host.permissions.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: projectId },
+    { scope: { kind: "partition", partitionId: projectId }, subjectKey: `plugin:${id}`, capability: `service:${permission}`, enabled });
   await running.runtime.stop(install_id);
-  await toggle(false);
+  await toggle("probe:write", false);
+  await running.runtime.start(install_id);
+  const readable = await request(notes);
+  const denied = await request(notes, "POST", { title: "cannot write" });
+  assert.deepEqual((await list()).notes, restarted.notes);
+  out.readOnly = { route: readable.status, notes: titles(readable.body), write: denied.status, code: denied.body.code };
+  await toggle("probe:write", true);
+  const createdAgain = await request(notes, "POST", { title: "allowed again" });
+  assert.equal(createdAgain.status, 200, JSON.stringify(createdAgain.body));
+  out.writable = { route: createdAgain.status, notes: titles(await list()) };
+  const undo = declaredUndo((await actions()).find(view => view.capability_id === "probe.notes.create"), createdAgain.body);
+  await client.invoke(await owner(), undo.reference, undo.input);
+  assert.deepEqual((await list()).notes, restarted.notes);
+
+  // The startup job itself needs private storage. Deny that job separately from the write action.
+  await running.runtime.stop(install_id);
+  await toggle("storage:private", false);
   let refused = null;
   try { await running.runtime.start(install_id); } catch (error) { refused = error.code; }
   out.revoked = { start: refused, route: (await request(notes)).status, actions: (await actions()).map(view => view.capability_id) };
-  await toggle(true);
+  await toggle("storage:private", true);
   await running.runtime.recover(install_id);
   out.restored = (await request(notes)).status;
 

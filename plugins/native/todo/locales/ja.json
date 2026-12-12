@@ -3,6 +3,7 @@
   "owner": "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
   "locale": "ja",
   "messages": {
+    "todo.intake.todo.verb": "ToDo に追加",
     "todo.error.sync-key-scope": "このタスクの同期識別子は別の場所に属しています。",
     "todo.error.sync-record-invalid": "タスクの同期データが無効です。",
     "todo.error.sync-revision-limit": "タスクの編集版番号が扱える範囲を超えています。",

@@ -5,7 +5,7 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PTY_MESSAGE_MAX_BYTES, type UiTerminalCommand, type UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPageTerminal, createTerminalConnection } from "@molis-ai/molis-work-app-workbench/terminal";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -40,6 +40,7 @@ function page(t: TestContext) {
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
     t.after(() => { if (before) Object.defineProperty(globalThis, key, before); else Reflect.deleteProperty(globalThis, key); });
   };
+  install("t", uiText);
   install("WebSocket", FakeSocket);
   install("location", { protocol: "http:", host: "127.0.0.1:4207" });
   install("document", { querySelector: () => ({ getAttribute: () => "control-token" }) });

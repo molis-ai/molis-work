@@ -33,9 +33,13 @@ const fields = (manifest: DirectoryWordManifest) => [
     ] as const;
   }),
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => {
-    const intake = action.intake as { title_text?: TextRef; start?: { title_text?: TextRef; hint_text?: TextRef } } | undefined;
+    const intake = action.intake as { title_text?: TextRef; verb_text?: TextRef; start?: { title_text?: TextRef; hint_text?: TextRef } } | undefined;
+    const attach = action.attach as { verb_text?: TextRef } | undefined;
     const place = "动作 " + capability_id + " 的 intake.";
-    return intake ? [[place + "title_text", intake.title_text], [place + "start.title_text", intake.start?.title_text], [place + "start.hint_text", intake.start?.hint_text]] as const : [];
+    return [
+      ...(intake ? [[place + "title_text", intake.title_text], [place + "verb_text", intake.verb_text], [place + "start.title_text", intake.start?.title_text], [place + "start.hint_text", intake.start?.hint_text]] as const : []),
+      ...(attach ? [["动作 " + capability_id + " 的 attach.verb_text", attach.verb_text]] as const : []),
+    ];
   }),
   ...(manifest.actions ?? []).flatMap(({ action, capability_id }) => action.composer_source?.title_text === undefined ? []
     : [["动作 " + capability_id + " 的 composer_source.title_text", action.composer_source.title_text] as const]),

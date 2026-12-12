@@ -60,7 +60,7 @@ C1 管合同与公开 API（含三组极薄 Wave-0 解耦 PR：`W0-F`［`W0-A`/`
 
 2026-11-22～11-28 按[决定 64](decisions.md#decision-64)／[决定 65](decisions.md#decision-65)／[决定 66](decisions.md#decision-66)／[决定 68](decisions.md#decision-68)／[决定 70](decisions.md#decision-70) 增设 `91-0c`、`44B`、`44C`、`106`～`113` 与 `48-6`，并按子 PR 校准阶段 2～4、`REL-1`～`5` 与 `SRV-1`～`8`（实核总计 **120 个活跃批、297 个交付项**），逐项轨道接在下方明细表末尾，见[11-22 决定 66 依赖表](dependencies.md#deps-2026-11-22-demotion-upp)、[11-25 全路线优化依赖表](dependencies.md#deps-2026-11-25-full-optimization)与[11-28 决定 70 瘦身依赖表](dependencies.md#deps-2026-11-28-slimming)。
 
-2026-12-10 按[决定 93](decisions.md#decision-93)：新增 [129](batches/129.md) 三件大迁移，逐项分轨：`129-1`（内置连接器驱动进扩展进程）在 C1，`129-2`（内置插件页面进浏览器隔离框）在 D，`129-3`（MCP 客户端凭据进密钥库）在 C1、改 `home-backup.ts` 时进 F 协作的单写主人链；已补入下方「逐项看」明细表末尾。
+2026-12-10 按[决定 93](decisions.md#decision-93)：新增 [129](batches/129.md) 三件大迁移，逐项分轨：`129-1`（内置插件的外部服务驱动进扩展进程）在 C1，`129-2`（内置插件页面进浏览器隔离框）在 D，`129-3`（MCP 客户端凭据进密钥库）在 C1、改 `home-backup.ts` 时进 F 协作的单写主人链；已补入下方「逐项看」明细表末尾。
 
 2026-12-11 按[决定 94](decisions.md#decision-94)：[129](batches/129.md) 加 `129-4`（插件联网走宿主转发口、守住 `C-04`），在 C1（扩展进程启动档位与宿主网络出口）；已补入下方「逐项看」明细表末尾。
 
@@ -277,7 +277,7 @@ C1 管合同与公开 API（含三组极薄 Wave-0 解耦 PR：`W0-F`［`W0-A`/`
 | [128-1](batches/128.md#batch-128-item-1) | 空间传递动效平台能力：合同、`molisCraft.transfer` 内核与 `/__ui/catalog` 交互定样 | C1 | 是 | D |
 | [128-2](batches/128.md#batch-128-item-2) | 空间传递动效平台能力：外壳锚点引擎、`srcdoc` 安全快照桥接与既有枢纽自动接管 | D | 是 | C1、E |
 | [128-3](batches/128.md#batch-128-item-3) | 空间传递动效平台能力：AI 跨插件协作与端口 SSE `transfer_hint`、文档与 Skill 同步及验收 | D | 是 | A、C2、E |
-| [129-1](batches/129.md#batch-129-item-1) | 三件大迁移：内置连接器驱动迁进扩展进程，删除 `host-drivers.cjs` | C1 | 是 | C3、E |
+| [129-1](batches/129.md#batch-129-item-1) | 三件大迁移：内置插件的外部服务驱动迁进扩展进程，删除 `host-drivers.cjs` | C1 | 是 | C3、E |
 | [129-2](batches/129.md#batch-129-item-2) | 三件大迁移：内置插件页面改在浏览器隔离框里渲染 | D | 是 | C1、E |
 | [129-3](batches/129.md#batch-129-item-3) | 三件大迁移：MCP 客户端凭据移入密钥库，安装器回滚与快照恢复一起改 | C1 | 是 | F |
 | [129-4](batches/129.md#batch-129-item-4) | 插件联网底线：授了联网权限的插件改走宿主转发口，守住 `C-04` | C1 | 是 | — |

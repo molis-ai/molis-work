@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelPromptText, type ModelPromptInput } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION, sessionsActions, sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
+import { EXTERNAL_SESSION_LIST_MAX, SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION, sessionsActions, sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
   adoptContextJourney, bindLocalWebActions, bindLocalWebProjectAiActions, MolisWorkLocalHost, molisWorkHostProjectReference, onboardingTakers, readContextJourney, readOnboardingSessions,
   selectContextSources, sessionKeyOf, startContextJourney, updateContextDraft, waitContextJourney, withContextJourneys,
@@ -28,17 +28,23 @@ const entry = (position: string, role: ExternalSessionEntry["role"], at: string 
   ({ position, role, at, text, truncated: false, ...(step ? { step } : {}) });
 
 /** What `sessions.list@1` and `sessions.history.read@1` answer the project's AI; `off` is the permit turned off. */
-function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number } = {}): BoundActionClient {
+function sessionsClient(sessions: readonly Session[], options: { off?: boolean; reads?: string[]; stopAfter?: number;
+  authorize?: (keys: string[]) => string; onList?: () => void } = {}): BoundActionClient {
   return {
     discoverOne: async () => undefined, discover: async () => [],
-    invoke: (async (definition: { capability_id: string }, input: { session_key?: string; limit?: number; from?: { before: string } }) => {
+    invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; limit?: number; cursor?: string; from?: { before: string } }) => {
       if (options.off) throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", { next_step: "open_project_ai_read" });
-      if (definition.capability_id === sessionsActions.historyAuthorize.capability_id) return { scope_revision: "permit-1", revision: "scope-1" };
+      if (definition.capability_id === sessionsActions.historyAuthorize.capability_id) {
+        assert.ok(input.session_keys && input.session_keys.length <= EXTERNAL_SESSION_LIST_MAX);
+        return { scope_revision: "permit-1", revision: options.authorize?.(input.session_keys) ?? "scope-1" };
+      }
       if (definition.capability_id === sessionsActions.list.capability_id) {
-        return { sessions: sessions.map(session => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
+        options.onList?.();
+        const start = Number(input.cursor ?? 0), end = start + input.limit!;
+        return { sessions: sessions.slice(start, end).map(session => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
           title: session.title, directory: "/work/app", last_activity_at: "2026-10-03T10:00:00.000Z", activity: "idle", forked_from: null, return_target: null,
           attribution: { state: "automatic", project: { project_id: "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } } })),
-          sources: [], unfiled_count: null, next_cursor: null, scope_revision: 1, trust: "untrusted" };
+          sources: [], unfiled_count: null, next_cursor: end < sessions.length ? String(end) : null, scope_revision: 1, trust: "untrusted" };
       }
       const session = sessions.find(one => one.key === input.session_key)!;
       if (options.stopAfter !== undefined && options.reads?.length === options.stopAfter) throw sessionsErrors.scope_changed("读取范围已经变化");
@@ -87,6 +93,45 @@ test("SRB-09 each filed session is one material: the person's words, the tool's 
   assert.match(text, /「你」是本人说的，「工具」是工具的回复，「工具步骤」是工具执行的回执。时间是当时发生的时间/);
   assert.doesNotMatch(text, /只读到一部分/);
   assert.match(read.files[1]!.bytes!.toString("utf8"), /这次只读到一部分/, "a partial read says so, never passes for the whole");
+});
+
+test("onboarding reads the last session page and rechecks its authority before sending anything", async t => {
+  const dir = await home(t), id = existingRound(dir);
+  const sessions = Array.from({ length: EXTERNAL_SESSION_LIST_MAX + 1 }, (_, i) => ({
+    key: "sess-" + i, title: "Work " + i, entries: [entry("1", "you", null, "Decision number " + i)],
+  }));
+  const reads: string[] = [];
+  let lastChecks = 0, modelCalls = 0;
+  const client = sessionsClient(sessions, { reads, authorize(keys) {
+    if (keys.includes(sessions.at(-1)!.key) && ++lastChecks > 1) return "changed";
+    return "authorized";
+  } });
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => client,
+    model: async () => ({ completeText: async () => { modelCalls++; return onboardingProposal("App", "Review", ["S1"]); } }) });
+  const failed = await waitContextJourney(dir, id);
+  assert.deepEqual(reads, sessions.map(session => session.key));
+  assert.deepEqual(failed.sources.find(source => source.kind === "sessions")?.references?.map(ref => ref.session_key), reads);
+  assert.ok(lastChecks > 1);
+  assert.equal(failed.phase, "failed");
+  assert.equal(modelCalls, 0);
+  const checked = new Set<string>();
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog,
+    sessions: async () => sessionsClient(sessions, { reads, authorize(keys) { for (const key of keys) checked.add(key); return "restored"; } }),
+    model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) });
+  const review = await waitContextJourney(dir, id);
+  assert.equal(review.phase, "review", review.error ?? "");
+  assert.deepEqual([...checked], sessions.map(session => session.key));
+  assert.equal(reads.length, sessions.length, "reuses the already staged sources after reauthorization");
+});
+
+test("onboarding cancellation between session list pages stops before reading any history", async () => {
+  const controller = new AbortController(), reads: string[] = [];
+  let lists = 0;
+  const sessions = Array.from({ length: EXTERNAL_SESSION_LIST_MAX + 1 }, () => DB_SESSION);
+  const client = sessionsClient(sessions, { reads, onList() { lists++; controller.abort(); } });
+  await assert.rejects(readOnboardingSessions(client, controller.signal), { name: "AbortError" });
+  assert.equal(lists, 1);
+  assert.deepEqual(reads, []);
 });
 
 test("decision 91: what the person said in a session goes into the material whole", async () => {

@@ -107,7 +107,7 @@ export function isArtifactCompareAction(action: { input_type?: string; output_ty
 }
 
 /**
- * Reads a version the owner keeps itself (batch 111): its own fixed version by UUID, e.g. `services.fixedVersions.readJson`. The 成果库 only
+ * Reads a version the owner keeps itself (batch 111): its own fixed version by UUID, e.g. `uuid => services.fixedVersions.readJson(uuid, artifactTypeId)`. The 成果库 only
  * indexes such a version, so the record it hands over has no content of its own.
  */
 export type KeptVersionReader = (versionUuid: string) => Promise<unknown>;

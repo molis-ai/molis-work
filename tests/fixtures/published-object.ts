@@ -12,22 +12,22 @@ import { openTestHome } from "./test-home.js";
 /** For tests of unrelated actions that start a complete provider with no pinned objects. */
 const unexpected = (): never => assert.fail("this action must not pin or load a fixed version");
 export const emptyFixedVersions: PluginFixedVersionsClient = {
-  fix: unexpected, open: unexpected, readJson: unexpected, get: () => null, list: () => [], latest: () => new Map(),
+  fix: unexpected, open: unexpected, readJson: unexpected, matchesJson: unexpected, get: () => null, list: () => [], latest: () => new Map(),
 };
 
 /** Integration across the personal and project ExtensionHost instances, real version store and publishing permissions. */
-export async function publishingProject(t: TestContext, manifest: PluginManifest) {
+export async function publishingProject(t: TestContext, manifest: PluginManifest, ...peers: PluginManifest[]) {
   const { home, host, createProject } = await openTestHome(t);
-  const { plugin_uuid } = manifest;
-  const { reference } = await createProject("Destination", [plugin_uuid]);
+  const plugins = [manifest, ...peers];
+  const { reference } = await createProject("Destination", plugins.map(p => p.plugin_uuid));
   const space = await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, async catalog => {
     const personal = await catalog.ensurePersonalSpace();
-    catalog.addProjectPlugin({ project_id: personal.project_id, plugin_id: plugin_uuid, actor_id: LOCAL_PERSON_ACTOR_ID });
+    for (const { plugin_uuid } of plugins) catalog.addProjectPlugin({ project_id: personal.project_id, plugin_id: plugin_uuid, actor_id: LOCAL_PERSON_ACTOR_ID });
     return personal;
   });
   const person = await host.localPersonContext(reference);
   const permissions = [...new Set([...person.permissions, PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION,
-    ...manifest.permissions.map(p => p.permission)])];
+    ...plugins.flatMap(plugin => plugin.permissions.map(p => p.permission))])];
   const at = (ref: typeof reference) => bindActionClient(host.actionClient(ref), () => ({ ...person, project_id: ref.project_id, permissions }));
   const personal = at(molisWorkHostProjectReference({ databasePath: space.database_path, projectId: space.project_id }));
   const project = at(reference);
@@ -48,7 +48,7 @@ export async function publishingProject(t: TestContext, manifest: PluginManifest
     assert.equal(opened.generic, false);
     assert.ok(!JSON.stringify(opened).includes(id), "no personal object ID reaches the project");
     const save = async () => {
-      const input = { ...here, request_id: randomUUID() };
+      const input = { ...here, version_uuid: opened.version.version.asset_uuid, request_id: randomUUID() };
       const copy = await me.invoke(publishingActions.saveCopy, input);
       assert.equal(copy.object.project_id, project_id);
       assert.notEqual(copy.object.id, id);

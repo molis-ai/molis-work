@@ -1,3 +1,4 @@
+import { feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -648,4 +649,23 @@ test("a published risk resolves only still-published peers in this project and c
   assert.deepEqual(copy.events.filter(e => e.kind === "note").map(e => e.detail.text), ["Check alternative"]);
   await project.invoke(riskActions.update, { risk_id: id, title: "Own plan" });
   assert.equal((await personal.invoke(riskActions.get, { risk_id })).risk.title, "Launch");
+});
+
+test("risk compares the portable version when a private Feed link changes", async t => {
+  const { personal, publish, me } = await publishingProject(t, createRiskPlugin().manifest, feedManifest);
+  const { risk } = await personal.invoke(riskActions.create, { title: "Capacity", statement: "Staffing", impact: "high", likelihood: "low" });
+  const risk_id = risk.risk_id;
+  const deliver = async (title: string) => (await personal.invoke(feedContentActions.receive, { request_id: title, title, body: "Private" })).subject;
+  const a = await deliver("First update"), b = await deliver("Second update");
+  const changed = async () => (await me.invoke(publishingActions.targets, { subject: { kind: "risk", id: risk_id } })).changed;
+  await personal.invoke(riskActions.addLink, { risk_id, subject: a });
+  const first = await publish("risk", risk_id);
+  await personal.invoke(riskActions.removeLink, { risk_id, subject: a });
+  assert.equal(await changed(), true);
+  await personal.invoke(riskActions.addLink, { risk_id, subject: b });
+  assert.equal((await publish("risk", risk_id)).version_uuid, first.version_uuid);
+  assert.equal(await changed(), false);
+  const opened = await me.invoke(publishingActions.open, first.here);
+  assert.deepEqual(opened.related, [null]);
+  assert.ok(!JSON.stringify(opened).includes(a.id) && !JSON.stringify(opened).includes(b.id));
 });

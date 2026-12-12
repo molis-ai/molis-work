@@ -114,6 +114,7 @@ test("an installed package publishes the same way: large content whole, a new ve
   const first = await publish();
   assert.deepEqual(first.targets.map(target => target.error_code), [null]);
   const here = { project_id: project.project_id, reference_id: first.targets[0]!.reference_id! };
+  assert.equal((await me.invoke(publishingActions.targets, { subject: { kind: PACKAGE_NOTE_KIND, id: "note-1" } })).changed, false);
   const opened = await me.invoke(publishingActions.open, here);
   assert.deepEqual([opened.generic, opened.file.data === long], [false, true], "more than 256 KiB is read whole");
   assert.deepEqual(opened.related, [null]);

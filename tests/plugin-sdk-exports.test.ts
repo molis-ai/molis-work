@@ -240,6 +240,11 @@ test("an author's published kind compares kept content and only continues from t
         version: { ...input, version_uuid: uuid, ordinal: 1, source_revision: null, local_refs_json: null, fixed_by: "owner", withdrawn_at: null,
           media_type: "application/json", sha256: "a".repeat(64), size: 1, fixed_at: "2026-01-01T00:00:00Z" }, created: true };
     },
+    matchesJson(id, type, current) {
+      assert.equal(id, uuid);
+      assert.equal(type, "notes.note");
+      return (current as { body: string }).body === (kept as { body: string }).body;
+    },
     async readJson(id) { assert.equal(id, uuid); return kept; },
   }, {
     snapshot: () => ({ title: "Original", body }),

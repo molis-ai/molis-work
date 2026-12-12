@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import {
-  ActionError, bindActionHandler, bindArtifactCompare, bindArtifactContinue, bindArtifactPreview,
+  ActionError, bindActionHandler, bindArtifactContinue, bindArtifactPreview,
   defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction,
-  isFixedArtifact, objectOrMissing, sameArtifactFields,
-  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ArtifactContinueResult,
+  isFixedArtifact,
+  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ArtifactCompareResult, type ArtifactContinueResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
@@ -39,7 +39,7 @@ export function definePublishedKind<T extends { title: string }>(spec: {
     produces: { ...schema, title, title_text, pin: { capability_id: pin.capability_id },
       preview: { capability_id: preview.capability_id }, compare: { capability_id: compare.capability_id } },
     push: { kind, pin_action: pin.capability_id, preview_action: preview.capability_id, continue_action: resume.capability_id },
-    bind(fixed: Pick<PluginFixedVersionsClient, "fix" | "readJson">, owner: {
+    bind(fixed: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "matchesJson">, owner: {
       snapshot(id: string, caller: ActionExecutionContext): T | null | Promise<T | null>;
       sourceRevision?(snapshot: T): string;
       preview(snapshot: T): ReturnType<Parameters<typeof bindArtifactPreview>[2]>;
@@ -55,8 +55,19 @@ export function definePublishedKind<T extends { title: string }>(spec: {
           return { artifact: { version_uuid: kept.ref.asset_uuid }, recovered: !kept.created };
         }),
         bindArtifactPreview(preview, type, (_, value) => owner.preview(value as T), readJson),
-        bindArtifactCompare(compare, type, (id, caller) => objectOrMissing(() => owner.snapshot(id, caller)),
-          (value, current) => sameArtifactFields({ value }, { value: current }, ["value"]), undefined, readJson),
+        bindActionHandler(compare, async ({ artifact }, caller): Promise<ArtifactCompareResult> => {
+          if (artifact?.artifact_type_id !== type || artifact.origin?.kind !== "pinned" || !isFixedArtifact(artifact)) {
+            throw new ActionError("actions.input_invalid", "Expected a fixed version of this type");
+          }
+          let current;
+          try { current = await owner.snapshot(artifact.origin.subject.id, caller); }
+          catch (error) {
+            if (error instanceof ActionError && error.kind === "not_found") return { state: "missing" };
+            throw error;
+          }
+          if (!current) return { state: "missing" };
+          return { state: fixed.matchesJson(artifact.version_uuid, type, current) ? "same" : "changed" };
+        }),
         bindArtifactContinue(resume, [type], (artifact, caller, value, requestId) => {
           if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Expected a fixed version");
           return owner.save(value as T, caller, publishedCopyId(caller.project_id, artifact.version_uuid, requestId));

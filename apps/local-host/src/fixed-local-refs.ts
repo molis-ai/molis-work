@@ -46,12 +46,6 @@ function at(value: unknown, [field, ...tail]: readonly string[], replace: (item:
   return next === undefined ? others : { ...others, [field!]: next };
 }
 
-/** The owner compares against the original subjects. Project readers get only the portable bytes. */
-export function restoreLocalSubjects(value: unknown, json: string): unknown {
-  return (JSON.parse(json) as Correspondence[]).reduce((data, { path, subjects }) =>
-    at(data, path.slice(1).split("/"), () => subjects), value);
-}
-
 export function portableContent(content: unknown, declarations: readonly PushLocalRefDeclaration[],
   owners: () => { spaceId: string; manifests: readonly PluginManifest[] }) {
   const mapping: Correspondence[] = [];

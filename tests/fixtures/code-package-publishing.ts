@@ -15,7 +15,7 @@ const save = `await services.database.transaction(caller.beforeEffect, tx => {
   return { id: input.id };`;
 const pin = `const note = services.database.get("SELECT text FROM notes WHERE id = ?", [input.subject_id]);
   if (!note) throw Object.assign(new Error("gone"), { name: "ActionError", code: "package.not_found", kind: "not_found" });
-  const kept = await services.fixedVersions.fix({ object_kind: kind, object_id: input.subject_id, title: "Note", artifact_type_id: type, schema_version: 1, content: { json: { text: note.text, folder_id: "personal-folder", ...(input.subject_id === "note-1" ? { links: [{ kind, id: "private-peer" }] } : {}) } } });
+  const kept = await services.fixedVersions.fix({ object_kind: kind, object_id: input.subject_id, title: "Note", artifact_type_id: type, schema_version: 1, content: { json: snapshot(note, input.subject_id) } });
   return { artifact: { version_uuid: kept.version.version_uuid }, recovered: !kept.created };`;
 const preview = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid, type);
   return { subject: { kind: "artifact", id: input.artifact.version_uuid }, revision: String(input.artifact.version), title: input.artifact.title, media_type: "text/plain", encoding: "utf8", data: content.text, truncated: false };`;
@@ -24,7 +24,7 @@ const resume = `const content = await services.fixedVersions.readJson(input.arti
   return { open: { surface: plugin, id, title: input.artifact.title } };`;
 
 const compare = `const note = services.database.get("SELECT text FROM notes WHERE id = ?", [input.artifact.origin.subject.id]);
-  return { state: !note ? "missing" : (await services.fixedVersions.readJson(input.artifact.version_uuid, type)).text === note.text ? "same" : "changed" };`;
+  return { state: !note ? "missing" : services.fixedVersions.matchesJson(input.artifact.version_uuid, type, snapshot(note, input.artifact.origin.subject.id)) ? "same" : "changed" };`;
 
 export function publishingBundle() {
   return codeBundle(undefined, (files, manifest) => {
@@ -36,7 +36,8 @@ export function publishingBundle() {
           audiences: ["user"], permissions, scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object", properties } } }))];
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [packageNotes.save]: save, [packageNotes.list]: 'return services.database.all("SELECT id, text FROM notes ORDER BY id").map(row => ({ ...row }));',
       [packageNotes.pin]: pin, [packageNotes.compare]: compare, [packageNotes.resume]: resume, [shown.definition.capability_id]: preview },
-    `const kind = ${JSON.stringify(PACKAGE_NOTE_KIND)}, type = ${JSON.stringify(PACKAGE_NOTE_TYPE)}, plugin = ${JSON.stringify(PACKAGE_PLUGIN_ID)};`);
+    `const kind = ${JSON.stringify(PACKAGE_NOTE_KIND)}, type = ${JSON.stringify(PACKAGE_NOTE_TYPE)}, plugin = ${JSON.stringify(PACKAGE_PLUGIN_ID)};
+    const snapshot = (note, id) => ({ text: note.text, folder_id: "personal-folder", ...(id === "note-1" ? { links: [{ kind, id: "private-peer" }] } : {}) });`);
     return { ...manifest, permissions: permissions.map(permission => ({ permission, reason: "Keep notes" })),
       databases: { partition: { version: 1, read_permission: "notes:read", write_permission: "notes:write", schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, text TEXT NOT NULL);" } },
       artifacts: { produces: [{ ...shown.type, pin: { capability_id: packageNotes.pin }, compare: { capability_id: packageNotes.compare } }], consumes: [] },

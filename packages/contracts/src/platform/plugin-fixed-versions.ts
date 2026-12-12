@@ -63,6 +63,8 @@ export interface PluginFixedVersionsClient {
   /** The newest version of each listed object that has one: what a list page shows as "fixed as version N". */
   latest(objectKind: string, objectIds: readonly string[]): ReadonlyMap<string, PluginFixedVersion>;
   open(versionUuid: AssetUuid): BlobHandle;
+  /** Compare an owner's current snapshot with its local version using the same portable bytes as fix. */
+  matchesJson(versionUuid: AssetUuid, artifactTypeId: string, current: unknown): boolean;
   /** Read a JSON version of the named type. A UUID for another type owned by this plugin is not interchangeable. */
   readJson(versionUuid: AssetUuid, artifactTypeId: string): Promise<unknown>;
 }

@@ -40,7 +40,7 @@ export const fencedProjectDocument = (text: string) => fencedMaterials({ text },
 const FIT_SCHEMA = { type: "object", properties: { verdicts: { type: "array", items: { type: "object", properties: {
   candidate: { type: "integer" }, fits: { type: "boolean" }, already_configured: { type: "boolean" }, confidence: { type: "string", enum: ["high", "medium"] },
   reason: { type: "string" }, evidence: { type: "array", items: { type: "integer" } },
-}, required: ["candidate", "fits", "already_configured", "reason"] } } }, required: ["verdicts"] } as const;
+}, required: ["candidate", "fits", "already_configured", "reason", "evidence"] } } }, required: ["verdicts"] } as const;
 
 /** The verdicts an answer gives, read as far as it goes; anything that is not a verdict on a candidate asked about is left out. */
 function readFitVerdicts(answer: unknown, question: AutomationFitQuestion): Map<string, AutomationFit> {
@@ -54,6 +54,7 @@ function readFitVerdicts(answer: unknown, question: AutomationFitQuestion): Map<
       const entry = Number.isSafeInteger(ref) ? question.evidence[ref as number] : undefined;
       return entry ? [evidenceKey(entry)] : [];
     }) : [];
+    if (row.fits && !row.already_configured && !cited.length) continue;
     verdicts.set(fitKey(candidate), { fits: row.fits, already_configured: row.already_configured, confidence: row.confidence === "high" ? "high" : "medium",
       reason: typeof row.reason === "string" ? row.reason.replace(/\s+/gu, " ").trim() : "", evidence: [...new Set(cited)] });
   }

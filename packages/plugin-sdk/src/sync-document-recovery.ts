@@ -29,7 +29,10 @@ export function documentRecovery<T>(access: DocumentAccess<T>): Pick<SyncReplica
       documentSetHead(state, key, row.event.revision);
       if (choice === 'local') access.mark(state, key);
     }),
-    recoveries: () => inspect(state => state.history.slice(-50).reverse().filter(row=>documentKeyVisible(access,state,row.key,row.local)&&documentKeyVisible(access,state,row.key,row.remote)).map(row => ({ id: row.id, key: row.key, choice: row.choice, revision: documentHead(state, row.key) }))),
+    recoveries: () => inspect(state => state.history
+      .filter(row => documentKeyVisible(access, state, row.key, row.local) && documentKeyVisible(access, state, row.key, row.remote))
+      .reverse()
+      .map(row => ({ id: row.id, key: row.key, choice: row.choice, revision: documentHead(state, row.key) }))),
     inspectRecovery: id => inspect(state => {
       const row = state.history.find(history => history.id === id);
       if(row){authorizeDocumentKey(access,state,row.key,row.local);authorizeDocumentKey(access,state,row.key,row.remote);}

@@ -1,8 +1,10 @@
+import { notifyingWrites } from "./refresh.js";
+import { publishedTodo, todoPublication } from "./publication.js";
 import { todoCollection } from "./replication.js";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createTodoActionHandlers, todoActions } from "./actions.js";
+import { createTodoActionHandlers, todoAccess, todoActions } from "./actions.js";
 import { todoManifest } from "./manifest.js";
 import { todoOrganizeActions } from "./organize-actions.js";
 import { todoDateActions } from "./date-actions.js";
@@ -30,11 +32,21 @@ export function createTodoPlugin(): PluginDefinition {
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new TodoStore(transaction))),
     };
     const model = context.services?.model;
+    const writeCopy = notifyingWrites(stores, context.services.ui, ["self", "search"]);
+    const publication = todoPublication.bind(context.services.fixedVersions!, {
+      snapshot: id => stores.read(store => publishedTodo(store.get(id, { actor: "other", actorId: "" }))),
+      preview: todo => ({ media_type: "text/plain", text: [todo.title, todo.notes, todo.status, todo.important ? "★" : "", todo.due_date, todo.due_time,
+        todo.planned_date, todo.waiting?.who, todo.waiting?.what, todo.waiting?.follow_up_on].filter(Boolean).join("\n") }),
+      save: (snapshot, caller, copyId) => writeCopy(caller, store => {
+        const { item } = store.create({ ...publishedTodo(snapshot), request_id: "publish:" + copyId }, todoAccess(caller));
+        return { surface: "todo", id: item.id, title: item.title };
+      }),
+    });
     return { views: [todoUiContribution], routes: todoRoutes(context),
       onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, id => store.find(id))),
-      actions: createTodoActionHandlers({ ...stores, ui: context.services?.ui,
+      actions: [...publication, ...createTodoActionHandlers({ ...stores, ui: context.services?.ui,
         modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-        ...(model ? { complete: (prompt, options) => model.complete(prompt, options) } : {}) }) };
+        ...(model ? { complete: (prompt, options) => model.complete(prompt, options) } : {}) })] };
   } };
 }
 

@@ -737,6 +737,8 @@
     "workbench.account.owner": "オーナー",
     "workbench.account.owner-account-id": "オーナーのアカウントID",
     "workbench.account.ownership-transferred": "オーナー権限を引き継ぎました。",
+    "workbench.account.other-sign-ins": "その他のサインイン方法",
+    "workbench.account.welcome-back": "おかえりなさい",
     "workbench.account.password": "パスワード",
     "workbench.account.password-reset-please-sign-again": "パスワードを再設定しました。もう一度サインインしてください。",
     "workbench.account.passwords-do-not-match": "入力したパスワードが一致しません。",

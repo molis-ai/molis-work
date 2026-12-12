@@ -742,6 +742,8 @@
     "workbench.account.owner": "所有者",
     "workbench.account.owner-account-id": "所有者账号 ID",
     "workbench.account.ownership-transferred": "已完成所有权交接。",
+    "workbench.account.other-sign-ins": "其他登录方式",
+    "workbench.account.welcome-back": "欢迎回来",
     "workbench.account.password": "密码",
     "workbench.account.password-reset-please-sign-again": "密码已重设，请重新登录。",
     "workbench.account.passwords-do-not-match": "两次输入的密码不一致。",

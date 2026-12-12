@@ -12,7 +12,7 @@ export interface SettingsDirectoryPrimitives {
   escapeHtml(value: unknown): string;
   icon(name: PluginIconName): string;
   htmlLang(): string;
-  projectDeletionLabels?(): readonly string[];
+  projectDeletionLabels?(projectId: string): readonly string[];
 }
 
 function localeSwitchHref(locale: import("./i18n.js").WebLocalePreference, nextPath: string): string {

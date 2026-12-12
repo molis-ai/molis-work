@@ -61,7 +61,7 @@ export interface SettingsRenderPrimitives {
   settingsContextHref: ReturnType<typeof createWorkbenchSettingsNavigation>["settingsContextHref"];
   renderSettingsNavigation: ReturnType<typeof createWorkbenchSettingsNavigation>["renderSettingsNavigation"];
   appearance?: WorkbenchAppearancePorts;
-  projectDeletionLabels?(): readonly string[];
+  projectDeletionLabels?(projectId: string): readonly string[];
 }
 
 interface SettingsPageInput {

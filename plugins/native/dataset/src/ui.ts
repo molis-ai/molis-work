@@ -85,8 +85,8 @@ export function renderDatasetWorkbench(_model: DatasetUiModel): string {
       <div class="dataset-workspace">
         <p class="dataset-note" data-dataset-note role="status" aria-live="polite" hidden></p>
         <div class="dataset-identity" data-dataset-kept data-draft-kept>
-          <label class="dataset-field">${uiText("dataset.field.title")}<input class="mw-input" data-dataset-title autocomplete="off"></label>
-          <label class="dataset-field">${uiText("dataset.field.description")}<input class="mw-input" data-dataset-description autocomplete="off" placeholder="${uiText("dataset.field.optional")}"></label>
+          <label class="dataset-field">${uiText("dataset.field.title")}<textarea class="mw-input" rows="1" data-dataset-title autocomplete="off"></textarea></label>
+          <label class="dataset-field">${uiText("dataset.field.description")}<textarea class="mw-input" rows="1" data-dataset-description autocomplete="off" placeholder="${uiText("dataset.field.optional")}"></textarea></label>
         </div>
         <div class="dataset-toolbar" data-dataset-toolbar hidden>
           <label class="mw-input-group dataset-filter">${icon("search")}<input class="mw-input" type="search" data-dataset-filter autocomplete="off" placeholder="${uiText("dataset.filter.placeholder")}" aria-label="${uiText("dataset.filter.placeholder")}"></label>

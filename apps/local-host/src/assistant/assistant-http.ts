@@ -719,9 +719,10 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
   const input = { run_id: String(body.run_id ?? ""), pending_id: String(body.pending_id ?? ""),
     ...(body.pending_revision !== undefined ? { pending_revision: Number(body.pending_revision) } : {}), ...(typeof body.text === "string" ? { text: body.text } : {}),
     ...(Array.isArray(body.answers) ? { answers: pageBody<Pick<Parameters<typeof service.outcomes.answer>[1], "answers">>(body).answers } : {}), ...answer };
+  // Capture the draft before any await. A finished answer must not clear another window's later save.
+  const draft = questionDrafts(store).read(workId)[input.pending_id];
   const authority = { ...entry.language(), project_ref: await service.partitionOf(entry.ports.projectRef),
     beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent, allowConnectionChoice: !entry.page };
-  const draft = questionDrafts(store).read(workId)[input.pending_id];
   const submittedDraft = draft && isDeepStrictEqual(questionAnswer(draft), { ...(input.text === undefined ? {} : { text: input.text }), ...(input.answers === undefined ? {} : { answers: input.answers }) }) ? draft : undefined;
   const view = await (body.subtask === undefined ? service.outcomes.answer(workId, input, authority) : service.workSubtasks.answer(workId, {
     ...input, pending_revision: Number(body.pending_revision), request_id: String(body.request_id ?? ""),
@@ -737,8 +738,8 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
     throw assistantErrors.invalid(String(error.message), Array.isArray(error.problems) ? { errors: questionErrors(error.problems, readText, asked) } : undefined);
   });
   await control.beforeEffect(); control.assertCurrent();
-  if (body.subtask === undefined) questionDrafts(store).drop(workId, String(body.pending_id ?? ""));
-  else if (submittedDraft) questionDrafts(store).drop(workId, input.pending_id, submittedDraft);
+  const answeredDraft = body.subtask === undefined ? draft : submittedDraft;
+  if (answeredDraft) questionDrafts(store).drop(workId, input.pending_id, answeredDraft);
   return view;
 }
 

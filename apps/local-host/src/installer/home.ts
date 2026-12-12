@@ -160,7 +160,7 @@ export async function installMolisWorkHome(
 
 async function inspectExistingHomeInstall(homeDirectory: string, releaseDirectory: string, source: InspectedSource) {
   const previous = await readInstalledRelease(homeDirectory);
-  const existingRelease = await inspectRelease(releaseDirectory, source.version, source.contentDigest, source.bundledNodePath != null);
+  const existingRelease = await inspectRelease(releaseDirectory, source.version, source.contentDigest, source.bundledNodePath != null, source.runtimeDependencies);
   return { previousInstall: previous?.installation ?? null, existingRelease };
 }
 

@@ -53,8 +53,9 @@ const quote = (text: string, room: number, carried: boolean) => text.length <= r
 /** Every earlier round's request and supplements, whole, for the model to read when the digest points to them. */
 export function earlierWordsMaterial(runs: readonly CodingRunView[]): AgentTextMaterial | null {
   if (!runs.length) return null;
+  const supplements = standingSupplements(runs);
   const sections = runs.map((run, index) => [`## Round ${index + 1}`, `Request:\n${roundTask(run)}`,
-    ...run.turns.filter(turn => turn.kind === "user" && turn.steer && turn.text.trim()).map(turn => `Supplement (input ${turn.steer!.id}):\n${turn.text}`)].join("\n\n"));
+    ...supplements.filter(turn => turn.round === index + 1).map(turn => `Supplement (input ${turn.input_id}):\n${turn.text}`)].join("\n\n"));
   return { material_id: `coding-earlier-words-${runs.at(-1)!.ref.run_id}`, title: EARLIER_WORDS_TITLE, text: sections.join("\n\n") };
 }
 
@@ -209,6 +210,7 @@ export interface HistoryDigest {
   /** How many earlier rounds it covers. */
   rounds: number;
   source: "model" | "records";
+  truncated: boolean;
   usage?: { input: number; output: number };
   problem?: string;
 }
@@ -222,14 +224,14 @@ export interface HistoryDigest {
 export async function writeHistoryDigest(runs: readonly CodingRunView[], task: string, draft: (material: string) => Promise<AgentDraftTextResult>,
   beforeWrite: () => Promise<void>, recordUsage: (usage: { input: number; output: number }) => void): Promise<HistoryDigest> {
   const told = (account: string) => ({ account, rounds: runs.length, text: withDigest(account, task) });
-  const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount(runs)), source: "records", problem: error instanceof Error ? error.message : "模型没有写出摘要" });
+  const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount(runs)), source: "records", truncated: false, problem: error instanceof Error ? error.message : "模型没有写出摘要" });
   let answer: AgentDraftTextResult | undefined, failure: unknown;
   try { answer = await draft(historySummaryMaterial(runs)); } catch (error) { failure = error; }
   await beforeWrite();
   if (!answer) return fromRecords(failure);
   try {
     if (answer.usage) recordUsage(answer.usage);
-    return { ...told(modelAccount(runs, answer.text)), source: "model", ...(answer.usage ? { usage: answer.usage } : {}) };
+    return { ...told(modelAccount(runs, answer.text)), source: "model", truncated: answer.truncated, ...(answer.usage ? { usage: answer.usage } : {}) };
   } catch (error) { return fromRecords(error); }
 }
 

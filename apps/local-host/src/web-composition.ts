@@ -35,7 +35,7 @@ export function createLocalWebComposition(platform: LocalWebPlatform, home: stri
   // frame inherits the policy, and WebKit will not load the frame's scripts while the only source is 'self'.
   const PAGE_CSP = LOCAL_PAGE_CSP;
   const { withCatalog } = platform;
-  const workbenchRenderer: WorkbenchRenderer = createLocalHostWorkbenchRenderer(platform.desktopRenderer, accountRegistration, appearance, () => projectDeletionLabels(home).map(owner => owner.label));
+  const workbenchRenderer: WorkbenchRenderer = createLocalHostWorkbenchRenderer(platform.desktopRenderer, accountRegistration, appearance, projectId => projectDeletionLabels(home, projectId).map(owner => owner.label));
   const projectSettings = createLocalProjectSettingsHttp(withCatalog,diagnostics);
   const { servePtyClient, serveWorkbenchAsset } = createLocalWebAssets({ ptyClientFilePath: platform.ptyClientFilePath, renderer: workbenchRenderer });
   const handleArtifactNativePluginHttp = createLocalArtifactHttp();

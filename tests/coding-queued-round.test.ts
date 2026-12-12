@@ -146,7 +146,7 @@ test("a round told to wait for another session's work waits on it, starts on its
     assert.match((await call("/sessions/b")).body.session.queued.note, /「改标签格式」那一步没有完成/);
     assert.equal(started().length, 1);
     // Given up: the item is released; the wait is over already (it failed), and its step, held for the person, is given back.
-    const cancelled = await call("/sessions/b/queued", { action: "cancel" });
+    const cancelled = await call("/sessions/b/queued", { action: "cancel", wait_id: "w-b1" });
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
     assert.ok(calls.some(([id, args]) => id === agent.releaseProjectRound.capability_id && (args as any[])[1] === "w-b1"));
     assert.deepEqual(calls.filter(([id]) => id === collaboration.control.capability_id).map(([, args]) => { const { kind, wait_id } = args as { kind: string; wait_id: string }; return [kind, wait_id]; }), [["cancel-wait", "w-b1"]]);
@@ -175,7 +175,10 @@ test("a round told to wait for another session's work waits on it, starts on its
     };
     await refusedLeavesNothing("w-b2", Object.assign(new Error("插件的权限已撤回"), { code: "actions.plugin_permission" }));
     // The send was kept: the person starts it now, and that round takes the continuation up.
-    const now = await call("/sessions/b/queued", { action: "start" });
+    const stale = await call("/sessions/b/queued", { action: "cancel", wait_id: "w-b1" });
+    assert.notEqual(stale.status, 200);
+    assert.equal((await call("/sessions/b")).body.session.queued.wait_id, "w-b2");
+    const now = await call("/sessions/b/queued", { action: "start", wait_id: "w-b2" });
     assert.equal(now.status, 200, JSON.stringify(now.body));
     assert.deepEqual([started().at(-1).queued_wait_id, started().at(-1).task], ["w-b2", "给 src/label.ts 加前缀"]);
     assert.equal(waits.find(one => one.wait.wait_id === "w-b2")!.continuation.state, "started");

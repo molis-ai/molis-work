@@ -212,6 +212,8 @@ export interface AgentDraftTextRequest {
 
 export interface AgentDraftTextResult {
   text: string;
+  /** The model reached its output limit. The available text is kept, even for a structured request. */
+  truncated: boolean;
   /** With a schema, the decoded answer that fits it. */
   value?: unknown;
   /** With a schema, a paid answer that failed the check is kept in `text` (decision 70). */

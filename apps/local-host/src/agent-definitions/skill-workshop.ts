@@ -153,8 +153,9 @@ export class SkillWorkshop {
     const answer = await complete(this.ports.resolve(instructed(SKILL_REVISE, data)), { ...authority, structured: SKILL_REVISE_OUTPUT });
     await caller.beforeEffect();
     answer.validateResult();
-    if (answer.structured === undefined) return { ...input.fields, json_invalid: true, answer: answer.value };
-    return revisedFields(answer.structured as SkillFieldReply, input.fields, appliesTo => skillAudienceActive(appliesTo, scopeScenes));
+    const truncated = answer.kept === "truncated";
+    if (answer.structured === undefined) return { ...input.fields, truncated, json_invalid: true, answer: answer.value };
+    return { ...revisedFields(answer.structured as SkillFieldReply, input.fields, appliesTo => skillAudienceActive(appliesTo, scopeScenes)), truncated };
   }
 
   /**
@@ -198,7 +199,8 @@ export class SkillWorkshop {
     if (!outputs.length) throw failures[0];
     for (const failure of failures) hostLog.warn("skills", "trial_cell_failed", failure);
     // The judge sees only the results that arrived, numbered in that order.
-    const arrived = settled.flatMap((result, index) => result.status === "fulfilled" ? [{ index, output: result.value.value.trim() }] : []);
+    const arrived = settled.flatMap((result, index) => result.status === "fulfilled"
+      ? [{ index, output: result.value.value.trim(), truncated: result.value.kept === "truncated" }] : []);
     const data = fencedMaterials({ expected: known.expected, results: arrived.map(({ output }, index) => ({ index, output })) }, randomBytes(8).toString("hex"));
     let judged: Array<Pick<SkillTrialCell, "verdict" | "differences">>, answer: HostTextCommitResult | undefined;
     try {
@@ -213,15 +215,17 @@ export class SkillWorkshop {
     }
     const cells = runs.map((run, index): SkillTrialCell => {
       const at = arrived.findIndex(item => item.index === index), result = settled[index]!;
-      if (at >= 0) return { consumer: run.consumer, side: run.side, output: arrived[at]!.output, ...judged[at]! };
+      if (at >= 0) return { consumer: run.consumer, side: run.side, output: arrived[at]!.output, truncated: arrived[at]!.truncated, ...judged[at]! };
       const reason = result.status === "rejected" ? result.reason as unknown : undefined;
-      return { consumer: run.consumer, side: run.side, output: "", verdict: "unknown", differences: [], failed: true,
+      return { consumer: run.consumer, side: run.side, output: "", truncated: false, verdict: "unknown", differences: [], failed: true,
         error_code: reason instanceof ActionError ? reason.code : "actions.execution_failed" };
     });
     await caller.beforeEffect();
     await stillCurrent();
     answer?.validateResult();
-    return { cells, verdict: overall(cells), ...(answer && answer.structured === undefined ? { judge_answer: answer.value } : {}) };
+    const judge_truncated = answer?.kept === "truncated";
+    return { cells, verdict: overall(cells), truncated: judge_truncated || cells.some(cell => cell.truncated), judge_truncated,
+      ...(answer && answer.structured === undefined ? { judge_answer: answer.value } : {}) };
   }
 
   /**
@@ -281,7 +285,7 @@ function judgement(answer: TrialJudgement | undefined, count: number): Array<Pic
  * The model's revision, whole: a field it left out or left empty stays as it was, and nothing is cut to the form's limits (saving
  * checks them). An empty when_not_to_use clears that optional field.
  */
-function revisedFields(fields: SkillFieldReply, before: SkillAuthoredFields, audienceActive: (appliesTo: unknown) => boolean): SkillFieldsProposal {
+function revisedFields(fields: SkillFieldReply, before: SkillAuthoredFields, audienceActive: (appliesTo: unknown) => boolean): SkillAuthoredFields {
   const changed = (key: keyof SkillFieldReply) => fields[key] === before[key] ? undefined : fields[key]?.trim();
   const name = changed("name")?.replace(/\s+/gu, " ") || before.name, description = changed("description") || before.description;
   const body = changed("body")?.replace(/\r\n?/gu, "\n") || before.body, whenNot = changed("when_not_to_use") ?? before.when_not_to_use;

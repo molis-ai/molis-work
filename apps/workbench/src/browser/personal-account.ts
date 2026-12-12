@@ -30,7 +30,12 @@ function errorMessage(error: unknown, fallback: string): string { return error i
 function guardAccountRequests(transition: ReturnType<typeof accountTransition>): void {
   const originalTransport = window.molisWorkUiTransport;
   window.molisWorkUiTransport = (input, options) => {
-    if (transition.preparing && !new URL(input, location.href).pathname.startsWith('/api/personal/')) return Promise.reject(new Error(uiText.text('workbench.personal-account.switching-accounts-please-wait')));
+    if (transition.preparing) {
+      const path = new URL(input, location.href).pathname;
+      // The same account's language choice is saved and checked while its editors stay locked.
+      const language = transition.reloading && path === '/api/ui/locale' && (options.method === 'POST' || options.method === 'GET');
+      if (!language && !path.startsWith('/api/personal/')) return Promise.reject(new Error(uiText.text('workbench.personal-account.switching-accounts-please-wait')));
+    }
     return originalTransport?.(input, options) ?? null;
   };
 }

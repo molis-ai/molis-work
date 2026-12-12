@@ -617,6 +617,22 @@ test("output schema: the model is asked for the plugin's structure the Host's on
     } finally { item.store.close(); }
   }));
 
+test("object and array choices compare by JSON value inside a plugin response, with no extra fields or prose", withDirectory(async directory => {
+  const schema = { type: "object", required: ["choice"], properties: { choice: { enum: [{ rows: [1, 2], id: "a" }, ["b"]] } } };
+  const answers = ['{"choice":{"id":"a","rows":[1,2]}}', '{"choice":["b"]}', '{"choice":{"id":"a","rows":[1,2],"other":1}}',
+    '{"choice":{"id":"a","rows":[2,1]}}', 'text {"choice":["b"]}'];
+  const model = standIn(async () => answers.shift()!), item = platformIn(directory, { current: model.complete }), plugin = probe();
+  try {
+    await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
+    plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema } });
+    for (const choice of [{ id: "a", rows: [1, 2] }, ["b"]]) {
+      const text = answers[0];
+      assert.deepEqual(await item.invoke(plugin.ask), { text, value: { choice } });
+    }
+    for (const text of [...answers]) assert.deepEqual(await item.invoke(plugin.ask), { text, json_invalid: true });
+  } finally { item.store.close(); }
+}));
+
 test("output schema through the Host's text path: Prologue checks the configured model's answer against the plugin's schema, and the plugin gets the value when it fits and the text marked json_invalid when it does not",
   { timeout: 60_000 },
   withDirectory(async directory => {
@@ -637,6 +653,10 @@ test("output schema through the Host's text path: Prologue checks the configured
           };
           assert.deepEqual(await ask({ type: "object", properties: { title: { type: "string" } }, required: ["title"] }),
             { text: "{\"title\":\"周报\"}", value: { title: "周报" }, json_invalid: undefined });
+          assert.deepEqual(await ask({ type: "object", enum: [{ title: "周报" }] }),
+            { text: "{\"title\":\"周报\"}", value: { title: "周报" }, json_invalid: undefined });
+          assert.deepEqual(await ask({ type: "object", enum: [{ title: "日报" }] }),
+            { text: "{\"title\":\"周报\"}", value: undefined, json_invalid: true });
           assert.deepEqual(await ask({ type: "object", properties: { count: { type: "integer" } }, required: ["count"] }),
             { text: "{\"title\":\"周报\"}", value: undefined, json_invalid: true });
         } finally { await host.close(); }

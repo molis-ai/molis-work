@@ -90,7 +90,7 @@ export function createPluginModelPort(home: PluginPlatformHome, carried: () => r
           if (!structured?.schema) return { text: answer, validateResult: () => {} };
           // A model the Host was given for a test is held to the same check Prologue makes of a configured one.
           let checked: { value: unknown } | undefined;
-          try { checked = checkPrologueLocalStructure(answer, structured.schema); } catch { checked = undefined; }
+          try { checked = checkPrologueLocalStructure(answer, structured.schema, structured.accepts); } catch { checked = undefined; }
           return { text: answer, validateResult: () => {}, ...pluginModelValue(structured, checked?.value) };
         }
         const generate = configured(dispatch.selection);

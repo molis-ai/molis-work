@@ -314,7 +314,7 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) {
             let child_alive = owned_web_service_alive(handle.state::<WebServiceState>().inner());
             let asks = quit_asks_first(probed.as_ref().map_err(|_| ()), child_alive);
             let main_handle = handle.clone();
-            let _ = handle.run_on_main_thread(move || {
+            let dispatched = handle.run_on_main_thread(move || {
                 let runtime = main_handle.state::<runtime::RuntimeState>();
                 let confirmed = !asks || {
                     let tray_state = main_handle.state::<TrayState>();
@@ -329,11 +329,16 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) {
                     runtime.quit_in_progress.store(false, Ordering::Release);
                 }
             });
+            if dispatched.is_err() {
+                handle
+                    .state::<runtime::RuntimeState>()
+                    .quit_in_progress
+                    .store(false, Ordering::Release);
+            }
         });
     if spawned.is_err() {
-        runtime.quit_confirmed.store(true, Ordering::Release);
+        // No confirmation was obtained. Keep the work alive and allow another quit attempt.
         runtime.quit_in_progress.store(false, Ordering::Release);
-        app.exit(0);
     }
 }
 

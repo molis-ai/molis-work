@@ -95,7 +95,7 @@ export function draftOf(page: PagesPage): Draft | null {
     title: page.titleInput.value,
     body: page.editor ? page.Editor.getDoc(page.editor) : sel.body,
     version: page.editRev,
-    server_version: sel.version,
+    server_version: sel.version, baseTitle: sel.title,
     base: sel.body,
   };
 }
@@ -147,7 +147,7 @@ export function enqueueSave(page: PagesPage, draft: Draft, patch?: Record<string
     }
     const sending = !patch && page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
     const payload = await page.api<DocumentAnswer>("POST", pageTail(draft.id), {
-      ...(patch || { title: sending.title, body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) }),
+      ...(patch || { ...(sending.title !== sending.baseTitle ? { title: sending.title } : {}), body: sending.body, edited_blocks: page.Editor.editedBlocks(sending.body, sending.base) }),
       read_version: sending.server_version,
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));

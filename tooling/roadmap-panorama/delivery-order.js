@@ -65,7 +65,7 @@ function deliveryPlan(batches){
     return 'local';
   }
   // Tie breaks only. These have no effect on who may start or claim work.
-  const priority=['111-1','91-0c','127-1','127-2','91-2','91B-0','129-1','129-4','118-1','117-1','122-1','121-1'];
+  const priority=['111-1','91-0c','127-1','127-2','91-2','91B-0','129-1','118-1','117-1','122-1','121-1'];
   for(const r of rows){
     r.group=group(r);
     r.level=Math.max(...r.nodes.map(n=>level(n.id)));

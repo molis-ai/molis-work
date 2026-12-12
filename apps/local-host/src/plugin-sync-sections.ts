@@ -65,9 +65,10 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
   return {authorize:context.authorize,conflictState:context.conflictState,authorizeKey:check,canUpload:()=>context.canUploadProject(projectId),
     read(input:string){
       check(input);const facts=readFacts();definition.validate?.(facts);validateLinked(facts);
-      if(!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;
+      const extras=readReplicaExtras(db,key) as ProjectSectionsExtras|undefined;
+      if(!extras&&!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;
       const history=journal?.read();return withProjectSectionsExtras({...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:projectId,title:context.project(projectId).title},
-        facts:(history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>,...(history?{journal:history.value}:{})},parts,readReplicaExtras(db,key) as ProjectSectionsExtras|undefined);
+        facts:(history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>,...(history?{journal:history.value}:{})},parts,extras);
     },
     readReceived(input:string,value:unknown){check(input);if(value===null)return null;const {copy,extras}=received(value);return withProjectSectionsExtras(copy,parts,extras);},
     apply(input:string,value:unknown){

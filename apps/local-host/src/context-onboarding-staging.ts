@@ -73,26 +73,33 @@ export async function stageContextText(home: string, id: string, text: string): 
   const bytes = Buffer.from(text, "utf8"), sha256 = createHash("sha256").update(bytes).digest("hex");
   const path = staged(home, id, "texts", sha256);
   await mkdir(join(journeyDirectory(home, id), "texts"), { recursive: true });
-  if (!(await stat(path).catch(() => null))) await writeFile(path, bytes);
+  const temporary = path + "." + randomUUID();
+  try {
+    await writeFile(temporary, bytes, { flag: "wx" });
+    await rename(temporary, path);
+  } finally { await rm(temporary, { force: true }); }
   return { sha256, bytes: bytes.length, chars: text.length };
 }
 export async function readStagedText(home: string, id: string, text: StagedText): Promise<string> {
   return readFile(staged(home, id, "texts", text.sha256), "utf8");
 }
 export async function hasStagedText(home: string, id: string, text: StagedText): Promise<boolean> {
-  return Boolean((await stat(staged(home, id, "texts", text.sha256)).catch(() => null))?.isFile());
+  const item = await stat(staged(home, id, "texts", text.sha256)).catch(() => null);
+  return !!item?.isFile() && item.size === text.bytes;
 }
 
-/** A batch's note, by the digest of the batch it was made from; null until it is made. */
-export async function readStagedNote(home: string, id: string, key: string): Promise<string | null> {
-  return readFile(staged(home, id, "notes", key), "utf8").catch(() => null);
+/** The answer and its output status are published together, including across a restart. */
+interface StagedNote { body: string; truncated: boolean }
+export async function readStagedNote(home: string, id: string, key: string): Promise<StagedNote | null> {
+  const raw = await readFile(staged(home, id, "notes", key), "utf8").catch(() => null);
+  return raw === null ? null : JSON.parse(raw) as StagedNote;
 }
-export async function stageNote(home: string, id: string, key: string, note: string, beforePublish: () => Promise<void>): Promise<void> {
+export async function stageNote(home: string, id: string, key: string, note: StagedNote, beforePublish: () => Promise<void>): Promise<void> {
   const path = staged(home, id, "notes", key), directory = join(journeyDirectory(home, id), "notes");
   await mkdir(directory, { recursive: true });
   const temporary = join(directory, `.incoming-${randomUUID()}`);
   try {
-    await writeFile(temporary, note, { flag: "wx" });
+    await writeFile(temporary, JSON.stringify(note), { flag: "wx" });
     await beforePublish();
     renameSync(temporary, path);
   } catch (error) {

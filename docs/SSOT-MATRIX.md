@@ -67,7 +67,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 ## 3. Apps
 
-独立 Rust 服务端代码不计入下表的 pnpm 包数：`server/src/sync` 拥有个人同步远端事件、回执、容量、附件与保留记录，`apps/sync-worker` 只负责 Cloudflare 入口装配和部署。两者由 Cargo 与 native-checks 检查；详见 [同步模块](../server/src/sync/README.md)。本机身份与 IM 事实由 `modules/local-collab` 持有。显式共享项目的团队讨论由 `server/src/im` 在同一 Worker 的 D1 中持有，团队成员资格归 Auth。`server/src/team_access.rs` 管理跨入口撤权版本，`server/src/realtime` 的房间操作及回放正文在 D1 与授权断言原子提交，Durable Object 管理连接、调度与通知。桌面宿主在账号空间缓存历史与待发消息。
+独立 Rust 服务端代码不计入下表的 pnpm 包数：`server/src/sync` 拥有个人同步远端事件、回执、容量、附件与保留记录，`apps/sync-worker` 只负责 Cloudflare 入口装配和部署。两者由 Cargo 与 native-checks 检查；详见 [同步模块](../server/src/sync/README.md)。本机身份与 IM 事实由 `modules/local-collab` 持有。显式共享项目的团队讨论由 `server/src/im` 在同一 Worker 的 D1 中持有，团队成员资格归 Auth。`server/src/team_access.rs` 管理跨入口撤权版本，`server/src/realtime` 的房间操作及回放正文在 D1 与授权断言原子提交，Durable Object 管理连接、调度与通知。`server/src/team-ai` 复用同一 D1 提交边界保存托管结果，调用对象按原单号对账，账务归 Billing。桌面宿主在账号空间缓存历史与待发消息。
 
 | 目标 package | 负责什么 | 当前来源 | 包成熟度 | 迁移 / 实现 Goal | 归属 |
 | --- | --- | --- | --- | --- | --- |

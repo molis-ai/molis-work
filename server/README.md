@@ -29,3 +29,7 @@ Under `/v1/im/rooms/{roomId}/`, use `bootstrap` to open, `changes?afterSequence=
 The Host supplies the installed plugin UUID, actual project and opaque room key. The Worker checks the authenticated space's live catalog and derives the routing identity. Retiring a project or removing a plugin changes its room epoch in the catalog transaction. A restored project needs a fresh connection. A rename preserves that epoch.
 
 The room Durable Object orders work, holds sockets and emits change hints. Only D1 stores operations and their replay bodies. The same batch checks membership, capabilities and room epoch, then assigns the sequence, deduplicates the operation and commits the payload. The 2 MiB frame envelope is unchanged. Frames can be compressed, and 256 KiB binary parts avoid one oversized row. Replay reads at most 16 operations per page and checks the recipient again before delivery. These records are separate from replicated catalog quota accounting.
+
+### Managed inference
+
+The invocation object binds the verified actor, original access versions and input digest to the request. D1 commits the result manifest, metering segments and all answer parts with the same access guard as room operations. The object holds only the control state for replay, expiry, cancellation and Billing reconciliation by reference. Failed and expired answers are removed. A completed request ID cannot trigger another paid run.

@@ -244,3 +244,10 @@ CREATE TABLE team_room_ops (
   compressed INTEGER NOT NULL, parts INTEGER NOT NULL,
   PRIMARY KEY(room,seq), UNIQUE(room,operation)
 ) WITHOUT ROWID;
+
+-- Only a completed manifest and all its parts together form a readable result.
+-- Cancelling competes for the same reference, never a second billable operation.
+CREATE TABLE team_ai_results (
+  reference TEXT PRIMARY KEY, parts INTEGER, model TEXT,
+  segments TEXT, cancelled INTEGER NOT NULL DEFAULT 0
+);

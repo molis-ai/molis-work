@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {openD1} from '../../scripts/bench-personal-sync/d1.mjs';
 import {TeamAIInvocation} from '../src/team-ai/invocation.mjs';
 import {teamAI} from '../src/team-ai/gateway.mjs';
 
 const actor = {teamId:'t',userId:'alice',displayName:'Alice Chen'};
 const ok = value => Response.json(value);
 function fixture() {
+  const {db,sql}=openD1();
+  const proof={space:'s',userId:'alice',versions:{membership:0,write:0}};
   const kv = new Map(), requests = [], receipts = new Map();
   let wake, alarmTime;
   const entered = new Promise(resolve => { wake = resolve; });
@@ -17,10 +20,11 @@ function fixture() {
     assert.equal(request.headers.get('Authorization'),'Bearer alice');
     assert.equal(new URL(request.url).pathname,'/internal/team/ai/access');
     if (state.accesses === state.unauthorizedAt) return Response.json({error:'UNAUTHORIZED'}, {status:401});
-    return state.denied ? Response.json({error:'TEAM_POLICY_DENIED'}, {status:403}) : ok(actor);
+    return state.denied ? Response.json({error:'TEAM_POLICY_DENIED'}, {status:403}) : ok({...actor,proof});
   };
   const ctx = {storage,waitUntil() {},exports:{RealtimeAuthority:{fetch:authority}}};
   const env = {
+    DB:db,
     BILLING_INTERNAL_SECRET:'billing-test',
     BillingInternal:{async fetch(req) {
       const action = new URL(req.url).pathname.split('/').at(-1);
@@ -77,7 +81,7 @@ function fixture() {
   const send = (body = {requestId:'one',prompt:'p'}, path = 'invoke') => teamAI(
     new Request('https://example.test/v1/team/ai/' + path,{method:'POST',
       headers:{Authorization:'Bearer alice','X-Molis-Team-Id':'t'},body:JSON.stringify(body)}),env,authority);
-  return {send,state,requests,entered,billing:env.BillingInternal,kv,
+  return {send,state,requests,entered,db,sql,billing:env.BillingInternal,kv,
     alarm:() => { alarmTime = undefined; return object.alarm(); }, alarmTime:() => alarmTime,
     restart:() => { object = new TeamAIInvocation(ctx,env); }};
 }
@@ -187,7 +191,7 @@ test('T6 completed responses expire after 24 hours without permitting the same r
   const ttl = 24 * 60 * 60 * 1000;
   t.mock.timers.enable({apis:['Date'],now:start});
   const f = fixture();
-  f.state.text = 'x'.repeat(20_000);
+  f.state.text = 'x'.repeat(262143)+'🌏中文';
   assert.equal((await f.send()).status,200);
   assert.equal(f.alarmTime(),start + ttl);
   t.mock.timers.tick(ttl - 1);
@@ -195,11 +199,13 @@ test('T6 completed responses expire after 24 hours without permitting the same r
   await f.alarm();
   assert.equal(f.alarmTime(),start + ttl);
   assert.equal((await (await f.send()).json()).text,f.state.text);
-  assert.deepEqual([...f.kv.keys()],['op','text:0','text:1']);
+  assert.deepEqual([...f.kv.keys()],['op']);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,2);
   t.mock.timers.tick(1);
   await f.alarm();
   await f.alarm();
   assert.deepEqual([...f.kv], [['op',{phase:'expired'}]]);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
   f.restart();
   assert.equal((await f.send({requestId:'one'},'cancel')).status,200);
   const expired = await f.send();
@@ -207,4 +213,24 @@ test('T6 completed responses expire after 24 hours without permitting the same r
   assert.deepEqual(await expired.json(),{error:'TEAM_AI_RESULT_EXPIRED'});
   assert.equal(f.state.runs,1);
   assert.deepEqual(f.requests.map(r => r.action),['holds','settle','release']);
+});
+
+test('a revocation at the result transaction rolls back every chunk and leaves only a failed receipt',async t=>{
+  const f=fixture();
+  t.after(()=>f.sql.close());
+  f.state.text='文'.repeat(200000);
+  const batch=f.db.batch.bind(f.db);
+  f.db.batch=async statements=>{
+    if(statements.some(s=>s.query.startsWith('INSERT INTO team_ai_results'))){
+      f.sql.prepare('INSERT INTO team_revocations VALUES(?,?,?,1)').run('s','alice','membership');
+    }
+    return batch(statements);
+  };
+  assert.equal((await f.send()).status,403);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
+  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
+  f.restart();
+  assert.equal((await f.send()).status,403);
+  assert.equal(f.state.runs,1);
+  assert.deepEqual(f.requests.map(r=>r.action),['holds','release']);
 });

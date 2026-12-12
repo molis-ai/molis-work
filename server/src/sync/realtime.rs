@@ -111,6 +111,6 @@ pub(super) async fn ai_access(req: &Request, env: &Env) -> ApiResult<Response> {
     team.grant("work.ai.policy")?;
     team.access.verify(&env.d1("DB")?).await?;
     Ok(Response::from_json(&json!({
-        "userId": user.id, "displayName": user.name, "teamId": team.id
+        "userId": user.id, "displayName": user.name, "teamId": team.id, "proof":team.access.proof()
     }))?)
 }

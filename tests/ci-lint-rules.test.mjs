@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -74,4 +74,54 @@ test("lint:ci catches hardcoded locale literals in Intl.*Format and toLocale*Str
   ]) {
     assert.equal(runCiLintOn(clean).ok, true, clean);
   }
+});
+
+/** A rule that so far only reminds in `pnpm lint`, run on its own. */
+function runRuleOn(rule, code, folder = "src") {
+  const dir = mkdtempSync(path.join(tmpdir(), "molis-lint-rule-"));
+  try {
+    cpSync(path.join(LINT_DIR, `${rule}.grit`), path.join(dir, `${rule}.grit`));
+    writeFileSync(path.join(dir, "biome.json"), JSON.stringify({ root: true, vcs: { enabled: false }, plugins: [`./${rule}.grit`], linter: { rules: { preset: "none" } } }));
+    mkdirSync(path.join(dir, folder), { recursive: true });
+    const file = path.join(dir, folder, "sample.ts");
+    writeFileSync(file, code);
+    const { status, stdout, stderr } = spawnSync(BIOME, ["lint", "--config-path", dir, "--max-diagnostics=none", file], { encoding: "utf8" });
+    return { ok: status === 0, output: `${stdout}\n${stderr}` };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("no-handwritten-action-input catches a handler that asserts its input and a hand-written input type", () => {
+  const rule = "no-handwritten-action-input";
+  for (const snippet of [
+    "const a = { capability_id: id, handle: (caller, input) => store.read((input as { id: string }).id) };",
+    "const a = { ...definition, handle: async (_caller: Caller, input: unknown): Promise<Item> => { const { id } = input as Read; return store.read(id); } };",
+    "const a = { handle(caller, input) { return run(input as Read); } };",
+    "const a = { handle: function (caller, input) { return run(input as Read); } };",
+    "class Binding { async handle(caller, input) { return run(input as Read); } }",
+    "const a = bindActionHandler(definition, input => run(input as Read));",
+    "const a = bindActionHandler(definition, async (input, caller) => run(input as unknown as Read, caller), { availability });",
+    "const a = sdk.bindActionHandler(definition, function (input) { return run((input) as Read); });",
+    "const a = bindOwnerPluginAction(context, definition, (input: unknown) => { const { id } = input as Read; return id; }, [dependency]);",
+    "const a = createActionDefinition<{ id: string }, Item>(name, \"query\", metadata);",
+    "const define = <I, O>(name: string, metadata: Metadata) => createActionDefinition<I, O>(name, \"query\", metadata);",
+    "const a = { capability_id: id } as ActionDefinition<Read, Item>;",
+    "const a: ActionDefinition<Read, Item> = { capability_id: id };",
+  ]) {
+    const res = runRuleOn(rule, snippet);
+    assert.equal(res.ok, false, snippet);
+    assert.match(res.output, /molis\/no-handwritten-action-input/, snippet);
+  }
+  for (const clean of [
+    "const a = bindActionHandler(definition, (input, caller) => store.update(input, caller.actor_id as Actor));",
+    "const a = { route_id: id, handle: request => list.map((row, index) => index as Place) };",
+    "const a = createActionDefinition<InferActionInput<typeof readInput>, Item>(name, \"query\", metadata);",
+    "const define = <O>() => <const S extends ActionSchema>(name: string, input_schema: S) => createActionDefinition<InferActionInput<S>, O>(name, \"query\", { input_schema });",
+    "const a = createActionDefinition(name, \"query\", metadata);",
+    "const a = { capability_id: id } as ActionDefinition<unknown, Item>;",
+    "const invoke = <I, O>(definition: ActionDefinition<I, O>, input: I) => actions.invoke(definition, input);",
+  ]) assert.equal(runRuleOn(rule, clean).ok, true, clean);
+  const contract = "export const a = { capability_id: id } as ActionDefinition<Read, Item>;";
+  assert.equal(runRuleOn(rule, contract, "packages/contracts/src").ok, true, "a public contract keeps its interface by hand");
 });

@@ -286,7 +286,7 @@ export interface PluginManifest {
   observation?: { readonly coverage?: readonly import("./plugin-registration.js").PluginObservationCoverageDeclaration[] };
   /** Optional file extensions / MIME types this plugin can preview, import, or export (S07). */
   file_handlers?: readonly PluginFileHandlerDeclaration[];
-  /** What this plugin can push from the personal space into a project (§7.1); the push itself arrives in batch 111. */
+  /** Object kinds this plugin publishes as fixed versions for projects to reference (§7.1). */
   push?: import("./plugin-partition.js").PluginPushDeclaration;
   /** The one market group the plugin is listed under (user 2026-11-24, eight groups). */
   market?: import("./plugin-partition.js").PluginMarketDeclaration;

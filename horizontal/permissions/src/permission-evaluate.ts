@@ -28,6 +28,11 @@ export interface PermissionHost {
    * plugin holds one; anything the Host cannot answer is false.
    */
   holdsPermission(subject: PermissionSubject, scope: PermissionScope, permission: string): boolean;
+  /**
+   * What the personal space records about this version and that project (`push_targets`, batch 111-1): published there, or withdrawn (also one
+   * still being withdrawn); undefined when it records nothing. Without this answer no read is ever given to a project.
+   */
+  publishing?(partitionId: string, assetUuid: string): "published" | "withdrawn" | undefined;
 }
 
 /** A stored row as the evaluation needs it. */
@@ -307,6 +312,11 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (person && !localAccess && !predecessorRead && !delegationGrant && !pluginConsent && !pluginDir && !operateComputer && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };
   // An asset's bytes are answered by where they belong and whom they were published to, never by a default below (C-11).
   if (capability.startsWith("asset:read:")) return assetRead(request, grants);
+  // Publishing into a project is the person's act; the Assistant does it only where the person turned it on, working in the personal space.
+  if (capability.startsWith(capabilities.spacePush(""))) {
+    return own.allow && request.subject.kind === "assistant" && partition === PERSONAL_SPACE_PROJECT_ID && caller.project_id === PERSONAL_SPACE_PROJECT_ID
+      && caller.delegated_by === undefined && caller.scene_binding === undefined ? allowed(own.allow) : deny("explicit_deny", "space_push");
+  }
   // A file write or delete is answered by its folder first (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
   // it lies in and asks for `dir:write:<dir_id>` (`local_write` to write, `destructive` to delete or overwrite-move); `resourcePath` is there
   // for the floors only. Read-write is the person's allow on the space; without it nobody but the person writes or deletes there, and no

@@ -149,8 +149,10 @@ function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaS
   if(ownedLocally?.(event.key))return {kind:'own'};
   if(db.prepare('SELECT 1 FROM replica_conflicts WHERE key=? AND waiting=0').get(event.key))return {kind:'conflict'};
   // A local change not yet sent meets another device's copy. An owner whose merge loses neither side takes it (its own refusal is still a
-  // conflict) and the local change goes out afterwards as the merged copy; with a copy of ours in flight, or any other owner, it is a conflict.
-  if(db.prepare('SELECT 1 FROM replica_changes WHERE key=?').get(event.key))return {kind:mergesConcurrent&&!out?'apply':'conflict'};
+  // conflict) and the local change goes out afterwards as the merged copy; any other owner has a conflict. A copy of ours already frozen for
+  // sending was made on an older revision than this event's, so the server refuses it (had it been accepted, its own event would have come
+  // first and settled it above): it is let go, and what it said goes out with the merged copy.
+  if(db.prepare('SELECT 1 FROM replica_changes WHERE key=?').get(event.key))return {kind:mergesConcurrent?'apply':'conflict'};
   return {kind:'apply'};
 }
 
@@ -358,7 +360,10 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       } else if(decision.kind==='conflict') {
         conflict(event,'sync.concurrent_edits');
       } else {
-        try { replicaTransaction(db,()=>{apply(event);setHead(event);db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(event.key);}); }
+        try { replicaTransaction(db,()=>{
+          if(owner.mergesConcurrent)db.prepare('DELETE FROM replica_outbox WHERE key=?').run(event.key);
+          apply(event);setHead(event);db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(event.key);
+        }); }
         catch(error) { owner.authorize(); conflict(event,syncFailureCode(error,'sync.apply_failed'),missingDependency(error)); }
       }
       owner.authorize();

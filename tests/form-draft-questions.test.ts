@@ -42,7 +42,7 @@ async function fixture(t: import("node:test").TestContext, replies: unknown[], r
   const heard: string[] = [], outputs: unknown[] = [];
   const notices: Array<InvalidateTarget | undefined> = [];
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
-    complete: async (prompt, request) => { heard.push(JSON.stringify(prompt)); outputs.push(request.output); return answer(replies.shift()); } });
+    complete: async (prompt, request) => { heard.push(JSON.stringify(prompt)); outputs.push(request.output); return answer(await replies.shift()); } });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title: "试用反馈" });
@@ -261,4 +261,18 @@ test("RAC-1851 B-F1: the reason it gives for asking first is kept whole, however
   const f = await fixture(t, [reply(wide(300)), reply("a" + wide(300))]);
   assert.equal((await f.call({})).interaction.why, wide(300), "a reason of exactly 300 characters is kept whole");
   assert.equal((await f.call({})).interaction.why, "a" + wide(300), "a longer one is kept whole too");
+});
+
+test("two submissions of the same follow-up generate and store one set of questions", async t => {
+  const reply = Promise.withResolvers<typeof DONE>();
+  const f = await fixture(t, [ASK, reply.promise]);
+  const { interaction } = await f.call({});
+  const input = { interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } };
+  const first = f.call(input);
+  await assert.rejects(f.call(input), { code: "form.conflict" });
+  reply.resolve(DONE);
+  assert.equal((await first).status, "done");
+  assert.equal(f.heard.length, 2);
+  assert.equal(f.forms.get(f.form.id).questions.length, 3);
+  assert.equal(f.notices.length, 1);
 });

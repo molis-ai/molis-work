@@ -1,3 +1,4 @@
+import type { FormQuestionType } from "./contract.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { finishCursorPage, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 
@@ -35,6 +36,6 @@ export interface ResultAnalysis {
   /** First page only. Counts span every response while individual text answers are paged. */
   readonly statistics?: {
     sources: { source: string; count: number }[];
-    answers: { question_id: string; value: string; count: number }[];
+    answers: { question_id: string; type: FormQuestionType; title: string; value: string; count: number }[];
   };
 }

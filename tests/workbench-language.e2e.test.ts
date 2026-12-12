@@ -211,6 +211,46 @@ test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and neve
   } finally { await b.evaluate("finishCompanionReads.splice(0).forEach(finish => finish())"); }
 });
 
+test("language save holds editors until reload, recovers on failure and stays blocked during account changes", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
+  // Delay the first write below the request gate so the real session, settings and retry paths all run.
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const send = window.fetch.bind(window);
+    window.localeCalls = [];
+    window.fetch = (url, options) => {
+      if (new URL(url, location.href).pathname === '/api/ui/locale') {
+        localeCalls.push(options.method);
+        if (options.method === 'POST' && !window.refuseLocale)
+          return new Promise(resolve => { window.refuseLocale = () => resolve(Response.json({}, {status: 503})); });
+      }
+      return send(url, options);
+    };
+  }` }, b.sessionId);
+  const path = "/projects/" + b.projectId + "/?settings=appearance";
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(path) }, b.sessionId));
+  const control = "[data-ui-language-options] a[data-ui-language=en]";
+  await b.waitFor(`document.querySelector('${control}')?.checkVisibility()`);
+  await b.click(control);
+  await b.waitFor("typeof window.refuseLocale === 'function'");
+  const locked = `!!document.querySelector('${control}').closest('[inert]')`;
+  assert.equal(await b.evaluate(locked), true);
+  await b.evaluate("refuseLocale()");
+  await b.waitFor("document.querySelector('[data-ui-language-status] button')");
+  assert.equal(await b.evaluate(locked), false);
+  assert.deepEqual(await b.evaluate("localeCalls"), ["POST", "GET"]);
+  for (const purpose of ["switch", "logout"]) {
+    assert.equal(await b.evaluate(`(async () => {
+      await molisWorkAccountTransition.prepare('${purpose}');
+      try { await molisWorkRequest('/api/ui/locale', { body: { preference: 'en' } }); return false; }
+      catch { return true; }
+      finally { molisWorkAccountTransition.resume(); }
+    })()`), true);
+  }
+  assert.deepEqual(await b.evaluate("localeCalls"), ["POST", "GET"]);
+  await b.navigate(() => b.click("[data-ui-language-status] button"));
+  assert.equal(await b.evaluate("document.documentElement.lang"), "en");
+});
+
 test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the chosen language", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const problemsBefore = new Set(hostTextProblems());

@@ -14,25 +14,34 @@
 import { lookup, resolve4, resolve6 } from "node:dns/promises";
 import { connect } from "node:net";
 import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { createNetworkForwarderCore, type ForwarderPorts } from "./network-forwarder-core.js";
-import type { ForwarderReply, ForwarderRequest } from "./network-forwarder.js";
+import { createNetworkForwarderCore, type ForwarderAddress, type ForwarderPorts } from "./network-forwarder-core.js";
+import type { ForwarderReply, ForwarderRequest, NetworkForwarderOptions } from "./network-forwarder.js";
 
 const noRecords = (error: NodeJS.ErrnoException): string[] => {
   if (error.code === "ENODATA" || error.code === "ENOTFOUND") return [];
   throw error;
 };
 
-const systemPorts: ForwarderPorts = {
-  lookup: async hostname => await lookup(hostname, { all: true, verbatim: true }),
+// Test routes come only as this process's own argument, which only the Host that starts it sets (`startNetworkForwarder`). The test
+// port rides on that one lookup's answer, so another name (or an address written as the target) with the same public address still
+// takes the ordinary TCP connection.
+const { testRoutes } = (process.argv[2] ? JSON.parse(process.argv[2]) : {}) as NetworkForwarderOptions;
+const ports: ForwarderPorts = {
+  lookup: async hostname => {
+    if (testRoutes && Object.hasOwn(testRoutes, hostname)) return [{ address: "93.184.216.34", family: 4, testPort: testRoutes[hostname] }];
+    return lookup(hostname, { all: true, verbatim: true });
+  },
   // The same question as `resolveSystemAddressRecords` (agent-host): only this name, of the DNS servers this machine is configured with.
   records: async hostname => {
     const [v4, v6] = await Promise.all([resolve4(hostname).catch(noRecords), resolve6(hostname).catch(noRecords)]);
     return [...v4, ...v6];
   },
-  dial: (target, port) => connect({ host: target.address, family: target.family, port }),
+  dial: (target: ForwarderAddress & { readonly testPort?: number }, port) => target.testPort === undefined
+    ? connect({ host: target.address, family: target.family, port })
+    : connect(target.testPort, LOOPBACK_BIND_HOST),
 };
 
-const core = createNetworkForwarderCore(systemPorts);
+const core = createNetworkForwarderCore(ports);
 const reply = (message: ForwarderReply) => { process.send?.(message); };
 
 core.server.on("error", error => reply({ t: "failed", error: error.message }));

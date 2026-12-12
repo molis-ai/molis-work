@@ -1,15 +1,14 @@
 import { OFFSET_TIMESTAMP_FORMAT } from "@molis-ai/molis-work-plugin-sdk";
-import type { TodoEditableField, TodoItem, TodoLinkKind, TodoRelation, TodoSource } from "./contract.js";
+import type { TodoEditableField, TodoItem, TodoSource } from "./contract.js";
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { todoSourceRef } from "./contract.js";
 import { isTodoDate, isTodoInstant, isTodoTime } from "./dates.js";
 import { todoErrors } from "./error.js";
 import { invalid, text } from "./store-support.js";
-import type { TodoAccess, TodoCreateInput, TodoFields } from "./store-types.js";
+import type { TodoAccess } from "./store-types.js";
+import type { TodoCreateInput, TodoFields, TodoLinkInput } from "./action-schema.js";
 
 export const EDITABLE: readonly TodoEditableField[] = ["title", "notes", "due_date", "due_time", "planned_date", "remind_at", "important", "waiting"];
-export const LINK_KINDS: readonly TodoLinkKind[] = ["goal", "material", "todo", "outcome", "work"];
-export const RELATIONS: readonly TodoRelation[] = ["blocked_by", "blocks", "split_from", "merged", "related"];
 
 type NormalizedFields = Partial<TodoItem>;
 
@@ -39,7 +38,6 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
     out.remind_at = patch.remind_at === null ? null : new Date(patch.remind_at).toISOString();
   }
   if (patch.important !== undefined) {
-    if (typeof patch.important !== "boolean") throw invalid("重要标记无效");
     if (access.actor !== "user" && patch.important !== (current?.important ?? false)) throw todoErrors.forbidden("重要标记只能由你自己设置");
     out.important = patch.important;
   }
@@ -74,7 +72,7 @@ export function normalizeSources(input: TodoCreateInput["sources"], access: Todo
   });
 }
 
-export function normalizeOpen(value: { surface: string; id: string } | null | undefined): { surface: string; id: string } | null {
+export function normalizeOpen(value: TodoLinkInput["open"]): { surface: string; id: string } | null {
   if (!value) return null;
   if (!/^[a-z0-9_-]{1,40}$/u.test(String(value.surface)) || !text(value.id, 200)) throw invalid("打开位置无效");
   return { surface: value.surface, id: value.id };

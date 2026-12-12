@@ -21,7 +21,7 @@
 - **条件**：`conditions` 只放当时生效的引用：提示词与 Skill 的版本、模型，以及 Agent 一轮冻结的工具名（`agent.run` 开跑那条的 `tools`，角色没有版本号，靠它说明这一轮带着哪套工具）。
 - **关联**：知道这件事属于哪一轮运行、哪项工作就填 `work.run_id`、`work.work_ref`；不知道就不填，读的人会看到「未关联」，不要猜。
 - **来源类别**：插件或服务只能说自己批次的 `first_read`、`catch_up`、`imported`；宿主入口用 `withObservationSource` 包住它整件工作（首次同步、补读、导入、自检）。
-- **登记覆盖**：在 `OBSERVATION_COVERAGE_PLAN` 加一行（主人、事实、入口、状态）；没接上的写 `not_connected` 和原因键。`tests/observation-coverage-plan.test.ts` 核对这张表与真实装配一致：说完整的事实要有代码以字面量写它，宿主接上的每个 sink 都要在表里。
+- **登记覆盖**：外装插件在自己的 Manifest 声明 `observation.coverage`，宿主随插件装卸登记或撤下。平台内置入口在 `OBSERVATION_COVERAGE_PLAN` 加一行（主人、事实、入口、状态）；没接上的写 `not_connected` 和原因键。`tests/observation-coverage-plan.test.ts` 核对这张表与真实装配一致：说完整的事实要有代码以字面量写它，宿主接上的每个 sink 都要在表里。
 - **草稿**：动作的输入是本人还没发出的草稿（输入框草稿、写到一半的回答），在定义上写 `draft: true`（沙箱包写在操作上）；出口只记存过，不留输入与结果。
 - **插件上报**：照工作流程插件（`plugins/native/workflows/src/observation.ts`）：直接用 `context.services.actions.invoke` 以自己的安装身份调用，在业务写完之后 await、出错吞掉，从不让上报决定业务的成败；被取消或撤权的调用，上报也会被拒。
 - **外壳的界面阶段**：工作台页面脚本 `apps/workbench/src/scripts/client/work-records.ts` 是唯一的发送处（项目页发到 `/projects/<id>/api/observation/ui`，记在该项目下）；别的界面代码拿到它的 `record`、`subject`、`interaction(list)` 来记，不另开请求。高频的停留与滚动按对象每分钟汇总。

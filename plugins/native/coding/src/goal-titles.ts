@@ -44,11 +44,12 @@ export function codingGoalTitles(context: PluginStartContext) {
       for (let page = 0; page < MAX_PAGES; page++) {
         const listed = await currentGoalDirectory(context, cursor, control);
         for (const goal of listed.goals) if (wanted.includes(goal.goal_id)) found.set(goal.goal_id, goal.title);
-        if (!listed.next_cursor || found.size === wanted.length) break;
-        cursor = listed.next_cursor;
+        cursor = listed.next_cursor ?? undefined;
+        if (!cursor || found.size === wanted.length) break;
       }
       for (const id of wanted) {
-        if (found.has(id)) continue;
+        // Only an exhausted directory tells us a known Goal is no longer listed.
+        if (found.has(id) || (!cursor && known(id) !== undefined)) continue;
         const { goal } = await context.services.actions.invoke(GOALS_ACTIONS.contract, { goal_id: id }, control).catch(error => {
           if (ended(error, beforeWrite)) throw error;
           return { goal: null };
